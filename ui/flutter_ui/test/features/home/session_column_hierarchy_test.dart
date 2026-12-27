@@ -16,6 +16,20 @@
 //     guiColumnOpenProvider to false (the shell renders its chevron-strip
 //     reopen state).
 //
+// Header rework (2026-12-26, owner spec): the header row carries a scoped
+// search hand-off (`/tools/search` with SearchScope.sessions, same seam as
+// the sessions tab) and the compact `+ new` chip is replaced by a larger
+// `+` icon that still opens the new-session modal browser (key
+// `session-new` preserved so the modal pins keep working).
+//
+// Consolidation wave A (2026-12-26): row-level capabilities landed in
+// session_column_wave_a_test.dart — row context menu (rename/archive/
+// unarchive/copy id/delete permanently, right-click + long-press +
+// context-menu key), per-session detail dialog (hover `i`), M14 keyboard
+// nav, origin dropdown, search hand-off. The hierarchy/`<<`/modal pins
+// below still hold; the row pin "selection is the only write" is now
+// "selection is the only write a TAP performs" (menu actions are separate
+// gestures).
 // Hierarchy-era rework (2026-12-26): pins previously implied by the deleted
 // new_session_menu_test.dart (dropdown menu) moved to
 // new_session_modal_test.dart.
@@ -30,6 +44,8 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/session_notifier.dart';
 import '../../mocks/mock_websocket_service.dart';
+import 'package:go_router/go_router.dart';
+import 'package:meept_ui/features/search/search_panel.dart';
 
 class _StubClient extends SdkApiClient {
   _StubClient() : super(host: 'localhost', port: 65441);
@@ -393,6 +409,114 @@ void main() {
         semantics.flagsCollection.isButton,
         isTrue,
         reason: 'an icon-only control must expose a button semantic',
+      );
+    });
+  });
+
+  group('header rework (2026-12-26 owner spec: search + big `+`)', () {
+    testWidgets('the header search icon navigates to /tools/search scoped '
+        'to sessions (same hand-off as the sessions tab)', (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final client = _StubClient();
+      final container = ProviderContainer(
+        overrides: [
+          sdkClientProvider.overrideWithValue(client),
+          sessionProvider.overrideWith(
+            (ref) => SessionNotifier(
+              sdkClient: client,
+              websocket: MockWebSocketService(),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(sessionProvider.notifier).updateSessions(const []);
+
+      final router = GoRouter(
+        initialLocation: '/home',
+        routes: [
+          GoRoute(
+            path: '/home',
+            builder: (_, __) => const MaterialApp(
+              home: Scaffold(
+                body: SizedBox(width: 320, child: SessionColumn()),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/tools/search',
+            builder: (context, state) {
+              final scope = state.extra;
+              return Scaffold(
+                body: SearchPanel(
+                  initialScope: scope is SearchScope ? scope : SearchScope.all,
+                ),
+              );
+            },
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final searchButton = find.byKey(const ValueKey('session-search'));
+      expect(searchButton, findsOneWidget);
+
+      await tester.tap(searchButton);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SearchPanel), findsOneWidget);
+      final panel = tester.widget<SearchPanel>(find.byType(SearchPanel));
+      expect(
+        panel.initialScope,
+        SearchScope.sessions,
+        reason: 'the column hands off the sessions scope, not `all`',
+      );
+    });
+
+    testWidgets('the bigger `+` replaces the `+ new` chip and still opens '
+        'the new-session modal under the preserved key', (tester) async {
+      tester.view.physicalSize = const Size(480, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      // A non-empty list keeps the empty-state `+ new` fallback (out of
+      // scope for this rework) off screen, so the absence check is global.
+      await _pumpColumn(tester, sessions: hierarchySessions().take(1).toList());
+
+      expect(find.text('+ new'), findsNothing);
+      final plus = find.byKey(const ValueKey('session-new'));
+      expect(plus, findsOneWidget);
+      // At least one Icon(add) of the larger size inside the header button.
+      final icon = tester.widget<Icon>(
+        find.descendant(of: plus, matching: find.byIcon(Icons.add)),
+      );
+      expect(
+        icon.size,
+        greaterThanOrEqualTo(22),
+        reason: 'owner spec: a bigger plus glyph (~22-24), not the 10pt chip',
+      );
+      // Tooltip/Semantics label for a11y.
+      final semantics = tester.getSemantics(plus);
+      expect(semantics.label, contains('new session'));
+      expect(semantics.flagsCollection.isButton, isTrue);
+
+      // Same action: tapping opens the new-session modal browser.
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('new-session-new-project')),
+        findsOneWidget,
+        reason: 'the modal (auto/no-project/project/new-project picker) opens',
       );
     });
   });

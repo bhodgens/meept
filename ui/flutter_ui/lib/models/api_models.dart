@@ -812,6 +812,22 @@ class Task with _$Task {
     @JsonKey(name: 'completed_jobs') int? completedJobs,
     @JsonKey(name: 'failed_jobs') int? failedJobs,
     List<TaskStep>? steps,
+    // 302-tree-outline introspection fields (additive; absent keys decode
+    // to defaults so legacy rows parse unchanged). Wire shape:
+    // internal/task/task.go:49 (project_dir, goal_id, assigned_agent —
+    // the last already normalised into agent_id above — token_usage)
+    // and internal/plan/plan.go:65 (task_id, goal_id on the plan side).
+    @JsonKey(name: 'project_dir') String? projectDir,
+    @JsonKey(name: 'goal_id') String? goalId,
+    @JsonKey(name: 'token_usage') int? tokenUsage,
+    @JsonKey(name: 'linked_sessions') List<String>? linkedSessions,
+    // Plan join fields: the task document does not carry plan_id, but the
+    // plan rows do (task_id + goal_id), so the pane joins planProvider
+    // rows onto tasks via these. goalId above is the shared join key;
+    // planPhase records which phase the plan assigned this task's work to
+    // (plan.phase on the wire, empty on most rows).
+    @JsonKey(name: 'plan_id') String? planId,
+    @JsonKey(name: 'started_at') DateTime? startedAt,
   }) = _Task;
 
   factory Task.fromJson(Map<String, dynamic> json) =>
@@ -1272,6 +1288,11 @@ class Plan with _$Plan {
     @JsonKey(name: 'confirmed_by') String? confirmedBy,
     @JsonKey(name: 'task_id') String? taskID,
     @JsonKey(name: 'source_session') String? sourceSession,
+    // 302-tree-outline plan/task join (internal/plan/plan.go:69): the
+    // goal a plan fulfills; tasks carry the same key, so the drawer's
+    // tasks tab groups tasks under their plan via goal_id. Absent on
+    // legacy rows ('no goal' is legacy-legal) — decodes to null.
+    @JsonKey(name: 'goal_id') String? goalId,
     @JsonKey(name: 'revision_count') @Default(0) int revisionCount,
     @Default([]) List<PlanPhase> phases,
   }) = _Plan;

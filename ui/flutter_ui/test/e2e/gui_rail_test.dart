@@ -24,6 +24,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:meept_ui/core/gui_section.dart' show kSectionLabels;
 import 'package:meept_ui/core/router.dart';
 import 'package:meept_ui/features/home/gui_shell.dart'
     show GuiSection, kSectionRoutes;
@@ -124,7 +125,14 @@ void main() {
               'text label visible',
         );
         final data = tester.widget<Text>(label).data;
-        expect(data, section.name, reason: 'label text is the section name');
+        // Wave B (2026-12-26, session-consolidation): the label is the
+        // kSectionLabels entry, not the enum name — the chat section now
+        // DISPLAYS 'sessions' (key stays 'c', route stays '/').
+        expect(
+          data,
+          kSectionLabels[section],
+          reason: 'label is the display label',
+        );
         expect(
           data,
           data!.toLowerCase(),
@@ -288,10 +296,15 @@ void main() {
       await pumpShell(tester, daemon, size: const Size(1440, 640));
 
       for (final section in GuiSection.values) {
+        // Wave B (2026-12-26): the semantics label is the DISPLAY label
+        // (kSectionLabels), not the enum name — the chat section reads
+        // 'sessions'.
         expect(
           find.descendant(
             of: find.byKey(railKey(section.name)),
-            matching: find.bySemanticsLabel(RegExp('^${section.name}\$')),
+            matching: find.bySemanticsLabel(
+              RegExp('^${kSectionLabels[section]}\$'),
+            ),
           ),
           findsOneWidget,
           reason:

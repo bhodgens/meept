@@ -23,12 +23,16 @@ void main() {
       ),
     );
     await tester.pump();
-    // 18 = six section rows (chat, sessions, plans, tasks, agents, overwatch)
+    // 18 = six section rows (sessions[chat section, wave B 2026-12-26
+    // rename], sessions[sessions section], plans, tasks, agents, overwatch)
     // + twelve actions. Leaf 01-04 of the 20261219-gui-rail-shell tree added
     // overwatch and search and moved voice p -> w, taking it from 16.
     expect(CommandPalette.defaultItems.length, 18);
-    expect(find.text('chat'), findsOneWidget);
-    expect(find.text('sessions'), findsOneWidget);
+    // Wave B (2026-12-26): the chat section's display label is now
+    // 'sessions', so the palette carries TWO 'sessions' rows (the chat
+    // section on 'c' and the sessions section on 's'); no 'chat' row remains.
+    expect(find.text('chat'), findsNothing);
+    expect(find.text('sessions'), findsNWidgets(2));
     expect(find.text('agents'), findsOneWidget);
     expect(find.text('new session'), findsOneWidget);
     expect(find.text('find…'), findsOneWidget);
@@ -67,20 +71,28 @@ void main() {
   });
 
   test('rail parity: section rows derive every key from kSectionKeys', () {
-    final items = {for (final i in CommandPalette.defaultItems) i.label: i};
+    // Wave B (2026-12-26): the chat section's display label is 'sessions',
+    // colliding with the sessions section's label — a label-keyed map can
+    // only hold one of them. Key the map by keybinding instead: each section
+    // row is unique by its letter (c s l t e o), which is also the rail's
+    // dispatch identity.
+    final items = {
+      for (final i in CommandPalette.defaultItems)
+        if (i.keybinding.isNotEmpty) i.keybinding: i,
+    };
     // TUI-C2 owner remap: plans l, projects p, overwatch o.
-    expect(items['plans']!.keybinding, 'l');
-    expect(items['projects']!.keybinding, 'p');
-    expect(items['overwatch']!.keybinding, 'o');
+    expect(items['l']!.label, 'plans');
+    expect(items['p']!.label, 'projects');
+    expect(items['o']!.label, 'overwatch');
     // '/' is the TUI global-search key; 'find…' keeps 'f'.
-    expect(items['search']!.keybinding, '/');
-    expect(items['find…']!.keybinding, 'f');
+    expect(items['/']!.label, 'search');
+    expect(items['f']!.label, 'find…');
     // Voice moved off 'p' (it collided with projects).
-    expect(items['voice']!.keybinding, 'w');
+    expect(items['w']!.label, 'voice');
     for (final section in kPaletteSections) {
       expect(
-        items[kSectionLabels[section]]!.keybinding,
-        kSectionKeys[section],
+        items[kSectionKeys[section]]!.label,
+        kSectionLabels[section],
         reason: 'palette row for ${section.name} disagrees with the rail',
       );
     }
@@ -117,8 +129,10 @@ void main() {
   test('every palette item has a route, a page, or a host dispatch label', () {
     // Labels the home-screen switches handle without a route or page.
     // Anything else with neither is a silent no-op (issue #114).
+    // Wave B (2026-12-26): the chat section's palette row is labelled
+    // 'sessions' now (dispatch still resolves it via kSectionLabels), so the
+    // set carries 'sessions' once and no 'chat'.
     const dispatched = {
-      'chat',
       'sessions',
       'plans',
       'tasks',
@@ -253,8 +267,9 @@ void main() {
       await tester.enterText(find.byType(TextField), 'session');
       await tester.pump();
 
-      // Matches "sessions" (label) — but not chat/plans/tasks/agents.
-      expect(find.text('sessions'), findsOneWidget);
+      // Matches "sessions" (both rows — the chat section's wave B 2026-12-26
+      // display label is 'sessions' too) — but not plans/tasks/agents.
+      expect(find.text('sessions'), findsNWidgets(2));
       expect(find.text('chat'), findsNothing);
       expect(find.text('plans'), findsNothing);
       expect(find.text('tasks'), findsNothing);
@@ -348,7 +363,10 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '');
       await tester.pump();
-      expect(find.text('chat'), findsOneWidget);
+      // Wave B (2026-12-26): the chat section row is labelled 'sessions'
+      // now; no 'chat' row exists in the unfiltered list either.
+      expect(find.text('chat'), findsNothing);
+      expect(find.text('sessions'), findsNWidgets(2));
       expect(find.text('plans'), findsOneWidget);
       expect(find.text('agents'), findsOneWidget);
     });
@@ -425,7 +443,9 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       expect(controller.offset, 0);
-      expect(find.text('chat'), findsOneWidget);
+      // Wave B (2026-12-26): index 0 is the chat section, now labelled
+      // 'sessions'.
+      expect(find.text('sessions'), findsWidgets);
     });
 
     testWidgets('filter change keeps the selection visible', (tester) async {

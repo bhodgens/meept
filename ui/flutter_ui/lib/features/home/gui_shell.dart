@@ -61,9 +61,11 @@ final guiColumnOpenProvider = StateProvider<bool>((ref) => true);
 
 /// Selected drawer tab. It lives outside [ContextDrawer] (and outside the
 /// shell state) so a collapse or a section switch can unmount the drawer
-/// body without losing the tab.
+/// body without losing the tab. Wave B (2026-12-26): the enum grew to the
+/// 5-tab consolidation surface (session | plans | trace | tasks | changes);
+/// the persistence contract is unchanged — one app-scope StateProvider.
 final guiDrawerTabProvider = StateProvider<ContextTab>(
-  (ref) => ContextTab.plan,
+  (ref) => ContextTab.session,
 );
 
 /// Stable handle for the drawer slot: 340 wide while open, exactly 0 while
@@ -590,8 +592,9 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     }
   }
 
-  /// Palette section labels (`chat` … `queue`) map through the frozen routes
-  /// so a label and its path can never drift apart.
+  /// Palette section labels (`sessions` … `queue` — wave B 2026-12-26: the
+  /// chat section's display label is 'sessions') map through the frozen
+  /// routes so a label and its path can never drift apart.
   GuiSection? _sectionForLabel(String label) {
     for (final entry in kSectionRoutes.entries) {
       if (kSectionLabels[entry.key] == label) return entry.key;

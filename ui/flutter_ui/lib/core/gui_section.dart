@@ -36,10 +36,15 @@ const Map<GuiSection, String> kSectionRoutes = {
 
 /// Lowercase display labels, one per section.
 ///
-/// The repo rule is that all UI text is lowercase, so the label is the section
-/// name verbatim — no title-casing, no abbreviations.
+/// The repo rule is that all UI text is lowercase. Wave B (2026-12-26,
+/// session-consolidation ruling): the chat section is RENAMED 'sessions' and
+/// becomes the session home. The section key stays `chat` (enum member), the
+/// keybind stays 'c' and the route stays '/' (all frozen) — only the DISPLAY
+/// label changed. Side effect to keep in mind: the command palette derives
+/// its rows from this map, so the row label is 'sessions' too; the two
+/// sections are told apart by their keybinding letters (c vs s).
 const Map<GuiSection, String> kSectionLabels = {
-  GuiSection.chat: 'chat',
+  GuiSection.chat: 'sessions',
   GuiSection.sessions: 'sessions',
   GuiSection.plans: 'plans',
   GuiSection.tasks: 'tasks',
@@ -79,6 +84,9 @@ const Map<GuiSection, String> kSectionKeys = {
 /// Mirrors the shipped status-bar hints (`widgets/status_bar.dart`) so the new
 /// footer does not invent bindings the app does not have.
 const Map<GuiSection, String> kSectionHints = {
+  // Wave B (2026-12-26, session-consolidation): the chat section's DISPLAY
+  // label is now 'sessions' (kSectionLabels); the keybind 'c' and route '/'
+  // are frozen. Hint text unchanged otherwise.
   GuiSection.chat: '^k focus · / cmd · ^f find · ^v verbosity',
   GuiSection.sessions: 'dbl-click open · tap archive icon',
   // plans->projects overview redesign (2026-12-26): the surface is now

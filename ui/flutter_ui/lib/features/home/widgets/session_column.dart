@@ -26,19 +26,44 @@
 //
 // Selection is the ONLY write this column performs: tapping a row sets
 // [activeSessionProvider] and never navigates. The top bar breadcrumb and the
-// chat pane follow from that provider (leaf 01-01 wires them).
+// chat pane follow from that provider (leaf 01-01 wires them). PIN UPDATED
+// 2026-12-26 (consolidation wave A): row taps still only select; the ROW
+// CRUD writes (rename/archive/unarchive/delete) now go through the context
+// menu — selection and menu actions are separate gestures.
+//
+// Consolidation wave A (2026-12-26): the column absorbs the sessions tab's
+// ROW-LEVEL capabilities (staged plan in
+// .scratch/consolidation-plan-vs-mockup-review.md, steps 1/3/4/5) — per-row
+// context menu (rename/archive/unarchive/delete permanently/copy-id, with
+// the tab's verbatim confirmations), the per-session detail dialog
+// (session_detail_dialog.dart), M14 keyboard navigation + the AX-1
+// context-menu key, the origin-filter dropdown, and the scoped-search
+// hand-off. Hierarchy/collapse/badges/`<<`/`+ new` modal are untouched.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'
+    show
+        Clipboard,
+        ClipboardData,
+        HardwareKeyboard,
+        KeyDownEvent,
+        LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/router.dart';
+import '../../../dialogs/rename_session_dialog.dart'
+    show showRenameSessionDialog;
 import '../../../models/api_models.dart';
 import '../../../providers/providers.dart';
+import '../../../providers/status_message_provider.dart' show showStatusMessage;
 // Also re-exports the WS event models/helpers used below (WsEventTypes,
 // TurnTerminalEvent, isTurnTerminalPayload).
 import '../../../services/websocket_service.dart';
+import '../../../services/session_notifier.dart' show originFilterModes;
 import '../../../theme/app_palette.dart';
 import '../../../theme/palette_provider.dart';
+import '../../../theme/typography.dart' show CyberpunkTypography;
 import '../../../widgets/error_banner.dart' show ErrorText;
 // TransientStatusLine renders the create-failure feedback the `+ new` menu
 // raises through [statusMessageProvider] (the chat pane mounts no StatusBar).
@@ -54,6 +79,11 @@ import '../../../theme/colors.dart';
 // (new_session_menu.dart) is deleted as superseded.
 import 'new_session_modal.dart';
 import 'project_info_dialog.dart';
+// Per-session detail dialog (consolidation wave A, 2026-12-26): the row
+// hover `i` opens this over the chat pane. It COEXISTS with the right
+// context drawer by owner ruling — this is the quick per-session drill; the
+// drawer session tab (another wave) is the persistent context.
+import 'session_detail_dialog.dart';
 // guiColumnOpenProvider for the `<<` collapse control (Part 3) — the shell's
 // own column state, so the column collapses into the shell's chevron strip.
 import '../gui_shell.dart' show guiColumnOpenProvider;
@@ -72,7 +102,11 @@ const double kSessionRowRuleWidth = 3;
 // Filters
 // -----------------------------------------------------------------------------
 
-/// The three column filters: `all | active | needs review`.
+/// The three column filter pills: `all | active | needs review`.
+/// PIN UPDATED 2026-12-26 (consolidation wave A): a fourth control — the
+/// origin dropdown (all/human/voice/employee/agent/other) — now composes
+/// with these pills in the filter row (daemon-side filtering, see
+/// [SessionNotifier.setOriginFilter]); the pill set itself is unchanged.
 enum SessionFilter { all, active, needsReview }
 
 /// Lowercase label for [filter] (`needs review` carries the space verbatim —
@@ -398,14 +432,137 @@ String relativeSessionTime(DateTime when, {DateTime? now}) {
 // The column
 // -----------------------------------------------------------------------------
 
-/// Persistent session context column: header, filter pills, project-grouped
-/// session rows. Reads the session list, the active session, the pending
-/// counters and the run-state map; writes [activeSessionProvider] only.
-class SessionColumn extends ConsumerWidget {
+/// Persistent session context column: header, filter pills + origin dropdown,
+/// project-grouped session rows. Reads the session list, the active session,
+/// the pending counters and the run-state map; writes [activeSessionProvider]
+/// and the session CRUD notifier (wave A row capabilities).
+///
+/// Wave A keyboard model (M14, ported from the sessions tab): the column
+/// holds a Focus that indexes the VISIBLE rows (group headers + the children
+/// of expanded groups, in render order) — arrows move, enter activates a
+/// session or toggles a header, the context-menu key / Ctrl+M opens the row
+/// menu (AX-1). Collapsed groups' children are unreachable, exactly like the
+/// tab's rule.
+class SessionColumn extends ConsumerStatefulWidget {
   const SessionColumn({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SessionColumn> createState() => _SessionColumnState();
+}
+
+class _SessionColumnState extends ConsumerState<SessionColumn> {
+  final FocusNode _focusNode = FocusNode();
+
+  /// Cursor into the visible-row list ([_visibleRows]) — M14.
+  int _selectedIndex = 0;
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  /// One visible row of the column, built from the SAME grouping + collapse
+  /// state the render uses, in render order (M14: keyboard indexes what the
+  /// render shows, nothing hidden).
+  List<({SessionProjectGroup? group, Session? session})> _visibleRows(
+    List<SessionProjectGroup> groups,
+    Map<String, bool> collapsed,
+  ) {
+    final rows = <({SessionProjectGroup? group, Session? session})>[];
+    for (final group in groups) {
+      rows.add((group: group, session: null));
+      if (collapsed[group.projectKey] ?? false) continue;
+      for (final session in group.sessions) {
+        rows.add((group: group, session: session));
+      }
+    }
+    return rows;
+  }
+
+  /// Keyboard navigation (M14 + AX-1, ported from sessions_list.dart).
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || !node.hasFocus) {
+      return KeyEventResult.ignored;
+    }
+    final palette = ref.read(paletteProvider);
+    final sessionState = ref.read(sessionProvider);
+    final collapsed = ref.read(sessionGroupCollapseProvider);
+    final activeId = ref.read(activeSessionProvider)?.id ?? '';
+    final runStates = ref.read(sessionRunStatusProvider);
+    final filter = ref.read(sessionFilterProvider);
+    final claims = filter == SessionFilter.needsReview
+        ? (ref.read(memoryReviewPendingProvider).valueOrNull ?? 0)
+        : 0;
+    final groups = groupSessionsByProject(
+      // The keyboard walks the SAME filtered list the render shows: the
+      // identical predicate, read (not watch — this runs outside build).
+      sessionState.sessions
+          .where(
+            (s) => _passesFilter(
+              ref,
+              s,
+              filter,
+              activeId,
+              runStates,
+              claims,
+              listen: false,
+            ),
+          )
+          .toList(),
+      activeProject: ref.read(activeProjectProvider),
+    );
+    final rows = _visibleRows(groups, collapsed);
+    if (rows.isEmpty) return KeyEventResult.ignored;
+    final maxIndex = rows.length - 1;
+    final index = _selectedIndex.clamp(0, maxIndex);
+
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      setState(() => _selectedIndex = (index + 1).clamp(0, maxIndex));
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      setState(() => _selectedIndex = (index - 1).clamp(0, maxIndex));
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      final row = rows[index];
+      if (row.session != null) {
+        ref.read(activeSessionProvider.notifier).state = row.session;
+        return KeyEventResult.handled;
+      }
+      if (row.group != null) {
+        // Header: toggle the group through the same provider the mouse
+        // toggle writes (one source of truth), then fix the cursor up so it
+        // cannot point at a child that just became hidden (TUI parity).
+        final map = {...collapsed};
+        map[row.group!.projectKey] =
+            !(collapsed[row.group!.projectKey] ?? false);
+        ref.read(sessionGroupCollapseProvider.notifier).state = map;
+        setState(() {});
+      }
+      return KeyEventResult.handled;
+    }
+    // AX-1 (qa-theme-ux-findings.md): keyboard path to the session context
+    // menu — the context-menu key or Ctrl+M on the cursor row opens the
+    // same rename/archive/delete menu the right-click and long-press use.
+    final isContextMenuKey =
+        event.logicalKey == LogicalKeyboardKey.contextMenu ||
+        (event.logicalKey == LogicalKeyboardKey.keyM &&
+            HardwareKeyboard.instance.isControlPressed);
+    if (isContextMenuKey) {
+      final session = rows[index].session;
+      if (session != null) {
+        _showContextMenu(context, ref, palette, session);
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final palette = ref.watch(paletteProvider);
     final sessionState = ref.watch(sessionProvider);
     final activeSession = ref.watch(activeSessionProvider);
@@ -458,7 +615,7 @@ class SessionColumn extends ConsumerWidget {
           // messages render here or nowhere.
           const TransientStatusLine(),
           _header(context, ref, palette, sessionState.sessions.length),
-          _filterRow(ref, palette, filter),
+          _filterRow(context, ref, palette, filter, sessionState.originFilter),
           if (loading) const LoadBar(),
           Expanded(
             child: sessionState.error != null
@@ -467,13 +624,18 @@ class SessionColumn extends ConsumerWidget {
                   )
                 : visible.isEmpty
                 ? _empty(context, ref, palette, sessionState.isLoading)
-                : _list(
-                    context,
-                    ref,
-                    palette,
-                    visible,
-                    activeProject,
-                    activeId,
+                : Focus(
+                    key: const ValueKey('session-column-focus'),
+                    focusNode: _focusNode,
+                    onKeyEvent: _handleKey,
+                    child: _list(
+                      context,
+                      ref,
+                      palette,
+                      visible,
+                      activeProject,
+                      activeId,
+                    ),
                   ),
           ),
         ],
@@ -489,6 +651,238 @@ class SessionColumn extends ConsumerWidget {
     unawaited(showNewSessionModal(context, ref));
   }
 
+  // -------------------------------------------------------------------------
+  // Row context menu + CRUD (consolidation wave A, 2026-12-26).
+  //
+  // Ported from sessions_list.dart (the sessions tab) so the column and the
+  // tab stay behaviour-identical while both exist. The confirmation dialogs
+  // are preserved VERBATIM (destructive actions must ask the same question
+  // from every surface). Rename goes through [showRenameSessionDialog] (the
+  // shared dialog both surfaces already used). copy-id is new (mockup 101's
+  // row menu carries it).
+  // -------------------------------------------------------------------------
+
+  /// Open the session context menu.
+  ///
+  /// [position] pins the popup near the invoking pointer (AX-1: right-click /
+  /// long-press open it there); when null (keyboard invocation on the cursor
+  /// row) the menu opens at the column origin, as the tab does.
+  void _showContextMenu(
+    BuildContext context,
+    WidgetRef ref,
+    AppPalette palette,
+    Session session, {
+    Offset? position,
+  }) {
+    showMenu<String>(
+      context: context,
+      position: position != null
+          ? RelativeRect.fromLTRB(
+              position.dx,
+              position.dy,
+              position.dx,
+              position.dy,
+            )
+          : const RelativeRect.fromLTRB(0, 0, 0, 0),
+      color: palette.surfaceAlt,
+      items: [
+        const PopupMenuItem(value: 'rename', height: 32, child: Text('rename')),
+        PopupMenuItem(
+          value: session.archived ? 'unarchive' : 'archive',
+          height: 32,
+          child: Text(session.archived ? 'unarchive' : 'archive'),
+        ),
+        const PopupMenuItem(
+          value: 'copy-id',
+          height: 32,
+          child: Text('copy id'),
+        ),
+        const PopupMenuItem(
+          value: 'delete',
+          height: 32,
+          child: Text('delete permanently'),
+        ),
+      ],
+    ).then((value) {
+      if (!mounted || value == null || !context.mounted) return;
+      switch (value) {
+        case 'rename':
+          unawaited(_showRenameDialog(context, ref, session.id, session.title));
+          break;
+        case 'archive':
+          unawaited(
+            _showArchiveConfirmation(context, ref, session.id, session.title),
+          );
+          break;
+        case 'unarchive':
+          unawaited(_unarchiveSession(ref, session.id, session.title));
+          break;
+        case 'copy-id':
+          unawaited(Clipboard.setData(ClipboardData(text: session.id)));
+          showStatusMessage(ref, 'copied: ${session.id.toLowerCase()}');
+          break;
+        case 'delete':
+          unawaited(
+            _showDeleteConfirmation(context, ref, session.id, session.title),
+          );
+          break;
+      }
+    });
+  }
+
+  /// Rename dialog: mirrors the TUI rename modal (default key 'r').
+  /// Submits through [SessionNotifier.renameSession], which hits the same
+  /// PATCH /api/v1/sessions/{id} description endpoint the TUI's
+  /// renameSession RPC path uses.
+  Future<void> _showRenameDialog(
+    BuildContext context,
+    WidgetRef ref,
+    String sessionId,
+    String currentTitle,
+  ) async {
+    final value = await showRenameSessionDialog(
+      context,
+      currentTitle: currentTitle,
+    );
+    if (value == null || value.isEmpty) return;
+    if (!mounted) return;
+    await ref.read(sessionProvider.notifier).renameSession(sessionId, value);
+    final error = ref.read(sessionProvider).error;
+    if (!mounted) return;
+    if (error == null) {
+      showStatusMessage(ref, 'renamed: ${value.toLowerCase()}');
+    } else {
+      showStatusMessage(ref, 'rename failed: $error');
+    }
+  }
+
+  /// VERBATIM port of the sessions tab's archive confirmation
+  /// (sessions_list.dart `_showArchiveConfirmation`).
+  Future<void> _showArchiveConfirmation(
+    BuildContext context,
+    WidgetRef ref,
+    String sessionId,
+    String title,
+  ) async {
+    await showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: CyberpunkColors.darkGray,
+        title: Text(
+          'archive session?',
+          style: CyberpunkTypography.bodyMedium.copyWith(
+            color: CyberpunkColors.orangePrimary,
+          ),
+        ),
+        content: Text(
+          '"${title.toLowerCase()}"',
+          style: CyberpunkTypography.bodyMedium,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              'cancel',
+              style: CyberpunkTypography.bodyMedium.copyWith(
+                color: CyberpunkColors.midGray,
+              ),
+            ),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final notifier = ref.read(sessionProvider.notifier);
+              await notifier.archiveSession(sessionId);
+              // Reflect outcome: notifier sets state.error on failure, clears
+              // it on success. Show status AFTER the async resolves so we
+              // never report success prematurely (parity with TUI).
+              final error = ref.read(sessionProvider).error;
+              if (error == null) {
+                showStatusMessage(ref, 'archived: ${title.toLowerCase()}');
+                if (context.mounted) Navigator.pop(context);
+              } else {
+                showStatusMessage(ref, 'archive failed: $error');
+                // Keep dialog open so user can retry / see the failure.
+              }
+            },
+            child: const Text('archive', style: CyberpunkTypography.bodyMedium),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Unarchive via the notifier (archive toggled off) — same status-message
+  /// feedback pattern as archive/delete (tab-verbatim).
+  Future<void> _unarchiveSession(
+    WidgetRef ref,
+    String sessionId,
+    String title,
+  ) async {
+    final notifier = ref.read(sessionProvider.notifier);
+    await notifier.unarchiveSession(sessionId);
+    final error = ref.read(sessionProvider).error;
+    if (!mounted) return;
+    if (error == null) {
+      showStatusMessage(ref, 'unarchived: ${title.toLowerCase()}');
+    } else {
+      showStatusMessage(ref, 'unarchive failed: $error');
+    }
+  }
+
+  /// VERBATIM port of the sessions tab's delete confirmation
+  /// (sessions_list.dart `_showDeleteConfirmation`), including the
+  /// active-session clear.
+  Future<void> _showDeleteConfirmation(
+    BuildContext context,
+    WidgetRef ref,
+    String sessionId,
+    String title,
+  ) async {
+    await showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: CyberpunkColors.darkGray,
+        title: const Text(
+          'delete permanently?',
+          style: CyberpunkTypography.headlineMedium,
+        ),
+        content: Text('"$title"', style: CyberpunkTypography.bodyMedium),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('cancel', style: CyberpunkTypography.bodyMedium),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: CyberpunkColors.redAlert,
+            ),
+            onPressed: () async {
+              final activeSession = ref.read(activeSessionProvider);
+              final isActive = activeSession?.id == sessionId;
+              final notifier = ref.read(sessionProvider.notifier);
+              await notifier.deleteSession(sessionId);
+              // Reflect outcome: notifier sets state.error on failure. Show
+              // status AFTER the async resolves — parity with TUI delete
+              // (which uses SessionDeletedMsg to set status from RPC result).
+              final error = ref.read(sessionProvider).error;
+              if (error == null) {
+                showStatusMessage(ref, 'deleted: ${title.toLowerCase()}');
+                if (isActive) {
+                  ref.read(activeSessionProvider.notifier).state = null;
+                }
+                if (context.mounted) Navigator.pop(context);
+              } else {
+                showStatusMessage(ref, 'delete failed: $error');
+                // Keep dialog open so user can see the failure.
+              }
+            },
+            child: const Text('delete', style: CyberpunkTypography.bodyMedium),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Filter application. `all` and `active` read already-cached state;
   /// `needs review` is the only branch that reads a per-session pending
   /// counter, so no pending-changes request is made while another pill is lit.
@@ -498,8 +892,12 @@ class SessionColumn extends ConsumerWidget {
     SessionFilter filter,
     String activeId,
     Map<String, SessionRunStatus> runStates,
-    int claims,
-  ) {
+    int claims, {
+
+    /// False for the keyboard walk ([_handleKey] runs outside build, where
+    /// watching would throw); true from the render.
+    bool listen = true,
+  }) {
     switch (filter) {
       case SessionFilter.all:
         return true;
@@ -513,9 +911,13 @@ class SessionColumn extends ConsumerWidget {
         // the daemon limiter's budget. Rows still resolving count as 0
         // until their slot lands.
         final changes =
-            ref
-                .watch(needsReviewPendingChangesProvider(session.id))
-                .valueOrNull ??
+            (listen
+                ? ref
+                      .watch(needsReviewPendingChangesProvider(session.id))
+                      .valueOrNull
+                : ref
+                      .read(needsReviewPendingChangesProvider(session.id))
+                      .valueOrNull) ??
             0;
         return sessionNeedsReview(
           pendingChanges: changes,
@@ -559,10 +961,32 @@ class SessionColumn extends ConsumerWidget {
             ),
           ),
           const Spacer(),
-          _NewSessionButton(
-            palette: palette,
-            onPressed: () => _requestNewSession(context, ref),
-            keyName: 'session-new',
+          // Scoped search hand-off (owner spec 2026-12-26): same seam the
+          // sessions tab uses — /tools/search with SearchScope.sessions
+          // riding as `extra` (core/router.dart goToolSearchScoped).
+          IconButton(
+            key: const ValueKey('session-search'),
+            tooltip: 'search sessions',
+            icon: const Icon(Icons.search, size: 18),
+            color: palette.primary,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            padding: EdgeInsets.zero,
+            onPressed: () => context.goToolSearchScoped(SearchScope.sessions),
+          ),
+          // `+` rework (owner spec 2026-12-26): bigger plus glyph replaces
+          // the compact `+ new` chip; same action (opens the new-session
+          // modal browser, key `session-new` kept for the modal tests).
+          Semantics(
+            button: true,
+            label: 'new session',
+            child: InkWell(
+              key: const ValueKey('session-new'),
+              onTap: () => _requestNewSession(context, ref),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Icon(Icons.add, size: 22, color: palette.primary),
+              ),
+            ),
           ),
           // `<<` collapse affordance (owner pick 2026-12-26, mockup 203 puts
           // it in the sidebar header): wired to the shell's
@@ -593,7 +1017,13 @@ class SessionColumn extends ConsumerWidget {
     );
   }
 
-  Widget _filterRow(WidgetRef ref, AppPalette palette, SessionFilter current) {
+  Widget _filterRow(
+    BuildContext context,
+    WidgetRef ref,
+    AppPalette palette,
+    SessionFilter current,
+    String originFilter,
+  ) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       // Wrap, not Row: at the 240px minimum column width the three pills do
@@ -601,6 +1031,7 @@ class SessionColumn extends ConsumerWidget {
       child: Wrap(
         spacing: 6,
         runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final filter in SessionFilter.values)
             _FilterPill(
@@ -611,6 +1042,70 @@ class SessionColumn extends ConsumerWidget {
               onTap: () =>
                   ref.read(sessionFilterProvider.notifier).state = filter,
             ),
+          // Origin filter (consolidation wave A, owner default ruling
+          // 2026-12-26): ported from the sessions tab (gap #1). Daemon-side
+          // filtering — the dropdown writes through
+          // [SessionNotifier.setOriginFilter], which refetches the list with
+          // the origin query param; no client-side predicate here. A
+          // PopupMenuButton (not DropdownButton — its internal IndexedStack
+          // collides with the pinned session-info-overlay IndexedStack, the
+          // same substitution the tab made).
+          PopupMenuButton<String>(
+            key: const ValueKey('session-origin-filter'),
+            tooltip: 'origin filter',
+            color: palette.surfaceAlt,
+            padding: EdgeInsets.zero,
+            initialValue: originFilter,
+            onSelected: (mode) => unawaited(
+              ref.read(sessionProvider.notifier).setOriginFilter(mode),
+            ),
+            itemBuilder: (context) => [
+              for (final mode in originFilterModes)
+                PopupMenuItem<String>(
+                  value: mode,
+                  height: 32,
+                  child: Text(
+                    'origin: $mode',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: mode == originFilter
+                          ? palette.primary
+                          : palette.textPrimary,
+                    ),
+                  ),
+                ),
+            ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: originFilter == 'all'
+                      ? palette.primary
+                      : palette.border,
+                ),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'origin: $originFilter',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: originFilter == 'all'
+                          ? palette.primary
+                          : palette.textMuted,
+                    ),
+                  ),
+                  Icon(
+                    Icons.arrow_drop_down,
+                    size: 14,
+                    color: palette.textMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -675,6 +1170,20 @@ class SessionColumn extends ConsumerWidget {
     // `Project?` lookup happens inside _groupHeader via [ref], see below.
 
     final children = <Widget>[];
+    // M14 keyboard cursor: the visible-row index the Focus handler walks,
+    // recomputed from the same grouping/collapse state (the tab's rule — the
+    // cursor must never point at a hidden row).
+    final visibleRows = _visibleRows(groups, collapsed);
+    if (_selectedIndex >= visibleRows.length) {
+      _selectedIndex = visibleRows.isEmpty ? 0 : visibleRows.length - 1;
+    }
+    final keyboardRowId =
+        (visibleRows.isNotEmpty &&
+            _selectedIndex >= 0 &&
+            _selectedIndex < visibleRows.length)
+        ? visibleRows[_selectedIndex].session?.id
+        : null;
+
     for (final group in groups) {
       final seen = (usedLabels[group.label] ?? 0) + 1;
       usedLabels[group.label] = seen;
@@ -700,8 +1209,18 @@ class SessionColumn extends ConsumerWidget {
             key: ValueKey('session-row-${session.id}'),
             session: session,
             selected: session.id == activeId,
+            keyboardSelected: session.id == keyboardRowId,
             onTap: () =>
                 ref.read(activeSessionProvider.notifier).state = session,
+            onLongPress: () => _showContextMenu(context, ref, palette, session),
+            onSecondaryTapUp: (details) => _showContextMenu(
+              context,
+              ref,
+              palette,
+              session,
+              position: details.globalPosition,
+            ),
+            onInfo: () => unawaited(showSessionDetailDialog(context, session)),
           ),
         );
       }
@@ -945,21 +1464,40 @@ class _NewSessionButton extends StatelessWidget {
   }
 }
 
-/// One session row: status dot, ellipsised name, `N msgs · when` sub-line.
+/// One session row: status dot, ellipsised name, `N msgs · when` sub-line,
+/// hover `i` detail affordance.
 ///
 /// Selected rows take the `surfaceAlt` wash plus a 3px `primary` left rule,
 /// and expose `Semantics(selected: true)` (the web `aria-current` equivalent).
+/// The M14 keyboard cursor ([keyboardSelected]) takes the same wash without
+/// the rule, mirroring the tab's header-cursor treatment.
+///
+/// Wave A (2026-12-26): long-press (touch), right-click (desktop, AX-1) and
+/// the keyboard context-menu key (handled in the column's Focus) all open the
+/// row context menu; the hover `i` opens the per-session detail dialog
+/// (session_detail_dialog.dart).
 class _SessionRow extends ConsumerWidget {
   const _SessionRow({
     super.key,
     required this.session,
     required this.selected,
+    required this.keyboardSelected,
     required this.onTap,
+    required this.onLongPress,
+    required this.onSecondaryTapUp,
+    required this.onInfo,
   });
 
   final Session session;
   final bool selected;
+
+  /// The M14 keyboard cursor sits on this row (highlight, no selection
+  /// semantics — the cursor is transient navigation state).
+  final bool keyboardSelected;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final GestureTapUpCallback onSecondaryTapUp;
+  final VoidCallback onInfo;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -978,52 +1516,73 @@ class _SessionRow extends ConsumerWidget {
       button: true,
       child: InkWell(
         onTap: onTap,
-        child: Container(
-          height: kSessionRowHeight,
-          decoration: BoxDecoration(
-            color: selected ? palette.surfaceAlt : null,
-            border: Border(
-              left: BorderSide(
-                color: selected
-                    ? palette.primary
-                    : CyberpunkColors.blackTransparent(0.0),
-                width: kSessionRowRuleWidth,
-              ),
-            ),
-          ),
-          padding: const EdgeInsets.only(left: 9, right: 10, top: 7, bottom: 7),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              _statusDot(palette, runStatus),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: selected
-                            ? palette.textPrimary
-                            : palette.textPrimary.withValues(alpha: 0.88),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      meta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 10, color: palette.textMuted),
-                    ),
-                  ],
+        // AX-1 (qa-theme-ux-findings.md): the context menu (rename / archive /
+        // copy id / delete permanently) must not be long-press-only. Desktop
+        // users get right-click; keyboard users get the context-menu key /
+        // Ctrl+M on the cursor row (the column's Focus handler). Long-press
+        // stays for touch.
+        onLongPress: onLongPress,
+        onSecondaryTapUp: onSecondaryTapUp,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.basic,
+          child: Container(
+            height: kSessionRowHeight,
+            decoration: BoxDecoration(
+              color: selected || keyboardSelected ? palette.surfaceAlt : null,
+              border: Border(
+                left: BorderSide(
+                  color: selected
+                      ? palette.primary
+                      : CyberpunkColors.blackTransparent(0.0),
+                  width: kSessionRowRuleWidth,
                 ),
               ),
-            ],
+            ),
+            padding: const EdgeInsets.only(
+              left: 9,
+              right: 4,
+              top: 7,
+              bottom: 7,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _statusDot(palette, runStatus),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: selected
+                              ? palette.textPrimary
+                              : palette.textPrimary.withValues(alpha: 0.88),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Hover `i` (mockup 101 #7): per-session detail dialog over
+                // the chat pane. Visible while the pointer hovers the row.
+                _RowInfoButton(palette: palette, onInfo: onInfo),
+              ],
+            ),
           ),
         ),
       ),
@@ -1043,6 +1602,57 @@ class _SessionRow extends ConsumerWidget {
       width: 6,
       height: 6,
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
+}
+
+/// The row's hover `i` detail affordance (mockup 101 #7): fades in while the
+/// pointer hovers the ROW (tracked here on a full-row MouseRegion so the
+/// hover works regardless of where over the row the pointer sits — a
+/// MouseRegion on the `i` itself would never fire: the button is
+/// zero-sized while hidden). Opens the per-session detail dialog.
+class _RowInfoButton extends StatefulWidget {
+  const _RowInfoButton({required this.palette, required this.onInfo});
+
+  final AppPalette palette;
+  final VoidCallback onInfo;
+
+  @override
+  State<_RowInfoButton> createState() => _RowInfoButtonState();
+}
+
+class _RowInfoButtonState extends State<_RowInfoButton> {
+  bool _hovering = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = widget.palette;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovering = true),
+      onExit: (_) => setState(() => _hovering = false),
+      child: AnimatedOpacity(
+        opacity: _hovering ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 120),
+        child: Semantics(
+          button: true,
+          label: 'session details',
+          child: InkWell(
+            key: const ValueKey('session-row-info'),
+            onTap: _hovering ? widget.onInfo : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              child: Text(
+                'i',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontStyle: FontStyle.italic,
+                  color: palette.textMuted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

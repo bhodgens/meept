@@ -141,6 +141,16 @@ _$TaskImpl _$$TaskImplFromJson(Map<String, dynamic> json) => _$TaskImpl(
   steps: (json['steps'] as List<dynamic>?)
       ?.map((e) => TaskStep.fromJson(e as Map<String, dynamic>))
       .toList(),
+  projectDir: json['project_dir'] as String?,
+  goalId: json['goal_id'] as String?,
+  tokenUsage: (json['token_usage'] as num?)?.toInt(),
+  linkedSessions: (json['linked_sessions'] as List<dynamic>?)
+      ?.map((e) => e as String)
+      .toList(),
+  planId: json['plan_id'] as String?,
+  startedAt: json['started_at'] == null
+      ? null
+      : DateTime.parse(json['started_at'] as String),
 );
 
 Map<String, dynamic> _$$TaskImplToJson(_$TaskImpl instance) =>
@@ -159,6 +169,12 @@ Map<String, dynamic> _$$TaskImplToJson(_$TaskImpl instance) =>
       'completed_jobs': instance.completedJobs,
       'failed_jobs': instance.failedJobs,
       'steps': instance.steps,
+      'project_dir': instance.projectDir,
+      'goal_id': instance.goalId,
+      'token_usage': instance.tokenUsage,
+      'linked_sessions': instance.linkedSessions,
+      'plan_id': instance.planId,
+      'started_at': instance.startedAt?.toIso8601String(),
     };
 
 _$TaskStepImpl _$$TaskStepImplFromJson(Map<String, dynamic> json) =>
@@ -346,6 +362,7 @@ _$PlanImpl _$$PlanImplFromJson(Map<String, dynamic> json) => _$PlanImpl(
   confirmedBy: json['confirmed_by'] as String?,
   taskID: json['task_id'] as String?,
   sourceSession: json['source_session'] as String?,
+  goalId: json['goal_id'] as String?,
   revisionCount: (json['revision_count'] as num?)?.toInt() ?? 0,
   phases:
       (json['phases'] as List<dynamic>?)
@@ -370,6 +387,7 @@ Map<String, dynamic> _$$PlanImplToJson(_$PlanImpl instance) =>
       'confirmed_by': instance.confirmedBy,
       'task_id': instance.taskID,
       'source_session': instance.sourceSession,
+      'goal_id': instance.goalId,
       'revision_count': instance.revisionCount,
       'phases': instance.phases,
     };

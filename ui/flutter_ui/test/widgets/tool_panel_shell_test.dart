@@ -525,7 +525,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('command palette'), findsOneWidget);
-      expect(find.text('chat'), findsOneWidget);
+      // Wave B (2026-12-26): the chat section's palette row is labelled
+      // 'sessions'; no 'chat' row exists.
+      expect(find.text('chat'), findsNothing);
+      expect(find.text('sessions'), findsWidgets);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
@@ -533,6 +536,7 @@ void main() {
       // Palette dismissed, panel untouched.
       expect(find.text('command palette'), findsNothing);
       expect(find.text('chat'), findsNothing);
+      expect(find.text('sessions'), findsNothing);
       expect(find.text('chat home marker'), findsNothing);
       expect(find.text('probe'), findsOneWidget);
     });

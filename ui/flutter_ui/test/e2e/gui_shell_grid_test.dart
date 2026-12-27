@@ -215,8 +215,11 @@ void main() {
         'tab outlives the shell instance', (tester) async {
       final (r, container) = await pumpShell(tester);
 
-      // Pick the tools tab in the drawer.
-      await tester.tap(find.text('tools'));
+      // Wave B (2026-12-26): the drawer is the 5-tab surface (session |
+      // plans | trace | tasks | changes). This harness stubs the drawer
+      // (drawer: SizedBox.shrink), so pick the tab through the provider —
+      // the same seam _selectDrawerTab writes — instead of tapping a pill.
+      container.read(guiDrawerTabProvider.notifier).state = ContextTab.trace;
       await tester.pump();
       final before = container.read(guiDrawerTabProvider);
 

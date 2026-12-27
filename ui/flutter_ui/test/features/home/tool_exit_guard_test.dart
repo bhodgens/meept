@@ -179,10 +179,12 @@ Future<void> _pickTool(WidgetTester tester, String tool) async {
 /// Taps the [label] section entry on the shell's navigation rail.
 Future<void> _tapSection(WidgetTester tester, String label) async {
   await tester.tap(
-    find.descendant(
-      of: find.byKey(kRailContainerKey),
-      matching: find.text(label),
-    ),
+    find
+        .descendant(
+          of: find.byKey(kRailContainerKey),
+          matching: find.text(label),
+        )
+        .last,
   );
   await tester.pumpAndSettle();
 }

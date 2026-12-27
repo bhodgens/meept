@@ -805,8 +805,14 @@ mixin _$Session {
   @JsonKey(name: 'leaf_message_id')
   int? get leafMessageId => throw _privateConstructorUsedError;
 
-  /// Backend field: total persisted message count (issue #283). Served on the
-  /// LIST payload only; null when an older daemon omits the key.
+  /// Backend field: total persisted message count (issue #283). The list
+  /// endpoint carries it on EVERY row from one store call, so the session
+  /// column renders `N msgs` without a per-row count request (the N+1 this
+  /// replaced).
+  ///
+  /// NULLABLE ON PURPOSE: an older daemon omits the key entirely. Null then
+  /// means "unknown", and the row HIDES the count instead of falling back
+  /// to a per-session fetch. 0 is a real value and renders as `0 msgs`.
   @JsonKey(name: 'message_count')
   int? get messageCount => throw _privateConstructorUsedError;
 
@@ -1260,8 +1266,14 @@ class _$SessionImpl extends _Session {
   @JsonKey(name: 'leaf_message_id')
   final int? leafMessageId;
 
-  /// Backend field: total persisted message count (issue #283). Served on the
-  /// LIST payload only; null when an older daemon omits the key.
+  /// Backend field: total persisted message count (issue #283). The list
+  /// endpoint carries it on EVERY row from one store call, so the session
+  /// column renders `N msgs` without a per-row count request (the N+1 this
+  /// replaced).
+  ///
+  /// NULLABLE ON PURPOSE: an older daemon omits the key entirely. Null then
+  /// means "unknown", and the row HIDES the count instead of falling back
+  /// to a per-session fetch. 0 is a real value and renders as `0 msgs`.
   @override
   @JsonKey(name: 'message_count')
   final int? messageCount;
@@ -1316,7 +1328,7 @@ class _$SessionImpl extends _Session {
 
   @JsonKey(ignore: true)
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     runtimeType,
     id,
     title,
@@ -1337,7 +1349,7 @@ class _$SessionImpl extends _Session {
     detectionContext,
     leafMessageId,
     messageCount,
-  );
+  ]);
 
   @JsonKey(ignore: true)
   @override
@@ -1452,7 +1464,14 @@ abstract class _Session extends Session {
   @JsonKey(name: 'leaf_message_id')
   int? get leafMessageId;
   @override
-  /// Backend field: total persisted message count (issue #283).
+  /// Backend field: total persisted message count (issue #283). The list
+  /// endpoint carries it on EVERY row from one store call, so the session
+  /// column renders `N msgs` without a per-row count request (the N+1 this
+  /// replaced).
+  ///
+  /// NULLABLE ON PURPOSE: an older daemon omits the key entirely. Null then
+  /// means "unknown", and the row HIDES the count instead of falling back
+  /// to a per-session fetch. 0 is a real value and renders as `0 msgs`.
   @JsonKey(name: 'message_count')
   int? get messageCount;
   @override
@@ -1494,7 +1513,28 @@ mixin _$Task {
   int? get completedJobs => throw _privateConstructorUsedError;
   @JsonKey(name: 'failed_jobs')
   int? get failedJobs => throw _privateConstructorUsedError;
-  List<TaskStep>? get steps => throw _privateConstructorUsedError;
+  List<TaskStep>? get steps =>
+      throw _privateConstructorUsedError; // 302-tree-outline introspection fields (additive; absent keys decode
+  // to defaults so legacy rows parse unchanged). Wire shape:
+  // internal/task/task.go:49 (project_dir, goal_id, assigned_agent —
+  // the last already normalised into agent_id above — token_usage)
+  // and internal/plan/plan.go:65 (task_id, goal_id on the plan side).
+  @JsonKey(name: 'project_dir')
+  String? get projectDir => throw _privateConstructorUsedError;
+  @JsonKey(name: 'goal_id')
+  String? get goalId => throw _privateConstructorUsedError;
+  @JsonKey(name: 'token_usage')
+  int? get tokenUsage => throw _privateConstructorUsedError;
+  @JsonKey(name: 'linked_sessions')
+  List<String>? get linkedSessions => throw _privateConstructorUsedError; // Plan join fields: the task document does not carry plan_id, but the
+  // plan rows do (task_id + goal_id), so the pane joins planProvider
+  // rows onto tasks via these. goalId above is the shared join key;
+  // planPhase records which phase the plan assigned this task's work to
+  // (plan.phase on the wire, empty on most rows).
+  @JsonKey(name: 'plan_id')
+  String? get planId => throw _privateConstructorUsedError;
+  @JsonKey(name: 'started_at')
+  DateTime? get startedAt => throw _privateConstructorUsedError;
 
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
   @JsonKey(ignore: true)
@@ -1521,6 +1561,12 @@ abstract class $TaskCopyWith<$Res> {
     @JsonKey(name: 'completed_jobs') int? completedJobs,
     @JsonKey(name: 'failed_jobs') int? failedJobs,
     List<TaskStep>? steps,
+    @JsonKey(name: 'project_dir') String? projectDir,
+    @JsonKey(name: 'goal_id') String? goalId,
+    @JsonKey(name: 'token_usage') int? tokenUsage,
+    @JsonKey(name: 'linked_sessions') List<String>? linkedSessions,
+    @JsonKey(name: 'plan_id') String? planId,
+    @JsonKey(name: 'started_at') DateTime? startedAt,
   });
 }
 
@@ -1551,6 +1597,12 @@ class _$TaskCopyWithImpl<$Res, $Val extends Task>
     Object? completedJobs = freezed,
     Object? failedJobs = freezed,
     Object? steps = freezed,
+    Object? projectDir = freezed,
+    Object? goalId = freezed,
+    Object? tokenUsage = freezed,
+    Object? linkedSessions = freezed,
+    Object? planId = freezed,
+    Object? startedAt = freezed,
   }) {
     return _then(
       _value.copyWith(
@@ -1610,6 +1662,30 @@ class _$TaskCopyWithImpl<$Res, $Val extends Task>
                 ? _value.steps
                 : steps // ignore: cast_nullable_to_non_nullable
                       as List<TaskStep>?,
+            projectDir: freezed == projectDir
+                ? _value.projectDir
+                : projectDir // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            goalId: freezed == goalId
+                ? _value.goalId
+                : goalId // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            tokenUsage: freezed == tokenUsage
+                ? _value.tokenUsage
+                : tokenUsage // ignore: cast_nullable_to_non_nullable
+                      as int?,
+            linkedSessions: freezed == linkedSessions
+                ? _value.linkedSessions
+                : linkedSessions // ignore: cast_nullable_to_non_nullable
+                      as List<String>?,
+            planId: freezed == planId
+                ? _value.planId
+                : planId // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            startedAt: freezed == startedAt
+                ? _value.startedAt
+                : startedAt // ignore: cast_nullable_to_non_nullable
+                      as DateTime?,
           )
           as $Val,
     );
@@ -1639,6 +1715,12 @@ abstract class _$$TaskImplCopyWith<$Res> implements $TaskCopyWith<$Res> {
     @JsonKey(name: 'completed_jobs') int? completedJobs,
     @JsonKey(name: 'failed_jobs') int? failedJobs,
     List<TaskStep>? steps,
+    @JsonKey(name: 'project_dir') String? projectDir,
+    @JsonKey(name: 'goal_id') String? goalId,
+    @JsonKey(name: 'token_usage') int? tokenUsage,
+    @JsonKey(name: 'linked_sessions') List<String>? linkedSessions,
+    @JsonKey(name: 'plan_id') String? planId,
+    @JsonKey(name: 'started_at') DateTime? startedAt,
   });
 }
 
@@ -1666,6 +1748,12 @@ class __$$TaskImplCopyWithImpl<$Res>
     Object? completedJobs = freezed,
     Object? failedJobs = freezed,
     Object? steps = freezed,
+    Object? projectDir = freezed,
+    Object? goalId = freezed,
+    Object? tokenUsage = freezed,
+    Object? linkedSessions = freezed,
+    Object? planId = freezed,
+    Object? startedAt = freezed,
   }) {
     return _then(
       _$TaskImpl(
@@ -1725,6 +1813,30 @@ class __$$TaskImplCopyWithImpl<$Res>
             ? _value._steps
             : steps // ignore: cast_nullable_to_non_nullable
                   as List<TaskStep>?,
+        projectDir: freezed == projectDir
+            ? _value.projectDir
+            : projectDir // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        goalId: freezed == goalId
+            ? _value.goalId
+            : goalId // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        tokenUsage: freezed == tokenUsage
+            ? _value.tokenUsage
+            : tokenUsage // ignore: cast_nullable_to_non_nullable
+                  as int?,
+        linkedSessions: freezed == linkedSessions
+            ? _value._linkedSessions
+            : linkedSessions // ignore: cast_nullable_to_non_nullable
+                  as List<String>?,
+        planId: freezed == planId
+            ? _value.planId
+            : planId // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        startedAt: freezed == startedAt
+            ? _value.startedAt
+            : startedAt // ignore: cast_nullable_to_non_nullable
+                  as DateTime?,
       ),
     );
   }
@@ -1748,8 +1860,15 @@ class _$TaskImpl extends _Task {
     @JsonKey(name: 'completed_jobs') this.completedJobs,
     @JsonKey(name: 'failed_jobs') this.failedJobs,
     final List<TaskStep>? steps,
+    @JsonKey(name: 'project_dir') this.projectDir,
+    @JsonKey(name: 'goal_id') this.goalId,
+    @JsonKey(name: 'token_usage') this.tokenUsage,
+    @JsonKey(name: 'linked_sessions') final List<String>? linkedSessions,
+    @JsonKey(name: 'plan_id') this.planId,
+    @JsonKey(name: 'started_at') this.startedAt,
   }) : _metadata = metadata,
        _steps = steps,
+       _linkedSessions = linkedSessions,
        super._();
 
   factory _$TaskImpl.fromJson(Map<String, dynamic> json) =>
@@ -1813,9 +1932,46 @@ class _$TaskImpl extends _Task {
     return EqualUnmodifiableListView(value);
   }
 
+  // 302-tree-outline introspection fields (additive; absent keys decode
+  // to defaults so legacy rows parse unchanged). Wire shape:
+  // internal/task/task.go:49 (project_dir, goal_id, assigned_agent —
+  // the last already normalised into agent_id above — token_usage)
+  // and internal/plan/plan.go:65 (task_id, goal_id on the plan side).
+  @override
+  @JsonKey(name: 'project_dir')
+  final String? projectDir;
+  @override
+  @JsonKey(name: 'goal_id')
+  final String? goalId;
+  @override
+  @JsonKey(name: 'token_usage')
+  final int? tokenUsage;
+  final List<String>? _linkedSessions;
+  @override
+  @JsonKey(name: 'linked_sessions')
+  List<String>? get linkedSessions {
+    final value = _linkedSessions;
+    if (value == null) return null;
+    if (_linkedSessions is EqualUnmodifiableListView) return _linkedSessions;
+    // ignore: implicit_dynamic_type
+    return EqualUnmodifiableListView(value);
+  }
+
+  // Plan join fields: the task document does not carry plan_id, but the
+  // plan rows do (task_id + goal_id), so the pane joins planProvider
+  // rows onto tasks via these. goalId above is the shared join key;
+  // planPhase records which phase the plan assigned this task's work to
+  // (plan.phase on the wire, empty on most rows).
+  @override
+  @JsonKey(name: 'plan_id')
+  final String? planId;
+  @override
+  @JsonKey(name: 'started_at')
+  final DateTime? startedAt;
+
   @override
   String toString() {
-    return 'Task(id: $id, title: $title, description: $description, status: $status, agentId: $agentId, sessionId: $sessionId, createdAt: $createdAt, updatedAt: $updatedAt, completedAt: $completedAt, metadata: $metadata, totalJobs: $totalJobs, completedJobs: $completedJobs, failedJobs: $failedJobs, steps: $steps)';
+    return 'Task(id: $id, title: $title, description: $description, status: $status, agentId: $agentId, sessionId: $sessionId, createdAt: $createdAt, updatedAt: $updatedAt, completedAt: $completedAt, metadata: $metadata, totalJobs: $totalJobs, completedJobs: $completedJobs, failedJobs: $failedJobs, steps: $steps, projectDir: $projectDir, goalId: $goalId, tokenUsage: $tokenUsage, linkedSessions: $linkedSessions, planId: $planId, startedAt: $startedAt)';
   }
 
   @override
@@ -1844,12 +2000,24 @@ class _$TaskImpl extends _Task {
                 other.completedJobs == completedJobs) &&
             (identical(other.failedJobs, failedJobs) ||
                 other.failedJobs == failedJobs) &&
-            const DeepCollectionEquality().equals(other._steps, _steps));
+            const DeepCollectionEquality().equals(other._steps, _steps) &&
+            (identical(other.projectDir, projectDir) ||
+                other.projectDir == projectDir) &&
+            (identical(other.goalId, goalId) || other.goalId == goalId) &&
+            (identical(other.tokenUsage, tokenUsage) ||
+                other.tokenUsage == tokenUsage) &&
+            const DeepCollectionEquality().equals(
+              other._linkedSessions,
+              _linkedSessions,
+            ) &&
+            (identical(other.planId, planId) || other.planId == planId) &&
+            (identical(other.startedAt, startedAt) ||
+                other.startedAt == startedAt));
   }
 
   @JsonKey(ignore: true)
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     runtimeType,
     id,
     title,
@@ -1865,7 +2033,13 @@ class _$TaskImpl extends _Task {
     completedJobs,
     failedJobs,
     const DeepCollectionEquality().hash(_steps),
-  );
+    projectDir,
+    goalId,
+    tokenUsage,
+    const DeepCollectionEquality().hash(_linkedSessions),
+    planId,
+    startedAt,
+  ]);
 
   @JsonKey(ignore: true)
   @override
@@ -1895,6 +2069,12 @@ abstract class _Task extends Task {
     @JsonKey(name: 'completed_jobs') final int? completedJobs,
     @JsonKey(name: 'failed_jobs') final int? failedJobs,
     final List<TaskStep>? steps,
+    @JsonKey(name: 'project_dir') final String? projectDir,
+    @JsonKey(name: 'goal_id') final String? goalId,
+    @JsonKey(name: 'token_usage') final int? tokenUsage,
+    @JsonKey(name: 'linked_sessions') final List<String>? linkedSessions,
+    @JsonKey(name: 'plan_id') final String? planId,
+    @JsonKey(name: 'started_at') final DateTime? startedAt,
   }) = _$TaskImpl;
   const _Task._() : super._();
 
@@ -1940,6 +2120,32 @@ abstract class _Task extends Task {
   int? get failedJobs;
   @override
   List<TaskStep>? get steps;
+  @override // 302-tree-outline introspection fields (additive; absent keys decode
+  // to defaults so legacy rows parse unchanged). Wire shape:
+  // internal/task/task.go:49 (project_dir, goal_id, assigned_agent —
+  // the last already normalised into agent_id above — token_usage)
+  // and internal/plan/plan.go:65 (task_id, goal_id on the plan side).
+  @JsonKey(name: 'project_dir')
+  String? get projectDir;
+  @override
+  @JsonKey(name: 'goal_id')
+  String? get goalId;
+  @override
+  @JsonKey(name: 'token_usage')
+  int? get tokenUsage;
+  @override
+  @JsonKey(name: 'linked_sessions')
+  List<String>? get linkedSessions;
+  @override // Plan join fields: the task document does not carry plan_id, but the
+  // plan rows do (task_id + goal_id), so the pane joins planProvider
+  // rows onto tasks via these. goalId above is the shared join key;
+  // planPhase records which phase the plan assigned this task's work to
+  // (plan.phase on the wire, empty on most rows).
+  @JsonKey(name: 'plan_id')
+  String? get planId;
+  @override
+  @JsonKey(name: 'started_at')
+  DateTime? get startedAt;
   @override
   @JsonKey(ignore: true)
   _$$TaskImplCopyWith<_$TaskImpl> get copyWith =>
@@ -4034,7 +4240,12 @@ mixin _$Plan {
   @JsonKey(name: 'task_id')
   String? get taskID => throw _privateConstructorUsedError;
   @JsonKey(name: 'source_session')
-  String? get sourceSession => throw _privateConstructorUsedError;
+  String? get sourceSession => throw _privateConstructorUsedError; // 302-tree-outline plan/task join (internal/plan/plan.go:69): the
+  // goal a plan fulfills; tasks carry the same key, so the drawer's
+  // tasks tab groups tasks under their plan via goal_id. Absent on
+  // legacy rows ('no goal' is legacy-legal) — decodes to null.
+  @JsonKey(name: 'goal_id')
+  String? get goalId => throw _privateConstructorUsedError;
   @JsonKey(name: 'revision_count')
   int get revisionCount => throw _privateConstructorUsedError;
   List<PlanPhase> get phases => throw _privateConstructorUsedError;
@@ -4064,6 +4275,7 @@ abstract class $PlanCopyWith<$Res> {
     @JsonKey(name: 'confirmed_by') String? confirmedBy,
     @JsonKey(name: 'task_id') String? taskID,
     @JsonKey(name: 'source_session') String? sourceSession,
+    @JsonKey(name: 'goal_id') String? goalId,
     @JsonKey(name: 'revision_count') int revisionCount,
     List<PlanPhase> phases,
   });
@@ -4096,6 +4308,7 @@ class _$PlanCopyWithImpl<$Res, $Val extends Plan>
     Object? confirmedBy = freezed,
     Object? taskID = freezed,
     Object? sourceSession = freezed,
+    Object? goalId = freezed,
     Object? revisionCount = null,
     Object? phases = null,
   }) {
@@ -4157,6 +4370,10 @@ class _$PlanCopyWithImpl<$Res, $Val extends Plan>
                 ? _value.sourceSession
                 : sourceSession // ignore: cast_nullable_to_non_nullable
                       as String?,
+            goalId: freezed == goalId
+                ? _value.goalId
+                : goalId // ignore: cast_nullable_to_non_nullable
+                      as String?,
             revisionCount: null == revisionCount
                 ? _value.revisionCount
                 : revisionCount // ignore: cast_nullable_to_non_nullable
@@ -4194,6 +4411,7 @@ abstract class _$$PlanImplCopyWith<$Res> implements $PlanCopyWith<$Res> {
     @JsonKey(name: 'confirmed_by') String? confirmedBy,
     @JsonKey(name: 'task_id') String? taskID,
     @JsonKey(name: 'source_session') String? sourceSession,
+    @JsonKey(name: 'goal_id') String? goalId,
     @JsonKey(name: 'revision_count') int revisionCount,
     List<PlanPhase> phases,
   });
@@ -4223,6 +4441,7 @@ class __$$PlanImplCopyWithImpl<$Res>
     Object? confirmedBy = freezed,
     Object? taskID = freezed,
     Object? sourceSession = freezed,
+    Object? goalId = freezed,
     Object? revisionCount = null,
     Object? phases = null,
   }) {
@@ -4284,6 +4503,10 @@ class __$$PlanImplCopyWithImpl<$Res>
             ? _value.sourceSession
             : sourceSession // ignore: cast_nullable_to_non_nullable
                   as String?,
+        goalId: freezed == goalId
+            ? _value.goalId
+            : goalId // ignore: cast_nullable_to_non_nullable
+                  as String?,
         revisionCount: null == revisionCount
             ? _value.revisionCount
             : revisionCount // ignore: cast_nullable_to_non_nullable
@@ -4315,6 +4538,7 @@ class _$PlanImpl implements _Plan {
     @JsonKey(name: 'confirmed_by') this.confirmedBy,
     @JsonKey(name: 'task_id') this.taskID,
     @JsonKey(name: 'source_session') this.sourceSession,
+    @JsonKey(name: 'goal_id') this.goalId,
     @JsonKey(name: 'revision_count') this.revisionCount = 0,
     final List<PlanPhase> phases = const [],
   }) : _phases = phases;
@@ -4361,6 +4585,13 @@ class _$PlanImpl implements _Plan {
   @override
   @JsonKey(name: 'source_session')
   final String? sourceSession;
+  // 302-tree-outline plan/task join (internal/plan/plan.go:69): the
+  // goal a plan fulfills; tasks carry the same key, so the drawer's
+  // tasks tab groups tasks under their plan via goal_id. Absent on
+  // legacy rows ('no goal' is legacy-legal) — decodes to null.
+  @override
+  @JsonKey(name: 'goal_id')
+  final String? goalId;
   @override
   @JsonKey(name: 'revision_count')
   final int revisionCount;
@@ -4375,7 +4606,7 @@ class _$PlanImpl implements _Plan {
 
   @override
   String toString() {
-    return 'Plan(id: $id, title: $title, description: $description, filePath: $filePath, projectID: $projectID, state: $state, createdAt: $createdAt, updatedAt: $updatedAt, approvedAt: $approvedAt, confirmedAt: $confirmedAt, approvedBy: $approvedBy, confirmedBy: $confirmedBy, taskID: $taskID, sourceSession: $sourceSession, revisionCount: $revisionCount, phases: $phases)';
+    return 'Plan(id: $id, title: $title, description: $description, filePath: $filePath, projectID: $projectID, state: $state, createdAt: $createdAt, updatedAt: $updatedAt, approvedAt: $approvedAt, confirmedAt: $confirmedAt, approvedBy: $approvedBy, confirmedBy: $confirmedBy, taskID: $taskID, sourceSession: $sourceSession, goalId: $goalId, revisionCount: $revisionCount, phases: $phases)';
   }
 
   @override
@@ -4407,6 +4638,7 @@ class _$PlanImpl implements _Plan {
             (identical(other.taskID, taskID) || other.taskID == taskID) &&
             (identical(other.sourceSession, sourceSession) ||
                 other.sourceSession == sourceSession) &&
+            (identical(other.goalId, goalId) || other.goalId == goalId) &&
             (identical(other.revisionCount, revisionCount) ||
                 other.revisionCount == revisionCount) &&
             const DeepCollectionEquality().equals(other._phases, _phases));
@@ -4430,6 +4662,7 @@ class _$PlanImpl implements _Plan {
     confirmedBy,
     taskID,
     sourceSession,
+    goalId,
     revisionCount,
     const DeepCollectionEquality().hash(_phases),
   );
@@ -4462,6 +4695,7 @@ abstract class _Plan implements Plan {
     @JsonKey(name: 'confirmed_by') final String? confirmedBy,
     @JsonKey(name: 'task_id') final String? taskID,
     @JsonKey(name: 'source_session') final String? sourceSession,
+    @JsonKey(name: 'goal_id') final String? goalId,
     @JsonKey(name: 'revision_count') final int revisionCount,
     final List<PlanPhase> phases,
   }) = _$PlanImpl;
@@ -4506,6 +4740,12 @@ abstract class _Plan implements Plan {
   @override
   @JsonKey(name: 'source_session')
   String? get sourceSession;
+  @override // 302-tree-outline plan/task join (internal/plan/plan.go:69): the
+  // goal a plan fulfills; tasks carry the same key, so the drawer's
+  // tasks tab groups tasks under their plan via goal_id. Absent on
+  // legacy rows ('no goal' is legacy-legal) — decodes to null.
+  @JsonKey(name: 'goal_id')
+  String? get goalId;
   @override
   @JsonKey(name: 'revision_count')
   int get revisionCount;

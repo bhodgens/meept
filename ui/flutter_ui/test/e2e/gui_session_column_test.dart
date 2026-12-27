@@ -20,6 +20,11 @@
 //     pending-claim count, and only that combination is the filter. Pinning
 //     it as a function keeps the three states (none / changes / claims)
 //     testable without scripting two stub endpoints.
+//
+// Consolidation wave A (2026-12-26): rows gained a trailing hover `i`
+// detail-dialog button (session_detail_dialog.dart), so the row-text
+// finders below skip the `i` glyph (see the rowText helper in the
+// message-count group). Keys above are unchanged.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -276,14 +281,21 @@ void main() {
       daemon.enqueueSessionList(countedSessions());
       await pumpSessions(tester, daemon);
 
-      Text rowText(String id) => tester.widget<Text>(
-        find
-            .descendant(
-              of: find.byKey(k('session-row-$id')),
-              matching: find.byType(Text),
-            )
-            .last,
-      );
+      Text rowText(String id) {
+        final texts = tester.widgetList<Text>(
+          find.descendant(
+            of: find.byKey(k('session-row-$id')),
+            matching: find.byType(Text),
+          ),
+        );
+        // Consolidation wave A (2026-12-26): rows carry a trailing hover `i`
+        // detail button after the meta line — take the last CONTENT text
+        // (the `N msgs · when` sub-line), skipping the `i` glyph.
+        final content = texts
+            .where((t) => !(t.data != null && t.data!.trim() == 'i'))
+            .toList();
+        return content.last;
+      }
 
       expect(
         rowText('sess-count-high').data,

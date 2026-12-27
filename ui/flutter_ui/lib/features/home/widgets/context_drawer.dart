@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../models/api_models.dart'
-    show ChatMessage, Plan, PlanPhase, Task, ToolCallRecord;
+import '../../../models/api_models.dart' show Plan, PlanPhase, Task;
 import '../../../providers/providers.dart';
 import '../../overwatch/overwatch_provider.dart';
 import '../../../theme/colors.dart';
@@ -13,13 +12,23 @@ import '../../../theme/typography.dart';
 import '../../../widgets/loading.dart' show LoadingNote;
 import '../tools_dropdown.dart' show openToolFromMenu;
 import 'change_card.dart';
+import 'drawer_session_tab.dart' show DrawerSessionTabBody;
+import 'drawer_tasks_tab.dart' show DrawerTasksTabBody;
+import 'drawer_trace_tab.dart' show DrawerTraceTabBody;
 
 /// GUI-C2: drawer width when open. The shell owns the 0-when-closed half of
 /// the contract (`gui_shell.dart`), so this widget always fills its slot.
 const double kContextDrawerWidth = 340;
 
-/// Drawer tabs, in render order (GUI-C2 / branch 03 orchestrator).
-enum ContextTab { plan, tools, changes }
+/// Drawer tabs, in render order.
+///
+/// Wave B (2026-12-26, session-consolidation owner ruling): the surface is
+/// the 5-tab consolidation shape — `session | plans | trace | tasks |
+/// changes`. `trace` and `tasks` were PROMOTED from session-detail sub-tabs
+/// to top tabs here (no more nesting inside a session body); `tools` folded
+/// away (the tools dropdown stays reachable from the rail/top bar). The
+/// plans/changes bodies are unchanged, re-tabbed.
+enum ContextTab { session, plans, trace, tasks, changes }
 
 /// Stable test handle for the drawer container.
 const Key kContextDrawerKey = ValueKey('context-drawer');
@@ -75,8 +84,10 @@ class ContextDrawer extends ConsumerWidget {
               child: KeyedSubtree(
                 key: contextTabBodyKey(tab),
                 child: switch (tab) {
-                  ContextTab.plan => const _PlanBody(),
-                  ContextTab.tools => const _ToolsBody(),
+                  ContextTab.session => const DrawerSessionTabBody(),
+                  ContextTab.plans => const _PlanBody(),
+                  ContextTab.trace => const DrawerTraceTabBody(),
+                  ContextTab.tasks => const DrawerTasksTabBody(),
                   ContextTab.changes => const _ChangesBody(),
                 },
               ),
@@ -110,20 +121,26 @@ class _DrawerHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
+          // Wave B (2026-12-26): five pills (session | plans | trace | tasks
+          // | changes) no longer fit a 340px drawer at the old sizing, so the
+          // pill strip scrolls horizontally instead of overflowing.
           Expanded(
-            child: Row(
-              children: [
-                for (final value in ContextTab.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: _TabPill(
-                      key: contextTabKey(value),
-                      label: value.name,
-                      selected: value == tab,
-                      onTap: () => onTab(value),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final value in ContextTab.values)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: _TabPill(
+                        key: contextTabKey(value),
+                        label: value.name,
+                        selected: value == tab,
+                        onTap: () => onTab(value),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           // Owner ruling 2026-12-25: the close control is a '>' COLLAPSE
@@ -499,122 +516,14 @@ String? _ownerOf(Plan plan, List<Task> tasks) {
 }
 
 // ---------------------------------------------------------------------------
-// tools tab
+// tools tab (retired, wave B 2026-12-26)
 // ---------------------------------------------------------------------------
 
-/// Current turn's tool calls: the newest message that carries any.
-///
-/// `ChatMessage.toolCalls` is the only tool-call list the GUI receives, and a
-/// `ToolCallRecord` carries no duration — only its `at` stamp — so a row's
-/// duration is the gap to the NEXT call's stamp, the only timing evidence the
-/// wire carries. A row without usable stamps renders `-`, never a guess.
-class _ToolsBody extends ConsumerWidget {
-  const _ToolsBody();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = CyberpunkColors.active;
-    final session = ref.watch(activeSessionProvider);
-    final sessionId = session?.id;
-    final note = Text(
-      'no tool calls this turn',
-      style: CyberpunkTypography.bodySmall.copyWith(
-        color: palette.textMuted,
-        fontSize: 11,
-      ),
-    );
-
-    if (sessionId == null || sessionId.isEmpty) return note;
-
-    final calls = _currentTurnCalls(
-      ref.watch(chatProvider(sessionId)).messages,
-    );
-    if (calls.isEmpty) return note;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < calls.length; i++)
-          _ToolCallRow(
-            name: calls[i].name,
-            target: calls[i].argsSummary,
-            durationMs: _toolDurationMs(calls[i].at, _nextStamp(calls, i)),
-          ),
-      ],
-    );
-  }
-}
-
-List<ToolCallRecord> _currentTurnCalls(List<ChatMessage> messages) {
-  for (final message in messages.reversed) {
-    final calls = message.toolCalls;
-    if (calls != null && calls.isNotEmpty) return calls;
-  }
-  return const [];
-}
-
-String _nextStamp(List<ToolCallRecord> calls, int index) {
-  for (var i = index + 1; i < calls.length; i++) {
-    final at = calls[i].at;
-    if (at.isNotEmpty) return at;
-  }
-  return '';
-}
-
-/// `null` when either stamp is missing or unparseable.
-int? _toolDurationMs(String start, String end) {
-  if (start.isEmpty || end.isEmpty) return null;
-  final from = DateTime.tryParse(start);
-  final to = DateTime.tryParse(end);
-  if (from == null || to == null) return null;
-  final delta = to.difference(from).inMilliseconds;
-  return delta < 0 ? null : delta;
-}
-
-/// name | target | duration, all monospace.
-class _ToolCallRow extends StatelessWidget {
-  const _ToolCallRow({
-    required this.name,
-    required this.target,
-    required this.durationMs,
-  });
-
-  final String name;
-  final String target;
-  final int? durationMs;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = CyberpunkColors.active;
-    final style = CyberpunkTypography.bodySmall.copyWith(
-      fontFamily: 'monospace',
-      fontSize: 10.5,
-    );
-    final duration = durationMs == null ? '-' : '$durationMs ms';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: Row(
-        children: [
-          Text(
-            name.toLowerCase(),
-            style: style.copyWith(color: palette.secondary),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              target.toLowerCase(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: style.copyWith(color: palette.textMuted),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(duration, style: style.copyWith(color: palette.textMuted)),
-        ],
-      ),
-    );
-  }
-}
+// The current-turn tool-call list tab was folded away with the consolidation
+// (owner ruling): the drawer's surface is session | plans | trace | tasks |
+// changes, and tool calls remain visible in the transcript bubbles plus the
+// tools dropdown (rail/top bar). Its body and helpers were deleted with the
+// tab.
 
 // ---------------------------------------------------------------------------
 // changes tab
@@ -622,6 +531,9 @@ class _ToolCallRow extends StatelessWidget {
 
 /// Changes tab: the attention feed's `changes` kind as decision cards, then
 /// the bulk picks.
+///
+/// Wave B (2026-12-26): content unchanged by the consolidation — re-tabbed
+/// from the 3-tab drawer into the 5-tab surface.
 ///
 /// Data source (issue #286): [changeCardsProvider] reads the OW-C2 attention
 /// feed (`attention.list`, kind `changes`) — the pending-changes registry no

@@ -939,6 +939,25 @@ class SdkApiClient {
     }
   }
 
+  /// Returns the raw `steps` array for GET /api/v1/tasks/{id}/steps
+  /// (existing daemon route, internal/comm/http/api_handlers.go
+  /// handleTaskSteps). Callers deserialize via [TaskStepDetail.fromJson].
+  /// The task document embeds no steps on the wire — this is the only
+  /// steps-bearing read.
+  Future<List<Map<String, dynamic>>> getTaskSteps(String id) async {
+    try {
+      final raw = await _get('/api/v1/tasks/$id/steps');
+      final stepsRaw = raw['steps'] as List?;
+      if (stepsRaw == null) return const [];
+      return stepsRaw
+          .whereType<Map>()
+          .map((s) => Map<String, dynamic>.from(s))
+          .toList();
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
   // ----- C2 task-gate twins (06-planning/02) -----
   //
   // Strategic APPROVAL gate lives in tasks.db, not plans.db: these hit
