@@ -102,7 +102,7 @@
     "agent.progress": [
       {
         "file": "internal/agent/acp_executor.go",
-        "line": 462,
+        "line": 463,
         "payload_keys": [
           "agent_id",
           "detail",
@@ -890,7 +890,7 @@
       },
       {
         "file": "internal/agent/plan_approve_resume.go",
-        "line": 206,
+        "line": 220,
         "payload_keys": []
       }
     ],
@@ -914,19 +914,19 @@
       },
       {
         "file": "internal/agent/strategic.go",
-        "line": 1334,
+        "line": 1480,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/strategic.go",
-        "line": 1388,
+        "line": 1534,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/strategic.go",
-        "line": 2574,
+        "line": 2720,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1005,7 +1005,7 @@
     "pair.session_created": [
       {
         "file": "internal/agent/strategic.go",
-        "line": 2223,
+        "line": 2369,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1171,7 +1171,7 @@
     "project.set": [
       {
         "file": "internal/rpc/projects.go",
-        "line": 324,
+        "line": 326,
         "payload_keys": [
           "path",
           "session_id"
@@ -1864,7 +1864,7 @@
     "session.result": [
       {
         "file": "internal/session/session.go",
-        "line": 2093,
+        "line": 2146,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1949,7 +1949,7 @@
     "session.title_updated": [
       {
         "file": "internal/agent/loop_response_guard.go",
-        "line": 425,
+        "line": 519,
         "payload_keys": [
           "description",
           "name",
@@ -1958,7 +1958,7 @@
       },
       {
         "file": "internal/session/session.go",
-        "line": 3060,
+        "line": 3139,
         "payload_keys": []
       }
     ],
@@ -2141,7 +2141,7 @@
     "task.approved": [
       {
         "file": "internal/agent/strategic.go",
-        "line": 2568,
+        "line": 2714,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2258,19 +2258,19 @@
       },
       {
         "file": "internal/agent/strategic.go",
-        "line": 995,
+        "line": 1141,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/strategic.go",
-        "line": 2153,
+        "line": 2299,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/strategic.go",
-        "line": 2165,
+        "line": 2311,
         "payload_keys": [],
         "via_helper": true
       },
@@ -2327,7 +2327,7 @@
     "task.interview": [
       {
         "file": "internal/agent/strategic.go",
-        "line": 1452,
+        "line": 1598,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2386,7 +2386,7 @@
     "task.pending_approval": [
       {
         "file": "internal/agent/strategic.go",
-        "line": 2478,
+        "line": 2624,
         "payload_keys": [],
         "via_helper": true
       },
@@ -2408,13 +2408,13 @@
       },
       {
         "file": "internal/agent/strategic.go",
-        "line": 1325,
+        "line": 1471,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/strategic.go",
-        "line": 1379,
+        "line": 1525,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2448,7 +2448,7 @@
     "task.rejected": [
       {
         "file": "internal/agent/strategic.go",
-        "line": 2617,
+        "line": 2763,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2782,7 +2782,7 @@
     "worker.stop": [
       {
         "file": "internal/session/session.go",
-        "line": 2703,
+        "line": 2782,
         "payload_keys": [
           "action",
           "worker_id"
@@ -2802,7 +2802,7 @@
     "*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 3634,
+        "line": 3637,
         "subscriber_id": "session.sessionID"
       }
     ],
@@ -3634,7 +3634,7 @@
     "session.attach": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.attach",
         "via_handler_table": true
       }
@@ -3642,7 +3642,7 @@
     "session.branch.navigate": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.branch.navigate",
         "via_handler_table": true
       }
@@ -3650,7 +3650,7 @@
     "session.branches.list": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.branches.list",
         "via_handler_table": true
       }
@@ -3658,7 +3658,7 @@
     "session.create": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.create",
         "via_handler_table": true
       }
@@ -3666,7 +3666,7 @@
     "session.delete": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.delete",
         "via_handler_table": true
       }
@@ -3674,7 +3674,7 @@
     "session.detach": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.detach",
         "via_handler_table": true
       }
@@ -3682,7 +3682,7 @@
     "session.fork": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.fork",
         "via_handler_table": true
       }
@@ -3690,7 +3690,7 @@
     "session.generate_description": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.generate_description",
         "via_handler_table": true
       }
@@ -3698,7 +3698,7 @@
     "session.get": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.get",
         "via_handler_table": true
       }
@@ -3706,7 +3706,7 @@
     "session.get_child_tasks": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.get_child_tasks",
         "via_handler_table": true
       }
@@ -3714,7 +3714,7 @@
     "session.get_most_recent": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.get_most_recent",
         "via_handler_table": true
       }
@@ -3722,7 +3722,7 @@
     "session.list": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.list",
         "via_handler_table": true
       }
@@ -3730,7 +3730,7 @@
     "session.messages.get": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.messages.get",
         "via_handler_table": true
       }
@@ -3738,7 +3738,7 @@
     "session.messages.save": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.messages.save",
         "via_handler_table": true
       }
@@ -3746,7 +3746,7 @@
     "session.refresh_title": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.refresh_title",
         "via_handler_table": true
       }
@@ -3888,7 +3888,7 @@
     "session.set_foreground": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.set_foreground",
         "via_handler_table": true
       }
@@ -3896,7 +3896,7 @@
     "session.set_last_user_message": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.set_last_user_message",
         "via_handler_table": true
       }
@@ -3904,7 +3904,7 @@
     "session.set_nofence": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.set_nofence",
         "via_handler_table": true
       }
@@ -3912,7 +3912,7 @@
     "session.stop": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.stop",
         "via_handler_table": true
       }
@@ -3920,7 +3920,7 @@
     "session.thread.current": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.thread.current",
         "via_handler_table": true
       }
@@ -3928,7 +3928,7 @@
     "session.thread.delete": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.thread.delete",
         "via_handler_table": true
       }
@@ -3936,7 +3936,7 @@
     "session.thread.list": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.thread.list",
         "via_handler_table": true
       }
@@ -3944,7 +3944,7 @@
     "session.thread.new": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.thread.new",
         "via_handler_table": true
       }
@@ -3952,7 +3952,7 @@
     "session.thread.switch": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.thread.switch",
         "via_handler_table": true
       }
@@ -3960,7 +3960,7 @@
     "session.tree.get": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.tree.get",
         "via_handler_table": true
       }
@@ -3968,7 +3968,7 @@
     "session.update_description": [
       {
         "file": "internal/session/session.go",
-        "line": 1872,
+        "line": 1925,
         "subscriber_id": "topics:session.update_description",
         "via_handler_table": true
       }
