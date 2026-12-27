@@ -506,6 +506,12 @@ func TestMiddleware_CORSPreflight(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("preflight status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
+	// The browser GUI PATCHes the client config; a preflight that omits PATCH
+	// makes every settings write fail silently in the web build.
+	methods := resp.Header.Get("Access-Control-Allow-Methods")
+	if !strings.Contains(methods, "PATCH") {
+		t.Errorf("Access-Control-Allow-Methods = %q, want it to include PATCH", methods)
+	}
 }
 
 func TestMiddleware_NoCORS(t *testing.T) {

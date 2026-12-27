@@ -2190,7 +2190,11 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 					w.Header().Set("Access-Control-Allow-Credentials", "true")
 				}
 			}
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			// PATCH is required by the browser GUI: client config writes use
+			// PATCH /api/v1/config/client (merge-patch), and a Chrome/flutter
+			// web build behind a localhost origin gets blocked in preflight
+			// when PATCH is missing from this list.
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With")
 			w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID")
 			w.Header().Set("Vary", "Origin") // D13: Prevent cache poisoning via CDN/proxy
