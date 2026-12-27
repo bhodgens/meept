@@ -2802,7 +2802,7 @@
     "*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 3637,
+        "line": 3641,
         "subscriber_id": "session.sessionID"
       }
     ],

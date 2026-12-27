@@ -149,7 +149,7 @@ func TestCompletionHonestyGate(t *testing.T) {
 	}
 	// And it must not be a machine dump: sentinel type names, module paths,
 	// or internal id shapes never reach the user (errors_user.go funnel).
-	for _, vocab := range []string{"ErrNudgeBudget", "internal/agent", "github.com:bhodgens", "nudge_class", "loop.go"} {
+	for _, vocab := range []string{"ErrNudgeBudget", "internal/agent", "github.com/bhodgens", "nudge_class", "loop.go"} {
 		if strings.Contains(combined, vocab) {
 			t.Fatalf("completion-honesty: terminal leaks machine vocab %q:\nerror: %q\nreply: %q", vocab, turnErr, reply)
 		}

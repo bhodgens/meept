@@ -241,7 +241,7 @@ Gate rule: implementation children stay PENDING until 00T reaches TESTS_VALIDATE
 
 Dispatch policy: one `delegate_task` call per wave; wave D is 3 tasks in
 one call; every brief names the ABSOLUTE worktree path as working dir
-(except 05, which works in /Users/bhodgens/meept-voice/tts).
+(except 05, which works in ~/meept-voice/tts).
 
 ## Integration Test Plan
 

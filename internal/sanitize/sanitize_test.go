@@ -20,7 +20,7 @@ func TestErrMessageStripsPaths(t *testing.T) {
 		{
 			name:        "unix abs path",
 			input:       "open /Users/foo/go/src/github.com/bhodgens/meept/secret.go: permission denied",
-			mustNotHave: []string{"/Users/foo", "github.com:bhodgens"},
+			mustNotHave: []string{"/Users/foo", "github.com/bhodgens"},
 			mustHave:    []string{"permission denied"},
 		},
 		{

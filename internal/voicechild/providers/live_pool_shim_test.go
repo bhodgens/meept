@@ -17,9 +17,9 @@ func TestLiveHaruPoolShimLauncher(t *testing.T) {
 		t.Skip("live pool test: set HARU_LIVE_POOL=1")
 	}
 	pool := providers.NewHaruEnginePool(providers.HaruEngineConfig{
-		BinaryPath:   "~/git/meept/scripts/haru_shim_launcher.sh",
+		BinaryPath:   os.Getenv("HOME") + "/git/meept/scripts/haru_shim_launcher.sh",
 		ModelPath:    "socrates:8998",
-		VoiceRef:     "~/git/meept/scripts/haru_shim_reference.wav",
+		VoiceRef:     os.Getenv("HOME") + "/git/meept/scripts/haru_shim_reference.wav",
 		BasePort:     8120,
 		MaxInstances: 1,
 		Temperature:  0.6,

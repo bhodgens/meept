@@ -4,7 +4,7 @@
 # gate then reports phantom failures, e.g. push9 on 2026-12-21).
 #
 # Cron schedule: Sundays 03:17 (off-peak). Also safe to run by hand.
-# Install: crontab line  "17 3 * * 0 ~/git/meept/scripts/go-cache-prune.sh >> ~/Library/Logs/go-cache-prune.log 2>&1"
+# Install: crontab line  "17 3 * * 0 $HOME/git/meept/scripts/go-cache-prune.sh >> $HOME/Library/Logs/go-cache-prune.log 2>&1"
 #
 # Strategy:
 #   1. If free space on /Volumes/tmp is above the floor (default 40G), do

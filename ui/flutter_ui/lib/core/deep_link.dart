@@ -36,9 +36,7 @@ final RegExp _sessionIdRe = RegExp(r'^[A-Za-z0-9-]+$');
 
 /// macOS runner channel that delivers meept:// links into the Dart
 /// listener (registered by MainFlutterWindow; see initDesktopDeepLinkChannel).
-const MethodChannel _deepLinkChannel = MethodChannel(
-  'com.meept/deep_link',
-);
+const MethodChannel _deepLinkChannel = MethodChannel('com.meept/deep_link');
 
 /// Result of resolving a meept://session/<id> deep link (C6).
 class DeepLinkTarget {

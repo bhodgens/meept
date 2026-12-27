@@ -25,6 +25,7 @@ import (
 // rpcCall dials a fresh connection per call and performs one JSON-RPC
 // request over the scratch daemon's Unix socket, using the daemon's framed
 // wire protocol.
+//lint:ignore U1000 -- suite helper convention: kept for scenario variants
 func rpcCall(t *testing.T, s *harness.Stack, method string, params any) (json.RawMessage, error) {
 	t.Helper()
 	conn, err := net.DialTimeout("unix", s.SocketPath, 5*time.Second)
@@ -87,4 +88,5 @@ func rpcCall(t *testing.T, s *harness.Stack, method string, params any) (json.Ra
 }
 
 // readAllLinesTaskState is a tiny test-only helper (kept for potential diagnostics).
+//lint:ignore U1000 -- suite helper convention: kept for scenario variants
 func readAllLinesTaskState(s string) []string { return strings.Split(s, "\n") }

@@ -21,8 +21,8 @@ func TestSanitizeErrMessage(t *testing.T) {
 	}{
 		{
 			name:           "absolute Unix path stripped",
-			input:          "open ~/git/meept/config.json: permission denied",
-			mustNotContain: []string{"~/git/meept/config.json"},
+			input:          "open /Users/example/git/meept/config.json: permission denied",
+			mustNotContain: []string{"/Users/example/git/meept/config.json"},
 			mustContain:    []string{"permission denied"},
 		},
 		{

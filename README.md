@@ -250,9 +250,12 @@ Learn more: [AI Employees](docs/workflows/employees.md)
 # 1. Clone and build
 git clone https://github.com/bhodgens/meept.git
 cd meept
-# 2. Configure (copy templates, then edit or use the interactive config TUI)
+make build
+make setup                                     # creates ~/.meept with shipped config templates
+
+# 2. Configure (add your API keys, or use the interactive config editor)
 cp config/models.json5 ~/.meept/models.json5   # add your API keys
-./bin/meept config                              # interactive config editor
+./bin/meept config                             # interactive config editor
 
 # 3. Start platform
 ./bin/meept-daemon -f

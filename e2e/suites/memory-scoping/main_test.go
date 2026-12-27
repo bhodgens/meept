@@ -220,7 +220,7 @@ func TestChiefOfStaffGlobalScopeRecallsAcrossProjects(t *testing.T) {
 	s := scopedStack(t)
 
 	// Two agents over the same fixture: chief (global max scope) and
-	// line（default project max scope). The memory_max_scope key is the
+	// line (default project max scope). The memory_max_scope key is the
 	// C3 declaration surface; today the loader drops it silently.
 	seedAgent(t, s, "aachef", "global")
 	seedAgent(t, s, "aaline", "")

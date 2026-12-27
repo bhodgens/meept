@@ -1,6 +1,6 @@
 # Installation
 
-Meept is built from source. You need Go 1.22+ and an LLM provider.
+Meept is built from source. You need Go 1.27+ and an LLM provider.
 
 There are four install paths. Pick one:
 
@@ -16,7 +16,7 @@ surprise locations, and every destination can be overridden.
 
 ## Prerequisites
 
-- **Go 1.22+** — [Install Go](https://go.dev/doc/install)
+- **Go 1.27+** — [Install Go](https://go.dev/doc/install)
 - **make** and **python3** (config bootstrap and scripts)
 - **An LLM provider** — at least one of:
   - A local runtime: llama.cpp (installed by `make deps-llama`) and/or

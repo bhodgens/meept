@@ -4,7 +4,7 @@ Get Meept installed, configured, and running your first agent task.
 
 ## Prerequisites
 
-- **Go 1.22+** (for building from source)
+- **Go 1.27+** (for building from source)
 - **An LLM API key** — Meept requires at least one configured LLM provider
   - Ollama (local, free) or any OpenAI-compatible API
 

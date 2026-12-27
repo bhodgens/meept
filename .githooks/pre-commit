@@ -128,7 +128,26 @@ if [ "${MEEPT_HOOKS_SELFTEST:-0}" = "1" ]; then
 fi
 
 
-# 0. worktree config guard (core.bare=true self-heal) — PRE-FLIGHT, before
+# 0. identity guard — local git config must never diverge from the repo owner
+# identity. A stray `git config user.email e2e@example.invalid` written into
+# this repo's .git/config re-authored 2588 commits before it was noticed.
+EXPECTED_GIT_NAME="Benjamin Hodgens"
+EXPECTED_GIT_EMAIL="ben@hodgens.net"
+_git_ident_check() {
+    local who="$1" ident="$2" want prefix
+    want="$EXPECTED_GIT_NAME <$EXPECTED_GIT_EMAIL>"
+    prefix="${want} "
+    if [ "${ident#"$prefix"}" = "$ident" ]; then
+        echo "❌ pre-commit blocked: git $who identity is not '$want'"
+        echo "   got: $ident" | head -1
+        echo "   Fix: git config --local user.name '$EXPECTED_GIT_NAME' && git config --local user.email '$EXPECTED_GIT_EMAIL'"
+        exit 1
+    fi
+}
+_git_ident_check author "$(git var GIT_AUTHOR_IDENT 2>/dev/null || true)"
+_git_ident_check committer "$(git var GIT_COMMITTER_IDENT 2>/dev/null || true)"
+
+# 0b. worktree config guard (core.bare=true self-heal) — PRE-FLIGHT, before
 # everything. WHY first: a bare-config flip makes `go build` fail with
 # "error obtaining VCS status: exit status 128", so gate [1/23]
 # pre-commit-build would abort the chain (and the snapshot build).

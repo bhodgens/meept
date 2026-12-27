@@ -284,6 +284,7 @@ func TestTaskState03UnverifiedNarrationNeverShipsAsSuccess(t *testing.T) {
 
 // waitAnyTerminal waits for any non-parked turn.terminal event for turnID.
 // Uses ONE persistent connection for the subscription lifecycle.
+//lint:ignore U1000 -- suite helper convention: kept for scenario variants
 func waitAnyTerminal(t *testing.T, s *harness.Stack, turnID string, timeout time.Duration) {
 	t.Helper()
 	sess := openRPCSession(t, s)

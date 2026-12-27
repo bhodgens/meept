@@ -94,7 +94,7 @@ class LaneResolutionTests(unittest.TestCase):
             os.path.join(".meept", "prompt_router_lanes.json")))
         self.assertEqual(
             MOD.DEFAULT_LANES_FILE,
-            "~/.meept/prompt_router_lanes.json")
+            os.path.expanduser("~/.meept/prompt_router_lanes.json"))
 
     def test_default_file_is_not_consulted_when_env_unset(self):
         # Back-compat: an artifact on disk must not change lanes unless

@@ -6,7 +6,7 @@
 > 00T for python-side work; write new checks BEFORE the endpoint,
 > observe them fail, then implement). Do NOT commit (not a git repo).
 > Do NOT restart the live engine. Work in:
-> /Users/bhodgens/meept-voice/tts  (stdlib-only python; the venv at
+> ~/meept-voice/tts  (stdlib-only python; the venv at
 > ~/meept-voice/rumble/.venv is the runner; pip installs are FORBIDDEN)
 
 ## Meta

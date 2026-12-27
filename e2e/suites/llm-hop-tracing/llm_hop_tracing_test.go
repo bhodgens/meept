@@ -372,6 +372,7 @@ func TestLLMHopTracing01SharedTraceAcrossHops(t *testing.T) {
 	}
 }
 
+//lint:ignore U1000 -- suite helper convention: kept for scenario variants
 func llmSpanIDs(spans []harness.CapturedSpan) []string {
 	out := make([]string, 0, len(spans))
 	for _, sp := range spans {

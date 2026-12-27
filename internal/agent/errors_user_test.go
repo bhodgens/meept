@@ -122,7 +122,7 @@ func TestUserFacingError_GateBlocked(t *testing.T) {
 
 func TestUserFacingError_UnknownSanitized(t *testing.T) {
 	// Machine paths must never reach the user.
-	err := fmt.Errorf("open ~/git/meept/internal/agent/handler.go: no such file")
+	err := fmt.Errorf("open /Users/example/git/meept/internal/agent/handler.go: no such file")
 	got := UserFacingError(err)
 	if strings.Contains(got, "/Users/") || strings.Contains(got, "/internal/") {
 		t.Errorf("unknown error leaks paths: %q", got)

@@ -11,6 +11,7 @@ for a in "$@"; do
   if [[ "$prev" == "--port" ]]; then PORT="$a"; fi
   prev="$a"
 done
-exec ~/.hermes/hermes-agent/venv/bin/python \
-  ~/git/meept/scripts/haru_ca_shim.py --port "$PORT" \
-  --reference ~/git/meept/scripts/haru_shim_reference.wav
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec "$HOME/.hermes/hermes-agent/venv/bin/python" \
+  "$SCRIPT_DIR/haru_ca_shim.py" --port "$PORT" \
+  --reference "$SCRIPT_DIR/haru_shim_reference.wav"

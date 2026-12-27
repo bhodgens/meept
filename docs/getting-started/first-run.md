@@ -23,14 +23,32 @@ When you run `./bin/meept-daemon -f`, the platform initializes in this order:
 ./bin/meept status
 ```
 
-Expected output:
+Expected output (abridged — counts vary by build and config):
+
 ```
-daemon: running
-uptime: 2m15s
-socket: ~/.meept/meept.sock
-agents: 13 registered
-tools: 17 registered
-memory: 42 items
+meept daemon status
+===================
+
+  Status:     running
+  PID:        12345
+  Uptime:     2m15s
+  LLM Model:  <configured model>
+
+token budget
+------------
+  Used:       0 (no limit)
+  Cost:       $0.0000 / $0.0000 (100.0%)
+
+rpc server
+----------
+  Methods:    313 registered
+  Bus Subs:   165
+
+health
+------
+  overall:    true
+  uptime:     135s
+  version:    0.2.0-go
 ```
 
 ## First Chat Session
@@ -39,7 +57,7 @@ When you start `./bin/meept chat`, the TUI opens with:
 
 - **Main area** — Chat messages with markdown rendering
 - **Input bar** — Type messages (vim keybindings available)
-- **Sidebar** — Agent activity panel (toggle with `Ctrl+S`)
+- **Sidebar** — Agent activity panel (toggle from the command palette: `Ctrl+P`, then `y`)
 
 ### First Message Flow
 
@@ -66,7 +84,7 @@ The dispatcher should query `platform_agents` and list all registered agents wit
 ### 2. Tool Execution Works
 
 ```
-You: "Read the file config/meept.toml"
+You: "Read the file config/meept.json5"
 ```
 
 This should be routed to the coder agent, which uses `file_read` to display the file.
@@ -91,7 +109,7 @@ The agent should recall the stored preference.
 You: "Create a task to refactor the auth module"
 ```
 
-The planner agent creates a task with steps. Check with `./bin/meept tasks list`.
+The planner agent creates a task with steps. Check with `./bin/meept jobs`.
 
 ## TUI Keybindings
 
@@ -101,9 +119,8 @@ The planner agent creates a task with steps. Check with `./bin/meept tasks list`
 | `Esc` | Switch to normal mode |
 | `i` | Enter insert mode |
 | `:w` | Send message (vim-style) |
-| `Ctrl+N` | New session |
-| `Ctrl+R` | Rename session |
-| `Ctrl+S` | Toggle sidebar |
+| `Ctrl+P` | Open the command palette (views, sidebar, new session, rename) |
+| `Ctrl+S` | Toggle steer mode while an agent is active; otherwise open the sessions view |
 | `Ctrl+C` | Quit |
 
 ## Log Files

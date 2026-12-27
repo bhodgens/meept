@@ -17,9 +17,9 @@ func TestLiveHaruPoolDialogue(t *testing.T) {
 		t.Skip("live pool test: set HARU_LIVE_POOL=1")
 	}
 	pool := providers.NewHaruEnginePool(providers.HaruEngineConfig{
-		BinaryPath:   "~/git/meept/scripts/haru_shim_launcher.sh",
+		BinaryPath:   os.Getenv("HOME") + "/git/meept/scripts/haru_shim_launcher.sh",
 		ModelPath:    "socrates:8998",
-		VoiceRef:     "~/git/meept/scripts/haru_shim_reference.wav",
+		VoiceRef:     os.Getenv("HOME") + "/git/meept/scripts/haru_shim_reference.wav",
 		BasePort:     8121,
 		MaxInstances: 1,
 		Temperature:  0.6,
@@ -38,7 +38,7 @@ func TestLiveHaruPoolDialogue(t *testing.T) {
 		t.Fatal("speechcpp adapter missing")
 	}
 	s := a.NewSession(addr)
-	cfg := haru.SessionConfig{Addr: addr, VoiceRef: "~/git/meept/scripts/haru_shim_reference.wav", Language: "en"}
+	cfg := haru.SessionConfig{Addr: addr, VoiceRef: os.Getenv("HOME") + "/git/meept/scripts/haru_shim_reference.wav", Language: "en"}
 	if err := s.Connect(ctx, cfg); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}

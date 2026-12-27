@@ -42,9 +42,18 @@ if [ -n "$CHANGED_FINDINGS" ]; then
       # Lines with "round" / "follow-up" / "run " / "wall" / "kept deferred" /
       # "bugs deferred" / "findings:" / "deferred:" (tally lines) are historical
       # summary/log entries, not actionable items.
-      FILE_DEFERRED=$(grep -inE "^(#|.*\||\s*[-*])\s.*deferred" "$file" 2>/dev/null \
-        | grep -iv "resolved\|fixed\|closed\|resolution:\|intentional\|all resolved\|(all resolved)\|rationale\|follow-up\|round [0-9]\|iteration log\|run log\|wall clock\|kept deferred\|bugs deferred\|deferred-implementation\|\*\*deferred:\*\*\|findings:\|non-deferred\|deferred item resolution\|pre-commit-deferred" \
-        | wc -l | tr -d ' ')
+      count_deferred() {
+        grep -inE "^(#|.*\||\s*[-*])\s.*deferred" 2>/dev/null \
+          | grep -iv "resolved\|fixed\|closed\|resolution:\|intentional\|all resolved\|(all resolved)\|rationale\|follow-up\|round [0-9]\|iteration log\|run log\|wall clock\|kept deferred\|bugs deferred\|deferred-implementation\|\*\*deferred:\*\*\|findings:\|non-deferred\|deferred item resolution\|pre-commit-deferred" \
+          | wc -l | tr -d ' '
+      }
+      FILE_DEFERRED=$(count_deferred < "$file")
+      HEAD_DEFERRED=$(git show "HEAD:$file" 2>/dev/null | count_deferred || true)
+      [ -n "$HEAD_DEFERRED" ] || HEAD_DEFERRED=0
+      # Gate NEW unresolved deferred items only: an incidental edit to a
+      # historical findings doc (path/module scrub, typo) must not block on
+      # deferrals that were already committed before the gate existed.
+      FILE_DEFERRED=$((FILE_DEFERRED - HEAD_DEFERRED))
       if [ "$FILE_DEFERRED" -gt 0 ]; then
         DEFERRED_COUNT=$((DEFERRED_COUNT + FILE_DEFERRED))
         DEFERRED_ITEMS="$DEFERRED_ITEMS\n  - $file ($FILE_DEFERRED items)"
@@ -72,7 +81,7 @@ fi
 # authored and landed on main already; gating the merge re-blocks every
 # merge that brings a findings doc across for the first time.
 IS_MERGE=$(git rev-parse -q --verify MERGE_HEAD 2>/dev/null || true)
-NEW_FINDINGS=$(git diff --cached --name-only 2>/dev/null | grep "docs/plans/.*findings.*\.md$" | grep -v "deferred-implementation" || true)
+NEW_FINDINGS=$(git diff --cached --name-only --diff-filter=A 2>/dev/null | grep "docs/plans/.*findings.*\.md$" | grep -v "deferred-implementation" || true)
 if [ -n "$IS_MERGE" ]; then
   NEW_FINDINGS=""
 fi
@@ -80,8 +89,8 @@ fi
 for finding in $NEW_FINDINGS; do
   if [ -f "$finding" ]; then
     # Check if the findings doc mentions deferred items
-    HAS_DEFERRED=$(grep -c "deferred" "$finding" 2>/dev/null)
-    grep -q "deferred" "$finding" 2>/dev/null || HAS_DEFERRED=0
+    HAS_DEFERRED=$(grep -c "deferred" "$finding" 2>/dev/null || true)
+    [ -n "$HAS_DEFERRED" ] || HAS_DEFERRED=0
     if [ "$HAS_DEFERRED" -gt 0 ]; then
       # Look for corresponding deferred implementation plan
       BASENAME=$(basename "$finding" .md)

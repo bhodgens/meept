@@ -9,16 +9,15 @@ Get Meept running and chatting in under 5 minutes.
 ./bin/meept-daemon -f
 ```
 
-Expected output:
+Expected output (abridged — the daemon logs one line per component):
+
 ```
-INFO  starting meept daemon  version=dev
-INFO  config loaded  path=~/.meept/meept.toml
-INFO  rpc server listening  addr=~/.meept/meept.sock
-INFO  agent registry initialized  agents=8
-INFO  tool registry initialized  tools=17
-INFO  memory system initialized
-INFO  daemon ready
+2026/12/27 13:14:03 INFO daemon starting version="0.2.0"
+...
+2026/12/27 13:14:03 INFO daemon: running socket=/Users/you/.meept/meept.sock pid=12345
 ```
+
+The platform is ready when the `daemon: running` line appears.
 
 ## Step 2: Open a New Terminal and Chat
 
@@ -51,7 +50,7 @@ This gets routed to the `analyst` agent with web search capabilities.
 
 ## Step 4: Check Agent Activity
 
-In the TUI, press `Ctrl+S` to toggle the sidebar. You'll see:
+In the TUI, open the command palette (`Ctrl+P`) and press `y` to toggle the sidebar (in vim mode: `<leader>s`). You'll see:
 - Active agents and their status
 - Worker pool activity
 - Recent task completions
@@ -72,8 +71,8 @@ The scheduler agent creates a cron job that fires a reminder through the message
 | `./bin/meept status` | Check platform health and uptime |
 | `./bin/meept chat` | Interactive TUI chat |
 | `./bin/meept chat "hello"` | Single message |
-| `./bin/meept memory search "topic"` | Search stored memories |
-| `./bin/meept jobs list` | List scheduled jobs |
+| `./bin/meept memory "topic"` | Search stored memories |
+| `./bin/meept jobs` | List scheduled jobs |
 | `./bin/meept sessions list` | List conversation sessions |
 
 ## Next Steps

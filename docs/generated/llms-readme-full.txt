@@ -2469,14 +2469,32 @@ When you run `./bin/meept-daemon -f`, the platform initializes in this order:
 ./bin/meept status
 ```
 
-Expected output:
+Expected output (abridged — counts vary by build and config):
+
 ```
-daemon: running
-uptime: 2m15s
-socket: ~/.meept/meept.sock
-agents: 13 registered
-tools: 17 registered
-memory: 42 items
+meept daemon status
+===================
+
+  Status:     running
+  PID:        12345
+  Uptime:     2m15s
+  LLM Model:  <configured model>
+
+token budget
+------------
+  Used:       0 (no limit)
+  Cost:       $0.0000 / $0.0000 (100.0%)
+
+rpc server
+----------
+  Methods:    313 registered
+  Bus Subs:   165
+
+health
+------
+  overall:    true
+  uptime:     135s
+  version:    0.2.0-go
 ```
 
 ## First Chat Session
@@ -2485,7 +2503,7 @@ When you start `./bin/meept chat`, the TUI opens with:
 
 - **Main area** — Chat messages with markdown rendering
 - **Input bar** — Type messages (vim keybindings available)
-- **Sidebar** — Agent activity panel (toggle with `Ctrl+S`)
+- **Sidebar** — Agent activity panel (toggle from the command palette: `Ctrl+P`, then `y`)
 
 ### First Message Flow
 
@@ -2512,7 +2530,7 @@ The dispatcher should query `platform_agents` and list all registered agents wit
 ### 2. Tool Execution Works
 
 ```
-You: "Read the file config/meept.toml"
+You: "Read the file config/meept.json5"
 ```
 
 This should be routed to the coder agent, which uses `file_read` to display the file.
@@ -2537,7 +2555,7 @@ The agent should recall the stored preference.
 You: "Create a task to refactor the auth module"
 ```
 
-The planner agent creates a task with steps. Check with `./bin/meept tasks list`.
+The planner agent creates a task with steps. Check with `./bin/meept jobs`.
 
 ## TUI Keybindings
 
@@ -2547,9 +2565,8 @@ The planner agent creates a task with steps. Check with `./bin/meept tasks list`
 | `Esc` | Switch to normal mode |
 | `i` | Enter insert mode |
 | `:w` | Send message (vim-style) |
-| `Ctrl+N` | New session |
-| `Ctrl+R` | Rename session |
-| `Ctrl+S` | Toggle sidebar |
+| `Ctrl+P` | Open the command palette (views, sidebar, new session, rename) |
+| `Ctrl+S` | Toggle steer mode while an agent is active; otherwise open the sessions view |
 | `Ctrl+C` | Quit |
 
 ## Log Files
@@ -2578,7 +2595,7 @@ Get Meept installed, configured, and running your first agent task.
 
 ## Prerequisites
 
-- **Go 1.22+** (for building from source)
+- **Go 1.27+** (for building from source)
 - **An LLM API key** — Meept requires at least one configured LLM provider
   - Ollama (local, free) or any OpenAI-compatible API
 
@@ -2595,7 +2612,7 @@ Get Meept installed, configured, and running your first agent task.
 
 > Source: `getting-started/installation.md`
 
-Meept is built from source. You need Go 1.22+ and an LLM provider.
+Meept is built from source. You need Go 1.27+ and an LLM provider.
 
 There are four install paths. Pick one:
 
@@ -2611,7 +2628,7 @@ surprise locations, and every destination can be overridden.
 
 ## Prerequisites
 
-- **Go 1.22+** — [Install Go](https://go.dev/doc/install)
+- **Go 1.27+** — [Install Go](https://go.dev/doc/install)
 - **make** and **python3** (config bootstrap and scripts)
 - **An LLM provider** — at least one of:
   - A local runtime: llama.cpp (installed by `make deps-llama`) and/or
@@ -2887,16 +2904,15 @@ Get Meept running and chatting in under 5 minutes.
 ./bin/meept-daemon -f
 ```
 
-Expected output:
+Expected output (abridged — the daemon logs one line per component):
+
 ```
-INFO  starting meept daemon  version=dev
-INFO  config loaded  path=~/.meept/meept.toml
-INFO  rpc server listening  addr=~/.meept/meept.sock
-INFO  agent registry initialized  agents=8
-INFO  tool registry initialized  tools=17
-INFO  memory system initialized
-INFO  daemon ready
+2026/12/27 13:14:03 INFO daemon starting version="0.2.0"
+...
+2026/12/27 13:14:03 INFO daemon: running socket=/Users/you/.meept/meept.sock pid=12345
 ```
+
+The platform is ready when the `daemon: running` line appears.
 
 ## Step 2: Open a New Terminal and Chat
 
@@ -2929,7 +2945,7 @@ This gets routed to the `analyst` agent with web search capabilities.
 
 ## Step 4: Check Agent Activity
 
-In the TUI, press `Ctrl+S` to toggle the sidebar. You'll see:
+In the TUI, open the command palette (`Ctrl+P`) and press `y` to toggle the sidebar (in vim mode: `<leader>s`). You'll see:
 - Active agents and their status
 - Worker pool activity
 - Recent task completions
@@ -2950,8 +2966,8 @@ The scheduler agent creates a cron job that fires a reminder through the message
 | `./bin/meept status` | Check platform health and uptime |
 | `./bin/meept chat` | Interactive TUI chat |
 | `./bin/meept chat "hello"` | Single message |
-| `./bin/meept memory search "topic"` | Search stored memories |
-| `./bin/meept jobs list` | List scheduled jobs |
+| `./bin/meept memory "topic"` | Search stored memories |
+| `./bin/meept jobs` | List scheduled jobs |
 | `./bin/meept sessions list` | List conversation sessions |
 
 ## Next Steps
