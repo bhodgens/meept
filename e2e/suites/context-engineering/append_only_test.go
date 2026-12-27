@@ -78,14 +78,29 @@ func TestTurnPrefixByteStable(t *testing.T) {
 	// Prefix = all messages except the trailing appended tail. Iteration 1
 	// is the frozen render; iteration N's prefix must equal iteration 1's
 	// prefix bytes EXACTLY (JSON re-marshal of the recorded body maps).
-	first := mustJSON(requestMessages(reqs[0]))
+	//
+	// One transient frame is NOT part of the snapshot: the executor
+	// first-call prefill (#316 lane — llm.WithAssistantPrefill appends a
+	// content-only assistant frame to iteration 1 ONLY; per-turn request
+	// decoration, deliberately kept out of conversation history, see
+	// internal/llm/client.go 'Assistant prefill' comment). Left in the
+	// baseline it shifts every later index by one and the compare
+	// false-REDs on a healthy frozen prefix.
+	msgs0 := requestMessages(reqs[0])
+	if n := len(msgs0); n > 0 {
+		if last, ok := msgs0[n-1].(map[string]any); ok &&
+			last["role"] == "assistant" && last["tool_calls"] == nil {
+			msgs0 = msgs0[:n-1]
+		}
+	}
+	first := mustJSON(msgs0)
 	for i := 1; i < len(reqs); i++ {
 		msgs := requestMessages(reqs[i])
-		if len(msgs) < len(requestMessages(reqs[0])) {
+		if len(msgs) < len(msgs0) {
 			t.Fatalf("F3: iteration %d shrank (%d < %d messages): append-only never shrinks",
-				i+1, len(msgs), len(requestMessages(reqs[0])))
+				i+1, len(msgs), len(msgs0))
 		}
-		prefix := mustJSON(msgs[:len(requestMessages(reqs[0]))])
+		prefix := mustJSON(msgs[:len(msgs0)])
 		if prefix != first {
 			t.Fatalf("F3 RED: iteration %d prefix diverged from iteration 1 — the turn was re-rendered, not append-only (C3 freeze not implemented; config key inert)\nfirst: %s\niter:  %s",
 				i+1, first, prefix)
