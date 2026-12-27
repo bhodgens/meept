@@ -167,3 +167,8 @@ docs/plans/sealed-plan*.md
 
 # In-tree sibling repo (private hosting portal); meept git must never see it.
 /portal/
+
+# Build artifacts / tool caches (never track binaries)
+/meept-classifier-test
+/animation
+.claude/.mind.mv2.*
