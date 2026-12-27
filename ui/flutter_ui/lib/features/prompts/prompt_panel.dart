@@ -526,39 +526,31 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
   @override
   Widget build(BuildContext context) {
     final isUserTier = widget.summary.isUserTier;
+    // Renders inside the shared ToolPanelShell (title = prompt name), so the
+    // detail gets the same back control and esc handler as every tool panel
+    // and carries no panel-local AppBar or back button of its own.
     return Scaffold(
       backgroundColor: CyberpunkColors.black,
-      appBar: AppBar(
-        backgroundColor: CyberpunkColors.darkGray,
-        title: Text(
-          widget.summary.name.toLowerCase(),
-          style: CyberpunkTypography.bodyMedium.copyWith(
-            color: CyberpunkColors.orangePrimary,
-            fontFamily: 'SourceCodePro',
-          ),
-        ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, size: 18),
-          onPressed: () => Navigator.of(context).pop(),
-          tooltip: 'back',
-        ),
-      ),
-      body: _isLoading
-          ? Center(
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    CyberpunkColors.orangePrimary,
+      body: ToolPanelShell(
+        title: widget.summary.name,
+        icon: Icons.edit_note,
+        child: _isLoading
+            ? Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      CyberpunkColors.orangePrimary,
+                    ),
                   ),
                 ),
-              ),
-            )
-          : _error != null
-          ? _buildDetailError()
-          : _buildDetailBody(isUserTier),
+              )
+            : _error != null
+            ? _buildDetailError()
+            : _buildDetailBody(isUserTier),
+      ),
     );
   }
 

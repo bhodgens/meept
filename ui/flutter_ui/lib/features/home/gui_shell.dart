@@ -11,13 +11,11 @@ import '../../providers/providers.dart';
 import '../../providers/status_message_provider.dart';
 import '../../providers/tool_exit_guard.dart';
 import '../../theme/colors.dart';
-import '../../theme/typography.dart';
 import '../../widgets/background_image.dart';
 import '../../widgets/command_palette.dart' show CommandPalette;
 
 import 'section_content.dart';
-import 'tools_dropdown.dart'
-    show knownToolNames, openToolFromMenu, routeOnlyToolNames;
+import 'tools_dropdown.dart' show rememberToolOrigin;
 import 'widgets/connection_status.dart' show showConnectionStatus;
 import 'widgets/context_drawer.dart'
     show ContextDrawer, ContextTab, kContextDrawerWidth;
@@ -99,6 +97,8 @@ class GuiShell extends ConsumerStatefulWidget {
     this.onSearch,
     this.onFind,
     this.onConnectionTap,
+    this.highlightRailSection = true,
+    this.settingsActive = false,
   });
 
   /// Section this shell instance is showing.
@@ -116,6 +116,14 @@ class GuiShell extends ConsumerStatefulWidget {
   final VoidCallback? onSearch;
   final VoidCallback? onFind;
   final VoidCallback? onConnectionTap;
+
+  /// Whether the rail highlights [section]. False on shell-embedded routes
+  /// that belong to no [GuiSection] (for example `/settings`).
+  final bool highlightRailSection;
+
+  /// Whether the rail highlights its settings entry (shell-embedded
+  /// `/settings`).
+  final bool settingsActive;
 
   @override
   ConsumerState<GuiShell> createState() => _GuiShellState();
@@ -273,6 +281,8 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                           onSection: _selectSection,
                           onTools: _openToolsMenu,
                           onSettings: _openSettings,
+                          sectionActive: widget.highlightRailSection,
+                          settingsActive: widget.settingsActive,
                         ),
                         // Owner ruling 2026-12-25: the sessions sidebar is a
                         // CHAT-PANE panel, like the pre-remake sidebar
@@ -440,7 +450,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   /// so the rail goes straight there (same as the shipped rail before this
   /// leaf) instead of round-tripping through the open panel's exit guard.
   void _openSettings() {
-    context.go('/settings');
+    context.push('/settings');
   }
 
   void _openCommandPalette() {
@@ -673,43 +683,15 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     return true;
   }
 
-  /// Rail tools entry: opening a tool is a chat-pane action, so the rail asks
-  /// for `chat` first and then opens the same menu the hamburger does.
+  /// Rail tools entry: opens the grouped tools hub inside the shell instead
+  /// of the old flat popup menu (contract delta 2026-12-26, T-1/T-2). The
+  /// hub remembers the route the user came from so back returns here.
   Future<void> _openToolsMenu() async {
-    if (widget.section != GuiSection.chat) {
-      await _requestSection(GuiSection.chat);
-      if (!mounted) return;
-    }
-    final palette = CyberpunkColors.active;
-    final names = [...knownToolNames, ...routeOnlyToolNames];
-    final picked = await showMenu<String>(
-      context: context,
-      color: palette.surface,
-      position: RelativeRect.fromLTRB(
-        kRailWidthExpanded,
-        MediaQuery.sizeOf(context).height - kFooterHeight - 320,
-        kRailWidthExpanded,
-        kFooterHeight,
-      ),
-      items: [
-        for (final name in names)
-          PopupMenuItem<String>(
-            value: name,
-            height: 32,
-            child: Text(
-              name,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: palette.textPrimary,
-                fontSize: 12,
-              ),
-            ),
-          ),
-      ],
-    );
-    if (picked == null || !mounted) return;
-    // The shipped resolver owns the exit guard + route lookup, so the rail
-    // cannot drift from the menu's behaviour.
-    await openToolFromMenu(context, ref, picked);
+    final here = GoRouter.maybeOf(context)?.state.uri.toString();
+    rememberToolOrigin(ref, here ?? kSectionRoutes[widget.section]!);
+    final allowed = await ref.read(toolExitGuardProvider).requestExit();
+    if (!allowed || !mounted) return;
+    context.go('/tools');
   }
 
   /// Connection work the shell took over from the deleted top-tab shell:

@@ -8,7 +8,8 @@ import '../features/intake/intake_tab.dart';
 import '../features/kanban/kanban_tab.dart';
 import '../features/home/gui_shell.dart' show GuiShell, GuiSection;
 import '../features/voice/voice_page.dart';
-import '../features/settings/settings_panel.dart';
+import '../features/settings/settings_page.dart';
+import '../features/tools/tools_hub.dart';
 import '../features/search/search_panel.dart';
 import '../features/projects/branches_panel.dart';
 import '../features/skills/skill_panel.dart';
@@ -180,11 +181,22 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
     // back gesture) through the same guard its own controls ask: those exits
     // never reach the panel, so the route is the only place they can be
     // stopped. See guardRouteExit.
+    // Settings hub (plan 20261226-settings-tools-command-hub leaf 01):
+    // mounted INSIDE the rail shell so the rail, top bar and footer stay
+    // visible. No GuiSection is active while settings is open; the settings
+    // rail entry carries the highlight instead.
     GoRoute(
       path: '/settings',
       name: 'settings',
-      builder: (context, state) {
-        return const SettingsPanel();
+      pageBuilder: (context, state) {
+        return const NoTransitionPage(
+          child: _LayoutShell(
+            section: GuiSection.sessions,
+            body: SettingsPage(),
+            highlightRailSection: false,
+            settingsActive: true,
+          ),
+        );
       },
       onExit: guardRouteExit,
     ),
@@ -209,6 +221,20 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
     ),
 
     // --- Tool sub-routes ---
+    // Tools hub (contract C4 / T-1): the grouped tool directory renders
+    // INSIDE the rail shell (rail, footer and drawer stay visible) with the
+    // selected tool's panel mounted in the right pane, instead of the old
+    // flat popup menu. Back/esc return to the remembered origin route.
+    GoRoute(
+      path: '/tools',
+      name: 'toolsHub',
+      pageBuilder: (context, state) {
+        return const NoTransitionPage(
+          child: GuiShell(section: GuiSection.chat, body: ToolsHub()),
+        );
+      },
+      onExit: guardRouteExit,
+    ),
     GoRoute(
       path: '/tools/search',
       name: 'toolsSearch',
@@ -359,8 +385,16 @@ final routerProvider = Provider<GoRouter>((ref) => router);
 /// leaf 01-04 removes the last consumer.
 class _LayoutShell extends ConsumerStatefulWidget {
   final GuiSection section;
+  final Widget? body;
+  final bool highlightRailSection;
+  final bool settingsActive;
 
-  const _LayoutShell({required this.section});
+  const _LayoutShell({
+    required this.section,
+    this.body,
+    this.highlightRailSection = true,
+    this.settingsActive = false,
+  });
 
   @override
   ConsumerState<_LayoutShell> createState() => _LayoutShellState();
@@ -368,7 +402,12 @@ class _LayoutShell extends ConsumerStatefulWidget {
 
 class _LayoutShellState extends ConsumerState<_LayoutShell> {
   @override
-  Widget build(BuildContext context) => GuiShell(section: widget.section);
+  Widget build(BuildContext context) => GuiShell(
+    section: widget.section,
+    body: widget.body,
+    highlightRailSection: widget.highlightRailSection,
+    settingsActive: widget.settingsActive,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -409,8 +448,9 @@ extension AppRouterExtension on BuildContext {
   void goAutomationDetail(AutomationJobView job) =>
       go('/automations/detail', extra: job);
 
-  /// Navigate to the settings screen (replace current entry).
-  void goSettings() => go('/settings');
+  /// Open the settings screen on top of the current route so back (esc)
+  /// returns to where the user came from.
+  void goSettings() => push('/settings');
 
   /// Navigate to the search tool panel (replace current entry).
   void goToolSearch() => go('/tools/search');

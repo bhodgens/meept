@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept gui - settings + tools - variation b - card index</title>
+<style>
+:root{
+  --bg:#000; --sur:#1A1A1A; --sur2:#2A2A2A; --bd:#333;
+  --tx:#E0E0E0; --muted:#8A93A3;
+  --p:#FF6600; --pb:#FF8800; --pd:#CC5500; --pg:#FFAA33;
+  --ok:#00FFAA; --warn:#FFCC00; --err:#FF3366;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --rail:68px; --r:6px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:400 12px/1.5 var(--sans);
+  overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--p);outline-offset:2px;border-radius:3px}
+.app{display:grid;height:100vh;grid-template-columns:var(--rail) 1fr;
+  grid-template-rows:48px 1fr 32px;
+  grid-template-areas:"brand topbar" "rail main" "foot foot"}
+.brand{grid-area:brand;display:flex;align-items:center;justify-content:center;
+  border-right:1px solid var(--bd);border-bottom:1px solid var(--bd);
+  font:700 13px/1 var(--mono);color:var(--p);letter-spacing:-.03em}
+.topbar{grid-area:topbar;display:flex;align-items:center;gap:10px;padding:0 12px;
+  border-bottom:1px solid var(--bd);min-width:0}
+.crumbs{display:flex;align-items:center;gap:6px;font:11px/1 var(--mono);color:var(--muted);white-space:nowrap}
+.crumbs b{color:var(--tx);font-weight:600}
+.crumbs .sep{color:var(--bd)}
+.back{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;
+  border:1px solid var(--bd);border-radius:var(--r);font:11px/1 var(--mono);color:var(--muted)}
+.back:hover{color:var(--tx);border-color:var(--sur2)}
+.searchbox{flex:1;max-width:420px;margin-left:auto;display:flex;align-items:center;gap:8px;
+  height:30px;padding:0 10px;background:var(--sur);border:1px solid var(--bd);
+  border-radius:var(--r);color:var(--muted);font-size:12px;min-width:0}
+.searchbox input{flex:1;background:none;border:0;outline:0;color:var(--tx);min-width:0}
+.connchip{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;
+  border:1px solid var(--bd);border-radius:99px;font:11px/1 var(--mono);flex:0 0 auto}
+.connchip .led{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.rail{grid-area:rail;border-right:1px solid var(--bd);display:flex;flex-direction:column;
+  align-items:center;padding:8px 0;gap:2px}
+.rail button{position:relative;width:60px;height:52px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:4px;border-radius:4px;color:var(--muted)}
+.rail button:hover{background:var(--sur);color:var(--tx)}
+.rail button[aria-current="page"]{color:var(--p);background:rgba(255,102,0,.12)}
+.rail button[aria-current="page"]::before{content:"";position:absolute;left:-4px;
+  top:12px;bottom:12px;width:3px;border-radius:0 2px 2px 0;background:var(--p)}
+.rail .glyph{font:15px/1 var(--mono)}
+.rail .lbl{font:9.5px/1 var(--mono);letter-spacing:.02em}
+.rail .spacer{flex:1}
+.main{grid-area:main;position:relative;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.panebar{display:flex;align-items:flex-start;gap:12px;padding:18px 22px 12px}
+.panebar .h{flex:1;min-width:0}
+.panebar h1{margin:0;font:600 18px/1.2 var(--sans);letter-spacing:-.01em}
+.panebar .sub{margin-top:4px;color:var(--muted);font-size:11.5px;max-width:70ch}
+.content{flex:1;overflow:auto;padding:0 22px 80px}
+
+/* card grid (index) */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.tile{display:flex;flex-direction:column;gap:8px;text-align:left;padding:14px;
+  background:var(--sur);border:1px solid var(--bd);border-radius:var(--r);
+  transition:border-color .12s,background .12s}
+.tile:hover{border-color:var(--p);background:#1e1e1e}
+.tile .top{display:flex;align-items:center;gap:9px}
+.tile .ic{width:26px;height:26px;display:flex;align-items:center;justify-content:center;
+  border-radius:5px;background:rgba(255,102,0,.12);color:var(--p);font:14px/1 var(--mono)}
+.tile .nm{font-weight:600;font-size:12.5px}
+.tile .key{margin-left:auto;font:10px/1 var(--mono);color:var(--muted)}
+.tile .ds{color:var(--muted);font-size:11px;line-height:1.45}
+.tile .ft{display:flex;gap:6px;align-items:center;margin-top:2px;font:10px/1 var(--mono);color:var(--muted)}
+.tile .ft .dot{width:6px;height:6px;border-radius:50%;background:var(--bd)}
+.tile .ft .dot.warn{background:var(--warn)}
+.tile .ft .dot.ok{background:var(--ok)}
+.tile .ft .go{margin-left:auto;color:var(--p)}
+
+/* detail */
+.detailhead{display:flex;align-items:center;gap:12px;padding:12px 22px;border-bottom:1px solid var(--bd)}
+.detailhead .back{padding:0 10px}
+.detailhead .tt{flex:1;min-width:0}
+.detailhead .tt b{font:600 14px/1.2 var(--sans)}
+.detailhead .tt span{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.cards{display:flex;flex-direction:column;gap:12px;max-width:820px;padding-top:14px}
+.card{background:var(--sur);border:1px solid var(--bd);border-radius:var(--r);overflow:hidden}
+.cardhead{padding:11px 14px;border-bottom:1px solid var(--bd)}
+.cardhead .ct{font:600 11px/1 var(--mono)}
+.cardhead .cd{color:var(--muted);font-size:11px;margin-top:3px}
+.row{display:flex;align-items:center;gap:14px;padding:10px 14px;border-bottom:1px solid rgba(51,51,51,.55)}
+.row:last-child{border-bottom:0}
+.row .meta{flex:1;min-width:0}
+.row .lbl{font-size:12px}
+.row .hint{font-size:10.5px;color:var(--muted);margin-top:2px}
+.row .ctl{flex:0 0 auto;display:flex;align-items:center;gap:8px}
+.tg{position:relative;width:34px;height:18px;border-radius:99px;background:var(--sur2);
+  border:1px solid var(--bd)}
+.tg::after{content:"";position:absolute;top:1px;left:1px;width:14px;height:14px;
+  border-radius:50%;background:var(--muted);transition:transform .12s,background .12s}
+.tg[aria-checked="true"]{background:rgba(255,102,0,.25);border-color:var(--p)}
+.tg[aria-checked="true"]::after{transform:translateX(16px);background:var(--p)}
+.tgwrap{display:inline-flex;align-items:center;gap:8px}
+.tgstate{font:10px/1 var(--mono);color:var(--muted);width:22px}
+.tgstate.on{color:var(--p)}
+select.ctl-select{appearance:none;height:28px;min-width:150px;padding:0 26px 0 9px;
+  background:var(--bg) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M0 0l5 6 5-6z' fill='%238A93A3'/></svg>") no-repeat right 9px center;
+  border:1px solid var(--bd);border-radius:var(--r);color:var(--tx);font-size:11px}
+input.ctl-text{height:28px;width:170px;padding:0 9px;background:var(--bg);
+  border:1px solid var(--bd);border-radius:var(--r);color:var(--tx);font-family:var(--mono);font-size:11px}
+input.ctl-text.sm{width:84px;text-align:right}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;
+  border:1px solid var(--bd);border-radius:var(--r);font-size:11px}
+.btn:hover{border-color:var(--sur2);background:var(--sur)}
+.btn.pri{background:var(--p);border-color:var(--p);color:#000;font-weight:600}
+.savebar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;
+  padding:9px 22px;background:rgba(26,26,26,.96);border-top:1px solid var(--p);
+  transform:translateY(120%);transition:transform .15s}
+.savebar.show{transform:none}
+.savebar .msg{font:11px/1 var(--mono);color:var(--p)}
+.savebar .sp{flex:1}
+.foot{grid-area:foot;display:flex;align-items:center;gap:10px;padding:0 12px;
+  border-top:1px solid var(--bd);font:10px/1 var(--mono);color:var(--muted)}
+.foot .sp{flex:1}
+.note{max-width:820px;margin-top:14px;padding:10px 12px;border:1px dashed var(--bd);
+  border-radius:var(--r);color:var(--muted);font-size:11px;line-height:1.5}
+.note b{color:var(--tx)}
+.tabs{display:flex;gap:2px;padding:0 22px;border-bottom:1px solid var(--bd)}
+.tabs button{height:34px;padding:0 12px;color:var(--muted);font:11px/1 var(--mono);
+  border-bottom:2px solid transparent}
+.tabs button.active{color:var(--p);border-bottom-color:var(--p)}
+.listrow{display:flex;gap:10px;padding:9px 14px;border-bottom:1px solid rgba(51,51,51,.5)}
+.listrow .lt{flex:1;min-width:0}
+.listrow .lt b{font-weight:600;font-size:12px;display:block}
+.listrow .lt span{font-size:10.5px;color:var(--muted)}
+.tag{font:10px/1 var(--mono);padding:3px 6px;border-radius:3px;border:1px solid var(--bd);color:var(--muted)}
+.fieldrow{display:flex;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(51,51,51,.55)}
+.fieldrow input{flex:1;height:30px;padding:0 10px;background:var(--bg);border:1px solid var(--bd);
+  border-radius:var(--r);color:var(--tx);font-size:12px}
+textarea.raw{width:100%;height:200px;padding:10px 12px;background:#000;border:0;
+  border-top:1px solid var(--bd);color:var(--tx);font:11px/1.5 var(--mono);resize:vertical;display:block}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="brand">meept</div>
+  <div class="topbar">
+    <div class="crumbs"><b id="cr1">settings</b><span class="sep" id="sepp" style="display:none">/</span><b id="cr2"></b></div>
+    <label class="searchbox"><span>&#8981;</span>
+      <input id="q" placeholder="filter settings or tools" aria-label="filter"></label>
+    <div class="connchip"><span class="led"></span>localhost:8081</div>
+  </div>
+  <nav class="rail" aria-label="sections">
+    <button><span class="glyph">&#128172;</span><span class="lbl">chat</span></button>
+    <button><span class="glyph">&#9776;</span><span class="lbl">sessions</span></button>
+    <button><span class="glyph">&#9096;</span><span class="lbl">plans</span></button>
+    <button><span class="glyph">&#10003;</span><span class="lbl">tasks</span></button>
+    <button><span class="glyph">&#9881;</span><span class="lbl">agents</span></button>
+    <button><span class="glyph">&#9673;</span><span class="lbl">overwatch</span></button>
+    <button><span class="glyph">&#9776;</span><span class="lbl">queue</span></button>
+    <button><span class="glyph">&#9200;</span><span class="lbl">automations</span></button>
+    <span class="spacer"></span>
+    <button id="railTools"><span class="glyph">&#9874;</span><span class="lbl">tools</span></button>
+    <button id="railSettings" aria-current="page"><span class="glyph">&#9881;</span><span class="lbl">settings</span></button>
+  </nav>
+  <main class="main" id="main"></main>
+  <footer class="foot">
+    <span>meept</span><span>&middot;</span><span id="footctx">settings</span>
+    <span class="sp"></span><span>esc back</span><span>&middot;</span><span>^k tools</span>
+  </footer>
+</div>
+<script>
+const S = { view:'settings', open:null, filter:'', toolTab:0, dirty:new Set() };
+
+const SETTINGS = [
+  {id:'connection', icon:'&#8644;', label:'connection', desc:'daemon host, port, theme, api token', rows:3, note:'1 warning'},
+  {id:'appearance', icon:'&#9680;', label:'appearance', desc:'theme, markdown, word wrap, sidebar panels', rows:11, note:'11 settings'},
+  {id:'chat', icon:'&#128172;', label:'chat', desc:'verbosity, scroll speed, liveness timeout, session resume', rows:6, note:'6 settings'},
+  {id:'speech', icon:'&#127908;', label:'speech', desc:'speech-to-text, text-to-speech, notifications', rows:10, note:'fixes dead stt controls'},
+  {id:'orchestrator', icon:'&#9096;', label:'orchestrator', desc:'planner limits, thresholds, handoff', rows:10, note:'10 settings'},
+  {id:'models', icon:'&#9673;', label:'models', desc:'models.json5 raw editor', rows:1, note:'file editor'},
+  {id:'users', icon:'&#128101;', label:'users', desc:'multi-user status (awareness only)', rows:1, note:'read only'},
+  {id:'files', icon:'&#128196;', label:'config files', desc:'client, models, menubar, meept.json5', rows:4, note:'4 files'},
+];
+
+const TOOLS = [
+  {id:'memory', g:'recall', icon:'&#9881;', label:'memory', desc:'search and review episodic and task memories', tabs:['search','review']},
+  {id:'search', g:'recall', icon:'&#8981;', label:'search', desc:'global search across sessions, tasks, plans', tabs:['results']},
+  {id:'reflection', g:'recall', icon:'&#9998;', label:'reflection', desc:'proposal queue with apply and skip', tabs:['proposals']},
+  {id:'prompts', g:'work', icon:'&#9998;', label:'prompts', desc:'prompt library; detail opens inside the shell', tabs:['library']},
+  {id:'calendar', g:'work', icon:'&#128197;', label:'calendar', desc:'agenda and create event', tabs:['agenda']},
+  {id:'changes', g:'work', icon:'&#8644;', label:'changes', desc:'pending changes and change journal', tabs:['pending','journal']},
+  {id:'branches', g:'work', icon:'&#9096;', label:'branches', desc:'project branches and checkout', tabs:['branches']},
+  {id:'skills', g:'work', icon:'&#9881;', label:'skills', desc:'skill list and dynamic form', tabs:['list','detail']},
+  {id:'metrics', g:'observe', icon:'&#128202;', label:'metrics', desc:'token usage, models, agents, grades', tabs:['overview']},
+  {id:'voice', g:'observe', icon:'&#128266;', label:'voice', desc:'local calls, mic capture, live sessions', tabs:['calls']},
+  {id:'kanban', g:'board', icon:'&#9638;', label:'kanban', desc:'work-item board', tabs:['board']},
+];
+
+const ROWCACHE = {};
+function rowsFor(id) {
+  if (ROWCACHE[id]) return ROWCACHE[id];
+  const out = buildRows(id);
+  ROWCACHE[id] = out;
+  return out;
+}
+function buildRows(id) {
+  const sw = (k,v,h) => ({l:k,h:h||'',t:'switch',v});
+  const sel = (k,v,o,h) => ({l:k,h:h||'',t:'select',v,o});
+  const tx = (k,v,h,t) => ({l:k,h:h||'',t:t||'text',v});
+  switch (id) {
+    case 'connection': return [{c:'daemon', d:'device storage', r:[
+      tx('daemon host','localhost','hostname or ip'), tx('daemon port','8081','api port','number'),
+      sel('theme','meept',['meept','cyberpunk','midnight','paper'],'applies live'),
+      tx('api token','','stored in the macos keychain'),
+    ]}];
+    case 'appearance': return [{c:'theme', d:'palette and rendering', r:[
+      sel('palette','meept',['meept','cyberpunk','midnight','paper'],'rendering.ui_theme'),
+      sw('markdown rendering',true,'render replies as markdown'),
+      sw('syntax highlighting',true,'highlight code blocks'),
+      sw('word wrap',true,'wrap long lines'),
+      sel('quota timestamps','daemon',['daemon','local'],'rendering.time_display - string not bool'),
+    ]},{c:'chrome', d:'header and sidebar', r:[
+      sw('show header',true,''), sw('sidebar animation',true,''),
+      sw('show metrics sparklines',true,''), sw('show activity feed',true,''),
+      tx('metrics history','30','points per sparkline','number'),
+      tx('activity feed size','50','max events','number'),
+    ]}];
+    case 'chat': return [{c:'chat', d:'message flow', r:[
+      sel('verbosity','normal',['quiet','normal','verbose'],''),
+      tx('scroll speed','3','lines per wheel step','number'),
+      sw('auto-copy on release',false,''),
+      tx('liveness timeout','120','seconds; 0 disables','number'),
+    ]},{c:'session', d:'startup', r:[
+      sw('auto-resume last session',true,''), tx('default session name','default',''),
+    ]}];
+    case 'speech': return [{c:'speech-to-text', d:'client.json5 stt.* - wired end to end', r:[
+      sw('enable speech-to-text',false,''), sel('engine','whisper',['whisper','parakeet','native'],''),
+      sel('language','en',['en','es','fr','de','en-gb'],''), sw('auto-send transcription',false,''),
+    ]},{c:'text-to-speech', d:'client.json5 tts.*', r:[
+      sw('enable text-to-speech',false,''), sel('engine','piper',['piper','platform'],''),
+      sel('voice','danny-medium',['danny-medium','amy','lessac'],''),
+      sw('interrupt on new message',false,''), sw('queue messages',false,''),
+    ]},{c:'notifications', d:'local toasts', r:[ sw('do not disturb',false,'') ]}];
+    case 'orchestrator': return [{c:'limits', d:'meept.json5 orchestrator', r:[
+      tx('max plan steps','20','step cap','number'), tx('max research steps','10','','number'),
+      tx('planner timeout','300','seconds','number'), tx('max handoff steps','15','','number'),
+      tx('max steps per phase','10','','number'), tx('max phases','5','','number'),
+    ]},{c:'thresholds', d:'0.0 to 1.0', r:[
+      tx('ambiguity threshold','0.35','0..1','number'),
+      tx('interview ambiguity threshold','0.5','0..1','number'),
+      tx('token budget alert','100000','tokens','number'),
+      sw('handoff uses amendment',true,''),
+    ]}];
+    case 'models': return [{c:'models.json5', d:'raw editor', r:[{raw:'// models.json5\n{\n  "default": "deepseek-v4.1-flash"\n}'}]}];
+    case 'users': return [{c:'multi-user', d:'awareness only', r:[{status:'off', l:'multi-user', h:'set multiuser.enabled = true in meept.json5 and restart'}]}];
+    case 'files': return [{c:'config files', d:'one editor per file', r:[
+      {chips:['client.json5','models.json5','menubar.json5','meept.json5'], active:3},
+      {raw:'// meept.json5\n{\n  orchestrator: { max_plan_steps: 20 }\n}'},
+    ]}];
+  }
+  return [];
+}
+
+function renderMain() {
+  const main = document.getElementById('main');
+  document.getElementById('railSettings').setAttribute('aria-current', S.view==='settings'?'page':'false');
+  document.getElementById('railTools').setAttribute('aria-current', S.view==='tools'?'page':'false');
+  document.getElementById('footctx').textContent = S.view;
+  const f = S.filter.toLowerCase();
+
+  if (!S.open) {
+    document.getElementById('cr2').textContent = '';
+    document.getElementById('sepp').style.display = 'none';
+    const label = S.view === 'settings' ? 'settings' : 'tools';
+    document.getElementById('cr1').textContent = label;
+    const items = S.view === 'settings'
+      ? SETTINGS.map(s => ({...s, meta:s.rows + ' settings', sub:s.note, warn:false}))
+      : TOOLS.filter(t => t.g).map(t => ({
+          id:t.id, icon:t.icon, label:t.label, desc:t.desc,
+          meta:t.g, sub:t.id === 'kanban' ? 'board route' : 'tool panel', warn:false}));
+    const filtered = items.filter(x => !f || x.label.includes(f) || x.desc.includes(f));
+    main.innerHTML = `
+      <div class="panebar"><div class="h">
+        <h1>${label}</h1>
+        <div class="sub">${S.view==='settings'
+          ? 'pick a card to open its settings. one card per group, switches for booleans, dropdowns for five or fewer options.'
+          : 'pick a tool card. each tool keeps the shared panel chrome and its own section tabs.'}</div>
+      </div></div>
+      <div class="content">
+        <div class="grid">
+          ${filtered.map(x => `
+            <button class="tile" data-open="${x.id}">
+              <div class="top"><span class="ic">${x.icon}</span><span class="nm">${x.label}</span>
+                <span class="key">${x.meta}</span></div>
+              <div class="ds">${x.desc}</div>
+              <div class="ft"><span class="dot ${x.warn?'warn':''}"></span>${x.sub||''}<span class="go">open &#8594;</span></div>
+            </button>`).join('')}
+        </div>
+        <div class="note"><b>variation b - card index.</b> ${S.view==='settings'
+          ? 'The context column is hidden. Eight category cards summarise the whole settings surface. Opening a card drills into its section with a breadcrumb and a back control; the rail stays mounted.'
+          : 'Tools open as a launcher grid in the centre pane. Every routed tool appears here (including search, branches and skills); settings stays on the rail only.'}</div>
+      </div>`;
+    main.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { S.open = b.dataset.open; S.toolTab = 0; renderMain(); });
+  } else {
+    document.getElementById('sepp').style.display = '';
+    document.getElementById('cr2').textContent = S.open;
+    if (S.view === 'settings') {
+      const s = SETTINGS.find(x => x.id === S.open);
+      const cards = rowsFor(S.open);
+      main.innerHTML = `
+        <div class="detailhead">
+          <button class="back" id="back">&#8592; settings</button>
+          <div class="tt"><b>${s.label}</b><span>${s.desc}</span></div>
+        </div>
+        <div class="content">
+          <div class="cards">${cards.map(card => `
+            <div class="card">
+              <div class="cardhead"><div class="ct">${card.c}</div><div class="cd">${card.d}</div></div>
+              ${card.r.map(r => rowHtml(r)).join('')}
+            </div>`).join('')}
+          </div>
+          <div class="note"><b>section detail.</b> Same row component as every other section: label and hint left, control right (switch, dropdown, number, text, status). One sticky save bar lives at the bottom of the pane.</div>
+        </div>
+        <div class="savebar ${S.dirty.size?'show':''}">
+          <span class="msg">${S.dirty.size} unsaved change${S.dirty.size===1?'':'s'}</span><span class="sp"></span>
+          <button class="btn" id="discard">discard</button>
+          <button class="btn pri" id="save">save changes</button>
+        </div>`;
+      main.querySelector('#back').onclick = () => { S.open = null; renderMain(); };
+      main.querySelector('#discard').onclick = () => { S.dirty.clear(); renderMain(); };
+      main.querySelector('#save').onclick = () => { S.dirty.clear(); renderMain(); };
+      bindRows(main);
+    } else {
+      const t = TOOLS.find(x => x.id === S.open);
+      main.innerHTML = `
+        <div class="detailhead">
+          <button class="back" id="back">&#8592; tools</button>
+          <div class="tt"><b>${t.label}</b><span>${t.desc}</span></div>
+          <button class="btn">refresh</button>
+        </div>
+        <div class="tabs">${t.tabs.map((n,i)=>`<button class="${i===S.toolTab?'active':''}" data-tab="${i}">${n}</button>`).join('')}</div>
+        <div class="content">
+          <div class="cards">${toolBody(t)}</div>
+          <div class="note"><b>tool detail.</b> The panel keeps the shared chrome (back, title, actions) and gains its section tabs at the top. No second Scaffold, no second back button.</div>
+        </div>`;
+      main.querySelector('#back').onclick = () => { S.open = null; renderMain(); };
+      main.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.toolTab = +b.dataset.tab; renderMain(); });
+    }
+  }
+  bindTop();
+}
+
+function rowHtml(r) {
+  if (r.raw) return `<textarea class="raw" spellcheck="false">${r.raw}</textarea>`;
+  if (r.chips) return `<div class="row"><div class="meta"><div class="lbl">file</div><div class="hint">one editor per file</div></div><div class="ctl">${r.chips.map((c,i)=>`<button class="btn ${i===r.active?'pri':''}">${c}</button>`).join('')}</div></div>`;
+  if (r.status) return `<div class="row"><div class="meta"><div class="lbl">${r.l}</div><div class="hint">${r.h}</div></div><div class="ctl"><span class="tgstate" style="color:var(--muted)">${r.status}</span></div></div>`;
+  const dirty = S.dirty.has(r.l);
+  let ctl = '';
+  if (r.t === 'switch') ctl = `<span class="tgwrap"><span class="tgstate ${r.v?'on':''}">${r.v?'on':'off'}</span><button class="tg" role="switch" aria-checked="${r.v}" aria-label="${r.l}"></button></span>`;
+  if (r.t === 'select') ctl = `<select class="ctl-select" aria-label="${r.l}">${r.o.map(o=>`<option ${o===r.v?'selected':''}>${o}</option>`).join('')}</select>`;
+  if (r.t === 'text' || r.t === 'number') ctl = `<input class="ctl-text ${r.t==='number'?'sm':''}" type="${r.t==='number'?'number':'text'}" value="${r.v}" aria-label="${r.l}">`;
+  return `<div class="row"><div class="meta"><div class="lbl">${r.l}</div>${r.h?`<div class="hint">${r.h}</div>`:''}</div><div class="ctl" data-dk="${r.l}">${ctl}</div></div>`;
+}
+
+function bindRows(root) {
+  const rowInCard = label => {
+    for (const card of rowsFor(S.open)) {
+      for (const r of card.r) if (r.l === label) return r;
+    }
+    return null;
+  };
+  root.querySelectorAll('.ctl .tg').forEach(b => b.onclick = () => {
+    const dk = b.closest('[data-dk]').dataset.dk;
+    const r = rowInCard(dk);
+    if (r) r.v = !r.v;
+    S.dirty.add(dk);
+    renderMain();
+  });
+  root.querySelectorAll('.ctl select, .ctl input').forEach(el => el.onchange = () => {
+    const dk = el.closest('[data-dk]').dataset.dk;
+    const r = rowInCard(dk);
+    if (r) r.v = el.value;
+    S.dirty.add(dk);
+    renderMain();
+  });
+}
+
+function toolBody(t) {
+  if (t.id === 'memory') return `<div class="card"><div class="cardhead"><div class="ct">${t.tabs[S.toolTab]}</div><div class="cd">${S.toolTab===0?'search':'review auto claims'}</div></div>
+    ${S.toolTab===0 ? `<div class="fieldrow"><input placeholder="search memories..." aria-label="search memories"><button class="btn pri">search</button></div>
+      <div class="listrow"><div class="lt"><b>project uses rail shell</b><span>episodic - 2h ago</span></div><span class="tag">high</span></div>`
+      : `<div class="listrow"><div class="lt"><b>claim: rail width is 68px</b><span>source: session 4f2a</span></div><button class="btn">reject</button><button class="btn pri">promote</button></div>`}</div>`;
+  if (t.id === 'search') return `<div class="card"><div class="cardhead"><div class="ct">results</div><div class="cd">scope dropdown (6 options), mode switch</div></div>
+    <div class="fieldrow"><input placeholder="search query..." aria-label="search query"><select class="ctl-select" aria-label="scope"><option>all</option><option>sessions</option><option>messages</option><option>tasks</option><option>memories</option><option>plans</option></select><span class="tgwrap"><span class="tgstate on">sem</span><button class="tg" role="switch" aria-checked="true" aria-label="semantic"></button></span></div>
+    <div class="listrow"><div class="lt"><b>settings panel review</b><span>session - 2026-12-26</span></div></div></div>`;
+  if (t.id === 'skills') return `<div class="card"><div class="cardhead"><div class="ct">${t.tabs[S.toolTab]}</div><div class="cd">form fields from the skill descriptor</div></div>
+    <div class="row"><div class="meta"><div class="lbl">target</div><div class="hint">select</div></div><div class="ctl"><select class="ctl-select"><option>staging</option><option>production</option></select></div></div>
+    <div class="row"><div class="meta"><div class="lbl">dry run</div><div class="hint">boolean option rendered as a switch</div></div><div class="ctl"><span class="tgwrap"><span class="tgstate">off</span><button class="tg" role="switch" aria-checked="false" aria-label="dry run"></button></span></div></div>
+    <div class="row"><div class="meta"><div class="lbl">query</div><div class="hint">free text</div></div><div class="ctl"><input class="ctl-text" value=""></div></div></div>`;
+  if (t.id === 'voice') return `<div class="card"><div class="cardhead"><div class="ct">start a local call</div><div class="cd">one control per value</div></div>
+    <div class="row"><div class="meta"><div class="lbl">employee</div><div class="hint">roster; last option reveals manual id</div></div><div class="ctl"><select class="ctl-select"><option>agnes (agnes)</option><option>haru (haru)</option><option>manual id...</option></select></div></div>
+    <div class="row"><div class="meta"><div class="lbl">label</div><div class="hint">optional</div></div><div class="ctl"><input class="ctl-text" value=""></div></div>
+    <div class="row"><div class="meta"><div class="lbl">status</div><div class="hint">mic idle - no live calls</div></div><div class="ctl"><button class="btn pri">start call</button></div></div></div>`;
+  if (t.id === 'changes') return `<div class="card"><div class="cardhead"><div class="ct">${t.tabs[S.toolTab]}</div><div class="cd">${S.toolTab===0?'pending':'journal'}</div></div>
+    <div class="listrow"><div class="lt"><b>settings_panel.dart</b><span>+40 -18</span></div><button class="btn">reject</button><button class="btn pri">accept</button></div></div>`;
+  if (t.id === 'kanban') return `<div class="card"><div class="cardhead"><div class="ct">board</div><div class="cd">work-item board</div></div>
+    <div class="listrow"><div class="lt"><b>settings review</b><span>column: review</span></div></div></div>`;
+  if (t.id === 'metrics') return `<div class="card"><div class="cardhead"><div class="ct">overview</div><div class="cd">cards with anchors: tokens, models, agents, grades</div></div>
+    <div class="listrow"><div class="lt"><b>tokens today</b><span>184k in - 22k out</span></div></div></div>`;
+  if (t.id === 'voice') return '';
+  return `<div class="card"><div class="cardhead"><div class="ct">${t.tabs[S.toolTab]||t.tabs[0]}</div><div class="cd">${t.desc}</div></div>
+    <div class="listrow"><div class="lt"><b>${t.label}</b><span>panel body keeps its existing content</span></div></div></div>`;
+}
+
+function bindTop() {
+  const q = document.getElementById('q');
+  if (!q.dataset.bound) {
+    q.dataset.bound = '1';
+    q.oninput = e => { S.filter = e.target.value.trim(); renderMain(); };
+  }
+}
+document.getElementById('railSettings').onclick = () => { S.view='settings'; S.open=null; S.filter=''; document.getElementById('q').value=''; renderMain(); };
+document.getElementById('railTools').onclick = () => { S.view='tools'; S.open=null; S.filter=''; document.getElementById('q').value=''; renderMain(); };
+renderMain();
+</script>
+</body>
+</html>

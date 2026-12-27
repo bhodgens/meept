@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/home/tools_dropdown.dart' show toolReturnLocation;
 import '../providers/tool_exit_guard.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
@@ -16,7 +17,9 @@ void exitToolPanel(BuildContext context, WidgetRef ref) {
   if (context.canPop()) {
     context.pop();
   } else {
-    context.go('/');
+    // Return to the section the user came from (T-2); '/' when the tools
+    // surface was opened directly.
+    context.go(toolReturnLocation(ref));
   }
 }
 

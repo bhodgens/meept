@@ -62,6 +62,8 @@ class GuiRail extends StatelessWidget {
     this.onTools,
     this.onSettings,
     this.compact = false,
+    this.sectionActive = true,
+    this.settingsActive = false,
   });
 
   /// Currently active section — its entry is the only one drawn with the
@@ -80,6 +82,13 @@ class GuiRail extends StatelessWidget {
 
   /// Icon-only density for short windows.
   final bool compact;
+
+  /// Whether a [GuiSection] entry is highlighted. False on shell-embedded
+  /// non-section routes (such as `/settings`) so no section row is active.
+  final bool sectionActive;
+
+  /// Whether the settings entry is highlighted (shell-embedded `/settings`).
+  final bool settingsActive;
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +115,7 @@ class GuiRail extends StatelessWidget {
                 // c s l t e o q), so the rail must not advertise it. The key
                 // still dispatches GUI-side; the hint is simply omitted.
                 keyHint: kSectionKeys[value],
-                active: value == section,
+                active: sectionActive && value == section,
                 compact: compact,
                 onTap: () => onSection(value),
               ),
@@ -125,7 +134,7 @@ class GuiRail extends StatelessWidget {
               icon: Icons.settings_outlined,
               label: 'settings',
               keyHint: '/settings',
-              active: false,
+              active: settingsActive,
               compact: compact,
               onTap: onSettings,
             ),

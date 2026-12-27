@@ -673,31 +673,20 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
 
   Widget _buildBooleanField(SkillFormField field) {
     final value = _boolValues[field.name] ?? false;
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          _boolValues[field.name] = !value;
-        });
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: CyberpunkColors.black,
-          border: Border.all(color: CyberpunkColors.midGray),
-          borderRadius: BorderRadius.circular(2),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              value ? Icons.check_box : Icons.check_box_outline_blank,
-              size: 16,
-              color: value
-                  ? CyberpunkColors.orangePrimary
-                  : CyberpunkColors.midGray,
-            ),
-            const SizedBox(width: 8),
-            Text(
+    final label = field.label.toLowerCase();
+    final help =
+        'turn on to enable $label for this skill run; turn off to leave it off';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: CyberpunkColors.black,
+        border: Border.all(color: CyberpunkColors.midGray),
+        borderRadius: BorderRadius.circular(2),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
               value ? 'enabled' : 'disabled',
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: value
@@ -705,8 +694,25 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
                     : CyberpunkColors.midGray,
               ),
             ),
-          ],
-        ),
+          ),
+          MergeSemantics(
+            child: Tooltip(
+              message: help,
+              child: Semantics(
+                label: label,
+                toggled: value,
+                child: Switch(
+                  value: value,
+                  onChanged: (next) {
+                    setState(() {
+                      _boolValues[field.name] = next;
+                    });
+                  },
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

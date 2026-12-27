@@ -6,6 +6,7 @@ import 'package:meept_ui/features/prompts/prompt_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import 'package:meept_ui/widgets/tool_panel_shell.dart';
 
 /// Stub SdkApiClient that overrides the prompt methods.
 class _PromptsStubClient extends SdkApiClient {
@@ -181,6 +182,42 @@ void main() {
     expect(find.text('copy to override'), findsOneWidget);
   });
 
+  // F8 (00T) / leaf 07 T4: the prompt detail renders inside the shared
+  // ToolPanelShell (one back control, no panel-local Scaffold/AppBar).
+  testWidgets('detail renders inside the shared ToolPanelShell', (
+    tester,
+  ) async {
+    final client = _PromptsStubClient(
+      [_summary()],
+      detailOverride: {
+        'planner/decompose.md': {
+          'name': 'planner/decompose.md',
+          'tier': 'bundled',
+          'source_path': 'config/prompts/planner/decompose.md',
+          'modified': '2026-06-27T10:00:00Z',
+          'content': 'PLAN: {{.Input}}',
+        },
+      },
+    );
+    await tester.pumpWidget(_buildTestApp(client));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.tap(find.text('planner/decompose.md'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+
+    // One shared panel chrome wraps the detail: the shell's back control is
+    // the only back affordance and the local AppBar is gone.
+    expect(find.byType(ToolPanelShell), findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byTooltip('back (esc)'), findsOneWidget);
+    expect(find.byTooltip('back'), findsNothing);
+
+    // The detail content still renders.
+    expect(find.text('PLAN: {{.Input}}'), findsOneWidget);
+    expect(find.text('validate'), findsOneWidget);
+  });
+
   testWidgets(
     'delete override button only appears for user tier (detail view)',
     (tester) async {
@@ -216,7 +253,9 @@ void main() {
       expect(find.text('delete override'), findsOneWidget);
 
       // Back to list.
-      await tester.tap(find.byTooltip('back'));
+      // contract delta 2026-12-27: leaf 07 moved the detail into
+      // ToolPanelShell, so the one shared back control is tooltip back (esc).
+      await tester.tap(find.byTooltip('back (esc)'));
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
 
       // Open bundled-tier prompt — delete should NOT be visible.

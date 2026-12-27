@@ -16,6 +16,7 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../providers/status_message_provider.dart';
+import '../../widgets/loading.dart' show TransientStatusLine;
 import 'slash_autocomplete.dart';
 
 /// Image file extensions that should be uploaded as multimodal image parts
@@ -2271,6 +2272,9 @@ class _ChatInputState extends ConsumerState<ChatInput>
     ref.watch(ttsProvider);
     final ttsNotifier = ref.read(ttsProvider.notifier);
     final roles = CyberpunkColors.active;
+    // C5: the mic control and its behaviour are driven by client.json5 stt.*.
+    final sttPrefs = ref.watch(sttPrefsProvider);
+    final sttState = sttPrefs.enabled ? ref.watch(sttProvider) : SttState.idle;
 
     return Focus(
       onKeyEvent: _handleKeyEvent,
@@ -2296,6 +2300,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const TransientStatusLine(),
             if (_showSlashAutocomplete)
               Align(
                 alignment: Alignment.centerLeft,
@@ -2460,6 +2465,13 @@ class _ChatInputState extends ConsumerState<ChatInput>
                   ),
                 ),
                 const SizedBox(width: 8),
+                if (sttPrefs.enabled) ...[
+                  _MicButton(
+                    recording: sttState == SttState.recording,
+                    onTap: _onMicTap,
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 _buildSendButton(chatState.isLoading),
               ],
             ),
@@ -2473,6 +2485,124 @@ class _ChatInputState extends ConsumerState<ChatInput>
     return _SendButton(
       loading: loading,
       onSend: () => _sendNormal(_controller.text),
+    );
+  }
+
+  /// Show an STT failure in the composer's transient status line.
+  void _showSttError(String message) {
+    if (!mounted) return;
+    showStatusMessage(ref, message);
+  }
+
+  /// Mic tap: start recording, or stop and apply the transcript.
+  Future<void> _onMicTap() async {
+    final prefs = ref.read(sttPrefsProvider);
+    final notifier = ref.read(sttProvider.notifier);
+    if (ref.read(sttProvider) == SttState.recording) {
+      try {
+        final transcript = await notifier.stopRecording();
+        if (!mounted) return;
+        _applyTranscript(transcript, autoSend: prefs.autoSend);
+      } catch (e) {
+        _showSttError('speech-to-text failed: $e');
+      }
+      return;
+    }
+    if (ref.read(sttProvider) == SttState.transcribing) return;
+    try {
+      await notifier.startRecording(
+        language: prefs.language,
+        onResult: (_) {},
+        onError: (message) {
+          if (!mounted) return;
+          _showSttError('speech-to-text error: $message');
+        },
+      );
+      if (!mounted) return;
+      if (ref.read(sttProvider) != SttState.recording) {
+        _showSttError('speech-to-text unavailable');
+      }
+    } catch (e) {
+      _showSttError('speech-to-text failed: $e');
+    }
+  }
+
+  /// Apply a finished transcript: insert at the cursor, or send when
+  /// `stt.auto_send` is true.
+  void _applyTranscript(String transcript, {required bool autoSend}) {
+    final text = transcript.trim();
+    if (text.isEmpty) {
+      showStatusMessage(ref, 'speech-to-text: no speech detected');
+      return;
+    }
+    if (autoSend) {
+      _sendNormal(text);
+      return;
+    }
+    final current = _controller.text;
+    final selection = _controller.selection;
+    final insertAt = selection.isValid
+        ? selection.start.clamp(0, current.length)
+        : current.length;
+    final before = current.substring(0, insertAt);
+    final after = current.substring(insertAt);
+    final merged = '$before$text$after';
+    _controller.value = TextEditingValue(
+      text: merged,
+      selection: TextSelection.collapsed(offset: before.length + text.length),
+    );
+    _focusNode.requestFocus();
+    if (mounted) setState(() {});
+  }
+}
+
+/// 44 x 44 composer mic toggle for speech-to-text dictation (C5).
+///
+/// Renders an `Icons.mic_none` (idle) or `Icons.mic` (recording) glyph with a
+/// tooltip and semantics label; visible only when `stt.enabled` is true.
+class _MicButton extends StatelessWidget {
+  const _MicButton({required this.recording, required this.onTap});
+
+  final bool recording;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = CyberpunkColors.active;
+    final label = recording ? 'stop dictation' : 'start dictation';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        enabled: true,
+        label: label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            key: const ValueKey('composer-mic'),
+            width: _kSendSize,
+            height: _kSendSize,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: recording
+                  ? roles.secondary.withValues(alpha: 0.15)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(
+                color: recording ? roles.secondary : roles.border,
+                width: 1,
+              ),
+            ),
+            child: Icon(
+              recording ? Icons.mic : Icons.mic_none,
+              size: 20,
+              color: recording ? roles.secondary : roles.textMuted,
+              semanticLabel: label,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
