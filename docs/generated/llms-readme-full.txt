@@ -101784,7 +101784,7 @@ rendering semantics: `docs/workflows/employees.md`.
 | GET | `/api/v1/metrics/historical` | Historical data |
 | GET | `/api/v1/metrics/stream` | Stream metrics (SSE) |
 | GET | `/api/v1/metrics/firewall` | Firewall statistics |
-| GET | `/api/v1/usage/rollup` | Per-plan token/cost usage rollup (2026-12-26 plans→projects overview redesign; query params: `project_id`, `days`) — returns per-plan daily buckets, totals, window, unattributed; degrades to zeroed buckets with `warning` set when metrics.db is unavailable |
+| GET | `/api/v1/usage/rollup` | Per-plan token/cost usage rollup (2026-12-26 plans→projects overview redesign; query params: `project_id`, `days`) — returns per-plan daily buckets, totals, window, unattributed; task-less calls whose session matches a plan's source session attribute to that plan as labeled `via_session_*` (heuristic); degrades to zeroed buckets with `warning` set when metrics.db is unavailable |
 
 ---
 
@@ -102888,7 +102888,7 @@ Response: `{"events": [...], "count": N}`. Defaults to the last hour when `since
 | POST | `/api/v1/plans/{id}/confirm` | Confirm plan sign-off |
 | POST | `/api/v1/plans/{id}/revise` | Revise plan |
 | GET | `/api/v1/sessions/{id}/plans` | List plans for a session |
-| GET | `/api/v1/usage/rollup` | Per-plan token/cost rollup over `llm_calls` (2026-12-26 plans→projects overview redesign, leaf 01; query params: `project_id` (required, filters via the plan service), `days` (default 30, max 365)). Returns `{plans: [{plan_id, tokens, cost_usd, days: [{date, tokens, cost_usd}]}], totals: {tokens, cost_usd}, window: {from, to}, unattributed: {tokens, cost_usd, days[]}, warning?}` — `days` arrays are sparse (only days with activity) and always emitted; `unattributed` carries calls whose `task_id` matched no project plan; `warning` is set only when metrics.db is unavailable and every bucket degrades to zero (HTTP 200 either way). Cost is the stored `cost_usd` sum, honestly 0.00 for uncosted providers |
+| GET | `/api/v1/usage/rollup` | Per-plan token/cost rollup over `llm_calls` (2026-12-26 plans→projects overview redesign, leaf 01; query params: `project_id` (required, filters via the plan service), `days` (default 30, max 365)). Returns `{plans: [{plan_id, tokens, cost_usd, days: [{date, tokens, cost_usd}]}], totals: {tokens, cost_usd}, window: {from, to}, unattributed: {tokens, cost_usd, days[]}, warning?}` — `days` arrays are sparse (only days with activity) and always emitted; `unattributed` carries calls whose `task_id` matched no project plan AND whose `session_id` matched no plan `source_session` (session-fallback, 2026-12-26 follow-up: a task-less call whose session matches a plan's source session attributes to that plan, counted in `tokens`/`cost_usd` and labeled `via_session_tokens`/`via_session_cost_usd` - heuristic, not task-verified); `warning` is set only when metrics.db is unavailable and every bucket degrades to zero (HTTP 200 either way). Cost is the stored `cost_usd` sum, honestly 0.00 for uncosted providers |
 
 **Example:**
 ```bash

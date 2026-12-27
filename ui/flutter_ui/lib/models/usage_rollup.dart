@@ -8,17 +8,25 @@
 /// never as fabricated data.
 library;
 
-/// One per-plan usage bucket of the rollup.
+/// One per-plan usage bucket of the rollup. [viaSessionTokens] /
+/// [viaSessionCostUsd] carry the session-fallback heuristic portion
+/// (call session matched the plan's source_session, no task attribution):
+/// already included in [tokens]/[costUsd], surfaced separately so the UI
+/// can label it as heuristic rather than proof.
 class UsagePlanBucket {
   final String planId;
   final int tokens;
   final double costUsd;
+  final int viaSessionTokens;
+  final double viaSessionCostUsd;
   final List<UsageDay> days;
 
   const UsagePlanBucket({
     required this.planId,
     this.tokens = 0,
     this.costUsd = 0,
+    this.viaSessionTokens = 0,
+    this.viaSessionCostUsd = 0,
     this.days = const [],
   });
 
@@ -27,6 +35,9 @@ class UsagePlanBucket {
       planId: json['plan_id'] as String? ?? '',
       tokens: (json['tokens'] as num?)?.toInt() ?? 0,
       costUsd: (json['cost_usd'] as num?)?.toDouble() ?? 0,
+      viaSessionTokens: (json['via_session_tokens'] as num?)?.toInt() ?? 0,
+      viaSessionCostUsd:
+          (json['via_session_cost_usd'] as num?)?.toDouble() ?? 0,
       days: UsageDay.listFromJson(json['days']),
     );
   }
@@ -136,6 +147,24 @@ class UsageRollup {
   double costFor(String planId) {
     for (final b in plans) {
       if (b.planId == planId) return b.costUsd;
+    }
+    return 0;
+  }
+
+  /// Per-plan session-fallback tokens for [planId] (heuristic portion,
+  /// already inside [tokensFor]; zero when absent).
+  int viaSessionTokensFor(String planId) {
+    for (final b in plans) {
+      if (b.planId == planId) return b.viaSessionTokens;
+    }
+    return 0;
+  }
+
+  /// Per-plan session-fallback cost for [planId] (heuristic portion,
+  /// already inside [costFor]; zero when absent).
+  double viaSessionCostFor(String planId) {
+    for (final b in plans) {
+      if (b.planId == planId) return b.viaSessionCostUsd;
     }
     return 0;
   }

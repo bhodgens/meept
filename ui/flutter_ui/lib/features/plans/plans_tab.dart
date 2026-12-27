@@ -1696,6 +1696,22 @@ class _DetailPaneBody extends ConsumerWidget {
           if (rollup != null && rollup.available) ...[
             _kv('tokens', _fmtTok(rollup.tokensFor(row.plan.id))),
             _kv('cost', '\$${rollup.costFor(row.plan.id).toStringAsFixed(2)}'),
+            // Session-fallback portion (heuristic attribution: call
+            // session matched the plan's source session, no task).
+            if (rollup.viaSessionTokensFor(row.plan.id) > 0)
+              _kv(
+                'via session*',
+                '${_fmtTok(rollup.viaSessionTokensFor(row.plan.id))} '
+                    '· \$${rollup.viaSessionCostFor(row.plan.id).toStringAsFixed(2)}',
+              ),
+            if (rollup.viaSessionTokensFor(row.plan.id) > 0)
+              Text(
+                '* session-matched spend (heuristic, not task-verified)',
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: CyberpunkColors.midGray,
+                  fontSize: 9,
+                ),
+              ),
           ] else
             Text(
               rollup?.note ?? 'usage data unavailable',

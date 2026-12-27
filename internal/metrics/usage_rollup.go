@@ -32,11 +32,17 @@ type PlanDayBucket struct {
 
 // PlanUsageRollup is one plan's aggregated usage over the window. Days is
 // sparse (only days with activity); the GUI zero-fills for display.
+// ViaSession* carries the portion of Tokens/CostUSD attributed through the
+// session-fallback heuristic (call session_id == plan source_session, no
+// task attribution) rather than a hard task_id match — the GUI labels it
+// as heuristic, not proof. Days include both portions.
 type PlanUsageRollup struct {
-	PlanID  string          `json:"plan_id"`
-	Tokens  int64           `json:"tokens"`
-	CostUSD float64         `json:"cost_usd"`
-	Days    []PlanDayBucket `json:"days"`
+	PlanID            string          `json:"plan_id"`
+	Tokens            int64           `json:"tokens"`
+	CostUSD           float64         `json:"cost_usd"`
+	ViaSessionTokens  int64           `json:"via_session_tokens,omitempty"`
+	ViaSessionCostUSD float64         `json:"via_session_cost_usd,omitempty"`
+	Days              []PlanDayBucket `json:"days"`
 }
 
 // RollupTotals sums every bucket in the response.
@@ -71,18 +77,23 @@ type RollupWindow struct {
 	To   string `json:"to"`
 }
 
-// PlanRef attributes usage to one plan: the plan's id and the task_id its
-// rows carry in llm_calls. A plan with an empty TaskID can still be listed
-// in the response (zero usage) but can never receive rows.
+// PlanRef attributes usage to one plan: the plan's id, the task_id its
+// rows carry in llm_calls (hard attribution), and the session_id its
+// chat-created calls carry (session-fallback attribution — the plan's
+// SourceSession; heuristic, surfaced separately as ViaSession*). A plan
+// with neither can still be listed in the response (zero usage) but can
+// never receive rows.
 type PlanRef struct {
-	PlanID string
-	TaskID string
+	PlanID    string
+	TaskID    string
+	SessionID string
 }
 
 // rollupCallRow is one llm_calls row reduced to the fields the rollup
 // needs. Timestamp must carry the call's recorded time.
 type rollupCallRow struct {
 	TaskID    string
+	SessionID string
 	Timestamp time.Time
 	Tokens    int64
 	CostUSD   float64
@@ -93,7 +104,7 @@ type rollupCallRow struct {
 // convention; exact window membership is re-checked in Go on parsed
 // timestamps so offset-bearing stored values still bucket correctly.
 const rollupQuery = `
-SELECT task_id, timestamp,
+SELECT task_id, session_id, timestamp,
        COALESCE(tokens_sent, 0) + COALESCE(tokens_received, 0) AS tokens,
        COALESCE(cost_usd, 0) AS cost_usd
 FROM llm_calls
@@ -101,10 +112,11 @@ WHERE timestamp >= ?
 ORDER BY timestamp ASC`
 
 type rollupScanRow struct {
-	TaskID  string  `db:"task_id"`
-	TimeRaw string  `db:"timestamp"`
-	Tokens  int64   `db:"tokens"`
-	CostUSD float64 `db:"cost_usd"`
+	TaskID    string  `db:"task_id"`
+	SessionID string  `db:"session_id"`
+	TimeRaw   string  `db:"timestamp"`
+	Tokens    int64   `db:"tokens"`
+	CostUSD   float64 `db:"cost_usd"`
 }
 
 // RollupWindowDays returns the [from, to] date range for a request asking
@@ -127,6 +139,7 @@ func BuildPlanUsageRollup(refs []PlanRef, calls []rollupCallRow, window RollupWi
 	toEnd := to.AddDate(0, 0, 1) // exclusive
 
 	byTask := make(map[string]string, len(refs))
+	bySession := make(map[string]string, len(refs))
 	for _, ref := range refs {
 		if ref.TaskID != "" {
 			// First ref wins on a duplicate task_id; a task maps to at
@@ -135,9 +148,19 @@ func BuildPlanUsageRollup(refs []PlanRef, calls []rollupCallRow, window RollupWi
 				byTask[ref.TaskID] = ref.PlanID
 			}
 		}
+		if ref.SessionID != "" {
+			// Same first-ref-wins rule for session ids: a session can
+			// plausibly span plan work, so the earliest ref in the list
+			// owns the heuristic bucket (plan-service List order).
+			if _, dup := bySession[ref.SessionID]; !dup {
+				bySession[ref.SessionID] = ref.PlanID
+			}
+		}
 	}
 
 	planDays := make(map[string]map[string]*PlanDayBucket, len(refs))
+	planViaTokens := make(map[string]int64, len(refs))
+	planViaCost := make(map[string]float64, len(refs))
 	var unattr map[string]*PlanDayBucket
 
 	add := func(planID, date string, tokens int64, cost float64) {
@@ -176,6 +199,16 @@ func BuildPlanUsageRollup(refs []PlanRef, calls []rollupCallRow, window RollupWi
 		totals.Tokens += call.Tokens
 		totals.CostUSD += call.CostUSD
 		planID := byTask[call.TaskID] // "" for empty or unknown task_id
+		if planID == "" && call.TaskID == "" && call.SessionID != "" {
+			// Session-fallback heuristic: no task attribution at all,
+			// but the call's session matches a plan's source_session.
+			// Attributed (labeled via_session), never unattributed.
+			planID = bySession[call.SessionID]
+			if planID != "" {
+				planViaTokens[planID] += call.Tokens
+				planViaCost[planID] += call.CostUSD
+			}
+		}
 		if planID == "" {
 			unattrTotals.Tokens += call.Tokens
 			unattrTotals.CostUSD += call.CostUSD
@@ -211,6 +244,11 @@ func BuildPlanUsageRollup(refs []PlanRef, calls []rollupCallRow, window RollupWi
 				pr.CostUSD += b.CostUSD
 			}
 		}
+		// Session-fallback split (heuristic attribution, plans->projects
+		// overview follow-up): omitted when the plan had no
+		// session-attributed rows (omitempty keys).
+		pr.ViaSessionTokens = planViaTokens[ref.PlanID]
+		pr.ViaSessionCostUSD = planViaCost[ref.PlanID]
 		resp.Plans = append(resp.Plans, pr)
 	}
 	sort.Slice(resp.Plans, func(i, j int) bool { return resp.Plans[i].PlanID < resp.Plans[j].PlanID })
@@ -242,6 +280,7 @@ func queryPlanRollupRows(ctx context.Context, db *sqlx.DB, since time.Time) ([]r
 		}
 		out = append(out, rollupCallRow{
 			TaskID:    r.TaskID,
+			SessionID: r.SessionID,
 			Timestamp: ts,
 			Tokens:    r.Tokens,
 			CostUSD:   r.CostUSD,

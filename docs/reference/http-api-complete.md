@@ -382,7 +382,7 @@ rendering semantics: `docs/workflows/employees.md`.
 | GET | `/api/v1/metrics/historical` | Historical data |
 | GET | `/api/v1/metrics/stream` | Stream metrics (SSE) |
 | GET | `/api/v1/metrics/firewall` | Firewall statistics |
-| GET | `/api/v1/usage/rollup` | Per-plan token/cost usage rollup (2026-12-26 plans→projects overview redesign; query params: `project_id`, `days`) — returns per-plan daily buckets, totals, window, unattributed; degrades to zeroed buckets with `warning` set when metrics.db is unavailable |
+| GET | `/api/v1/usage/rollup` | Per-plan token/cost usage rollup (2026-12-26 plans→projects overview redesign; query params: `project_id`, `days`) — returns per-plan daily buckets, totals, window, unattributed; task-less calls whose session matches a plan's source session attribute to that plan as labeled `via_session_*` (heuristic); degrades to zeroed buckets with `warning` set when metrics.db is unavailable |
 
 ---
 

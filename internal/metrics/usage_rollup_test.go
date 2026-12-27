@@ -7,6 +7,7 @@ package metrics
 // docs/workflows/e2e-testing.md.
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -128,6 +129,73 @@ func TestBuildPlanUsageRollup_DuplicateTaskIDFirstRefWins(t *testing.T) {
 	}
 	if got.Plans[0].PlanID != "plan-1" || got.Plans[0].Tokens != 0 {
 		t.Errorf("plan-1 = %+v, want tokens=0", got.Plans[0])
+	}
+}
+
+// TestBuildPlanUsageRollup_SessionFallback pins the session-fallback
+// heuristic (plans->projects overview follow-up): a call with NO task_id
+// whose session_id matches a plan's SourceSession attributes to that plan
+// as via_session (counted in Tokens/CostUSD AND labeled ViaSession*);
+// a call with an unknown task_id NEVER falls back (hard task attribution
+// wins over the heuristic); unknown sessions stay unattributed.
+func TestBuildPlanUsageRollup_SessionFallback(t *testing.T) {
+	window := RollupWindow{From: "2026-12-01", To: "2026-12-02"}
+	refs := []PlanRef{
+		{PlanID: "plan-s", TaskID: "", SessionID: "sess-1"},
+		{PlanID: "plan-t", TaskID: "task-t", SessionID: "sess-2"},
+	}
+	calls := []rollupCallRow{
+		// session-only call matching plan-s: via_session attribution.
+		{TaskID: "", SessionID: "sess-1", Timestamp: ts(2026, 12, 1, 9), Tokens: 200, CostUSD: 0.4},
+		// task-attributed call for plan-t: hard attribution, NOT via_session.
+		{TaskID: "task-t", SessionID: "sess-2", Timestamp: ts(2026, 12, 1, 10), Tokens: 50, CostUSD: 0.1},
+		// unknown task_id (non-empty): stays unattributed, no fallback.
+		{TaskID: "task-zzz", SessionID: "sess-1", Timestamp: ts(2026, 12, 2, 9), Tokens: 30, CostUSD: 0.05},
+		// empty task + session matching NO plan: unattributed.
+		{TaskID: "", SessionID: "sess-9", Timestamp: ts(2026, 12, 2, 10), Tokens: 10, CostUSD: 0.01},
+	}
+	got := BuildPlanUsageRollup(refs, calls, window)
+
+	s := got.Plans[0] // plan-s (sorted first)
+	if s.Tokens != 200 || s.CostUSD != 0.4 {
+		t.Errorf("plan-s totals = (%d, %f), want (200, 0.4)", s.Tokens, s.CostUSD)
+	}
+	if s.ViaSessionTokens != 200 || s.ViaSessionCostUSD != 0.4 {
+		t.Errorf("plan-s via_session = (%d, %f), want (200, 0.4)", s.ViaSessionTokens, s.ViaSessionCostUSD)
+	}
+	if len(s.Days) != 1 || s.Days[0].Date != "2026-12-01" {
+		t.Errorf("plan-s days = %+v, want one 2026-12-01 bucket", s.Days)
+	}
+
+	tt := got.Plans[1] // plan-t
+	if tt.Tokens != 50 || tt.ViaSessionTokens != 0 {
+		t.Errorf("plan-t = (tokens %d, via %d), want (50, 0) — task rows never count as via_session", tt.Tokens, tt.ViaSessionTokens)
+	}
+
+	// Unknown task_id beats the session heuristic: stays unattributed.
+	// Float sums compare with epsilon (repo float rule: no exact !=).
+	if got.Unattributed.Tokens != 40 || math.Abs(got.Unattributed.CostUSD-0.06) > 1e-9 {
+		t.Errorf("unattributed = (%d, %f), want (40, 0.06)", got.Unattributed.Tokens, got.Unattributed.CostUSD)
+	}
+}
+
+// TestBuildPlanUsageRollup_DuplicateSessionFirstRefWins pins the session
+// mapping rule: first ref carrying a session id owns it.
+func TestBuildPlanUsageRollup_DuplicateSessionFirstRefWins(t *testing.T) {
+	window := RollupWindow{From: "2026-12-01", To: "2026-12-01"}
+	refs := []PlanRef{
+		{PlanID: "plan-2", SessionID: "sess-x"},
+		{PlanID: "plan-1", SessionID: "sess-x"},
+	}
+	calls := []rollupCallRow{
+		{TaskID: "", SessionID: "sess-x", Timestamp: ts(2026, 12, 1, 9), Tokens: 5, CostUSD: 1},
+	}
+	got := BuildPlanUsageRollup(refs, calls, window)
+	if got.Plans[1].PlanID != "plan-2" || got.Plans[1].Tokens != 5 || got.Plans[1].ViaSessionTokens != 5 {
+		t.Errorf("plan-2 = %+v, want tokens=5 via=5 (first ref wins)", got.Plans[1])
+	}
+	if got.Plans[0].Tokens != 0 {
+		t.Errorf("plan-1 = %+v, want zero", got.Plans[0])
 	}
 }
 

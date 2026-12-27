@@ -474,8 +474,12 @@
           // empty inherits the agent/global layers, design §7). "search" is
           // only honored because this model carries the "frontier" tag above.
           "tool_exposure": "search",
-          "input_cost": 0.0,
-          "output_cost": 0.0,
+          // Per-million list prices (agnes-ai.com/en/docs/pricing, checked
+          // 2026-12-26). The provider currently bills agnes-3.0-flash at
+          // $0 (Angel User Trial); these LIST prices keep the usage
+          // rollup's cost column meaningful when the trial ends.
+          "input_cost": 0.05,
+          "output_cost": 0.15,
           "context_limit": 128000,
           "max_output": 8192,
           "temperature": 0.7

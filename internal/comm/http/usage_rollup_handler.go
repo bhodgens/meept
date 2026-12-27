@@ -66,7 +66,7 @@ func (s *Server) handleUsageRollup(w http.ResponseWriter, r *http.Request) {
 		if p == nil {
 			continue
 		}
-		refs = append(refs, metrics.PlanRef{PlanID: p.ID, TaskID: p.TaskID})
+		refs = append(refs, metrics.PlanRef{PlanID: p.ID, TaskID: p.TaskID, SessionID: p.SourceSession})
 	}
 
 	rollup := s.usageRollup(r.Context(), refs, days)
