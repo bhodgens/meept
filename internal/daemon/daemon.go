@@ -3759,6 +3759,13 @@ func (w *metricsStoreWrapper) GetHistoricalMetrics(ctx context.Context, from, to
 	return w.store.GetHistoricalMetrics(ctx, from, to, resolution)
 }
 
+// PlanUsageRollup forwards the per-plan usage rollup (plans-projects-
+// overview leaf 01) to the same store, honoring --state-dir. Proven by the
+// http.ModelAgentUsageProvider compile-time assert above.
+func (w *metricsStoreWrapper) PlanUsageRollup(ctx context.Context, refs []metrics.PlanRef, days int) (*metrics.UsageRollup, error) {
+	return w.store.PlanUsageRollup(ctx, refs, days)
+}
+
 func (w *metricsStoreWrapper) SubscribeMetrics() (_ <-chan *metrics.LiveMetricsSnapshot, _ func()) {
 	return w.store.SubscribeMetrics()
 }

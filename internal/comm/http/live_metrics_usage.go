@@ -14,11 +14,13 @@ import (
 const liveMetricsUsageWindow = 24 * time.Hour
 
 // ModelAgentUsageProvider supplies the model/agent usage extension for
-// GET /api/v1/metrics/live. Both *metrics.Store and *metrics.ReadOnlyStore
-// implement it.
+// GET /api/v1/metrics/live, plus the per-plan usage rollup for
+// GET /api/v1/usage/rollup (plans-projects-overview leaf 01). Both
+// *metrics.Store and *metrics.ReadOnlyStore implement it.
 type ModelAgentUsageProvider interface {
 	ModelUsageSince(ctx context.Context, since time.Time) ([]metrics.ModelUsage, error)
 	AgentUsageSince(ctx context.Context, since time.Time) ([]metrics.AgentUsage, error)
+	PlanUsageRollup(ctx context.Context, refs []metrics.PlanRef, days int) (*metrics.UsageRollup, error)
 }
 
 // liveMetricsResponse is the JSON body of GET /api/v1/metrics/live: the

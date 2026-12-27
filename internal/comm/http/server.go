@@ -2004,6 +2004,7 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 
 	// Plan endpoints
 	mux.HandleFunc("GET /api/v1/plans", s.handlePlanList)
+	mux.HandleFunc("GET /api/v1/usage/rollup", s.handleUsageRollup)
 	mux.HandleFunc("POST /api/v1/plans", s.handlePlanCreate)
 	mux.HandleFunc("GET /api/v1/plans/{id}", s.handlePlanGet)
 	mux.HandleFunc("GET /api/v1/plans/{id}/phases", s.handlePlanPhases)

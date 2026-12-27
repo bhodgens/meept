@@ -607,7 +607,8 @@
       "dispatch-trace",
       "payload-strip",
       "session-origin",
-      "mission-goals"
+      "mission-goals",
+      "usage-rollup"
     ],
     "internal/comm/web/": [
       "hitl-notifications"
@@ -1128,6 +1129,15 @@
     ],
     "config/models.json5": [
       "naive-user-chat"
+    ],
+    "internal/metrics/usage_rollup.go": [
+      "usage-rollup"
+    ],
+    "internal/comm/http/usage_rollup_handler.go": [
+      "usage-rollup"
+    ],
+    "internal/plan/store_sqlite.go": [
+      "usage-rollup"
     ]
   },
   "exempt": {},
@@ -2197,6 +2207,11 @@
     {
       "name": "harden-intake",
       "dir": "e2e/suites/harden-intake",
+      "status": "implemented"
+    },
+    {
+      "name": "usage-rollup",
+      "dir": "e2e/suites/usage-rollup",
       "status": "implemented"
     }
   ],
@@ -8754,6 +8769,19 @@
       "status": "implemented",
       "paths": [
         "internal/config/schema_integrations.go"
+      ]
+    },
+    {
+      "id": "usage-rollup-01",
+      "suite": "usage-rollup",
+      "diff": "M",
+      "title": "leaf-01 contract over the live transport: seeded plans.db+metrics.db in the sandbox, GET /api/v1/usage/rollup returns per-plan attributed sums, sparse days, unattributed bucket, window and totals exactly per the pinned shape",
+      "status": "implemented",
+      "paths": [
+        "internal/metrics/usage_rollup.go",
+        "internal/comm/http/usage_rollup_handler.go",
+        "internal/comm/http/server.go",
+        "internal/plan/store_sqlite.go"
       ]
     }
   ]
