@@ -304,15 +304,15 @@ dispatch context.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-settings-tools-tests | TESTS_VALIDATED | 1 | gate tests reviewed + committed f66d2d0c1 (RED verified) |
-| 01-settings-hub-scaffold | REVIEWED | 1 | hub+row+model+page, /settings shell-embedded; gate F1/F2 green; settings suite 46 green |
-| 02-client-config-sections | PENDING | 0 | |
-| 03-background-image | PENDING | 0 | |
-| 04-stt-wiring | PENDING | 0 | |
-| 05-daemon-sections-files | PENDING | 0 | |
-| 06-tools-directory | REVIEWED | 1 | kToolEntries 11, /tools hub inside shell, popup removed; gate F7 green; tools_menu_test green |
-| 07-tool-panel-controls | PENDING | 0 | |
-| 08-parity-and-pins | PENDING | 0 | |
+| 00T-settings-tools-tests | COMPLETE | 1 | committed f66d2d0c1 (RED verified) |
+| 01-settings-hub-scaffold | COMPLETE | 1 | committed 9a5cc13ba; gate F1/F2 green |
+| 02-client-config-sections | COMPLETE | 1 | committed c7ee1ce70; gate F3 green |
+| 03-background-image | COMPLETE | 1 | committed 5d93faa5b; gate F4 green |
+| 04-stt-wiring | COMPLETE | 1 | committed 401bc4d4a; gate F5 green |
+| 05-daemon-sections-files | COMPLETE | 1 | committed 7bfb592f2; gate F6 green |
+| 06-tools-directory | COMPLETE | 1 | committed 9a5cc13ba; gate F7 green |
+| 07-tool-panel-controls | COMPLETE | 1 | committed 441958547; gate F8 green |
+| 08-parity-and-pins | COMPLETE | 1 | leaf 08 commit (manifest deviations, flutter_gui.md, llms-readme regen); full suite 1310 green, analyze 0 errors, docs-check green |
 
 ## Integration Test Plan
 
@@ -371,3 +371,8 @@ Mockup fidelity checklist (manual, in-session, against
   Leaf 02 MUST default-bind those callbacks to clientConfigProvider inside
   SettingsHub so `SettingsHub(sections: clientSettingsSections())` reads and
   writes client.json5 with no extra params (F3 gate test).
+- Wave-D erratum (2026-12-27): leaf 05 does NOT delete the legacy
+  `settings_panel.dart` or the old editor files/tests (their 40+ unit tests pin
+  reconcile logic that still has value); the old SettingsPanel is simply left
+  unmounted. Cleanup/deletion of legacy files is a separate owner decision and
+  out of this tree.

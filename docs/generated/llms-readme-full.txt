@@ -25582,14 +25582,39 @@ Every tool panel opens through the router (`/tools/<name>`, and `/settings` for 
 
 | control | action |
 |---------|--------|
-| back arrow (tooltip `back (esc)`) | leave the panel, return to chat |
+| back arrow (tooltip `back (esc)`) | leave the panel, return to the origin section (chat when none was remembered) |
 | `esc` | same as the back arrow |
 
-`exitToolPanel` clears `activeToolProvider` first, then pops a pushed detail page or returns to `/`. Key events reach the primary focus first, so an inner `esc` consumer (the find bar, the command palette, a modal) keeps priority and the panel stays open.
+`exitToolPanel` pops a pushed detail page when the router can pop; otherwise it returns to the route the user came from (`toolReturnPathProvider`, set by `rememberToolOrigin`), falling back to `/`. Key events reach the primary focus first, so an inner `esc` consumer (the find bar, the command palette, a modal) keeps priority and the panel stays open.
 
-The hamburger menu offers `memory`, `changes`, `calendar`, `metrics`, `prompts`, and `settings`. `ui/flutter_ui/lib/features/home/tools_dropdown.dart` maps each name to its route (`toolRoutePaths` / `toolRouteFor`) and both home layouts open menu picks through the same `openToolFromMenu` helper, which is what keeps the exit behaviour identical between the top-tabs and sidebar layouts.
+### Tools directory
+
+One registry lists the 11 GUI tools: `kToolEntries` in `ui/flutter_ui/lib/features/home/tools_dropdown.dart`, grouped `recall` (memory, search, reflection) / `work` (prompts, calendar, changes, branches, skills) / `observe` (metrics, voice) / `board` (kanban). `toolRoutePaths` / `toolRouteFor` stays the single route resolver; `openToolFromMenu` remains the shared open helper (the drawer's changes card still uses it).
+
+The rail `tools` entry opens the tools hub at `/tools` inside the rail shell, so the rail, top bar and footer stay visible. The hub (`ui/flutter_ui/lib/features/tools/tools_hub.dart`) shows the grouped 11-tool list with a filter field on the left; the right pane carries the selected tool's title, description, refresh control and the same panel widget its `/tools/<name>` route mounts. **Settings is not in the tools list** — settings lives on the rail only (`/settings`). Back and esc from the hub, and from every tool panel's shared `ToolPanelShell`, return to the route the user came from; a direct open with nothing remembered goes to `/`.
 
 The terminal tool is not part of the GUI: there is no `/tools/terminal` route, no menu entry, no sidebar case, and no layout-4 quick-access item. The daemon-side PTY service and its HTTP endpoints are unchanged, so the TUI terminal surface still works.
+
+### Settings command hub
+
+`/settings` renders inside the rail shell (`ui/flutter_ui/lib/features/settings/settings_page.dart` -> `settings_hub.dart`, wrapped in `ToolPanelShell`), so the rail, top bar and footer stay mounted. It replaces the retired single-scroll settings panel (legacy `settings_panel.dart` stays in the tree but is unmounted).
+
+- Left list: 9 high-level sections by name only — `connection`, `appearance`, `chat`, `speech`, `notifications`, `keybindings` (client.json5), `orchestrator`, `config files`, `users` (daemon).
+- Right pane: the selected section's topic cards (e.g. `appearance` -> palette, markdown rendering, chrome, timestamps) with Material switches, dropdowns and text fields. Dotted row keys auto-bind to the shared `clientConfigProvider` (`lib/providers/client_config_provider.dart`), which writes through `PATCH /api/v1/config/client`; orchestrator fields save through `PUT /api/v1/config/orchestrator`; `users` is read-only status.
+- Tooltips: every row and its control carry plain-words help (`InfoTip` + `Tooltip` in `settings_row.dart`).
+- Hidden syntax: structured settings never render dotted keys, JSON5 snippets or patch text. Raw JSON5 appears only under `config files`, behind a collapsed `edit raw` disclosure (client.json5, models.json5, menubar.json5, meept.json5).
+- Save bar: appears only when the section has unsaved edits (`discard` / `save`); leaving with unsaved edits asks `discard and exit` through the open-panel exit guard. Back and esc return to the origin route.
+
+#### Background image
+
+Two client.json5 keys under the `appearance` -> `palette` topic:
+
+- `rendering.background_image` (bool, default `true`) — `show background image` switch; `false` renders the app without the background picture.
+- `rendering.background_image_file` (string, default `""` = bundled `gui-bg.png`) — `background image` select: built-in picture or `choose image file...`, which opens a path dialog and copies a png/jpg/webp into `~/.meept/backgrounds` (stored by file name). The select is disabled while the show switch is off; the `image path` row appears only after choosing a file (or when a custom file is already stored). `backgroundPrefsProvider` derives both values from the client config store and `BackgroundImage` honours them on every mount.
+
+### Composer mic (speech-to-text)
+
+When `stt.enabled` is true, the chat composer renders a 44x44 mic button (`composer-mic`, `chat_input.dart`) in its trailing controls, with tooltip/semantics `start dictation` / `stop dictation` and a `mic_none` / `mic` glyph. Tapping starts recording, tapping again stops and transcribes; the transcript inserts at the cursor, or sends immediately when `stt.auto_send` is true. Recording uses `stt.language`; failures surface in the composer status line (`speech-to-text failed: ...`). `sttProvider` (`lib/providers/stt_provider.dart`) reads `stt.enabled`, `stt.engine`, `stt.language` and `stt.auto_send` from the shared client config store; with `stt.enabled` false the mic is not rendered.
 
 ### Verbosity
 
