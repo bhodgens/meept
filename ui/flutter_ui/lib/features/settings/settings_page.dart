@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/client_config_provider.dart';
 import '../../widgets/tool_panel_shell.dart';
 import 'settings_client_sections.dart';
+import 'settings_daemon_sections.dart';
 import 'settings_hub.dart';
 import 'settings_model.dart';
 
@@ -16,11 +17,13 @@ import 'settings_model.dart';
 /// unsaved edits.
 ///
 /// Defaults to the client config sections (C2-backed through the hub's
-/// default binding) and triggers one `clientConfigProvider.load()` on mount.
+/// default binding) followed by the daemon sections (orchestrator, config
+/// files, users), and triggers one `clientConfigProvider.load()` on mount.
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key, this.sections});
 
-  /// Sections handed to [SettingsHub]; defaults to [clientSettingsSections].
+  /// Sections handed to [SettingsHub]; defaults to
+  /// `[...clientSettingsSections(), ...daemonSettingsSections()]`.
   final List<SettingsSection>? sections;
 
   @override
@@ -44,7 +47,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     return ToolPanelShell(
       title: 'settings',
       icon: Icons.settings_outlined,
-      child: SettingsHub(sections: widget.sections ?? clientSettingsSections()),
+      child: SettingsHub(
+        sections:
+            widget.sections ??
+            <SettingsSection>[
+              ...clientSettingsSections(),
+              ...daemonSettingsSections(),
+            ],
+      ),
     );
   }
 }
