@@ -304,13 +304,13 @@ dispatch context.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-settings-tools-tests | TESTS_VALIDATED | 1 | gate tests reviewed + committed (RED verified) |
-| 01-settings-hub-scaffold | PENDING | 0 | |
+| 00T-settings-tools-tests | TESTS_VALIDATED | 1 | gate tests reviewed + committed f66d2d0c1 (RED verified) |
+| 01-settings-hub-scaffold | REVIEWED | 1 | hub+row+model+page, /settings shell-embedded; gate F1/F2 green; settings suite 46 green |
 | 02-client-config-sections | PENDING | 0 | |
 | 03-background-image | PENDING | 0 | |
 | 04-stt-wiring | PENDING | 0 | |
 | 05-daemon-sections-files | PENDING | 0 | |
-| 06-tools-directory | PENDING | 0 | |
+| 06-tools-directory | REVIEWED | 1 | kToolEntries 11, /tools hub inside shell, popup removed; gate F7 green; tools_menu_test green |
 | 07-tool-panel-controls | PENDING | 0 | |
 | 08-parity-and-pins | PENDING | 0 | |
 
@@ -366,3 +366,8 @@ Mockup fidelity checklist (manual, in-session, against
 - Do not add daemon endpoints for settings in this tree; client settings use
   the existing PATCH endpoint. Daemon settings are limited to orchestrator
   (existing PUT) and raw file editors (existing endpoints).
+- Wave-B erratum (2026-12-27): leaf 01 ships SettingsHub with optional
+  readValue/writeValue binder callbacks and no C2 import (C2 lands in leaf 02).
+  Leaf 02 MUST default-bind those callbacks to clientConfigProvider inside
+  SettingsHub so `SettingsHub(sections: clientSettingsSections())` reads and
+  writes client.json5 with no extra params (F3 gate test).

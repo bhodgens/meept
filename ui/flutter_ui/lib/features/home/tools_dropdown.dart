@@ -29,6 +29,171 @@ const Map<String, String> toolRoutePaths = {
 /// Route path for [toolName], or null when the tool has no route.
 String? toolRouteFor(String toolName) => toolRoutePaths[toolName];
 
+/// Route the user was on before entering the tools surface (C4/T-2).
+///
+/// Set when the rail tools entry or a tool pick opens the tools view, so the
+/// tools hub's back control and every tool panel's shared back control return
+/// to the section the user came from instead of always `/`. Null means `/`.
+final toolReturnPathProvider = StateProvider<String?>((ref) => null);
+
+/// True when [path] is the tools hub or one of the tool panel routes.
+bool isToolsLocation(String path) {
+  final clean = path.split('?').first.split('#').first;
+  return clean == '/tools' || clean.startsWith('/tools/') || clean == '/kanban';
+}
+
+/// Remember [location] as the tools return path unless it is itself inside
+/// the tools surface, so switching tool -> tool never overwrites the origin.
+void rememberToolOrigin(WidgetRef ref, String location) {
+  final clean = location.split('?').first.split('#').first;
+  if (clean.isEmpty || isToolsLocation(clean)) return;
+  ref.read(toolReturnPathProvider.notifier).state = clean;
+}
+
+/// Where a tool panel or the tools hub goes on back; `/` when nothing was
+/// remembered.
+String toolReturnLocation(WidgetRef ref) {
+  final back = ref.read(toolReturnPathProvider);
+  return (back == null || back.isEmpty) ? '/' : back;
+}
+
+/// One entry in the GUI tool directory (contract C4).
+class ToolEntry {
+  /// Stable tool id (matches [toolRoutePaths] and the panel builders).
+  final String id;
+
+  /// Lowercase UI label.
+  final String label;
+
+  /// Plain-words description, also used as the row tooltip.
+  final String description;
+
+  /// Directory group: recall | work | observe | board.
+  final String group;
+
+  /// Icon shown in the grouped tool list.
+  final IconData icon;
+
+  /// Route the tool resolves to (through [toolRouteFor]).
+  final String route;
+
+  const ToolEntry({
+    required this.id,
+    required this.label,
+    required this.description,
+    required this.group,
+    required this.icon,
+    required this.route,
+  });
+}
+
+/// The tool directory groups in mockup display order.
+const List<String> kToolGroupOrder = ['recall', 'work', 'observe', 'board'];
+
+/// The 11 tools in the directory, in mockup display order.
+///
+/// Settings stays on the rail only and is deliberately absent. Every route
+/// resolves through [toolRouteFor] (the single route resolver).
+const List<ToolEntry> kToolEntries = [
+  ToolEntry(
+    id: 'memory',
+    label: 'memory',
+    description: 'search and review episodic and task memories',
+    group: 'recall',
+    icon: Icons.memory,
+    route: '/tools/memory',
+  ),
+  ToolEntry(
+    id: 'search',
+    label: 'search',
+    description:
+        'global search across sessions, messages, tasks, memories and plans',
+    group: 'recall',
+    icon: Icons.search,
+    route: '/tools/search',
+  ),
+  ToolEntry(
+    id: 'reflection',
+    label: 'reflection',
+    description: 'proposal queue with apply and skip',
+    group: 'recall',
+    icon: Icons.self_improvement,
+    route: '/tools/reflection',
+  ),
+  ToolEntry(
+    id: 'prompts',
+    label: 'prompts',
+    description: 'prompt library and detail',
+    group: 'work',
+    icon: Icons.edit_note,
+    route: '/tools/prompts',
+  ),
+  ToolEntry(
+    id: 'calendar',
+    label: 'calendar',
+    description: 'agenda and create event',
+    group: 'work',
+    icon: Icons.calendar_today,
+    route: '/tools/calendar',
+  ),
+  ToolEntry(
+    id: 'changes',
+    label: 'changes',
+    description: 'pending changes and change journal',
+    group: 'work',
+    icon: Icons.compare_arrows,
+    route: '/tools/changes',
+  ),
+  ToolEntry(
+    id: 'branches',
+    label: 'branches',
+    description: 'project branches and checkout',
+    group: 'work',
+    icon: Icons.account_tree,
+    route: '/tools/branches',
+  ),
+  ToolEntry(
+    id: 'skills',
+    label: 'skills',
+    description: 'skill list and dynamic form',
+    group: 'work',
+    icon: Icons.auto_awesome,
+    route: '/tools/skills',
+  ),
+  ToolEntry(
+    id: 'metrics',
+    label: 'metrics',
+    description: 'token usage, models, agents and grades',
+    group: 'observe',
+    icon: Icons.insights,
+    route: '/tools/metrics',
+  ),
+  ToolEntry(
+    id: 'voice',
+    label: 'voice',
+    description: 'local calls, mic capture and live sessions',
+    group: 'observe',
+    icon: Icons.graphic_eq,
+    route: '/tools/voice',
+  ),
+  ToolEntry(
+    id: 'kanban',
+    label: 'kanban',
+    description: 'work-item board',
+    group: 'board',
+    icon: Icons.view_kanban,
+    route: '/kanban',
+  ),
+];
+
+/// Directory entry for [toolId], or null when the id is not a tool.
+ToolEntry? toolEntryFor(String toolId) {
+  for (final entry in kToolEntries) {
+    if (entry.id == toolId) return entry;
+  }
+  return null;
+}
+
 /// Tool panels that have implementations, in menu display order.
 ///
 /// Every entry here renders the shared tool-panel chrome. Full-screen routes
@@ -93,6 +258,8 @@ Future<ToolMenuOutcome> openToolFromMenu(
   if (!context.mounted) return ToolMenuOutcome.refused;
   final path = toolRouteFor(toolName);
   if (path == null) return ToolMenuOutcome.refused;
+  final here = GoRouter.maybeOf(context)?.state.uri.toString();
+  if (here != null) rememberToolOrigin(ref, here);
   context.go(path);
   return ToolMenuOutcome.routed;
 }
