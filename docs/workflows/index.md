@@ -32,6 +32,7 @@ Feature specifications describing how each Meept subsystem works, with configura
 | [GitHub PR/CI Tools](github.md) | GitHub PR/CI agent tools: config, effects-wrapped calls, parked CI waits, factory-seam registration |
 | [Collaborative Planning](collaborative-planning.md) | Review/approval workflow for agent work |
 | [Deterministic Execution](deterministic-execution.md) | Evidence-based validation, concurrency control, retry logic |
+| [Tasks Visualization](tasks-visualization.md) | Drawer Tasks tab data contracts: step timestamps, per-step tool-call ledger and its HTTP route |
 | [Taint Tracking](taint-tracking.md) | Lattice-based information flow security |
 | [Shadow Training](shadow-training.md) | Parallel teacher execution and training data export |
 | [Q Agent](q-agent.md) | Meta-agent for session analysis and optimization design |

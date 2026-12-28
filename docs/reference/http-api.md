@@ -216,8 +216,23 @@ curl http://localhost:8081/api/v1/memory/vector/stats
 | DELETE | `/api/v1/tasks/{id}` | Delete task |
 | POST | `/api/v1/tasks/{id}/cancel` | Cancel task |
 | GET | `/api/v1/tasks/{id}/steps` | Get task steps |
+| GET | `/api/v1/tasks/steps/{step_id}/tool-calls` | Per-step tool-call ledger (IC1) |
 | POST | `/api/v1/tasks/{id}/link-session` | Link a task to a session |
 | POST | `/api/v1/tasks/{id}/unlink-session` | Unlink a task from a session |
+
+**Step tool calls:**
+```bash
+curl http://localhost:8081/api/v1/tasks/steps/step-abc/tool-calls
+```
+Response: `{"step_id": "step-abc", "conversation_id": "conv-...", "calls":
+[{"tool": "read_file", "args_summary": "path=internal/task/step.go",
+"result_size": 4210, "duration_ms": 12, "timestamp": "2026-12-27T10:00:00Z"}],
+"source": "step-conversation"}`. `calls` is always an array (empty when the
+step recorded none); an unknown step — or one the caller's viewer cannot see —
+answers 404. When the persisted ledger is empty and the step's conversation
+resolves to a visible session, the handler falls back to that session's stored
+tool calls (`result_size`/`duration_ms` = 0 for those). Full contract:
+[docs/workflows/tasks-visualization.md](../workflows/tasks-visualization.md).
 
 **Link Session:**
 ```bash
