@@ -73,106 +73,89 @@ func (s *SessionService) CreateSession(ctx context.Context, req CreateSessionReq
 	if name == "" {
 		name = "default"
 	}
-	var sess *session.Session
-	var err error
-	switch ownerStore := s.ownerStore(); {
-	case req.OwnerID != "" && ownerStore != nil:
-		sess, err = ownerStore.CreateForOwner(ctx, session.CreateForOwnerRequest{Name: name, OwnerID: req.OwnerID, Origin: req.Origin})
-	case req.OwnerID != "":
-		// Ownership requested but the store predates OwnerStore: fall back
-		// to a plain create and stamp in memory so visibility rules still
-		// apply for this process lifetime.
-		sess, err = s.store.Create(name)
-		if err == nil && sess != nil {
-			sess.OwnerID = req.OwnerID
-		}
-	default:
-		sess, err = s.store.Create(name)
-	}
-	if err == nil && sess != nil && req.Origin != "" && sess.Origin == "" {
-		// Plain-Create paths (no OwnerStore / no owner): stamp the origin
-		// durably right after insert. The CreateForOwner path already
-		// carried it at INSERT, so this never double-writes.
-		if stampErr := s.store.SetOrigin(sess.ID, req.Origin); stampErr != nil {
-			s.logger.Warn("SetOrigin failed during session creation",
-				"session_id", sess.ID,
-				"origin", req.Origin,
-				"error", stampErr,
-			)
-		} else {
-			sess.Origin = req.Origin
-		}
-	}
-	if err != nil {
-		return nil, wrapError("session", "CreateSession", err)
-	}
 
-	// Store the client-provided detection context (cwd, etc.) on the
-	// session so downstream components can resolve the working directory,
-	// and PERSIST it so the directory survives a store round-trip (daemon
-	// restart): the working-directory chain reads DetectionContext.CWD back
-	// from the store.
-	if req.DetectionContext != nil {
-		sess.DetectionContext = req.DetectionContext
-		if err := s.store.SetDetectionContext(sess.ID, req.DetectionContext); err != nil {
-			s.logger.Warn("SetDetectionContext failed during session creation",
-				"session_id", sess.ID,
-				"error", err,
-			)
-		}
-	}
-
-	// Project resolution priority (PER-SESSION, no global fallback):
+	// Project resolution priority (PER-SESSION, no global fallback), run
+	// BEFORE the insert so project_id/project_path land in the same atomic
+	// C-A2 create:
 	//   1. Explicit project_id from the client (GUI project selection)
 	//   2. CWD from detection context (binds to user's actual repo)
 	//   3. UNBOUND — never the global active project, never EnsureDefault
+	var p *project.Project
 	if s.pm != nil {
-		var p *project.Project
 		if req.ProjectID != "" {
-			p, err = s.pm.Get(ctx, req.ProjectID)
-			if err != nil {
+			var perr error
+			p, perr = s.pm.Get(ctx, req.ProjectID)
+			if perr != nil {
 				s.logger.Warn("explicit project lookup failed; session stays unbound or falls back to the client CWD",
-					"session_id", sess.ID,
 					"project_id", req.ProjectID,
-					"error", err,
+					"error", perr,
 				)
 				p = nil
 			}
 		}
 		if p == nil && req.DetectionContext != nil && req.DetectionContext.CWD != "" {
-			p, err = s.pm.CreateOrResolve(ctx, req.DetectionContext.CWD)
-			if err != nil {
+			var perr error
+			p, perr = s.pm.CreateOrResolve(ctx, req.DetectionContext.CWD)
+			if perr != nil {
 				s.logger.Warn("CWD-based project resolution failed; session stays bound to its detection CWD only",
-					"session_id", sess.ID,
 					"cwd", req.DetectionContext.CWD,
-					"error", err,
+					"error", perr,
 				)
 				p = nil
 			}
 		}
+	}
+
+	cp := session.CreateParams{
+		Name:                 name,
+		Origin:               req.Origin,
+		CreateConversationID: true,
+	}
+	if req.DetectionContext != nil {
+		cp.DetectionContext = *req.DetectionContext
+	}
+	if p != nil {
+		cp.ProjectID = p.ID
+		cp.ProjectPath = p.LocalPath
+	}
+
+	var sess *session.Session
+	var err error
+	switch ownerStore := s.ownerStore(); {
+	case req.OwnerID != "" && ownerStore != nil:
+		sess, err = ownerStore.CreateForOwner(ctx, session.CreateForOwnerRequest{
+			Name:             name,
+			OwnerID:          req.OwnerID,
+			Origin:           req.Origin,
+			ProjectID:        cp.ProjectID,
+			ProjectPath:      cp.ProjectPath,
+			DetectionContext: cp.DetectionContext,
+		})
+	case req.OwnerID != "":
+		// Ownership requested but the store predates OwnerStore: fall back
+		// to an atomic plain create and stamp in memory so visibility rules
+		// still apply for this process lifetime.
+		sess, err = session.CreateSession(ctx, s.store, cp)
+		if err == nil && sess != nil {
+			sess.OwnerID = req.OwnerID
+		}
+	default:
+		sess, err = session.CreateSession(ctx, s.store, cp)
+	}
+	if err != nil {
+		return nil, wrapError("session", "CreateSession", err)
+	}
+
+	if s.pm != nil && p == nil {
 		// No project could be resolved from the request or the client CWD.
 		// Do NOT fall back to the global active project (projects are scoped
 		// per session) and do NOT call EnsureDefault (a synthetic empty git
 		// repo gives the agent a workingDir with no code, no CLAUDE.md, and
 		// no git history). Also never the daemon's own CWD. Leave the session
 		// unbound; the caller (or a later BindProject call) is responsible.
-		if p == nil {
-			s.logger.Debug("no project bound to session",
-				"session_id", sess.ID,
-			)
-		}
-		if p != nil {
-			if err := s.store.SetProject(sess.ID, p.ID, p.LocalPath); err != nil {
-				s.logger.Warn("SetProject failed during session creation",
-					"session_id", sess.ID,
-					"project_id", p.ID,
-					"error", err,
-				)
-			} else {
-				sess.ProjectID = p.ID
-				sess.ProjectPath = p.LocalPath
-			}
-		}
+		s.logger.Debug("no project bound to session",
+			"session_id", sess.ID,
+		)
 	}
 
 	// Working-directory binding (always-have-a-working-dir, 2026-09-13):

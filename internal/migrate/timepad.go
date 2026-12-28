@@ -28,6 +28,29 @@ func IsoTime(t time.Time) string {
 	return t.UTC().Format(IsoTimeLayout)
 }
 
+// IsoTimeNow formats the current instant with IsoTime (fixed-width UTC).
+func IsoTimeNow() string {
+	return IsoTime(time.Now())
+}
+
+// ParseIsoTime parses a timestamp written by any generation of the stores:
+// the fixed-width IsoTimeLayout shape, RFC3339, or RFC3339Nano (Go trims
+// trailing fraction zeros in the latter two, so legacy rows vary in width).
+// Legacy rows may also carry a numeric offset instead of 'Z'; the returned
+// time is always UTC-normalized so cross-store chronological comparisons are
+// parse-based and vocabulary-independent. Bad input returns an error.
+func ParseIsoTime(s string) (time.Time, error) {
+	var lastErr error
+	for _, layout := range []string{IsoTimeLayout, time.RFC3339, time.RFC3339Nano} {
+		t, err := time.Parse(layout, s)
+		if err == nil {
+			return t.UTC(), nil
+		}
+		lastErr = err
+	}
+	return time.Time{}, fmt.Errorf("migrate: parse iso timestamp %q: %w", s, lastErr)
+}
+
 // FixedWidthTimeLen is the character width of the fixed-width RFC3339 UTC
 // timestamp format that the IsoTime writer above emits (layout
 // IsoTimeLayout, always 9 fraction digits, 'Z' suffix): 30. Kept in this

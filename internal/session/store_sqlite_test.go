@@ -1871,7 +1871,11 @@ func TestSQLiteStore_ForkSession_PreservesTraceIDs(t *testing.T) {
 // TestSQLiteStore_UserRenameDurability pins bughunt 2026-11-19 wave 2: a
 // user rename (UpdateDescription) stamps description_user_set and survives
 // every later auto-namer write (UpdateDescriptionAuto); un-renamed sessions
-// still auto-name; the auto name lane keeps working on renamed sessions.
+// still auto-name.
+//
+// Contract delta (2026-12-28, C-A2): the auto-namer no longer writes Name;
+// UpdateName is now the internal-label lane only (voice:/delegate:/fork of),
+// which still works on renamed sessions without disturbing the description.
 func TestSQLiteStore_UserRenameDurability(t *testing.T) {
 	store, _ := testHelper(t)
 	defer store.Close()
@@ -1917,13 +1921,15 @@ func TestSQLiteStore_UserRenameDurability(t *testing.T) {
 		t.Fatalf("user rename lost after auto refreshes: %+v", got)
 	}
 
-	// The auto NAME lane still works on a renamed session.
+	// Contract delta (2026-12-28, C-A2): UpdateName remains the internal
+	// label lane (not an auto-namer) and still works on a renamed session
+	// without disturbing the user-set description.
 	if err := store.UpdateName(sess.ID, "debugging"); err != nil {
 		t.Fatalf("UpdateName on renamed session: %v", err)
 	}
 	got = store.Get(sess.ID)
 	if got == nil || got.Name != "debugging" || got.Description != "my renamed session" {
-		t.Fatalf("name refresh disturbed the rename: %+v", got)
+		t.Fatalf("name label update disturbed the rename: %+v", got)
 	}
 
 	// Missing session keeps the legacy error on BOTH lanes.

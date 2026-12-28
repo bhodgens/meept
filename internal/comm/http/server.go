@@ -3732,15 +3732,15 @@ func (s *Server) mcpToolSessions(args map[string]any) (any, error) {
 		if name == "" {
 			name = "mcp-session"
 		}
-		sess, err := s.mcpServices.SessionStore.Create(name)
+		// C-A2 create surface: one atomic INSERT carries the mcp origin and
+		// the stable name label.
+		sess, err := sessionpkg.CreateSession(context.Background(), s.mcpServices.SessionStore, sessionpkg.CreateParams{
+			Name:                 name,
+			Origin:               sessionpkg.OriginMCP,
+			CreateConversationID: true,
+		})
 		if err != nil {
 			return nil, err
-		}
-		// Creation stamp (session-origin-views leaf 02, C1): rows minted
-		// through the MCP transport carry origin "mcp". Best-effort — a
-		// stamp failure never fails the create the caller asked for.
-		if err := s.mcpServices.SessionStore.SetOrigin(sess.ID, sessionpkg.OriginMCP); err != nil {
-			s.logger.Warn("mcp sessions: origin stamp failed", "session_id", sess.ID, "error", err)
 		}
 		return sess, nil
 	case "attach":

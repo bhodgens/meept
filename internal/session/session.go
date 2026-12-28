@@ -398,6 +398,81 @@ func randomHex(n int) (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+// CreateSession creates a session in memory through the atomic C-A2 shape
+// (single construction, origin validated, empty Name -> "default", zero
+// CreatedAt -> now, last_activity = created_at).
+func (s *MemoryStore) CreateSession(ctx context.Context, p CreateParams) (Session, error) {
+	sess, err := s.createSession(ctx, p)
+	if err != nil {
+		return Session{}, err
+	}
+	return *sess, nil
+}
+
+// createSession is the pointer-returning implementation behind CreateSession.
+// It stores and returns the same *Session pointer Get exposes.
+func (s *MemoryStore) createSession(ctx context.Context, p CreateParams) (*Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("create session: %w", err)
+	}
+	if err := validateCreateOrigin(p.Origin); err != nil {
+		return nil, fmt.Errorf("create session: %w", err)
+	}
+
+	id := p.ID
+	if id == "" {
+		hexID, err := randomHex(8)
+		if err != nil {
+			return nil, fmt.Errorf("failed to generate session ID: %w", err)
+		}
+		id = "session-" + hexID
+	}
+	convID := id
+	if p.CreateConversationID || p.ID == "" {
+		hexConv, err := randomHex(8)
+		if err != nil {
+			return nil, fmt.Errorf("failed to generate conversation ID: %w", err)
+		}
+		convID = "conv-" + hexConv
+	}
+	name := p.Name
+	if name == "" {
+		name = "default"
+	}
+	now := p.CreatedAt
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	now = now.UTC()
+	var dcPtr *DetectionContext
+	if !p.DetectionContext.isZero() {
+		dc := p.DetectionContext
+		dcPtr = &dc
+	}
+	sess := &Session{
+		ID:                 id,
+		Name:               name,
+		Description:        p.Description,
+		DescriptionUserSet: p.DescriptionUserSet,
+		ConversationID:     convID,
+		CreatedAt:          now,
+		LastActivity:       now,
+		AttachedClients:    []string{},
+		WorkerIDs:          []string{},
+		ProjectID:          p.ProjectID,
+		ProjectPath:        p.ProjectPath,
+		DetectionContext:   dcPtr,
+		GoalID:             p.GoalID,
+		Origin:             p.Origin,
+	}
+
+	s.mu.Lock()
+	s.sessions[id] = sess
+	s.mu.Unlock()
+	s.logger.Info("Session created", "id", id, "name", name, "origin", p.Origin)
+	return sess, nil
+}
+
 // Create creates a new session.
 func (s *MemoryStore) Create(name string) (*Session, error) {
 	s.mu.Lock()
@@ -437,7 +512,9 @@ func (s *MemoryStore) Ensure(id, name string) (*Session, error) {
 		return nil, fmt.Errorf("session id required")
 	}
 	if name == "" {
-		name = id
+		// C-A2 (2026-12-28): empty Name defaults to the stable "default"
+		// slug, never name=id (the legacy coercion).
+		name = "default"
 	}
 
 	s.mu.Lock()
@@ -605,37 +682,37 @@ func (s *MemoryStore) ListFiltered(originAny []string) ([]*Session, error) {
 }
 
 // CreateForOwner creates a new session stamped with an owner (multi-user
-// mode). An empty OwnerID produces the same result as Create.
-func (s *MemoryStore) CreateForOwner(_ context.Context, req CreateForOwnerRequest) (*Session, error) {
+// mode). An empty OwnerID produces the same result as Create. Rides the
+// atomic C-A2 create shape so project/detection/description/origin all land
+// in the same construction.
+func (s *MemoryStore) CreateForOwner(ctx context.Context, req CreateForOwnerRequest) (*Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("create session: %w", err)
+	}
+	if err := validateCreateOrigin(req.Origin); err != nil {
+		return nil, fmt.Errorf("create session: %w", err)
+	}
+	sess, err := s.CreateSession(ctx, CreateParams{
+		Name:                 req.Name,
+		Description:          req.Description,
+		DescriptionUserSet:   req.DescriptionUserSet,
+		Origin:               req.Origin,
+		ProjectID:            req.ProjectID,
+		ProjectPath:          req.ProjectPath,
+		DetectionContext:     req.DetectionContext,
+		CreateConversationID: true,
+	})
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	id, err := randomHex(8)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate session ID: %w", err)
+	if stored := s.sessions[sess.ID]; stored != nil {
+		stored.OwnerID = req.OwnerID
+		sess.OwnerID = req.OwnerID
 	}
-	id = "session-" + id
-
-	convID, err := randomHex(8)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate conversation ID: %w", err)
-	}
-
-	session := &Session{
-		ID:              id,
-		Name:            req.Name,
-		ConversationID:  "conv-" + convID,
-		CreatedAt:       time.Now(),
-		LastActivity:    time.Now(),
-		AttachedClients: []string{},
-		WorkerIDs:       []string{},
-		OwnerID:         req.OwnerID,
-		Origin:          req.Origin,
-	}
-
-	s.sessions[id] = session
-	s.logger.Info("Session created", "id", id, "name", req.Name, "owner_id", req.OwnerID)
-	return session, nil
+	s.mu.Unlock()
+	s.logger.Info("Session created", "id", sess.ID, "name", sess.Name, "owner_id", req.OwnerID)
+	return &sess, nil
 }
 
 // ListForViewer returns sessions visible to viewer. A nil viewer is
@@ -2175,7 +2252,8 @@ func (h *Handler) handleCreate(msg *models.BusMessage) (any, error) {
 
 	// session-origin-views C2: optional creation origin (leaf 02's clients
 	// send "tui"/"cli"). An unknown value degrades to unstamped ("") with a
-	// WARN naming it — it must never fail the create.
+	// WARN naming it — it must never fail the create. (CreateSession itself
+	// validates the enum and errors on unknown values.)
 	origin := params.Origin
 	if !validOrigins[origin] {
 		h.logger.Warn("session.create called with unknown origin; leaving session unstamped",
@@ -2184,56 +2262,43 @@ func (h *Handler) handleCreate(msg *models.BusMessage) (any, error) {
 		origin = ""
 	}
 
-	session, err := h.store.Create(params.Name)
+	// Resolve the per-session project binding BEFORE the insert so
+	// project_id/project_path ride the same atomic C-A2 INSERT as the rest
+	// of the creation fields. Per-session binding: explicit
+	// project_id/project_path, else the detection-context CWD resolved into
+	// a project, else UNBOUND (with sessions.auto_project "on":
+	// relevant-match or auto-mint).
+	binding := h.resolveCreateProjectBinding(
+		params.ProjectID, params.ProjectPath, params.DetectionContext,
+		sessionAutoProjectTopic(&Session{Description: params.Description}, params.Name),
+	)
+
+	// ONE atomic INSERT (C-A2): id/conversation mint, name (default),
+	// description + description_user_set, origin, fixed-width UTC
+	// created_at/last_activity, project, detection context. A create-time
+	// description IS user-authored (the only shipped sender is the CLI's
+	// `meept session create --description` flag), so it sets
+	// DescriptionUserSet and the auto-namer must never overwrite it
+	// (pinned by TestSessionCreate_DescriptionIsUserSet).
+	cp := CreateParams{
+		Name:                 params.Name,
+		Description:          params.Description,
+		DescriptionUserSet:   params.Description != "",
+		Origin:               origin,
+		CreateConversationID: true,
+	}
+	if params.DetectionContext != nil {
+		cp.DetectionContext = *params.DetectionContext
+	}
+	if binding != nil {
+		cp.ProjectID = binding.ID
+		cp.ProjectPath = binding.Path
+	}
+	created, err := CreateSession(context.Background(), h.store, cp)
 	if err != nil {
 		return nil, err
 	}
-	if origin != "" {
-		if err := h.store.SetOrigin(session.ID, origin); err != nil {
-			return nil, fmt.Errorf("failed to set origin: %w", err)
-		}
-		session.Origin = origin
-	}
-
-	// Apply description if provided. A create-time description IS
-	// user-authored: the only shipped client that sends one is the CLI's
-	// `meept session create --description` flag (cmd/meept/session.go);
-	// the GUI/TUI/transport create paths never send it, and auto-namers
-	// write post-create through UpdateDescriptionAuto, never through
-	// create params. So this deliberately rides the USER rename lane
-	// (UpdateDescription stamps description_user_set=1) and the
-	// auto-namer must never overwrite it. Pinned by
-	// TestSessionCreate_DescriptionIsUserSet.
-	if params.Description != "" {
-		session.Description = params.Description
-		if err := h.store.UpdateDescription(session.ID, params.Description); err != nil {
-			return nil, fmt.Errorf("failed to set description: %w", err)
-		}
-	}
-
-	// Persist the client detection context FIRST: the working-directory chain
-	// reads DetectionContext.CWD back from the store, so it must survive a
-	// daemon restart even when project resolution below fails or is
-	// unavailable.
-	if params.DetectionContext != nil {
-		if err := h.store.SetDetectionContext(session.ID, params.DetectionContext); err != nil {
-			return nil, fmt.Errorf("failed to set detection context: %w", err)
-		}
-		session.DetectionContext = params.DetectionContext
-	}
-
-	// F-04 FIX: Apply project binding if provided at creation time.
-	// Per-session binding: explicit project_id/project_path, else the
-	// detection-context CWD resolved into a project, else UNBOUND
-	// (with sessions.auto_project "on": relevant-match or auto-mint).
-	binding := h.resolveCreateProjectBinding(params.ProjectID, params.ProjectPath, params.DetectionContext, sessionAutoProjectTopic(session, params.Name))
-	if binding != nil {
-		if err := h.store.SetProject(session.ID, binding.ID, binding.Path); err != nil {
-			return nil, fmt.Errorf("failed to set project: %w", err)
-		}
-		session.ProjectID = binding.ID
-		session.ProjectPath = binding.Path
-	}
+	session := created
 
 	// F-04 FIX: Apply fence override if requested at creation time.
 	if params.NoFence {
@@ -2700,22 +2765,16 @@ func (h *Handler) handleGenerateDescription(msg *models.BusMessage) (any, error)
 		description = fallback.Description
 	}
 
-	// Save the generated name if different from default
-	if name != "" && name != "default" && name != "chat" {
-		if err := h.store.UpdateName(params.SessionID, name); err != nil {
-			h.logger.Error("Failed to save generated name",
-				"error", err,
-				KeySessionID, params.SessionID,
-				"name", name,
-			)
-			// Continue even if name update fails
-		}
-	}
-
+	// C-A2 title model (2026-12-28): the auto-namer writes Description ONLY
+	// (through the AUTO lane below) and NEVER Name. Name is the stable
+	// machine label set at create; the generated single-word name is
+	// discarded.
+	//
 	// Save the generated description through the AUTO lane: a user rename
 	// (description_user_set) is never overwritten. When the user's rename is
 	// preserved, report IT as the description so clients never paint the
-	// stale generated text over the user's choice.
+	// stale generated text over the user's choice. The reported name is the
+	// stored stable Name, never the discarded generated word.
 	written, err := h.store.UpdateDescriptionAuto(params.SessionID, description)
 	if err != nil {
 		h.logger.Error("Failed to save generated description",
@@ -2726,15 +2785,18 @@ func (h *Handler) handleGenerateDescription(msg *models.BusMessage) (any, error)
 		return nil, err
 	}
 	if !written {
-		if sess := h.store.Get(params.SessionID); sess != nil {
-			description = sess.Description
-		}
 		h.logger.Info("User-set description preserved; auto description skipped",
 			KeySessionID, params.SessionID,
 		)
 	}
+	if sess := h.store.Get(params.SessionID); sess != nil {
+		if !written {
+			description = sess.Description
+		}
+		name = sess.Name
+	}
 
-	h.logger.Info("Session name and description generated and saved",
+	h.logger.Info("Session description generated and saved",
 		KeySessionID, params.SessionID,
 		"name", name,
 		"description", description,
@@ -3106,24 +3168,26 @@ func (h *Handler) handleRefreshTitle(msg *models.BusMessage) (any, error) {
 		return nil, err
 	}
 
-	// Update the session name and description in the store. The description
-	// rides the AUTO lane: a user rename (description_user_set) is never
-	// overwritten; the auto name still refreshes.
-	if err := h.store.UpdateName(params.SessionID, result.Name); err != nil {
-		h.logger.Error("Failed to save refreshed session name", "error", err, "session_id", params.SessionID)
-		return nil, err
-	}
+	// C-A2 title model (2026-12-28): the refresh auto-namer writes
+	// Description ONLY through the AUTO lane and NEVER Name — Name is the
+	// stable label set at create/labels. The description guard is one
+	// statement (WHERE description_user_set = 0), so a user rename can
+	// never be overwritten. The reported name is the stored stable Name.
 	written, err := h.store.UpdateDescriptionAuto(params.SessionID, result.Description)
 	if err != nil {
 		h.logger.Error("Failed to save refreshed session description", "error", err, "session_id", params.SessionID)
 		return nil, err
 	}
-	if !written {
-		// Publish the USER's description, not the generated one: the event
-		// feeds live GUI/TUI title updates and must not revert a rename.
-		if sess := h.store.Get(params.SessionID); sess != nil {
+	if sess := h.store.Get(params.SessionID); sess != nil {
+		result.Name = sess.Name
+		if !written {
+			// Publish the USER's description, not the generated one: the
+			// event feeds live GUI/TUI title updates and must not revert a
+			// rename.
 			result.Description = sess.Description
 		}
+	}
+	if !written {
 		h.logger.Info("User-set description preserved; title refresh kept the rename",
 			"session_id", params.SessionID,
 		)

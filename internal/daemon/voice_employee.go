@@ -248,6 +248,24 @@ func (a sessionStoreAdapter) Create(name string) (voice.SessionHandle, error) {
 	return voice.SessionHandle{ID: sess.ID, ConversationID: sess.ConversationID}, nil
 }
 
+// CreateSession implements the voice atomic-create capability (C-A2): the
+// final session Name and creation Origin land in ONE session.CreateParams
+// INSERT, so the binding never renames or stamps after the fact.
+func (a sessionStoreAdapter) CreateSession(name, origin string) (voice.SessionHandle, error) {
+	sess, err := session.CreateSession(context.Background(), a.store, session.CreateParams{
+		Name:                 name,
+		Origin:               origin,
+		CreateConversationID: true,
+	})
+	if err != nil {
+		return voice.SessionHandle{}, err
+	}
+	if sess == nil {
+		return voice.SessionHandle{}, fmt.Errorf("voice session adapter: create %q returned nil session", name)
+	}
+	return voice.SessionHandle{ID: sess.ID, ConversationID: sess.ConversationID}, nil
+}
+
 // List implements voice.SessionStore.
 func (a sessionStoreAdapter) List() ([]voice.NamedSession, error) {
 	sessions, err := a.store.List()

@@ -713,7 +713,7 @@ func (s *Store) ClaimNextForAgent(workerID string, caps []string, agentID string
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := migrate.IsoTimeNow()
 
 	// Claim semantics: job.AgentID is a SOFT PREFERENCE, not exclusivity.
 	// A claiming worker with a non-empty agentID prefers its own jobs (the
@@ -747,8 +747,8 @@ func (s *Store) ClaimNextForAgent(workerID string, caps []string, agentID string
 			       max_retries, retry_count, interactive, claimed_by, result, error, created_at, updated_at, due_at, next_retry_at, claim_token
 			FROM jobs
 			WHERE state = 'pending'
-			  AND (due_at IS NULL OR due_at <= ?)
-			  AND (next_retry_at IS NULL OR next_retry_at <= ?)
+			  AND (due_at IS NULL OR julianday(due_at) <= julianday(?))
+			  AND (next_retry_at IS NULL OR julianday(next_retry_at) <= julianday(?))
 			  AND (agent_id IS NULL OR agent_id = '' OR agent_id = ?)
 			ORDER BY
 			  interactive DESC,
@@ -763,8 +763,8 @@ func (s *Store) ClaimNextForAgent(workerID string, caps []string, agentID string
 			       max_retries, retry_count, interactive, claimed_by, result, error, created_at, updated_at, due_at, next_retry_at, claim_token
 			FROM jobs
 			WHERE state = 'pending'
-			  AND (due_at IS NULL OR due_at <= ?)
-			  AND (next_retry_at IS NULL OR next_retry_at <= ?)
+			  AND (due_at IS NULL OR julianday(due_at) <= julianday(?))
+			  AND (next_retry_at IS NULL OR julianday(next_retry_at) <= julianday(?))
 			  AND (agent_id IS NULL OR agent_id = '')
 			ORDER BY interactive DESC, priority DESC, created_at ASC, id ASC
 			LIMIT 10`
@@ -775,8 +775,8 @@ func (s *Store) ClaimNextForAgent(workerID string, caps []string, agentID string
 			       max_retries, retry_count, interactive, claimed_by, result, error, created_at, updated_at, due_at, next_retry_at, claim_token
 			FROM jobs
 			WHERE state = 'pending'
-			  AND (due_at IS NULL OR due_at <= ?)
-			  AND (next_retry_at IS NULL OR next_retry_at <= ?)
+			  AND (due_at IS NULL OR julianday(due_at) <= julianday(?))
+			  AND (next_retry_at IS NULL OR julianday(next_retry_at) <= julianday(?))
 			ORDER BY interactive DESC, priority DESC, created_at ASC, id ASC
 			LIMIT 10`
 		args = []any{now, now}
@@ -820,10 +820,11 @@ func (s *Store) ClaimNextForAgent(workerID string, caps []string, agentID string
 	// the startup reclaim's cutoff unable to see inside the boot second: a
 	// job claimed in the wall-clock second BEFORE the boot's start time
 	// compared equal-or-newer to the second-granularity cutoff and survived
-	// ResetStaleClaimsAtStartup forever. The SELECT comparisons above keep
-	// the second-precision `now` on purpose: due_at/next_retry_at are still
-	// written second-precision (Retry), and mixing fraction syntax into a
-	// string compare against them is the exact lexical-mix bug A3-12 pinned.
+	// ResetStaleClaimsAtStartup forever. The SELECT comparisons above are
+	// parse-based (julianday), so due_at/next_retry_at rows written in ANY
+	// ISO-8601 precision (second-precision RFC3339 legacy writers or the
+	// sub-second fixed-width vocabulary) order chronologically; the bound
+	// `now` uses the same sub-second IsoTime shape so the boundary is exact.
 	claimStamp := migrate.IsoTime(time.Now())
 	claimToken := newClaimToken()
 	claimResult, err := tx.Exec(`
@@ -862,13 +863,16 @@ func (s *Store) HardClaimPinnedWaiting(olderThan time.Duration) (int, bool) {
 	if !s.hardClaims.Load() {
 		return 0, false
 	}
-	cutoff := time.Now().UTC().Add(-olderThan).Format(time.RFC3339)
+	cutoff := migrate.IsoTime(time.Now().UTC().Add(-olderThan))
 	var count int
+	// Parse-based age comparison: created_at may be stored in any ISO-8601
+	// precision (legacy RFC3339 seconds or sub-second IsoTime), and textual
+	// comparison across vocabularies is lexical-mix unsafe.
 	err := s.db.QueryRow(`
 		SELECT COUNT(*) FROM jobs
 		WHERE state = 'pending'
 		  AND agent_id IS NOT NULL AND agent_id != ''
-		  AND created_at < ?`, cutoff).Scan(&count)
+		  AND julianday(created_at) < julianday(?)`, cutoff).Scan(&count)
 	if err != nil {
 		return 0, false
 	}
@@ -1162,7 +1166,7 @@ func (s *Store) PendingGate(jobID string) time.Time {
 	if err := s.db.QueryRow(`SELECT next_retry_at FROM jobs WHERE id = ?`, jobID).Scan(&next); err != nil || !next.Valid {
 		return time.Time{}
 	}
-	t, err := time.Parse(time.RFC3339, next.String)
+	t, err := migrate.ParseIsoTime(next.String)
 	if err != nil {
 		return time.Time{}
 	}
@@ -2072,16 +2076,16 @@ func (s *Store) SweepAbandonedTerminalStates(ctx context.Context, olderThan time
 	if olderThan < 0 {
 		olderThan = 0
 	}
-	cutoff := time.Now().UTC().Add(-olderThan).Format(time.RFC3339)
+	cutoff := migrate.IsoTime(time.Now().UTC().Add(-olderThan))
 
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id FROM jobs
-		WHERE updated_at < ?
+		WHERE julianday(updated_at) < julianday(?)
 		  AND (
 		        (state = 'failed' AND retry_count >= max_retries)
 		     OR (state = 'dead')
 		  )
-		ORDER BY updated_at`, cutoff)
+		ORDER BY julianday(updated_at)`, cutoff)
 	if err != nil {
 		return 0, fmt.Errorf("sweep: select abandoned rows: %w", err)
 	}
@@ -2329,12 +2333,12 @@ func (s *Store) ListDeadLetter(limit int) ([]*Job, error) {
 
 		_ = json.Unmarshal([]byte(capsJSON), &job.RequiredCaps)
 
-		if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
+		if t, err := migrate.ParseIsoTime(createdAt); err == nil {
 			job.CreatedAt = t
 		}
 
 		if dueAt.Valid {
-			if t, err := time.Parse(time.RFC3339, dueAt.String); err == nil {
+			if t, err := migrate.ParseIsoTime(dueAt.String); err == nil {
 				job.DueAt = &t
 			}
 		}
@@ -2539,19 +2543,19 @@ func (s *Store) buildJob(id string, taskID, agentID sql.NullString, jobType, sta
 
 	_ = json.Unmarshal([]byte(capsJSON), &job.RequiredCaps)
 
-	if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
+	if t, err := migrate.ParseIsoTime(createdAt); err == nil {
 		job.CreatedAt = t
 	}
-	if t, err := time.Parse(time.RFC3339, updatedAt); err == nil {
+	if t, err := migrate.ParseIsoTime(updatedAt); err == nil {
 		job.UpdatedAt = t
 	}
 	if dueAt.Valid {
-		if t, err := time.Parse(time.RFC3339, dueAt.String); err == nil {
+		if t, err := migrate.ParseIsoTime(dueAt.String); err == nil {
 			job.DueAt = &t
 		}
 	}
 	if nextRetryAt.Valid {
-		if t, err := time.Parse(time.RFC3339, nextRetryAt.String); err == nil {
+		if t, err := migrate.ParseIsoTime(nextRetryAt.String); err == nil {
 			job.NextRetryAt = &t
 		}
 	}
@@ -2593,7 +2597,7 @@ func (s *Store) ClaimNextByID(jobID, workerID string) (*Job, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := migrate.IsoTimeNow()
 
 	// Fresh claim token for this attempt (audit H4) — same contract as
 	// ClaimNextForAgent: the token is the attempt identity a completion
@@ -2606,13 +2610,14 @@ func (s *Store) ClaimNextByID(jobID, workerID string) (*Job, error) {
 	// Claim the specific job — only while it is still pending AND due (no
 	// future due_at, no live retry backoff). See A5-7 above. Issue #259a:
 	// updated_at carries the sub-second claimStamp (fixed-width IsoTime),
-	// NOT the second-precision `now` used for the due_at/next_retry_at
-	// comparisons — see the ClaimNextForAgent claim-site comment.
+	// and the due_at/next_retry_at gates are parse-based (julianday) so a
+	// row written in legacy RFC3339 seconds and one written in sub-second
+	// IsoTime order chronologically.
 	result, err := tx.Exec(`
 		UPDATE jobs SET state = 'claimed', claimed_by = ?, claim_token = ?, updated_at = ?
 		WHERE id = ? AND state = 'pending'
-		  AND (due_at IS NULL OR due_at <= ?)
-		  AND (next_retry_at IS NULL OR next_retry_at <= ?)`,
+		  AND (due_at IS NULL OR julianday(due_at) <= julianday(?))
+		  AND (next_retry_at IS NULL OR julianday(next_retry_at) <= julianday(?))`,
 		workerID, claimToken, claimStamp, jobID, now, now)
 	if err != nil {
 		return nil, fmt.Errorf("failed to claim job: %w", err)

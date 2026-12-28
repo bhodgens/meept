@@ -29,7 +29,9 @@ func (s *Store) ClaimNextClustered(workerID, nodeID string, caps []string, agent
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	now := time.Now().UTC().Format(time.RFC3339)
+	nowTime := time.Now().UTC()
+	now := nowTime.Format(time.RFC3339)  // last_heartbeat_at keeps its second-precision writer shape
+	nowStamp := migrate.IsoTime(nowTime) // parse-compare bound for due_at/next_retry_at
 
 	// Mirrors ClaimNextForAgent's soft-preference query (see that method
 	// for the semantics rationale; kept textually identical on purpose -
@@ -45,38 +47,38 @@ func (s *Store) ClaimNextClustered(workerID, nodeID string, caps []string, agent
 			       max_retries, retry_count, interactive, claimed_by, result, error, created_at, updated_at, due_at, next_retry_at, claim_token
 			FROM jobs
 			WHERE state = 'pending'
-			  AND (due_at IS NULL OR due_at <= ?)
-			  AND (next_retry_at IS NULL OR next_retry_at <= ?)
+			  AND (due_at IS NULL OR julianday(due_at) <= julianday(?))
+			  AND (next_retry_at IS NULL OR julianday(next_retry_at) <= julianday(?))
 			  AND (agent_id IS NULL OR agent_id = '' OR agent_id = ?)
 			ORDER BY
 			  interactive DESC,
 			  CASE WHEN agent_id = ? THEN 0 ELSE 1 END,
 			  priority DESC, created_at ASC, id ASC
 			LIMIT 10`
-		args = []any{now, now, agentID, agentID}
+		args = []any{nowStamp, nowStamp, agentID, agentID}
 	} else if s.hardClaims.Load() {
 		query = `
 			SELECT id, task_id, agent_id, type, priority, state, payload, required_caps,
 			       max_retries, retry_count, interactive, claimed_by, result, error, created_at, updated_at, due_at, next_retry_at, claim_token
 			FROM jobs
 			WHERE state = 'pending'
-			  AND (due_at IS NULL OR due_at <= ?)
-			  AND (next_retry_at IS NULL OR next_retry_at <= ?)
+			  AND (due_at IS NULL OR julianday(due_at) <= julianday(?))
+			  AND (next_retry_at IS NULL OR julianday(next_retry_at) <= julianday(?))
 			  AND (agent_id IS NULL OR agent_id = '')
 			ORDER BY interactive DESC, priority DESC, created_at ASC, id ASC
 			LIMIT 10`
-		args = []any{now, now}
+		args = []any{nowStamp, nowStamp}
 	} else {
 		query = `
 			SELECT id, task_id, agent_id, type, priority, state, payload, required_caps,
 			       max_retries, retry_count, interactive, claimed_by, result, error, created_at, updated_at, due_at, next_retry_at, claim_token
 			FROM jobs
 			WHERE state = 'pending'
-			  AND (due_at IS NULL OR due_at <= ?)
-			  AND (next_retry_at IS NULL OR next_retry_at <= ?)
+			  AND (due_at IS NULL OR julianday(due_at) <= julianday(?))
+			  AND (next_retry_at IS NULL OR julianday(next_retry_at) <= julianday(?))
 			ORDER BY interactive DESC, priority DESC, created_at ASC, id ASC
 			LIMIT 10`
-		args = []any{now, now}
+		args = []any{nowStamp, nowStamp}
 	}
 
 	rows, err := tx.Query(query, args...)
@@ -123,9 +125,9 @@ func (s *Store) ClaimNextClustered(workerID, nodeID string, caps []string, agent
 	// last_heartbeat_at keeps the second-precision `now` shape its
 	// heartbeat writer (HeartbeatClaim) uses — the non-clustered claim
 	// path does not touch that column — and the SELECT comparisons above
-	// keep second-precision `now` on purpose (due_at/next_retry_at are
-	// second-precision; mixing fraction syntax into that string compare is
-	// the A3-12 lexical-mix bug).
+	// are parse-based (julianday) bound to the sub-second nowStamp so
+	// due_at/next_retry_at mix of second-precision RFC3339 and sub-second
+	// IsoTime rows orders chronologically.
 	claimStamp := migrate.IsoTime(time.Now())
 	claimResult, err := tx.Exec(`
 		UPDATE jobs SET state = 'claimed', claimed_by = ?, claim_token = ?,
@@ -185,9 +187,15 @@ func (s *Store) HeartbeatClaim(ctx context.Context, nodeID, jobID string, claimT
 // neither vocabulary can read (never treat it as expired: an
 // unparseable lease must not silently free a live claim).
 func parseLeaseStamp(s string) (time.Time, bool) {
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05.999999999Z07:00", "2006-01-02 15:04:05.999999999-07:00"} {
+	if t, err := migrate.ParseIsoTime(s); err == nil {
+		return t, true
+	}
+	// Legacy spaced SQLite-ish form ("YYYY-MM-DD HH:MM:SS.fff+00:00") is
+	// outside migrate.ParseIsoTime's T-separated contract but still exists
+	// in pre-D-06 rows; fail closed on anything else.
+	for _, layout := range []string{"2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999Z07:00"} {
 		if t, err := time.Parse(layout, s); err == nil {
-			return t, true
+			return t.UTC(), true
 		}
 	}
 	return time.Time{}, false

@@ -280,6 +280,19 @@ type Session struct {
 	Archived bool `json:"archived,omitempty"`
 }
 
+// DisplayTitle derives the single displayed title under the C-A2 title rule
+// (2026-12-28): Description, else Name, else "Untitled". This mirrors the
+// Flutter Session normalizer so TUI and GUI render identical titles.
+func (s Session) DisplayTitle() string {
+	if s.Description != "" {
+		return s.Description
+	}
+	if s.Name != "" {
+		return s.Name
+	}
+	return "Untitled"
+}
+
 // DetectionContext captures client-side context for session creation (TUI type).
 type DetectionContext struct {
 	CWD               string   `json:"cwd,omitempty"`

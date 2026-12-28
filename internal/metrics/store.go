@@ -51,6 +51,18 @@ const (
 // model_review_verdicts) must NEVER be added here.
 var retentionTables = []string{"events", "error_records", "dispatch_log", "response_quality", "lint_runs", "test_runs"}
 
+// metricsTimeLayout is the ONE stored timestamp layout for metrics_live and
+// events (RFC3339 seconds UTC, the master GC1 event-stamp canonical form).
+// Every read/compare on those columns is parse-based (SQLite julianday), so
+// rows written by older space-separated writers or sub-second precision are
+// still classified chronologically.
+const metricsTimeLayout = time.RFC3339
+
+// sqliteSpaceTimeLayout is the legacy SQLite DATETIME text shape
+// ("2006-01-02 15:04:05") retained only as a parse fallback for pre-fix
+// rows; it is never written anymore.
+const sqliteSpaceTimeLayout = "2006-01-02 15:04:05"
+
 // llmCallInsertFailures counts RecordLLMCall inserts that failed and were
 // logged-and-swallowed (issue #226): the ledger write is best-effort by
 // contract, so the failure never reaches the caller — but dropped rows were
@@ -202,7 +214,7 @@ func (s *Store) initSchema() error {
 -- Time-series metrics (1-second resolution)
 CREATE TABLE IF NOT EXISTS metrics_live (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+    timestamp DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     metric_name TEXT NOT NULL,
     value REAL NOT NULL,
     tags TEXT  -- JSON for labels like agent_id, model_id
@@ -223,7 +235,7 @@ CREATE TABLE IF NOT EXISTS metrics_hourly (
 -- Event log for discrete events
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+    timestamp DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     event_type TEXT NOT NULL,
     severity TEXT,  -- info, warn, error
     message TEXT,
@@ -717,11 +729,10 @@ func (s *Store) flush() {
 			data, _ := json.Marshal(m.tags)
 			tagsJSON = string(data)
 		}
-		// Format timestamp as SQLite DATETIME (without timezone offset)
-		// to ensure strftime() functions work correctly in aggregations.
-		// UTC keeps the stored text comparable with datetime('now') (UTC)
-		// and with the UTC bounds GetHistoricalMetrics binds.
-		ts := m.timestamp.UTC().Format("2006-01-02 15:04:05")
+		// One UTC layout for metrics_live/events: RFC3339 seconds UTC
+		// (metricsTimeLayout). Readers compare parse-based (julianday), so
+		// this stays comparable with legacy space-separated rows.
+		ts := m.timestamp.UTC().Format(metricsTimeLayout)
 		if _, err := stmt.Exec(ts, m.name, m.value, tagsJSON); err != nil {
 			s.logger.Warn("Failed to insert metric row", "error", err)
 		}
@@ -758,12 +769,12 @@ func (s *Store) aggregateHourly() {
 		MAX(value),
 		COUNT(*)
 	FROM metrics_live
-	WHERE timestamp < datetime('now', '-1 hour')
+	WHERE julianday(timestamp) < julianday('now', '-1 hour')
 		-- strftime returns NULL for malformed timestamps (e.g., Go's
 		-- default time.Time format with timezone/monotonic suffix).
 		-- Exclude them so the NOT NULL constraint on metrics_hourly.hour
 		-- is never violated. This is purely defensive; well-formed rows
-		-- ("YYYY-MM-DD HH:MM:SS") always produce a non-NULL hour.
+		-- (space DATETIME or RFC3339 UTC) always produce a non-NULL hour.
 		AND strftime('%Y-%m-%d %H:00:00', timestamp) IS NOT NULL
 	GROUP BY hour, metric_name
 	`
@@ -774,8 +785,12 @@ func (s *Store) aggregateHourly() {
 		return
 	}
 
-	// Clean up old raw data (keep last 24 hours of time-series)
-	_, _ = s.db.Exec("DELETE FROM metrics_live WHERE timestamp < datetime('now', '-24 hours')")
+	// Clean up old raw data (keep last 24 hours of time-series). Parse-based
+	// compare: metrics_live rows may be RFC3339 UTC (current writer) or the
+	// legacy space DATETIME shape; lexical ordering across the two is wrong.
+	if _, err := s.db.Exec("DELETE FROM metrics_live WHERE julianday(timestamp) < julianday('now', '-24 hours')"); err != nil {
+		s.logger.Error("failed to prune old metrics_live rows", "error", err)
+	}
 
 	// Purge malformed timestamps that strftime() cannot parse. These come
 	// from legacy inserts that stored Go's default time.Time.String() output
@@ -795,7 +810,12 @@ func (s *Store) aggregateHourly() {
 		// retention (model-rating-metrics-plan C2) and must NEVER be added
 		// here.
 		for _, table := range RetentionTables() {
-			query := fmt.Sprintf("DELETE FROM %s WHERE timestamp < datetime('now', ?)", table)
+			// Parse-based compare: retention tables mix RFC3339 UTC
+			// timestamps (strftime T/Z defaults) with legacy space
+			// DATETIME rows; textual comparison against the space-form
+			// datetime('now') cutoff misorders same-day rows.
+			// #nosec G201 -- table name from the compile-time retentionTables list
+			query := fmt.Sprintf("DELETE FROM %s WHERE julianday(timestamp) < julianday('now', ?)", table)
 			if _, err := s.db.Exec(query, cutoff); err != nil {
 				s.logger.Warn("failed to prune retention table", "table", table, "error", err)
 			}
@@ -804,13 +824,10 @@ func (s *Store) aggregateHourly() {
 		// model_performance is an hour-bucketed rollup (one row per
 		// model×provider×agent×hour) that would otherwise grow forever.
 		// It gets its own, longer window than the raw audit tables.
-		// period_start is RFC3339 TEXT ('...T..Z'), so the cutoff must be
-		// built in the same representation — comparing against
-		// datetime('now')'s space-format text would misorder same-day
-		// rows (' '(0x20) < 'T'(0x54)).
+		// Parse-based compare so RFC3339 and legacy shapes both order.
 		rollupCutoff := fmt.Sprintf("-%d days", ModelPerformanceRetentionDays)
 		if _, err := s.db.Exec(
-			"DELETE FROM model_performance WHERE period_start < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)",
+			"DELETE FROM model_performance WHERE julianday(period_start) < julianday('now', ?)",
 			rollupCutoff); err != nil {
 			s.logger.Warn("failed to prune model_performance rollup", "error", err)
 		}
@@ -850,14 +867,14 @@ func (s *Store) RecordEvent(eventType, severity, message string, context map[str
 		ctxJSON = string(data)
 	}
 
-	// Format explicitly as SQLite DATETIME text (UTC): binding time.Time
-	// directly makes modernc.org/sqlite write Go's String() format
-	// ("2006-01-02 12:34:56.789 +0000 UTC m=+…"), which strftime() and
+	// Format explicitly in the one metrics UTC layout (RFC3339 seconds UTC):
+	// binding time.Time directly makes modernc.org/sqlite write Go's String()
+	// format ("2006-01-02 12:34:56.789 +0000 UTC m=+…"), which strftime() and
 	// datetime() comparisons cannot parse — the same malformed-timestamp
 	// class the metrics_live purge in aggregateHourly cleans up.
 	_, err := s.db.Exec(
 		"INSERT INTO events (timestamp, event_type, severity, message, context) VALUES (?, ?, ?, ?, ?)",
-		time.Now().UTC().Format("2006-01-02 15:04:05"), eventType, severity, message, ctxJSON,
+		time.Now().UTC().Format(metricsTimeLayout), eventType, severity, message, ctxJSON,
 	)
 	if err != nil {
 		s.logger.Error("failed to record event", "error", err, "event_type", eventType)
@@ -1458,7 +1475,7 @@ func (s *Store) GetLiveMetrics() (*LiveMetricsSnapshot, error) {
 	SELECT COUNT(DISTINCT json_extract(tags, '$.agent_id'))
 	FROM metrics_live
 	WHERE metric_name = 'agent.active'
-	AND timestamp > datetime('now', '-1 minute')
+	AND julianday(timestamp) > julianday('now', '-1 minute')
 	`
 	err := s.db.QueryRow(query).Scan(&metrics.ActiveAgents)
 	if err != nil {
@@ -1469,7 +1486,7 @@ func (s *Store) GetLiveMetrics() (*LiveMetricsSnapshot, error) {
 	query = `
 	SELECT COUNT(*) FROM metrics_live
 	WHERE metric_name = 'request.count'
-	AND timestamp > datetime('now', '-1 second')
+	AND julianday(timestamp) > julianday('now', '-1 second')
 	`
 	var reqCount int
 	err = s.db.QueryRow(query).Scan(&reqCount)
@@ -1481,7 +1498,7 @@ func (s *Store) GetLiveMetrics() (*LiveMetricsSnapshot, error) {
 	query = `
 	SELECT COALESCE(SUM(value), 0) FROM metrics_live
 	WHERE metric_name IN ('tokens.input', 'tokens.output')
-	AND timestamp > datetime('now', '-1 minute')
+	AND julianday(timestamp) > julianday('now', '-1 minute')
 	`
 	var tokenSum float64
 	err = s.db.QueryRow(query).Scan(&tokenSum)
@@ -1493,7 +1510,7 @@ func (s *Store) GetLiveMetrics() (*LiveMetricsSnapshot, error) {
 	query = `
 	SELECT value FROM metrics_live
 	WHERE metric_name = 'queue.depth'
-	ORDER BY timestamp DESC LIMIT 1
+	ORDER BY julianday(timestamp) DESC LIMIT 1
 	`
 	err = s.db.QueryRow(query).Scan(&metrics.QueueDepth)
 	if err != nil {
@@ -1504,7 +1521,7 @@ func (s *Store) GetLiveMetrics() (*LiveMetricsSnapshot, error) {
 	query = `
 	SELECT COUNT(*) FROM events
 	WHERE event_type = 'model.failover'
-	AND timestamp > datetime('now', '-1 hour')
+	AND julianday(timestamp) > julianday('now', '-1 hour')
 	`
 	err = s.db.QueryRow(query).Scan(&metrics.ModelFailovers)
 	if err != nil {
@@ -1549,41 +1566,39 @@ func (s *Store) GetHistoricalMetrics(ctx context.Context, from, to time.Time, re
 		query = `
 		SELECT timestamp AS timestamp, metric_name AS name, value, tags
 		FROM metrics_live
-		WHERE timestamp BETWEEN ? AND ?
-		ORDER BY timestamp ASC
+		WHERE julianday(timestamp) BETWEEN julianday(?) AND julianday(?)
+		ORDER BY julianday(timestamp) ASC
 		`
 	case "hour":
 		query = `
 		SELECT hour AS timestamp, metric_name AS name, avg_value AS value, '' AS tags
 		FROM metrics_hourly
-		WHERE hour BETWEEN ? AND ?
-		ORDER BY hour ASC
+		WHERE julianday(hour) BETWEEN julianday(?) AND julianday(?)
+		ORDER BY julianday(hour) ASC
 		`
 	case "day", "week":
 		query = `
 		SELECT date(hour) AS timestamp, metric_name AS name, avg_value AS value, '' AS tags
 		FROM metrics_hourly
-		WHERE hour BETWEEN ? AND ?
-		ORDER BY hour ASC
+		WHERE julianday(hour) BETWEEN julianday(?) AND julianday(?)
+		ORDER BY julianday(hour) ASC
 		`
 	default:
 		query = `
 		SELECT hour AS timestamp, metric_name AS name, avg_value AS value, '' AS tags
 		FROM metrics_hourly
-		WHERE hour BETWEEN ? AND ?
-		ORDER BY hour ASC
+		WHERE julianday(hour) BETWEEN julianday(?) AND julianday(?)
+		ORDER BY julianday(hour) ASC
 		`
 	}
 
-	// metrics_live.timestamp / metrics_hourly.hour are stored as SQLite
-	// DATETIME text ("2006-01-02 15:04:05", UTC — see flush() and
-	// aggregateHourly's strftime). BETWEEN on TEXT columns is a
-	// byte-wise comparison, so binding RFC3339 ("...T00:00:00Z")
-	// silently drops same-day rows: ' '(0x20) sorts before 'T'(0x54),
-	// making every stored timestamp of the from-bound's day compare
-	// LESS than the RFC3339 bound. Bind the stored representation.
+	// Parse-based BETWEEN on both sides: metrics_live.timestamp is RFC3339
+	// UTC (metricsTimeLayout) while legacy rows/metrics_hourly.hour use the
+	// space DATETIME shape; textual BETWEEN across the two drops same-day
+	// rows (' ' < 'T'). Binding the canonical layout and letting julianday
+	// parse the stored column keeps the window precision-independent.
 	rows, err := s.db.QueryxContext(ctx, query,
-		from.UTC().Format("2006-01-02 15:04:05"), to.UTC().Format("2006-01-02 15:04:05"))
+		from.UTC().Format(metricsTimeLayout), to.UTC().Format(metricsTimeLayout))
 	if err != nil {
 		return nil, err
 	}
@@ -1648,8 +1663,9 @@ type PromptSectionCompositionRow struct {
 // ambient-context rewiring baseline — the daemon RPC server is the natural
 // wiring seam (same posture as RegisterDispatchHandlers), left unwired
 // here on purpose; nothing needs it until the rewiring decision lands.
-// Window bounds bind the stored SQLite DATETIME text representation
-// ("2006-01-02 15:04:05", UTC — the GetHistoricalMetrics trap).
+// Window bounds are parse-based (julianday on both sides) over the canonical
+// metricsTimeLayout (RFC3339 UTC), so legacy space-DATETIME rows classify
+// identically.
 func (s *Store) QueryPromptSectionComposition(from, to time.Time) ([]PromptSectionCompositionRow, error) {
 	rows, err := s.db.Queryx(`
 		SELECT json_extract(tags, '$.section') AS section,
@@ -1658,11 +1674,11 @@ func (s *Store) QueryPromptSectionComposition(from, to time.Time) ([]PromptSecti
 		       MAX(value)   AS max_bytes
 		FROM metrics_live
 		WHERE metric_name = 'agent.prompt_section.bytes'
-		  AND timestamp BETWEEN ? AND ?
+		  AND julianday(timestamp) BETWEEN julianday(?) AND julianday(?)
 		  AND json_extract(tags, '$.section') IS NOT NULL
 		GROUP BY json_extract(tags, '$.section')
 		ORDER BY max_bytes DESC`,
-		from.UTC().Format("2006-01-02 15:04:05"), to.UTC().Format("2006-01-02 15:04:05"))
+		from.UTC().Format(metricsTimeLayout), to.UTC().Format(metricsTimeLayout))
 	if err != nil {
 		return nil, err
 	}
@@ -1852,7 +1868,7 @@ func (s *Store) GetAverageStepDuration(agentType string) time.Duration {
 	SELECT AVG(value) FROM metrics_live
 	WHERE metric_name = 'step.duration'
 	AND json_extract(tags, '$.agent_type') = ?
-	AND timestamp > datetime('now', '-24 hours')
+	AND julianday(timestamp) > julianday('now', '-24 hours')
 	`
 	var avgSecs float64
 	err := s.db.QueryRow(query, agentType).Scan(&avgSecs)

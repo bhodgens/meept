@@ -3869,11 +3869,7 @@ func (a *App) calculateLayout() tea.Cmd {
 func (a *App) getWindowTitle() string {
 	title := "meept"
 	if a.currentSession != nil {
-		if a.currentSession.Description != "" {
-			title = "meept - " + a.currentSession.Description
-		} else if a.currentSession.Name != "" && a.currentSession.Name != "default" {
-			title = "meept - " + a.currentSession.Name
-		}
+		title = "meept - " + a.currentSession.DisplayTitle()
 	}
 	return title
 }

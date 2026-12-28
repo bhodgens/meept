@@ -838,10 +838,7 @@ func (m *SessionsModel) renderSessionDetail() string {
 		Bold(true).
 		Foreground(paletteColor("textPrimary"))
 
-	displayTitle := sess.Description
-	if displayTitle == "" {
-		displayTitle = sess.Name
-	}
+	displayTitle := sess.DisplayTitle()
 	content.WriteString(titleStyle.Render(types.TruncateString(displayTitle, 28)))
 	if badge := m.getDesignationBadge(sess); badge != "" {
 		content.WriteString(" ")
@@ -976,10 +973,7 @@ func (m *SessionsModel) renderSessionDetailModal() string {
 
 	var content strings.Builder
 
-	displayTitle := sess.Description
-	if displayTitle == "" {
-		displayTitle = sess.Name
-	}
+	displayTitle := sess.DisplayTitle()
 	content.WriteString(titleStyle.Render("session: " + types.TruncateString(displayTitle, 50)))
 	content.WriteString("\n\n")
 

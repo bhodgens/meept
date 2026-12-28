@@ -64,11 +64,11 @@ type RollupTotalsWithDays struct {
 // always emitted (never null). Warning is set only on the degrade path
 // (metrics db unavailable) and omitted otherwise.
 type UsageRollup struct {
-	Plans        []PlanUsageRollup   `json:"plans"`
-	Totals       RollupTotals        `json:"totals"`
-	Window       RollupWindow        `json:"window"`
+	Plans        []PlanUsageRollup    `json:"plans"`
+	Totals       RollupTotals         `json:"totals"`
+	Window       RollupWindow         `json:"window"`
 	Unattributed RollupTotalsWithDays `json:"unattributed"`
-	Warning      string              `json:"warning,omitempty"`
+	Warning      string               `json:"warning,omitempty"`
 }
 
 // RollupWindow is the covered date range, inclusive.
@@ -272,7 +272,7 @@ func queryPlanRollupRows(ctx context.Context, db *sqlx.DB, since time.Time) ([]r
 		if err != nil {
 			// Legacy rows may store a non-RFC3339 timestamp; try the
 			// SQLite default format before dropping.
-			if ts2, err2 := time.Parse("2006-01-02 15:04:05", r.TimeRaw); err2 == nil {
+			if ts2, err2 := time.Parse(sqliteSpaceTimeLayout, r.TimeRaw); err2 == nil {
 				ts = ts2
 			} else {
 				continue

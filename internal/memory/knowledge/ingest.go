@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/bhodgens/meept/internal/migrate"
 )
 
 // knowledgeURIPrefix marks an explicit inter-page link in markdown bodies:
@@ -109,7 +111,7 @@ ON CONFLICT(id) DO UPDATE SET
     source      = excluded.source,
     ingested_at = excluded.ingested_at,
     content_hash = excluded.content_hash
-`, id, page.Title, page.Body, page.Source, isoTime(ingestedAt), id); err != nil {
+`, id, page.Title, page.Body, page.Source, migrate.IsoTime(ingestedAt), id); err != nil {
 			return fmt.Errorf("upsert knowledge page: %w", err)
 		}
 

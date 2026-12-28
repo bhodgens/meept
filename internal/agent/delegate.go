@@ -384,13 +384,16 @@ func (m *DelegateManager) ensureChildSessionRow(conversationID, agentID string) 
 	if existing := m.store.GetByConversationID(conversationID); existing != nil {
 		return
 	}
-	if _, err := m.store.Ensure(conversationID, "delegate: "+agentID); err != nil {
-		m.log().Debug("delegate: child session row ensure failed",
-			"conversation_id", conversationID, "agent_id", agentID, "error", err)
-		return
-	}
-	if err := m.store.SetOrigin(conversationID, session.OriginAgent); err != nil {
-		m.log().Debug("delegate: child session origin stamp failed",
+	// Atomic C-A2 create (2026-12-28): Name and OriginAgent land in ONE
+	// INSERT (no Ensure + SetOrigin second write), with conversation_id
+	// reusing the delegate conversation id.
+	if _, err := session.CreateSession(context.Background(), m.store, session.CreateParams{
+		ID:                   conversationID,
+		Name:                 "delegate: " + agentID,
+		Origin:               session.OriginAgent,
+		CreateConversationID: false,
+	}); err != nil {
+		m.log().Debug("delegate: child session row create failed",
 			"conversation_id", conversationID, "agent_id", agentID, "error", err)
 	}
 }
