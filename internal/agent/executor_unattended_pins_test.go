@@ -32,13 +32,22 @@ var unattendedSchedulingMutationNames = []string{
 	"schedule_resume", "schedule_run_now",
 }
 
+// unattendedDocumentWriterNames is the B-H2 document/spreadsheet write
+// family (bughunt 2026-12-27): tools that map onto the file_write ACTION
+// and take a path argument, so a posture jail keyed only on the file_write
+// TOOL name let them write anywhere. Spelled out here so the pin is
+// self-contained (dropping a name from the jail set turns it red).
+var unattendedDocumentWriterNames = []string{
+	"spreadsheet_write", "office_docx", "office_pptx", "office_workbook",
+}
+
 // unattendedDeniedNames is the orchestrator-pinned mutating set (leaf doc
 // Interface Contracts: the map must be EXACTLY these names — the review
 // checklist fails a category sweep or an IsReadOnly() predicate).
 var unattendedDeniedNames = append([]string{
 	"shell", "file_write", "file_edit", "file_delete", "remember",
 	"schedule_create", "cron_create", "job_start", "job_stop",
-}, unattendedSchedulingMutationNames...)
+}, append(unattendedSchedulingMutationNames, unattendedDocumentWriterNames...)...)
 
 // unattendedReadOnlyNames are tools a read-only posture keeps callable
 // (the allow-side pins; schedule_history is the read tool this campaign
@@ -140,6 +149,77 @@ func TestUnattended_ReadOnlyRefusesSchedulingMutations(t *testing.T) {
 		}
 		if *calls != 1 {
 			t.Errorf("%s ran %d times, want 1", name, *calls)
+		}
+	}
+}
+
+// newUnattendedTestExecutorNamed builds an executor over exactly the named
+// mock tools (the B-H2 document-writer pin needs names outside the shared
+// deny/read lists).
+func newUnattendedTestExecutorNamed(t *testing.T, names ...string) (*Executor, *int) {
+	t.Helper()
+	calls := 0
+	registry := NewPlaceholderToolRegistry()
+	for _, name := range names {
+		n := name
+		registry.Register(NewMockTool(n, "unattended test double "+n, func(_ context.Context, _ map[string]any) (any, error) {
+			calls++
+			return map[string]any{"ran": n}, nil
+		}))
+	}
+	return NewExecutor(registry, pkgsecurity.NewPermissionChecker(pkgsecurity.Config{}),
+		WithExecutorLogger(slogDiscardLogger())), &calls
+}
+
+// TestUnattended_WorkspaceWriteJailsDocumentWriters is the B-H2 pin
+// (bughunt 2026-12-27): spreadsheet_write / office_docx / office_pptx /
+// office_workbook map to the file_write ACTION and take a path argument, so
+// workspace-write must jail them exactly like file_write. A path OUTSIDE
+// the posture's SessionRoot refuses (permission-denied shape, body never
+// runs); a path INSIDE it proceeds — the jail is a boundary, not a ban.
+func TestUnattended_WorkspaceWriteJailsDocumentWriters(t *testing.T) {
+	root := t.TempDir()
+	outside := "/opt/meept-unattended-outside-fixture"
+	ctx := unattendedCtx(tools.UnattendedPosture{Source: "scheduler", Permission: "workspace-write", SessionRoot: root})
+
+	for _, name := range unattendedDocumentWriterNames {
+		// outside -> refused before execution
+		e, calls := newUnattendedTestExecutorNamed(t, name)
+		res := e.Execute(ctx, stubUnattendedCall(name, map[string]any{
+			"path": filepath.Join(outside, "nope.docx"), "action": "create", "content": "x",
+		}))
+		if res.Success {
+			t.Errorf("%s: outside-root document write allowed under workspace-write", name)
+		}
+		if !strings.Contains(res.Error, "permission denied:") {
+			t.Errorf("%s: outside-root refusal = %q, want permission-denied shape", name, res.Error)
+		}
+		if *calls != 0 {
+			t.Errorf("%s: outside-root write ran %d times, want 0 (refusal pre-executes)", name, *calls)
+		}
+
+		// inside -> allowed
+		e, calls = newUnattendedTestExecutorNamed(t, name)
+		res = e.Execute(ctx, stubUnattendedCall(name, map[string]any{
+			"path": filepath.Join(root, "ok.docx"), "action": "create", "content": "x",
+		}))
+		if !res.Success {
+			t.Errorf("%s: inside-root document write refused: %s", name, res.Error)
+		}
+		if *calls != 1 {
+			t.Errorf("%s: inside-root write ran %d times, want 1", name, *calls)
+		}
+
+		// file_path alias is judged too (the executor's path precedence).
+		e, calls = newUnattendedTestExecutorNamed(t, name)
+		res = e.Execute(ctx, stubUnattendedCall(name, map[string]any{
+			"file_path": filepath.Join(outside, "nope.docx"), "action": "create",
+		}))
+		if res.Success {
+			t.Errorf("%s: outside-root write via file_path alias allowed", name)
+		}
+		if *calls != 0 {
+			t.Errorf("%s: file_path-alias write ran %d times, want 0", name, *calls)
 		}
 	}
 }

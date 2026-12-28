@@ -303,6 +303,11 @@ var unattendedReadOnlyDeniedTools = map[string]bool{
 	"schedule_update": true, "schedule_delete": true,
 	"schedule_pause": true, "schedule_resume": true,
 	"schedule_run_now": true,
+	// B-H2 (same class, read-only lane): the document/spreadsheet
+	// writers are file_write-action mutations under a different tool
+	// NAME; leaving them out made "read-only" a file-WRITE posture.
+	"spreadsheet_write": true, "office_docx": true,
+	"office_pptx": true, "office_workbook": true,
 }
 
 // unattendedWorkspaceWriteJailedTools is the filesystem/shell mutation set
@@ -310,9 +315,20 @@ var unattendedReadOnlyDeniedTools = map[string]bool{
 // write lane only — read-class tools never reach this set, and scheduling
 // tools are not filesystem mutations, so they are unaffected, matching the
 // orchestrator's per-posture table).
+//
+// bughunt 2026-12-27 B-H2: the set is keyed the way ToolActionMap is — every
+// tool that maps to action file_write and takes a path argument belongs
+// here, or workspace-write silently stops jailing that file class. The
+// document/spreadsheet writers were missing: spreadsheet_write (Required
+// ["path"], internal/tools/builtin/spreadsheet_write.go:77) and the office
+// trio (Required ["path","action"], office_docx.go:93, office_pptx.go:98,
+// office_workbook.go:100).
 var unattendedWorkspaceWriteJailedTools = map[string]bool{
 	"shell": true, "file_write": true, "file_edit": true,
 	"file_delete": true, "remember": true,
+	// B-H2: the document/spreadsheet writers (file_write action, path arg).
+	"spreadsheet_write": true, "office_docx": true,
+	"office_pptx": true, "office_workbook": true,
 }
 
 // checkUnattendedPosture enforces the C6 posture stamped by leaf 03/01 at
