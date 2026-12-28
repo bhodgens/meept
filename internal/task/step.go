@@ -1130,7 +1130,9 @@ func (s *StepStore) SetState(id string, state StepState) error {
 	// IC3 + FQ-1: started_at stamps in the SAME write that enters dispatch/
 	// execution (StepScheduled or StepRunning), completed_at stamps in the
 	// SAME write that enters a terminal state; both COALESCE to keep the
-	// first stamp on re-entry. Pending steps leave both NULL.
+	// first stamp while the step stays in flight. A transition back to
+	// pending clears BOTH (attempt boundary — bughunt C-05), so a re-running
+	// step never reports the previous attempt's stamps.
 	query, args := buildStepStateUpdate(id, state, oldState, now)
 	result, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
@@ -1809,18 +1811,31 @@ func decodeChecklist(s string) *Checklist {
 // when the new state enters dispatch/execution (StepScheduled or StepRunning
 // — StepScheduled is the de-facto in-flight state the scheduler writes on
 // dispatch) and completed_at when the new state is terminal; COALESCE keeps
-// the first stamp on re-entry. Pending/other transitions leave both columns
-// untouched.
+// the first stamp while the step stays in flight.
+//
+// A transition back to StepPending ENDS the attempt (the boot-sweep
+// failed->pending sibling reset, a requeue-then-promote cycle): BOTH stamps
+// are cleared, so the next dispatch starts a fresh attempt instead of
+// inheriting the previous one's terminal stamp (bughunt C-05: a re-running
+// step reported the OLD attempt's completed_at, and the GUI's terminal
+// duration spanned the whole retry gap). Clearing here — rather than
+// overwriting at the next dispatch — also keeps the scheduled->running
+// re-entry idempotent through the COALESCE above.
 func buildStepStateUpdate(id string, state, oldState StepState, now string) (string, []any) {
 	setClause := "state = ?, updated_at = ?"
 	args := []any{string(state), now}
-	if state == StepScheduled || state == StepRunning {
-		setClause += ", started_at = COALESCE(started_at, ?)"
-		args = append(args, now)
-	}
-	if state.IsTerminal() {
-		setClause += ", completed_at = COALESCE(completed_at, ?)"
-		args = append(args, now)
+	if state == StepPending {
+		// Attempt boundary: nothing describes the attempt that just ended.
+		setClause += ", started_at = NULL, completed_at = NULL"
+	} else {
+		if state == StepScheduled || state == StepRunning {
+			setClause += ", started_at = COALESCE(started_at, ?)"
+			args = append(args, now)
+		}
+		if state.IsTerminal() {
+			setClause += ", completed_at = COALESCE(completed_at, ?)"
+			args = append(args, now)
+		}
 	}
 	args = append(args, id, string(oldState))
 	return "UPDATE task_steps SET " + setClause + " WHERE id = ? AND state = ?", args
@@ -1855,7 +1870,8 @@ func (s *StepStore) SetStateWithReason(id string, state StepState, reason string
 	// IC3 + FQ-1: same transition write as SetState — first dispatch/
 	// execution entry (scheduled or running) stamps started_at, first
 	// terminal transition stamps completed_at; COALESCE keeps existing
-	// stamps on re-entry.
+	// stamps while the step stays in flight, and a reset to pending clears
+	// both (bughunt C-05).
 	query, args := buildStepStateUpdate(id, state, currentStepState, now)
 	result, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
