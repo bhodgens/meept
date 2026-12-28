@@ -158,6 +158,19 @@ func (s jailedFenceStage) CheckCommand(command, workDir string) error {
 	return s.fc.CheckCommandJailed(command, workDir, s.jailRoot, s.jailExtraRoots()...)
 }
 
+// writeTargetProbe is the optional checker capability the [C3] unbound
+// write-token jail depends on (issue #317). It is declared at PACKAGE scope
+// so the production checker can be pinned against it (bughunt 2026-12-27
+// C-07): jailUnboundCommandWrites deliberately fails OPEN when the injected
+// JailedFenceChecker lacks this method, so any future decorator/wrapper
+// without it would silently disable the writes-only jail. The pin
+// (fence_stage_write_targets_pin_test.go) asserts the real
+// *security.FenceChecker satisfies it — the same class of assertion
+// TestQueueExposesAttemptCapabilities makes for the queue capability.
+type writeTargetProbe interface {
+	WriteTargetsOutside(cmd string, workDir string, roots []string) []string
+}
+
 // jailUnboundCommandWrites re-jails the WRITE-shaped tokens of a shell
 // command against the extra roots (C3 unbound posture). The ordinary
 // CheckCommand pass above already handled substitution refusals and read
@@ -180,10 +193,9 @@ func (s jailedFenceStage) jailUnboundCommandWrites(command, workDir string) erro
 	// checker without it (a test double pre-dating #317) cannot answer,
 	// and the stage falls back to refusing nothing rather than guessing
 	// the token shapes again — the duplicated scan is exactly what #317
-	// removes.
-	type writeTargetProbe interface {
-		WriteTargetsOutside(cmd string, workDir string, roots []string) []string
-	}
+	// removes. Owner decision pending on hardening this fail-open
+	// (C-07); the capability pin (writeTargetProbe) keeps production from
+	// ever taking that branch by accident.
 	probe, ok := s.fc.(writeTargetProbe)
 	if !ok {
 		return nil

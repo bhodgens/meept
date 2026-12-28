@@ -1021,18 +1021,20 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 				// follow-up): the scheduler dispatch's posture rides the
 				// task's unattended_posture metadata (written by
 				// StrategicPlanner.Plan from the plan request — the same
-				// channel as turn_difficulty above). Arm the EXECUTING
-				// loop before the step's tools run (executeToolCallsUngated
-				// threads l.GetUnattendedPosture() onto the tool context,
-				// where the executor posture gate reads it) and clear it
-				// when the job returns — a task-scoped loop can outlive
-				// this step, and a latched posture would silently enforce
-				// on turns that never declared one. No block / a malformed
-				// block (fail-closed reader) arms nothing: every
-				// interactive task step runs byte-identically (D2).
+				// channel as turn_difficulty above). It rides THIS
+				// EXECUTION's context, never a latch on the loop: the
+				// task-scoped loop is shared by every concurrent step job
+				// of one task (GetForTask returns the same *AgentLoop), so
+				// a sibling job's arm or deferred clear silently
+				// (dis)armed a running step (bughunt 2026-12-27 C-01).
+				// executeToolCallsUngated threads the ctx value onto the
+				// tool context (ctx wins over the loop latch), where the
+				// executor posture gate reads it — per call, per job, with
+				// no shared mutable state. No block / a malformed block
+				// (fail-closed reader) stamps nothing: every interactive
+				// task step runs byte-identically (D2).
 				if p, ok := agent.UnattendedPostureFromTaskMetadata(tk.Metadata); ok {
-					agentLoop.SetUnattendedPosture(p)
-					defer agentLoop.SetUnattendedPosture(tools.UnattendedPosture{})
+					ctx = tools.ContextWithUnattendedPosture(ctx, p)
 				}
 			} else {
 				p.logger.Warn("Failed to parse task metadata for turn difficulty",
