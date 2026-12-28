@@ -3389,8 +3389,12 @@ func (s *Server) handleProjectRebind(w http.ResponseWriter, r *http.Request) {
 // the session messages store's tool calls through the same service query
 // GET /api/v1/sessions/{id}/messages include_tool_calls uses. Session tool
 // calls have no measured duration/size, so result_size=0 and duration_ms=0
-// with args_summary bounded from the raw arguments. Unknown step -> 404;
-// step with no conversation and no calls -> empty calls array.
+// with args_summary bounded from the raw arguments. The response's "source"
+// field names the lane that served the calls: "step-ledger" for the step
+// row's persisted ledger (including an empty ledger) and "session-fallback"
+// when the session-store fallback supplied rows (A5, bughunt 2026-12-27).
+// Unknown step -> 404; step with no conversation and no calls -> empty calls
+// array.
 func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
 	if s.services == nil || s.services.Task == nil {
 		s.writeError(w, http.StatusServiceUnavailable, "task service not available")
@@ -3421,6 +3425,11 @@ func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
 
 	calls := make([]task.StepToolCall, 0, len(step.ToolCalls))
 	calls = append(calls, step.ToolCalls...)
+	// source reports WHICH lane served the calls (A5, bughunt 2026-12-27).
+	// The two lanes differ in meaning: fallback rows carry no measured
+	// duration/size (both 0), so a client that shows timings must be able to
+	// tell them apart instead of trusting a constant.
+	source := "step-ledger"
 
 	if len(calls) == 0 && step.ConversationID != "" && s.services.Session != nil {
 		sess, serr := s.services.Session.GetSessionByConversationID(r.Context(), services.GetSessionByConversationIDRequest{
@@ -3446,6 +3455,10 @@ func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
 						Timestamp:   tc.Timestamp,
 					})
 				}
+				if len(tcs) > 0 {
+					// The fallback actually served these rows: report it.
+					source = "session-fallback"
+				}
 			}
 		}
 	}
@@ -3454,7 +3467,7 @@ func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
 		"step_id":         step.ID,
 		"conversation_id": step.ConversationID,
 		"calls":           calls,
-		"source":          "step-conversation",
+		"source":          source,
 	})
 }
 
