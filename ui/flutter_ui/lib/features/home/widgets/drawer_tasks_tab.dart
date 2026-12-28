@@ -19,12 +19,20 @@ import '../../../widgets/loading.dart' show LoadingNote;
 /// Data path — the drawer is a VIEW of the tasks surface, not a second
 /// fetch path:
 ///  * tree: [taskProvider] (task.list; the shell/connection refresh owns
-///    the load) + [planProvider] (the plan/task join via plan.task_id).
+///    the load) + [planProvider] (the plan/task join via plan.task_id, with
+///    the IC2 plan_name/goal_id fallbacks). The tree groups under plan heads
+///    and, when a plan's steps carry >1 distinct phase, phase sub-groups.
+///  * phase data: listTasks rows carry no steps, so the tree's phase level
+///    comes from a bounded, generation-guarded steps prefetch
+///    ([_prefetchPhaseSteps]) armed on the POL-05 activation-timer idiom
+///    (one-shot 1s timer, cancelled on dispose). The plain tree renders while
+///    it loads; a failure silently falls back to no phase level.
 ///  * inspector + step detail: one bounded `tasks/{id}/steps` fetch per
 ///    opened task (C-3 generation guard — mirrors sessions_detail.dart's
-///    trace fetch).
-/// No new endpoints. No mount-time HTTP (POL-05): the pane is a pure
-/// provider consumer at mount; the steps fetch fires only on a user tap.
+///    trace fetch), and one per-step tool-call fetch
+///    (`tasks/steps/{step_id}/tool-calls`) per opened step.
+/// Mount stays a pure provider consumption (POL-05): the timer defers both
+/// the phase prefetch and the user-tap fetches fire only on interaction.
 ///
 /// Scope: the active session's project's tasks (parent-project match per
 /// the owner's per-session-context ruling), falling back to session-scoped
@@ -44,6 +52,23 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   /// a task click pushes level 2; a step click pushes level 3. NOT a
   /// modal — the pane content swaps in place (drawer idiom).
   final List<String> _nav = [];
+
+  /// One-shot activation timer for the tree's phase prefetch (POL-05
+  /// activation-timer idiom, same shape as context_drawer.dart's
+  /// _ChangesBody): the drawer performs no HTTP at mount; the deferred
+  /// bounded steps prefetch starts after 1s so the drawer is a pure provider
+  /// consumer on the mount frame. dispose() cancels it.
+  Timer? _phaseTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _phaseTimer = Timer(const Duration(seconds: 1), () {
+      _phaseTimer = null;
+      if (!mounted) return;
+      unawaited(_prefetchPhaseSteps());
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,6 +176,7 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
       key: const ValueKey('drawer-tasks-body'),
       tasks: tasks,
       plans: plans,
+      stepsByTask: _stepsCache,
       selectedTaskId: _selectedTaskId,
       onOpenTask: (task) => setState(() {
         _nav.add('task:${task.id}');
@@ -178,7 +204,70 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   String? _stepsError;
   int _stepsGeneration = 0;
 
+  /// Task ids the bounded phase prefetch already attempted (success or
+  /// failure). Keeps the prefetch one-shot per task per pane lifetime.
+  final Set<String> _phaseAttempted = {};
+  int _phaseGeneration = 0;
+
+  /// Cap on the number of steps fetches the phase prefetch may issue in one
+  /// pass; keeps the drawer bounded on very large task lists.
+  static const int _phasePrefetchLimit = 40;
+
   List<TaskStepDetail>? _stepsFor(String taskId) => _stepsCache[taskId];
+
+  /// Bounded, generation-guarded phase prefetch for the tree's phase
+  /// sub-groups (T2). listTasks rows carry no steps, so the tree can only
+  /// learn a task's phase from its steps fetch; this walks the tasks in the
+  /// drawer scope once (deduped against [_stepsCache] and
+  /// [_phaseAttempted]) and fills [_stepsCache] so the tree rebuilds with
+  /// phase heads. Failures are silent: the tree keeps its plain plan > task
+  /// layout. C-3 guard: bump [_phaseGeneration] discards in-flight results
+  /// after teardown.
+  Future<void> _prefetchPhaseSteps() async {
+    final session = ref.read(activeSessionProvider);
+    final plans = ref.read(planProvider).plans;
+    final hasProject = (session?.projectId ?? '').isNotEmpty;
+    final knownSessions = hasProject
+        ? ref.read(sessionProvider).sessions
+        : const <Session>[];
+    final tasks = _scopedTasks(
+      ref.read(taskProvider).tasks,
+      plans,
+      session: session,
+      sessions: knownSessions,
+    );
+    final pending = <String>[];
+    for (final t in tasks) {
+      if (_stepsCache.containsKey(t.id) || _phaseAttempted.contains(t.id)) {
+        continue;
+      }
+      if (pending.contains(t.id)) continue;
+      pending.add(t.id);
+      if (pending.length >= _phasePrefetchLimit) break;
+    }
+    if (pending.isEmpty) return;
+    final gen = ++_phaseGeneration;
+    final client = ref.read(sdkClientProvider);
+    var changed = false;
+    for (final id in pending) {
+      if (!mounted || gen != _phaseGeneration) return;
+      _phaseAttempted.add(id);
+      if (_stepsCache.containsKey(id)) continue;
+      try {
+        final raw = await client.getTaskSteps(id);
+        final steps = [for (final s in raw) TaskStepDetail.fromJson(s)]
+          ..sort((a, b) => a.sequence.compareTo(b.sequence));
+        if (!mounted || gen != _phaseGeneration) return;
+        _stepsCache[id] = steps;
+        changed = true;
+      } catch (_) {
+        // Phase data is best-effort; the plain tree stays (no error crash).
+        continue;
+      }
+    }
+    if (!mounted || gen != _phaseGeneration) return;
+    if (changed) setState(() {});
+  }
 
   /// One bounded steps fetch per task id: in-flight or cached returns
   /// immediately, so rebuilds never storm the RPC (same contract as
@@ -216,6 +305,9 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   void dispose() {
     // In-flight continuation must not apply after teardown (C-3).
     _stepsGeneration++;
+    _phaseGeneration++;
+    _phaseTimer?.cancel();
+    _phaseTimer = null;
     super.dispose();
   }
 
@@ -282,6 +374,8 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   static Plan? _planForTask(List<Plan> plans, Task task) {
     for (final p in plans) {
       if (p.taskID == task.id) return p;
+      final planId = task.planId;
+      if (planId != null && planId.isNotEmpty && p.id == planId) return p;
       final goal = task.goalId;
       if (goal != null && goal.isNotEmpty && p.goalId == goal) return p;
     }
@@ -298,12 +392,18 @@ class _TreePane extends ConsumerStatefulWidget {
     super.key,
     required this.tasks,
     required this.plans,
+    required this.stepsByTask,
     required this.selectedTaskId,
     required this.onOpenTask,
   });
 
   final List<Task> tasks;
   final List<Plan> plans;
+
+  /// Steps already fetched (shared with the drawer's steps cache); feeds the
+  /// phase sub-groups and live step durations. Empty while loading -> plain
+  /// plan > task tree.
+  final Map<String, List<TaskStepDetail>> stepsByTask;
   final String? selectedTaskId;
   final ValueChanged<Task> onOpenTask;
 
@@ -377,9 +477,11 @@ class _TreePaneState extends ConsumerState<_TreePane> {
         else
           for (final group in planGroups)
             _PlanGroup(
-              plan: group.plan,
+              heading: group.heading,
+              planState: group.state,
               tasks: group.tasks.where(_matches).toList(growable: false),
               totalTaskCount: group.tasks.length,
+              stepsByTask: widget.stepsByTask,
               selectedTaskId: widget.selectedTaskId,
               onOpenTask: widget.onOpenTask,
             ),
@@ -388,8 +490,11 @@ class _TreePaneState extends ConsumerState<_TreePane> {
   }
 
   /// plan-grouped per the goal_id > plan join (mockup: goal heads → plan
-  /// blocks → task rows). Tasks whose goal matches no plan land in a
-  /// trailing 'ungrouped' block so no task silently disappears.
+  /// blocks → task rows), extended by IC2: a task's own plan_id/plan_name
+  /// (GET /api/v1/tasks join fields) also groups it when no planProvider row
+  /// joined it, and plan_name wins over the plan row title at render time.
+  /// Tasks whose goal matches no plan land in a trailing 'ungrouped' block so
+  /// no task silently disappears.
   List<_PlanGroupData> _groupPlans(List<Plan> plans) {
     final groups = <_PlanGroupData>[];
     final claimed = <String>{};
@@ -397,7 +502,10 @@ class _TreePaneState extends ConsumerState<_TreePane> {
       final planTasks = widget.tasks
           .where((t) {
             final goal = t.goalId;
-            return (goal != null && goal == plan.goalId) || plan.taskID == t.id;
+            final planId = t.planId;
+            return (goal != null && goal == plan.goalId) ||
+                (planId != null && planId.isNotEmpty && planId == plan.id) ||
+                plan.taskID == t.id;
           })
           .where((t) => !claimed.contains(t.id))
           .toList();
@@ -405,42 +513,121 @@ class _TreePaneState extends ConsumerState<_TreePane> {
         claimed.add(t.id);
       }
       if (planTasks.isNotEmpty) {
-        groups.add(_PlanGroupData(plan: plan, tasks: planTasks));
+        groups.add(
+          _PlanGroupData(
+            plan: plan,
+            planName: _firstPlanName(planTasks),
+            tasks: planTasks,
+          ),
+        );
       }
     }
-    final rest = widget.tasks
-        .where((t) => !claimed.contains(t.id))
-        .toList(growable: false);
+    // Tasks carrying an IC2 plan_id with no loaded Plan row: group by
+    // plan_id so the denormalized plan_name still heads the group.
+    final byPlanId = <String, List<Task>>{};
+    final planIdOrder = <String>[];
+    final rest = <Task>[];
+    for (final t in widget.tasks) {
+      if (claimed.contains(t.id)) continue;
+      final planId = t.planId;
+      if (planId != null && planId.isNotEmpty) {
+        byPlanId.putIfAbsent(planId, () => []).add(t);
+        if (!planIdOrder.contains(planId)) planIdOrder.add(planId);
+      } else {
+        rest.add(t);
+      }
+    }
+    for (final planId in planIdOrder) {
+      final ts = byPlanId[planId]!;
+      groups.add(
+        _PlanGroupData(planId: planId, planName: _firstPlanName(ts), tasks: ts),
+      );
+    }
     if (rest.isNotEmpty) {
       groups.add(_PlanGroupData(plan: null, tasks: rest));
     }
     return groups;
   }
+
+  static String? _firstPlanName(List<Task> tasks) {
+    for (final t in tasks) {
+      final name = t.planName;
+      if (name != null && name.isNotEmpty) return name;
+    }
+    return null;
+  }
 }
 
 class _PlanGroupData {
-  const _PlanGroupData({required this.plan, required this.tasks});
+  const _PlanGroupData({
+    this.plan,
+    this.planId,
+    this.planName,
+    required this.tasks,
+  });
 
-  /// Null for the trailing ungrouped block.
+  /// Null for the synthetic task-only group or the trailing ungrouped block.
   final Plan? plan;
+  final String? planId;
+
+  /// IC2 denormalized plan name carried on the task rows; wins over
+  /// [Plan.title] when present.
+  final String? planName;
   final List<Task> tasks;
+
+  /// Head label precedence (T2): plan_name > plan.title > plan.goal_id >
+  /// plan_id > plan.id > 'ungrouped'. Lowercased like the existing titles.
+  String get heading {
+    final name = planName;
+    if (name != null && name.isNotEmpty) return name.toLowerCase();
+    final p = plan;
+    if (p != null) {
+      if (p.title.isNotEmpty) return p.title.toLowerCase();
+      final goal = p.goalId;
+      if (goal != null && goal.isNotEmpty) return goal.toLowerCase();
+      return p.id.toLowerCase();
+    }
+    final pid = planId;
+    if (pid != null && pid.isNotEmpty) return pid.toLowerCase();
+    return 'ungrouped';
+  }
+
+  String get state => plan?.state ?? '';
 }
 
-/// Goal/plan head + task rows (mockup: .goal-head / .plan-head / .task-row).
+/// Plan head + task rows (mockup: .goal-head / .plan-head / .task-row),
+/// with optional phase sub-groups (T2): rendered only when the plan's tasks'
+/// steps carry more than one distinct phase.
 class _PlanGroup extends StatelessWidget {
   const _PlanGroup({
-    required this.plan,
+    required this.heading,
+    required this.planState,
     required this.tasks,
     required this.totalTaskCount,
+    required this.stepsByTask,
     required this.selectedTaskId,
     required this.onOpenTask,
   });
 
-  final Plan? plan;
+  final String heading;
+  final String planState;
   final List<Task> tasks;
   final int totalTaskCount;
+  final Map<String, List<TaskStepDetail>> stepsByTask;
   final String? selectedTaskId;
   final ValueChanged<Task> onOpenTask;
+
+  /// The distinct non-empty phases in a task's steps, in step order.
+  static List<String> _phasesForTask(List<TaskStepDetail>? steps) {
+    final out = <String>[];
+    if (steps == null) return out;
+    final ordered = _sortSteps(steps);
+    for (final s in ordered) {
+      final p = s.phase;
+      if (p != null && p.isNotEmpty && !out.contains(p)) out.add(p);
+    }
+    return out;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -448,10 +635,28 @@ class _PlanGroup extends StatelessWidget {
     final done = tasks
         .where((t) => t.status.toLowerCase() == 'completed')
         .length;
-    final heading = plan == null
-        ? 'ungrouped'
-        : (plan!.title.isEmpty ? plan!.id : plan!.title.toLowerCase());
-    final planState = plan?.state ?? '';
+
+    // Phase sub-groups: collect each task's phases from the (best-effort,
+    // cached) steps; a phase level appears only when >1 distinct phase
+    // across this plan group's tasks.
+    final phasesByTask = <String, List<String>>{};
+    final phases = <String>[];
+    for (final task in tasks) {
+      final taskPhases = _phasesForTask(stepsByTask[task.id]);
+      phasesByTask[task.id] = taskPhases;
+      for (final p in taskPhases) {
+        if (!phases.contains(p)) phases.add(p);
+      }
+    }
+    final showPhases = phases.length > 1;
+    final phasedTaskIds = <String>{};
+    if (showPhases) {
+      for (final task in tasks) {
+        if ((phasesByTask[task.id] ?? const []).isNotEmpty) {
+          phasedTaskIds.add(task.id);
+        }
+      }
+    }
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -503,14 +708,87 @@ class _PlanGroup extends StatelessWidget {
                 ),
               ),
             )
-          else
+          else if (!showPhases)
+            for (final task in tasks) _taskRow(task)
+          else ...[
+            // phase heads with their tasks nested; a task whose steps span
+            // phases appears under each phase it touches.
+            for (final phase in phases)
+              if (tasks.any(
+                (t) => (phasesByTask[t.id] ?? const []).contains(phase),
+              ))
+                Column(
+                  key: ValueKey('drawer-phase-group-${phase.toLowerCase()}'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _PhaseHead(phase: phase),
+                    for (final task in tasks)
+                      if ((phasesByTask[task.id] ?? const []).contains(phase))
+                        _taskRow(task, nested: true, phase: phase),
+                  ],
+                ),
+            // tasks with no phase on their steps stay visible at plan level.
             for (final task in tasks)
-              _TaskRow(
-                key: ValueKey('drawer-task-row-${task.id}'),
-                task: task,
-                selected: task.id == selectedTaskId,
-                onTap: () => onOpenTask(task),
+              if (!phasedTaskIds.contains(task.id)) _taskRow(task),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static List<TaskStepDetail> _sortSteps(List<TaskStepDetail> steps) {
+    final copy = List<TaskStepDetail>.of(steps);
+    copy.sort((a, b) => a.sequence.compareTo(b.sequence));
+    return copy;
+  }
+
+  Widget _taskRow(Task task, {bool nested = false, String? phase}) {
+    final key = phase == null
+        ? ValueKey('drawer-task-row-${task.id}')
+        : ValueKey('drawer-task-row-${task.id}-${phase.toLowerCase()}');
+    return _TaskRow(
+      key: key,
+      task: task,
+      nested: nested,
+      selected: task.id == selectedTaskId,
+      onTap: () => onOpenTask(task),
+    );
+  }
+}
+
+/// Phase sub-group head (T2): lowercase phase label, indented under the plan
+/// head and above its nested task rows.
+class _PhaseHead extends StatelessWidget {
+  const _PhaseHead({required this.phase});
+
+  final String phase;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Padding(
+      padding: const EdgeInsets.only(left: 20, top: 2, bottom: 2),
+      child: Row(
+        key: ValueKey('drawer-phase-head-${phase.toLowerCase()}'),
+        children: [
+          Icon(
+            Icons.subdirectory_arrow_right,
+            size: 11,
+            color: palette.textMuted,
+          ),
+          const SizedBox(width: 3),
+          Expanded(
+            child: Text(
+              phase.toLowerCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: palette.primary,
+                fontSize: 10,
+                fontFamily: 'monospace',
               ),
+            ),
+          ),
         ],
       ),
     );
@@ -525,11 +803,15 @@ class _TaskRow extends StatelessWidget {
     required this.task,
     required this.selected,
     required this.onTap,
+    this.nested = false,
   });
 
   final Task task;
   final bool selected;
   final VoidCallback onTap;
+
+  /// True when the row is nested under a phase sub-group head.
+  final bool nested;
 
   @override
   Widget build(BuildContext context) {
@@ -544,7 +826,7 @@ class _TaskRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(4),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-            margin: const EdgeInsets.only(left: 14),
+            margin: EdgeInsets.only(left: nested ? 30 : 14),
             decoration: BoxDecoration(
               color: selected ? palette.surfaceAlt : null,
               border: Border.all(
@@ -812,14 +1094,7 @@ class _TaskInspectorPane extends StatelessWidget {
         // kv grid: plan / agent / progress / tokens / age
         _KV(
           rows: [
-            (
-              'plan',
-              plan == null
-                  ? '-'
-                  : (plan!.title.isEmpty
-                        ? plan!.id
-                        : plan!.title.toLowerCase()),
-            ),
+            ('plan', _planLabel(task, plan)),
             ('agent', task.agentId ?? '-'),
             (
               'progress',
@@ -876,6 +1151,20 @@ class _TaskInspectorPane extends StatelessWidget {
             ),
       ],
     );
+  }
+
+  static String _planLabel(Task task, Plan? plan) {
+    final name = task.planName;
+    if (name != null && name.isNotEmpty) return name.toLowerCase();
+    if (plan != null) {
+      if (plan.title.isNotEmpty) return plan.title.toLowerCase();
+      final goal = plan.goalId;
+      if (goal != null && goal.isNotEmpty) return goal.toLowerCase();
+      return plan.id.toLowerCase();
+    }
+    final pid = task.planId;
+    if (pid != null && pid.isNotEmpty) return pid.toLowerCase();
+    return '-';
   }
 
   static String _formatTokens(int n) {
@@ -960,17 +1249,16 @@ class _InspectorStepRow extends StatelessWidget {
                   const SizedBox(width: 6),
                   _VerdictChip(verdict: verdict),
                 ],
-                if (step.duration != null) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    _fmtDuration(step.duration!),
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: palette.textMuted,
-                      fontSize: 10,
-                      fontFamily: 'monospace',
-                    ),
+                const SizedBox(width: 6),
+                _StepDurationText(
+                  key: ValueKey('drawer-step-duration-${step.sequence}'),
+                  step: step,
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: palette.textMuted,
+                    fontSize: 10,
+                    fontFamily: 'monospace',
                   ),
-                ],
+                ),
               ],
             ),
           ),
@@ -978,12 +1266,94 @@ class _InspectorStepRow extends StatelessWidget {
       ),
     );
   }
+}
 
-  static String _fmtDuration(Duration d) {
-    if (d.inHours >= 1) return '${d.inHours}h${d.inMinutes % 60}m';
-    if (d.inMinutes >= 1) return '${d.inMinutes}m';
-    return '${d.inSeconds}s';
+/// Duration text for a step row (T3, IC3): terminal = completed_at -
+/// started_at (legacy fallback created_at); running with started_at = now -
+/// started_at, ticking on a 1s timer ONLY while the widget is mounted and
+/// visible (the drawer unmounts the pane when hidden; dispose cancels the
+/// timer, and TickerMode disables it when the subtree is off-screen).
+/// Pending / timestamp-less steps render '-'.
+class _StepDurationText extends StatefulWidget {
+  const _StepDurationText({super.key, required this.step, required this.style});
+
+  final TaskStepDetail step;
+  final TextStyle style;
+
+  @override
+  State<_StepDurationText> createState() => _StepDurationTextState();
+}
+
+class _StepDurationTextState extends State<_StepDurationText> {
+  Timer? _ticker;
+
+  bool get _live =>
+      widget.step.completedAt == null &&
+      widget.step.isRunning &&
+      widget.step.startedAt != null;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncTicker();
   }
+
+  @override
+  void didUpdateWidget(covariant _StepDurationText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncTicker();
+  }
+
+  void _syncTicker() {
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && _live) {
+      _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _ticker = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final step = widget.step;
+    final d = _live ? step.liveDurationAt(DateTime.now()) : step.duration;
+    return Text(d == null ? '-' : _fmtStepDuration(d), style: widget.style);
+  }
+}
+
+/// Compact step duration: `2h5m` / `26m` / `45s`.
+String _fmtStepDuration(Duration d) {
+  if (d.inHours >= 1) return '${d.inHours}h${d.inMinutes % 60}m';
+  if (d.inMinutes >= 1) return '${d.inMinutes}m';
+  return '${d.inSeconds}s';
+}
+
+/// Compact tool-call duration: `612ms` / `1.9s` / `1m2.5s`.
+String _fmtToolDuration(int ms) {
+  if (ms < 1000) return '${ms < 0 ? 0 : ms}ms';
+  final s = ms / 1000;
+  if (s < 60) return '${s.toStringAsFixed(1)}s';
+  final minutes = ms ~/ 60000;
+  final secs = ((ms % 60000) / 1000).toStringAsFixed(1);
+  return '${minutes}m${secs}s';
+}
+
+/// Compact result size in bytes: `820b` / `4.0kb` / `1.2mb`.
+String _fmtResultSize(int bytes) {
+  if (bytes <= 0) return '0b';
+  if (bytes < 1024) return '${bytes}b';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)}kb';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)}mb';
 }
 
 /// review verdict chip (`approved` green / `rejected` red / `needs_info`
@@ -1021,7 +1391,7 @@ class _VerdictChip extends StatelessWidget {
 
 // ===========================================================================
 // LEVEL 3 — step detail: evidence table, review verdict + reason, claims,
-// token usage, tool-call timeline (linked_sessions → session transcript)
+// token usage, per-step tool-call timeline (IC1 route)
 // ===========================================================================
 
 class _StepDetailPane extends ConsumerStatefulWidget {
@@ -1032,9 +1402,8 @@ class _StepDetailPane extends ConsumerStatefulWidget {
     required this.onBack,
   });
 
-  /// The task the step belongs to; its linked_sessions feed the tool-call
-  /// timeline. Never the first task in the provider list — that read picked
-  /// an unrelated task's transcript.
+  /// The task the step belongs to. Attribution of tool calls is per-step now,
+  /// so the timeline fetches by step id (not the task's sessions).
   final String taskId;
   final TaskStepDetail step;
   final VoidCallback onBack;
@@ -1044,15 +1413,24 @@ class _StepDetailPane extends ConsumerStatefulWidget {
 }
 
 class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
-  // Tool-call timeline (mockup section): reachable ONLY through the task's
-  // linked_sessions → session transcript fetch
-  // (GET /api/v1/sessions/{id}/messages?include_tool_calls=true — an
-  // existing route). C-3 guard: generation token + captured session id,
-  // mirroring sessions_detail.dart's trace fetch.
-  List<Map<String, dynamic>>? _toolRows;
+  // Per-step tool-call timeline (IC1): GET /api/v1/tasks/steps/{step_id}/
+  // tool-calls. C-3 guard: generation token + mounted check, mirroring the
+  // steps fetch and sessions_detail.dart's trace fetch.
+  List<StepToolCall>? _toolRows;
   bool _toolsLoading = false;
   String? _toolsError;
   int _toolsGeneration = 0;
+
+  /// 1s ticker for the live step duration (T3), armed only while the step is
+  /// running with a started_at and the pane is visible. The drawer unmounts
+  /// the pane when hidden; dispose cancels the timer.
+  Timer? _durationTicker;
+  bool _visible = true;
+
+  bool get _liveDuration =>
+      widget.step.completedAt == null &&
+      widget.step.isRunning &&
+      widget.step.startedAt != null;
 
   @override
   void initState() {
@@ -1064,60 +1442,84 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible = TickerMode.valuesOf(context).enabled;
+    _syncDurationTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant _StepDetailPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.step.id != widget.step.id) {
+      _toolsGeneration++;
+      _toolRows = null;
+      _toolsError = null;
+      unawaited(_loadToolCalls());
+    }
+    _syncDurationTicker();
+  }
+
+  void _syncDurationTicker() {
+    if (_visible && _liveDuration) {
+      _durationTicker ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      _durationTicker?.cancel();
+      _durationTicker = null;
+    }
+  }
+
+  @override
   void dispose() {
     _toolsGeneration++;
+    _durationTicker?.cancel();
+    _durationTicker = null;
     super.dispose();
   }
 
   Future<void> _loadToolCalls() async {
-    final tasks = ref.read(taskProvider).tasks;
-    final task = tasks.where((t) => t.id == widget.taskId).firstOrNull;
-    final linked = task?.linkedSessions;
-    if (linked == null || linked.isEmpty) {
-      setState(() {
-        _toolRows = const [];
-      });
-      return;
-    }
-    final sessionId = linked.first;
+    final stepId = widget.step.id;
     final gen = ++_toolsGeneration;
-    setState(() {
-      _toolsLoading = true;
-      _toolsError = null;
-    });
+    _toolsLoading = true;
+    _toolsError = null;
+    if (mounted) setState(() {});
     final client = ref.read(sdkClientProvider);
     try {
-      final page = await client.getMessagesPage(
-        sessionId,
-        limit: 200,
-        includeToolCalls: true,
-      );
-      final rows = <Map<String, dynamic>>[];
-      for (final m in page.messages) {
-        final calls = m['tool_calls'];
-        if (calls is! List) continue;
-        for (final c in calls) {
-          if (c is Map) rows.add(Map<String, dynamic>.from(c));
-        }
-      }
+      final raw = await client.getStepToolCalls(stepId);
       if (!mounted || gen != _toolsGeneration) return;
+      final callsRaw = raw['calls'];
+      final calls = <StepToolCall>[
+        if (callsRaw is List)
+          for (final c in callsRaw)
+            if (c is Map) StepToolCall.fromJson(Map<String, dynamic>.from(c)),
+      ];
       setState(() {
         _toolsLoading = false;
-        _toolRows = rows;
+        _toolRows = calls;
       });
     } catch (e) {
       if (!mounted || gen != _toolsGeneration) return;
       setState(() {
         _toolsLoading = false;
-        _toolsError = e.toString();
+        _toolsError = '$e';
       });
     }
+  }
+
+  String _durationLabel(TaskStepDetail step) {
+    final d = _liveDuration
+        ? step.liveDurationAt(DateTime.now())
+        : step.duration;
+    return d == null ? '-' : _fmtStepDuration(d);
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
     final step = widget.step;
+    final durationLabel = _durationLabel(step);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1174,10 +1576,7 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
             ('agent', step.agentId ?? '-'),
             ('state', step.status),
             ('tokens', '${step.tokenUsage}'),
-            (
-              'duration',
-              step.duration == null ? '-' : _fmtDurationShort(step.duration!),
-            ),
+            ('duration', durationLabel),
           ],
         ),
         // review verdict + reason
@@ -1268,11 +1667,11 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
         else
           for (final e in step.evidence)
             _EvidenceRow(key: ValueKey('ev-${e.source}-${e.type}'), e: e),
-        // tool-call timeline (mockup section). Data source: the task's
-        // linked_sessions → session transcript (existing
-        // /sessions/{id}/messages route, include_tool_calls). When the
-        // task carries no linked session or the fetch fails, the section
-        // says so explicitly — never invented rows.
+        // per-step tool-call timeline (mockup L3). Data source: the IC1 route
+        // GET /api/v1/tasks/steps/{step_id}/tool-calls (per-step ledger with
+        // a session-messages fallback server-side). Fetch errors and empty
+        // ledgers each render an explicit line — never invented rows, never
+        // blank.
         const SizedBox(height: 10),
         Text(
           'tool calls',
@@ -1290,68 +1689,145 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
 
   Widget _buildToolCalls(palette) {
     if (_toolsLoading) {
-      return Text(
-        'loading tool calls…',
-        style: CyberpunkTypography.bodySmall.copyWith(
-          color: palette.textMuted,
-          fontSize: 11,
-        ),
-      );
+      return const LoadingNote('loading tool calls');
     }
     if (_toolsError != null) {
       return Text(
-        'unavailable: session transcript fetch failed ($_toolsError)',
+        'tool calls unavailable: $_toolsError',
+        key: const ValueKey('drawer-step-tool-calls-unavailable'),
         style: CyberpunkTypography.bodySmall.copyWith(
           color: palette.textMuted,
           fontSize: 11,
         ),
       );
     }
-    final rows = _toolRows;
-    if (rows == null) {
+    final calls = _toolRows;
+    if (calls == null || calls.isEmpty) {
       return Text(
-        'unavailable: no linked session',
+        'no tool calls recorded for this step',
+        key: const ValueKey('drawer-step-tool-calls-empty'),
         style: CyberpunkTypography.bodySmall.copyWith(
           color: palette.textMuted,
           fontSize: 11,
         ),
       );
     }
-    if (rows.isEmpty) {
-      return Text(
-        'none recorded',
-        style: CyberpunkTypography.bodySmall.copyWith(
-          color: palette.textMuted,
-          fontSize: 11,
-        ),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final row in rows)
+    return Container(
+      key: const ValueKey('drawer-step-tool-calls'),
+      margin: const EdgeInsets.only(left: 5),
+      padding: const EdgeInsets.only(left: 12),
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: palette.border, width: 2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < calls.length; i++)
+            _ToolCallRow(
+              key: ValueKey('drawer-tool-call-row-$i'),
+              index: i,
+              call: calls[i],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One row of the per-step tool-call timeline (mockup .tl-item): tNN index,
+/// tool name (primary), args_summary, then the meta line with result size,
+/// duration and the error in the palette error role.
+class _ToolCallRow extends StatelessWidget {
+  const _ToolCallRow({super.key, required this.index, required this.call});
+
+  final int index;
+  final StepToolCall call;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    final err = call.hasError;
+    final meta = [
+      '→ ${_fmtResultSize(call.resultSize)}',
+      _fmtToolDuration(call.durationMs),
+      if (err) call.error,
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: Text(
-              '${row['name'] ?? row['tool'] ?? '?'} · '
-              '${(row['args_summary'] ?? row['args'] ?? '').toString()}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: palette.textMuted,
-                fontSize: 10,
-                fontFamily: 'monospace',
+            padding: const EdgeInsets.only(top: 3),
+            child: Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: err ? palette.error : palette.border,
+                border: Border.all(color: palette.surface),
               ),
             ),
           ),
-      ],
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      't${(index + 1).toString().padLeft(2, '0')}',
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: palette.textMuted,
+                        fontSize: 10,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      call.tool.isEmpty ? '?' : call.tool,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: palette.primary,
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                    if (call.argsSummary.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          call.argsSummary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: CyberpunkTypography.bodySmall.copyWith(
+                            color: palette.textPrimary,
+                            fontSize: 11,
+                            fontFamily: 'monospace',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 22),
+                  child: Text(
+                    meta,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: err ? palette.error : palette.textMuted,
+                      fontSize: 10,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
-  }
-
-  static String _fmtDurationShort(Duration d) {
-    if (d.inHours >= 1) return '${d.inHours}h${d.inMinutes % 60}m';
-    if (d.inMinutes >= 1) return '${d.inMinutes}m';
-    return '${d.inSeconds}s';
   }
 }
 

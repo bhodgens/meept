@@ -958,6 +958,20 @@ class SdkApiClient {
     }
   }
 
+  /// Per-step tool-call ledger (IC1, tasks-visualization-fidelity):
+  /// GET `/api/v1/tasks/steps/{step_id}/tool-calls` ->
+  /// `{step_id, conversation_id, calls: [{tool, args_summary, result_size,
+  /// duration_ms, error, timestamp}], source}`. `calls` is always an array
+  /// (empty when the step recorded none); an unknown step answers 404 and
+  /// surfaces as the client's standard error.
+  Future<Map<String, dynamic>> getStepToolCalls(String stepId) async {
+    try {
+      return await _get('/api/v1/tasks/steps/$stepId/tool-calls');
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
   // ----- C2 task-gate twins (06-planning/02) -----
   //
   // Strategic APPROVAL gate lives in tasks.db, not plans.db: these hit

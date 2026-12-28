@@ -277,15 +277,30 @@ function listWrapper(key, list) {
 
 // Wire-shape adapters: the dataset stays terse/readable; the server serves
 // the canonical daemon shapes the Flutter models parse.
-function mapTaskStep(s, tid) {
-  return {
+function mapTaskStep(s, tid, idx = 0) {
+  const out = {
     id: s.id,
     task_id: s.task_id || tid,
     description: s.description ?? s.name ?? '',
     state: s.state ?? 'pending',
     result: s.result ?? s.output ?? '',
     created_at: s.created_at ?? null,
+    sequence: s.sequence ?? s.seq ?? idx,
   };
+  // Additive fields (tasks-visualization-fidelity IC1-IC3): carried through
+  // only when the dataset supplies them so legacy-omitted rows stay legacy.
+  if (s.completed_at !== undefined) out.completed_at = s.completed_at;
+  if (s.agent_id !== undefined) out.agent_id = s.agent_id;
+  if (s.conversation_id !== undefined) out.conversation_id = s.conversation_id;
+  if (s.phase !== undefined) out.phase = s.phase;
+  if (s.started_at !== undefined) out.started_at = s.started_at;
+  if (Array.isArray(s.tool_calls)) out.tool_calls = s.tool_calls;
+  if (s.token_usage !== undefined) out.token_usage = s.token_usage;
+  if (Array.isArray(s.evidence)) out.evidence = s.evidence;
+  if (Array.isArray(s.claims)) out.claims = s.claims;
+  if (s.review_verdict !== undefined) out.review_verdict = s.review_verdict;
+  if (s.review_reason !== undefined) out.review_reason = s.review_reason;
+  return out;
 }
 
 function mapActivityRecord(r) {
@@ -634,8 +649,34 @@ async function route(req, res) {
   }
   if ((mm = p.match(/^\/api\/v1\/tasks\/([^/]+)\/steps$/)) && m === 'GET') {
     const tid = decodeURIComponent(mm[1]);
-    const steps = (state.dataset.task_steps?.[tid] || []).map((s) => mapTaskStep(s, tid));
+    const steps = (state.dataset.task_steps?.[tid] || []).map((s, i) => mapTaskStep(s, tid, i));
     return writeJson(res, 200, { steps }, req);
+  }
+  if ((mm = p.match(/^\/api\/v1\/tasks\/steps\/([^/]+)\/tool-calls$/)) && m === 'GET') {
+    const stepId = decodeURIComponent(mm[1]);
+    let found = null;
+    let stepTaskId = '';
+    for (const [tid, steps] of Object.entries(state.dataset.task_steps || {})) {
+      const hit = (steps || []).find((s) => s.id === stepId);
+      if (hit) {
+        found = hit;
+        stepTaskId = tid;
+        break;
+      }
+    }
+    if (!found) return writeJson(res, 404, { error: `step not found: ${stepId}` }, req);
+    const mapped = mapTaskStep(found, stepTaskId);
+    return writeJson(
+      res,
+      200,
+      {
+        step_id: mapped.id,
+        conversation_id: mapped.conversation_id || '',
+        calls: Array.isArray(mapped.tool_calls) ? mapped.tool_calls : [],
+        source: 'step-conversation',
+      },
+      req
+    );
   }
   if ((mm = p.match(/^\/api\/v1\/tasks\/([^/]+)\/draft$/)) && m === 'GET') {
     return writeJson(res, 200, { draft: '' }, req);

@@ -1526,13 +1526,15 @@ mixin _$Task {
   @JsonKey(name: 'token_usage')
   int? get tokenUsage => throw _privateConstructorUsedError;
   @JsonKey(name: 'linked_sessions')
-  List<String>? get linkedSessions => throw _privateConstructorUsedError; // Plan join fields: the task document does not carry plan_id, but the
-  // plan rows do (task_id + goal_id), so the pane joins planProvider
-  // rows onto tasks via these. goalId above is the shared join key;
-  // planPhase records which phase the plan assigned this task's work to
-  // (plan.phase on the wire, empty on most rows).
+  List<String>? get linkedSessions => throw _privateConstructorUsedError; // Plan join fields (IC2, tasks-visualization-fidelity): GET /api/v1/tasks
+  // rows carry plan_id and the denormalized plan_name resolved from
+  // Plan.GoalID == Task.GoalID; both are additive and omitted on tasks with
+  // no matching plan, so legacy rows decode to null. The drawer prefers
+  // planName and falls back to the planProvider join (by goalId/plan.id).
   @JsonKey(name: 'plan_id')
   String? get planId => throw _privateConstructorUsedError;
+  @JsonKey(name: 'plan_name')
+  String? get planName => throw _privateConstructorUsedError;
   @JsonKey(name: 'started_at')
   DateTime? get startedAt => throw _privateConstructorUsedError;
 
@@ -1566,6 +1568,7 @@ abstract class $TaskCopyWith<$Res> {
     @JsonKey(name: 'token_usage') int? tokenUsage,
     @JsonKey(name: 'linked_sessions') List<String>? linkedSessions,
     @JsonKey(name: 'plan_id') String? planId,
+    @JsonKey(name: 'plan_name') String? planName,
     @JsonKey(name: 'started_at') DateTime? startedAt,
   });
 }
@@ -1602,6 +1605,7 @@ class _$TaskCopyWithImpl<$Res, $Val extends Task>
     Object? tokenUsage = freezed,
     Object? linkedSessions = freezed,
     Object? planId = freezed,
+    Object? planName = freezed,
     Object? startedAt = freezed,
   }) {
     return _then(
@@ -1682,6 +1686,10 @@ class _$TaskCopyWithImpl<$Res, $Val extends Task>
                 ? _value.planId
                 : planId // ignore: cast_nullable_to_non_nullable
                       as String?,
+            planName: freezed == planName
+                ? _value.planName
+                : planName // ignore: cast_nullable_to_non_nullable
+                      as String?,
             startedAt: freezed == startedAt
                 ? _value.startedAt
                 : startedAt // ignore: cast_nullable_to_non_nullable
@@ -1720,6 +1728,7 @@ abstract class _$$TaskImplCopyWith<$Res> implements $TaskCopyWith<$Res> {
     @JsonKey(name: 'token_usage') int? tokenUsage,
     @JsonKey(name: 'linked_sessions') List<String>? linkedSessions,
     @JsonKey(name: 'plan_id') String? planId,
+    @JsonKey(name: 'plan_name') String? planName,
     @JsonKey(name: 'started_at') DateTime? startedAt,
   });
 }
@@ -1753,6 +1762,7 @@ class __$$TaskImplCopyWithImpl<$Res>
     Object? tokenUsage = freezed,
     Object? linkedSessions = freezed,
     Object? planId = freezed,
+    Object? planName = freezed,
     Object? startedAt = freezed,
   }) {
     return _then(
@@ -1833,6 +1843,10 @@ class __$$TaskImplCopyWithImpl<$Res>
             ? _value.planId
             : planId // ignore: cast_nullable_to_non_nullable
                   as String?,
+        planName: freezed == planName
+            ? _value.planName
+            : planName // ignore: cast_nullable_to_non_nullable
+                  as String?,
         startedAt: freezed == startedAt
             ? _value.startedAt
             : startedAt // ignore: cast_nullable_to_non_nullable
@@ -1865,6 +1879,7 @@ class _$TaskImpl extends _Task {
     @JsonKey(name: 'token_usage') this.tokenUsage,
     @JsonKey(name: 'linked_sessions') final List<String>? linkedSessions,
     @JsonKey(name: 'plan_id') this.planId,
+    @JsonKey(name: 'plan_name') this.planName,
     @JsonKey(name: 'started_at') this.startedAt,
   }) : _metadata = metadata,
        _steps = steps,
@@ -1957,21 +1972,24 @@ class _$TaskImpl extends _Task {
     return EqualUnmodifiableListView(value);
   }
 
-  // Plan join fields: the task document does not carry plan_id, but the
-  // plan rows do (task_id + goal_id), so the pane joins planProvider
-  // rows onto tasks via these. goalId above is the shared join key;
-  // planPhase records which phase the plan assigned this task's work to
-  // (plan.phase on the wire, empty on most rows).
+  // Plan join fields (IC2, tasks-visualization-fidelity): GET /api/v1/tasks
+  // rows carry plan_id and the denormalized plan_name resolved from
+  // Plan.GoalID == Task.GoalID; both are additive and omitted on tasks with
+  // no matching plan, so legacy rows decode to null. The drawer prefers
+  // planName and falls back to the planProvider join (by goalId/plan.id).
   @override
   @JsonKey(name: 'plan_id')
   final String? planId;
+  @override
+  @JsonKey(name: 'plan_name')
+  final String? planName;
   @override
   @JsonKey(name: 'started_at')
   final DateTime? startedAt;
 
   @override
   String toString() {
-    return 'Task(id: $id, title: $title, description: $description, status: $status, agentId: $agentId, sessionId: $sessionId, createdAt: $createdAt, updatedAt: $updatedAt, completedAt: $completedAt, metadata: $metadata, totalJobs: $totalJobs, completedJobs: $completedJobs, failedJobs: $failedJobs, steps: $steps, projectDir: $projectDir, goalId: $goalId, tokenUsage: $tokenUsage, linkedSessions: $linkedSessions, planId: $planId, startedAt: $startedAt)';
+    return 'Task(id: $id, title: $title, description: $description, status: $status, agentId: $agentId, sessionId: $sessionId, createdAt: $createdAt, updatedAt: $updatedAt, completedAt: $completedAt, metadata: $metadata, totalJobs: $totalJobs, completedJobs: $completedJobs, failedJobs: $failedJobs, steps: $steps, projectDir: $projectDir, goalId: $goalId, tokenUsage: $tokenUsage, linkedSessions: $linkedSessions, planId: $planId, planName: $planName, startedAt: $startedAt)';
   }
 
   @override
@@ -2011,6 +2029,8 @@ class _$TaskImpl extends _Task {
               _linkedSessions,
             ) &&
             (identical(other.planId, planId) || other.planId == planId) &&
+            (identical(other.planName, planName) ||
+                other.planName == planName) &&
             (identical(other.startedAt, startedAt) ||
                 other.startedAt == startedAt));
   }
@@ -2038,6 +2058,7 @@ class _$TaskImpl extends _Task {
     tokenUsage,
     const DeepCollectionEquality().hash(_linkedSessions),
     planId,
+    planName,
     startedAt,
   ]);
 
@@ -2074,6 +2095,7 @@ abstract class _Task extends Task {
     @JsonKey(name: 'token_usage') final int? tokenUsage,
     @JsonKey(name: 'linked_sessions') final List<String>? linkedSessions,
     @JsonKey(name: 'plan_id') final String? planId,
+    @JsonKey(name: 'plan_name') final String? planName,
     @JsonKey(name: 'started_at') final DateTime? startedAt,
   }) = _$TaskImpl;
   const _Task._() : super._();
@@ -2136,13 +2158,16 @@ abstract class _Task extends Task {
   @override
   @JsonKey(name: 'linked_sessions')
   List<String>? get linkedSessions;
-  @override // Plan join fields: the task document does not carry plan_id, but the
-  // plan rows do (task_id + goal_id), so the pane joins planProvider
-  // rows onto tasks via these. goalId above is the shared join key;
-  // planPhase records which phase the plan assigned this task's work to
-  // (plan.phase on the wire, empty on most rows).
+  @override // Plan join fields (IC2, tasks-visualization-fidelity): GET /api/v1/tasks
+  // rows carry plan_id and the denormalized plan_name resolved from
+  // Plan.GoalID == Task.GoalID; both are additive and omitted on tasks with
+  // no matching plan, so legacy rows decode to null. The drawer prefers
+  // planName and falls back to the planProvider join (by goalId/plan.id).
   @JsonKey(name: 'plan_id')
   String? get planId;
+  @override
+  @JsonKey(name: 'plan_name')
+  String? get planName;
   @override
   @JsonKey(name: 'started_at')
   DateTime? get startedAt;

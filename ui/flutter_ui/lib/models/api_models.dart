@@ -821,12 +821,13 @@ class Task with _$Task {
     @JsonKey(name: 'goal_id') String? goalId,
     @JsonKey(name: 'token_usage') int? tokenUsage,
     @JsonKey(name: 'linked_sessions') List<String>? linkedSessions,
-    // Plan join fields: the task document does not carry plan_id, but the
-    // plan rows do (task_id + goal_id), so the pane joins planProvider
-    // rows onto tasks via these. goalId above is the shared join key;
-    // planPhase records which phase the plan assigned this task's work to
-    // (plan.phase on the wire, empty on most rows).
+    // Plan join fields (IC2, tasks-visualization-fidelity): GET /api/v1/tasks
+    // rows carry plan_id and the denormalized plan_name resolved from
+    // Plan.GoalID == Task.GoalID; both are additive and omitted on tasks with
+    // no matching plan, so legacy rows decode to null. The drawer prefers
+    // planName and falls back to the planProvider join (by goalId/plan.id).
     @JsonKey(name: 'plan_id') String? planId,
+    @JsonKey(name: 'plan_name') String? planName,
     @JsonKey(name: 'started_at') DateTime? startedAt,
   }) = _Task;
 

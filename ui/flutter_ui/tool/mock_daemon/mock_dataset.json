@@ -251,6 +251,8 @@
       "created_at": "2026-12-26T09:00:00Z",
       "updated_at": "2026-12-27T09:30:00Z",
       "goal_id": "goal-qa-1",
+      "plan_id": "plan-qa-1",
+      "plan_name": "qa ui sweep",
       "project_dir": "/Volumes/tmp/qa-project-1",
       "token_usage": 4200,
       "linked_sessions": ["qa-chat-long"],
@@ -269,6 +271,8 @@
       "updated_at": "2026-12-26T09:30:00Z",
       "completed_at": "2026-12-26T09:30:00Z",
       "goal_id": "goal-qa-2",
+      "plan_id": "plan-qa-2",
+      "plan_name": "settings modal polish",
       "project_dir": "/Volumes/tmp/qa-project-1",
       "token_usage": 1800,
       "linked_sessions": ["qa-chat-short"],
@@ -286,6 +290,8 @@
       "created_at": "2026-12-27T08:00:00Z",
       "updated_at": "2026-12-27T08:00:00Z",
       "goal_id": "goal-qa-3",
+      "plan_id": "plan-qa-1",
+      "plan_name": "qa ui sweep",
       "project_dir": "/Volumes/tmp/qa-project-1",
       "token_usage": 0,
       "linked_sessions": [],
@@ -317,19 +323,69 @@
         "id": "step-qa-1-1",
         "task_id": "task-qa-1",
         "name": "build mock daemon",
+        "sequence": 0,
         "state": "completed",
+        "agent_id": "qa-agent",
+        "phase": "build",
+        "conversation_id": "phase-build-step-qa-1-1",
         "created_at": "2026-12-26T09:00:00Z",
+        "started_at": "2026-12-26T09:00:10Z",
         "completed_at": "2026-12-26T09:15:00Z",
-        "output": "mock daemon listening"
+        "output": "mock daemon listening",
+        "token_usage": 2100,
+        "tool_calls": [
+          {
+            "tool": "file_write",
+            "args_summary": "tool/mock_daemon/server.mjs +312 -40",
+            "result_size": 512,
+            "duration_ms": 1240,
+            "timestamp": "2026-12-26T09:04:10Z"
+          },
+          {
+            "tool": "shell",
+            "args_summary": "node --check tool/mock_daemon/server.mjs",
+            "result_size": 0,
+            "duration_ms": 410,
+            "error": "exit status 1",
+            "timestamp": "2026-12-26T09:14:58Z"
+          }
+        ],
+        "evidence": [
+          {
+            "type": "file_exists",
+            "subject": "tool/mock_daemon/server.mjs",
+            "value": "present",
+            "source": "fs.stat",
+            "timestamp": "2026-12-26T09:14:50Z"
+          }
+        ],
+        "claims": ["mock daemon serves the new step tool-calls route"],
+        "review_verdict": "approved",
+        "review_reason": "route verified against fixture"
       },
       {
         "id": "step-qa-1-2",
         "task_id": "task-qa-1",
         "name": "scroll the transcript",
-        "state": "in_progress",
+        "sequence": 1,
+        "state": "running",
+        "agent_id": "qa-agent",
+        "phase": "build",
+        "conversation_id": "phase-build-step-qa-1-2",
         "created_at": "2026-12-26T09:16:00Z",
+        "started_at": "2026-12-26T09:16:05Z",
         "completed_at": null,
-        "output": ""
+        "output": "",
+        "token_usage": 800,
+        "tool_calls": [
+          {
+            "tool": "shell",
+            "args_summary": "flutter test test/features/chat/chat_scroll_test.dart",
+            "result_size": 1840,
+            "duration_ms": 4200,
+            "timestamp": "2026-12-26T09:16:40Z"
+          }
+        ]
       }
     ],
     "task-qa-2": [
@@ -337,13 +393,32 @@
         "id": "step-qa-2-1",
         "task_id": "task-qa-2",
         "name": "open settings",
+        "sequence": 0,
         "state": "completed",
+        "agent_id": "qa-agent",
+        "phase": "close",
+        "conversation_id": "phase-close-step-qa-2-1",
         "created_at": "2026-12-25T09:00:00Z",
+        "started_at": "2026-12-25T09:00:03Z",
         "completed_at": "2026-12-25T09:05:00Z",
-        "output": "settings modal visible"
+        "output": "settings modal visible",
+        "token_usage": 900,
+        "tool_calls": []
       }
     ],
-    "task-qa-3": [],
+    "task-qa-3": [
+      {
+        "id": "step-qa-3-1",
+        "task_id": "task-qa-3",
+        "name": "verify drawer tree",
+        "sequence": 0,
+        "state": "pending",
+        "agent_id": "qa-coder",
+        "phase": "verify",
+        "created_at": "2026-12-27T08:00:00Z",
+        "output": ""
+      }
+    ],
     "task-qa-4": []
   },
   "plans": [

@@ -101,6 +101,7 @@ class DatasetSdkClient extends SdkApiClient {
   /// Recorded calls for assertions.
   final List<String> traceRequests = [];
   final List<String> stepRequests = [];
+  final List<String> stepToolCallRequests = [];
   final List<String> messageRequests = [];
 
   /// sessionId -> raw message rows returned by getMessagesPage.
@@ -166,15 +167,46 @@ class DatasetSdkClient extends SdkApiClient {
         'task_id': step['task_id'] ?? id,
         'description': step['description'] ?? step['name'] ?? '',
         'state': step['state'] ?? 'pending',
-        'sequence': i,
+        'sequence': step['sequence'] ?? i,
         'agent_id': step['agent_id'] ?? 'qa-agent',
         'token_usage': step['token_usage'] ?? 0,
         'created_at': step['created_at'],
         'completed_at': step['completed_at'],
         'result': step['output'],
+        // IC2/IC3/IC1 wire fields (tasks-visualization-fidelity): pass the
+        // fixture's phase, conversation_id, started_at and tool-call ledger
+        // through so the drawer renders the phase level + per-step timeline.
+        if (step['phase'] != null) 'phase': step['phase'],
+        if (step['conversation_id'] != null)
+          'conversation_id': step['conversation_id'],
+        if (step['started_at'] != null) 'started_at': step['started_at'],
+        if (step['tool_calls'] is List) 'tool_calls': step['tool_calls'],
       });
     }
     return out;
+  }
+
+  /// Per-step tool-call ledger (IC1 route): serves the fixture step's
+  /// tool_calls array; unknown steps surface the daemon's 404 as an error.
+  @override
+  Future<Map<String, dynamic>> getStepToolCalls(String stepId) async {
+    stepToolCallRequests.add(stepId);
+    final steps = dataset['task_steps'] as Map;
+    for (final entry in steps.values) {
+      if (entry is! List) continue;
+      for (final raw in entry) {
+        if (raw is! Map || raw['id'] != stepId) continue;
+        return {
+          'step_id': stepId,
+          'conversation_id': raw['conversation_id'] ?? '',
+          'calls': raw['tool_calls'] is List
+              ? raw['tool_calls'] as List
+              : const <dynamic>[],
+          'source': 'step-conversation',
+        };
+      }
+    }
+    throw Exception('step not found: $stepId');
   }
 
   @override

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/widgets/context_drawer.dart';
 import 'package:meept_ui/models/api_models.dart';
+import 'package:meept_ui/models/task_step_detail.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
@@ -20,7 +21,18 @@ class _StubClient extends SdkApiClient {
   /// When non-null, getTaskSteps throws instead of answering.
   Object? stepsFailure;
 
+  /// When non-null, getStepToolCalls throws instead of answering.
+  Object? toolCallsFailure;
+
+  /// Per-task steps override (otherwise the default two-step fixture).
+  final Map<String, List<Map<String, dynamic>>> stepsByTask = {};
+
+  /// Per-step tool-call ledger override (null = default fixture).
+  List<Map<String, dynamic>>? toolCalls;
+
   int getTaskStepsCalls = 0;
+  int getStepToolCallsCalls = 0;
+  int getMessagesPageCalls = 0;
 
   @override
   Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async =>
@@ -37,6 +49,8 @@ class _StubClient extends SdkApiClient {
     getTaskStepsCalls++;
     final failure = stepsFailure;
     if (failure != null) throw failure;
+    final custom = stepsByTask[id];
+    if (custom != null) return custom;
     return [
       {
         'id': 'step-t1-0',
@@ -44,9 +58,12 @@ class _StubClient extends SdkApiClient {
         'description': 'enumerate call sites',
         'state': 'completed',
         'sequence': 0,
+        'phase': 'build',
+        'conversation_id': 'phase-build-step-t1-0',
         'agent_id': 'agent-bus-01',
         'token_usage': 6120,
         'created_at': '2026-12-26T08:14:02Z',
+        'started_at': '2026-12-26T08:14:02Z',
         'completed_at': '2026-12-26T08:40:02Z',
         'evidence': [
           {
@@ -68,10 +85,45 @@ class _StubClient extends SdkApiClient {
         'description': 'port filter predicate',
         'state': 'running',
         'sequence': 1,
+        'phase': 'verify',
+        'conversation_id': 'phase-verify-step-t1-1',
         'agent_id': 'agent-bus-01',
         'token_usage': 3110,
+        'created_at': '2026-12-26T08:41:00Z',
+        'started_at': '2026-12-26T08:41:05Z',
       },
     ];
+  }
+
+  @override
+  Future<Map<String, dynamic>> getStepToolCalls(String stepId) async {
+    getStepToolCallsCalls++;
+    final failure = toolCallsFailure;
+    if (failure != null) throw failure;
+    return {
+      'step_id': stepId,
+      'conversation_id': 'phase-build-$stepId',
+      'calls':
+          toolCalls ??
+          const [
+            {
+              'tool': 'fs.read',
+              'args_summary': 'internal/bus/relay.go',
+              'result_size': 4096,
+              'duration_ms': 830,
+              'timestamp': '2026-12-26T08:15:00Z',
+            },
+            {
+              'tool': 'shell',
+              'args_summary': 'go test ./internal/bus',
+              'result_size': 512,
+              'duration_ms': 1900,
+              'error': 'exit 1',
+              'timestamp': '2026-12-26T08:16:00Z',
+            },
+          ],
+      'source': 'step-conversation',
+    };
   }
 
   @override
@@ -80,23 +132,28 @@ class _StubClient extends SdkApiClient {
     int offset = 0,
     int limit = 200,
     bool includeToolCalls = false,
-  }) async => (
-    messages: [
-      {
-        'id': 'm1',
-        'tool_calls': [
-          {'name': 'fs.read', 'args_summary': 'relay.go'},
-        ],
-      },
-    ],
-    total: 1,
-  );
+  }) async {
+    getMessagesPageCalls++;
+    return (
+      messages: [
+        {
+          'id': 'm1',
+          'tool_calls': [
+            {'name': 'fs.read', 'args_summary': 'relay.go'},
+          ],
+        },
+      ],
+      total: 1,
+    );
+  }
 }
 
 Task _task(
   String id, {
   String status = 'executing',
   String? goalId,
+  String? planId,
+  String? planName,
   String? sessionId = 's-302',
   int totalJobs = 6,
   int completedJobs = 3,
@@ -107,6 +164,8 @@ Task _task(
   status: status,
   sessionId: sessionId,
   goalId: goalId,
+  planId: planId,
+  planName: planName,
   createdAt: DateTime.utc(2026, 12, 20),
   totalJobs: totalJobs,
   completedJobs: completedJobs,
@@ -127,6 +186,30 @@ Session _session(String id) =>
 
 void _noopTab(ContextTab _) {}
 void _noopClose() {}
+
+Future<void> _pumpTasksDrawer(
+  WidgetTester tester,
+  ProviderContainer container,
+) async {
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 340,
+            child: ContextDrawer(
+              tab: ContextTab.tasks,
+              onTab: _noopTab,
+              onClose: _noopClose,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+}
 
 void main() {
   testWidgets('tree pane renders plan-grouped fixture tasks with glyphs', (
@@ -490,6 +573,358 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('drawer-tasks-empty')), findsOneWidget);
   });
+
+  test('TaskStepDetail decodes legacy rows without IC1-IC3 fields', () {
+    final step = TaskStepDetail.fromJson({
+      'id': 's-legacy',
+      'task_id': 't-legacy',
+      'description': 'legacy step',
+      'state': 'completed',
+      'sequence': 0,
+      'created_at': '2026-12-20T00:00:00Z',
+      'completed_at': '2026-12-20T00:05:00Z',
+    });
+    expect(step.conversationId, isNull);
+    expect(step.phase, isNull);
+    expect(step.startedAt, isNull);
+    expect(step.toolCalls, isEmpty);
+    // Legacy duration falls back to created_at -> completed_at.
+    expect(step.duration, const Duration(minutes: 5));
+  });
+
+  testWidgets('plan head prefers task plan_name over the plan row title', (
+    tester,
+  ) async {
+    final seeded = _SeededTreeClient(
+      tasks: [
+        _task('t1', goalId: 'g1', planId: 'p1', planName: 'Real Plan Name'),
+      ],
+      plans: [_plan('p1', goalId: 'g1')],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        activeSessionProvider.overrideWith((ref) => _session('s-302')),
+        sdkClientProvider.overrideWith((ref) => seeded),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(taskProvider.notifier).loadTasks();
+    await container.read(planProvider.notifier).loadPlans();
+    await _pumpTasksDrawer(tester, container);
+
+    expect(find.text('real plan name'), findsOneWidget);
+    expect(find.text('plan p1'), findsNothing);
+  });
+
+  testWidgets('plan with 2 step phases renders phase sub-groups', (
+    tester,
+  ) async {
+    final client = _StubClient()
+      ..stepsByTask['t1'] = [
+        {
+          'id': 's-t1-0',
+          'task_id': 't1',
+          'description': 'build step',
+          'state': 'completed',
+          'sequence': 0,
+          'phase': 'build',
+        },
+      ]
+      ..stepsByTask['t2'] = [
+        {
+          'id': 's-t2-0',
+          'task_id': 't2',
+          'description': 'verify step',
+          'state': 'pending',
+          'sequence': 0,
+          'phase': 'verify',
+        },
+      ];
+    final seeded = _SeededTreeClient(
+      tasks: [
+        _task('t1', goalId: 'g1'),
+        _task('t2', goalId: 'g1'),
+      ],
+      plans: [_plan('p1', goalId: 'g1')],
+      stepDelegate: client,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        activeSessionProvider.overrideWith((ref) => _session('s-302')),
+        sdkClientProvider.overrideWith((ref) => seeded),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(taskProvider.notifier).loadTasks();
+    await container.read(planProvider.notifier).loadPlans();
+    await _pumpTasksDrawer(tester, container);
+
+    // Plain plan > task tree while the deferred phase prefetch has not run.
+    expect(find.byKey(const ValueKey('drawer-phase-head-build')), findsNothing);
+    expect(find.text('build'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 1)); // activation timer
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('drawer-phase-head-build')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('drawer-phase-head-verify')),
+      findsOneWidget,
+    );
+    expect(find.text('build'), findsOneWidget);
+    expect(find.text('verify'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('drawer-task-row-t1-build')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('drawer-task-row-t2-verify')),
+      findsOneWidget,
+    );
+    expect(find.text('task t1'), findsOneWidget);
+    expect(find.text('task t2'), findsOneWidget);
+  });
+
+  testWidgets('single-phase plan renders without a phase level', (
+    tester,
+  ) async {
+    final client = _StubClient()
+      ..stepsByTask['t1'] = [
+        {
+          'id': 's-t1-0',
+          'task_id': 't1',
+          'description': 'one',
+          'state': 'completed',
+          'sequence': 0,
+          'phase': 'build',
+        },
+      ]
+      ..stepsByTask['t2'] = [
+        {
+          'id': 's-t2-0',
+          'task_id': 't2',
+          'description': 'two',
+          'state': 'pending',
+          'sequence': 0,
+          'phase': 'build',
+        },
+      ];
+    final seeded = _SeededTreeClient(
+      tasks: [
+        _task('t1', goalId: 'g1'),
+        _task('t2', goalId: 'g1'),
+      ],
+      plans: [_plan('p1', goalId: 'g1')],
+      stepDelegate: client,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        activeSessionProvider.overrideWith((ref) => _session('s-302')),
+        sdkClientProvider.overrideWith((ref) => seeded),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(taskProvider.notifier).loadTasks();
+    await container.read(planProvider.notifier).loadPlans();
+    await _pumpTasksDrawer(tester, container);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    await tester.pump();
+
+    expect(client.getTaskStepsCalls, 2);
+    expect(find.byKey(const ValueKey('drawer-phase-head-build')), findsNothing);
+    expect(find.text('build'), findsNothing);
+    expect(find.text('task t1'), findsOneWidget);
+    expect(find.text('task t2'), findsOneWidget);
+  });
+
+  testWidgets('step rows render live duration for running and - for pending', (
+    tester,
+  ) async {
+    final started = DateTime.now()
+        .toUtc()
+        .subtract(const Duration(seconds: 75))
+        .toIso8601String();
+    final client = _StubClient()
+      ..stepsByTask['t1'] = [
+        {
+          'id': 's-t1-0',
+          'task_id': 't1',
+          'description': 'running step',
+          'state': 'running',
+          'sequence': 0,
+          'started_at': started,
+        },
+        {
+          'id': 's-t1-1',
+          'task_id': 't1',
+          'description': 'pending step',
+          'state': 'pending',
+          'sequence': 1,
+        },
+      ];
+    final seeded = _SeededTreeClient(
+      tasks: [_task('t1', goalId: 'g1')],
+      plans: [_plan('p1', goalId: 'g1')],
+      stepDelegate: client,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        activeSessionProvider.overrideWith((ref) => _session('s-302')),
+        sdkClientProvider.overrideWith((ref) => seeded),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(taskProvider.notifier).loadTasks();
+    await container.read(planProvider.notifier).loadPlans();
+    await _pumpTasksDrawer(tester, container);
+
+    await tester.tap(find.text('task t1'));
+    await tester.pump();
+    await tester.pump();
+
+    final runningText = tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(const ValueKey('drawer-step-duration-0')),
+        matching: find.byType(Text),
+      ),
+    );
+    expect(runningText.data, isNot('-'));
+    expect(runningText.data, matches(RegExp(r'^\d+[hms]')));
+    final pendingText = tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(const ValueKey('drawer-step-duration-1')),
+        matching: find.byType(Text),
+      ),
+    );
+    expect(pendingText.data, '-');
+
+    // Ticker is active only while mounted; unmounting cancels it.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('step detail renders the per-step tool-call timeline', (
+    tester,
+  ) async {
+    final client = _StubClient();
+    final seeded = _SeededTreeClient(
+      tasks: [_task('t1', goalId: 'g1')],
+      plans: [_plan('p1', goalId: 'g1')],
+      stepDelegate: client,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        activeSessionProvider.overrideWith((ref) => _session('s-302')),
+        sdkClientProvider.overrideWith((ref) => seeded),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(taskProvider.notifier).loadTasks();
+    await container.read(planProvider.notifier).loadPlans();
+    await _pumpTasksDrawer(tester, container);
+
+    await tester.tap(find.text('task t1'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('enumerate call sites'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('drawer-step-tool-calls')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('drawer-tool-call-row-0')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('drawer-tool-call-row-1')),
+      findsOneWidget,
+    );
+    expect(find.text('fs.read'), findsOneWidget);
+    expect(find.text('shell'), findsOneWidget);
+    expect(find.text('internal/bus/relay.go'), findsOneWidget);
+    expect(find.textContaining('4.0kb'), findsOneWidget);
+    expect(find.textContaining('830ms'), findsOneWidget);
+    expect(find.textContaining('exit 1'), findsOneWidget);
+    expect(client.getStepToolCallsCalls, 1);
+    expect(client.getMessagesPageCalls, 0);
+    expect(find.textContaining('no linked session'), findsNothing);
+  });
+
+  testWidgets('tool-call fetch failure renders the unavailable line', (
+    tester,
+  ) async {
+    final client = _StubClient()..toolCallsFailure = Exception('daemon down');
+    final seeded = _SeededTreeClient(
+      tasks: [_task('t1', goalId: 'g1')],
+      plans: [_plan('p1', goalId: 'g1')],
+      stepDelegate: client,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        activeSessionProvider.overrideWith((ref) => _session('s-302')),
+        sdkClientProvider.overrideWith((ref) => seeded),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(taskProvider.notifier).loadTasks();
+    await container.read(planProvider.notifier).loadPlans();
+    await _pumpTasksDrawer(tester, container);
+
+    await tester.tap(find.text('task t1'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('enumerate call sites'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('drawer-step-tool-calls-unavailable')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('tool calls unavailable'), findsOneWidget);
+  });
+
+  testWidgets('empty step tool-call ledger renders the none-recorded line', (
+    tester,
+  ) async {
+    final client = _StubClient()..toolCalls = const [];
+    final seeded = _SeededTreeClient(
+      tasks: [_task('t1', goalId: 'g1')],
+      plans: [_plan('p1', goalId: 'g1')],
+      stepDelegate: client,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        activeSessionProvider.overrideWith((ref) => _session('s-302')),
+        sdkClientProvider.overrideWith((ref) => seeded),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(taskProvider.notifier).loadTasks();
+    await container.read(planProvider.notifier).loadPlans();
+    await _pumpTasksDrawer(tester, container);
+
+    await tester.tap(find.text('task t1'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('enumerate call sites'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('drawer-step-tool-calls-empty')),
+      findsOneWidget,
+    );
+    expect(find.text('no tool calls recorded for this step'), findsOneWidget);
+  });
 }
 
 /// Stub client seeding taskProvider/planProvider with fixture trees and
@@ -539,9 +974,12 @@ class _SeededTreeClient extends SdkApiClient {
         'description': 'enumerate call sites',
         'state': 'completed',
         'sequence': 0,
+        'phase': 'build',
+        'conversation_id': 'phase-build-step-t1-0',
         'agent_id': 'agent-bus-01',
         'token_usage': 6120,
         'created_at': '2026-12-26T08:14:02Z',
+        'started_at': '2026-12-26T08:14:02Z',
         'completed_at': '2026-12-26T08:40:02Z',
         'evidence': [
           {
@@ -563,10 +1001,26 @@ class _SeededTreeClient extends SdkApiClient {
         'description': 'port filter predicate',
         'state': 'running',
         'sequence': 1,
+        'phase': 'verify',
+        'conversation_id': 'phase-verify-step-t1-1',
         'agent_id': 'agent-bus-01',
         'token_usage': 3110,
+        'created_at': '2026-12-26T08:41:00Z',
+        'started_at': '2026-12-26T08:41:05Z',
       },
     ]);
+  }
+
+  @override
+  Future<Map<String, dynamic>> getStepToolCalls(String stepId) {
+    final delegate = stepDelegate;
+    if (delegate != null) return delegate.getStepToolCalls(stepId);
+    return Future.value({
+      'step_id': stepId,
+      'conversation_id': '',
+      'calls': const <Map<String, dynamic>>[],
+      'source': 'step-conversation',
+    });
   }
 
   @override

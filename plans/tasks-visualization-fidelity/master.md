@@ -143,7 +143,7 @@ drawer fetches.
 | leaf | status |
 |---|---|
 | 01-daemon | REVIEWED 2026-12-27 |
-| 02-gui | PENDING |
+| 02-gui | REVIEWED 2026-12-27 |
 
 ## Integration Test Plan
 

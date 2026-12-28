@@ -46,9 +46,45 @@ class StepEvidence {
   );
 }
 
+/// One per-step tool-call ledger row (IC1 frozen wire shape):
+/// `{tool, args_summary, result_size, duration_ms, error, timestamp}`.
+/// `error` is omitted when empty; absent keys decode to defaults so legacy
+/// rows parse unchanged.
+@immutable
+class StepToolCall {
+  const StepToolCall({
+    required this.tool,
+    required this.argsSummary,
+    this.resultSize = 0,
+    this.durationMs = 0,
+    this.error = '',
+    this.timestamp = '',
+  });
+
+  final String tool;
+  final String argsSummary;
+  final int resultSize;
+  final int durationMs;
+
+  /// Non-empty when the tool call failed; renders in the palette error role.
+  final String error;
+  final String timestamp;
+
+  bool get hasError => error.isNotEmpty;
+
+  static StepToolCall fromJson(Map<String, dynamic> json) => StepToolCall(
+    tool: json['tool']?.toString() ?? '',
+    argsSummary: json['args_summary']?.toString() ?? '',
+    resultSize: (json['result_size'] as num?)?.toInt() ?? 0,
+    durationMs: (json['duration_ms'] as num?)?.toInt() ?? 0,
+    error: json['error']?.toString() ?? '',
+    timestamp: json['timestamp']?.toString() ?? '',
+  );
+}
+
 /// A rich task step: the legacy TaskStep fields plus the introspection
 /// surface the 302 drawer pane renders (sequence, agent, review verdict,
-/// evidence rows, claims, token usage).
+/// evidence rows, claims, token usage, phase, started_at, tool-call ledger).
 @immutable
 class TaskStepDetail {
   const TaskStepDetail({
@@ -67,6 +103,10 @@ class TaskStepDetail {
     this.tokenUsage = 0,
     this.createdAt,
     this.completedAt,
+    this.conversationId,
+    this.phase,
+    this.startedAt,
+    this.toolCalls = const [],
   });
 
   final String id;
@@ -89,17 +129,51 @@ class TaskStepDetail {
   final int tokenUsage;
   final DateTime? createdAt;
 
-  /// Wire `completed_at` — paired with [createdAt] the inspector can show a
-  /// step duration. Null on every non-terminal step.
+  /// Wire `completed_at` — the terminal stamp. Null on every non-terminal
+  /// step (a running step's live duration comes from [startedAt]).
   final DateTime? completedAt;
 
-  /// Wall-clock execution duration, when both timestamps are present.
+  /// Wire `conversation_id` (IC1) — empty/absent for legacy rows.
+  final String? conversationId;
+
+  /// Wire `phase` (IC2) — the plan phase that owns this step; null/absent on
+  /// legacy rows so the tree falls back to its plain plan > task layout.
+  final String? phase;
+
+  /// Wire `started_at` (IC3, RFC3339) — stamped when the step enters
+  /// running; null on pending steps and legacy rows.
+  final DateTime? startedAt;
+
+  /// Wire `tool_calls` (IC1) — the persisted per-step ledger when the steps
+  /// payload carries it; the detail pane fetches the dedicated route.
+  final List<StepToolCall> toolCalls;
+
+  /// Whether this step is in an active execution state (live duration).
+  bool get isRunning {
+    final s = status.toLowerCase();
+    return s == 'running' || s == 'executing' || s == 'testing';
+  }
+
+  /// Wall-clock execution duration for terminal steps:
+  /// `completed_at - started_at` (IC3), falling back to `created_at` for
+  /// legacy rows that predate started_at. Null for non-terminal steps and
+  /// when either timestamp is absent.
   Duration? get duration {
-    final start = createdAt;
+    final start = startedAt ?? createdAt;
     final end = completedAt;
     if (start == null || end == null) return null;
     final d = end.difference(start);
     return d.isNegative ? null : d;
+  }
+
+  /// Live elapsed duration for a running step: `now - started_at`. Null when
+  /// the step is not running, already completed, or predates started_at.
+  Duration? liveDurationAt(DateTime now) {
+    if (!isRunning || completedAt != null) return null;
+    final start = startedAt;
+    if (start == null) return null;
+    final d = now.toUtc().difference(start.toUtc());
+    return d.isNegative ? Duration.zero : d;
   }
 
   static TaskStepDetail fromJson(Map<String, dynamic> json) {
@@ -140,6 +214,13 @@ class TaskStepDetail {
       tokenUsage: (json['token_usage'] as num?)?.toInt() ?? 0,
       createdAt: parseDate(json['created_at']),
       completedAt: parseDate(json['completed_at']),
+      conversationId: str(json['conversation_id']),
+      phase: str(json['phase']),
+      startedAt: parseDate(json['started_at']),
+      toolCalls: [
+        for (final c in (json['tool_calls'] as List? ?? const []))
+          if (c is Map) StepToolCall.fromJson(Map<String, dynamic>.from(c)),
+      ],
     );
   }
 }

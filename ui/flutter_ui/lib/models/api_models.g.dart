@@ -148,6 +148,7 @@ _$TaskImpl _$$TaskImplFromJson(Map<String, dynamic> json) => _$TaskImpl(
       ?.map((e) => e as String)
       .toList(),
   planId: json['plan_id'] as String?,
+  planName: json['plan_name'] as String?,
   startedAt: json['started_at'] == null
       ? null
       : DateTime.parse(json['started_at'] as String),
@@ -174,6 +175,7 @@ Map<String, dynamic> _$$TaskImplToJson(_$TaskImpl instance) =>
       'token_usage': instance.tokenUsage,
       'linked_sessions': instance.linkedSessions,
       'plan_id': instance.planId,
+      'plan_name': instance.planName,
       'started_at': instance.startedAt?.toIso8601String(),
     };
 

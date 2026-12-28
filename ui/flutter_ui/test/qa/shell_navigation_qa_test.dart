@@ -669,30 +669,16 @@ void main() {
       expect(find.text('step 0 - build mock daemon'), findsOneWidget);
     });
 
-    testWidgets('step detail tool-call timeline reads the SELECTED task\'s '
-        'linked session, not the first task in the provider list', (
-      tester,
-    ) async {
+    testWidgets('step detail tool-call timeline reads the per-step route, '
+        'not the task linked session transcript', (tester) async {
       final rawTasks = (mockDataset['tasks'] as List)
           .cast<Map<String, dynamic>>();
       final task3 = rawTasks.firstWhere((t) => t['id'] == 'task-qa-3');
       final task1 = rawTasks.firstWhere((t) => t['id'] == 'task-qa-1');
-      final client =
-          DatasetSdkClient(
-              mockDataset,
-              tasksOverride: [
-                task3,
-                task1,
-              ], // task-qa-3 (no linked sessions) first
-            )
-            ..messageRowsBySession['qa-chat-long'] = [
-              {
-                'id': 'm1',
-                'tool_calls': [
-                  {'name': 'fs.read', 'args_summary': 'README.md'},
-                ],
-              },
-            ];
+      final client = DatasetSdkClient(
+        mockDataset,
+        tasksOverride: [task3, task1], // task-qa-3 (no linked sessions) first
+      );
       await pumpDrawer(
         tester,
         tab: ContextTab.tasks,
@@ -706,8 +692,12 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(client.messageRequests, contains('qa-chat-long'));
-      expect(find.textContaining('fs.read'), findsOneWidget);
+      // IC1: attribution is per-step (step-qa-1-1), never the task's linked
+      // session transcript (the session-wide fetch was removed).
+      expect(client.stepToolCallRequests, contains('step-qa-1-1'));
+      expect(client.messageRequests, isEmpty);
+      expect(find.text('file_write'), findsOneWidget);
+      expect(find.textContaining('exit status 1'), findsOneWidget);
     });
 
     testWidgets('trace tab loads after its activation timer, renders rows, '
