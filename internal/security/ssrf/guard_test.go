@@ -203,6 +203,62 @@ func TestCheckURL_CustomBlockedCIDRsReplaceDefaults(t *testing.T) {
 	}
 }
 
+func TestCheckURL_CGNATAndMetadataPins(t *testing.T) {
+	// bughunt0927 B-L4 residual: the guard consulted only the RFC 1918 /
+	// link-local shapes, so 100.64.0.0/10 (RFC 6598 CGNAT, which also hosts
+	// Alibaba Cloud metadata at 100.100.100.200) and 192.0.0.0/24 (IETF
+	// protocol assignments, Oracle Cloud metadata at 192.0.0.192) were
+	// reachable. The split mirrors the MCP transport guard (B-L2): CGNAT is
+	// gated by an explicit AllowedCIDRs entry (tailnet use), the two metadata
+	// blocks are unconditional.
+	tailnet := mustGuard(t, GuardConfig{AllowedCIDRs: []string{"100.64.0.0/10"}})
+	wideOpen := mustGuard(t, GuardConfig{
+		AllowedCIDRs: []string{"100.64.0.0/10", "192.0.0.0/24", "100.100.100.200/32"},
+	})
+	cases := []struct {
+		name    string
+		g       *Guard
+		ip      string
+		blocked bool
+	}{
+		{"cgnat blocked by default", mustGuard(t, GuardConfig{}), "100.64.0.1", true},
+		{"cgnat allowed with the knob", tailnet, "100.64.0.1", false},
+		{"ietf protocol assignment blocked by default", mustGuard(t, GuardConfig{}), "192.0.0.8", true},
+		{"ietf protocol assignment is not allow-listable", wideOpen, "192.0.0.8", true},
+		{"oracle metadata inside the block", wideOpen, "192.0.0.192", true},
+		{"alibaba metadata blocked by default", mustGuard(t, GuardConfig{}), "100.100.100.200", true},
+		{"alibaba metadata survives the tailnet knob", tailnet, "100.100.100.200", true},
+		{"alibaba metadata is not allow-listable", wideOpen, "100.100.100.200", true},
+		{"public ip allowed", mustGuard(t, GuardConfig{}), "8.8.8.8", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ip := net.ParseIP(tc.ip)
+			if ip == nil {
+				t.Fatalf("bad test IP %q", tc.ip)
+			}
+			if got := tc.g.IPBlocked(ip); got != tc.blocked {
+				t.Errorf("IPBlocked(%s) = %v, want %v", tc.ip, got, tc.blocked)
+			}
+			err := tc.g.CheckURL("http://" + tc.ip + "/")
+			if tc.blocked {
+				if !errors.Is(err, ErrBlockedAddress) {
+					t.Errorf("CheckURL(%s) error = %v, want ErrBlockedAddress", tc.ip, err)
+				}
+			} else if err != nil {
+				t.Errorf("CheckURL(%s) = %v, want nil", tc.ip, err)
+			}
+		})
+	}
+
+	// Dial-time path must agree with the pre-flight check: a literal CGNAT
+	// target is refused before any socket is opened.
+	dial := mustGuard(t, GuardConfig{}).DialContext(nil)
+	if _, err := dial(context.Background(), "tcp", "100.64.0.1:80"); !errors.Is(err, ErrBlockedAddress) {
+		t.Errorf("DialContext(100.64.0.1:80) error = %v, want ErrBlockedAddress", err)
+	}
+}
+
 func TestCheckURL_MissingHost(t *testing.T) {
 	g := mustGuard(t, GuardConfig{})
 	err := g.CheckURL("http:///no-host")

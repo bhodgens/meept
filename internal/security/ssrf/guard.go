@@ -2,9 +2,11 @@
 // guard for outbound HTTP clients. It enforces:
 //
 //   - a scheme allowlist (http/https only),
-//   - IP/CIDR blocklists covering loopback, private, link-local, and
-//     cloud-metadata ranges (checked for URL literals, resolved hostnames,
-//     and again at dial time),
+//   - IP/CIDR blocklists covering loopback, private, link-local, CGNAT
+//     (100.64.0.0/10, explicitly allow-listable for tailnets), IETF protocol
+//     assignments (192.0.0.0/24) and cloud-metadata ranges (100.100.100.200,
+//     169.254.169.254; both unallow-listable), checked for URL literals,
+//     resolved hostnames, and again at dial time),
 //   - per-hop redirect re-validation with a configurable hop limit.
 //
 // The guard is used by the web_fetch and web_search builtin tools; see
@@ -27,6 +29,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -51,19 +54,61 @@ const DefaultMaxRedirects = 5
 
 // DefaultBlockedCIDRs is the blocklist applied when GuardConfig.BlockedCIDRs
 // is empty. An explicitly configured BlockedCIDRs list fully replaces these
-// defaults. 169.254.169.254 (cloud metadata) is listed explicitly even
-// though 169.254.0.0/16 already covers it, so it survives trimming of the
-// surrounding range.
+// defaults (except alwaysBlockedPrefixes, which no configuration can open).
+// 169.254.169.254 (cloud metadata) is listed explicitly even though
+// 169.254.0.0/16 already covers it, so it survives trimming of the
+// surrounding range. 100.64.0.0/10 (RFC 6598 carrier-grade NAT) is blocked by
+// default; a tailnet host legitimately lives there, so an operator running
+// web_fetch/web_search against one allow-lists the range explicitly via
+// GuardConfig.AllowedCIDRs (bughunt0927 B-L4 residual: this range was never
+// consulted, so a CGNAT target was reachable unconditionally).
 var DefaultBlockedCIDRs = []string{
 	"127.0.0.0/8",        // loopback
 	"10.0.0.0/8",         // private (RFC 1918)
 	"172.16.0.0/12",      // private (RFC 1918)
 	"192.168.0.0/16",     // private (RFC 1918)
+	"100.64.0.0/10",      // carrier-grade NAT (RFC 6598; Tailscale tailnet range)
 	"169.254.0.0/16",     // link-local
 	"169.254.169.254/32", // cloud metadata endpoint (emphasized)
 	"::1/128",            // IPv6 loopback
 	"fc00::/7",           // IPv6 unique-local
 	"fe80::/10",          // IPv6 link-local
+}
+
+// alwaysBlockedPrefixes are denied before AllowedCIDRs is consulted, so no
+// operator allow-list can open them. Each is a cloud-metadata endpoint or a
+// protocol-assignment block that no legitimate web_fetch/web_search target
+// lives on:
+//
+//   - 100.100.100.200/32 — Alibaba Cloud instance metadata. It sits inside the
+//     RFC 6598 CGNAT block, so allowing 100.64.0.0/10 for a tailnet must not
+//     reach it.
+//   - 192.0.0.0/24 — IETF protocol assignments (192.0.0.0/29, 192.0.0.8/32,
+//     192.0.0.9/32, 192.0.0.10/32, 192.0.0.170/31, ...). Oracle Cloud serves
+//     its instance metadata at 192.0.0.192, inside this block.
+//
+// Mirrors the MCP transport guard's split (internal/tools/mcp/transport,
+// commit 6ad084e11): CGNAT is knob-gated, these two are always blocked.
+var alwaysBlockedPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("100.100.100.200/32"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+}
+
+// inAnyPrefix reports whether ip falls inside any of prefixes. net.IP values
+// may be 4-in-6 (net.ParseIP returns that for IPv4 literals); Unmap so they
+// match the IPv4 prefixes above.
+func inAnyPrefix(ip net.IP, prefixes []netip.Prefix) bool {
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return false
+	}
+	addr = addr.Unmap()
+	for _, p := range prefixes {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // ResolverFunc resolves a hostname to its IP addresses. Tests inject a
@@ -80,10 +125,13 @@ type GuardConfig struct {
 	// (e.g., "api.github.com" also matches "sub.api.github.com").
 	AllowedHosts []string
 	// AllowedCIDRs exempt IPs from the blocklist (e.g., "10.0.0.0/8" for
-	// corporate networks). Checked before BlockedCIDRs.
+	// corporate networks, or "100.64.0.0/10" for a Tailscale tailnet).
+	// Checked before BlockedCIDRs, but alwaysBlockedPrefixes (cloud metadata
+	// and IETF protocol assignments) are checked first and cannot be opened.
 	AllowedCIDRs []string
-	// BlockedCIDRs replaces DefaultBlockedCIDRs when non-empty. Multicast
-	// and unspecified addresses are always blocked regardless.
+	// BlockedCIDRs replaces DefaultBlockedCIDRs when non-empty. Multicast,
+	// unspecified, and alwaysBlockedPrefixes addresses are always blocked
+	// regardless.
 	BlockedCIDRs []string
 	// MaxRedirects caps redirect hops; zero means DefaultMaxRedirects.
 	MaxRedirects int
@@ -296,12 +344,16 @@ func (g *Guard) DialContext(base DialContextFunc) DialContextFunc {
 	}
 }
 
-// IPBlocked reports whether ip is denied: matched by a blocked CIDR (after
-// checking allowed CIDRs), or multicast/unspecified, which are always
-// denied regardless of configuration.
+// IPBlocked reports whether ip is denied: matched by an always-blocked
+// metadata/protocol prefix, matched by a blocked CIDR (after checking allowed
+// CIDRs), or multicast/unspecified, which are always denied regardless of
+// configuration.
 func (g *Guard) IPBlocked(ip net.IP) bool {
 	if v4 := ip.To4(); v4 != nil {
 		ip = v4 // normalize IPv4-in-IPv6 so v4 CIDRs match
+	}
+	if inAnyPrefix(ip, alwaysBlockedPrefixes) {
+		return true
 	}
 	for _, n := range g.allowedCIDRs {
 		if n.Contains(ip) {

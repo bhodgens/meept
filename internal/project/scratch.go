@@ -25,6 +25,18 @@ import (
 // yet, a minimal backing row is minted (the store seam contract: a first
 // set against an unknown-but-minted project must succeed).
 //
+// bughunt0927 B-L4 decision (LOW, owner-noted): the upsert STAYS. An
+// unknown id mints a minimal row, which reads as a phantom project, so the
+// question "should this be create-or-fail?" is a product call. Audit of the
+// callers: the only production caller is
+// internal/rpc/project_scratch.go handleScratchSet, which runs
+// pm.Get(project_id) first and errors on an unknown id before reaching this
+// method; the CLI (cmd/meept/projects.go) goes through that same RPC, so a
+// phantom row is NOT reachable from a user-facing surface. The seam contract
+// (per-install first-set against a freshly minted project) is why the upsert
+// exists. Pinned by TestScratchPathUnknownIDMintsBackingRow so a future
+// create-or-fail change is deliberate.
+//
 // #319 item 3: this is a SINGLE upsert statement
 // (INSERT ... ON CONFLICT(id) DO UPDATE), not the old UPDATE-then-INSERT
 // pair. The pair raced two concurrent first-setters into a PRIMARY KEY
