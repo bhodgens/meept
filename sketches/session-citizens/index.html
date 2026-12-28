@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept — session-citizens mockups</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#000;--surface:#1A1A1A;--alt:#2A2A2A;--border:#333;--text:#E0E0E0;
+  --muted:#8A93A3;--p:#FF6600;--pd:#CC5500;--pglow:#FFAA33;--ok:#00FFAA;--warn:#FFCC00;--err:#FF3366;
+  --mono:ui-monospace,"SF Code Pro","SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{background:#000;color:var(--text);font:12px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--p);text-decoration:none}
+a:hover{text-decoration:underline}
+header{position:sticky;top:0;z-index:5;background:rgba(0,0,0,.92);backdrop-filter:blur(6px);
+  border-bottom:1px solid var(--border);padding:10px 18px;display:flex;align-items:center;gap:14px}
+header .brand{color:var(--p);font-weight:600;font-size:14px;letter-spacing:.5px}
+header h1{font-size:13px;font-weight:600;color:var(--text)}
+header .meta{color:var(--muted);font-size:11px}
+header nav{margin-left:auto;display:flex;gap:6px}
+header nav a{border:1px solid var(--border);border-radius:4px;padding:3px 8px;font:11px var(--mono);color:var(--muted)}
+header nav a:hover{border-color:var(--p);color:var(--p);text-decoration:none}
+.decision{margin:14px 18px 0;border:1px solid var(--border);background:var(--surface);border-radius:6px;
+  padding:10px 12px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:11px}
+.decision b{color:var(--p)}
+.chip{font:10px var(--mono);border-radius:4px;padding:1px 6px;background:rgba(255,255,255,.06);color:var(--muted)}
+.chip.on{color:var(--p);background:rgba(255,102,0,.14)}
+.dim{color:var(--muted)}
+main{padding:8px 18px 40px}
+section{margin-top:22px}
+.shead{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.shead .letter{color:var(--p);font:600 14px var(--mono)}
+.shead h2{font-size:14px;font-weight:600}
+.shead p{color:var(--muted);font-size:11px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:1100px){.cards{grid-template-columns:1fr}}
+.card{border:1px solid var(--border);background:var(--surface);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
+.card .shot{position:relative;display:block;border-bottom:1px solid var(--border);background:#050403}
+.card .shot img{display:block;width:100%;height:auto}
+.card .shot .open{position:absolute;right:8px;bottom:8px;background:var(--p);color:#000;font-weight:600;
+  font-size:10px;padding:3px 7px;border-radius:4px;opacity:.95}
+.card .shot:hover .open{background:var(--pglow)}
+.card .body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:5px}
+.card .vname{display:flex;gap:8px;align-items:baseline}
+.card .vname .l{color:var(--p);font:600 12px var(--mono)}
+.card .vname .n{font-weight:600;font-size:12px}
+.card .stance{color:var(--text);font-size:11px}
+.card .row{display:flex;gap:6px;font-size:10.5px;color:var(--muted)}
+.card .row b{color:var(--muted);font-weight:600;min-width:52px}
+.card .links{display:flex;gap:8px;margin-top:4px;font:10px var(--mono)}
+table{border-collapse:collapse;width:100%;margin-top:10px;font-size:11px}
+th,td{border:1px solid var(--border);padding:4px 8px;text-align:left}
+th{background:var(--alt);color:var(--muted);font-weight:600}
+td:first-child{color:var(--muted)}
+footer{margin-top:28px;color:var(--muted);font-size:10.5px}
+</style></head>
+<body>
+<header>
+  <span class="brand">meept</span>
+  <h1>session-citizens mockups</h1>
+  <span class="meta">12 variants · 4 surfaces · click a screenshot to open the live mockup</span>
+  <nav><a href="#final">chosen</a><a href="#a">A sessions</a><a href="#b">B voice</a><a href="#c">C automations</a><a href="#d">D agents</a></nav>
+</header>
+
+<div class="decision">
+  <span><b>decisions</b></span>
+  <span class="chip on">A: identity feed default · lanes / project-only via config</span>
+  <span class="chip on">B3: calls tab on employee page</span>
+  <span class="chip on">C1: automations sub-group</span>
+  <span class="chip on">D3: additive list tab (activity | list)</span>
+  <span class="chip on">drawer: sessions section only</span>
+  <span class="chip on">steer: observe · control · interject</span>
+  <span class="chip">whisper: gh issue 487</span>
+</div>
+
+<main>
+
+  <section id="final">
+    <div class="shead"><span class="letter">&#9733;</span><h2>chosen combination</h2><p>the decisions folded into four pages — the build target</p></div>
+    <div class="cards" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+    <div class="card">
+      <a class="shot" href="final-a-sessions.html">
+        <img src="shots/final-a-sessions.png" alt="final A sessions column">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">FINAL A</span><span class="n">sessions column</span></div>
+        <div class="stance">identity feed default; three lanes and project-only are config options; right drawer on the sessions section only</div>
+        <div class="links"><a href="final-a-sessions.html">live mockup</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <a class="shot" href="final-b-voice-calls.html">
+        <img src="shots/final-b-voice-calls.png" alt="final B voice: calls tab">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">FINAL B</span><span class="n">voice: calls tab</span></div>
+        <div class="stance">calls live under the employee page (calls tab); session column is the same A view; voice excluded from sessions</div>
+        <div class="links"><a href="final-b-voice-calls.html">live mockup</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <a class="shot" href="final-c-automations.html">
+        <img src="shots/final-c-automations.png" alt="final C automations sub-group">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">FINAL C</span><span class="n">automations sub-group</span></div>
+        <div class="stance">project group carries an 'automations' sub-group; automations tab stays the config surface</div>
+        <div class="links"><a href="final-c-automations.html">live mockup</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <a class="shot" href="final-d-agents-tabs.html">
+        <img src="shots/final-d-agents-tabs.png" alt="final D agents: activity | list">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">FINAL D</span><span class="n">agents: activity | list</span></div>
+        <div class="stance">two top tabs: activity (current grid pane) and list (roster + dashboard, default); additive; no drawer on agents</div>
+        <div class="links"><a href="final-d-agents-tabs.html">live mockup</a></div>
+      </div>
+    </div></div>
+  </section>
+
+  <section id="a">
+    <div class="shead"><span class="letter">A</span><h2>session column</h2><p>how the three citizens appear in the column</p></div>
+    <div class="cards">
+    <div class="card">
+      <a class="shot" href="a1-tagged-rows/index.html">
+        <img src="shots/a1-tagged-rows.png" alt="A1 tagged rows">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">A1</span><span class="n">tagged rows</span></div>
+        <div class="stance">One project-grouped list stays; non-human rows carry an origin glyph, owner name and a lock.</div>
+        <div class="links"><a href="a1-tagged-rows/index.html">live mockup</a><a href="a1-tagged-rows/README.md">readme</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <a class="shot" href="a2-three-lanes/index.html">
+        <img src="shots/a2-three-lanes.png" alt="A2 three lanes">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">A2</span><span class="n">three lanes</span></div>
+        <div class="stance">Column header splits into peer lanes: projects | employees | agents.</div>
+        <div class="links"><a href="a2-three-lanes/index.html">live mockup</a><a href="a2-three-lanes/README.md">readme</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <a class="shot" href="a3-identity-feed/index.html">
+        <img src="shots/a3-identity-feed.png" alt="A3 identity feed">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">A3</span><span class="n">identity feed</span></div>
+        <div class="stance">One recency feed grouped by owner (project or employee); locks mark read-only.</div>
+        <div class="links"><a href="a3-identity-feed/index.html">live mockup</a><a href="a3-identity-feed/README.md">readme</a></div>
+      </div>
+    </div></div>
+    <table><tr><th></th><th>A1</th><th>A2</th><th>A3</th></tr><tr><td>change from today</td><td>small</td><td>medium</td><td>medium</td></tr><tr><td>identity</td><td>badge + owner name per row</td><td>lane per owner type</td><td>owner groups in one feed</td></tr><tr><td>voice placement</td><td>unassigned · no project</td><td>employee lane</td><td>employee group</td></tr></table>
+  </section>
+  <section id="b">
+    <div class="shead"><span class="letter">B</span><h2>voice</h2><p>voice sessions, employee ownership, drill-down and isolation</p></div>
+    <div class="cards">
+    <div class="card">
+      <a class="shot" href="b1-employee-grouped-calls/index.html">
+        <img src="shots/b1-employee-grouped-calls.png" alt="B1 employee-grouped voice bucket (3a)">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">B1</span><span class="n">employee-grouped voice bucket (3a)</span></div>
+        <div class="stance">Voice groups under the calling employee; auto description; call card with read-only dialog.</div>
+        <div class="links"><a href="b1-employee-grouped-calls/index.html">live mockup</a><a href="b1-employee-grouped-calls/README.md">readme</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <a class="shot" href="b2-flat-list-badge/index.html">
+        <img src="shots/b2-flat-list-badge.png" alt="B2 flat list + employee badge (3b)">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">B2</span><span class="n">flat list + employee badge (3b)</span></div>
+        <div class="stance">Voice rows stay in the shared list; the owner badge and auto description identify them.</div>
+        <div class="links"><a href="b2-flat-list-badge/index.html">live mockup</a><a href="b2-flat-list-badge/README.md">readme</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <a class="shot" href="b3-calls-tab-employee/index.html">
+        <img src="shots/b3-calls-tab-employee.png" alt="B3 calls tab on employee page">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">B3</span><span class="n">calls tab on employee page</span></div>
+        <div class="stance">Voice leaves the session column; calls live under the employee page with a calls tab.</div>
+        <div class="links"><a href="b3-calls-tab-employee/index.html">live mockup</a><a href="b3-calls-tab-employee/README.md">readme</a></div>
+      </div>
+    </div></div>
+    <table><tr><th></th><th>B1</th><th>B2</th><th>B3</th></tr><tr><td>voice location</td><td>eve calls group in column</td><td>flat list + employee badge</td><td>employee page > calls tab</td></tr><tr><td>call detail</td><td>modal call card</td><td>modal call card</td><td>call list + modal</td></tr><tr><td>isolation</td><td>medium</td><td>low</td><td>high</td></tr></table>
+  </section>
+  <section id="c">
+    <div class="shead"><span class="letter">C</span><h2>automations</h2><p>where automations show up next to project sessions</p></div>
+    <div class="cards">
+    <div class="card">
+      <a class="shot" href="c1-project-subgroup/index.html">
+        <img src="shots/c1-project-subgroup.png" alt="C1 scheduled sub-group per project">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">C1</span><span class="n">scheduled sub-group per project</span></div>
+        <div class="stance">Each project group gains a scheduled sub-group with cadence, next run and owner.</div>
+        <div class="links"><a href="c1-project-subgroup/index.html">live mockup</a><a href="c1-project-subgroup/README.md">readme</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <a class="shot" href="c2-automations-lane/index.html">
+        <img src="shots/c2-automations-lane.png" alt="C2 separate automations lane">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">C2</span><span class="n">separate automations lane</span></div>
+        <div class="stance">A peer lane in the column lists automations grouped by status, tagged with project.</div>
+        <div class="links"><a href="c2-automations-lane/index.html">live mockup</a><a href="c2-automations-lane/README.md">readme</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <a class="shot" href="c3-project-detail-tab/index.html">
+        <img src="shots/c3-project-detail-tab.png" alt="C3 project detail tab">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">C3</span><span class="n">project detail tab</span></div>
+        <div class="stance">Session column untouched; automations live in the project detail surface.</div>
+        <div class="links"><a href="c3-project-detail-tab/index.html">live mockup</a><a href="c3-project-detail-tab/README.md">readme</a></div>
+      </div>
+    </div></div>
+    <table><tr><th></th><th>C1</th><th>C2</th><th>C3</th></tr><tr><td>where</td><td>under the project group</td><td>peer lane in column</td><td>plans > project > automations</td></tr><tr><td>visible from sessions</td><td>yes</td><td>only on lane switch</td><td>no</td></tr><tr><td>config</td><td>automations tab</td><td>detail page</td><td>project tab</td></tr></table>
+  </section>
+  <section id="d">
+    <div class="shead"><span class="letter">D</span><h2>agents tab + new employee</h2><p>employee roster surface and the create wizard</p></div>
+    <div class="cards">
+    <div class="card">
+      <a class="shot" href="d1-grid-wizard-modal/index.html">
+        <img src="shots/d1-grid-wizard-modal.png" alt="D1 grid + wizard modal">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">D1</span><span class="n">grid + wizard modal</span></div>
+        <div class="stance">Keep the current card grid; add a headcount strip and a '+ new employee' wizard modal.</div>
+        <div class="links"><a href="d1-grid-wizard-modal/index.html">live mockup</a><a href="d1-grid-wizard-modal/README.md">readme</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <a class="shot" href="d2-work-first-list/index.html">
+        <img src="shots/d2-work-first-list.png" alt="D2 work-first employee list">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">D2</span><span class="n">work-first employee list</span></div>
+        <div class="stance">Table of employees: now, today cost, last run, next schedule; detail pane with tabs.</div>
+        <div class="links"><a href="d2-work-first-list/index.html">live mockup</a><a href="d2-work-first-list/README.md">readme</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <a class="shot" href="d3-roster-dashboard/index.html">
+        <img src="shots/d3-roster-dashboard.png" alt="D3 roster + employee dashboard">
+        <span class="open">open live →</span>
+      </a>
+      <div class="body">
+        <div class="vname"><span class="l">D3</span><span class="n">roster + employee dashboard</span></div>
+        <div class="stance">Left roster list; right employee page with now / today / next, recent sessions and calls.</div>
+        <div class="links"><a href="d3-roster-dashboard/index.html">live mockup</a><a href="d3-roster-dashboard/README.md">readme</a></div>
+      </div>
+    </div></div>
+    <table><tr><th></th><th>D1</th><th>D2</th><th>D3</th></tr><tr><td>main view</td><td>card grid</td><td>table of work</td><td>master-detail</td></tr><tr><td>create</td><td>wizard modal</td><td>wizard modal</td><td>wizard modal</td></tr><tr><td>drill-down</td><td>goals / exec / facts</td><td>tabbed detail</td><td>employee page</td></tr></table>
+  </section>
+<footer>
+  Every variant is a self-contained HTML file (no build step). Generated by build.py; this index by gen_index.py.
+  Screenshots are 1440x900 from headless Chrome. Full tables: README.md.
+</footer>
+</main>
+</body></html>

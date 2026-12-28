@@ -2575,6 +2575,15 @@ class SdkApiClient {
       body: {'confirmed': confirmed, 'reason': reason},
     );
   }
+
+  // ===== Employee hire (POST /api/v1/agents -> agents.create -> Hire) =====
+
+  /// Hires a new employee: POST /api/v1/agents with the agents.create body
+  /// (Manager.Hire shape: id, name, description, prompt, model, enabled,
+  /// tools, constitution). Returns the server's RPC result map.
+  Future<Map<String, dynamic>> createEmployee(Map<String, dynamic> body) {
+    return _post('/api/v1/agents', body: body);
+  }
 }
 
 /// The daemon's main config file (meept.json5) as returned by

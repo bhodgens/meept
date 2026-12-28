@@ -52,9 +52,11 @@ import 'package:flutter/services.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/router.dart';
+import '../../../core/session_steer.dart';
 import '../../../dialogs/rename_session_dialog.dart'
     show showRenameSessionDialog;
 import '../../../models/api_models.dart';
+import '../../../providers/automation_provider.dart';
 import '../../../providers/providers.dart';
 import '../../../providers/status_message_provider.dart' show showStatusMessage;
 // Also re-exports the WS event models/helpers used below (WsEventTypes,
@@ -278,10 +280,12 @@ class SessionProjectGroup {
     required this.projectKey,
     required this.label,
     required this.sessions,
+    this.kind = SessionGroupKind.project,
   });
 
-  /// Raw grouping key: a project id, a synthetic `path:<path>`, or '' for the
-  /// active project's bucket.
+  /// Raw grouping key: a project id, a synthetic `path:<path>`, '' for the
+  /// active project's bucket, or `emp:<id>` / `agent:<id>` in the identity
+  /// feed and lane modes.
   final String projectKey;
 
   /// Directory basename shown in the header, lowercase.
@@ -289,6 +293,212 @@ class SessionProjectGroup {
 
   /// Sessions, most recent first.
   final List<Session> sessions;
+
+  /// Which owner this group is keyed by (session-citizens decision A).
+  final SessionGroupKind kind;
+}
+
+/// Group owner kind for the column's identity feed and lane modes.
+enum SessionGroupKind { project, employee, agent }
+
+/// Session column grouping mode (session-citizens decision A, 2026-12-28):
+/// identity feed is the default; three lanes and project-only are config
+/// options persisted under `gui.session_column_grouping`.
+enum SessionColumnMode { identityFeed, lanes, projectOnly }
+
+/// Persisted preference key (client-side prefs, beside `gui_layout`).
+const String kSessionColumnGroupingPref = 'gui_session_column_grouping';
+
+/// Parse a persisted grouping value; unknown/absent = identity feed.
+SessionColumnMode sessionColumnModeFromString(String? v) {
+  switch (v) {
+    case 'lanes':
+      return SessionColumnMode.lanes;
+    case 'project':
+    case 'project_only':
+      return SessionColumnMode.projectOnly;
+    default:
+      return SessionColumnMode.identityFeed;
+  }
+}
+
+/// Persisted value for a mode.
+String sessionColumnModeToPref(SessionColumnMode m) => switch (m) {
+  SessionColumnMode.identityFeed => 'identity_feed',
+  SessionColumnMode.lanes => 'lanes',
+  SessionColumnMode.projectOnly => 'project_only',
+};
+
+/// Lowercase menu label for a mode.
+String sessionColumnModeLabel(SessionColumnMode m) => switch (m) {
+  SessionColumnMode.identityFeed => 'identity feed',
+  SessionColumnMode.lanes => 'three lanes',
+  SessionColumnMode.projectOnly => 'project only',
+};
+
+/// Column grouping mode. Initialised from StorageService, written back by the
+/// column's grouping menu.
+final sessionColumnModeProvider = StateProvider<SessionColumnMode>((ref) {
+  final raw = ref.read(storageProvider).getString(kSessionColumnGroupingPref);
+  return sessionColumnModeFromString(raw);
+});
+
+/// Selected lane in [SessionColumnMode.lanes] (`projects` | `employees` |
+/// `agents`).
+final sessionColumnLaneProvider = StateProvider<String>((ref) => 'projects');
+
+/// Voice sessions live on the employee page (calls tab, decision B3), never in
+/// the session column.
+bool isVoiceSession(Session s) => s.origin.trim().toLowerCase() == 'voice';
+
+int _byRecency(Session a, Session b) =>
+    (b.lastActivity ?? b.createdAt).compareTo(a.lastActivity ?? a.createdAt);
+
+/// Build identity-feed groups (default mode): project groups (every
+/// non-employee-origin session, agent children included) followed by employee
+/// groups keyed by owner id (`emp:<id>`).
+List<SessionProjectGroup> groupSessionsByIdentityFeed(
+  List<Session> sessions, {
+  Project? activeProject,
+  Map<String, String> agentNames = const {},
+}) {
+  final projectInput = sessions
+      .where((s) => s.origin.trim().toLowerCase() != 'employee')
+      .toList();
+  final projectGroups = [
+    for (final g in groupSessionsByProject(
+      projectInput,
+      activeProject: activeProject,
+    ))
+      SessionProjectGroup(
+        projectKey: g.projectKey,
+        label: g.label,
+        sessions: g.sessions,
+        kind: SessionGroupKind.project,
+      ),
+  ];
+  final employeeGroups = _ownerGroups(
+    sessions.where((s) => s.origin.trim().toLowerCase() == 'employee'),
+    kind: SessionGroupKind.employee,
+    keyPrefix: 'emp:',
+    agentNames: agentNames,
+  );
+  return [...projectGroups, ...employeeGroups];
+}
+
+/// Build agent-lane groups: agent-origin sessions grouped by calling agent.
+List<SessionProjectGroup> groupSessionsByAgentOwner(
+  List<Session> sessions, {
+  Map<String, String> agentNames = const {},
+}) {
+  return _ownerGroups(
+    sessions.where((s) => s.origin.trim().toLowerCase() == 'agent'),
+    kind: SessionGroupKind.agent,
+    keyPrefix: 'agent:',
+    agentNames: agentNames,
+  );
+}
+
+/// Lanes-mode project groups: project sessions only (employee- and
+/// agent-origin sessions live in their own lanes).
+List<SessionProjectGroup> groupSessionsForProjectsLane(
+  List<Session> sessions, {
+  Project? activeProject,
+}) {
+  final input = sessions
+      .where(
+        (s) =>
+            s.origin.trim().toLowerCase() != 'employee' &&
+            s.origin.trim().toLowerCase() != 'agent',
+      )
+      .toList();
+  return [
+    for (final g in groupSessionsByProject(input, activeProject: activeProject))
+      SessionProjectGroup(
+        projectKey: g.projectKey,
+        label: g.label,
+        sessions: g.sessions,
+        kind: SessionGroupKind.project,
+      ),
+  ];
+}
+
+List<SessionProjectGroup> _ownerGroups(
+  Iterable<Session> sessions, {
+  required SessionGroupKind kind,
+  required String keyPrefix,
+  Map<String, String> agentNames = const {},
+}) {
+  final byOwner = <String, List<Session>>{};
+  for (final s in sessions) {
+    final owner = sessionOwnerId(s);
+    final key = owner.isEmpty ? 'unknown' : owner;
+    byOwner.putIfAbsent(key, () => <Session>[]).add(s);
+  }
+  final groups = <SessionProjectGroup>[];
+  for (final entry in byOwner.entries) {
+    final sorted = List<Session>.from(entry.value)..sort(_byRecency);
+    final name = agentNames[entry.key] ?? entry.key;
+    groups.add(
+      SessionProjectGroup(
+        projectKey: '$keyPrefix${entry.key}',
+        label: name.toLowerCase(),
+        sessions: sorted,
+        kind: kind,
+      ),
+    );
+  }
+  groups.sort((a, b) {
+    final at = a.sessions.isEmpty
+        ? DateTime(1970)
+        : (a.sessions.first.lastActivity ?? a.sessions.first.createdAt);
+    final bt = b.sessions.isEmpty
+        ? DateTime(1970)
+        : (b.sessions.first.lastActivity ?? b.sessions.first.createdAt);
+    return bt.compareTo(at);
+  });
+  return groups;
+}
+
+/// Display-name map from the agent roster (`id -> name`), used for owner
+/// group labels and row owner chips.
+Map<String, String> agentNameMap(List<Agent> agents) => {
+  for (final a in agents)
+    if (a.id.isNotEmpty) a.id: a.name.isEmpty ? a.id : a.name,
+};
+
+/// Automation jobs that belong to [group]'s project: by target session id, or
+/// by `session_root` path (normalised) matching a session/active project path.
+List<AutomationJobView> automationsForProjectGroup(
+  SessionProjectGroup group,
+  List<AutomationJobView> jobs, {
+  Project? activeProject,
+}) {
+  if (group.kind != SessionGroupKind.project) return const [];
+  final paths = <String>{};
+  for (final s in group.sessions) {
+    final p = _pathOf(s);
+    if (p.isNotEmpty) paths.add(normaliseProjectPath(p));
+  }
+  if (activeProject != null &&
+      activeProject.id == group.projectKey &&
+      activeProject.localPath.isNotEmpty) {
+    paths.add(normaliseProjectPath(activeProject.localPath));
+  }
+  if (group.projectKey.startsWith('path:')) {
+    paths.add(group.projectKey.substring(5));
+  }
+  final ids = {for (final s in group.sessions) s.id};
+  return jobs.where((j) {
+    if (j.targetSessionId.isNotEmpty && ids.contains(j.targetSessionId)) {
+      return true;
+    }
+    if (j.sessionRoot.isNotEmpty &&
+        paths.contains(normaliseProjectPath(j.sessionRoot))) {
+      return true;
+    }
+    return false;
+  }).toList();
 }
 
 /// Normalise a filesystem path so equivalent paths from different sources
@@ -530,6 +740,54 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     });
   }
 
+  /// Groups for the current grouping mode (identity feed default; lanes and
+  /// project-only via configuration). `listen: false` reads are used from the
+  /// keyboard path; build passes the same providers it watches.
+  List<SessionProjectGroup> _groupsForSessions(
+    WidgetRef ref,
+    List<Session> visible, {
+    required Project? activeProject,
+  }) {
+    final mode = ref.read(sessionColumnModeProvider);
+    final names = agentNameMap(ref.read(agentProvider).agents);
+    switch (mode) {
+      case SessionColumnMode.projectOnly:
+        return [
+          for (final g in groupSessionsByProject(
+            visible,
+            activeProject: activeProject,
+          ))
+            SessionProjectGroup(
+              projectKey: g.projectKey,
+              label: g.label,
+              sessions: g.sessions,
+              kind: SessionGroupKind.project,
+            ),
+        ];
+      case SessionColumnMode.identityFeed:
+        return groupSessionsByIdentityFeed(
+          visible,
+          activeProject: activeProject,
+          agentNames: names,
+        );
+      case SessionColumnMode.lanes:
+        final lane = ref.read(sessionColumnLaneProvider);
+        if (lane == 'employees') {
+          return groupSessionsByIdentityFeed(
+            visible,
+            agentNames: names,
+          ).where((g) => g.kind == SessionGroupKind.employee).toList();
+        }
+        if (lane == 'agents') {
+          return groupSessionsByAgentOwner(visible, agentNames: names);
+        }
+        return groupSessionsForProjectsLane(
+          visible,
+          activeProject: activeProject,
+        );
+    }
+  }
+
   /// One visible row of the column, built from the SAME grouping + collapse
   /// state the render uses, in render order (M14: keyboard indexes what the
   /// render shows, nothing hidden).
@@ -562,20 +820,21 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     final claims = filter == SessionFilter.needsReview
         ? (ref.read(memoryReviewPendingProvider).valueOrNull ?? 0)
         : 0;
-    final groups = groupSessionsByProject(
-      // The keyboard walks the SAME filtered list the render shows: the
-      // identical predicate, read (not watch — this runs outside build).
+    final groups = _groupsForSessions(
+      ref,
       sessionState.sessions
           .where(
-            (s) => _passesFilter(
-              ref,
-              s,
-              filter,
-              activeId,
-              runStates,
-              claims,
-              listen: false,
-            ),
+            (s) =>
+                !isVoiceSession(s) &&
+                _passesFilter(
+                  ref,
+                  s,
+                  filter,
+                  activeId,
+                  runStates,
+                  claims,
+                  listen: false,
+                ),
           )
           .toList(),
       activeProject: ref.read(activeProjectProvider),
@@ -657,7 +916,9 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
 
     final visible = sessionState.sessions
         .where(
-          (s) => _passesFilter(ref, s, filter, activeId, runStates, claims),
+          (s) =>
+              !isVoiceSession(s) &&
+              _passesFilter(ref, s, filter, activeId, runStates, claims),
         )
         .toList();
 
@@ -1120,83 +1381,248 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       // Wrap, not Row: at the 240px minimum column width the three pills do
       // not fit on one line, and a hard Row would overflow.
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          for (final filter in SessionFilter.values)
-            _FilterPill(
-              palette: palette,
-              label: sessionFilterLabel(filter),
-              keyName: sessionFilterKey(filter),
-              selected: filter == current,
-              onTap: () =>
-                  ref.read(sessionFilterProvider.notifier).state = filter,
-            ),
-          // Origin filter (consolidation wave A, owner default ruling
-          // 2026-12-26): ported from the sessions tab (gap #1). Daemon-side
-          // filtering — the dropdown writes through
-          // [SessionNotifier.setOriginFilter], which refetches the list with
-          // the origin query param; no client-side predicate here. A
-          // PopupMenuButton (not DropdownButton — its internal IndexedStack
-          // collides with the pinned session-info-overlay IndexedStack, the
-          // same substitution the tab made).
-          PopupMenuButton<String>(
-            key: const ValueKey('session-origin-filter'),
-            tooltip: 'origin filter',
-            color: palette.surfaceAlt,
-            padding: EdgeInsets.zero,
-            initialValue: originFilter,
-            onSelected: (mode) => unawaited(
-              ref.read(sessionProvider.notifier).setOriginFilter(mode),
-            ),
-            itemBuilder: (context) => [
-              for (final mode in originFilterModes)
-                PopupMenuItem<String>(
-                  value: mode,
-                  height: 32,
-                  child: Text(
-                    'origin: $mode',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: mode == originFilter
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final filter in SessionFilter.values)
+                _FilterPill(
+                  palette: palette,
+                  label: sessionFilterLabel(filter),
+                  keyName: sessionFilterKey(filter),
+                  selected: filter == current,
+                  onTap: () =>
+                      ref.read(sessionFilterProvider.notifier).state = filter,
+                ),
+              // Origin filter (consolidation wave A, owner default ruling
+              // 2026-12-26): ported from the sessions tab (gap #1). Daemon-side
+              // filtering — the dropdown writes through
+              // [SessionNotifier.setOriginFilter], which refetches the list with
+              // the origin query param; no client-side predicate here. A
+              // PopupMenuButton (not DropdownButton — its internal IndexedStack
+              // collides with the pinned session-info-overlay IndexedStack, the
+              // same substitution the tab made).
+              PopupMenuButton<String>(
+                key: const ValueKey('session-origin-filter'),
+                tooltip: 'origin filter',
+                color: palette.surfaceAlt,
+                padding: EdgeInsets.zero,
+                initialValue: originFilter,
+                onSelected: (mode) => unawaited(
+                  ref.read(sessionProvider.notifier).setOriginFilter(mode),
+                ),
+                itemBuilder: (context) => [
+                  for (final mode in originFilterModes)
+                    PopupMenuItem<String>(
+                      value: mode,
+                      height: 32,
+                      child: Text(
+                        'origin: $mode',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: mode == originFilter
+                              ? palette.primary
+                              : palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: originFilter == 'all'
                           ? palette.primary
-                          : palette.textPrimary,
+                          : palette.border,
+                    ),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'origin: $originFilter',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: originFilter == 'all'
+                              ? palette.primary
+                              : palette.textMuted,
+                        ),
+                      ),
+                      Icon(
+                        Icons.arrow_drop_down,
+                        size: 14,
+                        color: palette.textMuted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _groupingRow(context, ref, palette),
+        ],
+      ),
+    );
+  }
+
+  /// Grouping control (session-citizens decision A): identity feed default,
+  /// three lanes and project-only selectable via configuration. Persists the
+  /// choice to StorageService; in lanes mode a lane switcher row renders.
+  Widget _groupingRow(BuildContext context, WidgetRef ref, AppPalette palette) {
+    final mode = ref.watch(sessionColumnModeProvider);
+    final lane = ref.watch(sessionColumnLaneProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Text(
+              'grouping',
+              style: TextStyle(fontSize: 10, color: palette.textMuted),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: PopupMenuButton<SessionColumnMode>(
+                key: const ValueKey('session-grouping'),
+                tooltip: 'session grouping',
+                color: palette.surfaceAlt,
+                padding: EdgeInsets.zero,
+                initialValue: mode,
+                onSelected: (m) {
+                  ref.read(sessionColumnModeProvider.notifier).state = m;
+                  unawaited(
+                    ref
+                        .read(storageProvider)
+                        .setString(
+                          kSessionColumnGroupingPref,
+                          sessionColumnModeToPref(m),
+                        ),
+                  );
+                },
+                itemBuilder: (_) => [
+                  for (final m in SessionColumnMode.values)
+                    PopupMenuItem<SessionColumnMode>(
+                      value: m,
+                      height: 32,
+                      child: Text(
+                        sessionColumnModeLabel(m),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: m == mode
+                              ? palette.primary
+                              : palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: palette.border),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        sessionColumnModeLabel(mode),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                      Icon(
+                        Icons.arrow_drop_down,
+                        size: 14,
+                        color: palette.textMuted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (mode == SessionColumnMode.lanes) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              for (final entry in const [
+                ('projects', 'projects'),
+                ('employees', 'employees'),
+                ('agents', 'agents'),
+              ])
+                Expanded(
+                  child: InkWell(
+                    key: ValueKey('session-lane-${entry.$1}'),
+                    onTap: () =>
+                        ref.read(sessionColumnLaneProvider.notifier).state =
+                            entry.$1,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            color: lane == entry.$1
+                                ? palette.primary
+                                : palette.border,
+                            width: lane == entry.$1 ? 2 : 1,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        entry.$2,
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: lane == entry.$1
+                              ? palette.primary
+                              : palette.textMuted,
+                        ),
+                      ),
                     ),
                   ),
                 ),
             ],
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: originFilter == 'all'
-                      ? palette.primary
-                      : palette.border,
-                ),
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'origin: $originFilter',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: originFilter == 'all'
-                          ? palette.primary
-                          : palette.textMuted,
-                    ),
-                  ),
-                  Icon(
-                    Icons.arrow_drop_down,
-                    size: 14,
-                    color: palette.textMuted,
-                  ),
-                ],
-              ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _automationsSubHeader(AppPalette palette, int count) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 3),
+      child: Row(
+        children: [
+          Text(
+            'automations',
+            style: TextStyle(
+              fontSize: 10,
+              color: palette.textMuted,
+              letterSpacing: 0.5,
             ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(child: Container(height: 1, color: palette.border)),
+          const SizedBox(width: 6),
+          Text(
+            '$count',
+            style: TextStyle(fontSize: 9, color: palette.textMuted),
           ),
         ],
       ),
@@ -1240,10 +1666,13 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     Project? activeProject,
     String activeId,
   ) {
-    final groups = groupSessionsByProject(
+    final groups = _groupsForSessions(
+      ref,
       visible,
       activeProject: activeProject,
     );
+    final automationJobs = ref.watch(automationProvider).jobs;
+    final ctx = context;
     // Group keys are the directory basename (the gate contract). Two
     // projects can share a basename, so later collisions get a numeric
     // suffix instead of duplicating a global key.
@@ -1329,6 +1758,28 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
             ),
           ),
         );
+      }
+      // Session-citizens decision C1 (2026-12-28): a project group carries an
+      // `automations` sub-group with the automation jobs bound to it (by
+      // target session or session_root path). Automations tab stays config.
+      if (group.kind == SessionGroupKind.project) {
+        final jobs = automationsForProjectGroup(
+          group,
+          automationJobs,
+          activeProject: activeProject,
+        );
+        if (jobs.isNotEmpty) {
+          children.add(_automationsSubHeader(palette, jobs.length));
+          for (final job in jobs) {
+            children.add(
+              _AutomationRow(
+                key: ValueKey('automation-row-${job.id}'),
+                job: job,
+                onTap: () => ctx.goAutomationDetail(job),
+              ),
+            );
+          }
+        }
       }
     }
 
@@ -1631,6 +2082,20 @@ class _SessionRowState extends ConsumerState<_SessionRow> {
       when: when,
     );
     final title = session.title.isEmpty ? 'unnamed' : session.title;
+    // Session-citizens identity row (decision A, 2026-12-28): origin chip,
+    // owner name and lock glyph for read-only origins (voice/agent).
+    final originChip = sessionOriginChip(session);
+    final ownerId = sessionOwnerId(session);
+    var ownerName = ownerId;
+    if (ownerId.isNotEmpty) {
+      for (final a in ref.watch(agentProvider).agents) {
+        if (a.id == ownerId) {
+          ownerName = a.name.isEmpty ? a.id : a.name;
+          break;
+        }
+      }
+    }
+    final locked = isReadOnlySession(session);
 
     return Semantics(
       selected: selected,
@@ -1710,6 +2175,43 @@ class _SessionRowState extends ConsumerState<_SessionRow> {
                                 fontStyle: FontStyle.italic,
                                 color: palette.textMuted,
                               ),
+                            ),
+                          ],
+                          if (originChip.isNotEmpty) ...[
+                            const SizedBox(width: 5),
+                            _OriginBadge(
+                              key: ValueKey('session-origin-${session.id}'),
+                              label: originChip,
+                              color: switch (originChip) {
+                                'voice' => palette.secondary,
+                                'employee' => palette.primaryGlow,
+                                'agent' => palette.primary,
+                                _ => palette.textMuted,
+                              },
+                            ),
+                          ],
+                          if (ownerName.isNotEmpty &&
+                              originChip.isNotEmpty) ...[
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                ownerName.toLowerCase(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  color: palette.textMuted,
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (locked) ...[
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.lock_outline,
+                              key: ValueKey('session-lock-${session.id}'),
+                              size: 10,
+                              color: palette.textMuted,
                             ),
                           ],
                         ],
@@ -1815,6 +2317,122 @@ class _RowInfoButtonState extends State<_RowInfoButton> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small lowercase origin chip on a session row (`voice`, `employee`,
+/// `agent`, ...), session-citizens decision A.
+class _OriginBadge extends StatelessWidget {
+  const _OriginBadge({super.key, required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 8.5,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+/// One automation row inside a project group's `automations` sub-group
+/// (session-citizens decision C1): name, cadence chip, owner badge, and a
+/// next-run/status meta line; tap opens the automation detail page.
+class _AutomationRow extends ConsumerWidget {
+  const _AutomationRow({super.key, required this.job, required this.onTap});
+
+  final AutomationJobView job;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = ref.watch(paletteProvider);
+    final paused = !job.enabled;
+    final next = job.nextRun == null
+        ? (paused ? 'paused' : 'no next run')
+        : 'next ${relativeSessionTime(job.nextRun!.toLocal())}';
+    final last = job.lastError.isNotEmpty
+        ? 'last error'
+        : (job.lastRun == null
+              ? 'never run'
+              : 'last ${relativeSessionTime(job.lastRun!.toLocal())}');
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        height: kSessionRowHeight,
+        padding: const EdgeInsets.only(left: 9, right: 4),
+        child: Row(
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: paused ? palette.textMuted : palette.secondary,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          job.name.isEmpty ? 'automation' : job.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (job.schedule.isNotEmpty) ...[
+                        const SizedBox(width: 5),
+                        _OriginBadge(
+                          label: job.schedule,
+                          color: palette.textMuted,
+                        ),
+                      ],
+                      if (job.agentId.isNotEmpty) ...[
+                        const SizedBox(width: 4),
+                        _OriginBadge(
+                          label: job.agentId.toLowerCase(),
+                          color: palette.primaryGlow,
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$next · $last · ${job.runCount} runs',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10, color: palette.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

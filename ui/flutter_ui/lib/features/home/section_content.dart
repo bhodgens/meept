@@ -6,7 +6,7 @@ import '../../providers/providers.dart';
 import '../../providers/status_message_provider.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
-import '../agents/agents_tab.dart';
+import '../agents/agents_surface.dart';
 import '../automations/automations_tab.dart' as automations;
 import '../chat/chat_tab.dart';
 import '../overwatch/overwatch_tab.dart';
@@ -50,7 +50,7 @@ class SectionContent extends ConsumerWidget {
       case GuiSection.tasks:
         return const TasksTab();
       case GuiSection.agents:
-        return const AgentsTab();
+        return const AgentsSurface();
       case GuiSection.overwatch:
         return const OverwatchTab();
       case GuiSection.queue:

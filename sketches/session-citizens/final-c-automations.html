@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>FINAL · C · automations sub-group</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#000;--surface:#1A1A1A;--alt:#2A2A2A;--border:#333;--text:#E0E0E0;
+  --muted:#8A93A3;--primary:#FF6600;--pdim:#CC5500;--pglow:#FFAA33;
+  --ok:#00FFAA;--warn:#FFCC00;--err:#FF3366;--info:#FFAA33;
+}
+html,body{height:100%}
+body{background:#050403;color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Source Code Pro",Menlo,monospace;
+  font-size:12px;line-height:1.35;-webkit-font-smoothing:antialiased}
+.strip{height:30px;display:flex;align-items:center;gap:12px;padding:0 12px;
+  background:#120d08;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted)}
+.strip b{color:var(--primary);font-weight:600}
+.strip .stance{color:var(--text)}
+.app{display:grid;grid-template-columns:68px 288px 1fr;height:calc(100vh - 30px)}
+.app.nocol{grid-template-columns:68px 1fr}
+/* rail */
+.rail{border-right:1px solid var(--border);display:flex;flex-direction:column;
+  align-items:center;background:linear-gradient(180deg,#0b0806,#070504)}
+.rail .brand{height:48px;display:flex;align-items:center;justify-content:center;
+  color:var(--primary);font-size:13px;font-weight:600;letter-spacing:.5px;
+  border-bottom:1px solid var(--border);width:100%}
+.rail .item{width:60px;height:52px;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:2px;color:var(--muted);font-size:9.5px;cursor:pointer;position:relative}
+.rail .item:hover{color:var(--text)}
+.rail .item.on{color:var(--primary);background:rgba(255,102,0,.12);border-radius:4px}
+.rail .item.on:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;
+  background:var(--primary);border-radius:0 2px 2px 0}
+.rail .ico{font-size:15px;line-height:1}
+.rail .grow{flex:1}
+/* column */
+.col{border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+.col-head{display:flex;align-items:center;gap:8px;padding:12px 12px 8px}
+.col-head h2{color:var(--primary);font-size:16px;font-weight:600;letter-spacing:.3px}
+.col-head .count{background:var(--alt);color:var(--muted);border-radius:8px;padding:1px 6px;font-size:10px}
+.col-head .grow{flex:1}
+.iconbtn{width:24px;height:24px;display:flex;align-items:center;justify-content:center;
+  border:1px solid var(--border);border-radius:4px;color:var(--primary);cursor:pointer;font-size:13px}
+.iconbtn:hover{border-color:var(--primary)}
+.pills{display:flex;gap:6px;padding:0 12px 8px;flex-wrap:wrap;align-items:center}
+.pill{font-size:10px;color:var(--muted);border:1px solid var(--border);border-radius:10px;
+  padding:2px 8px;cursor:pointer;background:transparent}
+.pill.on{color:var(--primary);border-color:var(--primary);background:rgba(255,102,0,.12)}
+.sel-native{font-size:10px;color:var(--muted);background:var(--surface);border:1px solid var(--border);
+  border-radius:4px;padding:2px 4px;font-family:inherit}
+.lanes{display:flex;border-bottom:1px solid var(--border);margin:0 0 6px}
+.lane{flex:1;text-align:center;padding:7px 0;font-size:10.5px;color:var(--muted);cursor:pointer;
+  border-bottom:2px solid transparent}
+.lane:hover{color:var(--text)}
+.lane.on{color:var(--primary);border-bottom-color:var(--primary)}
+.list{flex:1;overflow:auto;padding-bottom:12px}
+.ghead{display:flex;align-items:center;gap:6px;padding:8px 12px 4px;font-size:10.5px;
+  color:var(--muted);text-transform:none;cursor:pointer}
+.ghead .tw{color:var(--muted);font-size:9px;width:10px}
+.ghead .gname{color:var(--text);font-weight:600}
+.ghead .gcount{color:var(--muted);font-size:10px}
+.ghead .badge{margin-left:auto}
+.row{display:flex;align-items:center;gap:8px;height:46px;padding:0 8px 0 9px;
+  border-left:3px solid transparent;cursor:pointer}
+.row:hover{background:var(--alt)}
+.row.sel{background:var(--alt);border-left-color:var(--primary)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--muted);flex:none}
+.dot.run{background:var(--ok)}
+.dot.err{background:var(--err)}
+.r-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.r-top{display:flex;align-items:center;gap:5px;min-width:0}
+.r-title{font-size:11.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-meta{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{font-family:inherit;font-size:9px;border-radius:4px;padding:1px 5px;white-space:nowrap;
+  border:1px solid transparent;flex:none}
+.b-voice{color:var(--ok);background:rgba(0,255,170,.12)}
+.b-emp{color:var(--pglow);background:rgba(255,170,51,.14)}
+.b-agent{color:var(--primary);background:rgba(255,102,0,.14)}
+.b-bot{color:var(--warn);background:rgba(255,204,0,.12)}
+.b-live{color:#000;background:var(--ok);font-weight:600}
+.b-sched{color:var(--muted);background:rgba(255,255,255,.06)}
+.b-proj{color:var(--muted);background:rgba(255,255,255,.06)}
+.b-ro{color:var(--muted);border-color:var(--border)}
+.lock{color:var(--muted);font-size:10px;flex:none}
+.subhead{padding:8px 12px 3px;font-size:10px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.subhead .line{flex:1;height:1px;background:var(--border)}
+/* main */
+.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.topbar{height:48px;display:flex;align-items:center;gap:8px;padding:0 10px;
+  border-bottom:1px solid var(--border)}
+.crumb{flex:1;color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sbox{height:28px;border:1px solid var(--border);border-radius:4px;display:flex;align-items:center;
+  gap:6px;padding:0 8px;color:var(--muted);font-size:11px;max-width:280px;overflow:hidden}
+.kbd{border:1px solid var(--border);border-radius:3px;padding:0 4px;font-size:9px;color:var(--muted)}
+.conn{height:24px;border:1px solid var(--border);border-radius:4px;display:flex;align-items:center;
+  gap:6px;padding:0 8px;font-size:10px}
+.conn i{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
+.pane{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.head h1{font-size:16px;color:var(--primary);font-weight:600}
+.head p{font-size:11px;color:var(--muted);margin-top:2px}
+.msg{border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:9px 11px;max-width:82%}
+.msg.user{border-color:#4a3826;background:#17110b;align-self:flex-end}
+.msg .who{font-size:9.5px;color:var(--muted);margin-bottom:3px}
+.msg .txt{font-size:12px;white-space:pre-wrap}
+.ro-banner{border:1px dashed var(--border);border-radius:6px;padding:9px 11px;
+  display:flex;align-items:center;gap:10px;color:var(--muted);font-size:11px;background:#0f0d0b}
+.ro-banner .grow{flex:1}
+.btn{border:1px solid var(--primary);color:var(--primary);background:transparent;border-radius:4px;
+  padding:5px 10px;font-size:11px;font-family:inherit;cursor:pointer}
+.btn:hover{background:rgba(255,102,0,.12)}
+.btn.solid{background:var(--primary);color:#000;font-weight:600}
+.btn.ghost{border-color:var(--border);color:var(--muted)}
+.btn.danger{border-color:var(--err);color:var(--err)}
+.composer{border-top:1px solid var(--border);padding:10px 16px;display:flex;gap:8px;align-items:center}
+.composer input{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:4px;
+  color:var(--muted);padding:8px 10px;font-family:inherit;font-size:11px}
+.composer input:disabled{opacity:.6}
+.card{border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:12px}
+.kv{display:grid;grid-template-columns:110px 1fr;row-gap:4px;column-gap:8px;font-size:11px}
+.kv .k{color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px}
+.ecard{border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:10px;
+  display:flex;gap:10px;cursor:pointer;align-items:center}
+.ecard:hover{border-color:var(--pdim)}
+.ecard.sel{border-color:var(--primary);background:rgba(255,102,0,.08)}
+.ecard .eico{width:38px;height:38px;border-radius:8px;display:flex;align-items:center;
+  justify-content:center;font-size:20px;background:#111;border:1px solid var(--border)}
+.ecard .ebody{flex:1;min-width:0}
+.ecard .ename{font-size:12px;color:var(--ok);font-family:"Source Code Pro",Menlo,monospace}
+.ecard.sel .ename{color:var(--primary)}
+.ecard .eline{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{font-size:9px;border-radius:4px;padding:1px 5px;background:rgba(255,255,255,.06);color:var(--muted)}
+.chip.paused{color:var(--warn);background:rgba(255,204,0,.12)}
+.chip.running{color:var(--ok);background:rgba(0,255,170,.12)}
+.hr{height:1px;background:var(--border);margin:4px 0}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:10px}
+.tab{padding:7px 12px;font-size:11px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--primary);border-bottom-color:var(--primary)}
+/* modal */
+.modal-back{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;
+  justify-content:center;z-index:20}
+.modal-back.open{display:flex}
+.modal{width:620px;max-height:88vh;overflow:auto;background:var(--surface);border:1px solid var(--primary);
+  border-radius:8px;padding:16px}
+.modal h3{font-size:14px;color:var(--primary);margin-bottom:10px}
+.steps{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.step{font-size:10px;color:var(--muted);border:1px solid var(--border);border-radius:10px;padding:2px 8px}
+.step.on{color:var(--primary);border-color:var(--primary)}
+.field{margin-bottom:9px}
+.field label{display:block;font-size:10px;color:var(--muted);margin-bottom:3px}
+.field input,.field select,.field textarea{width:100%;background:#111;border:1px solid var(--border);
+  border-radius:4px;color:var(--text);padding:6px 8px;font-family:inherit;font-size:11px}
+.field textarea{resize:vertical;min-height:54px}
+.field .hint{font-size:9.5px;color:var(--muted);margin-top:2px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.toast{position:fixed;bottom:16px;right:16px;background:var(--surface);border:1px solid var(--primary);
+  border-radius:6px;padding:8px 12px;font-size:11px;display:none;z-index:30}
+.toast.show{display:block}
+.hidden{display:none !important}
+.empty{color:var(--muted);font-size:11px;padding:8px 0}
+a{color:var(--primary);text-decoration:none}
+
+.app.withdrawer{grid-template-columns:68px 288px 1fr 340px}
+.drawer{border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.drawer .dhead{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--border);padding:0 6px}
+.drawer .dtab{padding:9px 8px;font-size:10.5px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.drawer .dtab.on{color:var(--primary);border-bottom-color:var(--primary)}
+.drawer .dtab:hover{color:var(--text)}
+.drawer .dbody{flex:1;overflow:auto;padding:12px}
+.topnotch{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted)}
+.topnotch .badge{font-size:9px}
+.note{font-size:10.5px;color:var(--muted);padding:8px 12px;border-top:1px solid var(--border)}
+.wizrow{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+</style></head>
+<body data-section="chat">
+<div class="strip"><b>FINAL C</b> <span class="stance">automations sub-group — project group carries an 'automations' sub-group; automations tab stays the config surface; drawer on sessions only</span><span style="margin-left:auto">chosen combination</span></div>
+<div class="app withdrawer">
+<div class="rail">
+  <div class="brand">meept</div>
+  <div class="item on"><span class="ico">&#128172;</span>chat</div>
+  <div class="item"><span class="ico">&#9776;</span>plans</div>
+  <div class="item"><span class="ico">&#10003;</span>tasks</div>
+  <div class="item"><span class="ico">&#129302;</span>agents</div>
+  <div class="item"><span class="ico">&#128065;</span>overwatch</div>
+  <div class="item"><span class="ico">&#9776;</span>queue</div>
+  <div class="item"><span class="ico">&#9719;</span>automations</div>
+  <div class="grow"></div>
+  <div class="item"><span class="ico">&#128295;</span>tools</div>
+  <div class="item"><span class="ico">&#9881;</span>settings</div>
+</div>
+
+<div class="col">
+  <div class="col-head"><h2>sessions</h2><span class="count">9</span><span class="grow"></span>
+    <div class="iconbtn" title="refresh">&#8635;</div><div class="iconbtn" title="new session">+</div></div>
+  <div class="pills">
+    <span class="pill on" onclick="pillClick(this)">all</span>
+    <span class="pill" onclick="pillClick(this)">active</span>
+    <span class="pill" onclick="pillClick(this)">needs review</span>
+  </div>
+  
+    <div style="padding:0 12px 8px;display:flex;align-items:center;gap:6px">
+      <span style="font-size:10px;color:var(--muted)">grouping</span>
+      <select class="sel-native" onchange="modeChange(this)" style="flex:1">
+        <option value="feed">identity feed (default)</option>
+        <option value="lanes">three lanes</option>
+        <option value="project">project only</option>
+      </select>
+    </div>
+  <div style="flex:1;overflow:auto;display:flex;flex-direction:column">
+  
+    <div class="list" data-mode="feed" data-selgroup>
+      <div class="subhead">project <span class="line"></span></div>
+      <div class="ghead"><span class="tw">&#9660;</span><span class="gname">meept</span><span class="gcount">3</span></div>
+      <div class="row" data-selgroup data-title="fix session column grouping" data-locked="0" onclick="sel(this)">
+  <span class="dot run"></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">fix session column grouping</span></div>
+    <div class="r-meta">8 msgs · 3m</div>
+  </div>
+</div>
+      <div class="row" data-selgroup data-title="consolidation wave A review" data-locked="0" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">consolidation wave A review</span></div>
+    <div class="r-meta">40 msgs · 1h</div>
+  </div>
+</div>
+      <div class="row" data-selgroup data-title="delegate · explore · repo map" data-locked="1" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">delegate · explore · repo map</span><span class="badge b-agent">agent</span><span class="badge b-agent">scout</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">agent child · 3 msgs · 40m</div>
+  </div>
+</div>
+      
+      <div class="subhead">automations <span class="line"></span></div>
+      <div class="row" style="height:42px" onclick="toast('open automation: nightly triage')">
+        <span class="dot run"></span>
+        <div class="r-body"><div class="r-top"><span class="r-title">nightly triage</span><span class="badge b-sched">daily 02:00</span><span class="badge b-emp">eve</span></div>
+        <div class="r-meta">next 02:00 tomorrow · last ok · 14 runs</div></div>
+      </div>
+      <div class="row" style="height:42px" onclick="toast('open automation: weekly memo')">
+        <span class="dot"></span>
+        <div class="r-body"><div class="r-top"><span class="r-title">weekly memo</span><span class="badge b-sched">mon 08:00</span><span class="badge b-emp">rex</span></div>
+        <div class="r-meta">next mon 08:00 · paused</div></div>
+      </div>
+      <div class="subhead">employee <span class="line"></span></div>
+      <div class="ghead"><span class="tw">&#9660;</span><span class="gname">eve</span><span class="badge b-emp">employee</span><span class="gcount">1</span></div>
+      <div class="row" data-selgroup data-title="standing chat" data-locked="1" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">standing chat</span><span class="badge b-emp">employee</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">emp-sess-eve · 2 msgs · 25m</div>
+  </div>
+</div>
+      <div class="row" data-selgroup data-title="inbound call · +1 605 555 0100 · eve" data-locked="1" onclick="sel(this)">
+  <span class="dot run"></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">inbound call · +1 605 555 0100 · eve</span><span class="badge b-voice">voice</span><span class="badge b-live">LIVE</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">4 turns · 4m · live now</div>
+  </div>
+</div><div class="row" data-selgroup data-title="outbound call · +1 605 555 0123 · eve" data-locked="1" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">outbound call · +1 605 555 0123 · eve</span><span class="badge b-voice">voice</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">6 turns · 12m · ended 09:14</div>
+  </div>
+</div><div class="row" data-selgroup data-title="local mic · eve" data-locked="1" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">local mic · eve</span><span class="badge b-voice">voice</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">2 turns · 1m · ended 08:50</div>
+  </div>
+</div>
+    </div>
+  
+    <div class="list hidden" data-mode="lanes" data-selgroup>
+      <div class="lanes">
+        <div class="lane on" onclick="laneClick(this,'projects')">projects</div>
+        <div class="lane" onclick="laneClick(this,'employees')">employees</div>
+        <div class="lane" onclick="laneClick(this,'agents')">agents</div>
+      </div>
+      <div data-lanepane="projects">
+        <div class="ghead"><span class="tw">&#9660;</span><span class="gname">meept</span><span class="gcount">2</span></div>
+        <div class="row" data-selgroup data-title="fix session column grouping" data-locked="0" onclick="sel(this)">
+  <span class="dot run"></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">fix session column grouping</span></div>
+    <div class="r-meta">8 msgs · 3m</div>
+  </div>
+</div>
+        <div class="row" data-selgroup data-title="consolidation wave A review" data-locked="0" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">consolidation wave A review</span></div>
+    <div class="r-meta">40 msgs · 1h</div>
+  </div>
+</div>
+      </div>
+      <div class="hidden" data-lanepane="employees">
+        <div class="ghead"><span class="tw">&#9660;</span><span class="gname">eve</span><span class="badge b-emp">employee</span><span class="gcount">3</span></div>
+        <div class="row" data-selgroup data-title="inbound call · +1 605 555 0100" data-locked="1" onclick="sel(this)">
+  <span class="dot run"></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">inbound call · +1 605 555 0100</span><span class="badge b-voice">voice</span><span class="badge b-live">LIVE</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">4 turns · 4m · live now</div>
+  </div>
+</div><div class="row" data-selgroup data-title="outbound call · +1 605 555 0123" data-locked="1" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">outbound call · +1 605 555 0123</span><span class="badge b-voice">voice</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">6 turns · 12m · ended 09:14</div>
+  </div>
+</div>
+        <div class="row" data-selgroup data-title="standing chat" data-locked="1" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">standing chat</span><span class="badge b-emp">employee</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">emp-sess-eve · 2 msgs · 25m</div>
+  </div>
+</div>
+      </div>
+      <div class="hidden" data-lanepane="agents">
+        <div class="ghead"><span class="tw">&#9660;</span><span class="gname">scout</span><span class="badge b-agent">agent</span><span class="gcount">1</span></div>
+        <div class="row" data-selgroup data-title="delegate · explore · repo map" data-locked="1" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">delegate · explore · repo map</span><span class="badge b-agent">agent</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">3 msgs · 40m</div>
+  </div>
+</div>
+      </div>
+    </div>
+  
+    <div class="list hidden" data-mode="project" data-selgroup>
+      <div class="ghead"><span class="tw">&#9660;</span><span class="gname">meept</span><span class="gcount">3</span></div>
+      <div class="row" data-selgroup data-title="fix session column grouping" data-locked="0" onclick="sel(this)">
+  <span class="dot run"></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">fix session column grouping</span></div>
+    <div class="r-meta">8 msgs · 3m</div>
+  </div>
+</div>
+      <div class="row" data-selgroup data-title="consolidation wave A review" data-locked="0" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">consolidation wave A review</span></div>
+    <div class="r-meta">40 msgs · 1h</div>
+  </div>
+</div>
+      <div class="row" data-selgroup data-title="delegate · explore · repo map" data-locked="1" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">delegate · explore · repo map</span><span class="badge b-agent">agent</span><span class="badge b-agent">scout</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">agent child · 3 msgs · 40m</div>
+  </div>
+</div>
+      <div class="ghead"><span class="tw">&#9660;</span><span class="gname">unassigned · no project</span><span class="gcount">2</span></div>
+      <div class="row" data-selgroup data-title="inbound call · +1 605 555 0100 · eve" data-locked="1" onclick="sel(this)">
+  <span class="dot run"></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">inbound call · +1 605 555 0100 · eve</span><span class="badge b-voice">voice</span><span class="badge b-live">LIVE</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">4 turns · 4m · live now</div>
+  </div>
+</div><div class="row" data-selgroup data-title="outbound call · +1 605 555 0123 · eve" data-locked="1" onclick="sel(this)">
+  <span class="dot "></span>
+  <div class="r-body">
+    <div class="r-top"><span class="r-title">outbound call · +1 605 555 0123 · eve</span><span class="badge b-voice">voice</span><span class="lock">&#128274;</span></div>
+    <div class="r-meta">6 turns · 12m · ended 09:14</div>
+  </div>
+</div>
+    </div>
+  </div>
+</div>
+
+<div class="main">
+  
+<div class="topbar">
+  <div class="crumb" id="crumb">chat / fix session column grouping</div>
+  <div class="sbox">&#128269; search sessions, plans, tasks… <span class="kbd">cmd k</span></div>
+  <div class="kbd">find</div>
+  <div class="kbd">&#9636;</div>
+  <div class="conn"><i></i>connected</div>
+</div>
+  <div class="pane"><div class="msg user"><div class="who">caller</div><div class="txt">hi eve, what is on my plate today?</div></div><div class="msg assistant"><div class="who">eve</div><div class="txt">two things: the nightly triage ran at 02:00 and flagged 3 findings. the meept build is red on the lint gate.</div></div><div class="msg user"><div class="who">caller</div><div class="txt">ok, pause the triage mail until i review.</div></div><div class="msg assistant"><div class="who">eve</div><div class="txt">paused. i will hold the digest until you say resume.</div></div></div>
+  
+<div class="ro-banner hidden" id="ro-banner">
+  <span>read-only session · transcript live · no human steering</span>
+  <span class="grow"></span>
+  <button class="btn" onclick="roToggle()">interject</button>
+</div>
+<div class="composer">
+  <input id="composer-input" placeholder="message the session…">
+  <button class="btn solid">send</button>
+</div>
+</div>
+<div class="drawer">
+  <div class="dhead"><div class="dtab on" onclick="dtClick(this)">session</div><div class="dtab" onclick="dtClick(this)">plans</div><div class="dtab" onclick="dtClick(this)">trace</div><div class="dtab" onclick="dtClick(this)">tasks</div><div class="dtab" onclick="dtClick(this)">changes</div><span style="flex:1"></span><span class="iconbtn" title="close">&#215;</span></div>
+  <div class="dbody">
+    <div style="font-size:12.5px;font-weight:600;color:var(--text);margin-bottom:8px">inbound call · +1 605 555 0100 · eve</div>
+    <div class="kv">
+      <span class="k">id</span><span>session-8f2a1c</span>
+      <span class="k">created</span><span>2026-12-28</span>
+      <span class="k">last activity</span><span>2026-12-28</span>
+      <span class="k">origin</span><span>voice</span>
+      <span class="k">employee</span><span>eve</span>
+      <span class="k">model</span><span>-</span>
+      <span class="k">messages</span><span>8</span>
+      <span class="k">project</span><span>-</span>
+    </div>
+    <div class="hr"></div>
+    <div style="font-size:10.5px;color:var(--muted)">drawer shows only on the sessions (chat) section · session specific · hidden on plans, tasks, agents, overwatch, queue, automations</div>
+  </div>
+</div></div>
+<div class="toast" id="toast"></div>
+<script>
+function sel(el){
+  var row=el.closest('[data-selgroup]');
+  if(row){ row.querySelectorAll('.sel').forEach(function(n){n.classList.remove('sel')}); }
+  el.classList.add('sel');
+  var t=el.getAttribute('data-title');
+  var c=document.getElementById('crumb');
+  if(c && t){ c.textContent = (document.body.getAttribute('data-section')||'chat') + ' / ' + t; }
+  var ro=document.getElementById('ro-banner');
+  if(ro){ ro.classList.toggle('hidden', el.getAttribute('data-locked')!=='1'); }
+  var inp=document.getElementById('composer-input');
+  if(inp){ inp.disabled = el.getAttribute('data-locked')==='1'; inp.placeholder = inp.disabled ? 'read-only · press interject to type' : 'message the session…'; }
+}
+function roToggle(){
+  var ro=document.getElementById('ro-banner');
+  var inp=document.getElementById('composer-input');
+  if(!ro||!inp) return;
+  var on = inp.disabled;
+  inp.disabled = !on;
+  if(on){ inp.placeholder='interjecting into this session…'; toast('interject mode on · your message goes to the conversation'); }
+  else { inp.placeholder='read-only · press interject to type'; }
+}
+function openModal(id){ var m=document.getElementById(id); if(m) m.classList.add('open'); }
+function closeModal(id){ var m=document.getElementById(id); if(m) m.classList.remove('open'); }
+function tabClick(el,target){
+  var bar=el.parentElement; bar.querySelectorAll('.tab').forEach(function(t){t.classList.remove('on')});
+  el.classList.add('on');
+  var scope=el.closest('[data-tabscope]')||document;
+  scope.querySelectorAll('[data-tabpane]').forEach(function(p){ p.classList.toggle('hidden', p.getAttribute('data-tabpane')!==target); });
+}
+function laneClick(el,target){
+  var bar=el.parentElement; bar.querySelectorAll('.lane').forEach(function(t){t.classList.remove('on')});
+  el.classList.add('on');
+  var scope=el.closest('[data-lanescope]')||document;
+  scope.querySelectorAll('[data-lanepane]').forEach(function(p){ p.classList.toggle('hidden', p.getAttribute('data-lanepane')!==target); });
+}
+function pillClick(el){ var p=el.parentElement; p.querySelectorAll('.pill').forEach(function(x){x.classList.remove('on')}); el.classList.add('on'); }
+function toast(msg){
+  var t=document.getElementById('toast'); if(!t) return;
+  t.textContent=msg; t.classList.add('show');
+  clearTimeout(window._tt); window._tt=setTimeout(function(){t.classList.remove('show')},2200);
+}
+
+function dtClick(el){ var p=el.parentElement; p.querySelectorAll('.dtab').forEach(function(t){t.classList.remove('on')}); el.classList.add('on'); }
+function modeChange(el){
+  var v = el.value;
+  document.querySelectorAll('[data-mode]').forEach(function(p){ p.classList.toggle('hidden', p.getAttribute('data-mode')!==v); });
+}
+function topTab(el,target){
+  var bar=el.parentElement; bar.querySelectorAll('.tab').forEach(function(t){t.classList.remove('on')});
+  el.classList.add('on');
+  document.querySelectorAll('[data-toppane]').forEach(function(p){ p.classList.toggle('hidden', p.getAttribute('data-toppane')!==target); });
+}
+</script>
+</body></html>

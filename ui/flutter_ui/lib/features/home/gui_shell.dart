@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/gui_section.dart';
 import '../../core/router.dart';
 import '../../core/shortcuts.dart';
+import '../../providers/automation_provider.dart' show automationProvider;
 import '../../providers/providers.dart';
 import '../../providers/status_message_provider.dart';
 import '../../providers/tool_exit_guard.dart';
@@ -238,6 +239,14 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     final railWidth = compact ? kRailWidthCompact : kRailWidthExpanded;
     final columnVisible =
         widget.showColumn && widget.section == GuiSection.chat && columnOpen;
+    // Owner ruling 2026-12-28 (session-citizens): the context drawer is
+    // session-specific. It mounts ONLY on the sessions (chat) section — not
+    // on plans, tasks, agents, overwatch, queue, automations, nor on the
+    // shell-embedded tool/activity/intake/kanban routes (which reuse the
+    // chat section with a breadcrumbLabel).
+    final drawerAllowed =
+        widget.section == GuiSection.chat && widget.breadcrumbLabel == null;
+    final drawerVisible = drawerAllowed && drawerOpen;
 
     return AppShortcuts(
       controller: _leaderController,
@@ -280,8 +289,8 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                         section: widget.section,
                         session: session,
                         breadcrumbLabel: widget.breadcrumbLabel,
-                        drawerOpen: drawerOpen,
-                        onToggleDrawer: _toggleDrawer,
+                        drawerOpen: drawerVisible && _drawerOpen,
+                        onToggleDrawer: drawerAllowed ? _toggleDrawer : null,
                         onSearch: widget.onSearch ?? _openCommandPalette,
                         onFind:
                             widget.onFind ??
@@ -341,6 +350,8 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                         ),
                         // GUI-C2's "collapsed means exactly 0 width" stands:
                         // the slot never consumes layout while collapsed.
+                        // Owner ruling 2026-12-28: the drawer slot renders on
+                        // the sessions (chat) section only.
                         // Owner ruling 2026-12-25 (supersedes the
                         // 0-affordance reading): the collapse control must
                         // leave a VISIBLE affordance behind, so the reopen
@@ -348,23 +359,24 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                         // Stack (the pre-remake sidebar's `_SidebarToggle`
                         // idiom), not as extra Row width that would squeeze
                         // the centre pane.
-                        SizedBox(
-                          key: kContextDrawerSlotKey,
-                          width: drawerOpen ? kContextDrawerWidth : 0,
-                          child: drawerOpen
-                              ? Focus(
-                                  key: kContextDrawerFocusKey,
-                                  focusNode: _drawerFocusNode,
-                                  child:
-                                      widget.drawer ??
-                                      ContextDrawer(
-                                        tab: drawerTab,
-                                        onTab: _selectDrawerTab,
-                                        onClose: _closeDrawer,
-                                      ),
-                                )
-                              : null,
-                        ),
+                        if (drawerAllowed)
+                          SizedBox(
+                            key: kContextDrawerSlotKey,
+                            width: drawerOpen ? kContextDrawerWidth : 0,
+                            child: drawerOpen
+                                ? Focus(
+                                    key: kContextDrawerFocusKey,
+                                    focusNode: _drawerFocusNode,
+                                    child:
+                                        widget.drawer ??
+                                        ContextDrawer(
+                                          tab: drawerTab,
+                                          onTab: _selectDrawerTab,
+                                          onClose: _closeDrawer,
+                                        ),
+                                  )
+                                : null,
+                          ),
                       ],
                     ),
                     // Collapsed-drawer reopen affordance: a chevron strip
@@ -372,7 +384,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                     // 2026-12-25: a single click must expand the drawer
                     // again). F-07: the strip now lives in grid row 2 only,
                     // so it no longer covers the top bar or the footer.
-                    if (!drawerOpen)
+                    if (drawerAllowed && !drawerOpen)
                       Positioned(
                         right: 0,
                         top: 0,
@@ -717,7 +729,13 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     ref.read(createSessionRequestProvider.notifier).state = true;
   }
 
-  void _toggleDrawer() => _setDrawerOpen(!_drawerOpen);
+  void _toggleDrawer() {
+    // Owner ruling 2026-12-28: the drawer exists on the sessions section only.
+    if (widget.section != GuiSection.chat || widget.breadcrumbLabel != null) {
+      return;
+    }
+    _setDrawerOpen(!_drawerOpen);
+  }
 
   /// Owner ruling 2026-12-25: the collapsed drawer strip must re-open the
   /// drawer on a single click.
@@ -815,6 +833,9 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     if (!mounted) return;
     ref.read(taskProvider.notifier).loadTasks();
     ref.read(agentProvider.notifier).loadAgents();
+    // Session-citizens C1: the column renders automation rows under project
+    // groups, so the job list refreshes with the rest of the shell data.
+    unawaited(ref.read(automationProvider.notifier).refresh());
     ref.read(currentProjectProvider.notifier).refresh();
   }
 }

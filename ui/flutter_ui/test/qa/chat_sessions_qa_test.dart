@@ -1358,15 +1358,16 @@ void main() {
         expect(find.textContaining('420 msgs'), findsOneWidget);
         expect(find.textContaining('6 msgs'), findsOneWidget);
         expect(find.textContaining(RegExp(r'^0 msgs')), findsOneWidget);
-        // Default origin view is `all` (#340 contract delta): the archived
-        // voice fixture is discoverable without changing the dropdown.
+        // Contract delta 2026-12-28 (session-citizens decision B3): voice
+        // sessions no longer render in the session column — they live on the
+        // employee page calls tab. The fixture stays in the fetch, hidden here.
         expect(
           find.byKey(const ValueKey('session-row-qa-chat-voice')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('session-row-archived-qa-chat-voice')),
-          findsOneWidget,
+          findsNothing,
         );
       },
     );
@@ -1444,26 +1445,28 @@ void main() {
     );
 
     testWidgets(
-      'default origin view shows the archived voice session; human hides it '
-      'and all brings it back with its archived badge',
+      'default origin view excludes voice from the column; human still '
+      'narrows the fetch and all refetches everything',
       (tester) async {
         final env = await _pumpColumn(tester, height: 1100);
-        // #340 default is 'all': the archived voice fixture is visible.
+        // #340 default is 'all'; contract delta 2026-12-28 (session-citizens
+        // decision B3): voice rows live on the employee page calls tab, so
+        // they never render in the session column at any origin filter.
         expect(env.container.read(sessionProvider).originFilter, 'all');
         expect(
           find.byKey(const ValueKey('session-row-qa-chat-voice')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('session-row-archived-qa-chat-voice')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('session-row-archived-qa-chat-long')),
           findsNothing,
         );
 
-        // Narrow to human: the voice session disappears.
+        // Narrow to human: the fetch is narrowed server-side.
         await tester.tap(find.byKey(const ValueKey('session-origin-filter')));
         await pumpQaFrames(tester);
         await tester.tap(find.text('origin: human').last);
@@ -1474,18 +1477,22 @@ void main() {
           findsNothing,
         );
 
-        // Back to all: voice returns with its archived badge.
+        // Back to all: refetches everything; voice stays out of the column.
         await tester.tap(find.byKey(const ValueKey('session-origin-filter')));
         await pumpQaFrames(tester);
         await tester.tap(find.text('origin: all').last);
         await pumpQaFrames(tester, frames: 8);
         expect(
-          find.byKey(const ValueKey('session-row-qa-chat-voice')),
+          find.byKey(const ValueKey('session-row-qa-chat-long')),
           findsOneWidget,
         );
         expect(
+          find.byKey(const ValueKey('session-row-qa-chat-voice')),
+          findsNothing,
+        );
+        expect(
           find.byKey(const ValueKey('session-row-archived-qa-chat-voice')),
-          findsOneWidget,
+          findsNothing,
         );
       },
     );

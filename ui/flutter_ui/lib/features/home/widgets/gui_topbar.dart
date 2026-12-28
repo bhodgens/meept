@@ -144,14 +144,19 @@ class GuiTopBar extends ConsumerWidget {
             onTap: onFind,
           ),
           const SizedBox(width: 2),
-          _BarIcon(
-            icon: Icons.vertical_split_outlined,
-            selectedIcon: Icons.vertical_split,
-            tooltip: 'context drawer',
-            selected: drawerOpen,
-            onTap: onToggleDrawer,
-          ),
-          const SizedBox(width: 6),
+          // Owner ruling 2026-12-28 (session-citizens): the context drawer is
+          // session-specific, so the toggle only renders on shells that pass
+          // a handler (the sessions/chat section). Null = no drawer here.
+          if (onToggleDrawer != null) ...[
+            _BarIcon(
+              icon: Icons.vertical_split_outlined,
+              selectedIcon: Icons.vertical_split,
+              tooltip: 'context drawer',
+              selected: drawerOpen,
+              onTap: onToggleDrawer,
+            ),
+            const SizedBox(width: 6),
+          ],
           _ConnectionChip(
             connected: connected,
             connecting: connecting,

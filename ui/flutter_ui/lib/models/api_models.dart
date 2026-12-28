@@ -1640,6 +1640,13 @@ class AutomationJobView {
   /// The prompt text (agent jobs), used by the tab's local search filter.
   final String prompt;
 
+  /// Owner agent id of the job's agent_config (empty for non-agent jobs).
+  final String agentId;
+
+  /// Working root the automation ran in (agent_config.session_root, a
+  /// directory path); used to place the automation under its project group.
+  final String sessionRoot;
+
   /// Raw `timing` sub-object (nil-tolerant) for the friendly label helper.
   final Map<String, dynamic> timing;
 
@@ -1672,6 +1679,8 @@ class AutomationJobView {
     this.updatedAt,
     this.tags = const [],
     this.prompt = '',
+    this.agentId = '',
+    this.sessionRoot = '',
     this.timing = const {},
     this.lastActionError = '',
   });
@@ -1731,6 +1740,8 @@ class AutomationJobView {
       updatedAt: _dateField(config['updated_at']),
       tags: tags,
       prompt: agentConfig['prompt'] as String? ?? '',
+      agentId: agentConfig['agent_id'] as String? ?? '',
+      sessionRoot: agentConfig['session_root'] as String? ?? '',
       timing: timing,
     );
   }

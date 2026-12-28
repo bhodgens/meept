@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/path_utils.dart' show expandTilde;
 import '../../core/router.dart' show router;
+import '../../core/session_steer.dart' show isReadOnlySession;
 import '../../core/slash_commands.dart';
 import '../../models/api_models.dart' show Attachment, Session;
 import '../../services/sdk_client.dart' show SdkApiClient;
@@ -188,6 +189,11 @@ class _ChatInputState extends ConsumerState<ChatInput>
 
   // Slash autocomplete state
   bool _showSlashAutocomplete = false;
+
+  /// Session-citizens steer model (decision b, 2026-12-28): read-only origins
+  /// (voice/agent) block sending until the user presses `interject`; the flag
+  /// is per-session input state, reset on session switch.
+  bool _interjectArmed = false;
   String _slashQuery = '';
   int _slashSelectedIndex = 0;
 
@@ -277,6 +283,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
     // in one session is never sent to another.
     if (oldWidget.sessionId != widget.sessionId) {
       _drafts[oldWidget.sessionId] = _controller.text;
+      _interjectArmed = false;
       _history.resetCursor(oldWidget.sessionId);
       _history.resetCursor(widget.sessionId);
       final restored = _drafts.remove(widget.sessionId) ?? '';
@@ -1842,6 +1849,13 @@ class _ChatInputState extends ConsumerState<ChatInput>
   }
 
   void _sendNormal(String text) {
+    // Session-citizens steer model (decision b): voice/agent origins are
+    // read-only by default; sending needs the explicit interject arm.
+    if (isReadOnlySession(ref.read(activeSessionProvider)) &&
+        !_interjectArmed) {
+      showStatusMessage(ref, 'read-only session · press interject to type');
+      return;
+    }
     // Capture first-message state before sending so the auto-derivation
     // fires only on the very first user exchange in a session (parity with
     // the TUI's m.sessionDescription != "" guard in chat.go).
@@ -2297,6 +2311,10 @@ class _ChatInputState extends ConsumerState<ChatInput>
     ref.watch(ttsProvider);
     final ttsNotifier = ref.read(ttsProvider.notifier);
     final roles = CyberpunkColors.active;
+    // Session-citizens steer banner (decision b): read-only origins
+    // (voice/agent) show the lock line and an explicit interject toggle.
+    final readOnlySession = isReadOnlySession(ref.watch(activeSessionProvider));
+    final interjectLocked = readOnlySession && !_interjectArmed;
     // C5: the mic control and its behaviour are driven by client.json5 stt.*.
     final sttPrefs = ref.watch(sttPrefsProvider);
     final sttState = sttPrefs.enabled ? ref.watch(sttProvider) : SttState.idle;
@@ -2411,6 +2429,45 @@ class _ChatInputState extends ConsumerState<ChatInput>
             // hug-content, left-aligned column immediately LEFT of the text
             // entry box; the entry box takes ALL remaining width, with the
             // send button at the far right.
+            if (readOnlySession)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Icon(Icons.lock_outline, size: 12, color: roles.textMuted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        interjectLocked
+                            ? 'read-only session · transcript live · no human steering'
+                            : 'interjecting into this session',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 10, color: roles.textMuted),
+                      ),
+                    ),
+                    InkWell(
+                      key: const ValueKey('composer-interject'),
+                      onTap: () =>
+                          setState(() => _interjectArmed = !_interjectArmed),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          interjectLocked ? 'interject' : 'done',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: roles.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [

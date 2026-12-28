@@ -293,5 +293,48 @@ void main() {
         reason: 'F-07: column open state persists across sections',
       );
     });
+
+    // Session-citizens owner ruling 2026-12-28: the context drawer is
+    // session-specific. It renders on the sessions (chat) section only and
+    // must be absent on plans, tasks, agents, overwatch, queue, automations.
+    testWidgets(
+      'TestDrawerScopedToSessions: drawer present on chat, absent on every '
+      'other section (no slot, no toggle, no reopen strip)',
+      (tester) async {
+        final (r, _) = await pumpShell(tester);
+
+        // chat: drawer slot + topbar toggle present.
+        expect(find.byKey(kContextDrawerSlotKey), findsOneWidget);
+        expect(find.byTooltip('context drawer'), findsOneWidget);
+
+        for (final section in GuiSection.values) {
+          if (section == GuiSection.chat) continue;
+          r.go(kSectionRoutes[section]!);
+          await tester.pump();
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(kContextDrawerSlotKey),
+            findsNothing,
+            reason: 'no drawer slot on ${section.name}',
+          );
+          expect(
+            find.byTooltip('context drawer'),
+            findsNothing,
+            reason: 'no drawer toggle on ${section.name}',
+          );
+          expect(
+            find.byKey(const ValueKey('context-drawer-reopen')),
+            findsNothing,
+            reason: 'no drawer reopen strip on ${section.name}',
+          );
+        }
+
+        // Back on chat: the drawer still renders (state preserved).
+        r.go('/');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(kContextDrawerSlotKey), findsOneWidget);
+      },
+    );
   });
 }

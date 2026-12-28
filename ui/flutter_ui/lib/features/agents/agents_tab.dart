@@ -35,7 +35,12 @@ import 'supervisor_status.dart';
 /// The widget shows the employee grid plus a goals pane
 /// (health, gate command, approve/reject) when an agent is selected.
 class AgentsTab extends ConsumerStatefulWidget {
-  const AgentsTab({super.key});
+  const AgentsTab({super.key, this.showHeader = true});
+
+  /// Whether the grid renders its own 'agents' heading. The agents section
+  /// wrapper (AgentsSurface) already carries the section title + headcounts,
+  /// so its activity tab passes false to avoid a duplicate heading.
+  final bool showHeader;
 
   @override
   ConsumerState<AgentsTab> createState() => _AgentsTabState();
@@ -428,12 +433,13 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
       children: [
         Row(
           children: [
-            Text(
-              'agents',
-              style: CyberpunkTypography.headlineMedium.copyWith(
-                color: CyberpunkColors.orangePrimary,
+            if (widget.showHeader)
+              Text(
+                'agents',
+                style: CyberpunkTypography.headlineMedium.copyWith(
+                  color: CyberpunkColors.orangePrimary,
+                ),
               ),
-            ),
             const Spacer(),
             IconButton(
               tooltip: 'refresh employees',
