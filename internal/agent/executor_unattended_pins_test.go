@@ -47,6 +47,8 @@ var unattendedDocumentWriterNames = []string{
 var unattendedDeniedNames = append([]string{
 	"shell", "file_write", "file_edit", "file_delete", "remember",
 	"schedule_create", "cron_create", "job_start", "job_stop",
+	// C-06: a read-only job cannot hand work to a child at all.
+	"delegate_task",
 }, append(unattendedSchedulingMutationNames, unattendedDocumentWriterNames...)...)
 
 // unattendedReadOnlyNames are tools a read-only posture keeps callable
@@ -220,6 +222,75 @@ func TestUnattended_WorkspaceWriteJailsDocumentWriters(t *testing.T) {
 		}
 		if *calls != 0 {
 			t.Errorf("%s: file_path-alias write ran %d times, want 0", name, *calls)
+		}
+	}
+}
+
+// TestUnattended_DelegatePostureGate is the C-06 pin (bughunt 2026-12-27):
+// delegate_task is the posture-escape seam. Read-only denies it outright.
+// Workspace-write admits only the IN-PROCESS child shapes (spawn/fork —
+// which inherit the posture context, so the child's own tool calls stay
+// jailed) and refuses every out-of-process shape: mode "acp" (an external
+// harness executing its own tools), any unrecognized mode, and an
+// unrecognized delegate_context (fail closed).
+func TestUnattended_DelegatePostureGate(t *testing.T) {
+	root := t.TempDir()
+	roCtx := unattendedCtx(tools.UnattendedPosture{Source: "scheduler", Permission: "read-only"})
+	wwCtx := unattendedCtx(tools.UnattendedPosture{Source: "scheduler", Permission: "workspace-write", SessionRoot: root})
+
+	// Read-only: refused outright, body never runs.
+	e, calls := newUnattendedTestExecutorNamed(t, "delegate_task")
+	res := e.Execute(roCtx, stubUnattendedCall("delegate_task", map[string]any{
+		"agent_id": "coder", "message": "write anywhere you like",
+	}))
+	if res.Success {
+		t.Error("read-only posture allowed delegate_task")
+	}
+	if res.Error != "tool_not_permitted_unattended_read_only" {
+		t.Errorf("read-only delegate refusal = %q, want the frozen read-only token", res.Error)
+	}
+	if *calls != 0 {
+		t.Errorf("read-only delegate ran %d times, want 0", *calls)
+	}
+
+	// Workspace-write, in-process child shapes: allowed (the child inherits
+	// the posture ctx, so its writes stay jailed).
+	inProcess := []map[string]any{
+		{"agent_id": "coder", "message": "m"},
+		{"agent_id": "coder", "message": "m", "delegate_context": "task"},
+		{"agent_id": "coder", "message": "m", "delegate_context": "full"},
+		{"agent_id": "coder", "message": "m", "mode": "spawn"},
+		{"agent_id": "coder", "message": "m", "mode": "fork"},
+	}
+	for _, args := range inProcess {
+		e, calls := newUnattendedTestExecutorNamed(t, "delegate_task")
+		res := e.Execute(wwCtx, stubUnattendedCall("delegate_task", args))
+		if !res.Success {
+			t.Errorf("in-process delegate %v refused: %s", args, res.Error)
+		}
+		if *calls != 1 {
+			t.Errorf("in-process delegate %v ran %d times, want 1", args, *calls)
+		}
+	}
+
+	// Workspace-write, out-of-process shapes: refused before execution.
+	outOfProcess := []map[string]any{
+		{"agent_id": "coder", "message": "m", "mode": "acp"},
+		{"agent_id": "coder", "message": "m", "delegate_mode": "acp"},
+		{"agent_id": "coder", "message": "m", "delegate_context": "acp"},
+		{"agent_id": "coder", "message": "m", "mode": "bogus"},
+	}
+	for _, args := range outOfProcess {
+		e, calls := newUnattendedTestExecutorNamed(t, "delegate_task")
+		res := e.Execute(wwCtx, stubUnattendedCall("delegate_task", args))
+		if res.Success {
+			t.Errorf("out-of-process delegate %v allowed under workspace-write", args)
+		}
+		if !strings.Contains(res.Error, "unattended delegate requires an in-process child") {
+			t.Errorf("out-of-process delegate %v refusal = %q, want the in-process-child reason", args, res.Error)
+		}
+		if *calls != 0 {
+			t.Errorf("out-of-process delegate %v ran %d times, want 0", args, *calls)
 		}
 	}
 }

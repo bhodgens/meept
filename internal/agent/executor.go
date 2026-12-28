@@ -308,6 +308,42 @@ var unattendedReadOnlyDeniedTools = map[string]bool{
 	// NAME; leaving them out made "read-only" a file-WRITE posture.
 	"spreadsheet_write": true, "office_docx": true,
 	"office_pptx": true, "office_workbook": true,
+	// C-06 (bughunt 2026-12-27): a read-only job cannot hand its work to
+	// a child at all — the in-process child would only re-hit this same
+	// deny, and the acp child (an external process running its own
+	// tools) escapes every posture this gate enforces.
+	"delegate_task": true,
+}
+
+// unattendedDelegateInProcessModes is the DelegateRequest.Mode vocabulary
+// (internal/agent/delegate.go:560-570 — "spawn"|"fork"|"acp", empty defaults
+// to spawn) that keeps the child INSIDE this process, where the tool-context
+// posture it inherits still binds its tools. "acp" is the escape: delegate.go
+// runChild routes Mode=="acp" to runACPChild, an external harness that
+// executes its own tools.
+var unattendedDelegateInProcessModes = map[string]bool{
+	"": true, "spawn": true, "fork": true,
+}
+
+// unattendedDelegateChildMode resolves the mode a delegate_task call will
+// run its child under. The tool's own schema exposes no mode argument: it
+// maps delegate_context ("full"|"task") onto fork|spawn (platform.go
+// executeAsync). The DelegateRequest mode keys are still read first so a
+// future/other surface cannot smuggle "acp" past this gate, and an
+// unrecognized delegate_context fails closed as its own (non-in-process)
+// mode.
+func unattendedDelegateChildMode(args map[string]any) string {
+	if m := firstNonEmptyArg(args, "mode", "delegate_mode"); m != "" {
+		return m
+	}
+	switch ctxMode, _ := args["delegate_context"].(string); ctxMode {
+	case "full":
+		return "fork"
+	case "", "task":
+		return "spawn"
+	default:
+		return ctxMode
+	}
 }
 
 // unattendedWorkspaceWriteJailedTools is the filesystem/shell mutation set
@@ -342,6 +378,8 @@ var unattendedWorkspaceWriteJailedTools = map[string]bool{
 //   - "permission denied: <fence reason>"      (workspace-write jail)
 //   - "permission denied: no session root recorded for this job"
 //     (workspace-write with an empty persisted root — fail-closed)
+//   - "permission denied: unattended delegate requires an in-process child
+//     (mode %q)"                                   (C-06 out-of-process delegate)
 func (e *Executor) checkUnattendedPosture(ctx context.Context, p tools.UnattendedPosture, toolName string, args map[string]any) *ExecutionResult {
 	if p.Source != "scheduler" {
 		return nil
@@ -355,6 +393,21 @@ func (e *Executor) checkUnattendedPosture(ctx context.Context, p tools.Unattende
 		}
 		return nil
 	case "workspace-write":
+		// C-06 (bughunt 2026-12-27): a postured job may delegate only to
+		// an IN-PROCESS child. A spawn/fork child inherits this tool
+		// context through the manager's WithoutCancel value chain, so the
+		// posture keeps binding the child's own tool calls; an acp child
+		// (delegate.go runChild -> runACPChild) is an external harness
+		// executing its own tools, where no ctx-value jail can reach —
+		// deny it rather than hand a postured job an unbounded writer.
+		// An unrecognized mode fails closed as out-of-process.
+		if toolName == "delegate_task" {
+			if mode := unattendedDelegateChildMode(args); !unattendedDelegateInProcessModes[mode] {
+				return &ExecutionResult{Success: false,
+					Error: fmt.Sprintf("permission denied: unattended delegate requires an in-process child (mode %q)", mode)}
+			}
+			return nil
+		}
 		if !unattendedWorkspaceWriteJailedTools[toolName] {
 			return nil
 		}
