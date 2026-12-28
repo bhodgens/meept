@@ -60,6 +60,13 @@ type Client struct {
 	initialized bool   // C2 handshake done (initialize + notifications/initialized)
 	sessionID   string // echoed Mcp-Session-Id, when the server supplies one
 
+	// initMu serializes the C2 handshake itself (A10): initialize is
+	// check-then-act, so without it two concurrent first calls both
+	// handshake and the losing session id breaks in-flight requests.
+	// Lock order: initMu BEFORE mu, never the reverse (post and
+	// resetInit take mu alone).
+	initMu sync.Mutex
+
 	nextID atomic.Int64
 
 	brk *breaker // C3 fail-open breaker (breaker.go)

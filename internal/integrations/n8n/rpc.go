@@ -82,15 +82,23 @@ type initResult struct {
 }
 
 // initialize performs the C2 handshake: initialize request followed by the
-// notifications/initialized notification. Guarded by c.mu; concurrent
-// method calls initialize once.
+// notifications/initialized notification. Single-flight (A10): initMu is
+// held across the whole handshake, so concurrent first callers serialize
+// and every loser observes initialized==true instead of handshaking a
+// second time (which would overwrite the winner's Mcp-Session-Id and break
+// every request already in flight on it). c.mu still guards
+// initialized/sessionID for the short read+write windows; initMu is always
+// taken first, so the post() path (c.mu only) can never deadlock here.
 func (c *Client) initialize(ctx context.Context) error {
+	c.initMu.Lock()
+	defer c.initMu.Unlock()
+
 	c.mu.Lock()
-	if c.initialized {
-		c.mu.Unlock()
+	done := c.initialized
+	c.mu.Unlock()
+	if done {
 		return nil
 	}
-	c.mu.Unlock()
 
 	params := map[string]any{
 		"protocolVersion": protocolVersion,
@@ -117,8 +125,13 @@ func (c *Client) initialize(ctx context.Context) error {
 }
 
 // resetInit clears the handshake flag so the next call re-initializes (used
-// after a transport failure so a restarted n8n instance recovers).
+// after a transport failure so a restarted n8n instance recovers). It takes
+// initMu too: a reset that landed mid-handshake would be erased by the
+// handshake's own initialized=true write, leaving the caller retrying on
+// the session it just invalidated.
 func (c *Client) resetInit() {
+	c.initMu.Lock()
+	defer c.initMu.Unlock()
 	c.mu.Lock()
 	c.initialized = false
 	c.mu.Unlock()
