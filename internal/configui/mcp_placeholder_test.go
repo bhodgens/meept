@@ -76,8 +76,10 @@ func TestSaveMCPServersConfig_KeepsPlaceholders_Pin(t *testing.T) {
 	// headers drilldown rendered MASKED (the "***" persistence hazard)
 	headerItems := buildMaskedMapStringStringItems(srv.Headers)
 	headersField := NewMapStringStringDrilldownField("headers", "headers", "servers.n8n.headers", headerItems)
-	// env drilldown rendered with the EXPANDED display values (hazard)
-	envItems := buildMapStringStringItems(srv.Env)
+	// env drilldown rendered MASKED too (A1/B-M1: env values are
+	// credential-shaped, same as headers — the display must never expand
+	// them; the #332 merge keeps the placeholder on untouched saves).
+	envItems := buildMaskedMapStringStringItems(srv.Env)
 	envField := NewMapStringStringDrilldownField("env", "env vars", "servers.n8n.env", envItems)
 
 	// User edits only the URL.

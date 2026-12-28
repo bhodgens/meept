@@ -72,8 +72,10 @@ func decodeStepToolCallsResponse(t *testing.T, body []byte) (map[string]any, []t
 }
 
 // T4 route: happy path returns the seeded step-row ledger; unknown step ->
-// 404; step with no conversation and no calls -> empty calls array + source
-// "step-conversation"; session-store fallback maps persisted tool calls.
+// 404; step with no conversation and no calls -> empty calls array; the
+// source field reports the REAL provenance (A5, bughunt 2026-12-27):
+// "step-ledger" when the step row's ledger served the calls (even when it is
+// empty) and "session-fallback" when the session-store fallback did.
 func TestStepToolCallsRoute(t *testing.T) {
 	t.Run("happy path returns step ledger", func(t *testing.T) {
 		srv, taskReg, _ := newStepToolCallsHarness(t)
@@ -101,8 +103,8 @@ func TestStepToolCallsRoute(t *testing.T) {
 		if checks["conversation_id"] != step.ConversationID {
 			t.Errorf("conversation_id = %v, want %s", checks["conversation_id"], step.ConversationID)
 		}
-		if checks["source"] != "step-conversation" {
-			t.Errorf("source = %v, want step-conversation", checks["source"])
+		if checks["source"] != "step-ledger" {
+			t.Errorf("source = %v, want step-ledger (persisted ledger served the calls)", checks["source"])
 		}
 		if len(calls) != 2 {
 			t.Fatalf("calls = %d, want 2: %s", len(calls), w.Body.String())
@@ -143,8 +145,10 @@ func TestStepToolCallsRoute(t *testing.T) {
 			t.Errorf("body %s must serialize calls as an empty array", w.Body.String())
 		}
 		checks, calls := decodeStepToolCallsResponse(t, w.Body.Bytes())
-		if checks["source"] != "step-conversation" {
-			t.Errorf("source = %v, want step-conversation", checks["source"])
+		// No fallback ran (no conversation), so the (empty) step ledger is
+		// the provenance — never the fallback label.
+		if checks["source"] != "step-ledger" {
+			t.Errorf("source = %v, want step-ledger (empty step ledger, no fallback)", checks["source"])
 		}
 		if checks["conversation_id"] != "" {
 			t.Errorf("conversation_id = %v, want empty", checks["conversation_id"])
@@ -184,8 +188,10 @@ func TestStepToolCallsRoute(t *testing.T) {
 			t.Fatalf("status = %d, want 200 (body: %s)", w.Code, w.Body.String())
 		}
 		checks, calls := decodeStepToolCallsResponse(t, w.Body.Bytes())
-		if checks["source"] != "step-conversation" {
-			t.Errorf("source = %v, want step-conversation", checks["source"])
+		// The fallback lane served these rows: the wire must say so instead
+		// of replaying the step-ledger constant (A5).
+		if checks["source"] != "session-fallback" {
+			t.Errorf("source = %v, want session-fallback (session-store fallback served the calls)", checks["source"])
 		}
 		if checks["conversation_id"] != sess.ConversationID {
 			t.Errorf("conversation_id = %v, want %s", checks["conversation_id"], sess.ConversationID)

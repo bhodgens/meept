@@ -35,7 +35,7 @@ func buildMCPServerItems(servers []mcp.ServerConfig) []DrilldownItem {
 			NewTextField("command", "command", strings.Join(s.Command, ", ")),
 		}
 		if len(s.Env) > 0 {
-			fields = append(fields, NewMapStringStringDrilldownField("env", "env vars", "env", buildMapStringStringItems(s.Env)))
+			fields = append(fields, NewMapStringStringDrilldownField("env", "env vars", "env", buildMaskedMapStringStringItems(s.Env)))
 		}
 		if len(s.Headers) > 0 {
 			fields = append(fields, NewMapStringStringDrilldownField("headers", "headers", "headers", buildMaskedMapStringStringItems(s.Headers)))
@@ -47,9 +47,10 @@ func buildMCPServerItems(servers []mcp.ServerConfig) []DrilldownItem {
 
 // buildMaskedMapStringStringItems renders a map drilldown like
 // buildMapStringStringItems but with every VALUE replaced by "***" —
-// MCP header values are credential-shaped (bearer tokens, API keys) and
-// must not appear expanded in the config UI (F4-mask read-side, plan
-// 20261224-n8n-promotion). KEY names stay visible.
+// MCP header AND env values are credential-shaped (bearer tokens, API
+// keys, GITHUB_TOKEN/SLACK_BOT_TOKEN style env vars) and must not appear
+// expanded in the config UI (F4-mask read-side, plan 20261224-n8n-promotion;
+// env half added by bughunt 2026-12-27 A1/B-M1). KEY names stay visible.
 //
 // Saving is safe since #332: saveMCPServersConfig merges map drilldowns
 // into the placeholder-preserving on-disk config and only takes a key's

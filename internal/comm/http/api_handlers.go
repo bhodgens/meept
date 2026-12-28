@@ -1458,7 +1458,11 @@ func serviceInnerErrorMessage(err error) string {
 // RunNow owns every guard (overlap, C4 delivery floor); this handler only
 // classifies the error text into the frozen status matrix:
 // 200 success, 404 job not found, 409 state conflict (already running /
-// floor refusal), 500 anything else.
+// floor refusal), 503 scheduler not running (shutdown or not yet started —
+// a retryable not-available condition, A7 bughunt 2026-12-27), 500 anything
+// else. The mapping is substring-based because Scheduler.RunNow returns
+// plain errors (checked: internal/scheduler exports no typed error for
+// these guards), so internal/scheduler's pinned texts are the contract.
 func (s *Server) handleSchedulerRunJob(w http.ResponseWriter, r *http.Request) {
 	if s.services == nil || s.services.Scheduler == nil {
 		s.writeError(w, http.StatusServiceUnavailable, "scheduler service not available")
@@ -1482,6 +1486,10 @@ func (s *Server) handleSchedulerRunJob(w http.ResponseWriter, r *http.Request) {
 			// State conflict the client can retry later (overlap guard or
 			// the C4 floor refusal landing in branch 01).
 			code = http.StatusConflict
+		case strings.Contains(inner, "scheduler not running"):
+			// Not-available: shutdown in progress or never started. Retryable
+			// once the daemon is up — a 503, not a 500 (A7).
+			code = http.StatusServiceUnavailable
 		}
 		if code == http.StatusInternalServerError {
 			s.logger.Error("scheduler run-now failed", "job_id", id, "error", err)
@@ -1730,15 +1738,19 @@ func maskCredential(cred string) string {
 	return strings.Repeat("*", len(cred)-4) + cred[len(cred)-4:]
 }
 
-// maskMCPHeadersInResponse re-encodes an mcp.* RPC result through a generic
-// JSON view and replaces every server config's headers VALUES with "***".
+// maskMCPServerSecretsInResponse re-encodes an mcp.* RPC result through a
+// generic JSON view and replaces every server config's credential-bearing
+// VALUES — headers AND env — with "***".
 // MCP header values are credential-shaped by nature (Authorization bearer
-// tokens, API keys) — the read-side surfaces must never serve them
-// (F4-mask, plan 20261224-n8n-promotion). Header KEY names stay visible so
-// operators can still see what auth a server uses; nil/absent headers pass
-// through. Any shape the walker doesn't understand is returned unchanged:
-// masking is best-effort and never turns a listing into a request failure.
-func maskMCPHeadersInResponse(result any) any {
+// tokens, API keys) and stdio servers keep the same secrets in env
+// (GITHUB_TOKEN, SLACK_BOT_TOKEN, BRAVE_API_KEY, ...), so the read-side
+// surfaces must never serve either map's values (F4-mask, plan
+// 20261224-n8n-promotion; A1/B-M1 bughunt 2026-12-27 closed the env half).
+// KEY names stay visible so operators can still see which auth a server
+// uses; nil/absent maps pass through. Any shape the walker doesn't
+// understand is returned unchanged: masking is best-effort and never turns
+// a listing into a request failure.
+func maskMCPServerSecretsInResponse(result any) any {
 	data, err := json.Marshal(result)
 	if err != nil {
 		return result
@@ -1747,30 +1759,32 @@ func maskMCPHeadersInResponse(result any) any {
 	if err := json.Unmarshal(data, &generic); err != nil {
 		return result
 	}
-	maskMCPConfigHeaders(generic)
+	maskMCPConfigSecrets(generic)
 	return generic
 }
 
-// maskMCPConfigHeaders walks a decoded JSON tree and blanks the values of
-// any object's "config"->"headers" map. Recurses into nested objects and
-// arrays so it covers both the {"servers": [...]} list envelope and a bare
-// ServerStatusEntry (mcp.set_enabled reply).
-func maskMCPConfigHeaders(v any) {
+// maskMCPConfigSecrets walks a decoded JSON tree and blanks the values of
+// any object's "config"->"headers" and "config"->"env" maps. Recurses into
+// nested objects and arrays so it covers both the {"servers": [...]} list
+// envelope and a bare ServerStatusEntry (mcp.set_enabled reply).
+func maskMCPConfigSecrets(v any) {
 	switch node := v.(type) {
 	case map[string]any:
 		if cfg, ok := node["config"].(map[string]any); ok {
-			if hdrs, ok := cfg["headers"].(map[string]any); ok {
-				for k := range hdrs {
-					hdrs[k] = "***"
+			for _, field := range []string{"headers", "env"} {
+				if vals, ok := cfg[field].(map[string]any); ok {
+					for k := range vals {
+						vals[k] = "***"
+					}
 				}
 			}
 		}
 		for _, child := range node {
-			maskMCPConfigHeaders(child)
+			maskMCPConfigSecrets(child)
 		}
 	case []any:
 		for _, child := range node {
-			maskMCPConfigHeaders(child)
+			maskMCPConfigSecrets(child)
 		}
 	}
 }
@@ -3383,8 +3397,12 @@ func (s *Server) handleProjectRebind(w http.ResponseWriter, r *http.Request) {
 // the session messages store's tool calls through the same service query
 // GET /api/v1/sessions/{id}/messages include_tool_calls uses. Session tool
 // calls have no measured duration/size, so result_size=0 and duration_ms=0
-// with args_summary bounded from the raw arguments. Unknown step -> 404;
-// step with no conversation and no calls -> empty calls array.
+// with args_summary bounded from the raw arguments. The response's "source"
+// field names the lane that served the calls: "step-ledger" for the step
+// row's persisted ledger (including an empty ledger) and "session-fallback"
+// when the session-store fallback supplied rows (A5, bughunt 2026-12-27).
+// Unknown step -> 404; step with no conversation and no calls -> empty calls
+// array.
 func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
 	if s.services == nil || s.services.Task == nil {
 		s.writeError(w, http.StatusServiceUnavailable, "task service not available")
@@ -3415,6 +3433,11 @@ func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
 
 	calls := make([]task.StepToolCall, 0, len(step.ToolCalls))
 	calls = append(calls, step.ToolCalls...)
+	// source reports WHICH lane served the calls (A5, bughunt 2026-12-27).
+	// The two lanes differ in meaning: fallback rows carry no measured
+	// duration/size (both 0), so a client that shows timings must be able to
+	// tell them apart instead of trusting a constant.
+	source := "step-ledger"
 
 	if len(calls) == 0 && step.ConversationID != "" && s.services.Session != nil {
 		sess, serr := s.services.Session.GetSessionByConversationID(r.Context(), services.GetSessionByConversationIDRequest{
@@ -3440,6 +3463,10 @@ func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
 						Timestamp:   tc.Timestamp,
 					})
 				}
+				if len(tcs) > 0 {
+					// The fallback actually served these rows: report it.
+					source = "session-fallback"
+				}
 			}
 		}
 	}
@@ -3448,7 +3475,7 @@ func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
 		"step_id":         step.ID,
 		"conversation_id": step.ConversationID,
 		"calls":           calls,
-		"source":          "step-conversation",
+		"source":          source,
 	})
 }
 
@@ -4289,7 +4316,7 @@ func (s *Server) handleMCPServersList(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.writeJSON(w, http.StatusOK, maskMCPHeadersInResponse(result))
+	s.writeJSON(w, http.StatusOK, maskMCPServerSecretsInResponse(result))
 }
 
 // handleMCPServerSetEnabled handles PUT /api/v1/mcp/servers/{name}/enabled.
@@ -4321,7 +4348,7 @@ func (s *Server) handleMCPServerSetEnabled(w http.ResponseWriter, r *http.Reques
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.writeJSON(w, http.StatusOK, maskMCPHeadersInResponse(result))
+	s.writeJSON(w, http.StatusOK, maskMCPServerSecretsInResponse(result))
 }
 
 // handleCompressionStats handles GET /api/v1/compression/stats.

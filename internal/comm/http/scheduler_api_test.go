@@ -535,3 +535,56 @@ func TestSchedulerRoutesDispatch(t *testing.T) {
 		t.Fatalf("POST run via mux: status = %d (body %s)", w.Code, w.Body)
 	}
 }
+
+// TestSchedulerRunJobSchedulerNotRunningIs503 pins the A7 (bughunt
+// 2026-12-27) status mapping: Scheduler.RunNow answers "scheduler not
+// running" while the daemon is shutting down (or before Start), and the run
+// route classified only "already running" / "delivery floor active" — so a
+// retryable not-available condition surfaced as 500. It must map to 503.
+//
+// Non-vacuous by construction: before the fix this exact request answered 500
+// (and logged an Error), so the == 503 assertion fails.
+func TestSchedulerRunJobSchedulerNotRunningIs503(t *testing.T) {
+	// A scheduler that was never started: RunNow's running gate refuses
+	// every id before it ever consults the job table, exactly like the
+	// shutdown path.
+	sched, err := scheduler.NewScheduler(
+		config.SchedulerConfig{Enabled: true},
+		bus.New(bus.DefaultConfig(), slog.New(slog.DiscardHandler)),
+		scheduler.WithDataDir(t.TempDir()),
+		scheduler.WithLogger(slog.New(slog.DiscardHandler)),
+	)
+	if err != nil {
+		t.Fatalf("NewScheduler: %v", err)
+	}
+	s := &Server{
+		services: &services.ServiceRegistry{Scheduler: services.NewSchedulerService(sched)},
+		logger:   discardLogger(),
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/scheduler/jobs/any-job/run", nil)
+	req.SetPathValue("id", "any-job")
+	w := httptest.NewRecorder()
+	s.handleSchedulerRunJob(w, req)
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503 (body %s)", w.Code, w.Body)
+	}
+	if w.Code == http.StatusConflict {
+		t.Fatalf("not-running must not be reported as a 409 state conflict")
+	}
+	var env struct {
+		Success bool   `json:"success"`
+		JobID   string `json:"job_id"`
+		Error   string `json:"error"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode: %v (body %s)", err, w.Body)
+	}
+	if env.Success || env.JobID != "any-job" {
+		t.Errorf("envelope = %+v, want success=false + job_id", env)
+	}
+	if !strings.Contains(env.Error, "scheduler not running") {
+		t.Errorf("error = %q, want the verbatim RunNow text (inner message)", env.Error)
+	}
+}
