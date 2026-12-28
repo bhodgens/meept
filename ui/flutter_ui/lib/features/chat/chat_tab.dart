@@ -8,36 +8,13 @@ import 'chat_view.dart';
 /// [sessionId] MUST be a real server-side session ID — never a fabricated
 /// fallback like `'default'`.  Callers without an active session should
 /// render a placeholder instead (see [TabContent]).
-class ChatTab extends ConsumerStatefulWidget {
+class ChatTab extends ConsumerWidget {
   final String sessionId;
 
   const ChatTab({super.key, required this.sessionId});
 
   @override
-  ConsumerState<ChatTab> createState() => _ChatTabState();
-}
-
-class _ChatTabState extends ConsumerState<ChatTab> {
-  @override
-  void initState() {
-    super.initState();
-    debugPrint(
-      '[session-debug] ChatTab.initState sessionId=${widget.sessionId}',
-    );
-  }
-
-  @override
-  void didUpdateWidget(ChatTab oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    debugPrint(
-      '[session-debug] ChatTab.didUpdateWidget old=${oldWidget.sessionId} new=${widget.sessionId}',
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    debugPrint('[session-debug] ChatTab.build sessionId=${widget.sessionId}');
-
-    return ChatView(sessionId: widget.sessionId);
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ChatView(sessionId: sessionId);
   }
 }

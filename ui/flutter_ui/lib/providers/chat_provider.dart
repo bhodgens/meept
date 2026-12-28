@@ -4,7 +4,7 @@ import 'dart:convert';
 /// Timeout for _isSending flag to prevent permanent lockout
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/client_config_parse.dart';
 import '../models/api_models.dart';
@@ -123,9 +123,6 @@ Map<String, dynamic>? _tryParseConfirmationJson(String text) {
   return null;
 }
 
-/// Maximum number of messages to keep in memory
-const int _maxMessages = 500;
-
 /// Default liveness timeout for pending async turns (async-turn-migration
 /// leaf 05): a pending turn with no terminal event for this long is marked
 /// stalled. Stalled is NOT terminal — a late turn.terminal event still
@@ -143,6 +140,19 @@ const _unset = Object();
 const _progressUnset = Object();
 const _confirmUnset = Object();
 const _thinkingUnset = Object();
+
+/// Id prefixes for transcript entries this client mints locally: notices,
+/// system/error frames, plan-notification bubbles, and turn-terminal reply
+/// bubbles. The daemon never persists them under the same id, so a history
+/// snapshot replace must carry them across (TUI parity:
+/// `preserveLocalNotices` in internal/tui/models/chat.go).
+const List<String> _clientOnlyIdPrefixes = [
+  'notice_',
+  'system_',
+  'error_',
+  'plan_',
+  'turn_',
+];
 
 /// Send endpoint type — distinct route for normal, steer, and follow-up messages.
 enum _SendEndpoint { normal, steer, followUp }
@@ -266,16 +276,12 @@ class ChatState {
     int? lateFailureCount,
     Map<String, PlanNotificationData>? planNotifications,
   }) {
-    // Limit messages to prevent memory leaks
-    List<ChatMessage> limitedMessages = messages ?? this.messages;
-    if (limitedMessages.length > _maxMessages) {
-      // Keep only the most recent messages
-      limitedMessages = limitedMessages.sublist(
-        limitedMessages.length - _maxMessages,
-      );
-    }
+    // No transcript cap here: the message list is a contiguous window of the
+    // session history (older pages are prepended by [loadOlderMessages]), so
+    // trimming the oldest entries silently discarded the very pages the user
+    // scrolled up to read. The window is bounded by pagination instead.
     return ChatState(
-      messages: limitedMessages,
+      messages: messages ?? this.messages,
       isLoading: isLoading ?? this.isLoading,
       isAgentProcessing: isAgentProcessing ?? this.isAgentProcessing,
       error: identical(error, _unset) ? this.error : error as String?,
@@ -425,6 +431,28 @@ class ChatNotifier extends StateNotifier<ChatState> {
   final Map<String, Timer> _livenessTimers = {};
   int _loadGeneration = 0;
 
+  /// Reconnect watcher (see [_initWebSocket]).
+  StreamSubscription<bool>? _connectionSubscription;
+
+  /// True while a [loadMessages] history fetch is in flight. Keeps
+  /// [loadOlderMessages] from racing a window rebuild.
+  bool _historyLoadInFlight = false;
+
+  /// True once a history load has completed successfully since the last
+  /// local `/clear`. A reconnect refresh only fires for a session whose
+  /// history is loaded (or whose initial load failed and left nothing).
+  bool _hasLoadedHistory = false;
+
+  /// True after a local [clearMessages]: a reconnect must not silently
+  /// re-fetch the server transcript and undo the clear. Lifted by the next
+  /// explicit [loadMessages] call.
+  bool _suppressReconnectRefresh = false;
+
+  /// Ids of optimistic local user bubbles appended by this notifier. They
+  /// are client-only until the server-persisted copy appears in a snapshot,
+  /// so a refresh carries them across the snapshot replace.
+  final Set<String> _localUserMessageIds = <String>{};
+
   /// Prevents duplicate message sends from rapid button taps
   bool _isSending = false;
 
@@ -446,6 +474,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
   /// Whether older messages exist that [loadOlderMessages] can fetch.
   bool get hasMoreHistory => _hasMoreHistory;
   bool get isLoadingOlder => _isLoadingOlder;
+
+  /// Test seam: whether a history fetch is currently in flight (and would
+  /// therefore keep [loadOlderMessages] locked out).
+  @visibleForTesting
+  bool get debugHistoryLoadInFlight => _historyLoadInFlight;
 
   /// Timer to reset _isSending flag if it gets stuck (safety mechanism)
   Timer? _sendingTimeoutTimer;
@@ -513,6 +546,40 @@ class ChatNotifier extends StateNotifier<ChatState> {
   /// Initialize WebSocket connection and subscribe to chat messages
   void _initWebSocket() {
     websocket.connect();
+    // Reconnect reconciliation: frames emitted while the socket was down are
+    // persisted server-side, so a reconnect can leave the transcript missing
+    // the messages sent during the outage. Refresh (non-destructively) when
+    // the connection comes back. The FIRST connect is not a reconnect — the
+    // constructor's own load owns a healthy startup, so a first connect
+    // swallows the refresh when history is already loaded. It DOES retry
+    // when that initial load failed (nothing loaded, error set, no fetch in
+    // flight): otherwise a failed startup would never be retried.
+    bool? wasConnected;
+    bool hasConnectedOnce = false;
+    _connectionSubscription = websocket.connectionStream.listen((connected) {
+      if (_disposed) return;
+      final previous = wasConnected;
+      wasConnected = connected;
+      if (!connected) return;
+      final firstConnect = !hasConnectedOnce;
+      hasConnectedOnce = true;
+      // Only a real transition from disconnected is a connect/reconnect
+      // signal (a replayed "connected" on listen is not).
+      if (previous != false) return;
+      // Never race an in-flight history fetch, and never undo a local
+      // `/clear` (suppressed until an explicit loadMessages call).
+      if (_historyLoadInFlight || _suppressReconnectRefresh) return;
+      // Refresh when history is loaded, or when the initial load failed /
+      // produced an empty transcript with no error (e.g. daemon was down at
+      // startup and came up on this connect).
+      final needsRefresh =
+          _hasLoadedHistory || state.error != null || state.messages.isEmpty;
+      if (!needsRefresh) return;
+      // A healthy startup already has its history; the constructor's own
+      // load owns that first connect.
+      if (firstConnect && _hasLoadedHistory) return;
+      unawaited(loadMessages());
+    });
   }
 
   /// Auto-load messages on provider creation. Separated from the
@@ -523,13 +590,24 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
   /// Load chat history for this session and subscribe to updates.
   /// sessionId is fixed at construction time via the .family provider.
+  ///
+  /// A refresh is NON-DESTRUCTIVE: messages already on screen stay visible
+  /// while the fetch runs (only a session with no loaded history shows the
+  /// loading placeholder), and a failed refresh keeps the transcript instead
+  /// of blanking it. Messages that arrive while the fetch is in flight (WS
+  /// deltas, optimistic sends, notices) are carried onto the fetched snapshot
+  /// — TUI parity with mergeFresherThanSnapshot — instead of being dropped by
+  /// the snapshot replace.
   Future<void> loadMessages() async {
     final generation = ++_loadGeneration;
+    // An explicit load re-enables reconnect refreshes after a local /clear.
+    _suppressReconnectRefresh = false;
 
-    // Clear messages while loading. copyWith (NOT a fresh ChatState): the
-    // F20 wipe class — a reload mid-turn must not drop pendingTurns, per
-    // the copyWith contract below (scopes-2 audit MED, 2026-09-18).
-    state = state.copyWith(messages: const [], isLoading: true, error: null);
+    // copyWith (NOT a fresh ChatState): the F20 wipe class — a reload
+    // mid-turn must not drop pendingTurns, per the copyWith contract below
+    // (scopes-2 audit MED, 2026-09-18). Keep the existing messages: a reload
+    // must never blank a transcript that is already rendered.
+    state = state.copyWith(isLoading: true, error: null);
 
     // Re-arm the WS subscriptions BEFORE the HTTP fetch, not after (L3).
     //
@@ -545,11 +623,25 @@ class ChatNotifier extends StateNotifier<ChatState> {
     // generation check below drops a result from a superseded load.
     _ensureSubscriptions();
 
+    // Snapshot what the transcript holds BEFORE the fetch so messages that
+    // arrive during the round trip can be told apart from pre-existing ones
+    // (identity compare: state updates replace instances, so objects that
+    // are still in the list are untouched pre-load messages).
+    final beforeObjects = Set<ChatMessage>.identity()..addAll(state.messages);
+    final beforeIds = {
+      for (final m in state.messages)
+        if (m.id.isNotEmpty) m.id,
+    };
+    // Paged-window bookkeeping in effect when the fetch started: a refresh
+    // must preserve pages the user already scrolled back to, which the
+    // newest-page snapshot alone cannot describe.
+    final priorOldestOffset = _oldestLoadedOffset;
+
     // Fetch messages from the HTTP API. The initial load grabs the LAST
     // page (most recent window) so huge sessions don't fetch everything;
     // older pages arrive via [loadOlderMessages] when the user scrolls up.
     const pageSize = 200;
-    var totalCount = 0;
+    _historyLoadInFlight = true;
     try {
       final page = await sdkClient.getMessagesPage(
         sessionId,
@@ -557,8 +649,9 @@ class ChatNotifier extends StateNotifier<ChatState> {
         limit: pageSize,
       );
       if (_disposed) return;
-      totalCount = page.total;
-      List<ChatMessage> messages;
+      final totalCount = page.total;
+      List<Map<String, dynamic>> rawMessages;
+      int oldestLoaded;
       if (totalCount > page.messages.length) {
         // Session has more history than one page: fetch the most recent
         // window. The API pages from the oldest message (ORDER BY id), so
@@ -570,29 +663,158 @@ class ChatNotifier extends StateNotifier<ChatState> {
           limit: pageSize,
         );
         if (_disposed) return;
-        messages = recent.messages
-            .map((m) => ChatMessage.fromBackendMessage(m))
-            .toList(growable: true);
-        _oldestLoadedOffset = offset;
+        rawMessages = recent.messages;
+        oldestLoaded = offset;
       } else {
-        messages = page.messages
-            .map((m) => ChatMessage.fromBackendMessage(m))
-            .toList(growable: true);
-        _oldestLoadedOffset = 0;
+        rawMessages = page.messages;
+        oldestLoaded = 0;
+      }
+      // A newer load (or a /clear) superseded this one while it was in
+      // flight: drop the result without touching the newer state.
+      if (generation != _loadGeneration) return;
+      final fetched = rawMessages
+          .map((m) => ChatMessage.fromBackendMessage(m))
+          .toList(growable: true);
+      final fetchedIds = {
+        for (final m in fetched)
+          if (m.id.isNotEmpty) m.id,
+      };
+      // --- Merge the snapshot without losing what the user already has ----
+      //
+      // 1. Older paged history: when pages above the newest window were
+      //    loaded before this refresh, the snapshot (newest pageSize rows)
+      //    cannot describe them. Keep the prefix that precedes the fetched
+      //    window, taken from the CURRENT list so an in-place update that
+      //    landed during the fetch is kept, and keep the oldest-loaded
+      //    offset anchored at the older page boundary. This applies both to
+      //    partially paged windows (priorOldestOffset > 0) and to a session
+      //    the user paged all the way back to offset 0 — the newest-200
+      //    snapshot still does not cover the older rows.
+      // 2. Snapshot messages updated in place during the fetch (same id,
+      //    fresher object) win over the stale snapshot copy.
+      // 3. Messages that arrived during the fetch are appended after the
+      //    snapshot (TUI parity: mergeFresherThanSnapshot), deduped by id
+      //    and — for client-only bubbles — against the server-persisted
+      //    copy the snapshot may already carry.
+      // 4. Client-only messages present before the refresh (notices,
+      //    system/error frames, plan bubbles, turn-terminal replies,
+      //    optimistic user bubbles) are carried across the snapshot replace
+      //    (TUI parity: preserveLocalNotices).
+      final current = state.messages;
+
+      var olderPrefix = const <ChatMessage>[];
+      final firstFetchedIdx = current.indexWhere(
+        (m) => m.id.isNotEmpty && fetchedIds.contains(m.id),
+      );
+      if (firstFetchedIdx > 0) {
+        olderPrefix = current.sublist(0, firstFetchedIdx);
+      }
+      final prefixObjects = Set<ChatMessage>.identity()..addAll(olderPrefix);
+
+      final inFlightUpdates = <String, ChatMessage>{};
+      for (final m in current) {
+        if (beforeObjects.contains(m)) continue;
+        if (m.id.isEmpty || !fetchedIds.contains(m.id)) continue;
+        inFlightUpdates[m.id] = m;
+      }
+      final mergedFetched = [
+        for (final f in fetched) inFlightUpdates[f.id] ?? f,
+      ];
+
+      // Server-persisted copies available to reconcile carried client-only
+      // bubbles against (one-to-one): snapshot rows that were not already on
+      // screen before this load. A row already in beforeIds is an older,
+      // possibly identical, message and must not absorb a fresh bubble.
+      final serverMatches = <String, List<ChatMessage>>{};
+      for (final f in mergedFetched) {
+        if (f.id.isNotEmpty && beforeIds.contains(f.id)) continue;
+        serverMatches.putIfAbsent(_logicalMessageKey(f), () => []).add(f);
+      }
+
+      final tail = <ChatMessage>[];
+      final tailIds = <String>{};
+      for (final m in current) {
+        if (prefixObjects.contains(m)) continue;
+        if (m.id.isNotEmpty && fetchedIds.contains(m.id)) continue;
+        if (!beforeObjects.contains(m)) {
+          // In-place update to a pre-existing message outside the snapshot:
+          // kept with the older prefix above when it belonged there; if not,
+          // the snapshot is the server truth and the row is gone.
+          if (m.id.isNotEmpty && beforeIds.contains(m.id)) continue;
+        } else if (!_isClientOnlyMessage(m)) {
+          // Pre-existing server row outside the fetched window: the snapshot
+          // is authoritative (server deleted it or shifted it out).
+          continue;
+        }
+        if (m.id.isNotEmpty && tailIds.contains(m.id)) continue;
+        if (_isClientOnlyMessage(m) &&
+            _consumeServerCounterpart(m, serverMatches)) {
+          continue;
+        }
+        if (m.id.isNotEmpty) tailIds.add(m.id);
+        tail.add(m);
+      }
+
+      if (olderPrefix.isNotEmpty) {
+        _oldestLoadedOffset = priorOldestOffset < oldestLoaded
+            ? priorOldestOffset
+            : oldestLoaded;
+      } else {
+        _oldestLoadedOffset = oldestLoaded;
       }
       _hasMoreHistory = _oldestLoadedOffset > 0;
-      if (_disposed || generation != _loadGeneration) return;
+      _hasLoadedHistory = true;
+      final merged = [...olderPrefix, ...mergedFetched, ...tail];
+      // Optimistic ids no longer on screen (their server copy landed, or a
+      // clear wiped them) need not be remembered.
+      final mergedIds = {for (final m in merged) m.id};
+      _localUserMessageIds.removeWhere((id) => !mergedIds.contains(id));
       // copyWith: keep pendingTurns — a history reload must not orphan
       // in-flight turns (scopes-2 audit MED, 2026-09-18).
-      state = state.copyWith(messages: messages, isLoading: false);
+      state = state.copyWith(messages: merged, isLoading: false, error: null);
     } catch (e) {
       if (_disposed) return;
-      state = state.copyWith(
-        messages: [],
-        isLoading: false,
-        error: e.toString(),
-      );
+      // A superseded load must not clobber the newer state (blank + error
+      // from a stale request).
+      if (generation != _loadGeneration) return;
+      // Keep any transcript already on screen; only an initial load (no
+      // messages yet) renders the unavailable placeholder under the banner.
+      state = state.copyWith(isLoading: false, error: e.toString());
+    } finally {
+      // Only the load that still owns the generation may clear the flag: a
+      // superseded load returning early must not clear it while the newer
+      // load is still in flight.
+      if (generation == _loadGeneration) _historyLoadInFlight = false;
     }
+  }
+
+  /// True when [message] is a client-side transcript entry the daemon never
+  /// persists under the same identity: local notices, system/error frames,
+  /// plan bubbles, turn-terminal replies, and optimistic user sends.
+  bool _isClientOnlyMessage(ChatMessage message) {
+    if (message.role == ChatMessage.noticeRole) return true;
+    for (final prefix in _clientOnlyIdPrefixes) {
+      if (message.id.startsWith(prefix)) return true;
+    }
+    return _localUserMessageIds.contains(message.id);
+  }
+
+  /// Logical identity used to reconcile a client-only bubble with the
+  /// server-persisted copy a snapshot may already contain (the ids differ:
+  /// local timestamp / prefixed id vs server row id).
+  static String _logicalMessageKey(ChatMessage message) =>
+      '${message.role}\u0000${message.content}';
+
+  /// Consume one snapshot copy matching [message] by role+content, if any.
+  /// One-to-one: each snapshot row can absorb at most one carried bubble.
+  bool _consumeServerCounterpart(
+    ChatMessage message,
+    Map<String, List<ChatMessage>> pool,
+  ) {
+    final matches = pool[_logicalMessageKey(message)];
+    if (matches == null || matches.isEmpty) return false;
+    matches.removeAt(0);
+    return true;
   }
 
   /// Arm (or keep) this notifier's three per-session WS subscriptions:
@@ -1136,6 +1358,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         timestamp: DateTime.now(),
         sessionId: sessionId,
       );
+      _localUserMessageIds.add(userMessage.id);
 
       final pending = PendingTurn(
         turnId: ack.turnId,
@@ -1461,10 +1684,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
         timestamp: DateTime.now(),
         sessionId: sessionId,
       );
+      _localUserMessageIds.add(userMessage.id);
       newMessages = [...state.messages, userMessage];
-      if (newMessages.length > _maxMessages) {
-        newMessages = newMessages.sublist(newMessages.length - _maxMessages);
-      }
     }
     // F20: state reconstructions on the send path must preserve
     // state.pendingTurns — copyWith keeps them, but a fresh ChatState(...)
@@ -1631,7 +1852,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
   /// a fetch is in flight or when no older pages exist. Returns true when
   /// new messages were prepended.
   Future<bool> loadOlderMessages() async {
-    if (_isLoadingOlder || !_hasMoreHistory || _disposed) return false;
+    if (_isLoadingOlder ||
+        _historyLoadInFlight ||
+        !_hasMoreHistory ||
+        _disposed) {
+      return false;
+    }
+    final generation = _loadGeneration;
     _isLoadingOlder = true;
     try {
       const pageSize = 200;
@@ -1650,11 +1877,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
         limit: pageSize,
       );
       if (_disposed) return false;
+      // A reload or /clear landed while this page was in flight: the page
+      // describes a window that no longer exists, so prepending it would
+      // resurrect wiped history or re-anchor the rebuilt window wrongly.
+      if (generation != _loadGeneration) return false;
       final allOlder = page.messages
           .map((m) => ChatMessage.fromBackendMessage(m))
           .toList(growable: false);
-      _oldestLoadedOffset = offset;
-      if (offset == 0) _hasMoreHistory = false;
       if (allOlder.isEmpty) {
         _hasMoreHistory = false;
         return false;
@@ -1664,6 +1893,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
       // loads land mid-page). Drop any messages already present.
       final loadedIds = {for (final m in state.messages) m.id};
       final older = allOlder.where((m) => !loadedIds.contains(m.id)).toList();
+      _oldestLoadedOffset = offset;
+      if (offset == 0) _hasMoreHistory = false;
       if (older.isEmpty) return false;
       // Prepend without touching isLoading/isAgentProcessing/error.
       state = state.copyWith(messages: [...older, ...state.messages]);
@@ -1778,10 +2009,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
         } else {
           newMessages = [...state.messages, message];
         }
-      }
-
-      if (newMessages.length > _maxMessages) {
-        newMessages = newMessages.sublist(newMessages.length - _maxMessages);
       }
 
       // Does this chat_message END a turn?  (bughunt wave H3)
@@ -1941,8 +2168,25 @@ class ChatNotifier extends StateNotifier<ChatState> {
   /// running for the retained turns, and any terminal already buffered for a
   /// tracked turn is drained by [_drainEarlyTerminals] on its arrival.
   void clearMessages() {
+    // Bump the generation so an in-flight history load cannot resurrect the
+    // wiped transcript when it lands, and drop the paged window bookkeeping
+    // that described the old transcript.
+    _loadGeneration++;
+    // The superseded load's finally block only clears the flag when its own
+    // generation still owns the load; since the bump above guarantees it
+    // will skip that, clear the flag here or loadOlderMessages (and the
+    // reconnect gate) would stay locked out.
+    _historyLoadInFlight = false;
+    _oldestLoadedOffset = 0;
+    _hasMoreHistory = false;
+    _hasLoadedHistory = false;
+    // A local clear must not be undone by the reconnect refresh: suppress it
+    // until an explicit loadMessages() call re-reads the transcript.
+    _suppressReconnectRefresh = true;
+    _localUserMessageIds.clear();
     state = state.copyWith(
       messages: const [],
+      isLoading: false,
       error: null,
       // Retained deliberately: pendingTurns (TUI parity), isAgentProcessing +
       // thinkingStartedAt (the turn is still running), currentProgress, and
@@ -1957,6 +2201,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
     _sendingTimeoutTimer?.cancel();
     _sendingTimeoutTimer = null;
     _cancelProcessingFallback();
+    _connectionSubscription?.cancel();
+    _connectionSubscription = null;
     _wsChatSubscription?.cancel();
     _wsChatSubscription = null;
     _progressSubscription?.cancel();

@@ -21,22 +21,6 @@ class ChatView extends ConsumerStatefulWidget {
 class _ChatViewState extends ConsumerState<ChatView> {
   bool _dialogShown = false;
 
-  @override
-  void initState() {
-    super.initState();
-    debugPrint(
-      '[session-debug] ChatView.initState sessionId=${widget.sessionId}',
-    );
-  }
-
-  @override
-  void didUpdateWidget(ChatView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    debugPrint(
-      '[session-debug] ChatView.didUpdateWidget old=${oldWidget.sessionId} new=${widget.sessionId}',
-    );
-  }
-
   /// Git branch of the project bound to the active session, or null.
   ///
   /// Path: session.projectId -> [projectStatusProvider] (the daemon's
@@ -57,7 +41,6 @@ class _ChatViewState extends ConsumerState<ChatView> {
 
   @override
   Widget build(BuildContext context) {
-    debugPrint('[session-debug] ChatView.build sessionId=${widget.sessionId}');
     // Listen for destructive-tool confirmation requests surfaced by the
     // ChatNotifier. When one arrives, show DestructiveConfirmationDialog
     // and forward the user's decision back via resolveConfirmation.

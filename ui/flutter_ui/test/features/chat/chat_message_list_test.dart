@@ -541,13 +541,6 @@ void main() {
         final list = tester.widget<ListView>(find.byType(ListView));
         expect(list.reverse, isTrue);
         expect(list.controller!.offset, 0.0);
-        final opacity = tester.widget<Opacity>(
-          find.ancestor(
-            of: find.byType(ListView),
-            matching: find.byType(Opacity),
-          ),
-        );
-        expect(opacity.opacity, 1.0);
         expect(
           find.textContaining('late message line 19', skipOffstage: false),
           findsOneWidget,

@@ -58,10 +58,33 @@ class ChatMessageList extends ConsumerStatefulWidget {
   ConsumerState<ChatMessageList> createState() => _ChatMessageListState();
 }
 
+/// ScrollController whose first position can be seeded per session.
+///
+/// A ListView creates its ScrollPosition from [initialScrollOffset] when it
+/// attaches, so overriding the getter lets the transcript mount directly at
+/// the remembered offset on its first frame. The previous design jumped to
+/// the offset after the first layout while the list was painted at
+/// `Opacity(0)`, which showed a blank pane for a frame on every switch to a
+/// session that had been scrolled.
+class _SeededScrollController extends ScrollController {
+  _SeededScrollController() : super(keepScrollOffset: false);
+
+  /// Offset the next attached scroll position starts at.
+  ///
+  /// Written only by [_ChatMessageListState._seedForSession] (and zeroed
+  /// when the transcript empties) — never by scroll handlers: a seed updated
+  /// on every scroll outlives the transcript it described, and a later
+  /// remount (e.g. the first message after `/clear`) would start the fresh
+  /// ListView at that stale offset, which Flutter does not clamp against the
+  /// new content extent.
+  double seed = 0;
+
+  @override
+  double get initialScrollOffset => seed;
+}
+
 class _ChatMessageListState extends ConsumerState<ChatMessageList> {
-  final ScrollController _scrollController = ScrollController(
-    keepScrollOffset: false,
-  );
+  final _SeededScrollController _scrollController = _SeededScrollController();
   final Map<String, GlobalKey> _messageKeys = {};
   final Map<String, int> _messageIndexById = {};
   bool _isAtBottom = true;
@@ -73,16 +96,34 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
   /// button visibility. _isAtBottom alone is a plain field the build
   /// method cannot observe.
   bool _showScrollToBottom = false;
-  int _previousMessageCount = 0;
 
-  /// Whether the remembered scroll offset for the current session has been
-  /// applied. The list stays hidden for the single layout frame it takes to
-  /// jump to that offset, so the first frame never flashes the wrong part of
-  /// the transcript.
-  bool _scrollRestored = false;
-  bool _restoreScheduled = false;
-  int _restoreRetryCount = 0;
-  String _restoredSessionId = '';
+  /// Message count seen on the previous build for the current session, used
+  /// to detect growth for follow mode. [_previousMessageSessionId] guards the
+  /// first build after a session swap so history arrival is never mistaken
+  /// for a new message.
+  int _previousMessageCount = 0;
+  String _previousMessageSessionId = '';
+
+  /// Bumped on every session swap. Async scroll callbacks (animations, refine
+  /// loops, find/pending-scroll post-frame callbacks) capture the epoch they
+  /// were scheduled under so a callback from the departed session can never
+  /// move the new session's list.
+  int _scrollEpoch = 0;
+
+  /// True from didUpdateWidget (session swap) until the end of that frame's
+  /// post-frame callbacks: the departed ListView's position can still emit
+  /// during the swap and its pixels must never be recorded under the new
+  /// session.
+  bool _swappingSession = false;
+
+  /// True while a restored (non-zero) seed has not yet been reconciled with
+  /// the mounted list's real content extent. A ListView starts at its
+  /// `initialScrollOffset` verbatim on first layout, so a remembered offset
+  /// from a longer transcript can sit beyond `maxScrollExtent` until a
+  /// post-frame clamp pulls it back in range.
+  bool _seedNeedsClamp = false;
+  bool _seedClampScheduled = false;
+
   bool _persistScheduled = false;
   bool _pendingScrollScheduled = false;
   bool _findScrollScheduled = false;
@@ -100,7 +141,31 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _seedForSession(widget.sessionId);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadMessages());
+  }
+
+  /// Seed the scroll position for [sessionId] from its remembered offset so
+  /// the first painted frame already sits at the restored reading position.
+  void _seedForSession(String sessionId) {
+    final offset = _savedOffsetFor(sessionId);
+    _scrollController.seed = offset;
+    _seedNeedsClamp = offset > 0;
+    _seedClampScheduled = false;
+    _isAtBottom = offset <= _atBottomThreshold;
+    _showScrollToBottom = !_isAtBottom;
+    _previousMessageSessionId = '';
+    _previousMessageCount = 0;
+    // Publish the seed to the session's in-memory offset slot so readers see
+    // the same remembered position the list mounted at (deferred: this runs
+    // inside the build lifecycle during a session swap).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.sessionId != sessionId) return;
+      final provider = chatScrollOffsetProvider(sessionId);
+      if (ref.read(provider) == null) {
+        ref.read(provider.notifier).state = offset;
+      }
+    });
   }
 
   @override
@@ -108,9 +173,9 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
     super.didUpdateWidget(oldWidget);
     if (widget.sessionId != oldWidget.sessionId) {
       // didUpdateWidget runs inside the build lifecycle: a provider write here
-      // throws "Tried to modify a provider while the widget tree was
-      // building". Remember the departed session's offset in storage now and
-      // publish it to its provider slot after the frame.
+      // throws "Tried to modify a provider while the widget tree was building".
+      // Remember the departed session's offset in storage now and publish it
+      // to its provider slot after the frame.
       final oldSessionId = oldWidget.sessionId;
       final oldOffset = _scrollController.hasClients
           ? _scrollController.position.pixels.clamp(0.0, double.infinity)
@@ -125,10 +190,13 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
               oldOffset;
         });
       }
+      _swappingSession = true;
       _resetForSession();
+      _seedForSession(widget.sessionId);
       // Defer to next frame so we don't modify providers during the build
       // phase (didUpdateWidget runs inside the build lifecycle).
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        _swappingSession = false;
         if (mounted) _loadMessages();
       });
     }
@@ -141,19 +209,51 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
   }
 
   void _resetForSession() {
-    _restoredSessionId = '';
-    _scrollRestored = false;
-    _restoreScheduled = false;
-    _restoreRetryCount = 0;
+    _scrollEpoch++;
     _pendingScrollScheduled = false;
     _findScrollScheduled = false;
     _lastFindScrollTarget = null;
     _isAtBottom = true;
     _loadingOlder = false;
-    _previousMessageCount = 0;
     _showScrollToBottom = false;
+    _seedNeedsClamp = false;
+    _seedClampScheduled = false;
     _messageKeys.clear();
     _messageIndexById.clear();
+  }
+
+  /// The transcript has just gone empty (e.g. `/clear`).
+  ///
+  /// The list either unmounts (no pending turn) and remounts when the next
+  /// message lands, or stays mounted on its trailing slot (mid-turn clear).
+  /// Either way the remembered offset and the controller seed describe a
+  /// transcript that no longer exists: a stale non-zero seed makes the next
+  /// mount start a fresh ListView at that offset — Flutter uses
+  /// `initialScrollOffset` verbatim on first layout, so with little or no
+  /// content the pane paints blank and follow mode stays suppressed — and a
+  /// still-mounted list is left past its new `maxScrollExtent`. Reset the
+  /// seed to the bottom, clear the arrow, and pin the live position to 0.
+  void _resetScrollForEmptyTranscript(String sessionId) {
+    // Invalidate any in-flight scroll animation/refine loop from before the
+    // clear so it cannot move the list back off the bottom.
+    _scrollEpoch++;
+    final epoch = _scrollEpoch;
+    _scrollController.seed = 0;
+    _seedNeedsClamp = false;
+    _seedClampScheduled = false;
+    _isAtBottom = true;
+    _showScrollToBottom = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || epoch != _scrollEpoch || widget.sessionId != sessionId) {
+        return;
+      }
+      ref.read(chatScrollOffsetProvider(sessionId).notifier).state = 0;
+      unawaited(StorageService.instance.setChatScrollOffset(sessionId, 0));
+      if (_scrollController.hasClients &&
+          _scrollController.position.pixels > 0.5) {
+        _scrollController.jumpTo(0);
+      }
+    });
   }
 
   @override
@@ -188,6 +288,9 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
   }
 
   void _onScroll() {
+    // A session swap can still receive notifications from the departed
+    // list's position; never record those pixels under the new session.
+    if (_swappingSession) return;
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     final offset = position.pixels.clamp(0.0, double.infinity);
@@ -273,53 +376,6 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
     _schedulePersist();
   }
 
-  void _scheduleRestoreIfNeeded() {
-    final sessionId = widget.sessionId;
-    if (_scrollRestored &&
-        _restoredSessionId == sessionId &&
-        _previousMessageCount > 0) {
-      return;
-    }
-    if (_restoreScheduled) return;
-    _restoreScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _restoreScheduled = false;
-      if (!mounted || widget.sessionId != sessionId) return;
-      if (!_scrollController.hasClients) {
-        // The list was flagged visible but has not attached its scroll
-        // position yet. Retry the next frame (bounded) while the list still
-        // has content, so a hard-to-display first frame can never stay stuck
-        // hidden at opacity 0.
-        final st = ref.read(chatProvider(sessionId));
-        final hasContent =
-            st.messages.isNotEmpty ||
-            st.isAgentProcessing ||
-            st.pendingTurns.isNotEmpty;
-        if (hasContent && _restoreRetryCount < 5) {
-          _restoreRetryCount++;
-          _scheduleRestoreIfNeeded();
-        }
-        return;
-      }
-      final position = _scrollController.position;
-      final target = _savedOffsetFor(
-        sessionId,
-      ).clamp(0.0, position.maxScrollExtent);
-      if ((position.pixels - target).abs() > 0.5) {
-        _scrollController.jumpTo(target);
-      }
-      final atBottom = target <= _atBottomThreshold;
-      _restoreRetryCount = 0;
-      setState(() {
-        _isAtBottom = atBottom;
-        _showScrollToBottom = !atBottom;
-        _scrollRestored = true;
-        _restoredSessionId = sessionId;
-      });
-      ref.read(chatScrollOffsetProvider(sessionId).notifier).state = target;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final chatState = ref.watch(chatProvider(widget.sessionId));
@@ -344,40 +400,56 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
             !chatState.isAgentProcessing &&
             chatState.pendingTurns.isEmpty);
 
-    // Initial/restored positioning. When the remembered position is the
-    // default bottom (offset 0) the reversed list ALREADY paints at the
-    // newest message on its first frame, so show it immediately — never a
-    // hidden/blank placeholder frame. Only a non-bottom remembered offset
-    // needs the one hidden layout frame to jump before paint.
-    if (showList && (!_scrollRestored || _restoredSessionId != sessionId)) {
-      final remembered = _savedOffsetFor(sessionId);
-      if (remembered <= 0.5) {
-        _scrollRestored = true;
-        _restoredSessionId = sessionId;
-        _isAtBottom = true;
-        _showScrollToBottom = false;
-        _previousMessageCount = chatState.messages.length;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || widget.sessionId != sessionId) return;
-          if (_scrollController.hasClients &&
-              _scrollController.position.pixels > 0.5) {
-            _scrollController.jumpTo(0);
-          }
-        });
-      } else if (!_restoreScheduled) {
-        _scheduleRestoreIfNeeded();
-      }
+    // Position is restored by [_SeededScrollController]: the list mounts at
+    // its remembered offset on the first frame, so there is no hidden-frame
+    // jump and no blank flash on a session switch.
+
+    // A restored offset is handed to the ListView verbatim as its initial
+    // scroll offset, and Flutter does not clamp that against the content
+    // extent on first layout. Once the list has laid out, pull an
+    // out-of-range seed back inside [0, maxScrollExtent] so the pane never
+    // paints blank after restoring a session that has since shrunk.
+    if (showList && _seedNeedsClamp && !_seedClampScheduled) {
+      _seedClampScheduled = true;
+      final epoch = _scrollEpoch;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _seedClampScheduled = false;
+        if (!mounted ||
+            epoch != _scrollEpoch ||
+            widget.sessionId != sessionId) {
+          return;
+        }
+        if (!_seedNeedsClamp || !_scrollController.hasClients) return;
+        _seedNeedsClamp = false;
+        final position = _scrollController.position;
+        if (position.pixels > position.maxScrollExtent) {
+          _scrollController.jumpTo(position.maxScrollExtent);
+        }
+      });
     }
 
     // Follow mode: when new messages land while the user is at the bottom,
-    // keep the reversed list pinned to offset 0.
-    if (chatState.messages.isNotEmpty &&
-        chatState.messages.length != _previousMessageCount) {
-      final grew = chatState.messages.length > _previousMessageCount;
+    // keep the reversed list pinned to offset 0. The first build of a session
+    // only records the count: history arrival and session switches are never
+    // mistaken for new messages (which would yank a restored reader).
+    if (_previousMessageSessionId != sessionId) {
+      _previousMessageSessionId = sessionId;
       _previousMessageCount = chatState.messages.length;
-      if (grew && _isAtBottom && _scrollRestored) {
+    } else if (chatState.messages.length != _previousMessageCount) {
+      final previousCount = _previousMessageCount;
+      final messageCount = chatState.messages.length;
+      _previousMessageCount = messageCount;
+      if (messageCount == 0 && previousCount > 0) {
+        // Transcript emptied (`/clear`): reset the seed and pin the live
+        // list so the next mount/new message cannot land on a stale offset.
+        _resetScrollForEmptyTranscript(sessionId);
+      } else if (messageCount > previousCount &&
+          previousCount > 0 &&
+          _isAtBottom) {
+        final epoch = _scrollEpoch;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_scrollController.hasClients) return;
+          if (epoch != _scrollEpoch || widget.sessionId != sessionId) return;
           if (_isAtBottom && _scrollController.position.pixels > 0.5) {
             _scrollController.jumpTo(0);
           }
@@ -396,9 +468,11 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
       if (targetIdx >= 0) {
         _pendingScrollScheduled = true;
         final messageCount = chatState.messages.length;
+        final epoch = _scrollEpoch;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _pendingScrollScheduled = false;
           if (!mounted || widget.sessionId != sessionId) return;
+          if (epoch != _scrollEpoch) return;
           if (ref.read(pendingScrollMessageProvider(sessionId)) !=
               pendingScrollId) {
             return;
@@ -414,7 +488,7 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
     final effectiveFindCursor = findResult.matches.isEmpty
         ? 0
         : findCursor % findResult.matches.length;
-    if (findVisible && findResult.matches.isNotEmpty && _scrollRestored) {
+    if (findVisible && findResult.matches.isNotEmpty) {
       final target = findResult.matches[effectiveFindCursor];
       if (target.messageIndex >= 0 &&
           target.messageIndex < chatState.messages.length) {
@@ -426,9 +500,11 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
           _lastFindScrollTarget = scrollKey;
           _findScrollScheduled = true;
           final messageCount = chatState.messages.length;
+          final epoch = _scrollEpoch;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _findScrollScheduled = false;
             if (!mounted) return;
+            if (epoch != _scrollEpoch || widget.sessionId != sessionId) return;
             _scrollToFindMatch(
               findResult.matches,
               effectiveFindCursor,
@@ -441,9 +517,6 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
     } else {
       _lastFindScrollTarget = null;
     }
-
-    final listVisible =
-        _scrollRestored && _restoredSessionId == widget.sessionId;
 
     return SelectionArea(
       child: NotificationListener<ScrollNotification>(
@@ -477,126 +550,115 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
                     child: KeyedSubtree(
                       key: const ValueKey('conversation-column'),
                       child: showList
-                          ? Opacity(
-                              opacity: listVisible ? 1 : 0,
-                              child: IgnorePointer(
-                                ignoring: !listVisible,
-                                child: ScrollbarTheme(
-                                  data: ScrollbarThemeData(
-                                    thumbColor: WidgetStatePropertyAll(
-                                      CyberpunkColors.active.primary,
-                                    ),
-                                    trackColor: WidgetStatePropertyAll(
-                                      CyberpunkColors.active.border.withValues(
-                                        alpha: 0.55,
-                                      ),
-                                    ),
-                                    trackBorderColor: WidgetStatePropertyAll(
-                                      CyberpunkColors.active.border,
-                                    ),
-                                    thickness: const WidgetStatePropertyAll(
-                                      8.0,
-                                    ),
-                                    radius: const Radius.circular(4),
-                                    interactive: true,
+                          ? ScrollbarTheme(
+                              data: ScrollbarThemeData(
+                                thumbColor: WidgetStatePropertyAll(
+                                  CyberpunkColors.active.primary,
+                                ),
+                                trackColor: WidgetStatePropertyAll(
+                                  CyberpunkColors.active.border.withValues(
+                                    alpha: 0.55,
                                   ),
-                                  child: Scrollbar(
-                                    controller: _scrollController,
-                                    thumbVisibility: true,
-                                    trackVisibility: true,
-                                    interactive: true,
-                                    thickness: 8,
-                                    radius: const Radius.circular(4),
-                                    child: ListView.builder(
-                                      key: ValueKey('chat-list-$sessionId'),
-                                      controller: _scrollController,
-                                      padding: EdgeInsets.fromLTRB(
-                                        16,
-                                        findVisible ? 56 : 16,
-                                        16,
-                                        chatState.error != null ? 100 : 16,
-                                      ),
-                                      reverse: true,
-                                      physics: const ClampingScrollPhysics(),
-                                      itemCount:
-                                          chatState.messages.length + trailing,
-                                      itemBuilder: (context, index) {
-                                        if (trailing == 1 && index == 0) {
-                                          return _buildTrailingSlot(chatState);
-                                        }
-                                        final messageIndex =
-                                            chatState.messages.length -
-                                            1 -
-                                            (index - trailing);
-                                        final message =
-                                            chatState.messages[messageIndex];
-                                        _messageIndexById[message.id] =
-                                            messageIndex;
-                                        // Find matches belonging to this
-                                        // message, with their absolute index so
-                                        // we can mark the current one.
-                                        final localMatches = <int>[];
-                                        for (
-                                          var i = 0;
-                                          i < findResult.matches.length;
-                                          i++
-                                        ) {
-                                          if (findResult
-                                                  .matches[i]
-                                                  .messageIndex ==
-                                              messageIndex) {
-                                            localMatches.add(i);
-                                          }
-                                        }
-                                        // Assign a GlobalKey so scroll-to-
-                                        // message can measure this bubble's
-                                        // actual rendered position.
-                                        final key = _messageKeys.putIfAbsent(
-                                          message.id,
-                                          () => GlobalKey(),
-                                        );
-                                        // Leaf 03: plan lifecycle
-                                        // notifications render as structured
-                                        // bubbles, not plain text (TUI parity
-                                        // with the plan cards). The parsed data
-                                        // lives in chatState.planNotifications
-                                        // keyed by message id.
-                                        final planData = chatState
-                                            .planNotifications[message.id];
-                                        if (planData != null) {
-                                          return KeyedSubtree(
-                                            key: key,
-                                            child: PlanNotificationBubble(
-                                              data: planData,
-                                            ),
-                                          );
-                                        }
-                                        return KeyedSubtree(
-                                          key: key,
-                                          child: ChatMessageBubble(
-                                            message: message,
-                                            highlightQuery:
-                                                findVisible &&
-                                                    findQuery.isNotEmpty
-                                                ? findQuery
-                                                : null,
-                                            caseSensitive: findCase,
-                                            isRegex: findRegex,
-                                            highlightRanges: localMatches
-                                                .map(
-                                                  (absIdx) => findResult
-                                                      .matches[absIdx],
-                                                )
-                                                .toList(),
-                                            currentRangeAbsIndex:
-                                                effectiveFindCursor,
-                                            rangeAbsIndices: localMatches,
-                                            regexError: findResult.regexError,
-                                          ),
-                                        );
-                                      },
-                                    ),
+                                ),
+                                trackBorderColor: WidgetStatePropertyAll(
+                                  CyberpunkColors.active.border,
+                                ),
+                                thickness: const WidgetStatePropertyAll(8.0),
+                                radius: const Radius.circular(4),
+                                interactive: true,
+                              ),
+                              child: Scrollbar(
+                                controller: _scrollController,
+                                thumbVisibility: true,
+                                trackVisibility: true,
+                                interactive: true,
+                                thickness: 8,
+                                radius: const Radius.circular(4),
+                                child: ListView.builder(
+                                  key: ValueKey('chat-list-$sessionId'),
+                                  controller: _scrollController,
+                                  padding: EdgeInsets.fromLTRB(
+                                    16,
+                                    findVisible ? 56 : 16,
+                                    16,
+                                    chatState.error != null ? 100 : 16,
                                   ),
+                                  reverse: true,
+                                  physics: const ClampingScrollPhysics(),
+                                  itemCount:
+                                      chatState.messages.length + trailing,
+                                  itemBuilder: (context, index) {
+                                    if (trailing == 1 && index == 0) {
+                                      return _buildTrailingSlot(chatState);
+                                    }
+                                    final messageIndex =
+                                        chatState.messages.length -
+                                        1 -
+                                        (index - trailing);
+                                    final message =
+                                        chatState.messages[messageIndex];
+                                    _messageIndexById[message.id] =
+                                        messageIndex;
+                                    // Find matches belonging to this
+                                    // message, with their absolute index so
+                                    // we can mark the current one.
+                                    final localMatches = <int>[];
+                                    for (
+                                      var i = 0;
+                                      i < findResult.matches.length;
+                                      i++
+                                    ) {
+                                      if (findResult.matches[i].messageIndex ==
+                                          messageIndex) {
+                                        localMatches.add(i);
+                                      }
+                                    }
+                                    // Assign a GlobalKey so scroll-to-
+                                    // message can measure this bubble's
+                                    // actual rendered position.
+                                    final key = _messageKeys.putIfAbsent(
+                                      message.id,
+                                      () => GlobalKey(),
+                                    );
+                                    // Leaf 03: plan lifecycle
+                                    // notifications render as structured
+                                    // bubbles, not plain text (TUI parity
+                                    // with the plan cards). The parsed data
+                                    // lives in chatState.planNotifications
+                                    // keyed by message id.
+                                    final planData =
+                                        chatState.planNotifications[message.id];
+                                    if (planData != null) {
+                                      return KeyedSubtree(
+                                        key: key,
+                                        child: PlanNotificationBubble(
+                                          data: planData,
+                                        ),
+                                      );
+                                    }
+                                    return KeyedSubtree(
+                                      key: key,
+                                      child: ChatMessageBubble(
+                                        message: message,
+                                        highlightQuery:
+                                            findVisible && findQuery.isNotEmpty
+                                            ? findQuery
+                                            : null,
+                                        caseSensitive: findCase,
+                                        isRegex: findRegex,
+                                        highlightRanges: localMatches
+                                            .map(
+                                              (absIdx) =>
+                                                  findResult.matches[absIdx],
+                                            )
+                                            .toList(),
+                                        currentRangeAbsIndex:
+                                            effectiveFindCursor,
+                                        rangeAbsIndices: localMatches,
+                                        regexError: findResult.regexError,
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
                             )
@@ -770,6 +832,7 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
     Duration duration = const Duration(milliseconds: 250),
   }) {
     if (!_scrollController.hasClients) return;
+    final epoch = _scrollEpoch;
     final key = _messageKeys[messageId];
     final ctx = key?.currentContext;
     if (ctx != null) {
@@ -797,14 +860,16 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
       _scrollController
           .animateTo(clamped, duration: duration, curve: Curves.easeOut)
           .whenComplete(() {
-            if (!mounted) return;
+            if (!mounted || epoch != _scrollEpoch) return;
             WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || epoch != _scrollEpoch) return;
               _refineMessageScroll(
                 messageId,
                 messageIndex,
                 messageCount,
                 avgHeight,
                 0,
+                epoch,
               );
             });
           }),
@@ -820,8 +885,13 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
     int messageCount,
     double fallbackAvg,
     int attempt,
+    int epoch,
   ) {
-    if (!mounted || !_scrollController.hasClients) return;
+    // A refine loop scheduled for one session must never move the list of
+    // the session the user switched to meanwhile.
+    if (!mounted || epoch != _scrollEpoch || !_scrollController.hasClients) {
+      return;
+    }
     final targetCtx = _messageKeys[messageId]?.currentContext;
     if (targetCtx != null) {
       unawaited(
@@ -897,6 +967,7 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
         messageCount,
         avgHeight,
         attempt + 1,
+        epoch,
       );
     });
   }

@@ -374,14 +374,15 @@ void main() {
         }
         expect(sawList, isTrue, reason: 'history must render once loaded');
 
-        // The first frame that carries the ListView must already be visible.
-        final opacity = tester.widget<Opacity>(
+        // The first frame that carries the ListView already renders the
+        // transcript at the bottom — there is no opacity-hiding wrapper.
+        expect(
           find.ancestor(
             of: find.byType(ListView),
             matching: find.byType(Opacity),
           ),
+          findsNothing,
         );
-        expect(opacity.opacity, 1.0);
         final list = tester.widget<ListView>(find.byType(ListView));
         expect(list.reverse, isTrue);
         expect(list.controller!.offset, 0.0);
