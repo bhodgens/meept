@@ -1580,6 +1580,17 @@ func saidTextOrMissing(text string) string {
 	return text
 }
 
+// lowerReasonOr renders a telemetry reason in the repo's lowercase UI style
+// (the same rule the omni_leg_closed / haru_resume branches apply inline),
+// falling back to fallback when the emitter sent no reason — an old daemon's
+// row must never render an empty "( )" tail.
+func lowerReasonOr(reason, fallback string) string {
+	if strings.TrimSpace(reason) == "" {
+		return fallback
+	}
+	return strings.ToLower(reason)
+}
+
 // voiceEventRender turns one telemetry event into the operator line body
 // (pure, unit-tested): what the CLI prints after the "[side employee] "
 // prefix. A said row is SEND time (events.go: At is when the talk loop
@@ -1630,6 +1641,44 @@ func voiceEventRender(ev voiceEventRow) string {
 		return at + " released: " + ev.Text
 	case "prompt_dropped":
 		return at + " dropped (" + ev.Reason + "): " + ev.Text
+	case "floor_released":
+		// Link turn-taking C-14: the floor moved to the peer. The reason
+		// names the edge that released it — the holder's played-drain
+		// ("drained") or the bounded fallback margin ("margin").
+		return at + " floor released (" + lowerReasonOr(ev.Reason, "unknown") + ")"
+	case "floor_watchdog":
+		// The deferred-chain watchdog fired: the holder never produced
+		// its next terminal edge, so the release bypassed the chain
+		// guard and the busy gate. Reason is the watchdog marker itself,
+		// so the line says WHY instead of repeating it.
+		return at + " floor released (watchdog: holder chain hung)"
+	case "floor_release_deferred":
+		// HOLDER CHAINING: the release edge landed while the holder had
+		// already re-dispatched its next sub-turn, so the peer's park
+		// stays parked for the holder's next quiet-final release.
+		return at + " floor release deferred (" + lowerReasonOr(ev.Reason, "chain") + "): holder chained"
+	case "park_flush_released":
+		// A park deferred by T-HR5 finally flushed on a proven edge.
+		return at + " park flush released (" + lowerReasonOr(ev.Reason, "drained") + ")"
+	case "park_flush_deferred":
+		// Hard serialization deferred the peer's flushed prompt: the
+		// release's audio truth was unproven, so the park waits.
+		return at + " park flush deferred (" + lowerReasonOr(ev.Reason, "unproven audio") + "): waiting on a proven drain"
+	case "margin_rearmed":
+		// The fallback margin fire found the holder's tail still
+		// audible and re-armed once instead of cutting it (hold stays
+		// bounded at 2x margin).
+		return at + " margin re-armed (tail still audible)"
+	case "backchannel_softened":
+		// #130/#143 soften: a SHORT parked backchannel prompt rides the
+		// holder's next proven drained release instead of flushing into
+		// unproven chain audio. Reason = the release that softened it.
+		return at + " backchannel softened (" + lowerReasonOr(ev.Reason, "short prompt") + "): short prompt held"
+	case "backchannel_dropped":
+		// #129 T-HR6 guard drop: a short final arrived while the peer
+		// held the floor, so it was dropped at the guard — never parked,
+		// never flushed. Name what was lost.
+		return at + " backchannel dropped (" + lowerReasonOr(ev.Reason, "peer holds floor") + "): short prompt"
 	case "haru_leg_attached":
 		return at + " haru: leg attached"
 	case "haru_duck_start":
