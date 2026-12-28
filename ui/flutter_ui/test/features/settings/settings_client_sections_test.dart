@@ -108,9 +108,10 @@ class _StubConfigClient extends SdkApiClient {
 /// hub calls load() itself.
 Future<ProviderContainer> _pumpClientHub(
   WidgetTester tester,
-  _StubConfigClient client,
-) async {
-  tester.view.physicalSize = const Size(1500, 1400);
+  _StubConfigClient client, {
+  Size size = const Size(1500, 1400),
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
@@ -303,5 +304,23 @@ void main() {
 
     // S-3: the legacy "modifier key" control is removed.
     expect(find.textContaining('modifier'), findsNothing);
+  });
+
+  testWidgets('narrow hub swaps the side list for the compact section strip', (
+    tester,
+  ) async {
+    // D-06: below 272px the fixed side list overflowed the row. The narrow
+    // layout must lay out without overflow and still switch sections.
+    final client = _StubConfigClient();
+    await _pumpClientHub(tester, client, size: const Size(360, 800));
+    expect(tester.takeException(), isNull);
+    await tester.tap(
+      find.byKey(const ValueKey('settings-section-compact-appearance')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('settings-row-rendering.markdown')),
+      findsOneWidget,
+    );
   });
 }

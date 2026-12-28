@@ -443,19 +443,123 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
     }
     final selected = _selected.clamp(0, sections.length - 1);
     final section = sections[selected];
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildSectionList(section, selected),
-        Expanded(
-          child: _buildPane(
-            context,
-            section,
-            configState,
-            _error ?? rowWriteError,
-          ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // D-06: the fixed 272px section list alone overflows any width
+        // below 272. Below the side-list breakpoint (272 + a 160px usable
+        // pane), stack a compact horizontal section strip above the pane.
+        if (constraints.maxWidth < 432) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildCompactSectionStrip(section),
+              Expanded(
+                child: _buildPane(
+                  context,
+                  section,
+                  configState,
+                  _error ?? rowWriteError,
+                ),
+              ),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildSectionList(section, selected),
+            Expanded(
+              child: _buildPane(
+                context,
+                section,
+                configState,
+                _error ?? rowWriteError,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Narrow-width section switcher (D-06): the same sections as the side
+  /// list, laid out as a horizontal scroll strip so nothing overflows.
+  Widget _buildCompactSectionStrip(SettingsSection selected) {
+    final palette = CyberpunkColors.active;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: palette.border)),
+      ),
+      child: SizedBox(
+        height: 40,
+        child: ListView.builder(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          itemCount: widget.sections.length,
+          itemBuilder: (context, index) {
+            final section = widget.sections[index];
+            final active = section.id == selected.id;
+            final count = section.topics.fold<int>(
+              0,
+              (total, topic) => total + topic.rows.length,
+            );
+            return Semantics(
+              button: true,
+              selected: active,
+              label: section.label,
+              child: InkWell(
+                key: ValueKey('settings-section-compact-${section.id}'),
+                onTap: () => _selectSection(section),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: active
+                        ? palette.primary.withValues(alpha: 0.12)
+                        : palette.background.withValues(alpha: 0.0),
+                    border: Border(
+                      bottom: BorderSide(
+                        color: active
+                            ? palette.primary
+                            : palette.border.withValues(alpha: 0.0),
+                        width: 2,
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        section.icon,
+                        size: 14,
+                        color: active ? palette.primary : palette.textMuted,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        section.label,
+                        style: CyberpunkTypography.bodyMedium.copyWith(
+                          color: active ? palette.primary : palette.textPrimary,
+                          fontSize: 11,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '$count',
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: palette.textMuted,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
-      ],
+      ),
     );
   }
 
@@ -929,36 +1033,46 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
           color: palette.textPrimary,
           fontSize: 11,
         );
-        return DropdownButton<String>(
-          value: value,
-          dropdownColor: palette.surfaceAlt,
-          // Selected item renders as RichText so the closed dropdown does not
-          // put every option label (or the current one) into the Text finder
-          // tree; the open menu items stay plain Text.
-          selectedItemBuilder: (context) => [
-            for (final option in options)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: RichText(
-                  text: TextSpan(text: option, style: optionStyle),
-                ),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            // Expanded only when the bounded trailing slot is narrower than
+            // the dropdown's natural width; wide rows keep intrinsic sizing.
+            final expanded = constraints.maxWidth < 320;
+            return DropdownButton<String>(
+              value: value,
+              isExpanded: expanded,
+              dropdownColor: palette.surfaceAlt,
+              // Selected item renders as RichText so the closed dropdown does not
+              // put every option label (or the current one) into the Text finder
+              // tree; the open menu items stay plain Text.
+              selectedItemBuilder: (context) => [
+                for (final option in options)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: RichText(
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      text: TextSpan(text: option, style: optionStyle),
+                    ),
+                  ),
+              ],
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: palette.textPrimary,
+                fontSize: 11,
               ),
-          ],
-          style: CyberpunkTypography.bodySmall.copyWith(
-            color: palette.textPrimary,
-            fontSize: 11,
-          ),
-          underline: Container(height: 1, color: palette.border),
-          iconEnabledColor: palette.textMuted,
-          items: [
-            for (final option in options)
-              DropdownMenuItem<String>(value: option, child: Text(option)),
-          ],
-          onChanged: editable
-              ? (selected) {
-                  if (selected != null) _setValue(row, selected);
-                }
-              : null,
+              underline: Container(height: 1, color: palette.border),
+              iconEnabledColor: palette.textMuted,
+              items: [
+                for (final option in options)
+                  DropdownMenuItem<String>(value: option, child: Text(option)),
+              ],
+              onChanged: editable
+                  ? (selected) {
+                      if (selected != null) _setValue(row, selected);
+                    }
+                  : null,
+            );
+          },
         );
       case SettingKind.number:
         return SizedBox(

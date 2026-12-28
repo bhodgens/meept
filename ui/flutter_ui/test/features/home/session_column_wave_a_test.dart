@@ -237,6 +237,16 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => null,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
       final container = await _pumpColumn(tester, sessions: [_session('s1')]);
 
       await tester.longPress(find.byKey(const ValueKey('session-row-s1')));
@@ -246,6 +256,45 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(container.read(statusMessageProvider), 'copied: s1');
+      await _flushStatusTimer(tester);
+    });
+
+    testWidgets('copy id reports a clipboard failure instead of success', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(480, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          throw PlatformException(code: 'unavailable');
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      final container = await _pumpColumn(tester, sessions: [_session('s1')]);
+
+      await tester.longPress(find.byKey(const ValueKey('session-row-s1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('copy id'));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      final status = container.read(statusMessageProvider) ?? '';
+      expect(
+        status,
+        startsWith('copy failed:'),
+        reason:
+            'D-07: a failed '
+            'clipboard write must not print "copied"',
+      );
+      expect(status, isNot(startsWith('copied')));
       await _flushStatusTimer(tester);
     });
 

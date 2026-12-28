@@ -32,7 +32,12 @@ class TaskNotifier extends StateNotifier<TaskState> {
 
   final SdkApiClient sdkClient;
 
-  /// Fetch all tasks for the active session from the server
+  /// Fetch the global task list from the server. `SdkApiClient.listTasks`
+  /// calls GET /api/v1/tasks with no session filter, and the daemon serves
+  /// "all tasks, limit 50" (E-11: the old comment claimed "for the active
+  /// session"). Callers that need one session filter client-side: plans_tab
+  /// re-scopes its gates by session, and the drawer tasks tab filters to the
+  /// session-linked tasks.
   Future<void> loadTasks() async {
     state = state.copyWith(isLoading: true, error: null);
     try {

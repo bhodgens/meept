@@ -33,68 +33,79 @@ class SettingsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: palette.border.withValues(alpha: 0.55)),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // D-06 follow-through: cap the trailing control so a narrow pane
+        // leaves the label column its minimum width and the content cannot
+        // overflow the row. Wide rows keep the old 360px cap.
+        final trailingMax = (constraints.maxWidth - 28 - 14 - 120).clamp(
+          80.0,
+          360.0,
+        );
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: palette.border.withValues(alpha: 0.55)),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Flexible(
-                      child: Text(
-                        label,
-                        overflow: TextOverflow.ellipsis,
-                        style: CyberpunkTypography.bodyMedium.copyWith(
-                          color: palette.textPrimary,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            label,
+                            overflow: TextOverflow.ellipsis,
+                            style: CyberpunkTypography.bodyMedium.copyWith(
+                              color: palette.textPrimary,
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 6),
+                        InfoTip(message: help),
+                        if (dirty) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: palette.primary,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    InfoTip(message: help),
-                    if (dirty) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: palette.primary,
-                          shape: BoxShape.circle,
+                    if (hint != null && hint!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        hint!,
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: palette.textMuted,
+                          fontSize: 10.5,
                         ),
                       ),
                     ],
                   ],
                 ),
-                if (hint != null && hint!.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    hint!,
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: palette.textMuted,
-                      fontSize: 10.5,
-                    ),
-                  ),
-                ],
-              ],
-            ),
+              ),
+              const SizedBox(width: 14),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: trailingMax),
+                child: Tooltip(message: help, child: trailing),
+              ),
+            ],
           ),
-          const SizedBox(width: 14),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: Tooltip(message: help, child: trailing),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

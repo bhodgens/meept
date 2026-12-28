@@ -806,6 +806,19 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     return rows;
   }
 
+  /// Copy the session id and report the real result (D-07). A failed
+  /// platform-channel write must never print "copied".
+  Future<void> _copySessionId(String id) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: id));
+      if (!mounted) return;
+      showStatusMessage(ref, 'copied: ${id.toLowerCase()}');
+    } catch (e) {
+      if (!mounted) return;
+      showStatusMessage(ref, 'copy failed: $e');
+    }
+  }
+
   /// Keyboard navigation (M14 + AX-1, ported from sessions_list.dart).
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent || !node.hasFocus) {
@@ -1071,8 +1084,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           unawaited(_unarchiveSession(ref, session.id, session.title));
           break;
         case 'copy-id':
-          unawaited(Clipboard.setData(ClipboardData(text: session.id)));
-          showStatusMessage(ref, 'copied: ${session.id.toLowerCase()}');
+          unawaited(_copySessionId(session.id));
           break;
         case 'delete':
           unawaited(

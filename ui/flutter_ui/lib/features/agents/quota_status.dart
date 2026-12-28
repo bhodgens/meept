@@ -17,12 +17,8 @@ import 'package:flutter/material.dart';
 /// formatDuration has NO sentinel and truncates negatives toward zero.
 ///
 /// REFRESH CADENCE contract: the countdown/label text refreshes on a 30s
-/// cadence. The TUI does this via its 30s quotaCountdownTick
-/// (internal/tui/agents_panel.go scheduleQuotaCountdownTick). The Flutter
-/// agents tab currently uses a 1s Timer.periodic
-/// (agents_tab.dart _startQuotaTimer) — it should move to 30s to match
-/// (single-line follow-up owned by the agents_tab leaf); until then the
-/// badge text itself is cadence-independent and byte-identical.
+/// cadence on both surfaces (kQuotaCountdownRefreshInterval below). The
+/// badge text itself is cadence-independent and byte-identical to the TUI's.
 ///
 /// M9 timezone convention: the wire RFC3339 carries the DAEMON's offset.
 /// Surfaces render DAEMON-LOCAL wall-clock by default — never UTC, never
@@ -33,6 +29,13 @@ import 'package:flutter/material.dart';
 /// I-M8: the park-event `reason` distinguishes give-up from wait —
 /// `reason == 'throttle_give_up'` renders the give-up badge instead of a
 /// wait label (byte-matched to the TUI's QuotaWaitLabel).
+
+/// Quota countdown/label refresh cadence. The TUI ticks its countdown every
+/// 30s (internal/tui/agents_panel.go scheduleQuotaCountdownTick); the Flutter
+/// agents tab uses the same 30s Timer.periodic (agents_tab.dart
+/// _startQuotaTimer). Do not shorten it: the text truncates to minutes, so a
+/// shorter cadence only rebuilds the whole tab for nothing (E-9).
+const Duration kQuotaCountdownRefreshInterval = Duration(seconds: 30);
 
 /// Default for the client-local time toggle: OFF — surfaces render the
 /// daemon's wall-clock by default (M9 user decision). The live value comes

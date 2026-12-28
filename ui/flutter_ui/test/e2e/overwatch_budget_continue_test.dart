@@ -226,10 +226,23 @@ Future<void> _press(
       button.onPressed!();
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
+    await tester.pump();
+    // E-14: the continue action now confirms first with the new cap shown.
+    await tester.pumpAndSettle();
+    final confirm = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('overwatch-budget-continue-confirm')),
+    );
+    expect(confirm.onPressed, isNotNull, reason: 'confirm must be live');
+    await tester.runAsync(() async {
+      confirm.onPressed!();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    await tester.pumpAndSettle();
   } else {
     expect(button.onPressed, isNull, reason: '$key must be disabled');
+    await tester.pump();
   }
-  await tester.pump();
 }
 
 void main() {
@@ -275,6 +288,45 @@ void main() {
       );
       expect(button.onPressed, isNotNull);
     });
+
+    testWidgets(
+      'confirm dialog previews the new cap and cancel sends nothing (E-14)',
+      (tester) async {
+        final adapter = _ContinueAdapter();
+        await _pump(tester, adapter);
+
+        final button = tester.widget<OutlinedButton>(
+          find.byKey(const ValueKey('overwatch-budget-continue')),
+        );
+        await tester.runAsync(() async {
+          button.onPressed!();
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        });
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(
+            const ValueKey('overwatch-budget-continue-confirm-dialog'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('\$25.00'), findsOneWidget);
+
+        final cancel = tester.widget<TextButton>(
+          find.byKey(const ValueKey('overwatch-budget-continue-cancel')),
+        );
+        cancel.onPressed!();
+        await tester.pumpAndSettle();
+
+        expect(adapter.calls, isEmpty);
+        expect(
+          find.byKey(
+            const ValueKey('overwatch-budget-continue-confirm-dialog'),
+          ),
+          findsNothing,
+        );
+      },
+    );
 
     testWidgets('active goal renders no continue row', (tester) async {
       final adapter = _ContinueAdapter();

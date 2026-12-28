@@ -636,44 +636,50 @@ class _BackgroundSelectRow extends ConsumerWidget {
           'you point at your own png, jpg or webp picture on this computer',
       hint: 'built in picture or one of your own image files',
       dirty: hasPending,
-      trailing: DropdownButton<String>(
-        value: options.contains(selected)
-            ? selected
-            : _kBuiltInBackgroundOption,
-        dropdownColor: palette.surfaceAlt,
-        style: optionStyle,
-        // Selected item renders as RichText so the closed dropdown does not
-        // put the option labels into the plain Text finder tree.
-        selectedItemBuilder: (context) => [
-          for (final option in options)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: RichText(
-                text: TextSpan(text: option, style: optionStyle),
-                overflow: TextOverflow.ellipsis,
+      trailing: LayoutBuilder(
+        builder: (context, constraints) => DropdownButton<String>(
+          // Expanded when the bounded trailing slot is narrower than the
+          // option text (D-06: narrow panes must ellipsize, not overflow).
+          isExpanded: constraints.maxWidth < 320,
+          value: options.contains(selected)
+              ? selected
+              : _kBuiltInBackgroundOption,
+          dropdownColor: palette.surfaceAlt,
+          style: optionStyle,
+          // Selected item renders as RichText so the closed dropdown does not
+          // put the option labels into the plain Text finder tree.
+          selectedItemBuilder: (context) => [
+            for (final option in options)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: RichText(
+                  text: TextSpan(text: option, style: optionStyle),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-        ],
-        underline: Container(height: 1, color: palette.border),
-        iconEnabledColor: palette.textMuted,
-        items: [
-          for (final option in options)
-            DropdownMenuItem<String>(value: option, child: Text(option)),
-        ],
-        onChanged: (prefs.show && binding != null)
-            ? (value) async {
-                if (value == null) return;
-                if (value == _kBuiltInBackgroundOption) {
-                  ref.read(backgroundPathVisibleProvider.notifier).state =
-                      false;
-                  if (stored.isNotEmpty) {
-                    await binding.apply('');
+          ],
+          underline: Container(height: 1, color: palette.border),
+          iconEnabledColor: palette.textMuted,
+          items: [
+            for (final option in options)
+              DropdownMenuItem<String>(value: option, child: Text(option)),
+          ],
+          onChanged: (prefs.show && binding != null)
+              ? (value) async {
+                  if (value == null) return;
+                  if (value == _kBuiltInBackgroundOption) {
+                    ref.read(backgroundPathVisibleProvider.notifier).state =
+                        false;
+                    if (stored.isNotEmpty) {
+                      await binding.apply('');
+                    }
+                  } else if (value == _kChooseBackgroundOption) {
+                    ref.read(backgroundPathVisibleProvider.notifier).state =
+                        true;
                   }
-                } else if (value == _kChooseBackgroundOption) {
-                  ref.read(backgroundPathVisibleProvider.notifier).state = true;
                 }
-              }
-            : null,
+              : null,
+        ),
       ),
     );
   }
@@ -1283,11 +1289,15 @@ class _ConnectionTokenStatusRowState
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            _status ?? 'checking',
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: _isDefaultKey ? palette.warning : palette.textMuted,
-              fontSize: 11,
+          Flexible(
+            child: Text(
+              _status ?? 'checking',
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: _isDefaultKey ? palette.warning : palette.textMuted,
+                fontSize: 11,
+              ),
             ),
           ),
           const SizedBox(width: 4),

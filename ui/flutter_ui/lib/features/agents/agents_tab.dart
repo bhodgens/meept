@@ -173,7 +173,7 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
 
   void _startQuotaTimer() {
     _quotaTimer?.cancel();
-    _quotaTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _quotaTimer = Timer.periodic(kQuotaCountdownRefreshInterval, (_) {
       // Only rebuild if there are active quota episodes.
       final episodes = ref.read(agentProvider).quotaEpisodes;
       if (episodes.isNotEmpty && mounted) {

@@ -473,19 +473,47 @@ class _BudgetContinueRowState extends ConsumerState<_BudgetContinueRow> {
 
   Future<void> _continue() async {
     if (_inFlight) return;
-    setState(() {
-      _inFlight = true;
-      _error = null;
-    });
     final mission = widget.mission;
     if (mission.tasks.isEmpty) {
       setState(() {
-        _inFlight = false;
         _error = 'continue refused: no tasks on this mission';
       });
       return;
     }
     final newCap = (mission.rollup.costUsd * 2).clamp(0.01, double.infinity);
+    // E-14: raising the budget cap spends money past the configured cap and
+    // resumes the goal, so confirm first and show the exact cap being
+    // authorised. Cancel is a no-op.
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('overwatch-budget-continue-confirm-dialog'),
+        title: const Text('raise budget cap and resume?'),
+        content: Text(
+          'goal ${mission.goal.id}: raise the per-task cost cap '
+          '${mission.rollup.budgetCapUsd == null ? 'to \$${newCap.toStringAsFixed(2)}' : 'from \$${mission.rollup.budgetCapUsd!.toStringAsFixed(2)} to \$${newCap.toStringAsFixed(2)}'} '
+          '(2x the \$${mission.rollup.costUsd.toStringAsFixed(2)} rolled-up spend) '
+          'and resume the goal?',
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('overwatch-budget-continue-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('overwatch-budget-continue-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('raise cap + resume'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _inFlight = true;
+      _error = null;
+    });
     final ok = await ref
         .read(overwatchProvider.notifier)
         .budgetContinue(mission.goal.id, mission.tasks.first.id, newCap);

@@ -23,11 +23,52 @@ Future<void> showEditSessionDescription(
   BuildContext context,
   WidgetRef ref,
   Session session,
-) {
-  final controller = TextEditingController(text: session.description ?? '');
-  return showDialog<void>(
+) async {
+  final description = await showDialog<String>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
+    builder: (_) => _EditDescriptionDialog(session: session),
+  );
+  if (description == null) return;
+  try {
+    await ref
+        .read(sdkClientProvider)
+        .updateSessionDescription(session.id, description);
+    ref.invalidate(sessionDetailFamily(session.id));
+    showStatusMessage(ref, 'description updated');
+  } catch (e) {
+    showStatusMessage(ref, 'update failed: $e');
+  }
+}
+
+/// Stateful so the [TextEditingController] is owned by the dialog and
+/// disposed when it closes (D-09: the old free function leaked one per open).
+class _EditDescriptionDialog extends StatefulWidget {
+  const _EditDescriptionDialog({required this.session});
+
+  final Session session;
+
+  @override
+  State<_EditDescriptionDialog> createState() => _EditDescriptionDialogState();
+}
+
+class _EditDescriptionDialogState extends State<_EditDescriptionDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.session.description ?? '');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
       backgroundColor: CyberpunkColors.darkGray,
       title: Text(
         'edit description',
@@ -36,7 +77,7 @@ Future<void> showEditSessionDescription(
         ),
       ),
       content: TextField(
-        controller: controller,
+        controller: _controller,
         autofocus: true,
         style: CyberpunkTypography.bodyMedium,
         decoration: InputDecoration(
@@ -54,23 +95,11 @@ Future<void> showEditSessionDescription(
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(),
+          onPressed: () => Navigator.of(context).pop(),
           child: const Text('cancel', style: CyberpunkTypography.bodySmall),
         ),
         TextButton(
-          onPressed: () async {
-            final description = controller.text.trim();
-            Navigator.of(dialogContext).pop();
-            try {
-              await ref
-                  .read(sdkClientProvider)
-                  .updateSessionDescription(session.id, description);
-              ref.invalidate(sessionDetailFamily(session.id));
-              showStatusMessage(ref, 'description updated');
-            } catch (e) {
-              showStatusMessage(ref, 'update failed: $e');
-            }
-          },
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
           child: Text(
             'save',
             style: CyberpunkTypography.bodySmall.copyWith(
@@ -79,6 +108,6 @@ Future<void> showEditSessionDescription(
           ),
         ),
       ],
-    ),
-  );
+    );
+  }
 }
