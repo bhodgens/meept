@@ -541,6 +541,12 @@ type SessionSwitchMsg struct {
 	Session      *types.Session
 	SwitchToChat bool  // If true, switch to ViewChat after session change
 	Err          error // Non-nil if session switch failed
+	// FromCreate marks a switch produced by the create-in-flight command
+	// (App.createSession). App.Update releases the create latch ONLY for
+	// these: an unrelated switch (picker, search navigation) landing during
+	// an in-flight create used to re-open the double-create window the
+	// latch exists to close (bughunt 2026-12-27 scope F, F-10).
+	FromCreate bool
 }
 
 // SessionCreateMsg indicates a new session creation request.

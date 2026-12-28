@@ -205,6 +205,80 @@ func TestContrastWCAG(t *testing.T) {
 	}
 }
 
+// mutedSurfaceKnownFail enumerates — variant by variant, with the measured
+// ratio — the textMuted colours that are BELOW the 4.5:1 AA floor against
+// their OWN surface. Muted text renders on cards/panels (surface), not on
+// the page background, so the surface ratio is the honest AA question; the
+// background-only 3.0 floor above cannot see these.
+//
+// Shape chosen for the gate (bughunt 2026-12-27 scope F, F-3): a
+// table-driven known-fail list with both directions pinned — a listed
+// variant that now CLEARS 4.5 fails (the list must be shrunk), a listed
+// variant whose measured ratio drifts past 0.01 fails (the recorded
+// evidence must stay true), and any UNLISTED variant below 4.5 fails the
+// strict branch. The palette itself is frozen (owner decision), so the
+// list is what keeps the tree green while making the gap visible.
+//
+// OWNER-DECISION (open): raise textMuted to 4.5:1 on surface for the three
+// variants below, or accept 3.0 as the UI-text floor for muted. Measured
+// 2026-12-27 at HEAD (WCAG sRGB):
+//
+//	midnight   #767FA8 on #24283B = 3.73:1   (background #1A1B26 = 4.37:1)
+//	nord       #94A4B8 on #3B4252 = 3.96:1   (background #2E3440 = 4.91:1)
+//	solarized  #657B83 on #073642 = 2.92:1   (background #002B36 = 3.37:1)
+var mutedSurfaceKnownFail = map[string]float64{
+	"midnight":  3.73,
+	"nord":      3.96,
+	"solarized": 2.92,
+}
+
+// TestContrastMutedOnSurface pins textMuted against the surface it actually
+// renders on (see mutedSurfaceKnownFail for the known-fail shape and the
+// open owner decision). surfaceAlt is measured and logged for the decision
+// but not asserted: it is the raised-tile role, not the muted-text bed.
+func TestContrastMutedOnSurface(t *testing.T) {
+	const floor = 4.5
+	tokens, err := Parse(TokensJSON5)
+	if err != nil {
+		t.Fatalf("Parse(TokensJSON5): %v", err)
+	}
+	seen := make(map[string]bool, len(mutedSurfaceKnownFail))
+	for _, v := range wantVariants {
+		roles, ok := tokens[v]
+		if !ok {
+			t.Errorf("contrast: variant %q absent from tokens", v)
+			continue
+		}
+		fg, surface, alt := roles["textMuted"], roles["surface"], roles["surfaceAlt"]
+		if fg == "" || surface == "" {
+			t.Errorf("contrast: variant %q role textMuted/surface empty", v)
+			continue
+		}
+		ratio := gateContrast(t, fg, surface)
+		want, listed := mutedSurfaceKnownFail[v]
+		if listed {
+			seen[v] = true
+		}
+		switch {
+		case listed && ratio >= floor:
+			t.Errorf("contrast: variant %s textMuted(%s) vs surface(%s) = %.2f:1 now clears %.1f:1 — remove it from mutedSurfaceKnownFail", v, fg, surface, ratio, floor)
+		case listed && math.Abs(ratio-want) > 0.01:
+			t.Errorf("contrast: variant %s textMuted(%s) vs surface(%s) = %.2f:1, recorded known-fail ratio %.2f — re-measure and update the OWNER-DECISION list", v, fg, surface, ratio, want)
+		case !listed && ratio < floor:
+			t.Errorf("contrast: variant %s textMuted(%s) vs surface(%s) = %.2f:1, want >= %.1f:1 (AA normal text on the muted-text bed)", v, fg, surface, ratio, floor)
+		}
+		if alt != "" {
+			t.Logf("muted-on-surface: %-10s %s on surface %s = %.2f:1 (known-fail=%v); on surfaceAlt %s = %.2f:1; on background %s = %.2f:1",
+				v, fg, surface, ratio, listed, alt, gateContrast(t, fg, alt), roles["background"], gateContrast(t, fg, roles["background"]))
+		}
+	}
+	for v := range mutedSurfaceKnownFail {
+		if !seen[v] {
+			t.Errorf("mutedSurfaceKnownFail entry %q is not a wantVariants member — the OWNER-DECISION list rotted", v)
+		}
+	}
+}
+
 // TestParseExtraVariant pins F3: Parse becomes data-driven. A variant that
 // is NOT in FrozenVariants but matches ^[a-z0-9][a-z0-9-]{0,31}$ and
 // defines exactly FrozenRoles is legal; an extra variant that is malformed

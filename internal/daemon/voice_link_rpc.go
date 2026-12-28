@@ -55,7 +55,12 @@ type voiceLinkState struct {
 	// falls back to the cfg snapshot. The seam is a pure RLock-guarded
 	// pointer read - no I/O, safe from any lock context.
 	cfgLive func() config.VoiceConfig
-	logger  *slog.Logger
+	// eventSink is the coordinator's C-14 operator-telemetry seam
+	// (LinkDeps.EventSink): the shared per-call ring append. Nil when
+	// the state was hand-built without a wiring (tests) - the
+	// coordinator then stays log-only.
+	eventSink func(ccid, kind, reason string)
+	logger    *slog.Logger
 }
 
 // voiceCfg returns the [voice] config the link resolvers read: the live
@@ -91,31 +96,7 @@ func (s *voiceLinkState) manager() *voice.LinkManager {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.mgr == nil {
-		m, err := voice.NewLinkManager(voice.LinkDeps{
-			Leg:         s.leg,
-			Store:       s.store,
-			Turns:       s.turns,
-			DialTimeout: 5 * time.Second,
-			RetainEnded: 30 * time.Minute,
-			Logger:      s.logger.With("sub", "voice-link"),
-			// Backchannel soften (#130/#143): the PER-EMPLOYEE
-			// resolver — a link spans two employees, so each
-			// side's voice.employee_leg row (row > global)
-			// resolves against that side's employee id at
-			// LinkManager.Open. No row on either side falls
-			// through to the global voice.backchannel_soften
-			// (default false = today's coordinator, byte-
-			// identical). Reads the LIVE snapshot through
-			// voiceCfg (bughunt 2026-11-19 wave 3): the manager
-			// is constructed once, so a boot-snapshot read froze
-			// the toggle across daemon.reloaded republishes.
-			BackchannelSoftenFor: s.backchannelSoftenFor,
-			// Hard serialization (#129): the per-employee
-			// voice.hard_serialize resolver, same live-snapshot
-			// shape. Default false (no rows) = today's
-			// coordinator, byte-identical.
-			HardSerializeFor: s.hardSerializeFor,
-		})
+		m, err := voice.NewLinkManager(s.linkDeps())
 		if err != nil {
 			s.logger.Error("voice link manager construction failed", "err", err)
 			return nil
@@ -123,6 +104,53 @@ func (s *voiceLinkState) manager() *voice.LinkManager {
 		s.mgr = m
 	}
 	return s.mgr
+}
+
+// linkDeps assembles the LinkDeps the manager is built with. Split out of
+// manager() so the C-14 telemetry-sink wiring (and the resolvers beside
+// it) is pinnable through the PRODUCTION construction path rather than a
+// hand-built LinkDeps in a test.
+func (s *voiceLinkState) linkDeps() voice.LinkDeps {
+	return voice.LinkDeps{
+		Leg:         s.leg,
+		Store:       s.store,
+		Turns:       s.turns,
+		DialTimeout: 5 * time.Second,
+		RetainEnded: 30 * time.Minute,
+		Logger:      s.logger.With("sub", "voice-link"),
+		// Operator telemetry (C-14): the coordinator's floor/park
+		// lifecycle kinds append to the SAME per-call ring the talk
+		// loop writes, so the operator feed (CLI/TUI) renders the
+		// #129 decisions. Nil w = no sink = log-only (unchanged).
+		EventSink: s.eventSink,
+		// Backchannel soften (#130/#143): the PER-EMPLOYEE
+		// resolver — a link spans two employees, so each
+		// side's voice.employee_leg row (row > global)
+		// resolves against that side's employee id at
+		// LinkManager.Open. No row on either side falls
+		// through to the global voice.backchannel_soften
+		// (default false = today's coordinator, byte-
+		// identical). Reads the LIVE snapshot through
+		// voiceCfg (bughunt 2026-11-19 wave 3): the manager
+		// is constructed once, so a boot-snapshot read froze
+		// the toggle across daemon.reloaded republishes.
+		BackchannelSoftenFor: s.backchannelSoftenFor,
+		// Hard serialization (#129): the per-employee
+		// voice.hard_serialize resolver, same live-snapshot
+		// shape. Default false (no rows) = today's
+		// coordinator, byte-identical.
+		HardSerializeFor: s.hardSerializeFor,
+	}
+}
+
+// appendLinkEvent is the coordinator's C-14 sink over the shared ring:
+// kind + reason only (the coordinator has no text), never I/O, safe
+// under the coordinator's mutex.
+func (w *VoiceWiring) appendLinkEvent(ccid, kind, reason string) {
+	if w == nil {
+		return
+	}
+	w.appendCallEvent(ccid, voice.EventInput{Kind: kind, Reason: reason})
 }
 
 // newVoiceLinkState builds the per-daemon link state over the wiring.
@@ -140,7 +168,10 @@ func newVoiceLinkState(w *VoiceWiring, store linkTranscriptSource, logger *slog.
 		// constructed-once LinkManager (mirrors the wave-1 SetWindow
 		// precedent; nil-safe: currentVoiceCfg falls back to w.cfg).
 		cfgLive: w.currentVoiceCfg,
-		logger:  logger,
+		// C-14 operator telemetry: the coordinator's floor/park kinds
+		// append to the shared per-call ring through this sink.
+		eventSink: w.appendLinkEvent,
+		logger:    logger,
 	}
 }
 

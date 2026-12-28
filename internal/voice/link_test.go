@@ -3134,7 +3134,9 @@ func TestLinkManagerOpenResolvesBackchannelSoftenPerSide(t *testing.T) {
 
 // ---------------------------------------------------------------------------
 // voice.hard_serialize (#129) — hard turn serialization pinning.
-// T-HR5 (parked flush ONLY at holder idle+drained) and T-HR6
+// T-HR5 (deferred parked flushes wait for a proven-drained release; the
+// holder `idle` and Unbind relief edges still flush immediately — see
+// AGENTS.md) and T-HR6
 // (backchannel-class DROP at the child guard while the peer holds the
 // floor). Toggle OFF (the default in EVERY test above): the existing
 // coordinator suite runs unmodified and green — byte-identical.
@@ -3266,8 +3268,9 @@ func TestHardSerializeWordCountThresholdBoundary(t *testing.T) {
 // the bounded margin fire with the tail AUDIBLE (TailActive true, the
 // existing drain-edge machinery) releases the floor but defers the peer
 // flush (kind=park_flush_deferred, the park survives, NO timer force-
-// flush); the parked prompt then flushes ONLY on the idle+drained edge
-// (the stream's real NoteAudioDrained discharge).
+// flush); the parked prompt then flushes on the real drain edge (the
+// stream's NoteAudioDrained discharge — the two audio-truth-safe relief
+// edges, holder `idle` and Unbind, are separate paths).
 func TestHardSerializeFlushWaitsForIdleAndDrained(t *testing.T) {
 	var tailBuf syncBuffer
 	c2 := newTestCoordinator(150*time.Millisecond, slog.New(slog.NewTextHandler(&tailBuf, nil)))

@@ -212,11 +212,16 @@ var softenMaxDefer = 10 * time.Second
 // (measured 9.22 s per 90 s after T-HR1..T-HR4) BY CONSTRUCTION, closing
 // the two demonstrable overlap channels:
 //
-//   T-HR5 (flush rule): a parked PEER prompt flushes ONLY when the floor
-//   holder is idle AND fully audio-drained — the drained-edge release
-//   (linkReasonDrained) or a margin release whose fire proved the holder
-//   tail quiet (TailActive false: the same drain-edge machinery, no
-//   second signal). A margin/watchdog release whose audio truth is
+//   T-HR5 (flush rule): a parked PEER prompt flushes only on an
+//   audio-truth edge — the floor holder is idle AND fully audio-drained
+//   (the drained-edge release, linkReasonDrained) or a margin release
+//   whose fire proved the holder tail quiet (TailActive false: the same
+//   drain-edge machinery, no second signal). Two relief edges bypass
+//   this funnel by design and are audio-truth-safe by construction
+//   (holder `idle` = audio already dropped on barge-in/teardown; Unbind
+//   = the released side is dead and can never answer) — see the comments
+//   at each site and the AGENTS.md T-HR5 bullet. A margin/watchdog
+//   release whose audio truth is
 //   unproven (tail still audible, or a watchdog bypass releasing a
 //   possibly-busy holder) releases the FLOOR but DEFERS the peer flush:
 //   kind=park_flush_deferred, the park rides the holder's next real
@@ -824,6 +829,18 @@ func (c *LinkTurnCoordinator) Unbind(side string) {
 		// the peer's parked prompt must not strand - flush it. On a
 		// CLOSED coordinator the park instead rides the dying peer loop's
 		// own exit drop (never dispatched into a torn-down call).
+		//
+		// This is the SECOND of the two release paths that bypass the
+		// T-HR5 drained-edge rule (the first is the holder's idle edge
+		// in TurnStateFor), and it is audio-truth-safe by construction:
+		// Unbind has just cleared THIS side's slot (ccid, arms, floor
+		// claim), so the side being unbound is the one whose audio could
+		// still be playing - and it is going away. The PEER's park is
+		// what flushes, and the peer's own streams are untouched here;
+		// a peer park that is still audibly busy is re-gated by the
+		// loop's releaseHeld (fresh holder claim re-parks). "ONLY on the
+		// holder's idle AND drained edge" is therefore not the whole
+		// truth - see internal/voice/AGENTS.md's T-HR5 bullet.
 		peerLoop.FlushHeld()
 	}
 	c.log.Info("voice: link turn: side unbound", "ccid_side", side)
@@ -1135,6 +1152,15 @@ func (c *LinkTurnCoordinator) TurnStateFor(side string) func(ccid string, seq ui
 				// against an empty slot and log a phantom forced flush, and
 				// drop any #129 pending deferral (the idle edge IS the
 				// holder-gone-quiet edge T-HR5 waits for).
+				//
+				// This is one of the TWO release paths that bypass the T-HR5
+				// drained-edge rule (the other is Unbind) and it is
+				// audio-truth-safe by construction: idle is published ONLY by
+				// the talk loop's cancelPipeline for a non-"supersede" reason
+				// (barge-in cancel / teardown - talkloop.go), i.e. the
+				// holder's audio was already dropped, not drained. A
+				// "supersede" cancel publishes no idle, so the release never
+				// fires between a holder's sub-turns.
 				c.clearSoftenedFlushLocked(c.peerID(side))
 				if c.pendingFlushSide == c.peerID(side) {
 					c.pendingFlushCcid = ""
@@ -1467,15 +1493,18 @@ func (c *LinkTurnCoordinator) releaseFloor(side, ccid string, seq, gen uint64, r
 	// identical (the branch is skipped entirely).
 	softenDefer := c.softenForSideLocked(peerSide) && stillCurrent && reason != linkReasonDrained && parkedPromptIsShort(peerLoop)
 	// HARD SERIALIZATION (#129, T-HR5): with hard serialize armed for
-	// the PARKED peer side, a parked prompt flushes ONLY at the
-	// (holder idle AND fully audio-drained) edge. The drained reason IS
+	// the PARKED peer side, a deferred park flushes only at a
+	// proven-drained release. The drained reason IS
 	// that edge (NoteAudioDrained matches only holder && !busy && floor-
 	// held, and the funnel re-checks both). A margin release qualifies
 	// ONLY when the same drain-edge machinery proves the tail quiet at
 	// the fire (TailActive false over the margin window — no second
 	// signal invented). A watchdog fire bypasses the chain guard AND
 	// the busy gate, so its holder audio truth is unproven by
-	// definition: always defer. Hard defer has NO force-flush timer
+	// definition: always defer. The two relief edges (holder `idle`,
+	// Unbind) do not ride this funnel at all — they are audio-truth-safe
+	// by construction, not by proof (see their sites). Hard defer has NO
+	// force-flush timer
 	// (the whole point is that a peer prompt never lands on unproven
 	// audio); the park rides the holder's next proven release, the
 	// loop's latest-question-wins replace, or the loop-exit drop. The
@@ -1748,6 +1777,19 @@ type LinkDeps struct {
 	// half-duplex among themselves but nothing in the wiring can bind
 	// loops to it (tests-only shape; production wiring always shares).
 	Turns *LinkTurnRegistry
+	// EventSink is the coordinator's operator-telemetry append seam
+	// (C-14): every floor/park lifecycle kind the coordinator logs
+	// (floor_released, floor_release_deferred, floor_watchdog,
+	// margin_rearmed, backchannel_dropped, park_flush_deferred,
+	// backchannel_softened) ALSO appends to the per-call event ring
+	// through it, so the operator feed renders what the log carries.
+	// Open installs it on the coordinator it registers; nil = zero
+	// emissions, byte-identical log-only behavior (the nil-default
+	// mirror rule). The sink must be pure bookkeeping — it runs under
+	// the coordinator's mutex, so no I/O and no re-entry into the
+	// coordinator (the daemon passes TelemetryRing.Append, which is
+	// exactly that).
+	EventSink func(ccid string, kind, reason string)
 	// TurnMargin is the FALLBACK floor-release window the half-duplex
 	// coordinator arms on a side's turn_final when the audio-drain
 	// signal never fires (splice died mid-turn, no played edge from an
@@ -1781,9 +1823,11 @@ type LinkDeps struct {
 	// false = byte-identical coordinator). When true the coordinator
 	// hard-serializes turn-taking: fresh backchannel-class finals
 	// (<= 2 real words) DROP at the child guard while the peer holds
-	// the floor (T-HR6, the BackchannelGuard seam), and a parked peer
-	// prompt flushes ONLY when the floor holder is idle AND fully
-	// audio-drained (T-HR5 — no timer force-flush). Costs conversational
+	// the floor (T-HR6, the BackchannelGuard seam), and a DEFERRED parked
+	// peer prompt waits for a proven-drained release (T-HR5 — no timer
+	// force-flush; the two audio-truth-safe relief edges, holder `idle`
+	// and Unbind, still apply — see the flush rule in link.go).
+	// Costs conversational
 	// naturalism; decision owner: operator ear-check. The daemon adapter
 	// passes the resolved global toggle only when HardSerializeFor
 	// (below) is nil.
@@ -2117,6 +2161,10 @@ func (m *LinkManager) Open(ctx context.Context, employeeA, employeeB string, opt
 	aTarget := "local:link-a-" + suffix
 	bTarget := "local:link-b-" + suffix
 	coord := NewLinkTurnCoordinator(linkID, m.turnMargin, m.log)
+	// Operator telemetry (C-14): install the ring append seam BEFORE
+	// registering, so the very first edge a bound loop can publish is
+	// already ringed. Nil sink = log-only (the pre-existing shape).
+	coord.SetEventSink(m.deps.EventSink)
 	// Backchannel soften (#130/#143): apply the toggle before
 	// registering so the very first edges ride the soft pad/margin/flush
 	// rule. With the per-employee resolver (#143) each side's row

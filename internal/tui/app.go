@@ -239,8 +239,9 @@ type App struct {
 	// sessions_list.dart `_creating`): while a create is outstanding,
 	// further 'n' / '/new' triggers no-op with 'creating...' feedback
 	// instead of firing a second CreateSession RPC. Released when the
-	// SessionLoadedMsg / SessionSwitchMsg result lands (2026-12-25 parity
-	// review, Check 4).
+	// SessionLoadedMsg result lands, or by a SessionSwitchMsg carrying
+	// FromCreate (the create's OWN switch) — an unrelated switch during
+	// an in-flight create must not release it (bughunt 2026-12-27 F-10).
 	createInFlight bool
 
 	// lastDroppedNotice is the daemon-side drop counter value at the
@@ -1538,9 +1539,16 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case SessionSwitchMsg:
 		// Switch to selected session
-		// Release the create-in-flight latch: a successful create returns
-		// SessionSwitchMsg, so the latch must not survive past it.
-		a.createInFlight = false
+		// Release the create-in-flight latch ONLY for the switch this
+		// create produced (FromCreate): a successful create returns
+		// SessionSwitchMsg, so the latch must not survive past it — but an
+		// unrelated switch (picker, search navigation) must NOT release it,
+		// or a session change during an in-flight create re-opens the
+		// double-create window the latch exists to close (bughunt
+		// 2026-12-27 scope F, F-10).
+		if msg.FromCreate {
+			a.createInFlight = false
+		}
 		if msg.Err != nil {
 			a.statusMessage = fmt.Sprintf("session switch failed: %v", msg.Err)
 			a.statusMessageTime = time.Now()
@@ -3366,7 +3374,9 @@ func (a *App) createSession(name string) tea.Cmd {
 			return SessionLoadedMsg{Session: nil, Err: err}
 		}
 		updatedSession := a.sessionMgr.GetCurrentSession()
-		return SessionSwitchMsg{Session: updatedSession}
+		// FromCreate marks this switch as the create's own result so
+		// App.Update releases the latch for it (and only for it).
+		return SessionSwitchMsg{Session: updatedSession, FromCreate: true}
 	}
 }
 
