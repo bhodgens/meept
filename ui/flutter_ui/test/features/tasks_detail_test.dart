@@ -64,6 +64,23 @@ class _TaskStubClient extends SdkApiClient {
   }
 }
 
+/// Stub whose `getTask` ALWAYS throws. Counts calls so the bounded-fetch
+/// latch is observable on the failure path (bughunt 2026-12-27 E-1).
+class _FailingTaskClient extends SdkApiClient {
+  _FailingTaskClient() : super(host: 'localhost', port: 65432);
+
+  final getTaskCalls = <String>[];
+
+  @override
+  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async => [];
+
+  @override
+  Future<Map<String, dynamic>> getTask(String id) async {
+    getTaskCalls.add(id);
+    throw Exception('daemon said 500');
+  }
+}
+
 Task _task() => Task(
   id: 'task-42',
   title: 'quartz detail task',
@@ -182,6 +199,69 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       container.dispose();
+    });
+
+    testWidgets('bughunt E-1: a settled hydration FAILURE is not refetched '
+        '(one getTask call, not one per frame)', (tester) async {
+      // Regression pin for the unbounded refetch loop: a failed getTask
+      // left the latch false forever, so every build re-issued the
+      // request (auditor measured 26 calls in 25 frames). The failure
+      // must settle after ONE attempt and wait for retry / task change.
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final client = _FailingTaskClient();
+      final container = ProviderContainer(
+        overrides: [
+          sdkClientProvider.overrideWith((_) => client),
+          activeTaskProvider.overrideWith((_) => _task()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: TasksDetail())),
+        ),
+      );
+
+      // 25 frames with microtasks drained between them: the buggy latch
+      // re-issues the fetch on every one of these builds.
+      for (var i = 0; i < 25; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
+      expect(
+        client.getTaskCalls.length,
+        1,
+        reason:
+            'E-1: a failed getTask must settle after ONE attempt — the '
+            'retry affordance (not the build callback) re-arms the fetch',
+      );
+      // The failure is still surfaced with its retry affordance.
+      expect(find.textContaining('step hydration failed'), findsOneWidget);
+      expect(find.text('retry'), findsOneWidget);
+
+      // The retry button is the ONLY re-arm path: it issues exactly one
+      // more attempt for the same id.
+      await tester.tap(find.text('retry'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(
+        client.getTaskCalls.length,
+        2,
+        reason: 'retry re-arms exactly one more getTask attempt',
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(
+        client.getTaskCalls.length,
+        2,
+        reason: 'the second failure settles too (no loop after retry)',
+      );
+
+      await tester.pumpWidget(const SizedBox());
     });
   });
 }

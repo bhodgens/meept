@@ -32,7 +32,14 @@ class _TasksDetailState extends ConsumerState<TasksDetail> {
   String? _hydrateError;
 
   void _hydrateFor(Task active) {
-    if (_fetchedId == active.id && (_hydrated != null || _fetchInFlight)) {
+    // Bounded fetch: at most one attempt per selected id, and a SETTLED
+    // failure counts as settled (bughunt 2026-12-27 E-1). Leaving the
+    // latch open on the error path made every rebuild re-issue the
+    // request (measured: 26 getTask calls in 25 frames) against the very
+    // endpoint that was failing. Only the explicit retry affordance (or a
+    // different active task) re-arms it.
+    if (_fetchedId == active.id &&
+        (_hydrated != null || _fetchInFlight || _hydrateError != null)) {
       return;
     }
     _fetchedId = active.id;
