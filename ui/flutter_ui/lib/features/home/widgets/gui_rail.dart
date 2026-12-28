@@ -129,7 +129,12 @@ class GuiRail extends StatelessWidget {
               key: const ValueKey('rail-tools'),
               icon: Icons.handyman_outlined,
               label: 'tools',
-              keyHint: '^k',
+              // D-04 (bughunt 2026-12-27): this advertised '^k', but
+              // Ctrl+K is bound to FOCUS THE CHAT INPUT (shortcuts.dart
+              // CallbackShortcuts), and onTools is pointer-only. The railing
+              // hint is the path, like settings' '/settings' beneath it —
+              // never a chord that does something else.
+              keyHint: '/tools',
               active: toolsActive,
               compact: compact,
               onTap: onTools,
