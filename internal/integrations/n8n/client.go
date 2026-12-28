@@ -60,6 +60,13 @@ type Client struct {
 	initialized bool   // C2 handshake done (initialize + notifications/initialized)
 	sessionID   string // echoed Mcp-Session-Id, when the server supplies one
 
+	// initMu serializes the C2 handshake itself (A10): initialize is
+	// check-then-act, so without it two concurrent first calls both
+	// handshake and the losing session id breaks in-flight requests.
+	// Lock order: initMu BEFORE mu, never the reverse (post and
+	// resetInit take mu alone).
+	initMu sync.Mutex
+
 	nextID atomic.Int64
 
 	brk *breaker // C3 fail-open breaker (breaker.go)
@@ -147,8 +154,20 @@ func (c *Client) callToolDispatch(ctx context.Context, tool string, args map[str
 // mcp-tools-reference.md (line map in master.md C2).
 // ---------------------------------------------------------------------------
 
-// SearchWorkflows calls search_workflows (spec ref line 11).
+// SearchWorkflows calls search_workflows (spec ref line 11) and returns
+// only the match page. Callers that need the instance's total match count
+// (the wire's search_workflows.count, which exceeds len(page) whenever
+// limit truncates it) must use SearchWorkflowsWithCount.
 func (c *Client) SearchWorkflows(ctx context.Context, q SearchQuery) ([]WorkflowPreview, error) {
+	data, _, err := c.SearchWorkflowsWithCount(ctx, q)
+	return data, err
+}
+
+// SearchWorkflowsWithCount is SearchWorkflows plus the server-reported
+// total match count (search_workflows.count — mcp-tools-reference.md:32-
+// 34: the count is the number of matching workflows, computed BEFORE the
+// limit cut, so a Limit:1 probe reports the instance count rather than 1).
+func (c *Client) SearchWorkflowsWithCount(ctx context.Context, q SearchQuery) ([]WorkflowPreview, int, error) {
 	args := map[string]any{}
 	putStr(args, "query", q.Query)
 	putStr(args, "projectId", q.ProjectID)
@@ -168,9 +187,9 @@ func (c *Client) SearchWorkflows(ctx context.Context, q SearchQuery) ([]Workflow
 		Count int               `json:"count"`
 	}
 	if err := c.invoke(ctx, "search_workflows", args, &res); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return res.Data, nil
+	return res.Data, res.Count, nil
 }
 
 // GetWorkflowDetails calls get_workflow_details (spec ref line 55).

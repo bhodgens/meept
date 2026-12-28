@@ -82,15 +82,23 @@ type initResult struct {
 }
 
 // initialize performs the C2 handshake: initialize request followed by the
-// notifications/initialized notification. Guarded by c.mu; concurrent
-// method calls initialize once.
+// notifications/initialized notification. Single-flight (A10): initMu is
+// held across the whole handshake, so concurrent first callers serialize
+// and every loser observes initialized==true instead of handshaking a
+// second time (which would overwrite the winner's Mcp-Session-Id and break
+// every request already in flight on it). c.mu still guards
+// initialized/sessionID for the short read+write windows; initMu is always
+// taken first, so the post() path (c.mu only) can never deadlock here.
 func (c *Client) initialize(ctx context.Context) error {
+	c.initMu.Lock()
+	defer c.initMu.Unlock()
+
 	c.mu.Lock()
-	if c.initialized {
-		c.mu.Unlock()
+	done := c.initialized
+	c.mu.Unlock()
+	if done {
 		return nil
 	}
-	c.mu.Unlock()
 
 	params := map[string]any{
 		"protocolVersion": protocolVersion,
@@ -117,8 +125,13 @@ func (c *Client) initialize(ctx context.Context) error {
 }
 
 // resetInit clears the handshake flag so the next call re-initializes (used
-// after a transport failure so a restarted n8n instance recovers).
+// after a transport failure so a restarted n8n instance recovers). It takes
+// initMu too: a reset that landed mid-handshake would be erased by the
+// handshake's own initialized=true write, leaving the caller retrying on
+// the session it just invalidated.
 func (c *Client) resetInit() {
+	c.initMu.Lock()
+	defer c.initMu.Unlock()
 	c.mu.Lock()
 	c.initialized = false
 	c.mu.Unlock()
@@ -379,16 +392,33 @@ func (c *Client) post(ctx context.Context, req *rpcRequest) ([]byte, string, err
 
 // sanitizeURLErr keeps net/http error text but guarantees no Authorization
 // material can leak via URL userinfo (defensive; the token lives in a
-// header, never in BaseURL).
+// header, never in BaseURL). The authority's userinfo is dropped WHOLE,
+// userinfo and '@' both: `scheme://user:pass@host/p` becomes
+// `scheme://host/p`, and the same holds for the token-only form
+// `scheme://token@host/p`. An '@' that is not part of the authority (path
+// segment, query, surrounding error prose) is left alone. The returned
+// string carries no prefix — the caller adds the one `request failed: `.
 func sanitizeURLErr(err error) string {
 	msg := err.Error()
-	if i := strings.Index(msg, "//"); i >= 0 {
-		if j := strings.Index(msg[i+2:], "@"); j >= 0 && !strings.Contains(msg[i+2:i+2+j], ":") {
-			// userinfo@host form — drop it.
-			return "request failed: " + msg[:i+2] + msg[i+2+j:]
-		}
+	i := strings.Index(msg, "//")
+	if i < 0 {
+		return msg
 	}
-	return msg
+	rest := msg[i+2:]
+	at := strings.IndexByte(rest, '@')
+	if at < 0 {
+		return msg
+	}
+	// The '@' only marks userinfo when nothing that ENDS the authority
+	// (path / query / fragment / the quote or space that closes the URL
+	// inside the error prose) comes first.
+	if end := strings.IndexAny(rest, "/?#\""); end >= 0 && end < at {
+		return msg
+	}
+	if strings.ContainsAny(rest[:at], " 	") {
+		return msg
+	}
+	return msg[:i+2] + rest[at+1:]
 }
 
 // parseSSEForID reads SSE data lines until one carries a JSON-RPC response
