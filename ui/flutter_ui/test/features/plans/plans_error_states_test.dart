@@ -253,7 +253,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('plans-chart-pane')),
-          matching: find.text('plans unavailable'),
+          matching: find.textContaining('plans unavailable'),
         ),
         findsOneWidget,
         reason: 'the chart pane must branch on the plans error',
@@ -287,6 +287,64 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group(
+    'E-10: the plans error is one compressed line with a working retry',
+    () {
+      testWidgets('the raw multi-line exception essay is compressed', (
+        tester,
+      ) async {
+        final client = _PlansStubClient(failPlanCalls: 1);
+        await _pump(tester, client);
+
+        expect(find.byKey(const ValueKey('plans-error-note')), findsWidgets);
+        expect(
+          find.textContaining('StackTrace'),
+          findsNothing,
+          reason: 'the stack part of the DioException essay is noise inline',
+        );
+        expect(
+          find.textContaining('DioMixin.fetch'),
+          findsNothing,
+          reason: 'the frame list must not ride into the note',
+        );
+        expect(
+          find.textContaining('connection error'),
+          findsWidgets,
+          reason: 'the cause itself must survive the compression',
+        );
+      });
+
+      testWidgets('retry re-fetches and the surface recovers', (tester) async {
+        // Fails once, then serves the rows: the retry is the only re-arm.
+        final client = _PlansStubClient(failPlanCalls: 1);
+        await _pump(tester, client);
+        final before = client.plansCalls.length;
+
+        await tester.tap(find.byKey(const ValueKey('plans-error-retry')).first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(
+          client.plansCalls.length,
+          greaterThan(before),
+          reason: 'retry must re-issue the plans request',
+        );
+        expect(
+          find.text('voice latency audit'),
+          findsWidgets,
+          reason: 'the table renders the recovered rows',
+        );
+        expect(
+          find.byKey(const ValueKey('plans-error-note')),
+          findsNothing,
+          reason: 'the note clears once the fetch succeeds',
+        );
+        expect(tester.takeException(), isNull);
+      });
+    },
+  );
 
   group('E-6: gate approve confirms first and surfaces a refusal', () {
     List<Map<String, dynamic>> gateTasks() => [

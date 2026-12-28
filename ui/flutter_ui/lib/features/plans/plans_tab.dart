@@ -450,6 +450,17 @@ class _TotalsStrip extends ConsumerWidget {
               color: CyberpunkColors.redAlert,
             ),
           ),
+          IconButton(
+            key: const ValueKey('plans-totals-retry'),
+            tooltip: 'retry plans',
+            icon: const Icon(Icons.refresh, size: 14),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+            onPressed: () {
+              ref.invalidate(plansForProjectProvider);
+              ref.invalidate(planUsageRollupProvider);
+            },
+          ),
         ],
       );
     }
@@ -527,6 +538,52 @@ class _TotalsStrip extends ConsumerWidget {
 }
 
 // =====================================================================
+// Plans error note (compressed cause + retry)
+// =====================================================================
+
+/// The plans-fetch failure as an operator can read it: one compressed
+/// line plus a retry (bughunt 2026-12-27 E-10). The clients throw raw
+/// multi-line `DioException` essays, and this surface has no poll to
+/// self-heal — the raw `'$e'` + no affordance left the operator stuck.
+class _PlansErrorNote extends ConsumerWidget {
+  final Object error;
+
+  const _PlansErrorNote({required this.error});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Padding(
+      key: const ValueKey('plans-error-note'),
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              'plans unavailable: ${_shortFailure(error)}',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.redAlert,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton.icon(
+            key: const ValueKey('plans-error-retry'),
+            onPressed: () {
+              // One retry re-arms both batched requests of the switch.
+              ref.invalidate(plansForProjectProvider);
+              ref.invalidate(planUsageRollupProvider);
+            },
+            icon: const Icon(Icons.refresh, size: 16),
+            label: const Text('retry', style: CyberpunkTypography.bodySmall),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
 // Plan table
 // =====================================================================
 
@@ -547,15 +604,7 @@ class _PlanTablePane extends ConsumerWidget {
           children: [LoadBar(), SizedBox(height: 12), InlineSpinner(size: 18)],
         ),
       ),
-      error: (e, _) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text(
-          '$e',
-          style: CyberpunkTypography.bodySmall.copyWith(
-            color: CyberpunkColors.redAlert,
-          ),
-        ),
-      ),
+      error: (e, _) => _PlansErrorNote(error: e),
       data: (_) {
         if (visible.isEmpty) {
           return Container(
@@ -818,29 +867,13 @@ class _ChartPane extends ConsumerWidget {
               Expanded(
                 child: SingleChildScrollView(
                   child: plansState.hasError
-                      ? Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(
-                            'plans unavailable',
-                            style: CyberpunkTypography.bodySmall.copyWith(
-                              color: CyberpunkColors.redAlert,
-                            ),
-                          ),
-                        )
+                      ? _PlansErrorNote(error: plansState.error!)
                       : rollupState.when(
                           loading: () => const Padding(
                             padding: EdgeInsets.all(16),
                             child: LoadBar(),
                           ),
-                          error: (e, _) => Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Text(
-                              '$e',
-                              style: CyberpunkTypography.bodySmall.copyWith(
-                                color: CyberpunkColors.redAlert,
-                              ),
-                            ),
-                          ),
+                          error: (e, _) => _PlansErrorNote(error: e),
                           data: (rollup) {
                             switch (mode) {
                               case PlansSurfaceMode.hierarchical:
