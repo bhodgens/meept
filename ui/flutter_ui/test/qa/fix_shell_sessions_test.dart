@@ -484,12 +484,22 @@ void main() {
   });
 
   // ---------------------------------------------------------------------
-  // #350 drawer tasks project-first scoping
+  // #350 drawer tasks scoping — session-linked only since #486
+  //
+  // #350 originally pinned PROJECT-first scoping: a session with no bound
+  // tasks inherited every task of its project. #486 (owner ruling)
+  // replaced that with session LINKING: the pane renders only the tasks
+  // linked to the active session (linked_sessions / legacy session_id,
+  // matched against the session id and conversation id), and "the
+  // drawer shows ONLY session-linked tasks; project-wide and goal-join
+  // scoping removed". The tests below pin that contract: same-project
+  // tasks that belong to another session stay out, and a session with no
+  // linked tasks shows no task rows even when its project owns tasks.
   // ---------------------------------------------------------------------
-  group('#350 drawer tasks project-first scoping', () {
+  group('#350/#486 drawer tasks session-linked scoping', () {
     testWidgets(
-      'a session with no bound tasks shows its project\'s tasks (mock dataset '
-      'project -> session -> task join)',
+      'a session shows only its linked tasks; same-project tasks from other '
+      'sessions stay out (project fallback removed by #486)',
       (tester) async {
         final client = DatasetSdkClient(mockDataset);
         final container = ProviderContainer(
@@ -525,23 +535,30 @@ void main() {
         );
         await tester.pump();
 
-        // qa-chat-short's project is qa-project-1: tasks from qa-chat-long
-        // (same project) become visible, but the qa-project-2 voice task does
-        // not.
+        // #486 (owner ruling): only session-linked tasks render. qa-chat-short
+        // links task-qa-2 (linked_sessions: [qa-chat-short]); task-qa-1 and
+        // task-qa-3 belong to qa-chat-long even though they share
+        // qa-project-1, and task-qa-4 belongs to qa-chat-voice in
+        // qa-project-2. The project-scope fallback is gone: same-project
+        // tasks from another session must NOT appear.
         expect(
           find.byKey(const ValueKey('drawer-task-row-task-qa-2')),
           findsOneWidget,
-          reason: 'session-bound task stays in scope',
+          reason: 'session-linked task renders',
         );
         expect(
           find.byKey(const ValueKey('drawer-task-row-task-qa-1')),
-          findsOneWidget,
-          reason: 'same-project core task is in project scope',
+          findsNothing,
+          reason:
+              'same-project task from another session is out of scope '
+              '(project fallback removed by #486)',
         );
         expect(
           find.byKey(const ValueKey('drawer-task-row-task-qa-3')),
-          findsOneWidget,
-          reason: 'same-project task is in project scope',
+          findsNothing,
+          reason:
+              'same-project task from another session is out of scope '
+              '(project fallback removed by #486)',
         );
         expect(
           find.byKey(const ValueKey('drawer-task-row-task-qa-4')),
@@ -552,7 +569,67 @@ void main() {
     );
 
     testWidgets(
-      'project-less active session still falls back to session scope',
+      'a session with no linked tasks shows no task rows even when its '
+      'project owns tasks',
+      (tester) async {
+        // s-unbound sits in qa-project-1 (which owns task-qa-1..3) but has
+        // no task link at all. Before #486 the project fallback would have
+        // listed the whole project; the session-linked contract renders an
+        // empty pane.
+        final session = _session('s-unbound', projectId: 'qa-project-1');
+        final container = ProviderContainer(
+          overrides: [
+            sdkClientProvider.overrideWithValue(DatasetSdkClient(mockDataset)),
+            websocketProvider.overrideWithValue(OfflineWebSocket()),
+            activeSessionProvider.overrideWith((ref) => session),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(sessionProvider.notifier).loadSessions();
+        await container.read(taskProvider.notifier).loadTasks();
+        await container.read(planProvider.notifier).loadPlans();
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  width: 340,
+                  child: ContextDrawer(
+                    tab: ContextTab.tasks,
+                    onTab: _noopTab,
+                    onClose: _noopClose,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.byKey(const ValueKey('drawer-task-row-task-qa-1')),
+          findsNothing,
+          reason:
+              'project fallback is gone: an unlinked session inherits '
+              'nothing from its project',
+        );
+        expect(
+          find.byKey(const ValueKey('drawer-task-row-task-qa-2')),
+          findsNothing,
+          reason: 'another session\'s linked task never appears',
+        );
+        expect(
+          find.byKey(const ValueKey('drawer-task-row-task-qa-3')),
+          findsNothing,
+          reason: 'no linked tasks, no rows',
+        );
+      },
+    );
+
+    testWidgets(
+      'project-less active session still scopes by its session links',
       (tester) async {
         final session = _session('s-active');
         final client = _FakeClient(
