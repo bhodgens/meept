@@ -274,46 +274,74 @@ func publishApproved(ctx context.Context, c PublishClient, reg *Registry, pr Pla
 		return fmt.Errorf("promotion publish: policy scan refused: %s", reason)
 	}
 
-	// --- Pinned publish: versionID comes from the plan Meta (the trace
-	// the human saw), never the current draft head.
-	res, err := c.PublishWorkflow(ctx, wfid, versionID)
-	if err != nil {
-		if isTransient(err) {
-			return markPublishTransient(ctx, pr, planPath, episode, err)
+	// --- A4: a re-drive must never re-publish what is already published or
+	// still activating. The fetch above is the instance state the
+	// enforcement scan and the F1 pin guard already ran on; a previous
+	// attempt may have landed the activation after this plan was parked
+	// transient (in_progress at the poll cap), or failed only at the
+	// registry/Meta write. Re-issuing publish_workflow on every recovery
+	// tick would be both a fresh publish request per tick for a pending
+	// activation and an unbounded retry of a 429/5xx, contradicting the
+	// once-per-episode re-drive contract.
+	state := classifyPublishState(wf, versionID)
+	var (
+		res *n8n.PublishResult
+		ps  *n8n.PublicationStatus
+	)
+	if state == publishStateNeedsPublish {
+		// --- Pinned publish: versionID comes from the plan Meta (the
+		// trace the human saw), never the current draft head.
+		res, err = c.PublishWorkflow(ctx, wfid, versionID)
+		if err != nil {
+			if isTransient(err) {
+				return markPublishTransient(ctx, pr, planPath, episode, err)
+			}
+			reason := describeAPIError(err)
+			if mErr := markPublishFailed(ctx, pr, planPath, reason); mErr != nil {
+				return fmt.Errorf("%s (and recording it failed: %v)", reason, mErr)
+			}
+			audit("err", reason)
+			return fmt.Errorf("promotion publish: %s", reason)
 		}
-		reason := describeAPIError(err)
-		if mErr := markPublishFailed(ctx, pr, planPath, reason); mErr != nil {
-			return fmt.Errorf("%s (and recording it failed: %v)", reason, mErr)
+		if res == nil {
+			reason := "publish_workflow returned no result"
+			if mErr := markPublishFailed(ctx, pr, planPath, reason); mErr != nil {
+				return fmt.Errorf("%s (and recording it failed: %v)", reason, mErr)
+			}
+			audit("err", reason)
+			return fmt.Errorf("promotion publish: %s", reason)
 		}
-		audit("err", reason)
-		return fmt.Errorf("promotion publish: %s", reason)
-	}
-	if res == nil {
-		reason := "publish_workflow returned no result"
-		if mErr := markPublishFailed(ctx, pr, planPath, reason); mErr != nil {
-			return fmt.Errorf("%s (and recording it failed: %v)", reason, mErr)
-		}
-		audit("err", reason)
-		return fmt.Errorf("promotion publish: %s", reason)
-	}
 
-	// --- Enterprise review gate (mcp-tools-reference.md §publish_workflow
-	// notes, >=2.50): success=false + reason=review_pending |
-	// changes_requested | review_required. TERMINAL per C7 — the fix is an
-	// editor action (submit the version for review), not a retry.
-	if res.Reason != "" {
-		reason := fmt.Sprintf("publish blocked by n8n review policy (reason=%s): %s — open the workflow in the n8n editor, submit version %s for review, and re-run the promotion after a reviewer approves it; retrying without approval cannot succeed",
-			res.Reason, orDefault(res.Error, "the version has no approved review"), versionID)
-		if mErr := markPublishFailed(ctx, pr, planPath, reason); mErr != nil {
-			return fmt.Errorf("%s (and recording it failed: %v)", reason, mErr)
+		// --- Enterprise review gate (mcp-tools-reference.md §publish_workflow
+		// notes, >=2.50): success=false + reason=review_pending |
+		// changes_requested | review_required. TERMINAL per C7 — the fix is an
+		// editor action (submit the version for review), not a retry.
+		if res.Reason != "" {
+			reason := fmt.Sprintf("publish blocked by n8n review policy (reason=%s): %s — open the workflow in the n8n editor, submit version %s for review, and re-run the promotion after a reviewer approves it; retrying without approval cannot succeed",
+				res.Reason, orDefault(res.Error, "the version has no approved review"), versionID)
+			if mErr := markPublishFailed(ctx, pr, planPath, reason); mErr != nil {
+				return fmt.Errorf("%s (and recording it failed: %v)", reason, mErr)
+			}
+			audit("err", reason)
+			return fmt.Errorf("promotion publish: %s", reason)
 		}
-		audit("err", reason)
-		return fmt.Errorf("promotion publish: %s", reason)
+		ps = res.PublicationStatus
+	} else {
+		// Already live for the pin, or its activation is underway: no
+		// publish call. The live case needs no await either; the activating
+		// case awaits the publication already in flight.
+		slog.Info(fmt.Sprintf("n8n promotion publish: skipping publish_workflow for %s (instance state=%s)",
+			filepath.Base(planPath), state))
+		if state == publishStateActivating {
+			ps = wf.PublicationStatus
+		}
 	}
 
 	// --- Await activation (C1: publicationStatus present >= 2.50 with the
 	// publication service; absent -> pre-2.50 fallback via activeVersionId).
-	if ps := res.PublicationStatus; ps != nil {
+	if state == publishStateLive {
+		// Nothing to await: the pinned version already is the live one.
+	} else if ps != nil {
 		if err := awaitActivation(ctx, c, wfid, versionID, ps); err != nil {
 			if isActivationPending(err) {
 				// in_progress at the 10s cap: state unknown-but-not-live.
@@ -499,6 +527,70 @@ func judgePublication(ps *n8n.PublicationStatus, versionID string) error {
 		return fmt.Errorf("activation ended with status %q for version %s: %s",
 			ps.Status, versionID, orDefault(detail, "no error detail from n8n"))
 	}
+}
+
+// publishState is the pre-publish read of the instance: what the fetched
+// draft says about the pinned version's publication (A4).
+type publishState int
+
+const (
+	// publishStateNeedsPublish: the pin is neither live nor activating —
+	// issue publish_workflow.
+	publishStateNeedsPublish publishState = iota
+	// publishStateLive: the pinned version already IS the live one (a
+	// previous attempt landed, or only the bookkeeping write failed).
+	publishStateLive
+	// publishStateActivating: an activation for the pin is in progress
+	// (typically the previous attempt gave up at the poll cap).
+	publishStateActivating
+)
+
+func (s publishState) String() string {
+	switch s {
+	case publishStateLive:
+		return "live"
+	case publishStateActivating:
+		return "activating"
+	default:
+		return "needs-publish"
+	}
+}
+
+// classifyPublishState maps the workflow fetched before publishing to the
+// publish decision. PublicationStatus (>= 2.50) is authoritative when
+// present — activeVersionId is already set early by instances with the
+// publication service, so it must NOT be read as "live" there. On a
+// pre-2.50 instance (no publicationStatus) activeVersionId is the truth,
+// exactly like awaitActivation's fallback.
+func classifyPublishState(wf *n8n.Workflow, versionID string) publishState {
+	if wf == nil {
+		return publishStateNeedsPublish
+	}
+	if ps := wf.PublicationStatus; ps != nil {
+		switch ps.Status {
+		case "published":
+			if ps.LiveVersionID == versionID {
+				return publishStateLive
+			}
+			// Published for some OTHER version: the pin is not live, so
+			// publishing it is the correct move (judgePublication would
+			// treat the mismatch as pending, never terminal).
+			return publishStateNeedsPublish
+		case "in_progress":
+			// Activation underway. Bound the short-circuit to the pin
+			// itself: an in_progress for a DIFFERENT version must not
+			// suppress the publish that asks for the pin.
+			if ps.PendingVersionID == "" || ps.PendingVersionID == versionID {
+				return publishStateActivating
+			}
+			return publishStateNeedsPublish
+		}
+		return publishStateNeedsPublish
+	}
+	if wf.ActiveVersionID == versionID {
+		return publishStateLive
+	}
+	return publishStateNeedsPublish
 }
 
 // ---------------------------------------------------------------------------
