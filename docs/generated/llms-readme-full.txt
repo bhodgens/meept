@@ -28380,6 +28380,39 @@ Jobs that exhaust all retries are moved to the dead-letter queue:
 - **Queryable**: `ListDeadLetter(limit)` to inspect dead jobs
 - **Statistics**: `DeadLetterStats()` for monitoring
 
+### Persistence: two SQLite stores in the scheduler data directory
+
+Scheduled jobs use TWO separate databases, both in the scheduler's data
+directory (`<dataDir>`, default `~/.meept`; `NewStore` creates it mode 0700):
+
+| File | Owner | Schema | Holds |
+|---|---|---|---|
+| `scheduler_jobs.db` | `internal/scheduler/persistence.go` | `jobs(key, value)`, `results(key, seq, value)`, `meta(version, updated_at, migrated_at)` on the `internal/migrate` registry | Job CONFIGURATION: one JSON `JobConfig` per `jobs` row, plus the bounded result lane (`results`; `seq` preserves insertion order) |
+| `scheduler_claims.db` | `internal/scheduler/claims.go` | `scheduler_claimed_ticks(job_id, tick_time)`, `UNIQUE(job_id, tick_time)` (applied inline, not through `internal/migrate`) | DELIVERY BOOKKEEPING only: which tick of which job has already been claimed and delivered |
+
+`internal/migrate` owns `scheduler_jobs.db`: baseline version 1 is the frozen
+three-table schema above, forward-only, one transaction per step, and a
+down-level database fails loud with `migrate.ErrDownLevel`. The in-memory
+`jobs` map is a read-side CACHE — `Get`/`List`/`Count` never touch the db, and
+every mutation goes through a `Store` method that then syncs the whole map plus
+the result lane to rows in one transaction (the old full-snapshot file rewrite,
+now transactional).
+
+The legacy `jobs.json` is only the one-time backlog source. On first open, when
+`meta.migrated_at` is absent, `migrateLegacyBacklog` loads the file, inserts the
+rows and the marker in one transaction, then renames the file aside to
+`jobs.json.migrated-<ts>`. An unparseable file is quarantined to
+`jobs.json.corrupt-<ts>` and the store starts from the empty schema-only db; a
+file that parses but contains an undecodable row fails CLOSED (db unchanged,
+legacy file untouched, error naming the offending job ids) so a repair can be
+retried. Nothing is ever deleted.
+
+The two files are not interchangeable: claims are pruned by retention
+(`claim_retention_days`, default 7) while job rows live until the job is
+deleted, so dropping `scheduler_claims.db` loses only at-most-once bookkeeping
+(a tick already delivered can be delivered again) and dropping
+`scheduler_jobs.db` loses the job definitions themselves.
+
 ### Crash Safety (Claim + Coalesce)
 
 > **Behavior change:** catch-up after downtime now delivers at most ONE run
