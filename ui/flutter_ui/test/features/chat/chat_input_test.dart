@@ -40,6 +40,30 @@ class _FailingUploadSdkClient extends _StubSdkClient {
   }
 }
 
+/// D-08 (bughunt 2026-12-27, scope D): the skill index fails once at mount and
+/// recovers later. The old flag latched for the composer's whole life, so the
+/// popup kept saying "skills unavailable" with no retry.
+class _RecoveringSkillsSdkClient extends _StubSdkClient {
+  bool failSkills = true;
+  int skillCalls = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> getSkillsRaw({String? category}) async {
+    skillCalls++;
+    if (failSkills) {
+      throw SdkApiException(message: 'skills index offline', statusCode: 503);
+    }
+    return <Map<String, dynamic>>[
+      {
+        'name': 'alpha-skill',
+        'description': 'first',
+        'tags': [],
+        'requires': [],
+      },
+    ];
+  }
+}
+
 /// Stub that records the /dnd and /implement-improvements RPC surface so
 /// the dispatch test can assert the command hit the daemon client instead
 /// of falling through to the LLM as literal chat text.
@@ -1453,6 +1477,45 @@ void main() {
       expect(find.text('[huge.png upload failed]'), findsOneWidget);
       // ...and the pending chip is gone, so nothing looks like it will attach.
       expect(find.text('[huge.png...]'), findsNothing);
+    });
+  });
+
+  // D-08 (bughunt 2026-12-27, scope D): a failed skill-index load at mount
+  // used to latch. A fresh popup open must re-arm it, so a daemon that was
+  // briefly down heals on the next slash.
+  group('ChatInput - autocomplete index recovery', () {
+    testWidgets('a failed skill load re-arms on the next popup open', (
+      tester,
+    ) async {
+      final sdk = _RecoveringSkillsSdkClient();
+      await tester.pumpWidget(
+        _buildTestApp(
+          child: const ChatInput(sessionId: 'test-session'),
+          agents: testAgents,
+          sdkClient: sdk,
+        ),
+      );
+      await pumpBounded(tester);
+      expect(sdk.skillCalls, 1, reason: 'mount attempts the skill index');
+
+      await tester.enterText(find.byType(TextField), '/skill ');
+      await pumpBounded(tester);
+      expect(
+        find.text('skills unavailable'),
+        findsOneWidget,
+        reason: 'a failed index says so instead of looking empty',
+      );
+
+      // Close the popup, let the daemon recover, open it again.
+      await tester.enterText(find.byType(TextField), '');
+      await pumpBounded(tester);
+      sdk.failSkills = false;
+      await tester.enterText(find.byType(TextField), '/skill ');
+      await pumpBounded(tester);
+
+      expect(sdk.skillCalls, greaterThan(1), reason: 'popup open re-arms');
+      expect(find.text('skills unavailable'), findsNothing);
+      expect(find.text('alpha-skill'), findsOneWidget);
     });
   });
 }

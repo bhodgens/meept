@@ -11,7 +11,6 @@ import '../../core/slash_commands.dart';
 import '../../models/api_models.dart' show Attachment, Session;
 import '../../services/sdk_client.dart' show SdkApiClient, SdkApiException;
 import '../../services/session_history.dart';
-import '../../services/skills_service.dart' show SkillsService;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
@@ -299,13 +298,20 @@ class _ChatInputState extends ConsumerState<ChatInput>
     }
   }
 
-  /// Fetch skill names via [SkillsService] (backed by [SdkApiClient]) so the
-  /// autocomplete popup can offer them after `/skill `.
+  /// Fetch skill names via [SdkApiClient] so the autocomplete popup can offer
+  /// them after `/skill `.
   Future<void> _loadSkillNames() async {
     try {
+      // Read the registry straight from the client instead of through
+      // SkillsService: that wrapper swallows a request failure into an empty
+      // list, which left `/skill ` silently empty and made the availability
+      // flag below unreachable (D-08, 2026-12-27).
       final sdk = ref.read(sdkClientProvider);
-      final service = SkillsService(sdk);
-      final names = await service.getSkillNames();
+      final raw = await sdk.getSkillsRaw();
+      final names = raw
+          .map((skill) => skill['name'] as String? ?? '')
+          .where((name) => name.isNotEmpty)
+          .toList();
       if (!mounted) return;
       setState(() {
         _skillNames = names;
@@ -334,12 +340,31 @@ class _ChatInputState extends ConsumerState<ChatInput>
             )
             .where((p) => p.isNotEmpty)
             .toList();
+        // D-08 (2026-12-27): a later successful load clears the availability
+        // flag. Without this the project hint latched for the composer's
+        // whole life even after the index came back.
+        _projectPathsLoadFailed = false;
       });
     } catch (e) {
       debugPrint('[chat_input] project paths fetch failed: $e');
       if (!mounted) return;
       // ERR-06 (2026-12-25): same availability hint contract as skills.
       setState(() => _projectPathsLoadFailed = true);
+    }
+  }
+
+  /// Re-arms any autocomplete index load that failed earlier (D-08,
+  /// 2026-12-27). Before this, a single failed attempt at mount latched the
+  /// availability flag for the composer's whole life: the popup said
+  /// "skills unavailable" with no way to retry short of leaving the chat.
+  void _rearmFailedAutocompleteLoads() {
+    if (_skillNamesLoadFailed) {
+      setState(() => _skillNamesLoadFailed = false);
+      unawaited(_loadSkillNames());
+    }
+    if (_projectPathsLoadFailed) {
+      setState(() => _projectPathsLoadFailed = false);
+      unawaited(_loadProjectPaths());
     }
   }
 
@@ -609,11 +634,16 @@ class _ChatInputState extends ConsumerState<ChatInput>
       final query = (isSkillArgs || isProjectArgs)
           ? text
           : (spaceIdx == -1 ? text : text.substring(0, spaceIdx));
+      final wasOpen = _showSlashAutocomplete;
       setState(() {
         _showSlashAutocomplete = true;
         _slashQuery = query;
         _slashSelectedIndex = 0;
       });
+      // D-08 (2026-12-27): a fresh popup open re-arms any index load that
+      // failed earlier, so a daemon that was briefly down at mount heals on
+      // the next slash without leaving the chat.
+      if (!wasOpen) _rearmFailedAutocompleteLoads();
       // Debounced filesystem readdir for `/project ` typeahead.
       if (isProjectArgs) {
         final prefix = spaceIdx == -1 ? '' : text.substring(spaceIdx).trim();
