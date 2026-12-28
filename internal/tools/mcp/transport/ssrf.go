@@ -18,11 +18,14 @@ import (
 // internal/tools/mcp/transport).
 //
 // The allowPrivate flag mirrors the transport's allow_private knob: when
-// true, loopback/private ranges pass the re-check (DNS rebinding to those
-// ranges is explicitly permitted by the entry), but link-local/metadata,
-// multicast, and unspecified addresses stay blocked — the re-check itself
-// is NEVER skipped, so an allow_private entry cannot be rebound to the
-// cloud metadata endpoint.
+// true, loopback/private/CGNAT ranges pass the re-check (DNS rebinding to
+// those ranges is explicitly permitted by the entry), but
+// link-local/metadata, multicast, and unspecified addresses stay blocked —
+// the re-check itself is NEVER skipped, so an allow_private entry cannot be
+// rebound to a cloud metadata endpoint. The always-blocked set covers
+// 169.254.0.0/16 (AWS/GCP), 100.100.100.200/32 (Alibaba Cloud) and
+// 192.0.0.0/24 (IETF protocol assignments; Oracle Cloud metadata is
+// 192.0.0.192) — see isAlwaysBlockedAddress.
 func ssrfDialContext(allowPrivate bool) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	dialer := &net.Dialer{}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {

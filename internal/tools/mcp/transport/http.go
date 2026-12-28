@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -23,19 +24,62 @@ const (
 	MaxResponseSize = 10 * 1024 * 1024
 )
 
-// isPrivateRangeAddress reports whether ip is loopback or an RFC1918
-// private address — the ranges an allow_private entry permits.
+// blockedPrefixesAlways are blocked regardless of the allow_private knob.
+// Each is a cloud-metadata endpoint or protocol-assignment space that no
+// self-hosted MCP server legitimately lives on:
+//
+//   - 100.100.100.200/32 — Alibaba Cloud instance metadata. It sits inside
+//     the RFC 6598 CGNAT block, so neither IsLinkLocalUnicast nor IsPrivate
+//     covers it, and the knob must not open it (bughunt0927 B-L2).
+//   - 192.0.0.0/24 — IETF protocol assignments (192.0.0.0/29, 192.0.0.8/32,
+//     192.0.0.9/32, 192.0.0.10/32, 192.0.0.170/31, ...). Oracle Cloud serves
+//     its instance metadata at 192.0.0.192, inside this block.
+var blockedPrefixesAlways = []netip.Prefix{
+	netip.MustParsePrefix("100.100.100.200/32"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+}
+
+// prefixesPrivateGated are permitted only when allow_private is set, like
+// RFC 1918: RFC 6598 carrier-grade NAT (100.64.0.0/10), which is also the
+// Tailscale/tailnet range — a legitimate LAN-shaped MCP target, and
+// fail-closed by default (bughunt0927 B-L2: this block was never consulted,
+// so a CGNAT target was reachable even with the knob off).
+var prefixesPrivateGated = []netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"),
+}
+
+// inAnyPrefix reports whether ip falls inside any of prefixes.
+func inAnyPrefix(ip net.IP, prefixes []netip.Prefix) bool {
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return false
+	}
+	// net.ParseIP returns 4-in-6 addresses for IPv4 literals; Unmap so they
+	// match the IPv4 prefixes above.
+	addr = addr.Unmap()
+	for _, p := range prefixes {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// isPrivateRangeAddress reports whether ip is loopback, an RFC1918 private
+// address, or CGNAT — the ranges an allow_private entry permits.
 func isPrivateRangeAddress(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate()
+	return ip.IsLoopback() || ip.IsPrivate() || inAnyPrefix(ip, prefixesPrivateGated)
 }
 
 // isAlwaysBlockedAddress reports whether ip is blocked regardless of the
 // allow_private knob: link-local (including the 169.254.169.254 cloud
-// metadata endpoint), multicast, and unspecified addresses. These are
-// never legitimate MCP server targets on a LAN.
+// metadata endpoint), multicast, unspecified, and the metadata/protocol
+// blocks in blockedPrefixesAlways. None is a legitimate MCP server target on
+// a LAN.
 func isAlwaysBlockedAddress(ip net.IP) bool {
 	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified()
+		ip.IsMulticast() || ip.IsUnspecified() ||
+		inAnyPrefix(ip, blockedPrefixesAlways)
 }
 
 func isBlockedAddress(addr string, allowPrivate bool) bool {

@@ -270,6 +270,13 @@ func TestHTTPTransport_IsBlockedAddress_AllowPrivate(t *testing.T) {
 		{"224.0.0.1", true, true, "multicast blocked even with knob"},
 		{"ff02::1", true, true, "ipv6 multicast blocked even with knob"},
 		{"0.0.0.0", true, true, "unspecified blocked even with knob"},
+		{"100.100.100.200", true, true, "alibaba metadata blocked even with knob (B-L2)"},
+		{"100.100.100.200", false, true, "alibaba metadata blocked by default (B-L2)"},
+		{"192.0.0.192", true, true, "oracle metadata (192.0.0.0/24) blocked even with knob (B-L2)"},
+		{"192.0.0.8", true, true, "ietf protocol assignment blocked even with knob (B-L2)"},
+		{"100.64.0.1", false, true, "cgnat blocked by default (B-L2)"},
+		{"100.64.0.1", true, false, "cgnat allowed with knob (tailnet range)"},
+		{"100.127.255.254", false, true, "cgnat upper half blocked by default (B-L2)"},
 		{"93.184.216.34", false, false, "public never blocked"},
 		{"example.com", true, false, "non-IP host not blocked at this layer"},
 	}
