@@ -91,33 +91,6 @@ func newFakeQwen3Bar(t *testing.T) *fakeQwen3Bar {
 
 func (f *fakeQwen3Bar) baseURL() string { return f.srv.URL }
 
-// spokeTexts returns every input the fake endpoint synthesized.
-//
-//lint:ignore U1000 -- suite helper convention: kept for scenario variants
-func (f *fakeQwen3Bar) spokeTexts() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.reqs...)
-}
-
-// awaitSpoke polls until the endpoint has synthesized at least one
-// utterance containing substr.
-//
-//lint:ignore U1000 -- suite helper convention: kept for scenario variants
-func (f *fakeQwen3Bar) awaitSpoke(substr string, within time.Duration) {
-	f.t.Helper()
-	deadline := time.Now().Add(within)
-	for time.Now().Before(deadline) {
-		for _, s := range f.spokeTexts() {
-			if strings.Contains(s, substr) {
-				return
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	f.t.Fatalf("fake qwen3 endpoint never synthesized %q within %s; spoke: %v", substr, within, f.spokeTexts())
-}
-
 // localClient is the raw local-leg audio client: it dials the call's C2
 // pair sockets exactly like the CLI's file mode (cmd/meept/voice.go
 // runVoiceLocalFileMode). Mic writes flow client -> daemon -> child;
