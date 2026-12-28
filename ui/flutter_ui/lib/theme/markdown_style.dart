@@ -64,8 +64,13 @@ MarkdownStyleSheet buildCyberpunkMarkdownStyle(BuildContext context) {
     blockquote: CyberpunkTypography.bodyMedium.copyWith(
       color: CyberpunkColors.orangeGlow,
     ),
-    blockquoteDecoration: const BoxDecoration(
-      border: Border(left: BorderSide(color: Color(0xFF6B7280), width: 3)),
+    // TX-1: the quote rule tracks the active palette's muted text role
+    // (textMuted #6B7280 -> #8A93A3 in the contrast wave) instead of a
+    // frozen literal that kept the old grey after every theme swap.
+    blockquoteDecoration: BoxDecoration(
+      border: Border(
+        left: BorderSide(color: CyberpunkColors.active.textMuted, width: 3),
+      ),
     ),
     blockquotePadding: const EdgeInsets.only(left: 12),
     listBullet: CyberpunkTypography.bodyMedium.copyWith(
