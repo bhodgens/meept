@@ -86,12 +86,31 @@ func TestTurnPrefixByteStable(t *testing.T) {
 	// internal/llm/client.go 'Assistant prefill' comment). Left in the
 	// baseline it shifts every later index by one and the compare
 	// false-REDs on a healthy frozen prefix.
+	//
+	// The strip is identity-based, not shape-based: only the executor's
+	// prefill (hint `{"name": "<tool>", "arguments": {` —
+	// AgentLoop.prefillToolCallHint) is dropped. Matching on role/tool_calls
+	// alone would silently exclude any legitimate content-only assistant
+	// frame closing iteration 1, so the compared prefix would stop covering
+	// it. Requiring the prefill's first bytes and asserting one WAS present
+	// keeps the snapshot honest.
 	msgs0 := requestMessages(reqs[0])
+	const prefillContentPrefix = `{"name": "`
+	strippedPrefill := false
 	if n := len(msgs0); n > 0 {
 		if last, ok := msgs0[n-1].(map[string]any); ok &&
 			last["role"] == "assistant" && last["tool_calls"] == nil {
-			msgs0 = msgs0[:n-1]
+			if content, ok := last["content"].(string); ok &&
+				strings.HasPrefix(content, prefillContentPrefix) {
+				msgs0 = msgs0[:n-1]
+				strippedPrefill = true
+			}
 		}
+	}
+	if !strippedPrefill {
+		t.Fatalf("F3: iteration 1 has no assistant prefill frame (last frame did not start with %q); "+
+			"the executor prefill lane changed shape — re-baseline deliberately, do not widen the strip",
+			prefillContentPrefix)
 	}
 	first := mustJSON(msgs0)
 	for i := 1; i < len(reqs); i++ {

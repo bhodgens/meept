@@ -713,6 +713,14 @@ test-multiuser:
 	@echo "Running multiuser cluster-pooling integration tests (race, 10x)..."
 	go test ./tests/integration/ -run "TestMultiuserUsersSync" -race -count=10 -v
 
+# Wiring pin for provider-registered tool groups (schedule/job/hermes). The
+# file carries `//go:build toolprov_gate`, so nothing compiles it unless the
+# tag is set; run this target (and the CI step that calls it) so the pin is a
+# live gate rather than dead source.
+test-toolprov:
+	@echo "Running toolprov gate wiring pins (build tag toolprov_gate)..."
+	go test -tags toolprov_gate -count=1 -run TestMigratedGroupsViaProviders -v ./internal/daemon/
+
 # Record one run's per-test results into $MEEPT_HOME/test-history/results.jsonl.
 # Same suite as `make test`; the recorder parses -json output on stdin.
 test-record:
@@ -1859,6 +1867,20 @@ e2e-affected-area:
 	else \
 		go test -tags e2e -count=1 -p 2 ./e2e/suites/$(AREA)/...; \
 	fi
+
+# Flutter feature/widget unit tests (the non-e2e Dart tier). The gui-flows
+# suite above runs only test/e2e, so test/features/** gated nothing in CI
+# (audit G-1: 1,174 pin lines from 7f04797bf + b5b68e76c). This target is
+# what the CI e2e-gui job runs to make them live. `pairing` and `settings`
+# are deliberately excluded: both are red at this HEAD (pumpAndSettle
+# timeouts in settings_modal_test / order-dependent pairing_gate_test) for
+# causes outside the pin files, and including them would red the job for an
+# unrelated reason. Everything else, including
+# test/features/home/drawer_tasks_tree_test.dart, is green here.
+FLUTTER_FEATURE_DIRS := activity agents calendar changes chat home intake \
+	memory metrics plans prompts queue reflection search skills tasks tools voice
+test-flutter-features:
+	cd ui/flutter_ui && flutter test $(addprefix test/features/,$(FLUTTER_FEATURE_DIRS))
 
 # Golden fixture regeneration (investigate-then-regenerate; docs/plans/
 # 20261031-trajectory-golden-ci). The helper runs the owning

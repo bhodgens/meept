@@ -213,6 +213,12 @@ jobs:
         # TEST_PACKAGE_PARALLELISM); see AGENTS.md Test section.
         run: go test -short -count=1 -p 2 ./...
 
+      - name: go test (toolprov_gate wiring pins)
+        # internal/daemon/toolproviders_wiring_test.go carries
+        # `//go:build toolprov_gate`; without this step the provider-registered
+        # tool-group pins are never compiled and gate nothing.
+        run: make test-toolprov
+
   # ─── Setter nil-guard regression check ────────────────────────────────
   # Locks in the CLAUDE.md rule that every Set* method accepting a pointer
   # or interface must be nil-safe. Catches typed-nil panics.

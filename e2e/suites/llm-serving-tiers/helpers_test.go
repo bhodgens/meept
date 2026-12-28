@@ -65,13 +65,6 @@ type llmShape struct {
 	ResetsAt int64
 }
 
-//lint:ignore U1000 -- suite helper convention: kept for scenario variants
-func (s *memberStub) setMode(mode string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.mode = mode
-}
-
 func (s *memberStub) hitCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
