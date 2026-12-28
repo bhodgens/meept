@@ -1,6 +1,10 @@
 # Tasks-Visualization Fidelity: master orchestrator
 
-> Status: PENDING. Authored 2026-12-28. Owner pick: 302-tree-outline with
+> Status: COMPLETE 2026-12-27 (both leaves — see the Completion Tracking
+> Table). This header previously still read PENDING while the tree had closed;
+> corrected 2026-12-27 per the bughunt0927 scope-H docs-truth audit (finding
+> H-07). The authored stamp (2026-12-28) is left exactly as written.
+> Owner pick: 302-tree-outline with
 > introspection drill (mockup:
 > `.scratch/sketches/tasks-visualization/302-tree-outline/index.html`).
 > Implemented: drawer_tasks_tab.dart (5d60fd88e) with 4 named data gaps.

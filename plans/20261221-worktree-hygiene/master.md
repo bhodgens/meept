@@ -289,17 +289,26 @@ job.
 
 | Child | Status | Commit | Notes |
 |---|---|---|---|
-| 00T-config-gates | PENDING | - | - |
-| 01-config-schema | PENDING | - | - |
-| 02-knob-disposition | PENDING | - | - |
-| 00T-jail-gates | PENDING | - | - |
-| 03-project-scratch-override | PENDING | - | - |
-| 04-jail-root-wiring | PENDING | - | - |
-| 00T-closeout-gates | PENDING | - | - |
-| 05-audit-cli | PENDING | - | - |
-| 06-prune-helper | PENDING | - | - |
-| 07-closeout-hook | PENDING | - | - |
-| 08-worker-design | PENDING | - | - |
+| 00T-config-gates | COMPLETE | a806c00c4 | C1/C7 config gates (`hygiene_config_test.go`, `workflow_knob_test.go`) |
+| 01-config-schema | COMPLETE | 0c655d666 | `hygiene` block + defaults + validation (`internal/config/schema_hygiene.go`) |
+| 02-knob-disposition | COMPLETE | 379179ad1 | workflow hygiene knobs wired (C7); dormant pair deprecated |
+| 00T-jail-gates | COMPLETE | dd8c5cd27 | C2/C3/C6 gates: sessionExtraRoots, unbound writes-only, project scratch override |
+| 03-project-scratch-override | COMPLETE | 93620876c | `internal/project/scratch.go` store seam + `project.scratch.set` RPC |
+| 04-jail-root-wiring | COMPLETE | 93620876c | `internal/agent/session_roots_resolver.go` wires session scratch -> hygiene roots -> big scratch -> repo scratch into the fence |
+| 00T-closeout-gates | COMPLETE | a806c00c4 | C4/C5 CLI gate tests (`worktree_audit_test.go`, `worktree_prune_test.go`) |
+| 05-audit-cli | COMPLETE | 1a969b90c | `meept worktree audit` (`--json`, `--repo`, `--mode`) |
+| 06-prune-helper | COMPLETE | 6445a7869 | `meept worktree prune` + strict merged classification |
+| 07-closeout-hook | COMPLETE | 8970dea88 | `pre-commit-worktree-closeout` shells out to `meept worktree audit`; selftest script |
+| 08-worker-design | COMPLETE | a806c00c4 | `plans/20261221-worktree-hygiene-worker-design.md` (Option C spec) |
+
+Commit column re-stamped 2026-12-27 from `git log` (bughunt0927 scope-H,
+finding H-04: the table read all-PENDING with `-` commits while the work was
+landed and wired at HEAD). Follow-up commits landed after the tree and are
+not leaves here: `aa0ba4bca` (#319 store/prune follow-ups),
+`d9a0c48c6` (#318 `worktree_root` + `closeout_gate` wiring),
+`f8bf49d53` (the two promised e2e rows), `3e9a96169` (toml tags). The C-gate
+rows in the Test Gate table above were left untouched — this pass did not
+re-run them.
 
 ## Integration Test Plan
 
