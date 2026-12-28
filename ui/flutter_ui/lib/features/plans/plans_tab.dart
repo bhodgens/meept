@@ -403,6 +403,25 @@ class _TotalsStrip extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // E-2: a failed plans fetch used to be flattened to an empty list
+    // (`.value ?? []`), so the strip reported 'plans 0 / tokens 0 / cost
+    // $0.00' — a spend figure of zero — while the table showed the
+    // error. Branch on the error instead of fabricating zeros.
+    final plansState = ref.watch(plansForProjectProvider);
+    if (plansState.hasError) {
+      return Row(
+        key: const ValueKey('plans-totals-strip'),
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text(
+            'plans unavailable',
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: CyberpunkColors.redAlert,
+            ),
+          ),
+        ],
+      );
+    }
     final rows = ref.watch(visiblePlanRowsProvider);
     final rollup = ref.watch(planUsageRollupProvider).value;
 
@@ -741,6 +760,10 @@ class _ChartPane extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final rows = ref.watch(visiblePlanRowsProvider);
+    // E-2: the chart reads the same flattened rows as the totals strip,
+    // so a failed plans fetch drew an empty chart while the table showed
+    // the error. Branch on the plans error here too.
+    final plansState = ref.watch(plansForProjectProvider);
     final rollupState = ref.watch(planUsageRollupProvider);
     final mode = ref.watch(planSurfaceModeProvider);
 
@@ -763,45 +786,55 @@ class _ChartPane extends ConsumerWidget {
               _AxisHeader(axis: axis, width: width),
               Expanded(
                 child: SingleChildScrollView(
-                  child: rollupState.when(
-                    loading: () => const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: LoadBar(),
-                    ),
-                    error: (e, _) => Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        '$e',
-                        style: CyberpunkTypography.bodySmall.copyWith(
-                          color: CyberpunkColors.redAlert,
+                  child: plansState.hasError
+                      ? Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            'plans unavailable',
+                            style: CyberpunkTypography.bodySmall.copyWith(
+                              color: CyberpunkColors.redAlert,
+                            ),
+                          ),
+                        )
+                      : rollupState.when(
+                          loading: () => const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: LoadBar(),
+                          ),
+                          error: (e, _) => Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(
+                              '$e',
+                              style: CyberpunkTypography.bodySmall.copyWith(
+                                color: CyberpunkColors.redAlert,
+                              ),
+                            ),
+                          ),
+                          data: (rollup) {
+                            switch (mode) {
+                              case PlansSurfaceMode.hierarchical:
+                                return _HierarchicalChart(
+                                  rows: rows,
+                                  rollup: rollup,
+                                  axis: axis,
+                                  width: width,
+                                );
+                              case PlansSurfaceMode.flat:
+                                return _FlatChart(
+                                  rows: rows,
+                                  axis: axis,
+                                  width: width,
+                                );
+                              case PlansSurfaceMode.burn:
+                                return _BurnChart(
+                                  rows: rows,
+                                  rollup: rollup,
+                                  axis: axis,
+                                  width: width,
+                                );
+                            }
+                          },
                         ),
-                      ),
-                    ),
-                    data: (rollup) {
-                      switch (mode) {
-                        case PlansSurfaceMode.hierarchical:
-                          return _HierarchicalChart(
-                            rows: rows,
-                            rollup: rollup,
-                            axis: axis,
-                            width: width,
-                          );
-                        case PlansSurfaceMode.flat:
-                          return _FlatChart(
-                            rows: rows,
-                            axis: axis,
-                            width: width,
-                          );
-                        case PlansSurfaceMode.burn:
-                          return _BurnChart(
-                            rows: rows,
-                            rollup: rollup,
-                            axis: axis,
-                            width: width,
-                          );
-                      }
-                    },
-                  ),
                 ),
               ),
             ],

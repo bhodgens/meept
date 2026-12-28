@@ -1,0 +1,221 @@
+// bughunt 2026-12-27 E-report pins for the plans surface: a FAILED fetch
+// must read as failed, never as zero/empty (class 3 + class 6), and the
+// detail pane must never substitute a different plan (class 4).
+//
+// Harness follows test/features/plans/plans_surface_test.dart: a stubbed
+// SdkApiClient behind sdkClientProvider plus a no-op websocket, so no
+// network is touched.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:meept_ui/features/plans/plans_tab.dart';
+import 'package:meept_ui/models/api_models.dart';
+import 'package:meept_ui/providers/providers.dart';
+import 'package:meept_ui/services/sdk_client.dart';
+
+import '../../mocks/mock_websocket_service.dart';
+
+// ---------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------
+
+Map<String, dynamic> _planJson(
+  String id, {
+  required String title,
+  String state = 'executing',
+  List<Map<String, dynamic>> phases = const [],
+}) => {
+  'id': id,
+  'title': title,
+  'description': 'fixture plan $id',
+  'project_id': 'proj-a',
+  'state': state,
+  'created_at': DateTime.utc(2026, 12, 2).toIso8601String(),
+  'updated_at': DateTime.utc(2026, 12, 18).toIso8601String(),
+  'phases': phases,
+};
+
+Map<String, dynamic> _taskJson(
+  String id, {
+  required String state,
+  required String title,
+}) => {
+  'id': id,
+  'name': title,
+  'description': 'gate fixture',
+  'state': state,
+  'created_at': DateTime.utc(2026, 12, 2).toIso8601String(),
+  'session_id': 'test-session',
+};
+
+/// A daemon-shaped, multi-line failure: the plans client surfaces raw
+/// exception essays, which is exactly what E-10 asks the surface to
+/// compress.
+Exception _verboseFailure() => Exception(
+  'DioException [connection error]: The connection errored: '
+  'The request connection took longer than 0:00:30.000000\n'
+  'StackTrace: #0 DioMixin.fetch (package:dio/src/dio_mixin.dart:488)\n'
+  '#1 SdkApiClient.listPlans (package:meept_ui/services/sdk_client.dart)',
+);
+
+/// Stub SDK client for the plans surface. Failure knobs are per-endpoint
+/// call counts so a "fails once, then succeeds" retry is expressible.
+class _PlansStubClient extends SdkApiClient {
+  _PlansStubClient({
+    this.failPlanCalls = 0,
+    this.failTasks = false,
+    this.failApprove = false,
+    this.tasks = const [],
+  }) : super(host: 'localhost', port: 65432);
+
+  /// First N `listPlans` calls throw.
+  final int failPlanCalls;
+  final bool failTasks;
+  final bool failApprove;
+  final List<Map<String, dynamic>> tasks;
+
+  int plansCalls = 0;
+  int tasksCalls = 0;
+  int approveCalls = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> listProjects() async => [
+    {'id': 'proj-a', 'name': 'meept', 'status': 'active', 'mode': 'local'},
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> listPlans({
+    String? projectId,
+    int limit = 50,
+  }) async {
+    plansCalls++;
+    if (plansCalls <= failPlanCalls) throw _verboseFailure();
+    return [
+      _planJson(
+        'a1',
+        title: 'voice latency audit',
+        phases: [
+          {
+            'id': 'ph-1',
+            'plan_id': 'a1',
+            'name': 'instrument',
+            'sequence': 1,
+            'total_steps': 5,
+            'completed_steps': 5,
+            'failed_steps': 0,
+            'state': 'executing',
+            'produces': const [],
+            'consumes': const [],
+          },
+        ],
+      ),
+      _planJson('a2', title: 'gui sessions consolidation', state: 'approved'),
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>?> getUsageRollup({
+    required String projectId,
+    int days = 30,
+  }) async => {
+    'plans': [
+      {'plan_id': 'a1', 'tokens': 890000, 'cost_usd': 2.8, 'days': <dynamic>[]},
+    ],
+    'totals': {'tokens': 890000, 'cost_usd': 2.8},
+    'window': {'from': '2026-11-21', 'to': '2026-12-20'},
+  };
+
+  @override
+  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+    tasksCalls++;
+    if (failTasks) throw _verboseFailure();
+    return tasks;
+  }
+
+  @override
+  Future<Map<String, dynamic>> approveTask(String id) async {
+    approveCalls++;
+    if (failApprove)
+      throw SdkApiException(message: 'gate refused', statusCode: 409);
+    return {'id': id, 'state': 'approved'};
+  }
+}
+
+Future<ProviderContainer> _pump(
+  WidgetTester tester,
+  _PlansStubClient client, {
+  List<Override> overrides = const [],
+}) async {
+  tester.view.physicalSize = const Size(1600, 1000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  final container = ProviderContainer(
+    overrides: [
+      sdkClientProvider.overrideWith((ref) => client),
+      websocketProvider.overrideWith((ref) => MockWebSocketService()),
+      activeSessionProvider.overrideWith((ref) => null),
+      ...overrides,
+    ],
+  );
+  addTearDown(container.dispose);
+
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: Scaffold(body: PlansTab())),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 50));
+  await tester.pump(const Duration(milliseconds: 50));
+  return container;
+}
+
+void main() {
+  group('E-2: a failed plans fetch reads as failed, not as zero', () {
+    testWidgets('totals strip and chart render the error, never plans 0 / '
+        r'cost $0.00', (tester) async {
+      final client = _PlansStubClient(failPlanCalls: 1);
+      await _pump(tester, client);
+
+      // E-2: the totals strip used to flatten the error to [] and print
+      // 'plans 0 / cost $0.00', i.e. a factual statement that the project
+      // has no spend. Check the fabricated zeros FIRST: that is the
+      // defect, and this ordering makes the pin RED on the count alone.
+      expect(
+        find.text('plans 0'),
+        findsNothing,
+        reason: 'a broken plans fetch must never render "plans 0"',
+      );
+      expect(
+        find.text(r'cost $0.00'),
+        findsNothing,
+        reason: r'a broken plans fetch must never render a $0.00 spend total',
+      );
+
+      // The table's own error branch (pre-existing honest surface).
+      expect(find.textContaining('plans unavailable'), findsWidgets);
+
+      // Both consumers name the failure.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('plans-totals-strip')),
+          matching: find.text('plans unavailable'),
+        ),
+        findsOneWidget,
+        reason: 'the totals strip must branch on the plans error',
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('plans-chart-pane')),
+          matching: find.text('plans unavailable'),
+        ),
+        findsOneWidget,
+        reason: 'the chart pane must branch on the plans error',
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+}
