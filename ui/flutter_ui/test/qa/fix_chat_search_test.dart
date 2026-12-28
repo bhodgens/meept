@@ -268,11 +268,15 @@ class _SearchRouteSdkClient extends SdkApiClient {
     required this.results,
     required this.tasks,
     required this.plans,
+    this.plansByProject,
+    this.projects,
   }) : super(host: 'localhost', port: 65452);
 
   final List<SearchResultItem> results;
   final List<Map<String, dynamic>> tasks;
   final List<Map<String, dynamic>> plans;
+  final Map<String, List<Map<String, dynamic>>>? plansByProject;
+  final List<Map<String, dynamic>>? projects;
 
   @override
   Future<SemanticSearchResults> searchSemantic({
@@ -294,15 +298,38 @@ class _SearchRouteSdkClient extends SdkApiClient {
   Future<List<Map<String, dynamic>>> getTaskSteps(String id) async => [];
 
   @override
-  Future<List<Map<String, dynamic>>> listProjects() async => [
-    {'id': 'proj-a', 'name': 'meept', 'status': 'active', 'mode': 'local'},
-  ];
+  Future<List<Map<String, dynamic>>> listProjects() async =>
+      projects ??
+      const [
+        {'id': 'proj-a', 'name': 'meept', 'status': 'active', 'mode': 'local'},
+      ];
 
   @override
   Future<List<Map<String, dynamic>>> listPlans({
     String? projectId,
     int limit = 50,
-  }) async => plans;
+  }) async {
+    final map = plansByProject;
+    if (map != null) {
+      return map[projectId ?? ''] ?? const <Map<String, dynamic>>[];
+    }
+    return plans;
+  }
+
+  @override
+  Future<Map<String, dynamic>> getPlan(String id) async {
+    final all = <Map<String, dynamic>>[
+      ...plans,
+      if (plansByProject != null)
+        for (final list in plansByProject!.values) ...list,
+    ];
+    return all.firstWhere(
+      (p) => p['id'] == id,
+      orElse: () => all.isEmpty
+          ? {'id': id, 'title': '', 'project_id': 'proj-a'}
+          : all.first,
+    );
+  }
 
   @override
   Future<Map<String, dynamic>?> getUsageRollup({
@@ -325,11 +352,12 @@ Map<String, dynamic> _taskJson({
 Map<String, dynamic> _planJson({
   String id = 'plan-7',
   String title = 'Target Plan',
+  String projectId = 'proj-a',
 }) => {
   'id': id,
   'title': title,
   'description': 'the target plan body',
-  'project_id': 'proj-a',
+  'project_id': projectId,
   'state': 'executing',
   'created_at': DateTime.utc(2026, 12, 20).toIso8601String(),
   'updated_at': DateTime.utc(2026, 12, 26).toIso8601String(),
@@ -591,5 +619,63 @@ void main() {
         findsWidgets,
       );
     });
+
+    testWidgets(
+      'cross-project plan result switches the plans project before selection',
+      (tester) async {
+        final client = _SearchRouteSdkClient(
+          results: const [
+            SearchResultItem(
+              type: SearchResultType.plan,
+              id: 'plan-b',
+              title: 'cross project plan',
+            ),
+          ],
+          tasks: const [],
+          plans: const [],
+          projects: const [
+            {
+              'id': 'proj-a',
+              'name': 'alpha',
+              'status': 'active',
+              'mode': 'local',
+            },
+            {
+              'id': 'proj-b',
+              'name': 'beta',
+              'status': 'active',
+              'mode': 'local',
+            },
+          ],
+          plansByProject: {
+            'proj-a': const [],
+            'proj-b': [
+              _planJson(
+                id: 'plan-b',
+                title: 'cross project plan',
+                projectId: 'proj-b',
+              ),
+            ],
+          },
+        );
+        final env = await _pumpSearchRoutes(tester, client);
+
+        await _runSearch(tester, 'cross');
+        expect(find.text('cross project plan'), findsOneWidget);
+
+        await tester.tap(find.text('cross project plan'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(env.router.state.uri.path, '/plans');
+        expect(env.container.read(selectedProjectIdProvider), 'proj-b');
+        expect(env.container.read(selectedPlanIdProvider), 'plan-b');
+        expect(
+          find.byKey(const ValueKey('plans-row-plan-b-c0')),
+          findsOneWidget,
+          reason: 'the target plan must be visible after its project switch',
+        );
+      },
+    );
   });
 }

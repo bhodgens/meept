@@ -496,9 +496,24 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
         context.go('/tools/memory');
         break;
       case SearchResultType.plan:
-        // The plans surface reads selection from the app-scope provider; set
-        // it before navigating so the target row/detail are selected on
-        // arrival (#356).
+        // The plans surface reads selection from the app-scope provider, and
+        // its rows are scoped to the effective project. Resolve the target
+        // plan's project first so a cross-project result is visible on
+        // arrival (#356, #444), then select it and navigate.
+        String? projectId;
+        try {
+          final raw = await _sdkClient.getPlan(result.id);
+          final value = raw['project_id'];
+          if (value is String && value.isNotEmpty) projectId = value;
+        } catch (e) {
+          debugPrint(
+            '[search_panel] plan project lookup failed for ${result.id}: $e',
+          );
+        }
+        if (!mounted) return;
+        if (projectId != null) {
+          ref.read(selectedProjectIdProvider.notifier).state = projectId;
+        }
         ref.read(selectedPlanIdProvider.notifier).state = result.id;
         context.go('/plans');
         break;
