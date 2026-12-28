@@ -2152,6 +2152,22 @@ final visiblePlanRowsProvider = Provider<List<PlanRow>>((ref) {
 // scoping, WS-triggered reload in PlansTab.initState). Behavior unchanged.
 // =====================================================================
 
+/// Compress a fetch failure into its first line for inline notes. The
+/// clients throw raw multi-line `DioException` essays (the overwatch
+/// provider's `_describe` exists for the same reason), and an inline row
+/// has room for the cause, not the stack.
+String _shortFailure(Object error) {
+  final text = error
+      .toString()
+      .split('\n')
+      .firstWhere(
+        (line) => line.trim().isNotEmpty,
+        orElse: () => 'unknown error',
+      )
+      .trim();
+  return text.length <= 140 ? text : '${text.substring(0, 139)}...';
+}
+
 /// Lists the awaiting_approval / compiler-draft / wait-state tasks and
 /// renders one actionable card per gate. Read-only until the user acts:
 /// no card ever calls approveTask/rejectTask/sealTask by itself.
@@ -2162,7 +2178,45 @@ class _TaskGateSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tasks = ref.watch(taskProvider).tasks;
+    final taskState = ref.watch(taskProvider);
+    final tasks = taskState.tasks;
+    // E-7 (bughunt 2026-12-27): this section read only `.tasks`, so a
+    // failed loadTasks (fired from PlansTab.initState) rendered exactly
+    // what "no pending approvals" renders — the most consequential false
+    // negative on this surface. With no rows to show, name the failure and
+    // offer the retry instead of an empty result.
+    if (tasks.isEmpty) {
+      final error = taskState.error;
+      if (error != null) {
+        return Padding(
+          key: const ValueKey('plans-gate-error'),
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'task list unavailable: ${_shortFailure(error)}',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.redAlert,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TextButton.icon(
+                key: const ValueKey('plans-gate-error-retry'),
+                onPressed: () => ref.read(taskProvider.notifier).loadTasks(),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text(
+                  'retry',
+                  style: CyberpunkTypography.bodySmall,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+    }
     // Session scoping (TUI parity, internal/tui/models/plans.go
     // pendingTaskGatesForFilter): an empty filter shows every gate, a
     // task with an empty/null session id (legacy publisher / rebind

@@ -172,6 +172,19 @@ class _TwoProjectClient extends _PlansStubClient {
   }
 }
 
+/// Task list that fails the FIRST load and succeeds on retry, serving one
+/// awaiting_approval gate.
+class _RetryTasksClient extends _PlansStubClient {
+  @override
+  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+    tasksCalls++;
+    if (tasksCalls == 1) throw _verboseFailure();
+    return [
+      _taskJson('gate-1', state: 'awaiting_approval', title: 'needs your ok'),
+    ];
+  }
+}
+
 Future<ProviderContainer> _pump(
   WidgetTester tester,
   _PlansStubClient client, {
@@ -270,6 +283,46 @@ void main() {
         find.descendant(of: dropdown, matching: find.text('proj-a')),
         findsNothing,
         reason: 'the closed button must never render the raw project id',
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('E-7: a failed task load never reads as "nothing needs approval"', () {
+    testWidgets('the gate section names the failure and retries into cards', (
+      tester,
+    ) async {
+      final client = _RetryTasksClient();
+      await _pump(tester, client);
+
+      // Before the fix this pane rendered NOTHING — identical to a healthy
+      // daemon with no pending gates.
+      expect(
+        find.byKey(const ValueKey('plans-gate-error')),
+        findsOneWidget,
+        reason: 'a failed task list must render its error state',
+      );
+      expect(find.textContaining('task list unavailable'), findsOneWidget);
+      expect(
+        find.textContaining('strategic approval'),
+        findsNothing,
+        reason: 'no gate card may be implied while the list is unknown',
+      );
+
+      await tester.tap(find.byKey(const ValueKey('plans-gate-error-retry')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(
+        find.textContaining('strategic approval'),
+        findsOneWidget,
+        reason: 'retry re-loads the task list and the gate card appears',
+      );
+      expect(
+        find.byKey(const ValueKey('plans-gate-error')),
+        findsNothing,
+        reason: 'the error state clears on a successful reload',
       );
       expect(tester.takeException(), isNull);
     });
