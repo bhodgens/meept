@@ -92,8 +92,10 @@ func TestJobConfig_PermissionJSON(t *testing.T) {
 
 // T3: deliver() payload stamp. read-only adds "permission";
 // workspace-write additionally adds "session_root" when the agent config
-// carries one; unset/full add NOTHING (D2 byte-identity against the frozen
-// legacy map).
+// carries one; an UNSTAMPED (never declared) permission adds NOTHING (D2
+// byte-identity against the frozen legacy map), while an EXPLICIT "full"
+// rides the wire (bughunt C-03) so the handler can keep the
+// [scheduler] default_permission knob off a declared-unrestricted job.
 func TestAgentJobDeliver_PermissionPayload(t *testing.T) {
 	legacyPayload := map[string]any{
 		"message":  "p",
@@ -124,10 +126,20 @@ func TestAgentJobDeliver_PermissionPayload(t *testing.T) {
 	if !reflect.DeepEqual(got, legacyPayload) {
 		t.Fatalf("unset posture payload changed: got %v want %v", got, legacyPayload)
 	}
-	// D2: "full" is the default posture => no key either.
+	// C-03: an EXPLICIT "full" is a DECLARATION and must reach the wire —
+	// otherwise the handler cannot tell it from "never declared" and the
+	// [scheduler] default_permission knob silently tightens it. It carries
+	// no session_root (that key is workspace-write only).
 	got = deliverPayload(t, permissionJobFixture(PermissionFull))
+	if got["permission"] != PermissionFull {
+		t.Fatalf("explicit full posture not stamped: %v", got)
+	}
+	if _, ok := got["session_root"]; ok {
+		t.Errorf("session_root must not ride a full delivery: %v", got)
+	}
+	delete(got, "permission")
 	if !reflect.DeepEqual(got, legacyPayload) {
-		t.Fatalf("full posture payload changed: got %v want %v", got, legacyPayload)
+		t.Fatalf("full payload gained unexpected keys: %v", got)
 	}
 	// read-only: permission stamped, no session_root.
 	cfg := permissionJobFixture(PermissionReadOnly)

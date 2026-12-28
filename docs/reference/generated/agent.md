@@ -8162,11 +8162,12 @@ ChatRequest is the expected payload for chat.request messages.
 	
 	    // C6 unattended posture keys (leaf 03-unattended-perms/01): the
 	    // scheduler's deliver() stamps "source":"scheduler" + "job_id" on
-	    // every chat.request (and "permission"/"session_root" only when the
-	    // posture is non-default); the handler previously unmarshalled source
-	    // into nothing — these fields close that gap. Every other publisher
-	    // (chat.submit RPC, ChatService, MCP HTTP) leaves them empty, so no
-	    // interactive turn is ever treated as unattended (D2).
+	    // every chat.request (and "permission"/"session_root" only when a
+	    // posture was DECLARED — including an explicit "full", which the knob
+	    // must not override, bughunt C-03); the handler previously unmarshalled
+	    // source into nothing — these fields close that gap. Every other
+	    // publisher (chat.submit RPC, ChatService, MCP HTTP) leaves them empty,
+	    // so no interactive turn is ever treated as unattended (D2).
 	    Source      string `json:"source,omitempty"`
 	    JobID       string `json:"job_id,omitempty"`
 	    Permission  string `json:"permission,omitempty"`

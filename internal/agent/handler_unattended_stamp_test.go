@@ -94,6 +94,35 @@ func TestChatHandler_UnattendedPostureResolution(t *testing.T) {
 	}
 }
 
+// TestChatHandler_ExplicitFullOutranksDefaultPermission pins bughunt C-03:
+// the [scheduler] default_permission knob applies ONLY to a delivery that
+// never declared a posture (the plan contract's `cfg.Permission == ""`
+// scope). An explicit wire "full" — now stamped by scheduler.AgentJob.deliver
+// — must SURVIVE a tightening knob, and an unset posture must INHERIT it.
+// Both halves are asserted against the same knob value so neither can pass
+// vacuously.
+func TestChatHandler_ExplicitFullOutranksDefaultPermission(t *testing.T) {
+	loop := NewAgentLoop("test-session", "/tmp")
+	h := NewChatHandler(loop, nil, nil, slogDiscardLogger())
+	h.SetSchedulerDefaultPermission("read-only")
+
+	// Explicit "full" declaration: not tightened by the knob.
+	p, ok := h.unattendedPostureFor(ChatRequest{Source: "scheduler", JobID: "j-full", Permission: "full"})
+	if !ok || p.Permission != "" {
+		t.Fatalf("explicit full was tightened by the knob: %+v (ok=%v)", p, ok)
+	}
+	// Unset posture: the knob applies (today's behavior, unchanged).
+	p, ok = h.unattendedPostureFor(ChatRequest{Source: "scheduler", JobID: "j-unset"})
+	if !ok || p.Permission != "read-only" {
+		t.Fatalf("unset posture did not inherit the knob: %+v (ok=%v)", p, ok)
+	}
+	// Workspace-write still wins over the knob verbatim (regression guard).
+	p, _ = h.unattendedPostureFor(ChatRequest{Source: "scheduler", JobID: "j-ww", Permission: "workspace-write", SessionRoot: "/r"})
+	if p.Permission != "workspace-write" || p.SessionRoot != "/r" {
+		t.Fatalf("workspace-write posture lost: %+v", p)
+	}
+}
+
 // unattendedProbeLoop builds a loop whose one tool records the posture it
 // sees on the dispatch context — the same probe shape as
 // autonomous_context_test.go.

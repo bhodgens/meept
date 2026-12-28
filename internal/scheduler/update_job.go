@@ -63,6 +63,11 @@ type JobPatch struct {
 // Lock discipline mirrors PauseJob/ResumeJob: s.mu is held for the whole
 // mutation, store I/O happens under it (the Schedule/ScheduleConfig
 // precedent), and no network/LLM call is ever made here.
+//
+// Failure ordering (bughunt C-04): the durable write is the LAST step. The
+// live mirror and the cron entry swap run first and are undone on failure, so
+// a failed re-registration leaves the stored row and the cron entry exactly as
+// they were — never "new timing stored, old entry gone, caller told error".
 func (s *Scheduler) UpdateJob(id string, patch JobPatch, expectedUpdatedAt *time.Time) (JobConfig, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -72,6 +77,11 @@ func (s *Scheduler) UpdateJob(id string, patch JobPatch, expectedUpdatedAt *time
 	if !ok {
 		return JobConfig{}, fmt.Errorf("job not found: %s", id)
 	}
+	// orig is the PRE-EDIT row image. It is used only to undo this edit's
+	// in-memory mutations when a later phase fails (bughunt C-04); every
+	// nested struct the patch touches below is cloned before mutation, so the
+	// image itself stays pristine and no store write depends on it.
+	orig := cfg
 	if expectedUpdatedAt != nil {
 		if cfg.UpdatedAt == nil {
 			return JobConfig{}, fmt.Errorf("%w: expected revision %s, stored row has no revision",
@@ -200,20 +210,52 @@ func (s *Scheduler) UpdateJob(id string, patch JobPatch, expectedUpdatedAt *time
 		}
 	}
 
-	// Single write = single revision bump (A1 R1). Store.Update stamps the
-	// fresh UTC revision over whatever the row carried.
-	if err := s.store.Update(cfg); err != nil {
-		return JobConfig{}, fmt.Errorf("failed to update job: %w", err)
-	}
+	// Ordering contract (bughunt C-04): every step that can FAIL runs before
+	// the single durable write, and each failure undoes this edit's in-memory
+	// mutations. The store row is therefore never advanced to a timing/cron
+	// state that the engine could not commit — a failed register leaves the
+	// row AND the cron entry exactly as they were.
 
 	// Mirror the edit onto the live job object (in place, like ScheduleConfig
 	// mirrors a new_once reservation), so a fire reads the patched row
-	// without a store round-trip.
+	// without a store round-trip. Unknown live types refuse here, before any
+	// durable or cron change.
 	live, liveLoaded := s.jobs[id]
 	if liveLoaded {
 		if err := applyConfigToLiveJob(live, cfg); err != nil {
 			return JobConfig{}, fmt.Errorf("%w: %v", ErrInvalidRule, err)
 		}
+	}
+	_, hadEntry := s.entryIDs[id]
+
+	// undo restores the PRE-EDIT in-memory state after a failure below: the
+	// live job is re-mirrored from the pre-edit row image and the cron entry
+	// set is rebuilt from it. Best effort by design — a restore failure is
+	// logged and the caller still receives the ORIGINAL error, so a half
+	// restored engine can never masquerade as a successful edit. The durable
+	// row is untouched here (the store write is last).
+	undo := func() {
+		if liveLoaded {
+			if rerr := applyConfigToLiveJob(live, orig); rerr != nil {
+				s.logger.Warn("scheduler: update rollback re-mirror failed",
+					"job_id", id, "error", rerr)
+				return
+			}
+		}
+		if cur, scheduled := s.entryIDs[id]; scheduled {
+			s.cron.Remove(cur)
+			delete(s.entryIDs, id)
+		}
+		if !hadEntry || !liveLoaded {
+			return
+		}
+		entryID, rerr := s.registerJobEntry(live)
+		if rerr != nil {
+			s.logger.Warn("scheduler: update rollback re-register failed",
+				"job_id", id, "error", rerr)
+			return
+		}
+		s.entryIDs[id] = entryID
 	}
 
 	// Entry lanes. Equivalent edits never touch the entry (occurrence kept).
@@ -228,9 +270,7 @@ func (s *Scheduler) UpdateJob(id string, patch JobPatch, expectedUpdatedAt *time
 		if _, scheduled := s.entryIDs[id]; !scheduled && liveLoaded {
 			entryID, err := s.registerJobEntry(live)
 			if err != nil {
-				// Mirror ResumeJob :664-668: registration failure leaves the
-				// row persisted (enabled) but unregistered — the boot sweep
-				// or a retry re-registers it.
+				undo()
 				return JobConfig{}, fmt.Errorf("failed to add job to cron: %w", err)
 			}
 			s.entryIDs[id] = entryID
@@ -239,13 +279,22 @@ func (s *Scheduler) UpdateJob(id string, patch JobPatch, expectedUpdatedAt *time
 		if _, scheduled := s.entryIDs[id]; !scheduled {
 			// Entry removed above (timing change) or never present on the
 			// enabled job — (re-)register so the committed schedule matches
-			// the row the edit just wrote.
+			// the row about to be written.
 			entryID, err := s.registerJobEntry(live)
 			if err != nil {
+				undo()
 				return JobConfig{}, fmt.Errorf("failed to add job to cron: %w", err)
 			}
 			s.entryIDs[id] = entryID
 		}
+	}
+
+	// Single write = single revision bump (A1 R1), and it lands LAST: a
+	// registration failure above can no longer leave the new timing stored
+	// with the old entry gone.
+	if err := s.store.Update(cfg); err != nil {
+		undo()
+		return JobConfig{}, fmt.Errorf("failed to update job: %w", err)
 	}
 
 	updated, ok := s.store.Get(id)

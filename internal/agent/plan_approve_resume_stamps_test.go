@@ -123,6 +123,49 @@ func TestIssue324_ResumeRePublishCarriesStamps(t *testing.T) {
 	}
 }
 
+// TestIssue324_ResumeCarriesRecordedDifficulty pins bughunt C-11 on the REAL
+// park + resume lane: the difficulty that travels is the RECORDED dispatch
+// level, not the resume's own re-derivation. The park-time block is overwritten
+// with a level the resume's derivation can never produce for this input
+// (quick_plan + requiresPlanning derives 5 unconditionally), so the assertion
+// cannot pass by coincidence — pre-fix the fill-only rule left the derived 5 in
+// place and the carry was inert.
+func TestIssue324_ResumeCarriesRecordedDifficulty(t *testing.T) {
+	d, _, _ := newAdoptFailureDispatcher(t, 0)
+	planID := parkAndCapture(t, d, nil, "")
+
+	const recorded = 2
+	derived := llm.DeriveDifficulty(IntentQuickPlan.SuggestedMode(), true, len("ship the migration end to end"))
+	if recorded == derived {
+		t.Fatalf("test premise broken: recorded level %d equals the derived level", recorded)
+	}
+	d.recordParkedTurnStamps(planID, turnLoopStamps{Difficulty: recorded})
+
+	req := resumeAndCapturePlanRequest(t, d, planID)
+	if req.Difficulty != recorded {
+		t.Fatalf("resumed PlanRequest.Difficulty = %d, want the recorded %d (carry inert; derived would be %d)",
+			req.Difficulty, recorded, derived)
+	}
+}
+
+// TestIssue324_ResumeDifficultyFallsBackWhenRecordLost pins the other half of
+// the C-11 contract: with no recorded block (daemon restart between park and
+// approve) the resume keeps its own derived level — never zero, never garbage.
+func TestIssue324_ResumeDifficultyFallsBackWhenRecordLost(t *testing.T) {
+	d, _, _ := newAdoptFailureDispatcher(t, 0)
+	planID := parkAndCapture(t, d, nil, "")
+
+	// Drop the record the park just wrote: the resume must degrade to the
+	// derived level, the pre-fix shape.
+	d.takeParkedTurnStamps(planID)
+
+	req := resumeAndCapturePlanRequest(t, d, planID)
+	want := llm.DeriveDifficulty(IntentQuickPlan.SuggestedMode(), true, len("ship the migration end to end"))
+	if req.Difficulty != want {
+		t.Fatalf("resumed PlanRequest.Difficulty = %d, want the derived fallback %d", req.Difficulty, want)
+	}
+}
+
 // TestIssue324_ResumeTaskMetadataCarriesStampBlock closes the loop: the
 // resumed PlanRequest fed through the production StrategicPlanner.Plan
 // lands the full merged block (model_override / turn_difficulty /
@@ -290,14 +333,23 @@ func TestTurnLoopStampsToMetadataGuards(t *testing.T) {
 	if (turnLoopStamps{Unattended: &tools.UnattendedPosture{Source: "scheduler"}}).isZero() {
 		t.Error("stamped posture reported isZero")
 	}
-	// applyTurnStampsToRequest never clobbers values the resume derived.
+	// applyTurnStampsToRequest: the RECORDED difficulty wins (contract delta,
+	// bughunt C-11 — the old fill-only rule made the carry structurally inert
+	// because the resume always pre-derives a level); an empty record keeps
+	// the value the caller derived, and model/posture never overwrite a set
+	// field.
 	req := PlanRequest{Difficulty: 5}
 	turnLoopStamps{Difficulty: 4, RequestModel: "local/x"}.applyTurnStampsToRequest(&req)
-	if req.Difficulty != 5 {
-		t.Errorf("recorded difficulty clobbered the derived one: %d", req.Difficulty)
+	if req.Difficulty != 4 {
+		t.Errorf("recorded difficulty did not replace the derived one: %d", req.Difficulty)
 	}
 	if req.RequestModel != "local/x" {
 		t.Errorf("recorded model did not fill the empty field: %q", req.RequestModel)
+	}
+	reqKeep := PlanRequest{Difficulty: 3, RequestModel: "local/keep"}
+	turnLoopStamps{}.applyTurnStampsToRequest(&reqKeep)
+	if reqKeep.Difficulty != 3 || reqKeep.RequestModel != "local/keep" {
+		t.Errorf("empty record clobbered caller values: %+v", reqKeep)
 	}
 	// The resumed task row shape (task pkg) is unaffected by nil metadata
 	// on the stamp pass — merge onto nil meta yields only carried keys.
