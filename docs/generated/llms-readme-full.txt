@@ -38160,11 +38160,11 @@ Autonomous agents require robust security to prevent misuse and protect sensitiv
 
 ### SSRF Guard (Web Tools)
 - **Scheme Allowlist**: Only `http`/`https` URLs are fetched; `ftp://`, `file://`, `gopher://`, etc. are rejected.
-- **IP Blocking**: URL hosts (literal IPs and resolved hostnames) are checked against a default blocklist covering loopback (`127/8`, `::1/128`), private ranges (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`), link-local (`169.254/16` including the cloud-metadata endpoint `169.254.169.254`, `fe80::/10`), plus multicast and unspecified addresses. Every resolved IP must pass.
+- **IP Blocking**: URL hosts (literal IPs and resolved hostnames) are checked against a default blocklist covering loopback (`127/8`, `::1/128`), private ranges (`10/8`, `172.16/12`, `192.168/16`), carrier-grade NAT (`100.64.0.0/10`, the Tailscale range — allow-list it explicitly for a tailnet), IPv6 unique-local (`fc00::/7`), link-local (`169.254/16` including the cloud-metadata endpoint `169.254.169.254`, `fe80::/10`), plus multicast and unspecified addresses. `100.100.100.200` (Alibaba Cloud metadata, inside CGNAT) and `192.0.0.0/24` (IETF protocol assignments, including Oracle Cloud metadata at `192.0.0.192`) are blocked unconditionally — no allowlist can open them. Every resolved IP must pass.
 - **Redirect Re-validation**: Every redirect hop is re-checked against the same rules, with a configurable hop limit (`max_redirects`, default 5).
 - **Dial-time Re-check**: The HTTP client's dialer re-validates resolved IPs at connect time, closing the common DNS-rebinding window between pre-flight check and dial.
 - **Enabled by default** (`security.ssrf.enabled = true`). Disabling it falls back to the legacy per-tool checks and logs a startup warning.
-- **Allowlists**: `allowed_hosts` bypasses IP checks by dot-delimited suffix match; `allowed_cidrs` exempts ranges (e.g., corporate networks); `blocked_cidrs` replaces the default blocklist when set.
+- **Allowlists**: `allowed_hosts` bypasses IP checks by dot-delimited suffix match; `allowed_cidrs` exempts ranges (e.g., corporate networks, or `100.64.0.0/10` for a tailnet); `blocked_cidrs` replaces the default blocklist when set. The unconditional metadata blocks above (`100.100.100.200`, `192.0.0.0/24`) are never exempted.
 - **Implementation**: `internal/security/ssrf/`, wired into `web_fetch` and `web_search` (`internal/tools/builtin/`).
 
 **DNS rebinding limitation (TOCTOU):** the guard resolves and validates hostnames both pre-flight and at dial time, and re-validates every redirect hop, which mitigates the common rebinding and redirect-bypass cases. A determined attacker who can change DNS answers between the dial-time lookup and the TCP connect itself remains out of scope; no user-space fetch layer fully eliminates this without OS-level pinning.
@@ -44432,7 +44432,7 @@ directly at construction (`internal/daemon/voice_wiring.go`).
 | `fresh_session` | bool | `voice.fresh_session_per_call` = false | yes | new session per call; raise isolation, loses cross-call memory |
 | `guided_intake` | bool | off (no global) | yes | one-question-at-a-time intake procedure |
 | `backchannel_soften` | bool | false (#130 A/B) | yes | soften short-backchannel flush vs the peer tail. Measured cost 2026-11-12: ON cuts talk-over 4.96 s -> 2.54 s per 90 s link, but turn pace drops (extra tail pad + drained-edge waits) - the operator chose responsiveness and kept false; enable only if double-talk texture bothers you more than slower turn-taking |
-| `hard_serialize` | bool | false (#129) | yes | hard turn serialization on the voice link: backchannel-class finals (<=2 real words) DROP at the child guard while the peer holds the floor (`kind=backchannel_dropped`), and a parked peer prompt flushes ONLY on the holder's idle+audio-drained edge (`kind=park_flush_deferred` at any other release). Residual talk-over (9.22 s/90 s baseline) closes by construction; COST: interjections lost, handoffs may gain >=1 s gaps - decision owner: operator ear-check (listen + `scripts/voice-gap-analyze.py` before enabling) |
+| `hard_serialize` | bool | false (#129) | yes | hard turn serialization on the voice link: backchannel-class finals (<=2 real words) DROP at the child guard while the peer holds the floor (`kind=backchannel_dropped`), and a DEFERRED parked peer prompt waits for a proven-drained release (`kind=park_flush_deferred` at any other release; the two audio-truth-safe relief edges, holder idle and unbind, still flush immediately - see `internal/voice/AGENTS.md` T-HR5). Residual talk-over (9.22 s/90 s baseline) closes by construction; COST: interjections lost, handoffs may gain >=1 s gaps - decision owner: operator ear-check (listen + `scripts/voice-gap-analyze.py` before enabling) |
 | `turn_confirm_ms` | int | 900 | yes | child-side breath-pause aggregation window; lower = faster turns but more fragments; 0 = legacy per-final dispatch |
 | `caller_hot_hold_ms` | int | 300 | yes | caller-hot evidence-hold window (plan 20261128-voice-turn-streaming): a barge-in-final arriving while above-floor mic energy was seen within this window is held and merged into the pending buffer instead of answered as a fragment; 0 = gate off = today's immediate dispatch byte-identically; carried to the child as additive `caller_hot_ms` (0/absent = legacy) |
 | `min_turn_words` | int | 0 (gate off) | yes | short-final gate: drop finals with < N stripped words; set 2-3 in loud rooms; explicit 0 turns the gate off for this row even when the global gate runs |
@@ -76584,7 +76584,9 @@ SSRFConfig configures the centralized SSRF guard applied to outbound HTTP client
 	    // (e.g., "api.github.com").
 	    AllowedHosts []string `json:"allowed_hosts" toml:"allowed_hosts"`
 	    // AllowedCIDRs exempt IPs from the blocklist (e.g., "10.0.0.0/8"
-	    // for corporate networks).
+	    // for corporate networks, or "100.64.0.0/10" for a tailnet).
+	    // Cloud-metadata blocks (100.100.100.200, 192.0.0.0/24) cannot be
+	    // exempted.
 	    AllowedCIDRs []string `json:"allowed_cidrs" toml:"allowed_cidrs"`
 	    // BlockedCIDRs replaces the default blocklist when non-empty.
 	    BlockedCIDRs []string `json:"blocked_cidrs" toml:"blocked_cidrs"`
