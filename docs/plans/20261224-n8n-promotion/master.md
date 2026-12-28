@@ -402,6 +402,16 @@ weakened; suspected-wrong gate test -> report to orchestrator.
 | 02/03-callback-conformance | COMPLETE | 1 | 3ac559aa6; FINDING: webhook route bearer-REQUIRED by default config |
 | 03-live-acceptance | PENDING | 0 | PARKED; instance at host `n8n`; blocker filed as #328 (MCP http transport SSRF-blocks private ranges — needs knob ruling) |
 
+> **Status honesty (2026-12-27):** the build leaves above are COMPLETE, but no
+> Test Gate row (below) records an execution — all eight still read PENDING as
+> of 2026-12-27, so treat the gate table as UNRUN, not as proven work. This
+> two-surface disagreement was found by the bughunt0927 scope-H docs-truth
+> audit (`.hermes/audits/2026-12-27-bughunt-H-docs-truth.md`, finding H-02);
+> that audit confirmed the gate test files exist (`client_contract_test.go`,
+> `breaker_test.go`, `scanner_test.go`, `stage_test.go` in
+> `internal/integrations/n8n/...`) and left the rows PENDING rather than
+> flipping them — flip a row only when its run is recorded here.
+
 ## Review + fix waves (2026-12-25, post-build)
 
 5-axis read-only review (contracts / spec / security / gate-integrity /
