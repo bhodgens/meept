@@ -1458,7 +1458,11 @@ func serviceInnerErrorMessage(err error) string {
 // RunNow owns every guard (overlap, C4 delivery floor); this handler only
 // classifies the error text into the frozen status matrix:
 // 200 success, 404 job not found, 409 state conflict (already running /
-// floor refusal), 500 anything else.
+// floor refusal), 503 scheduler not running (shutdown or not yet started —
+// a retryable not-available condition, A7 bughunt 2026-12-27), 500 anything
+// else. The mapping is substring-based because Scheduler.RunNow returns
+// plain errors (checked: internal/scheduler exports no typed error for
+// these guards), so internal/scheduler's pinned texts are the contract.
 func (s *Server) handleSchedulerRunJob(w http.ResponseWriter, r *http.Request) {
 	if s.services == nil || s.services.Scheduler == nil {
 		s.writeError(w, http.StatusServiceUnavailable, "scheduler service not available")
@@ -1482,6 +1486,10 @@ func (s *Server) handleSchedulerRunJob(w http.ResponseWriter, r *http.Request) {
 			// State conflict the client can retry later (overlap guard or
 			// the C4 floor refusal landing in branch 01).
 			code = http.StatusConflict
+		case strings.Contains(inner, "scheduler not running"):
+			// Not-available: shutdown in progress or never started. Retryable
+			// once the daemon is up — a 503, not a 500 (A7).
+			code = http.StatusServiceUnavailable
 		}
 		if code == http.StatusInternalServerError {
 			s.logger.Error("scheduler run-now failed", "job_id", id, "error", err)
