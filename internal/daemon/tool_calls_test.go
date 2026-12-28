@@ -3,8 +3,11 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/bhodgens/meept/internal/queue"
 )
@@ -16,18 +19,18 @@ func TestToolEvidenceCollector_ToolCallLedger(t *testing.T) {
 	c := newToolEvidenceCollector()
 
 	payloads := []string{
-		`{"conversation_id":"conv-a","agent_id":"coder","tool_call_id":"call-1","tool_name":"file_read","success":true,"args_summary":"{\"path\":\"/a\"}","result_size":11,"duration_ms":4,"error":"","timestamp":"2026-12-27T00:00:00Z"}`,
-		`{"conversation_id":"conv-a","agent_id":"coder","tool_call_id":"call-2","tool_name":"shell_exec","success":false,"args_summary":"{\"cmd\":\"false\"}","result_size":0,"duration_ms":9,"error":"exit 1","timestamp":"2026-12-27T00:00:01Z"}`,
+		`{"conversation_id":"step-conv-a","agent_id":"coder","tool_call_id":"call-1","tool_name":"file_read","success":true,"args_summary":"{\"path\":\"/a\"}","result_size":11,"duration_ms":4,"error":"","timestamp":"2026-12-27T00:00:00Z"}`,
+		`{"conversation_id":"step-conv-a","agent_id":"coder","tool_call_id":"call-2","tool_name":"shell_exec","success":false,"args_summary":"{\"cmd\":\"false\"}","result_size":0,"duration_ms":9,"error":"exit 1","timestamp":"2026-12-27T00:00:01Z"}`,
 	}
 	for _, p := range payloads {
 		c.absorb(json.RawMessage(p))
 	}
 	// Malformed / incomplete payloads never enter the ledger.
 	c.absorb(json.RawMessage(`{not json`))
-	c.absorb(json.RawMessage(`{"conversation_id":"conv-a"}`))
+	c.absorb(json.RawMessage(`{"conversation_id":"step-conv-a"}`))
 	c.absorb(json.RawMessage(`{"tool_name":"file_read","success":true}`))
 
-	calls := c.drainToolCalls("conv-a")
+	calls := c.drainToolCalls("step-conv-a")
 	if len(calls) != 2 {
 		t.Fatalf("drained %d calls, want 2: %+v", len(calls), calls)
 	}
@@ -38,25 +41,25 @@ func TestToolEvidenceCollector_ToolCallLedger(t *testing.T) {
 		t.Errorf("call[1] = %+v", calls[1])
 	}
 	// Drain clears and returns a non-nil slice.
-	if again := c.drainToolCalls("conv-a"); again == nil || len(again) != 0 {
+	if again := c.drainToolCalls("step-conv-a"); again == nil || len(again) != 0 {
 		t.Fatalf("second drain = %#v, want non-nil empty", again)
 	}
 
 	// Isolation across conversations.
-	c.absorb(json.RawMessage(`{"conversation_id":"conv-b","tool_name":"json_extract","args_summary":"{}","timestamp":"2026-12-27T00:00:02Z"}`))
-	if a := c.drainToolCalls("conv-a"); len(a) != 0 {
-		t.Errorf("conv-a leaked into drain: %+v", a)
+	c.absorb(json.RawMessage(`{"conversation_id":"step-conv-b","tool_name":"json_extract","args_summary":"{}","timestamp":"2026-12-27T00:00:02Z"}`))
+	if a := c.drainToolCalls("step-conv-a"); len(a) != 0 {
+		t.Errorf("step-conv-a leaked into drain: %+v", a)
 	}
-	if b := c.drainToolCalls("conv-b"); len(b) != 1 || b[0].Tool != "json_extract" {
-		t.Errorf("conv-b drain = %+v, want one json_extract call", b)
+	if b := c.drainToolCalls("step-conv-b"); len(b) != 1 || b[0].Tool != "json_extract" {
+		t.Errorf("step-conv-b drain = %+v, want one json_extract call", b)
 	}
 
 	// Args summary is bounded to 200 runes; list length is capped.
 	long := strings.Repeat("x", 500)
-	c.absorb(json.RawMessage(`{"conversation_id":"conv-long","tool_name":"big","args_summary":"` + long + `","timestamp":"2026-12-27T00:00:03Z"}`))
-	got := c.drainToolCalls("conv-long")
+	c.absorb(json.RawMessage(`{"conversation_id":"step-conv-long","tool_name":"big","args_summary":"` + long + `","timestamp":"2026-12-27T00:00:03Z"}`))
+	got := c.drainToolCalls("step-conv-long")
 	if len(got) != 1 {
-		t.Fatalf("conv-long calls = %d, want 1", len(got))
+		t.Fatalf("step-conv-long calls = %d, want 1", len(got))
 	}
 	if n := len([]rune(got[0].ArgsSummary)); n != maxToolCallArgsRunes {
 		t.Errorf("args summary length = %d runes, want %d", n, maxToolCallArgsRunes)
@@ -64,7 +67,7 @@ func TestToolEvidenceCollector_ToolCallLedger(t *testing.T) {
 
 	for i := 0; i < maxToolCallsPerConversation+5; i++ {
 		payload, err := json.Marshal(map[string]any{
-			"conversation_id": "conv-cap",
+			"conversation_id": "step-conv-cap",
 			"tool_name":       "t",
 			"timestamp":       "2026-12-27T00:00:00Z",
 		})
@@ -73,8 +76,68 @@ func TestToolEvidenceCollector_ToolCallLedger(t *testing.T) {
 		}
 		c.absorb(payload)
 	}
-	if n := len(c.drainToolCalls("conv-cap")); n != maxToolCallsPerConversation {
+	if n := len(c.drainToolCalls("step-conv-cap")); n != maxToolCallsPerConversation {
 		t.Errorf("capped ledger length = %d, want %d", n, maxToolCallsPerConversation)
+	}
+}
+
+// DM-3/SEC-3/SEC-4 retention bounds: non-step conversations are never
+// retained in the ledger map, the number of tracked conversations is capped,
+// and error text is rune-bounded.
+func TestToolEvidenceCollector_ToolCallLedgerRetentionBounds(t *testing.T) {
+	c := newToolEvidenceCollector()
+
+	// Non-step conversation (chat/voice/employee turn) is not retained.
+	c.absorb(json.RawMessage(`{"conversation_id":"conv-chat-1","tool_name":"file_read","args_summary":"{\"path\":\"/a\"}","timestamp":"2026-12-27T00:00:00Z"}`))
+	if got := c.drainToolCalls("conv-chat-1"); len(got) != 0 {
+		t.Errorf("non-step conversation retained %d records, want 0", len(got))
+	}
+	if len(c.toolCalls) != 0 {
+		t.Errorf("collector map holds %d conversations after non-step payload, want 0", len(c.toolCalls))
+	}
+
+	// Tracked-conversation cap: fill to the limit, then a new conversation
+	// is dropped while existing entries stay intact.
+	for i := 0; i < maxToolCallConversations; i++ {
+		conv := fmt.Sprintf("step-cap-%d", i)
+		c.absorb(json.RawMessage(`{"conversation_id":"` + conv + `","tool_name":"t","timestamp":"2026-12-27T00:00:00Z"}`))
+	}
+	if got := len(c.toolCalls); got != maxToolCallConversations {
+		t.Fatalf("tracked conversations = %d, want %d", got, maxToolCallConversations)
+	}
+	overflow := "step-overflow"
+	c.absorb(json.RawMessage(`{"conversation_id":"` + overflow + `","tool_name":"t","timestamp":"2026-12-27T00:00:00Z"}`))
+	if got := c.drainToolCalls(overflow); len(got) != 0 {
+		t.Errorf("overflow conversation retained %d records, want 0", len(got))
+	}
+	if got := len(c.toolCalls); got != maxToolCallConversations {
+		t.Errorf("tracked conversations after overflow = %d, want %d", got, maxToolCallConversations)
+	}
+	if got := c.drainToolCalls("step-cap-0"); len(got) != 1 {
+		t.Errorf("existing conversation lost entries on overflow: got %d, want 1", len(got))
+	}
+
+	// SEC-4: error text is bounded rune-safe to maxToolCallErrorRunes.
+	longErr := strings.Repeat("é", maxToolCallErrorRunes+50)
+	payload, err := json.Marshal(map[string]any{
+		"conversation_id": "step-err-bound",
+		"tool_name":       "shell_exec",
+		"error":           longErr,
+		"timestamp":       "2026-12-27T00:00:00Z",
+	})
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	c.absorb(payload)
+	got := c.drainToolCalls("step-err-bound")
+	if len(got) != 1 {
+		t.Fatalf("step-err-bound calls = %d, want 1", len(got))
+	}
+	if n := utf8.RuneCountInString(got[0].Error); n != maxToolCallErrorRunes {
+		t.Errorf("error rune length = %d, want %d", n, maxToolCallErrorRunes)
+	}
+	if !strings.HasSuffix(got[0].Error, "…") || !utf8.ValidString(got[0].Error) {
+		t.Errorf("bounded error must be valid UTF-8 ending in ellipsis, got %q", got[0].Error[len(got[0].Error)-8:])
 	}
 }
 
@@ -87,7 +150,13 @@ func TestAgentJobProcessor_ProcessDrainsToolCallsIntoResult(t *testing.T) {
 
 	const taskID, stepID = "task-tc-drain", "step-tc-drain"
 	conversationID := "step-" + taskID + "-" + stepID
-	p.toolEvidence.absorb(json.RawMessage(`{"conversation_id":"` + conversationID + `","agent_id":"coder","tool_call_id":"call-9","tool_name":"file_read","success":true,"args_summary":"{\"path\":\"/x\"}","result_size":12,"duration_ms":6,"timestamp":"2026-12-27T00:00:00Z"}`))
+	// Simulate the tool call arriving DURING this attempt (DM-4 discards any
+	// ledger present at attempt start, so seeding before Process would be
+	// discarded by design). The turn-context observer fires after that
+	// discard and before RunOnce.
+	p.turnContextObserver = func(context.Context) {
+		p.toolEvidence.absorb(json.RawMessage(`{"conversation_id":"` + conversationID + `","agent_id":"coder","tool_call_id":"call-9","tool_name":"file_read","success":true,"args_summary":"{\"path\":\"/x\"}","result_size":12,"duration_ms":6,"timestamp":"2026-12-27T00:00:00Z"}`))
+	}
 
 	job := &queue.Job{
 		ID:      "job-tc-drain-1",
@@ -124,5 +193,69 @@ func TestAgentJobProcessor_ProcessDrainsToolCallsIntoResult(t *testing.T) {
 	// Drain cleared the ledger.
 	if got := p.toolEvidence.drainToolCalls(conversationID); len(got) != 0 {
 		t.Errorf("ledger not drained: %+v", got)
+	}
+}
+
+// DM-4: a leftover ledger entry under the deterministic step conversation id
+// (from a failed/requeued prior attempt) is discarded at attempt start and
+// must not appear in this attempt's drained tool_calls.
+func TestAgentJobProcessor_ProcessDiscardsLeftoverLedger(t *testing.T) {
+	p, _, _ := newTestAgentJobProcessor(t)
+	p.agentLoop = newReportHintLoop(t, hintReport(`{"status":"completed","accomplished":["did the thing"]}`))
+	p.toolEvidence = newToolEvidenceCollector()
+
+	const taskID, stepID = "task-dm4-drain", "step-dm4-drain"
+	conversationID := "step-" + taskID + "-" + stepID
+	p.toolEvidence.absorb(json.RawMessage(`{"conversation_id":"` + conversationID + `","tool_name":"stale_tool","args_summary":"{}","timestamp":"2026-12-27T00:00:00Z"}`))
+
+	job := &queue.Job{
+		ID:      "job-dm4-drain-1",
+		TaskID:  taskID,
+		AgentID: "coder",
+		Type:    queue.JobTypeProjectTask,
+		Payload: stepJobPayload(t, stepID, taskID, "do the step work"),
+	}
+	result, err := p.Process(context.Background(), job)
+	if err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	env, ok := result.(map[string]any)
+	if !ok {
+		t.Fatalf("Process result type %T, want map[string]any", result)
+	}
+	calls, ok := env["tool_calls"].([]stepToolCallRecord)
+	if !ok {
+		t.Fatalf("result tool_calls type %T, want []stepToolCallRecord", env["tool_calls"])
+	}
+	if len(calls) != 0 {
+		t.Errorf("stale ledger leaked into next attempt: %+v", calls)
+	}
+}
+
+// DM-4: a failed attempt discards its ledger (and any leftover) on the error
+// early return so a retried/requeued attempt starts clean.
+func TestAgentJobProcessor_FailedAttemptDiscardsLedger(t *testing.T) {
+	p, _, _ := newTestAgentJobProcessor(t)
+	chatter := &quotaFailChatter{err: errors.New("kaboom")}
+	p.agentLoop = newQuotaTestLoop(t, chatter)
+	p.toolEvidence = newToolEvidenceCollector()
+
+	const taskID, stepID = "task-dm4-fail", "step-dm4-fail"
+	conversationID := "step-" + taskID + "-" + stepID
+	p.toolEvidence.absorb(json.RawMessage(`{"conversation_id":"` + conversationID + `","tool_name":"stale_tool","args_summary":"{}","timestamp":"2026-12-27T00:00:01Z"}`))
+	p.toolEvidence.absorb(json.RawMessage(`{"conversation_id":"` + conversationID + `","tool_name":"failed_attempt_tool","args_summary":"{}","timestamp":"2026-12-27T00:00:02Z"}`))
+
+	job := &queue.Job{
+		ID:      "job-dm4-fail-1",
+		TaskID:  taskID,
+		AgentID: "coder",
+		Type:    queue.JobTypeProjectTask,
+		Payload: stepJobPayload(t, stepID, taskID, "do the step work"),
+	}
+	if _, err := p.Process(context.Background(), job); err == nil {
+		t.Fatal("Process = nil error, want failure to propagate")
+	}
+	if got := p.toolEvidence.drainToolCalls(conversationID); len(got) != 0 {
+		t.Errorf("failed attempt left ledger behind: %+v", got)
 	}
 }

@@ -441,6 +441,9 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 			if !sseSessionMatches(payload, filter) {
 				continue // Event belongs to a different session
 			}
+			// SEC-1: strip the sensitive IC1 ledger fields before the
+			// unfiltered broadcast stream forwards this event.
+			payload = sanitizeToolCompletePayload(payload)
 			if err := sse.SendEvent("tool_complete", payload); err != nil {
 				return
 			}
@@ -483,6 +486,20 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// sanitizeToolCompletePayload strips the sensitive ledger fields the IC1
+// change added to tool.execution.complete (SEC-1): raw tool-argument text
+// (args_summary), tool error text (error) and any raw result text keys. The
+// SSE chat stream is broadcast to any authenticated caller and is not
+// viewer-scoped, so these must never leave the daemon on it. Prior forwarded
+// keys (tool_call_id, tool_name, success, cached, duration_ms, timestamp,
+// agent_id, conversation_id, evidence, edited_files) are kept as-is.
+func sanitizeToolCompletePayload(payload map[string]any) map[string]any {
+	for _, key := range []string{"args_summary", "error", "result", "result_text"} {
+		delete(payload, key)
+	}
+	return payload
 }
 
 // sseSessionMatches reports whether a bus payload should be forwarded to an
@@ -3386,6 +3403,16 @@ func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// SEC-2: ownership check for viewer-present (store-backed multi-user)
+	// requests. Steps carry no owner field, so visibility inherits from the
+	// owning task's linked sessions; an invisible step is indistinguishable
+	// from an unknown one (404, no oracle).
+	viewer := viewerFromContext(r.Context())
+	if !s.stepViewableByViewer(r.Context(), step, viewer) {
+		s.handleServiceError(w, services.ErrNotFound)
+		return
+	}
+
 	calls := make([]task.StepToolCall, 0, len(step.ToolCalls))
 	calls = append(calls, step.ToolCalls...)
 
@@ -3393,7 +3420,10 @@ func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
 		sess, serr := s.services.Session.GetSessionByConversationID(r.Context(), services.GetSessionByConversationIDRequest{
 			ConversationID: step.ConversationID,
 		})
-		if serr == nil && sess != nil {
+		// SEC-2: the fallback inherits the session owner contract
+		// (GetSessionViewable): a session not visible to the viewer is
+		// treated as absent (no oracle).
+		if serr == nil && sess != nil && session.VisibleTo(sess, viewer) {
 			tcs, terr := s.services.Session.GetSessionToolCalls(r.Context(), sess.ID)
 			if terr != nil {
 				if s.logger != nil {
@@ -3420,6 +3450,44 @@ func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
 		"calls":           calls,
 		"source":          "step-conversation",
 	})
+}
+
+// stepViewableByViewer reports whether viewer may read the step's ledger
+// (SEC-2). A nil viewer (legacy single-key mode) sees everything. For a
+// set viewer, ownership is inherited from the owning task's linked sessions:
+// each linked session id that resolves to a session row contributes its
+// owner; the step is viewable when ANY resolved linked session is visible to
+// the viewer, and when no linked session resolves to a row (unscoped
+// legacy steps). An unresolvable owning task for a viewer-present request
+// fails closed (not viewable).
+func (s *Server) stepViewableByViewer(ctx context.Context, step *task.TaskStep, viewer *session.Viewer) bool {
+	if viewer == nil {
+		return true
+	}
+	if s.services.Session == nil {
+		// No session store to attribute ownership through; cannot resolve
+		// any linked session, so the unscoped-step rule applies.
+		return true
+	}
+	tk, err := s.services.Task.Get(ctx, services.GetTaskRequest{ID: step.TaskID})
+	if err != nil || tk == nil {
+		return false
+	}
+	resolved := 0
+	for _, sid := range tk.LinkedSessions {
+		if sid == "" {
+			continue
+		}
+		sess, serr := s.services.Session.GetSession(ctx, services.GetSessionRequest{ID: sid})
+		if serr != nil || sess == nil {
+			continue
+		}
+		resolved++
+		if session.VisibleTo(sess, viewer) {
+			return true
+		}
+	}
+	return resolved == 0
 }
 
 // truncateStepToolCallArgs bounds a session-store tool-call argument string

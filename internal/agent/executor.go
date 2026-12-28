@@ -1746,6 +1746,18 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 		}
 	}
 
+	// DM-2 (UAC 2026-12-27): every exit path publishes tool.execution.complete,
+	// not just success/replay/cache. Denied, blocked, refused and failed calls
+	// are the ledger's error context for the step timeline; funnel them through
+	// one closure so the payload keys stay identical to the success path
+	// (publishToolComplete supplies args_summary/result_size/error/duration_ms/
+	// timestamp). Non-executed deny paths pass duration_ms=0 (honest "not
+	// measured"); the toolErr path passes its measured exec duration.
+	finish := func(res *ExecutionResult, durationMS int64) *ExecutionResult {
+		e.publishToolComplete(toolCall.ID, toolName, res, args, durationMS)
+		return res
+	}
+
 	// Snapshot the mutable executor fields ONCE per call under the lock
 	// (bughunt A2-2): e.security is written by SetSecurityChecker (per-
 	// session fence clone swap) and was previously read bare both at the
@@ -1774,19 +1786,19 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 		plan.IsKnown(toolName) && !plan.IsActive(toolName) {
 		e.logger.Warn("Known tool not active in this episode; refusing execution",
 			"agent", e.agentID, "tool", toolName)
-		return &ExecutionResult{
+		return finish(&ExecutionResult{
 			ToolCallID: toolCall.ID,
 			Success:    false,
 			Error:      fmt.Sprintf("tool %q is not active in this episode; call tool_view{%q} first", toolName, toolName),
-		}
+		}, 0)
 	}
 
 	if registry == nil {
-		return &ExecutionResult{
+		return finish(&ExecutionResult{
 			ToolCallID: toolCall.ID,
 			Success:    false,
 			Error:      "tool registry not configured",
-		}
+		}, 0)
 	}
 
 	tool := registry.Get(toolName)
@@ -1810,12 +1822,12 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 			RuleSource: "delegation_guard",
 			Reason:     "scheduled tasks are a parent-session capability",
 		}, actionNameForTool(toolName), toolName, e.agentID, args)
-		return &ExecutionResult{
+		return finish(&ExecutionResult{
 			ToolCallID: toolCall.ID,
 			Success:    false,
 			Error: fmt.Sprintf("tool %q is not_available_for_delegated_agents: "+
 				"scheduled tasks are a parent-session capability", toolName),
-		}
+		}, 0)
 	}
 
 	if tool == nil {
@@ -1843,18 +1855,18 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 		}
 		if denied := e.groupDenyVerdict(toolName); denied != nil {
 			e.logPermissionDecision(ctx, *denied, actionName, toolName, e.agentID, args)
-			return &ExecutionResult{
+			return finish(&ExecutionResult{
 				ToolCallID: toolCall.ID,
 				Success:    false,
 				Error:      fmt.Sprintf("permission denied: %s", denied.Reason),
-			}
+			}, 0)
 		}
 		e.logger.Warn("Unknown tool requested", "tool", toolName)
-		return &ExecutionResult{
+		return finish(&ExecutionResult{
 			ToolCallID: toolCall.ID,
 			Success:    false,
 			Error:      fmt.Sprintf("unknown tool: %s", toolName),
-		}
+		}, 0)
 	}
 
 	// Security check - FAIL CLOSED: require security to be configured
@@ -1873,11 +1885,11 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 				"agent", e.agentID,
 				"tool", toolName,
 			)
-			return &ExecutionResult{
+			return finish(&ExecutionResult{
 				ToolCallID: toolCall.ID,
 				Success:    false,
 				Error:      "security system not configured - tool execution blocked by fail-closed policy",
-			}
+			}, 0)
 		}
 	} else {
 		result := e.checkPermission(ctx, toolName, args, securityChecker)
@@ -1911,7 +1923,7 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 			// verdict).
 			if result.NeedsConfirm {
 				if parked := e.handleConfirmPark(ctx, toolCall, toolName, args, result); parked != nil {
-					return parked
+					return finish(parked, 0)
 				}
 				// Auto-pass: force the allow so the deny arm below
 				// cannot re-deny a verdict the operator policy just
@@ -1941,7 +1953,7 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 					"permission", p.Permission,
 					"job", p.JobID,
 				)
-				return denied
+				return finish(denied, 0)
 			}
 		}
 
@@ -1960,11 +1972,11 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 				"path", firstNonEmptyArg(args, "path", "file_path"),
 				"args_summary", summarizeArgs(args),
 			)
-			return &ExecutionResult{
+			return finish(&ExecutionResult{
 				ToolCallID: toolCall.ID,
 				Success:    false,
 				Error:      fmt.Sprintf("permission denied: %s", result.Reason),
-			}
+			}, 0)
 		}
 
 		// Unreachable: handleConfirmPark already returned for every
@@ -1993,8 +2005,7 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 				"agent", e.agentID,
 				"tool", toolName,
 			)
-			e.publishToolComplete(toolCall.ID, toolName, out.replay, args, 0)
-			return out.replay
+			return finish(out.replay, 0)
 		}
 		idemKey = out.key
 	}
@@ -2026,8 +2037,7 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 				Result:     cachedResult,
 				Cached:     true,
 			}
-			e.publishToolComplete(toolCall.ID, toolName, cachedExecResult, args, 0)
-			return cachedExecResult
+			return finish(cachedExecResult, 0)
 		}
 	}
 
@@ -2073,7 +2083,7 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 		if idemKey != "" {
 			e.idempotency.abandon(ctx, idemKey, toolName)
 		}
-		return res
+		return finish(res, execDurationMS)
 	}
 
 	// Extract evidence from ToolResult if present

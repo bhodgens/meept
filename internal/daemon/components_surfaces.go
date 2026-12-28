@@ -898,6 +898,16 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 		)
 	}
 
+	// DM-4 (UAC 2026-12-27): the step conversation id is deterministic
+	// ("step-<taskID>-<stepID>") and reused across retries/requeues of the
+	// same step. Discard any ledger left behind by a prior attempt BEFORE
+	// this attempt's tools run so stale records can never leak into this
+	// attempt's drained tool_calls (the success-path drain below then sees
+	// only this attempt's calls).
+	if isStepJob && p.toolEvidence != nil {
+		p.toolEvidence.discardToolCalls(conversationID)
+	}
+
 	// Execute
 	if p.turnContextObserver != nil {
 		// Test seam: observe the context the loop is about to receive. Placed
@@ -1051,6 +1061,11 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 			"agent_id", job.AgentID,
 			"error", err,
 		)
+		// DM-4: discard this failed attempt's ledger so a retried/requeued
+		// attempt on the same step conversation id starts clean.
+		if isStepJob && p.toolEvidence != nil {
+			p.toolEvidence.discardToolCalls(conversationID)
+		}
 		return nil, fmt.Errorf("agent execution failed: %w", err)
 	}
 	// Defense in depth: a no-op turn (LLM failure previously surfaced as
@@ -1068,6 +1083,12 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 	// requeueOnProviderWait already honors (requeue at the parker's resume
 	// time, no retry consumed, no failure recorded, single completion).
 	if strings.TrimSpace(response) == "" {
+		// DM-4: parked/quota requeues and empty responses are early returns
+		// that discard (never drain into the next attempt) this attempt's
+		// ledger for the deterministic step conversation id.
+		if isStepJob && p.toolEvidence != nil {
+			p.toolEvidence.discardToolCalls(conversationID)
+		}
 		if parkedErr := p.parkedTurnQuotaError(agentLoop, job); parkedErr != nil {
 			return nil, parkedErr
 		}

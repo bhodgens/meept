@@ -307,11 +307,18 @@ type TaskStep struct {
 	// When a phase transition occurs, startNextPhase assigns a fresh
 	// ConversationID so no raw history from prior phases bleeds through.
 	ConversationID string `json:"conversation_id,omitempty"`
-	// StartedAt is the RFC3339 timestamp when the step first transitioned to
-	// running, set in the same write as the running state (IC3). Null for
-	// pending steps and legacy rows; omitted from JSON when unset so the GUI
-	// never sees a zero year.
+	// StartedAt is the RFC3339 timestamp when the step first entered
+	// dispatch/execution (StepScheduled or StepRunning), set in the same
+	// write as that state transition (IC3). Null for pending steps and
+	// legacy rows; omitted from JSON when unset so the GUI never sees a zero
+	// year.
 	StartedAt *time.Time `json:"started_at,omitempty"`
+	// CompletedAt is the RFC3339 timestamp when the step first reached a
+	// terminal state (IC3 / FQ-1: terminal step durations = completed_at -
+	// started_at). Stamped in the same SetState write as the terminal
+	// transition; null for non-terminal steps and legacy rows and omitted
+	// from JSON when unset.
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
 	// ToolCalls is the persisted per-step tool-call ledger (IC1). Written at
 	// step-job completion from the executor's tool.execution.complete events.
 	ToolCalls []StepToolCall `json:"tool_calls,omitempty"`
@@ -576,10 +583,12 @@ func (s *StepStore) migrate() error {
 		-- strict gate demands could never have been produced. Registry
 		-- migration 33 adds it to pre-registry databases.
 		review_waived BOOLEAN DEFAULT FALSE,
-		-- Execution start stamp (IC3) and per-step tool-call ledger (IC1).
-		-- Registry migrations 35 and 36 add them to pre-registry databases.
+		-- Execution start stamp (IC3), per-step tool-call ledger (IC1) and
+		-- terminal completion stamp (IC3/FQ-1). Registry migrations 35, 36
+		-- and 37 add them to pre-registry databases.
 		started_at     TEXT,
 		tool_calls     TEXT,
+		completed_at   TEXT,
 		created_at     TEXT NOT NULL,
 		updated_at     TEXT NOT NULL,
 		FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
@@ -637,8 +646,8 @@ func (s *StepStore) Create(step *TaskStep) error {
 		                        token_usage, memory_refs, accumulated_context, model_override,
 		                        checklist, phase, checkpoint_gate, is_handoff, conversation_id,
 		                        session_id, suggested_next_hint, unreviewed, review_waived,
-		                        started_at, tool_calls, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                        started_at, tool_calls, completed_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		step.ID,
 		step.TaskID,
 		step.Description,
@@ -672,6 +681,7 @@ func (s *StepStore) Create(step *TaskStep) error {
 		step.ReviewWaived,
 		nullableStartedAt(step.StartedAt),
 		nullableString(toolCallsJSON),
+		nullableCompletedAt(step.CompletedAt),
 		step.CreatedAt.Format(time.RFC3339),
 		step.UpdatedAt.Format(time.RFC3339),
 	)
@@ -702,7 +712,7 @@ const (
 		    validation_error = ?, filter_retry_count = ?, filter_error = ?,
 		    token_usage = ?, memory_refs = ?, accumulated_context = ?,
 		    model_override = ?, checklist = ?, phase = ?, checkpoint_gate = ?, is_handoff = ?,
-		    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, review_waived = ?, updated_at = ?
+		    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, review_waived = ?, completed_at = ?, updated_at = ?
 		WHERE id = ?`
 
 	stepPhaseUpdateQuery = `
@@ -713,7 +723,7 @@ const (
 			    validation_error = ?, filter_retry_count = ?, filter_error = ?,
 			    token_usage = ?, memory_refs = ?, accumulated_context = ?,
 			    model_override = ?, checklist = ?, phase = ?, checkpoint_gate = ?, is_handoff = ?,
-			    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, review_waived = ?, updated_at = ?
+			    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, review_waived = ?, completed_at = ?, updated_at = ?
 			WHERE id = ?`
 )
 
@@ -780,6 +790,7 @@ func (s *StepStore) Update(step *TaskStep) error {
 		nullableString(step.SuggestedNextHint),
 		step.Unreviewed,
 		step.ReviewWaived,
+		nullableCompletedAt(step.CompletedAt),
 		now,
 		step.ID,
 	)
@@ -874,6 +885,7 @@ func (s *StepStore) UpdatePhaseSteps(steps []*TaskStep) error {
 			nullableString(step.SuggestedNextHint),
 			step.Unreviewed,
 			step.ReviewWaived,
+			nullableCompletedAt(step.CompletedAt),
 			now,
 			step.ID,
 		); err != nil {
@@ -896,7 +908,7 @@ func (s *StepStore) GetByID(id string) (*TaskStep, error) {
 		       filter_retry_count, filter_error,
 		       token_usage, memory_refs, accumulated_context, model_override,
 		       checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, created_at, updated_at
+		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, completed_at, created_at, updated_at
 		       FROM task_steps WHERE id = ?`, id)
 
 	return s.scanStep(row)
@@ -911,7 +923,7 @@ func (s *StepStore) GetByJobID(jobID string) (*TaskStep, error) {
 		       filter_retry_count, filter_error,
 		       token_usage, memory_refs, accumulated_context, model_override,
 		       checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, created_at, updated_at
+		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, completed_at, created_at, updated_at
 		       FROM task_steps WHERE job_id = ?`, jobID)
 
 	return s.scanStep(row)
@@ -926,7 +938,7 @@ func (s *StepStore) ListByTaskID(taskID string) ([]*TaskStep, error) {
 		       filter_retry_count, filter_error,
 		       token_usage, memory_refs, accumulated_context, model_override,
 		       checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, created_at, updated_at
+		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, completed_at, created_at, updated_at
 		       FROM task_steps
 		       WHERE task_id = ?
 		ORDER BY sequence ASC`, taskID)
@@ -1115,19 +1127,12 @@ func (s *StepStore) SetState(id string, state StepState) error {
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
-	var result sql.Result
-	if state == StepRunning {
-		// IC3: stamp started_at in the SAME write that enters the running
-		// state, first transition only (COALESCE never overwrites a prior
-		// stamp on re-entry). Pending steps leave it NULL.
-		result, err = tx.ExecContext(ctx, `
-		UPDATE task_steps SET state = ?, updated_at = ?, started_at = COALESCE(started_at, ?) WHERE id = ? AND state = ?`,
-			string(state), now, now, id, string(oldState))
-	} else {
-		result, err = tx.ExecContext(ctx, `
-		UPDATE task_steps SET state = ?, updated_at = ? WHERE id = ? AND state = ?`,
-			string(state), now, id, string(oldState))
-	}
+	// IC3 + FQ-1: started_at stamps in the SAME write that enters dispatch/
+	// execution (StepScheduled or StepRunning), completed_at stamps in the
+	// SAME write that enters a terminal state; both COALESCE to keep the
+	// first stamp on re-entry. Pending steps leave both NULL.
+	query, args := buildStepStateUpdate(id, state, oldState, now)
+	result, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("failed to set step state: %w", err)
 	}
@@ -1464,8 +1469,8 @@ func (s *StepStore) ReplaceWithSubSteps(stepID string, subSteps []*TaskStep) err
 			                        token_usage, memory_refs, accumulated_context, model_override,
 			                        checklist, phase, checkpoint_gate, is_handoff, conversation_id,
 			                        session_id, suggested_next_hint, unreviewed, review_waived,
-			                        started_at, tool_calls, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			                        started_at, tool_calls, completed_at, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			ss.ID,
 			ss.TaskID,
 			ss.Description,
@@ -1499,6 +1504,7 @@ func (s *StepStore) ReplaceWithSubSteps(stepID string, subSteps []*TaskStep) err
 			ss.ReviewWaived,
 			nullableStartedAt(ss.StartedAt),
 			nullableString(toolCallsJSON),
+			nullableCompletedAt(ss.CompletedAt),
 			ss.CreatedAt.Format(time.RFC3339),
 			ss.UpdatedAt.Format(time.RFC3339),
 		)
@@ -1536,6 +1542,7 @@ func (s *StepStore) scanStep(row *sql.Row) (*TaskStep, error) {
 		unreviewed                          bool
 		reviewWaived                        bool
 		startedAt, toolCalls                sql.NullString
+		completedAt                         sql.NullString
 		createdAt, updatedAt                string
 	)
 
@@ -1546,7 +1553,7 @@ func (s *StepStore) scanStep(row *sql.Row) (*TaskStep, error) {
 		&tokenUsage, &memoryRefs, &accumulatedContext, &modelOverride,
 		&checklist, &phase, &checkpointGate, &isHandoff, &conversationID,
 		&sessionID, &suggestedNextHint, &unreviewed, &reviewWaived,
-		&startedAt, &toolCalls, &createdAt, &updatedAt)
+		&startedAt, &toolCalls, &completedAt, &createdAt, &updatedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ErrStepNotFound
@@ -1560,7 +1567,7 @@ func (s *StepStore) scanStep(row *sql.Row) (*TaskStep, error) {
 		filterRetryCount, filterError,
 		memoryRefs, accumulatedContext, modelOverride, checklist, phase,
 		checkpointGate, isHandoff, conversationID, sessionID, suggestedNextHint, unreviewed, reviewWaived,
-		startedAt, toolCalls, createdAt, updatedAt), nil
+		startedAt, toolCalls, completedAt, createdAt, updatedAt), nil
 }
 
 func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
@@ -1583,6 +1590,7 @@ func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
 		unreviewed                          bool
 		reviewWaived                        bool
 		startedAt, toolCalls                sql.NullString
+		completedAt                         sql.NullString
 		createdAt, updatedAt                string
 	)
 
@@ -1593,7 +1601,7 @@ func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
 		&tokenUsage, &memoryRefs, &accumulatedContext, &modelOverride,
 		&checklist, &phase, &checkpointGate, &isHandoff, &conversationID,
 		&sessionID, &suggestedNextHint, &unreviewed, &reviewWaived,
-		&startedAt, &toolCalls, &createdAt, &updatedAt)
+		&startedAt, &toolCalls, &completedAt, &createdAt, &updatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -1604,7 +1612,7 @@ func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
 		filterRetryCount, filterError,
 		memoryRefs, accumulatedContext, modelOverride, checklist, phase,
 		checkpointGate, isHandoff, conversationID, sessionID, suggestedNextHint, unreviewed, reviewWaived,
-		startedAt, toolCalls, createdAt, updatedAt), nil
+		startedAt, toolCalls, completedAt, createdAt, updatedAt), nil
 }
 
 func buildStep(id, taskID, description, state string,
@@ -1619,7 +1627,7 @@ func buildStep(id, taskID, description, state string,
 	conversationID, sessionID, suggestedNextHint sql.NullString,
 	unreviewed bool,
 	reviewWaived bool,
-	startedAt, toolCalls sql.NullString,
+	startedAt, toolCalls, completedAt sql.NullString,
 	createdAt, updatedAt string) *TaskStep {
 
 	step := &TaskStep{
@@ -1698,6 +1706,11 @@ func buildStep(id, taskID, description, state string,
 	if toolCalls.Valid {
 		step.ToolCalls = decodeToolCalls(toolCalls.String)
 	}
+	if completedAt.Valid && completedAt.String != "" {
+		if t, err := time.Parse(time.RFC3339, completedAt.String); err == nil {
+			step.CompletedAt = &t
+		}
+	}
 
 	if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
 		step.CreatedAt = t
@@ -1770,6 +1783,15 @@ func nullableStartedAt(t *time.Time) any {
 	return t.UTC().Format(time.RFC3339)
 }
 
+// nullableCompletedAt formats a step's terminal completion stamp for
+// persistence (NULL when unset, RFC3339 UTC otherwise).
+func nullableCompletedAt(t *time.Time) any {
+	if t == nil || t.IsZero() {
+		return nil
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
 // decodeChecklist decodes a JSON checklist.
 func decodeChecklist(s string) *Checklist {
 	if s == "" {
@@ -1780,6 +1802,28 @@ func decodeChecklist(s string) *Checklist {
 		return nil
 	}
 	return &c
+}
+
+// buildStepStateUpdate builds the guarded state-transition UPDATE shared by
+// SetState and SetStateWithReason. It stamps started_at in the SAME write
+// when the new state enters dispatch/execution (StepScheduled or StepRunning
+// — StepScheduled is the de-facto in-flight state the scheduler writes on
+// dispatch) and completed_at when the new state is terminal; COALESCE keeps
+// the first stamp on re-entry. Pending/other transitions leave both columns
+// untouched.
+func buildStepStateUpdate(id string, state, oldState StepState, now string) (string, []any) {
+	setClause := "state = ?, updated_at = ?"
+	args := []any{string(state), now}
+	if state == StepScheduled || state == StepRunning {
+		setClause += ", started_at = COALESCE(started_at, ?)"
+		args = append(args, now)
+	}
+	if state.IsTerminal() {
+		setClause += ", completed_at = COALESCE(completed_at, ?)"
+		args = append(args, now)
+	}
+	args = append(args, id, string(oldState))
+	return "UPDATE task_steps SET " + setClause + " WHERE id = ? AND state = ?", args
 }
 
 // SetStateWithReason updates a step's state and records the transition with a reason.
@@ -1808,18 +1852,12 @@ func (s *StepStore) SetStateWithReason(id string, state StepState, reason string
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
-	var result sql.Result
-	if state == StepRunning {
-		// IC3: same transition write as SetState — first running entry stamps
-		// started_at; COALESCE keeps an existing stamp on re-entry.
-		result, err = tx.ExecContext(ctx, `
-		UPDATE task_steps SET state = ?, updated_at = ?, started_at = COALESCE(started_at, ?) WHERE id = ? AND state = ?`,
-			string(state), now, now, id, string(currentStepState))
-	} else {
-		result, err = tx.ExecContext(ctx, `
-		UPDATE task_steps SET state = ?, updated_at = ? WHERE id = ? AND state = ?`,
-			string(state), now, id, string(currentStepState))
-	}
+	// IC3 + FQ-1: same transition write as SetState — first dispatch/
+	// execution entry (scheduled or running) stamps started_at, first
+	// terminal transition stamps completed_at; COALESCE keeps existing
+	// stamps on re-entry.
+	query, args := buildStepStateUpdate(id, state, currentStepState, now)
+	result, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("failed to set step state: %w", err)
 	}
