@@ -39,11 +39,18 @@ import '../../../widgets/loading.dart' show LoadingNote;
 /// Mount stays a pure provider consumption (POL-05): the timer defers both
 /// the phase prefetch and the user-tap fetches fire only on interaction.
 ///
-/// Scope: the active session's project's tasks (parent-project match per
-/// the owner's per-session-context ruling), falling back to session-scoped
-/// (the provider's sessionId field) and finally to goal-joined tasks when
-/// the project id cannot be resolved. All three scopes read the SAME
-/// provider lists.
+/// Scope (owner ruling): ONLY the tasks associated with the active session.
+/// Association is the `linked_sessions` link the daemon ships on task rows
+/// (the `session_tasks` join), matched against the session's id and
+/// conversation id via [Task.isLinkedToSession]; the legacy `session_id`
+/// field is accepted too. No project-wide or goal-join widening: a task from
+/// another session never appears here.
+///
+/// The provider list (taskProvider) is a global newest-N list, so the
+/// drawer also fetches the session-scoped list (`GET /api/v1/tasks?
+/// session_id=...`, server joins `session_tasks`) after the same 1s
+/// activation timer and merges it with the provider's linked rows; a fetch
+/// failure falls back silently to the provider rows.
 class DrawerTasksTabBody extends ConsumerStatefulWidget {
   const DrawerTasksTabBody({super.key});
 
@@ -84,20 +91,105 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   /// cancels it.
   Timer? _phaseTimer;
 
+  /// Session-scoped task rows fetched from the server after the activation
+  /// timer (`GET /api/v1/tasks?session_id=...`). Null until the first fetch
+  /// lands; [TaskState.tasks] stays the global provider list and the two are
+  /// merged for display by [_displayTasks]. Cleared on session switch.
+  List<Task>? _sessionTasks;
+  int _sessionTasksGen = 0;
+
   @override
   void initState() {
     super.initState();
     _schedulePhasePrefetch();
   }
 
-  /// (Re-)arm the 1s phase-prefetch timer, cancelling any pending one.
+  /// (Re-)arm the 1s phase-prefetch timer, cancelling any pending one. The
+  /// same timer triggers the session-scoped tasks fetch.
   void _schedulePhasePrefetch() {
     _phaseTimer?.cancel();
     _phaseTimer = Timer(const Duration(seconds: 1), () {
       _phaseTimer = null;
       if (!mounted) return;
       unawaited(_prefetchPhaseSteps());
+      unawaited(_loadSessionTasks());
     });
+  }
+
+  /// Fetch the active session's task rows from the server (`session_id`
+  /// query = the `session_tasks` join on the daemon) so the pane stays
+  /// complete even when the provider's global newest-N list is truncated.
+  /// Queries both id shapes (the session id and the conversation id) because
+  /// chat-created tasks link under the conversation id while CLI/API-created
+  /// ones use the session id. Best-effort: a failure keeps the provider's
+  /// session-linked rows. Generation-guarded (C-3): a session switch or
+  /// dispose discards the late answer. Runs only after the 1s activation
+  /// timer (POL-05), so mount stays HTTP-free.
+  Future<void> _loadSessionTasks() async {
+    final session = ref.read(activeSessionProvider);
+    final sessionId = session?.id ?? '';
+    if (session == null || sessionId.isEmpty) {
+      if (_sessionTasks != null && mounted) {
+        setState(() {
+          _sessionTasks = null;
+        });
+      }
+      return;
+    }
+    final conversationId = session.conversationId ?? '';
+    final ids = <String>{
+      sessionId,
+      if (conversationId.isNotEmpty) conversationId,
+    };
+    final gen = ++_sessionTasksGen;
+    final client = ref.read(sdkClientProvider);
+    final merged = <String, Task>{};
+    for (final id in ids) {
+      try {
+        final raw = await client.listTasks(sessionId: id);
+        for (final m in raw) {
+          final t = Task.fromJson(m);
+          merged.putIfAbsent(t.id, () => t);
+        }
+      } catch (_) {
+        // Best-effort: the provider's session-linked rows still render.
+      }
+    }
+    final nextList = merged.values.toList(growable: false);
+    if (!mounted || gen != _sessionTasksGen) return;
+    // Rebuild only when the fetched rows change what the pane shows: an
+    // identical answer must not trigger a frame (a TickerMode-disabled pane
+    // stays byte-identical while it waits; the duration-ticker pause test
+    // pins this).
+    final before = _displayTasks(
+      ref.read(taskProvider).tasks,
+      _sessionTasks,
+      ref.read(activeSessionProvider),
+    );
+    final beforeById = {for (final t in before) t.id: t};
+    var adds = false;
+    var changed = false;
+    for (final t in nextList) {
+      final prev = beforeById[t.id];
+      if (prev == null) {
+        adds = true;
+        changed = true;
+        break;
+      }
+      if (prev.status != t.status || prev.title != t.title) {
+        changed = true;
+        break;
+      }
+    }
+    _sessionTasks = nextList;
+    if (changed) {
+      setState(() {});
+    }
+    // New session tasks arrived: re-arm the shared activation timer once so
+    // the phase prefetch covers them (the second pass sees no new ids).
+    if (adds) {
+      _schedulePhasePrefetch();
+    }
   }
 
   /// Clear per-session caches when the active session changes so the new
@@ -112,6 +204,8 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     _taskRowFocusNodes.clear();
     _phaseGeneration++;
     _stepsGeneration++;
+    _sessionTasksGen++;
+    _sessionTasks = null;
     _phaseStepsCache.clear();
     _phaseAttempted.clear();
     _stepsCache.clear();
@@ -165,20 +259,10 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     }
 
     final plans = planState.plans;
-    // #350: project-first scoping needs the session list to map each task's
-    // session to its project. Only watched when the active session actually
-    // carries a project id, so legacy project-less sessions stay a pure
-    // session-scope read (and never construct the session notifier).
-    final hasProject = (session?.projectId ?? '').isNotEmpty;
-    final knownSessions = hasProject
-        ? ref.watch(sessionProvider).sessions
-        : const <Session>[];
-    final tasks = _scopedTasks(
-      taskState.tasks,
-      plans,
-      session: session,
-      sessions: knownSessions,
-    );
+    // Owner scope: ONLY the tasks associated with the active session (the
+    // `linked_sessions` wire link, matched on session id + conversation id).
+    // No project-wide or goal-join widening.
+    final tasks = _displayTasks(taskState.tasks, _sessionTasks, session);
 
     // Drill-down levels replace the pane content (breadcrumb back, not a
     // modal), matching the drawer idiom.
@@ -381,20 +465,12 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
 
   List<TaskStepDetail>? _stepsFor(String taskId) => _stepsCache[taskId];
 
-  /// The currently scoped tasks, read from the live providers.
+  /// The currently scoped tasks, read from the live providers (same scope as
+  /// build: session-linked provider rows unioned with the session-scoped
+  /// fetch).
   List<Task> _currentScopedTasks() {
     final session = ref.read(activeSessionProvider);
-    final plans = ref.read(planProvider).plans;
-    final hasProject = (session?.projectId ?? '').isNotEmpty;
-    final knownSessions = hasProject
-        ? ref.read(sessionProvider).sessions
-        : const <Session>[];
-    return _scopedTasks(
-      ref.read(taskProvider).tasks,
-      plans,
-      session: session,
-      sessions: knownSessions,
-    );
+    return _displayTasks(ref.read(taskProvider).tasks, _sessionTasks, session);
   }
 
   /// Bounded, generation-guarded phase prefetch for the tree's phase
@@ -533,60 +609,30 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   // scoping + joins
   // ---------------------------------------------------------------------
 
-  /// Project-first scoping (owner ruling: tasks are per-session context).
-  ///  1. tasks whose session's project == the active session's project
-  ///     (task.session_id joined through the session list to project_id;
-  ///     the active session itself is always part of the mapping)
-  ///  2. else tasks bound to the active session (provider sessionId)
-  ///  3. else tasks joinable to a plan via goal_id (legacy rows carry no
-  ///     session marker but still own a goal)
-  /// Never widens beyond those three; always returns the FIRST non-empty
-  /// scope so the pane cannot show unrelated projects' work.
-  static List<Task> _scopedTasks(
-    List<Task> all,
-    List<Plan> plans, {
-    required Session? session,
-    required List<Session> sessions,
-  }) {
+  /// Display list for the pane: the session-scoped fetch (authoritative:
+  /// every row the server linked to this session) unioned with the provider
+  /// rows that carry the session link, deduped by task id. Empty when no
+  /// session is active. A task linked to another session never appears.
+  static List<Task> _displayTasks(
+    List<Task> providerTasks,
+    List<Task>? sessionTasks,
+    Session? session,
+  ) {
     final sessionId = session?.id;
-    if (sessionId == null || sessionId.isEmpty) return const [];
-
-    // 1. Project scope: any task whose session belongs to the active
-    // session's project (the doc'd project-first join; #350).
-    final projectId = session?.projectId ?? '';
-    if (projectId.isNotEmpty) {
-      final projectSessionIds = <String>{
-        sessionId,
-        for (final s in sessions)
-          if ((s.projectId ?? '') == projectId) s.id,
-      };
-      final projectTasks = all
-          .where(
-            (t) =>
-                t.sessionId != null && projectSessionIds.contains(t.sessionId),
-          )
-          .toList();
-      if (projectTasks.isNotEmpty) return projectTasks;
+    if (session == null || sessionId == null || sessionId.isEmpty) {
+      return const [];
     }
-
-    // 2. Session scope.
-    final sessionTasks = all.where((t) => t.sessionId == sessionId).toList();
-    if (sessionTasks.isNotEmpty) return sessionTasks;
-
-    // 3. Goal-joined tasks (plans whose source session is the active session).
-    final sessionGoals = plans
-        .where((p) => p.sourceSession == sessionId)
-        .map((p) => p.goalId)
-        .whereType<String>()
-        .where((g) => g.isNotEmpty)
-        .toSet();
-    if (sessionGoals.isNotEmpty) {
-      final goalTasks = all
-          .where((t) => t.goalId != null && sessionGoals.contains(t.goalId))
-          .toList();
-      if (goalTasks.isNotEmpty) return goalTasks;
+    final conversationId = session.conversationId ?? '';
+    final byId = <String, Task>{};
+    for (final t in sessionTasks ?? const <Task>[]) {
+      byId.putIfAbsent(t.id, () => t);
     }
-    return const [];
+    for (final t in providerTasks) {
+      if (t.isLinkedToSession(sessionId, conversationId: conversationId)) {
+        byId.putIfAbsent(t.id, () => t);
+      }
+    }
+    return byId.values.toList(growable: false);
   }
 
   static Plan? _planForTask(List<Plan> plans, Task task) {

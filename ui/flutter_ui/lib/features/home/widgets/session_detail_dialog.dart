@@ -157,11 +157,19 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
     final palette = ref.watch(paletteProvider);
     final session = widget.session;
 
-    // Session-scoped tasks, filtered exactly like sessions_detail.dart does.
+    // Session-scoped tasks (owner ruling: only tasks linked to THIS session).
+    // The wire carries the link as `linked_sessions` (Task.isLinkedToSession
+    // matches it on the session id and conversation id) — `session_id` is
+    // never sent by the daemon.
     final tasks = ref
         .watch(taskProvider)
         .tasks
-        .where((t) => t.sessionId == session.id)
+        .where(
+          (t) => t.isLinkedToSession(
+            session.id,
+            conversationId: session.conversationId,
+          ),
+        )
         .toList();
 
     return Dialog(

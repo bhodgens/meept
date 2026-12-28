@@ -834,6 +834,34 @@ class Task with _$Task {
   factory Task.fromJson(Map<String, dynamic> json) =>
       _$$TaskImplFromJson(_normaliseTaskJson(json));
 
+  /// True when this task belongs to the session identified by [sessionId] or
+  /// [conversationId].
+  ///
+  /// The daemon's task rows carry the session link as `linked_sessions`
+  /// (the `session_tasks` join, `internal/task/store.go`), and the wire has
+  /// no `session_id` field (`internal/task/task.go` Task struct). Rows may
+  /// hold either the session id (`session-...`) or the conversation id
+  /// (`conv-...`) depending on the write path, so both are matched. The
+  /// legacy `session_id` field is accepted too (older daemons, test
+  /// fixtures).
+  bool isLinkedToSession(String sessionId, {String? conversationId}) {
+    bool match(String? v) =>
+        v != null &&
+        v.isNotEmpty &&
+        (v == sessionId ||
+            (conversationId != null &&
+                conversationId.isNotEmpty &&
+                v == conversationId));
+    if (match(this.sessionId)) return true;
+    final linked = linkedSessions;
+    if (linked != null) {
+      for (final l in linked) {
+        if (match(l)) return true;
+      }
+    }
+    return false;
+  }
+
   /// Normalise backend JSON before freezed parsing.
   static Map<String, dynamic> _normaliseTaskJson(Map<String, dynamic> json) {
     return {

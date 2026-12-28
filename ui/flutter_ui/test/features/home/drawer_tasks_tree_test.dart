@@ -174,6 +174,7 @@ Task _task(
   String? planId,
   String? planName,
   String? sessionId = 's-302',
+  List<String>? linkedSessions,
   int totalJobs = 6,
   int completedJobs = 3,
 }) => Task(
@@ -182,6 +183,7 @@ Task _task(
   description: '',
   status: status,
   sessionId: sessionId,
+  linkedSessions: linkedSessions,
   goalId: goalId,
   planId: planId,
   planName: planName,
@@ -200,8 +202,12 @@ Plan _plan(String id, {String? goalId, String? taskID, String? title}) => Plan(
   taskID: taskID,
 );
 
-Session _session(String id) =>
-    Session(id: id, title: '302 probe', createdAt: DateTime.utc(2026, 12, 20));
+Session _session(String id, {String? conversationId}) => Session(
+  id: id,
+  title: '302 probe',
+  conversationId: conversationId,
+  createdAt: DateTime.utc(2026, 12, 20),
+);
 
 /// A stub client whose tasks carry 2 distinct phases (build / verify) so the
 /// tree's phase level renders after the deferred prefetch.
@@ -2326,6 +2332,107 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  // ----- session scope (#486): only the active session's linked tasks -----
+
+  testWidgets(
+    'scope follows linked_sessions: in-session task renders, other session '
+    'hidden',
+    (tester) async {
+      final seeded = _SeededTreeClient(
+        tasks: [
+          _task('t-here', sessionId: null, linkedSessions: ['s-302']),
+          _task('t-other', sessionId: null, linkedSessions: ['s-other']),
+        ],
+        plans: [],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          activeSessionProvider.overrideWith((ref) => _session('s-302')),
+          sdkClientProvider.overrideWith((ref) => seeded),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(taskProvider.notifier).loadTasks();
+      await container.read(planProvider.notifier).loadPlans();
+      await _pumpTasksDrawer(tester, container);
+
+      expect(find.text('task t-here'), findsOneWidget);
+      expect(find.text('task t-other'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('scope matches the session conversation id in linked_sessions', (
+    tester,
+  ) async {
+    final seeded = _SeededTreeClient(
+      tasks: [
+        _task('t-conv', sessionId: null, linkedSessions: ['conv-302']),
+      ],
+      plans: [],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        activeSessionProvider.overrideWith(
+          (ref) => _session('s-302', conversationId: 'conv-302'),
+        ),
+        sdkClientProvider.overrideWith((ref) => seeded),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(taskProvider.notifier).loadTasks();
+    await container.read(planProvider.notifier).loadPlans();
+    await _pumpTasksDrawer(tester, container);
+
+    expect(find.text('task t-conv'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('session-scoped fetch adds tasks absent from the provider list', (
+    tester,
+  ) async {
+    final client = _SessionTasksClient({
+      's-302': [_task('t-fetched', sessionId: null).toJson()],
+    });
+    final container = ProviderContainer(
+      overrides: [
+        activeSessionProvider.overrideWith((ref) => _session('s-302')),
+        sdkClientProvider.overrideWith((ref) => client),
+      ],
+    );
+    addTearDown(container.dispose);
+    // No taskProvider load: the provider list stays empty, so only the
+    // drawer's own session-scoped fetch can supply the row.
+    await _pumpTasksDrawer(tester, container);
+    expect(find.text('task t-fetched'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    await tester.pump();
+
+    expect(client.queries, contains('s-302'));
+    expect(find.text('task t-fetched'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+}
+
+/// Stub client whose task list answers per `session_id` query (the daemon's
+/// session-scoped filter) and records the queried ids.
+class _SessionTasksClient extends _StubClient {
+  _SessionTasksClient(this.bySession);
+
+  final Map<String, List<Map<String, dynamic>>> bySession;
+  final List<String?> queries = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+    queries.add(sessionId);
+    return bySession[sessionId] ?? const <Map<String, dynamic>>[];
+  }
 }
 
 /// Stub client seeding taskProvider/planProvider with fixture trees and
@@ -2341,9 +2448,14 @@ class _SeededTreeClient extends SdkApiClient {
   final List<Plan> plans;
   final _StubClient? stepDelegate;
 
+  /// Same session filter the daemon applies on `GET /api/v1/tasks?
+  /// session_id=` (session_tasks join): only rows linked to the queried
+  /// session come back, so the drawer's session-scoped fetch cannot leak
+  /// another session's tasks in a test.
   @override
   Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async => [
-    for (final t in tasks) t.toJson(),
+    for (final t in tasks)
+      if (sessionId == null || t.isLinkedToSession(sessionId)) t.toJson(),
   ];
 
   @override
