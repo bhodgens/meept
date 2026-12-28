@@ -1748,6 +1748,19 @@ type LinkDeps struct {
 	// half-duplex among themselves but nothing in the wiring can bind
 	// loops to it (tests-only shape; production wiring always shares).
 	Turns *LinkTurnRegistry
+	// EventSink is the coordinator's operator-telemetry append seam
+	// (C-14): every floor/park lifecycle kind the coordinator logs
+	// (floor_released, floor_release_deferred, floor_watchdog,
+	// margin_rearmed, backchannel_dropped, park_flush_deferred,
+	// backchannel_softened) ALSO appends to the per-call event ring
+	// through it, so the operator feed renders what the log carries.
+	// Open installs it on the coordinator it registers; nil = zero
+	// emissions, byte-identical log-only behavior (the nil-default
+	// mirror rule). The sink must be pure bookkeeping — it runs under
+	// the coordinator's mutex, so no I/O and no re-entry into the
+	// coordinator (the daemon passes TelemetryRing.Append, which is
+	// exactly that).
+	EventSink func(ccid string, kind, reason string)
 	// TurnMargin is the FALLBACK floor-release window the half-duplex
 	// coordinator arms on a side's turn_final when the audio-drain
 	// signal never fires (splice died mid-turn, no played edge from an
@@ -2117,6 +2130,10 @@ func (m *LinkManager) Open(ctx context.Context, employeeA, employeeB string, opt
 	aTarget := "local:link-a-" + suffix
 	bTarget := "local:link-b-" + suffix
 	coord := NewLinkTurnCoordinator(linkID, m.turnMargin, m.log)
+	// Operator telemetry (C-14): install the ring append seam BEFORE
+	// registering, so the very first edge a bound loop can publish is
+	// already ringed. Nil sink = log-only (the pre-existing shape).
+	coord.SetEventSink(m.deps.EventSink)
 	// Backchannel soften (#130/#143): apply the toggle before
 	// registering so the very first edges ride the soft pad/margin/flush
 	// rule. With the per-employee resolver (#143) each side's row
