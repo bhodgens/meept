@@ -42,8 +42,22 @@ const n8nClientTimeout = 15 * time.Second
 // before its first sweep: the breaker probe + sweeper goroutines are
 // still starting, and the plan files a just-completed shutdown may have
 // mid-flight written need their locks to be released. One pass per boot,
-// delayed — never on the critical boot path.
-const n8nBootRecoverySettle = 5 * time.Second
+// delayed — never on the critical boot path. var (not const) so the
+// halfOpen gating tests can shorten the boot wait; production never
+// mutates it.
+var n8nBootRecoverySettle = 5 * time.Second
+
+// n8nSweepClient is the daemon-local seam the recovery + drift ticker
+// goroutines gate and drive through: promotion.PublishClient (every verb
+// the two sweeps issue) plus BreakerState (the gate's only input).
+// Production binds the concrete *n8n.Client (compile assertion at the
+// bottom of this file); the breaker-state tests inject a stub, because
+// Components.N8nClient is a concrete *n8n.Client field that tests cannot
+// stand in for without a fake instance parked in halfOpen.
+type n8nSweepClient interface {
+	promotion.PublishClient
+	BreakerState() string
+}
 
 // initializeN8nPromotion constructs the promotion subsystem when
 // [n8n].enabled && base_url != "". Called from daemon.go beside
@@ -127,8 +141,8 @@ func (c *Components) initializeN8nPromotion(cfg *config.Config, logger *slog.Log
 		}()
 	})
 
-	c.startN8nDriftLoop(cfg.N8n.DriftInterval, log)
-	c.startN8nRecoverySweep(cfg.N8n.PreviewInterval, log)
+	c.startN8nDriftLoop(client, cfg.N8n.DriftInterval, log)
+	c.startN8nRecoverySweep(client, source, cfg.N8n.PreviewInterval, log)
 
 	log.Info("n8n promotion sweepers started",
 		"interval", cfg.N8n.PreviewInterval,
@@ -142,21 +156,35 @@ func (c *Components) initializeN8nPromotion(cfg *config.Config, logger *slog.Log
 // cadence. Kept separate from the preview sweeper (its own goroutine)
 // per the leaf-09 separation ruling — the preview tick must stay
 // single-flight for its own stage machine, and a recovery failure must
-// never starve previewing. C3 fail-open: while the breaker is not
-// closed, passes are skipped silently (the breaker owns episode
-// logging); an open breaker means every client call would short-circuit
-// anyway. Goroutine exits with c.ctx and is joined by stopN8nPromotion
-// through n8nLoops BEFORE the registry Close (F6b).
-func (c *Components) startN8nRecoverySweep(interval time.Duration, logger *slog.Logger) {
+// never starve previewing. C3 fail-open: while the breaker is open,
+// passes are skipped silently (the breaker owns episode logging); an
+// open breaker means every client call would short-circuit anyway.
+// Goroutine exits with c.ctx and is joined by stopN8nPromotion
+// through n8nLoops BEFORE the registry Close (F6b). Breaker gate: passes
+// are skipped ONLY while the breaker is "open" — halfOpen is worth one
+// attempt (see the recoverOnce gate comment for the live finding).
+func (c *Components) startN8nRecoverySweep(cl n8nSweepClient, pr promotion.PlanSource, interval time.Duration, logger *slog.Logger) {
 	if interval <= 0 {
 		interval = config.DefaultN8nPreviewInterval
 	}
 	recoverOnce := func() {
-		if c.N8nClient.BreakerState() != "closed" {
+		// halfOpen is NOT skipped (live finding 2026-12-28, T6):
+		// halfOpen only closes when a real METHOD call succeeds
+		// (breaker.go — the trial admitted by callWithBreaker's gate
+		// closes the episode), and in a quiet daemon the only callers
+		// left are these sweeps. Gating on "closed" parked the breaker
+		// at halfOpen forever after an outage and the approved-unapplied
+		// plans were never re-driven. Skipping ONLY on "open" is safe
+		// against spam: callWithBreaker admits exactly one trial per
+		// halfOpen episode (breaker.go trial flag) and every other call
+		// short-circuits with breaker_open — halfOpen+fail re-opens
+		// silently (same episode), halfOpen+success closes and the
+		// publish lands.
+		if cl.BreakerState() == "open" {
 			return // fail-open: no traffic against an open breaker
 		}
 		n, err := promotion.RecoverApprovedPromotions(
-			c.ctx, c.N8nClient, c.N8nRegistry, c.N8nPlanSource, c.N8nScan)
+			c.ctx, cl, c.N8nRegistry, pr, c.N8nScan)
 		if err != nil {
 			logger.Warn("n8n promotion recovery sweep failed to list plans", "error", err)
 			return
@@ -175,8 +203,10 @@ func (c *Components) startN8nRecoverySweep(interval time.Duration, logger *slog.
 		}
 		recoverOnce()
 		// F4 boot detection pass (log-only, owner rule: never act).
-		if c.N8nClient.BreakerState() == "closed" {
-			if _, err := promotion.ScanOrphanLivePromotions(c.ctx, c.N8nClient, c.N8nRegistry); err != nil {
+		// Same halfOpen rule as recoverOnce above: halfOpen is worth
+		// one attempt, only "open" skips.
+		if cl.BreakerState() != "open" {
+			if _, err := promotion.ScanOrphanLivePromotions(c.ctx, cl, c.N8nRegistry); err != nil {
 				logger.Debug("n8n promotion orphan scan skipped", "error", err)
 			}
 		}
@@ -297,7 +327,7 @@ func splitHostPort(addr string) (string, string, error) {
 // contract: APIError{Code:"HTTP_404"} -> promotion.ErrWorkflowNotFound
 // so CheckDrift marks not_found instead of skipping (registry.go:38).
 type n8nDriftAdapter struct {
-	client *n8n.Client
+	client n8nSweepClient
 }
 
 func (a n8nDriftAdapter) GetWorkflowDetails(ctx context.Context, id, detail string) (*promotion.WorkflowView, error) {
@@ -319,16 +349,20 @@ func (a n8nDriftAdapter) GetWorkflowDetails(ctx context.Context, id, detail stri
 }
 
 // startN8nDriftLoop runs CheckDrift every drift_interval on the
-// components lifecycle context. The tick is SKIPPED while the breaker is
-// not closed (C3 fail-open: outage -> no traffic, single episode log,
-// next tick re-checks). Exits with c.ctx and is joined through n8nLoops
-// by stopN8nPromotion BEFORE the registry Close, so a tick can never
-// query a closed SQLite handle mid-race (F6b).
-func (c *Components) startN8nDriftLoop(interval time.Duration, logger *slog.Logger) {
+// components lifecycle context. The tick is SKIPPED only while the
+// breaker is "open" (C3 fail-open: outage -> no traffic, single episode
+// log, next tick re-checks). halfOpen ticks run: the drift check is
+// itself one of the few calls that can close a halfOpen breaker on a
+// quiet daemon (live finding 2026-12-28 — same deadlock as the recovery
+// sweep; callWithBreaker admits exactly one trial, so no spam). Exits
+// with c.ctx and is joined through n8nLoops by stopN8nPromotion BEFORE
+// the registry Close, so a tick can never query a closed SQLite handle
+// mid-race (F6b).
+func (c *Components) startN8nDriftLoop(cl n8nSweepClient, interval time.Duration, logger *slog.Logger) {
 	if interval <= 0 {
 		interval = config.DefaultN8nDriftInterval
 	}
-	adapter := n8nDriftAdapter{client: c.N8nClient}
+	adapter := n8nDriftAdapter{client: cl}
 	c.n8nLoops.Add(1)
 	go func() {
 		defer c.n8nLoops.Done()
@@ -339,8 +373,8 @@ func (c *Components) startN8nDriftLoop(interval time.Duration, logger *slog.Logg
 			case <-c.ctx.Done():
 				return
 			case <-ticker.C:
-				if c.N8nClient.BreakerState() != "closed" {
-					logger.Debug("n8n drift check skipped (breaker not closed)")
+				if cl.BreakerState() == "open" {
+					logger.Debug("n8n drift check skipped (breaker open)")
 					continue
 				}
 				drifted, err := c.N8nRegistry.CheckDrift(c.ctx, adapter)
@@ -476,6 +510,7 @@ func (c *Components) stopN8nPromotion() {
 // compile-time proofs of the frozen seams bound here.
 var (
 	_ promotion.N8nClient   = (*n8n.Client)(nil)
+	_ n8nSweepClient        = (*n8n.Client)(nil)
 	_ promotion.DriftClient = n8nDriftAdapter{}
 	_ promotion.PlanSource  = (*n8nPlanSource)(nil)
 )
