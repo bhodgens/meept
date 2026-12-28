@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'dart:io' show File; // ignore: web_unsafe_import
+import 'dart:io' show File, FileSystemException; // ignore: web_unsafe_import
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,7 +9,7 @@ import '../../core/path_utils.dart' show expandTilde;
 import '../../core/router.dart' show router;
 import '../../core/slash_commands.dart';
 import '../../models/api_models.dart' show Attachment, Session;
-import '../../services/sdk_client.dart' show SdkApiClient;
+import '../../services/sdk_client.dart' show SdkApiClient, SdkApiException;
 import '../../services/session_history.dart';
 import '../../services/skills_service.dart' show SkillsService;
 import '../../theme/colors.dart';
@@ -512,16 +512,22 @@ class _ChatInputState extends ConsumerState<ChatInput>
   /// Upload a detected image path to the daemon.  Reads the file bytes
   /// via [File].  On success the path is removed from [_pendingFilePaths]
   /// and a typed [Attachment] is added.  On failure the chip is dropped
-  /// and a SnackBar tells the user the upload failed (ERR-05, 2026-12-25):
-  /// previously the failure was only debugPrint-ed, so the message went
-  /// out without the image and no one was the wiser.
+  /// and a SnackBar names the cause (ERR-05, 2026-12-25 / D-01
+  /// 2026-12-27): [SdkApiClient.uploadFile] throws on every daemon-side
+  /// rejection, so a 413/401/500 or a timeout lands here instead of
+  /// silently sending the message without the image.
   Future<void> _uploadDetectedImage(String path) async {
     // Skip on web - web uses file pickers, not direct filesystem paths
     if (kIsWeb) return;
 
     try {
       final file = File(path);
-      if (!await file.exists()) return;
+      if (!await file.exists()) {
+        // The pasted path vanished before the upload started. Throw so the
+        // shared failure branch drops the chip and names the cause — a bare
+        // return would leave the chip looking like it will attach.
+        throw FileSystemException('image file no longer exists', path);
+      }
       final bytes = await file.readAsBytes();
 
       if (!mounted) return;
@@ -533,9 +539,16 @@ class _ChatInputState extends ConsumerState<ChatInput>
         filename,
         mime,
       );
-      if (upload == null) return;
-      final uploads = upload['uploads'] as List?;
-      if (uploads == null || uploads.isEmpty) return;
+      final uploads = upload['uploads'];
+      if (uploads is! List || uploads.isEmpty) {
+        // A 2xx that carries no upload record is as broken as an HTTP
+        // failure: the message would go out without the image.
+        throw SdkApiException(
+          message: 'upload response carried no upload record',
+          statusCode: 0,
+          response: upload,
+        );
+      }
       final uploadData = uploads.first as Map<String, dynamic>;
 
       if (!mounted) return;
@@ -555,14 +568,17 @@ class _ChatInputState extends ConsumerState<ChatInput>
       debugPrint('[chat_input] image upload failed for $path: $e');
       if (!mounted) return;
       // ERR-05 (2026-12-25): drop the pending chip — a failed upload must
-      // not linger looking like it will attach — and say why loudly.
+      // not linger looking like it will attach — and say why loudly,
+      // naming the cause so a 413 (too large) reads differently from a
+      // dropped connection.
+      final cause = e is SdkApiException ? e.message : '$e';
       setState(() {
         _pendingFilePaths.remove(path);
         _failedUploadNames.add(_basename(path));
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('upload of ${_basename(path)} failed'),
+          content: Text('upload of ${_basename(path)} failed: $cause'),
           backgroundColor: CyberpunkColors.redAlert,
         ),
       );
@@ -2354,8 +2370,15 @@ class _ChatInputState extends ConsumerState<ChatInput>
                 ),
               ),
             // Attachment chips — image uploads (typed Attachment) plus
-            // pending file paths that haven't finished uploading yet.
-            if (_attachments.isNotEmpty || _pendingFilePaths.isNotEmpty)
+            // pending file paths that haven't finished uploading yet, plus
+            // the red failed-upload chips. The failed set must be part of
+            // this gate: a failed upload removes its pending path, so
+            // without it the row disappears and the red chip never renders
+            // (D-01, 2026-12-27 — the chip was dead code on exactly the
+            // failure it exists to announce).
+            if (_attachments.isNotEmpty ||
+                _pendingFilePaths.isNotEmpty ||
+                _failedUploadNames.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: SingleChildScrollView(

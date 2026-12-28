@@ -529,15 +529,20 @@ class SdkApiClient {
     return ChatSubmitAck.fromParse(raw);
   }
 
-  /// Upload a file to the daemon's upload service.
+  /// Upload an image attachment to the daemon's upload service.
   ///
   /// Uses [Dio]'s [FormData] for multipart/form-data upload so we don't need
   /// a separate `http` package dependency.  The response is the raw upload
-  /// descriptor JSON returned by `POST /api/v1/uploads` (contains `uploads`
-  /// array with `id`, `mime_type`, `size_bytes`, etc.).
+  /// descriptor JSON returned by `POST /api/v1/uploads` (contains an
+  /// `uploads` array with `id`, `mime_type`, `size_bytes`, etc.).
   ///
-  /// Returns `null` on failure so callers can fall back to text references.
-  Future<Map<String, dynamic>?> uploadFile(
+  /// Throws [SdkApiException] on every failure: a Dio transport error, a
+  /// non-2xx status (413 too large, 401, 500, receive timeout), or a 2xx
+  /// response without a JSON body. Callers MUST surface the throw — ERR-05
+  /// (2026-12-25) was a silent image drop precisely because this method
+  /// debugPrint-ed the failure and returned null, which the composer read as
+  /// "nothing to do".
+  Future<Map<String, dynamic>> uploadFile(
     Uint8List bytes,
     String filename,
     String mimeType,
@@ -560,17 +565,17 @@ class SdkApiClient {
           sendTimeout: const Duration(seconds: 60),
         ),
       );
-      if (response.statusCode == 201 || response.statusCode == 200) {
-        return response.data as Map<String, dynamic>;
-      }
+      final data = response.data;
+      if (data is Map<String, dynamic>) return data;
+      if (data is Map) return Map<String, dynamic>.from(data);
+      throw SdkApiException(
+        message: 'upload returned no JSON body (HTTP ${response.statusCode})',
+        statusCode: response.statusCode ?? 0,
+        response: data,
+      );
     } on DioException catch (e) {
-      // Best-effort: log via the existing interceptor and return null so
-      // the caller can degrade gracefully (e.g. fall back to text).
-      debugPrint('[sdk-http] uploadFile failed: ${_handleError(e)}');
-    } catch (e) {
-      debugPrint('[sdk-http] uploadFile failed: $e');
+      throw _handleError(e);
     }
-    return null;
   }
 
   /// Sends a steering message and returns the raw JSON response map.

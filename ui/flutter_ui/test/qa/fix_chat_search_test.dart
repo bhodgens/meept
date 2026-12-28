@@ -94,7 +94,7 @@ class _ChatSdkClient extends SdkApiClient {
   }) async => {'name': 'test', 'description': 'test session'};
 
   @override
-  Future<Map<String, dynamic>?> uploadFile(
+  Future<Map<String, dynamic>> uploadFile(
     Uint8List bytes,
     String filename,
     String mimeType,

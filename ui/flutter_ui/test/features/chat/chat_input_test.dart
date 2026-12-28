@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,21 @@ class _StubSdkClient extends SdkApiClient {
 
   @override
   Future<List<Map<String, dynamic>>> listAgents() async => [];
+}
+
+/// D-01 (bughunt 2026-12-27, scope D): [SdkApiClient.uploadFile] throws on a
+/// daemon-side rejection. The composer must catch it, drop the pending chip
+/// and name the cause — the old null return hit a bare `return` above that
+/// branch, so the message went out image-less with no signal to the user.
+class _FailingUploadSdkClient extends _StubSdkClient {
+  @override
+  Future<Map<String, dynamic>> uploadFile(
+    Uint8List bytes,
+    String filename,
+    String mimeType,
+  ) async {
+    throw SdkApiException(message: 'image too large', statusCode: 413);
+  }
 }
 
 /// Stub that records the /dnd and /implement-improvements RPC surface so
@@ -203,6 +219,7 @@ Widget _buildTestApp({
   bool agentsLoading = false,
   String? agentsError,
   Agent? activeAgent,
+  SdkApiClient? sdkClient,
 }) {
   return ProviderScope(
     overrides: [
@@ -223,7 +240,7 @@ Widget _buildTestApp({
           ),
       ),
       activeAgentProvider.overrideWith((_) => activeAgent),
-      sdkClientProvider.overrideWith((_) => _StubSdkClient()),
+      sdkClientProvider.overrideWith((_) => sdkClient ?? _StubSdkClient()),
     ],
     child: MaterialApp(
       theme: ThemeData.dark(),
@@ -1388,6 +1405,54 @@ void main() {
         ),
         isFalse,
       );
+    });
+  });
+
+  // D-01 (bughunt 2026-12-27, scope D): an image upload the daemon rejects
+  // must say so and drop the pending chip. The upload is fire-and-forget, so
+  // the test gives the file IO a real event loop (runAsync) before asserting
+  // on the composer state.
+  group('ChatInput - failed image upload', () {
+    testWidgets('names the cause and drops the pending chip', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('meept-upload-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final image = File('${dir.path}/huge.png')
+        ..writeAsBytesSync(<int>[137, 80, 78, 71, 13, 10, 26, 10]);
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          child: const ChatInput(sessionId: 'test-session'),
+          agents: testAgents,
+          sdkClient: _FailingUploadSdkClient(),
+        ),
+      );
+      await pumpBounded(tester);
+
+      // The detector only reacts to a multi-line paste (3+ lines).
+      await tester.enterText(
+        find.byType(TextField),
+        'look at this\n\n\n${image.path}\n',
+      );
+      // Let the fire-and-forget upload walk its real file IO: each
+      // runAsync window advances the real event loop, and the following
+      // pump drains the fake zone's microtasks so the chain takes its next
+      // step (exists -> readAsBytes -> upload throws -> catch).
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await pumpBounded(tester, frames: 2);
+      }
+
+      // The failure is said out loud, with the daemon's reason...
+      expect(
+        find.text('upload of huge.png failed: image too large'),
+        findsOneWidget,
+      );
+      // ...the failed chip stays visible (ERR-05)...
+      expect(find.text('[huge.png upload failed]'), findsOneWidget);
+      // ...and the pending chip is gone, so nothing looks like it will attach.
+      expect(find.text('[huge.png...]'), findsNothing);
     });
   });
 }
