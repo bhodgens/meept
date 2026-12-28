@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/bhodgens/meept/internal/task"
 )
@@ -15,11 +16,21 @@ type TaskService struct {
 	// task.Handler uses for task.list_extended). Nil leaves plan_id/
 	// plan_name empty on every row.
 	planLister task.PlanLister
+	logger     *slog.Logger
 }
 
 // NewTaskService creates a new task service.
 func NewTaskService(reg *task.Registry) *TaskService {
-	return &TaskService{registry: reg}
+	return &TaskService{registry: reg, logger: slog.Default()}
+}
+
+// SetLogger replaces the default logger. Nil is ignored (typed-nil guard per
+// CLAUDE.md setter rules).
+func (s *TaskService) SetLogger(l *slog.Logger) {
+	if l == nil {
+		return
+	}
+	s.logger = l
 }
 
 // SetPlanLister wires the batched plan lookup used to populate plan_id and
@@ -112,10 +123,16 @@ func (s *TaskService) List(ctx context.Context, req TaskListRequest) ([]*task.Ta
 	}
 	// IC2 plan join: ONE batched plan lookup per response, mirroring the
 	// RPC task.list_extended join. A lookup failure leaves plan fields
-	// empty and never fails the list.
+	// empty and never fails the list, but it IS logged (Warn, same as the
+	// RPC path — DM-8) so a broken plans store is not silent on the HTTP
+	// route the GUI consumes.
 	if s.planLister != nil && len(tasks) > 0 {
 		plans, perr := s.planLister(ctx)
-		if perr == nil {
+		if perr != nil {
+			if s.logger != nil {
+				s.logger.Warn("task list plan lookup failed", "error", perr)
+			}
+		} else {
 			byGoal := make(map[string]task.PlanSummary, len(plans))
 			for _, p := range plans {
 				if p.GoalID == "" {

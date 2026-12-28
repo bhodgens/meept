@@ -235,3 +235,19 @@ func TestIdempotentToolNamesPinned(t *testing.T) {
 func (t *ToolIdempotency) setClockForTest(fn func() time.Time) {
 	t.clockNow = fn
 }
+
+// DM-7 (UAC 2026-12-27) premise pin: a replayed result is marked Cached=true
+// so the daemon ledger collector (which skips payloads carrying cached=true)
+// records neither cache hits nor idempotent replays as fresh execution rows.
+func TestIdempotencyReplayMarksCached(t *testing.T) {
+	rec, err := replayedExecutionResult("call-live", []byte(`{"success":true,"result":{"ok":true}}`))
+	if err != nil {
+		t.Fatalf("replayedExecutionResult: %v", err)
+	}
+	if !rec.Cached {
+		t.Error("replayed ExecutionResult.Cached = false, want true (ledger skip keys on it)")
+	}
+	if rec.ToolCallID != "call-live" {
+		t.Errorf("replayed ToolCallID = %q, want %q", rec.ToolCallID, "call-live")
+	}
+}

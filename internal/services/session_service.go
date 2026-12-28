@@ -276,14 +276,23 @@ type SessionToolCall struct {
 	Timestamp string
 }
 
-// sessionToolCallMessageLimit bounds the message window the fallback reads
+// sessionToolCallMessagePageSize is the message page size the fallback reads
 // (same default GET /api/v1/sessions/{id}/messages uses).
-const sessionToolCallMessageLimit = 1000
+const sessionToolCallMessagePageSize = 1000
+
+// sessionToolCallMaxPages bounds the pagination loop in GetSessionToolCalls
+// (1000 pages × 1000 messages = 1,000,000 messages) so a pathological session
+// cannot pin the request handler in an unbounded read loop.
+const sessionToolCallMaxPages = 1000
 
 // GetSessionToolCalls reads the persisted tool calls of a session's messages
 // using the same store query as GET /api/v1/sessions/{id}/messages
-// (GetMessages + GetToolCallsForMessages). Calls are returned in message
-// order with the owning message's RFC3339 timestamp.
+// (GetMessages + GetToolCallsForMessages). It pages through the full message
+// history (sessionToolCallMessagePageSize per page, bounded by
+// sessionToolCallMaxPages) so tool calls past message 1000 are not dropped
+// (DM-9), then batches one GetToolCallsForMessages over all message ids.
+// Calls are returned in message order with the owning message's RFC3339
+// timestamp.
 func (s *SessionService) GetSessionToolCalls(ctx context.Context, sessionID string) ([]SessionToolCall, error) {
 	if sessionID == "" {
 		return nil, wrapError("session", "GetSessionToolCalls", ErrInvalidInput)
@@ -291,9 +300,16 @@ func (s *SessionService) GetSessionToolCalls(ctx context.Context, sessionID stri
 	if s.store == nil {
 		return nil, wrapError("session", "GetSessionToolCalls", ErrUnavailable)
 	}
-	msgs, err := s.store.GetMessages(sessionID, 0, sessionToolCallMessageLimit)
-	if err != nil {
-		return nil, wrapError("session", "GetSessionToolCalls", err)
+	var msgs []session.Message
+	for page := 0; page < sessionToolCallMaxPages; page++ {
+		batch, err := s.store.GetMessages(sessionID, len(msgs), sessionToolCallMessagePageSize)
+		if err != nil {
+			return nil, wrapError("session", "GetSessionToolCalls", err)
+		}
+		msgs = append(msgs, batch...)
+		if len(batch) < sessionToolCallMessagePageSize {
+			break
+		}
 	}
 	if len(msgs) == 0 {
 		return nil, nil

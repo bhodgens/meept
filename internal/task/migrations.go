@@ -31,10 +31,11 @@ func allMigrations() []migrate.Migration {
 	return append(migrations(), migrate.ColumnSteps(9, "task_steps", taskStepsColumnSpecs)...)
 }
 
-// migrations returns the tasks-table half of the history. Each tasks
-// column is its own guarded step: the CREATE script already carries most
-// of them (fresh databases skip every step except goal_id), while
-// pre-registry databases may lack any subset (the old
+// migrations returns the tasks-table half of the history, entries in
+// ascending Version order (1..8, then the appended guarded steps 31..37).
+// Each tasks column is its own guarded step: the CREATE script already
+// carries most of them (fresh databases skip every step except goal_id),
+// while pre-registry databases may lack any subset (the old
 // tolerate-duplicate-column ALTERs added whichever were missing).
 func migrations() []migrate.Migration {
 	return []migrate.Migration{
@@ -110,6 +111,33 @@ func migrations() []migrate.Migration {
 			Guard:   taskStepsColumnMissingGuard("review_waived"),
 		},
 		{
+			// Task-keyed schema slot for task_state_transitions (issue
+			// #252): TASK-LEVEL audit rows (reopen, and the #253
+			// transition write) used to ride the step_id column with the
+			// task_steps(id) FK unenforced — the schema lied and
+			// step_id-keyed joins were polluted by task ids. Task-level
+			// rows now carry task_id set and step_id NULL; step-level
+			// rows keep step_id as-is with task_id ''. ADDITIVE by
+			// design: one ADD COLUMN (mirroring the review_waived step
+			// 33 shape) plus a backfill that rescues the mis-keyed
+			// legacy rows — a row is task-keyed exactly when its
+			// step_id does NOT join to a real task_steps.id (the old
+			// reopen writer stashed the TASK id in the step_id slot;
+			// genuine step rows always join). The historical step_id
+			// value is left untouched on rescued rows. Fresh databases
+			// get the column from the StepStore CREATE script; this
+			// guarded step covers pre-registry databases. Version 34:
+			// appended after task_steps.review_waived (33) — the
+			// registry history stays contiguous.
+			Version: 34,
+			Name:    "task_state_transitions.task_id task-keyed audit slot",
+			SQL: "ALTER TABLE task_state_transitions ADD COLUMN task_id TEXT DEFAULT '';\n" +
+				"UPDATE task_state_transitions SET task_id = step_id\n" +
+				"	WHERE step_id IS NOT NULL\n" +
+				"	AND NOT EXISTS (SELECT 1 FROM task_steps WHERE task_steps.id = task_state_transitions.step_id)",
+			Guard: taskStateTransitionsColumnMissingGuard("task_id"),
+		},
+		{
 			// Per-step execution start stamp (IC3, tasks-visualization-
 			// fidelity leaf 01): set in the SAME write that enters the
 			// running state (COALESCE first-transition-only), NULL for
@@ -150,33 +178,6 @@ func migrations() []migrate.Migration {
 			Name:    "task_steps.completed_at terminal completion stamp",
 			SQL:     "ALTER TABLE task_steps ADD COLUMN completed_at TEXT",
 			Guard:   taskStepsColumnMissingGuard("completed_at"),
-		},
-		{
-			// Task-keyed schema slot for task_state_transitions (issue
-			// #252): TASK-LEVEL audit rows (reopen, and the #253
-			// transition write) used to ride the step_id column with the
-			// task_steps(id) FK unenforced — the schema lied and
-			// step_id-keyed joins were polluted by task ids. Task-level
-			// rows now carry task_id set and step_id NULL; step-level
-			// rows keep step_id as-is with task_id ''. ADDITIVE by
-			// design: one ADD COLUMN (mirroring the review_waived step
-			// 33 shape) plus a backfill that rescues the mis-keyed
-			// legacy rows — a row is task-keyed exactly when its
-			// step_id does NOT join to a real task_steps.id (the old
-			// reopen writer stashed the TASK id in the step_id slot;
-			// genuine step rows always join). The historical step_id
-			// value is left untouched on rescued rows. Fresh databases
-			// get the column from the StepStore CREATE script; this
-			// guarded step covers pre-registry databases. Version 34:
-			// appended after task_steps.review_waived (33) — the
-			// registry history stays contiguous.
-			Version: 34,
-			Name:    "task_state_transitions.task_id task-keyed audit slot",
-			SQL: "ALTER TABLE task_state_transitions ADD COLUMN task_id TEXT DEFAULT '';\n" +
-				"UPDATE task_state_transitions SET task_id = step_id\n" +
-				"	WHERE step_id IS NOT NULL\n" +
-				"	AND NOT EXISTS (SELECT 1 FROM task_steps WHERE task_steps.id = task_state_transitions.step_id)",
-			Guard: taskStateTransitionsColumnMissingGuard("task_id"),
 		},
 	}
 }

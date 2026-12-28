@@ -5,11 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
+	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/queue"
+	"github.com/bhodgens/meept/internal/task"
+	"github.com/bhodgens/meept/pkg/models"
 )
 
 // T4 collector: the ordered per-conversation tool-call ledger is fed from the
@@ -257,5 +262,237 @@ func TestAgentJobProcessor_FailedAttemptDiscardsLedger(t *testing.T) {
 	}
 	if got := p.toolEvidence.drainToolCalls(conversationID); len(got) != 0 {
 		t.Errorf("failed attempt left ledger behind: %+v", got)
+	}
+}
+
+// DM-7 (UAC 2026-12-27): a completion flagged cached (a result-cache hit, or
+// an idempotent replay — replayedExecutionResult sets Cached=true) did NOT
+// execute this turn, so it must not add an unmarked zero-duration ledger row.
+// Fresh completions (cached:false, or a legacy payload without the key) are
+// recorded as before.
+func TestToolEvidenceCollector_SkipsCachedAndReplayCompletions(t *testing.T) {
+	c := newToolEvidenceCollector()
+	const conv = "step-conv-dm7"
+
+	payloads := []string{
+		// fresh execution: recorded
+		`{"conversation_id":"step-conv-dm7","tool_name":"file_read","success":true,"cached":false,"args_summary":"{\"path\":\"/a\"}","duration_ms":3,"timestamp":"2026-12-27T00:00:00Z"}`,
+		// result-cache hit: skipped
+		`{"conversation_id":"step-conv-dm7","tool_name":"file_read","success":true,"cached":true,"args_summary":"{\"path\":\"/a\"}","duration_ms":0,"timestamp":"2026-12-27T00:00:01Z"}`,
+		// idempotent replay (executor stamps Cached=true on it): skipped
+		`{"conversation_id":"step-conv-dm7","tool_name":"file_write","success":true,"cached":true,"args_summary":"{\"path\":\"/b\"}","duration_ms":0,"timestamp":"2026-12-27T00:00:02Z"}`,
+		// legacy payload without the cached key: defaults false -> recorded
+		`{"conversation_id":"step-conv-dm7","tool_name":"json_extract","success":true,"timestamp":"2026-12-27T00:00:03Z"}`,
+	}
+	for _, p := range payloads {
+		c.absorb(json.RawMessage(p))
+	}
+
+	calls := c.drainToolCalls(conv)
+	if len(calls) != 2 {
+		t.Fatalf("drained %d calls, want 2 (fresh + legacy; cached/replay skipped): %+v", len(calls), calls)
+	}
+	if calls[0].Tool != "file_read" || calls[1].Tool != "json_extract" {
+		t.Errorf("drained tools = [%s, %s], want [file_read, json_extract]", calls[0].Tool, calls[1].Tool)
+	}
+
+	// A conversation that ONLY saw cached/replay completions records nothing.
+	c.absorb(json.RawMessage(`{"conversation_id":"step-conv-dm7-only","tool_name":"file_write","success":true,"cached":true,"timestamp":"2026-12-27T00:00:04Z"}`))
+	if got := c.drainToolCalls("step-conv-dm7-only"); len(got) != 0 {
+		t.Errorf("cached-only conversation recorded %+v, want none", got)
+	}
+}
+
+// DM-6 (UAC 2026-12-27): a failed step attempt persists its own drained
+// tool-call ledger onto the step row before Process returns the error, and
+// drains the collector so the retried/requeued attempt (same deterministic
+// conversation id) starts clean (DM-4).
+func TestAgentJobProcessor_FailedAttemptPersistsLedger(t *testing.T) {
+	p, _, ts := newTestAgentJobProcessor(t)
+	p.agentLoop = newQuotaTestLoop(t, &quotaFailChatter{err: errors.New("kaboom")})
+	p.toolEvidence = newToolEvidenceCollector()
+
+	const taskID = "task-dm6-fail"
+	tk := task.NewTask("dm6-fail", "failed step keeps its tool calls")
+	tk.ID = taskID
+	if err := ts.Create(tk); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	step := task.NewTaskStep(taskID, "failing step", 0)
+	if err := ts.StepStore().Create(step); err != nil {
+		t.Fatalf("create step: %v", err)
+	}
+
+	conversationID := "step-" + taskID + "-" + step.ID
+	// A tool ran during the failing attempt (absorbed after the attempt-start
+	// discard, before RunOnce returns the error).
+	p.turnContextObserver = func(context.Context) {
+		p.toolEvidence.absorb(json.RawMessage(`{"conversation_id":"` + conversationID + `","agent_id":"coder","tool_call_id":"call-fail-1","tool_name":"shell_exec","success":false,"args_summary":"{\"cmd\":\"false\"}","result_size":0,"duration_ms":4,"error":"exit 1","timestamp":"2026-12-27T00:00:00Z"}`))
+	}
+
+	job := &queue.Job{
+		ID:      "job-dm6-fail-1",
+		TaskID:  taskID,
+		AgentID: "coder",
+		Type:    queue.JobTypeProjectTask,
+		Payload: stepJobPayload(t, step.ID, taskID, "do the step work"),
+	}
+	if _, err := p.Process(context.Background(), job); err == nil {
+		t.Fatal("Process = nil error, want failure to propagate")
+	}
+
+	got, err := ts.StepStore().GetByID(step.ID)
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if len(got.ToolCalls) != 1 {
+		t.Fatalf("failed step tool_calls = %+v, want 1 drained record", got.ToolCalls)
+	}
+	want := task.StepToolCall{
+		Tool:        "shell_exec",
+		ArgsSummary: `{"cmd":"false"}`,
+		ResultSize:  0,
+		DurationMS:  4,
+		Error:       "exit 1",
+		Timestamp:   "2026-12-27T00:00:00Z",
+	}
+	if got.ToolCalls[0] != want {
+		t.Errorf("failed step tool_calls[0] = %+v, want %+v", got.ToolCalls[0], want)
+	}
+	if left := p.toolEvidence.drainToolCalls(conversationID); len(left) != 0 {
+		t.Errorf("failed attempt left ledger records in the collector: %+v", left)
+	}
+}
+
+// DM-12 (UAC 2026-12-27): the settle barrier returns immediately when the
+// conversation has no recorded entries, waits for a late record to land
+// inside the quiet window, and is bounded by maxWait under a steady trickle.
+func TestToolEvidenceCollector_SettleToolCalls(t *testing.T) {
+	t.Run("no entries returns immediately", func(t *testing.T) {
+		c := newToolEvidenceCollector()
+		start := time.Now()
+		c.settleToolCalls(context.Background(), "step-no-records", toolCallSettleQuiet, toolCallSettleMaxWait)
+		if d := time.Since(start); d > toolCallSettleQuiet/2 {
+			t.Errorf("settleToolCalls on empty conversation took %v, want immediate return", d)
+		}
+	})
+
+	t.Run("waits for a late record inside the quiet window", func(t *testing.T) {
+		c := newToolEvidenceCollector()
+		const conv = "step-settle-late"
+		c.absorb(json.RawMessage(`{"conversation_id":"` + conv + `","tool_name":"first","timestamp":"2026-12-27T00:00:00Z"}`))
+		go func() {
+			time.Sleep(10 * time.Millisecond)
+			c.absorb(json.RawMessage(`{"conversation_id":"` + conv + `","tool_name":"late","timestamp":"2026-12-27T00:00:01Z"}`))
+		}()
+		start := time.Now()
+		c.settleToolCalls(context.Background(), conv, toolCallSettleQuiet, toolCallSettleMaxWait)
+		if d := time.Since(start); d < 10*time.Millisecond {
+			t.Errorf("settleToolCalls returned after %v, want it to wait for the late record", d)
+		}
+		calls := c.drainToolCalls(conv)
+		if len(calls) != 2 || calls[1].Tool != "late" {
+			t.Fatalf("drained calls = %+v, want first + late", calls)
+		}
+	})
+
+	t.Run("bounded by maxWait under a steady trickle", func(t *testing.T) {
+		c := newToolEvidenceCollector()
+		const conv = "step-settle-cap"
+		c.absorb(json.RawMessage(`{"conversation_id":"` + conv + `","tool_name":"t0","timestamp":"2026-12-27T00:00:00Z"}`))
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(2 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-stop:
+					return
+				case <-ticker.C:
+					c.absorb(json.RawMessage(`{"conversation_id":"` + conv + `","tool_name":"tick","timestamp":"2026-12-27T00:00:01Z"}`))
+				}
+			}
+		}()
+		start := time.Now()
+		// quiet (60ms) > maxWait (30ms): the steady trickle never goes quiet,
+		// so the maxWait cap is what ends the barrier.
+		c.settleToolCalls(context.Background(), conv, 60*time.Millisecond, 30*time.Millisecond)
+		elapsed := time.Since(start)
+		close(stop)
+		<-done
+		if elapsed > 150*time.Millisecond {
+			t.Errorf("settleToolCalls took %v, want it bounded by maxWait (30ms)", elapsed)
+		}
+		if elapsed < 25*time.Millisecond {
+			t.Errorf("settleToolCalls returned after %v, want it to wait until maxWait", elapsed)
+		}
+	})
+}
+
+// DM-12 (UAC 2026-12-27): Process settles before draining, so a
+// tool.execution.complete published shortly AFTER RunOnce returns (delivered
+// asynchronously through the real bus subscriber) still lands in the drained
+// tool_calls ledger.
+func TestAgentJobProcessor_ProcessSettleBarrierCatchesLateCompletion(t *testing.T) {
+	p, _, _ := newTestAgentJobProcessor(t)
+	b := bus.New(nil, slog.New(slog.DiscardHandler))
+	p.WithBus(b)
+	p.agentLoop = newReportHintLoop(t, hintReport(`{"status":"completed","accomplished":["did the thing"]}`))
+
+	const taskID, stepID = "task-dm12-settle", "step-dm12-settle"
+	conversationID := "step-" + taskID + "-" + stepID
+
+	p.turnContextObserver = func(context.Context) {
+		// One record absorbed before RunOnce returns: the settle barrier only
+		// engages when the conversation already has an absorbed record.
+		p.toolEvidence.absorb(json.RawMessage(`{"conversation_id":"` + conversationID + `","agent_id":"coder","tool_call_id":"call-early","tool_name":"file_read","success":true,"args_summary":"{\"path\":\"/a\"}","result_size":5,"duration_ms":2,"timestamp":"2026-12-27T00:00:00Z"}`))
+		// Last-moment completion: published 10ms later on the REAL bus so the
+		// subscriber goroutine absorbs it while Process is settling.
+		go func() {
+			time.Sleep(10 * time.Millisecond)
+			msg, err := models.NewBusMessage(models.MessageTypeStatusUpdate, "executor", map[string]any{
+				"conversation_id": conversationID,
+				"agent_id":        "coder",
+				"tool_call_id":    "call-late",
+				"tool_name":       "shell_exec",
+				"success":         true,
+				"args_summary":    `{"cmd":"echo done"}`,
+				"result_size":     5,
+				"duration_ms":     8,
+				"timestamp":       "2026-12-27T00:00:01Z",
+			})
+			if err != nil {
+				return
+			}
+			b.Publish("tool.execution.complete", msg)
+		}()
+	}
+
+	job := &queue.Job{
+		ID:      "job-dm12-settle-1",
+		TaskID:  taskID,
+		AgentID: "coder",
+		Type:    queue.JobTypeProjectTask,
+		Payload: stepJobPayload(t, stepID, taskID, "do the step work"),
+	}
+	result, err := p.Process(context.Background(), job)
+	if err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	env, ok := result.(map[string]any)
+	if !ok {
+		t.Fatalf("Process result type %T, want map[string]any", result)
+	}
+	calls, ok := env["tool_calls"].([]stepToolCallRecord)
+	if !ok {
+		t.Fatalf("result tool_calls type %T, want []stepToolCallRecord", env["tool_calls"])
+	}
+	if len(calls) != 2 {
+		t.Fatalf("drained %d tool calls, want 2 (late completion missed?): %+v", len(calls), calls)
+	}
+	if calls[0].Tool != "file_read" || calls[1].Tool != "shell_exec" {
+		t.Errorf("drained tools = [%s, %s], want [file_read, shell_exec]", calls[0].Tool, calls[1].Tool)
 	}
 }

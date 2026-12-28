@@ -1814,75 +1814,19 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		}
 	}
 
-	// Check if this step belongs to a pair session
-	if ts.pairManager != nil {
-		if session, isPair := ts.pairManager.GetSessionByStep(step.ID); isPair {
-			ts.logger.Info("Pair-managed step completed, delegating to PairManager",
-				"step_id", step.ID,
-				KeyTaskID, step.TaskID,
-				"session_id", session.ID,
-			)
-
-			// Release the slot scheduleStep acquired for this step, if any.
-			// Pair steps are not scheduled through scheduleStep, so a step
-			// with no lease is a no-op and cannot steal another job's token.
-			ts.releaseStepSlot(step.ID)
-
-			// Store result
-			resultStr := ""
-			if result != nil {
-				resultStr = string(result)
-			}
-			if err := ts.stepStore.SetResult(step.ID, resultStr); err != nil {
-				ts.logger.Error("Failed to set pair step result", "step_id", step.ID, "error", err)
-			}
-
-			// Mark step completed. F3 (2026-09-12 bughunt): the
-			// pair-managed path hands the step straight back to the
-			// PairManager without any validation/review flow; the
-			// task-level gate no longer blocks a missing Validated flag
-			// (see the gate scoping in the finalize block).
-			ts.terminalizeStepCompleted(step, "pair-managed step handed back to PairManager", false)
-
-			// Run next pair round asynchronously. The error return is
-			// deliberately discarded: this is a fire-and-forget round with
-			// no caller to receive it (RunRound logs failures on its own
-			// session path). The detached context is intentional: the round
-			// must outlive the step job's request context.
-			//nolint:errcheck,gosec // fire-and-forget round + detached context, see comment above
-			go ts.pairManager.RunRound(context.Background(), session.ID)
-
-			return nil
-		}
-	}
-
-	// Release the slot scheduleStep acquired for this step, unless a
-	// retry requeue below keeps it. The retried job does not acquire
-	// again; releasing here and again on the later completion steals
-	// another job's token. Capture the ID before step is reassigned.
-	heldStepID := step.ID
-	releaseSlot := true
-	defer func() {
-		if releaseSlot {
-			ts.releaseStepSlot(heldStepID)
-		}
-	}()
-
-	// Terminal completion: drop any quota-deferral counters for this step.
-	ts.clearQuotaDeferrals(step.ID)
-
-	// Store the result and extract evidence
+	// Result decode + IC1 per-step tool-call ledger persist. Placed BEFORE
+	// the pair-managed branch below so EVERY completion path (pair and
+	// non-pair) records the ledger (UAC DM-5: the pair branch used to return
+	// before the old IC1 block, so pair-managed steps never persisted the
+	// tool_calls their job result carried).
 	resultStr := ""
 	if result != nil {
 		resultStr = string(result)
 	}
-	if err := ts.stepStore.SetResult(step.ID, resultStr); err != nil {
-		ts.logger.Error("Failed to set step result", "step_id", step.ID, "error", err)
-	} else {
-		step.Result = resultStr
-	}
 
-	// NEW: Extract evidence from result before validation
+	// NEW: Extract evidence from result before validation. Decoded here (not in
+	// the non-pair path) so the tool-call ledger below can persist on every
+	// completion path.
 	var execResult struct {
 		Success bool   `json:"success"`
 		Result  any    `json:"result,omitempty"`
@@ -1923,6 +1867,84 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		}
 	}
 
+	// IC1 per-step tool-call ledger: persist the ordered call records
+	// drained from the executor's tool.execution.complete stream. Dedicated
+	// SetToolCalls writer (the full-width Update path does not touch
+	// tool_calls), so later Updates in this flow cannot erase it. Runs for
+	// the pair-managed path too (DM-5) — those steps' jobs carry the same
+	// tool_calls from the daemon processor.
+	if len(execResult.ToolCalls) > 0 {
+		if err := ts.stepStore.SetToolCalls(step.ID, execResult.ToolCalls); err != nil {
+			ts.logger.Warn("Failed to persist step tool calls", "step_id", step.ID, "error", err)
+		} else {
+			step.ToolCalls = execResult.ToolCalls
+			ts.logger.Debug("Persisted step tool-call ledger",
+				"step_id", step.ID,
+				"call_count", len(execResult.ToolCalls),
+			)
+		}
+	}
+
+	// Check if this step belongs to a pair session
+	if ts.pairManager != nil {
+		if session, isPair := ts.pairManager.GetSessionByStep(step.ID); isPair {
+			ts.logger.Info("Pair-managed step completed, delegating to PairManager",
+				"step_id", step.ID,
+				KeyTaskID, step.TaskID,
+				"session_id", session.ID,
+			)
+
+			// Release the slot scheduleStep acquired for this step, if any.
+			// Pair steps are not scheduled through scheduleStep, so a step
+			// with no lease is a no-op and cannot steal another job's token.
+			ts.releaseStepSlot(step.ID)
+
+			// Store result
+			if err := ts.stepStore.SetResult(step.ID, resultStr); err != nil {
+				ts.logger.Error("Failed to set pair step result", "step_id", step.ID, "error", err)
+			}
+
+			// Mark step completed. F3 (2026-09-12 bughunt): the
+			// pair-managed path hands the step straight back to the
+			// PairManager without any validation/review flow; the
+			// task-level gate no longer blocks a missing Validated flag
+			// (see the gate scoping in the finalize block).
+			ts.terminalizeStepCompleted(step, "pair-managed step handed back to PairManager", false)
+
+			// Run next pair round asynchronously. The error return is
+			// deliberately discarded: this is a fire-and-forget round with
+			// no caller to receive it (RunRound logs failures on its own
+			// session path). The detached context is intentional: the round
+			// must outlive the step job's request context.
+			//nolint:errcheck,gosec // fire-and-forget round + detached context, see comment above
+			go ts.pairManager.RunRound(context.Background(), session.ID)
+
+			return nil
+		}
+	}
+
+	// Release the slot scheduleStep acquired for this step, unless a
+	// retry requeue below keeps it. The retried job does not acquire
+	// again; releasing here and again on the later completion steals
+	// another job's token. Capture the ID before step is reassigned.
+	heldStepID := step.ID
+	releaseSlot := true
+	defer func() {
+		if releaseSlot {
+			ts.releaseStepSlot(heldStepID)
+		}
+	}()
+
+	// Terminal completion: drop any quota-deferral counters for this step.
+	ts.clearQuotaDeferrals(step.ID)
+
+	// Store the result (already decoded above, before the pair branch).
+	if err := ts.stepStore.SetResult(step.ID, resultStr); err != nil {
+		ts.logger.Error("Failed to set step result", "step_id", step.ID, "error", err)
+	} else {
+		step.Result = resultStr
+	}
+
 	// Update step with evidence before validation. Tool-issued evidence
 	// wins over the legacy envelope when both are present.
 	if len(execResult.ToolEvidence) > 0 {
@@ -1956,22 +1978,6 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 			"step_id", step.ID,
 			"entries", len(execResult.Evidence),
 		)
-	}
-
-	// IC1 per-step tool-call ledger: persist the ordered call records
-	// drained from the executor's tool.execution.complete stream. Dedicated
-	// SetToolCalls writer (the full-width Update path does not touch
-	// tool_calls), so later Updates in this flow cannot erase it.
-	if len(execResult.ToolCalls) > 0 {
-		if err := ts.stepStore.SetToolCalls(step.ID, execResult.ToolCalls); err != nil {
-			ts.logger.Warn("Failed to persist step tool calls", "step_id", step.ID, "error", err)
-		} else {
-			step.ToolCalls = execResult.ToolCalls
-			ts.logger.Debug("Persisted step tool-call ledger",
-				"step_id", step.ID,
-				"call_count", len(execResult.ToolCalls),
-			)
-		}
 	}
 
 	// Token usage: only a producer-supplied value is authoritative (the

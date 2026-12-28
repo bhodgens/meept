@@ -135,6 +135,7 @@ func NewRegistry(cfg Config, logger *slog.Logger) (*ServiceRegistry, error) {
 	}
 	if cfg.TaskRegistry != nil {
 		reg.Task = NewTaskService(cfg.TaskRegistry)
+		reg.Task.SetLogger(logger)
 		// IC2 plan join for the HTTP task list (tasks-visualization-
 		// fidelity): the same batched goal_id -> plan lookup the RPC
 		// task.list_extended handler uses. Nil store keeps tasks plan-less.

@@ -315,13 +315,20 @@ type toolEvidenceCollector struct {
 	// fed from the same tool.execution.complete subscription as the
 	// evidence/invocation maps and drained into the step-job result.
 	toolCalls map[string][]stepToolCallRecord
-	wg        sync.WaitGroup
+	// lastRecord is the absorb time of the most recent ledger record per
+	// conversation; the DM-12 settle barrier (settleToolCalls) polls it to
+	// tell whether the async subscriber is still delivering for the job.
+	// Cleared alongside toolCalls on drain/discard so it never outlives the
+	// ledger entry it tracks.
+	lastRecord map[string]time.Time
+	wg         sync.WaitGroup
 }
 
 func newToolEvidenceCollector() *toolEvidenceCollector {
 	return &toolEvidenceCollector{
-		byConv:    make(map[string][]map[string]any),
-		toolCalls: make(map[string][]stepToolCallRecord),
+		byConv:     make(map[string][]map[string]any),
+		toolCalls:  make(map[string][]stepToolCallRecord),
+		lastRecord: make(map[string]time.Time),
 	}
 }
 
@@ -342,6 +349,11 @@ func (c *toolEvidenceCollector) absorb(payload json.RawMessage) {
 		Error          string            `json:"error"`
 		Timestamp      string            `json:"timestamp"`
 		Evidence       []models.Evidence `json:"evidence"`
+		// Cached is set by the executor on BOTH result-cache hits and
+		// idempotent replays (replayedExecutionResult sets Cached=true).
+		// Either way the tool did NOT execute this turn, so the record is
+		// skipped (UAC DM-7: unmarked zero-duration duplicate rows).
+		Cached bool `json:"cached"`
 	}
 	if err := json.Unmarshal(payload, &ev); err != nil {
 		return
@@ -350,8 +362,11 @@ func (c *toolEvidenceCollector) absorb(payload json.RawMessage) {
 		return
 	}
 	// IC1: every well-formed completion (success or failure) contributes
-	// one ordered tool-call record to the conversation's ledger.
-	if ev.ToolName != "" {
+	// one ordered tool-call record to the conversation's ledger, EXCEPT
+	// cached hits and idempotent replays (ev.Cached): those returned a
+	// recorded result without executing, so a ledger row would be an
+	// unmarked zero-duration duplicate of the original call (UAC DM-7).
+	if ev.ToolName != "" && !ev.Cached {
 		c.recordToolCall(ev.ConversationID, stepToolCallRecord{
 			Tool:        ev.ToolName,
 			ArgsSummary: ev.ArgsSummary,
@@ -630,6 +645,51 @@ func stepJobTraceContext(ctx context.Context, stepID string) context.Context {
 		return ctx
 	}
 	return agent.WithTraceContext(ctx, "stp-"+stepID)
+}
+
+// persistFailedStepToolCalls drains the step conversation's IC1 tool-call
+// ledger on a failed-attempt return (UAC DM-6) and writes it onto the step
+// row directly: a step whose job failed after running tools used to show an
+// empty ledger because the success-path drain never ran. Drain-then-persist
+// keeps DM-4 semantics: the records belong to THIS failed attempt (cleared
+// from the collector), and the next attempt's start-discard is then a no-op
+// because the deterministic step conversation id is reused. Best-effort: a
+// persist failure logs a Warn and never changes the job's error. Every
+// pointer is nil-guarded (tests build a processor without a store/bus).
+func (p *AgentJobProcessor) persistFailedStepToolCalls(stepID, conversationID string) {
+	if p.toolEvidence == nil || conversationID == "" {
+		return
+	}
+	// Drain even when there is nowhere to persist: leaving the records in the
+	// collector would leak them into the retry's ledger (DM-4).
+	records := p.toolEvidence.drainToolCalls(conversationID)
+	if len(records) == 0 || stepID == "" || p.taskStore == nil {
+		return
+	}
+	stepStore := p.taskStore.StepStore()
+	if stepStore == nil {
+		return
+	}
+	calls := make([]task.StepToolCall, 0, len(records))
+	for _, r := range records {
+		calls = append(calls, task.StepToolCall{
+			Tool:        r.Tool,
+			ArgsSummary: r.ArgsSummary,
+			ResultSize:  r.ResultSize,
+			DurationMS:  r.DurationMS,
+			Error:       r.Error,
+			Timestamp:   r.Timestamp,
+		})
+	}
+	if err := stepStore.SetToolCalls(stepID, calls); err != nil {
+		if p.logger != nil {
+			p.logger.Warn("Failed to persist failed-attempt step tool calls",
+				"step_id", stepID,
+				"call_count", len(calls),
+				"error", err,
+			)
+		}
+	}
 }
 
 // Process executes a job using the appropriate agent loop.
@@ -1061,10 +1121,11 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 			"agent_id", job.AgentID,
 			"error", err,
 		)
-		// DM-4: discard this failed attempt's ledger so a retried/requeued
-		// attempt on the same step conversation id starts clean.
-		if isStepJob && p.toolEvidence != nil {
-			p.toolEvidence.discardToolCalls(conversationID)
+		// DM-6: persist this failed attempt's own ledger onto the step row
+		// (draining it from the collector, so the retried/requeued attempt
+		// on the same step conversation id still starts clean — DM-4).
+		if isStepJob {
+			p.persistFailedStepToolCalls(stepPayload.StepID, conversationID)
 		}
 		return nil, fmt.Errorf("agent execution failed: %w", err)
 	}
@@ -1083,11 +1144,12 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 	// requeueOnProviderWait already honors (requeue at the parker's resume
 	// time, no retry consumed, no failure recorded, single completion).
 	if strings.TrimSpace(response) == "" {
-		// DM-4: parked/quota requeues and empty responses are early returns
-		// that discard (never drain into the next attempt) this attempt's
-		// ledger for the deterministic step conversation id.
-		if isStepJob && p.toolEvidence != nil {
-			p.toolEvidence.discardToolCalls(conversationID)
+		// DM-6: parked/quota requeues and empty responses are early returns;
+		// persist THIS attempt's ledger onto the step row (draining it, so
+		// the requeued attempt on the deterministic step conversation id
+		// still starts clean — DM-4).
+		if isStepJob {
+			p.persistFailedStepToolCalls(stepPayload.StepID, conversationID)
 		}
 		if parkedErr := p.parkedTurnQuotaError(agentLoop, job); parkedErr != nil {
 			return nil, parkedErr
@@ -1117,6 +1179,12 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 	// successful file-tool turn yields entries; the run-7 hallucination
 	// (zero tool calls) yields none -- exactly the contrast the gate needs.
 	if isStepJob && p.toolEvidence != nil {
+		// DM-12 settle barrier: tool.execution.complete delivery is async
+		// (subscriber goroutine + buffered channel + non-blocking publish),
+		// so wait briefly for the ledger to go quiet before draining
+		// (25ms quiet window, 250ms cap; immediate no-op when the
+		// conversation has no absorbed records).
+		p.toolEvidence.settleToolCalls(ctx, conversationID, toolCallSettleQuiet, toolCallSettleMaxWait)
 		result["execution_conversation_id"] = conversationID
 		result["tool_invocations"] = p.toolEvidence.drainInvocations(conversationID)
 		// IC1 per-step tool-call ledger: ordered call records drained

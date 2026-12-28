@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/callerid"
@@ -3191,10 +3192,20 @@ func summarizeArgs(args map[string]any) string {
 	}
 
 	s := string(data)
-	if len(s) > maxLen {
-		return s[:maxLen] + "..."
+	if len(s) <= maxLen {
+		return s
 	}
-	return s
+	// UAC DM-11: back the byte cut up to a rune boundary before slicing so a
+	// multi-byte rune (non-ASCII path/command args) is never split — the old
+	// s[:maxLen] produced invalid UTF-8 that JSON-encoded into U+FFFD in the
+	// persisted args_summary. json.Marshal output is valid UTF-8, so backing
+	// up to a rune start yields a valid prefix; ASCII args are unchanged
+	// (s[maxLen] is always a rune start there).
+	cut := maxLen
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "..."
 }
 
 // ResultsToChatMessages converts execution results to chat messages.
