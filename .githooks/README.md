@@ -33,8 +33,8 @@ chmod +x .githooks/*
 
 ### pre-commit (Main Hook)
 
-Entry point that runs 22 checks. Since the gates-speedup change the chain
-dispatches INDEPENDENTLY: checks 1-15, 17-22 run CONCURRENTLY (bash
+Entry point that runs 23 checks. Since the gates-speedup change the chain
+dispatches INDEPENDENTLY: checks 1-15 and 17-23 run CONCURRENTLY (bash
 background jobs, capped at `MEEPT_HOOKS_PARALLEL` slots, default 6), each
 writing its own output file, and every gate's full output is replayed in
 `[n/23]` numbered order after the join, so the transcript still reads like

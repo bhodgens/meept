@@ -26,14 +26,18 @@ Sanitization is conservative: sentinel messages (e.g. "job not found: foo")
 pass through unchanged, and it is idempotent.
 
 Consumers: `internal/comm/http` (its `sanitizeErrMessage` now delegates to
-`sanitize.ErrMessage`) and `internal/employee` (`api_sanitize.go` aliases the
+`sanitize.ErrMessage`), `internal/employee` (`api_sanitize.go` aliases the
 shared compiled regexes; `sanitizeAgentErr` keeps its 1024-byte cap
-byte-for-byte). `internal/comm/web` still holds its own older copies
-(`webAbsPathRe` etc.); migrating it is out of issue #20's stated scope and is
-the natural follow-up.
+byte-for-byte), and `internal/comm/web` (its `writeError` passes the message
+through `sanitize.ErrMessage`). The web server was the third byte-identical
+copy (`webAbsPathRe` and friends); it was migrated onto this package by
+`refactor(comm,web): dedupe sanitizer onto internal/sanitize (#321)` (commit
+`1fbd2dee8`, 2026-12-23), so no consumer holds a local copy today.
 
-The regression pin `TestConsumersUseSharedPackage` fails if either consumer
-re-inlines a pattern copy or drops the import, so the duplication cannot
+The regression pin `TestConsumersUseSharedPackage` covers all three consumers
+(`internal/comm/http/server.go`, `internal/comm/web/server.go`,
+`internal/employee/api_sanitize.go`): it fails if any of them re-inlines one of
+the three pattern literals or drops the import, so the duplication cannot
 silently come back.
 
 ## Edge Cases

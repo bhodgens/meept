@@ -37,7 +37,8 @@ Full command list: `docs/agents/commands.md`, `.githooks/README.md`. Hard rules:
 - Test: `make test`; any full sweep MUST use `-p 2` on macOS (port exhaustion
   otherwise).
 - Run: `./bin/meept-daemon -f`, `./bin/meept chat`, `./bin/meept agents ...`.
-- Hooks: `make hooks` installs 20 pre-commit checks + pre-push e2e/bench gates.
+- Hooks: `make hooks` installs 23 pre-commit checks (labels `[n/23]`; check 16
+  runs serially, the rest in the parallel batch) + pre-push e2e/bench gates.
 
 ## Architecture
 
@@ -55,7 +56,7 @@ Full component map and request flow: `docs/concepts/architecture.md`,
 | Memory | `internal/memory` | — |
 | Tools | `internal/tools`, `internal/acp`, `internal/hermes` | `docs/workflows/github.md` |
 | Codemode | `internal/codemode` | `docs/workflows/codemode.md` |
-| Security | `internal/security`, `internal/auth`, `pkg/security`, `internal/sanitize` | — |
+| Security | `internal/security`, `internal/auth`, `pkg/security`, `internal/sanitize` | `docs/workflows/sanitize.md` |
 | Employee | `internal/employee` | — |
 | Audit chain | `internal/auditlog` | — |
 | Session | `internal/session` | `internal/session/AGENTS.md` |

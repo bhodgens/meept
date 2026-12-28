@@ -344,6 +344,15 @@ IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
 Gate rule: implementation children stay PENDING until the branch's
 test-gate leaves reach TESTS_VALIDATED.
 
+> **Status honesty (2026-12-27):** the five branches above are marked COMPLETE
+> while the feature-coverage table's F1-F13 rows below all still read PENDING —
+> no gate run is recorded in this file for any of them, so the table below is
+> UNRUN, and this doc violates its own gate rule above (COMPLETE was claimed
+> without the gate leaves reaching VALIDATED). Found by the bughunt0927 scope-H
+> docs-truth audit (`.hermes/audits/2026-12-27-bughunt-H-docs-truth.md`, finding
+> H-03); the audit verified the underlying code for F1/F11/F13 is present and
+> wired but flipped nothing — update a row only when its run is recorded here.
+
 ## Execution Budgets
 
 | Leaf | Wall | Tool calls | Thinking | Gate exceptions |

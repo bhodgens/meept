@@ -125,5 +125,14 @@ the final gate in-session, not per-leaf.
 | 03-parity-and-pins | COMPLETE (commit 374e571e8) | TestParity ok; make docs-check green; go vet -tags e2e clean (orchestrator-verified) |
 
 Executed 2026-12-26 on worktree branch `plan/plans-projects-overview`
-(base a6dc68a95). Merge to main is OWNER-GATED (shared checkout, sibling
-worktrees live). To try it: run daemon + GUI from the worktree checkout.
+(base a6dc68a95). **Merged to main**: the three leaf commits and the close are
+all ancestors of main `8c7773628` — `6fc996200` (leaf 01), `801b5b318`
+(leaf 02), `689d247e9` (leaf 03), `d03e27569` (docs close) — so the daemon + GUI
+from a plain main checkout carry this tree; there is nothing to run "from the
+worktree". (Corrected 2026-12-27 per bughunt0927 scope-H finding H-10, which
+found this paragraph still describing an owner-gated, unmerged state.)
+
+The evidence shas in the tracking table above (`0bd73bcdc`, `485c9d122`,
+`374e571e8`) predate the repo history rewrite and no longer resolve in this
+clone — use the four main commits named here as the resolvable provenance
+(bughunt0927 scope-H finding H-11).

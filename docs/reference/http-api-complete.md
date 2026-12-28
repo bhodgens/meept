@@ -139,6 +139,7 @@ The platform will log a **security warning** at startup if you're using the defa
 | PUT | `/api/v1/tasks/{id}` | Update task |
 | DELETE | `/api/v1/tasks/{id}` | Delete task |
 | GET | `/api/v1/tasks/{id}/steps` | Get task steps |
+| GET | `/api/v1/tasks/steps/{step_id}/tool-calls` | Per-step tool-call ledger (IC1): `{step_id, conversation_id, calls[], source}`; falls back to the step's session transcript when the persisted ledger is empty |
 | POST | `/api/v1/tasks/{id}/cancel` | Cancel task |
 
 ---
