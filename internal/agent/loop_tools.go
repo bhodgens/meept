@@ -212,7 +212,19 @@ func (l *AgentLoop) executeToolCallsUngated(ctx context.Context, toolCalls []llm
 	// so leaf 02's executor gate can read it at dispatch. An interactive
 	// turn carries the zero posture, ContextWithUnattendedPosture stores
 	// nothing, and every tool behaves exactly as before (D2).
-	ctx = tools.ContextWithUnattendedPosture(ctx, l.GetUnattendedPosture())
+	//
+	// C-01 (bughunt 2026-12-27): a posture ALREADY on ctx is this
+	// execution's own declaration and WINS over the loop latch. The
+	// step-job processor stamps it per Process call (the task-scoped loop
+	// is shared by concurrent step jobs of one task, so a latch armed or
+	// cleared by a sibling is never authoritative), and a delegate child
+	// inherits its parent's posture through the same value chain. The
+	// latch stays the FALLBACK for the handler/dispatch lanes, which arm
+	// it one-shot per turn (handler.go / dispatcher.go
+	// SetUnattendedPosture).
+	if _, ok := tools.UnattendedPostureFromContext(ctx); !ok {
+		ctx = tools.ContextWithUnattendedPosture(ctx, l.GetUnattendedPosture())
+	}
 
 	// A6-6 (bughunt 2026-11-25): the per-turn plan-mode responder armed by
 	// wireResponseSetters rides the tool context so the shared
