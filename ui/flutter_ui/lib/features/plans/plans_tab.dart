@@ -69,6 +69,26 @@ class _PlansTabState extends ConsumerState<PlansTab> {
 
   @override
   Widget build(BuildContext context) {
+    // E-4 (bughunt 2026-12-27): re-point the surface when the app-wide
+    // active project changes elsewhere (session-column project picker,
+    // branches panel, /project-set). The dropdown's explicit pick wins
+    // until a real project SWITCH happens; the initial settle is not a
+    // switch (it is already what the null-explicit default resolves to).
+    ref.listen<AsyncValue<Project?>>(resolveActiveProjectProvider, (
+      previous,
+      next,
+    ) {
+      final previousId = previous?.valueOrNull?.id;
+      final nextId = next.valueOrNull?.id;
+      if (previousId == null || nextId == null || previousId == nextId) {
+        return;
+      }
+      if (ref.read(selectedProjectIdProvider) == nextId) return;
+      ref.read(selectedProjectIdProvider.notifier).state = nextId;
+      // Same reset the dropdown performs on a user-driven switch.
+      ref.read(selectedPlanIdProvider.notifier).state = null;
+      ref.read(planCollapsedProvider.notifier).state = {};
+    });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

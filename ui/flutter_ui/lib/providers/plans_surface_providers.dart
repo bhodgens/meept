@@ -92,6 +92,14 @@ final planProjectsListProvider =
 final effectivePlansProjectIdProvider = Provider<String?>((ref) {
   final explicit = ref.watch(selectedProjectIdProvider);
   if (explicit != null) return explicit;
+  // E-4 (bughunt 2026-12-27): this surface used to default to "the first
+  // project in the daemon's list", ignoring the app-wide active-project
+  // resolution (`providers.dart` resolveActiveProjectProvider: explicit
+  // activeProjectProvider, else the first project with status == active).
+  // An operator who switched project in the session column kept seeing
+  // project #1's plans under a topbar naming the project they chose.
+  final active = ref.watch(resolveActiveProjectProvider).valueOrNull;
+  if (active != null) return active.id;
   // valueOrNull (not value): an async error in the projects list must render
   // the topbar's 'projects unavailable' branch, not throw during build.
   final projects = ref.watch(planProjectsListProvider).valueOrNull;

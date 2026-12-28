@@ -76,9 +76,11 @@ class _PlansStubClient extends SdkApiClient {
   final bool failApprove;
   final List<Map<String, dynamic>> tasks;
 
-  int plansCalls = 0;
   int tasksCalls = 0;
   int approveCalls = 0;
+
+  /// Project id of every listPlans call (in order).
+  final plansCalls = <String>[];
 
   @override
   Future<List<Map<String, dynamic>>> listProjects() async => [
@@ -90,8 +92,8 @@ class _PlansStubClient extends SdkApiClient {
     String? projectId,
     int limit = 50,
   }) async {
-    plansCalls++;
-    if (plansCalls <= failPlanCalls) throw _verboseFailure();
+    plansCalls.add(projectId ?? '');
+    if (plansCalls.length <= failPlanCalls) throw _verboseFailure();
     return [
       _planJson(
         'a1',
@@ -140,6 +142,33 @@ class _PlansStubClient extends SdkApiClient {
     if (failApprove)
       throw SdkApiException(message: 'gate refused', statusCode: 409);
     return {'id': id, 'state': 'approved'};
+  }
+}
+
+/// Two active projects: proj-a (first listed) and proj-b. Enough to prove
+/// the surface follows an app-wide project SWITCH into proj-b.
+class _TwoProjectClient extends _PlansStubClient {
+  @override
+  Future<List<Map<String, dynamic>>> listProjects() async => [
+    {'id': 'proj-a', 'name': 'meept', 'status': 'active', 'mode': 'local'},
+    {
+      'id': 'proj-b',
+      'name': 'strategist-usa',
+      'status': 'active',
+      'mode': 'local',
+    },
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> listPlans({
+    String? projectId,
+    int limit = 50,
+  }) async {
+    plansCalls.add(projectId ?? '');
+    if (projectId == 'proj-b') {
+      return [_planJson('b1', title: 'strategist tracker')];
+    }
+    return super.listPlans(projectId: projectId, limit: limit);
   }
 }
 
@@ -241,6 +270,52 @@ void main() {
         find.descendant(of: dropdown, matching: find.text('proj-a')),
         findsNothing,
         reason: 'the closed button must never render the raw project id',
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('E-4: a project switch elsewhere re-points the plans surface', () {
+    testWidgets('setting the app-wide active project refetches its plans', (
+      tester,
+    ) async {
+      final client = _TwoProjectClient();
+      // The operator had already picked proj-a in the dropdown (explicit
+      // selection). A project switch elsewhere must still re-point: the
+      // old surface kept the explicit pick forever.
+      final container = await _pump(
+        tester,
+        client,
+        overrides: [selectedProjectIdProvider.overrideWith((ref) => 'proj-a')],
+      );
+
+      expect(client.plansCalls.last, 'proj-a');
+
+      // The session-column project picker (and /project-set, branches)
+      // writes activeProjectProvider — not selectedProjectIdProvider. The
+      // surface must follow instead of showing project #1's plans.
+      container.read(activeProjectProvider.notifier).state = const Project(
+        id: 'proj-b',
+        name: 'strategist-usa',
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(
+        client.plansCalls.last,
+        'proj-b',
+        reason: 'a project switch must re-issue the plans request for it',
+      );
+      expect(
+        find.text('strategist tracker'),
+        findsWidgets,
+        reason: 'the table must show the newly active project\'s plans',
+      );
+      expect(
+        find.text('voice latency audit'),
+        findsNothing,
+        reason: 'the previous project\'s rows must not survive the switch',
       );
       expect(tester.takeException(), isNull);
     });
