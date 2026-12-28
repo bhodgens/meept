@@ -139,7 +139,7 @@ class _TasksDetailState extends ConsumerState<TasksDetail> {
               Expanded(child: _buildStatusDropdown(context, ref, task)),
             ],
           ),
-          if (!_canTransition(task.status)) ...[
+          if (!_isTerminal(task.status)) ...[
             const SizedBox(height: 12),
             Row(
               children: [
@@ -465,10 +465,13 @@ class _TasksDetailState extends ConsumerState<TasksDetail> {
     };
   }
 
-  /// Terminal states that cannot be transitioned FROM
-  bool _canTransition(String status) {
-    return status.toLowerCase() == 'completed' ||
-        status.toLowerCase() == 'failed';
+  /// True when [status] is TERMINAL (completed / failed): no further
+  /// transition is possible, so the cancel affordance is hidden
+  /// (`if (!_isTerminal(...))`). Named for what it returns — the previous
+  /// `_canTransition` meant the opposite of its name (bughunt E-13).
+  bool _isTerminal(String status) {
+    final s = status.toLowerCase();
+    return s == 'completed' || s == 'failed';
   }
 
   /// Valid next statuses based on current state.

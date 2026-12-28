@@ -24,15 +24,17 @@ import 'package:meept_ui/services/sdk_client.dart';
 /// SDK stub serving one task with two steps. Records getTask calls so
 /// the hydration seam (zero callers today) is observable.
 class _TaskStubClient extends SdkApiClient {
-  _TaskStubClient() : super(host: 'localhost', port: 65432);
+  _TaskStubClient({this.state = 'executing'})
+    : super(host: 'localhost', port: 65432);
 
+  final String state;
   final getTaskCalls = <String>[];
 
   Map<String, dynamic> get _taskJson => {
     'id': 'task-42',
     'name': 'quartz detail task',
     'description': 'the quartz work behind the reply',
-    'state': 'executing',
+    'state': state,
     'created_at': DateTime.utc(2026, 11, 19).toIso8601String(),
     'session_id': 'test-session',
     'steps': [
@@ -81,11 +83,11 @@ class _FailingTaskClient extends SdkApiClient {
   }
 }
 
-Task _task() => Task(
+Task _task({String status = 'executing'}) => Task(
   id: 'task-42',
   title: 'quartz detail task',
   description: 'the quartz work behind the reply',
-  status: 'executing',
+  status: status,
   createdAt: DateTime.utc(2026, 11, 19),
 );
 
@@ -260,6 +262,63 @@ void main() {
         2,
         reason: 'the second failure settles too (no loop after retry)',
       );
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('bughunt E-13: the terminal predicate gates the cancel '
+        'affordance by status (named for what it returns)', (tester) async {
+      // `_canTransition` returned TRUE for terminal states while its name
+      // and doc claimed the opposite. Behaviour was only correct because
+      // the call site negates it; this pin binds the predicate to the
+      // observable cancel affordance so a rename/semantic slip is caught.
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      Future<void> pumpDetail(String status) async {
+        // Fresh element: reuse would keep the previous hydration for the
+        // same task id (the latch is per id, by design).
+        await tester.pumpWidget(const SizedBox());
+        final container = ProviderContainer(
+          overrides: [
+            sdkClientProvider.overrideWith(
+              (_) => _TaskStubClient(state: status),
+            ),
+            activeTaskProvider.overrideWith((_) => _task(status: status)),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: Scaffold(body: TasksDetail())),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await pumpDetail('executing');
+      expect(
+        find.text('cancel task'),
+        findsOneWidget,
+        reason: 'a running task can still be cancelled',
+      );
+
+      await pumpDetail('completed');
+      expect(
+        find.text('cancel task'),
+        findsNothing,
+        reason: 'terminal states hide the cancel affordance',
+      );
+
+      await pumpDetail('failed');
+      expect(
+        find.text('cancel task'),
+        findsNothing,
+        reason: 'failed is terminal too',
+      );
+      expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox());
     });
