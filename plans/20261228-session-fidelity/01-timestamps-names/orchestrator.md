@@ -118,10 +118,10 @@ In-session review per leaf; run leaf verify commands; confirm gate tests unmodif
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-timestamp-name-tests.md | PENDING | 0 | |
-| 01-session-timestamp-writers.md | PENDING | 0 | |
-| 02-cross-store-timestamps.md | PENDING | 0 | |
-| 03-session-create-title.md | PENDING | 0 | |
+| 00T-timestamp-name-tests.md | COMPLETE | 1 | landed in 5826eb68c |
+| 01-session-timestamp-writers.md | COMPLETE | 1 | landed in 5826eb68c |
+| 02-cross-store-timestamps.md | COMPLETE | 1 | landed in 5826eb68c |
+| 03-session-create-title.md | COMPLETE | 1 | landed in 5826eb68c |
 
 ## Execution Budgets
 

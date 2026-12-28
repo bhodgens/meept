@@ -275,7 +275,7 @@ Parent determines completion. Status values: PENDING | TESTS_IN_PROGRESS | TESTS
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 01-timestamps-names | PENDING | 0 | |
+| 01-timestamps-names | COMPLETE | 1 | landed 5826eb68c |
 | 02-project-git | PENDING | 0 | |
 | 03-reasoning-training | PENDING | 0 | |
 | 04-cost-usage | PENDING | 0 | |
