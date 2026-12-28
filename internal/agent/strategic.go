@@ -1026,14 +1026,19 @@ func (d *Dispatcher) takeParkedTurnStamps(planID string) (turnLoopStamps, bool) 
 }
 
 // applyTurnStampsToRequest carries the recorded block onto a resumed
-// PlanRequest without clobbering values the resume already derived (the
-// R7 difficulty re-derivation stays the fallback when no record exists,
-// e.g. a post-restart re-drive).
+// PlanRequest. Posture and request model fill only an EMPTY field (the resume
+// derives neither), while the recorded turn difficulty WINS over the resume's
+// derived value: the resumed turn must re-arm the level the original dispatch
+// actually classified (issue #324's "difficulty travels"), and the resume's
+// own derivation stays the fallback for a lost record (daemon restart between
+// park and approve), never a competing value (bughunt C-11 — the old
+// fill-only rule made the carry inert because the resume pre-derived a
+// non-zero level).
 func (s turnLoopStamps) applyTurnStampsToRequest(req *PlanRequest) {
 	if s.RequestModel != "" && req.RequestModel == "" {
 		req.RequestModel = s.RequestModel
 	}
-	if s.Difficulty > 0 && req.Difficulty == 0 {
+	if s.Difficulty > 0 {
 		req.Difficulty = s.Difficulty
 	}
 	if s.Unattended != nil && req.Unattended == nil {

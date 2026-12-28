@@ -169,7 +169,8 @@ func (d *Dispatcher) planApproveResumer(ctx context.Context, planID string) erro
 	// for an async quick_plan dispatch (publishPlanRequest), so the
 	// strategic planner decomposes and the tactical scheduler runs the
 	// task. Mode quick_plan + DeriveDifficulty over the frozen table
-	// (R7) reproduces the dispatch-lane arm exactly.
+	// (R7) reproduces the dispatch-lane arm exactly — and it is only the
+	// FALLBACK level: a recorded stamp block overrides it (bughunt C-11).
 	//
 	// Issue #324: the resume mints a FRESH task, so the per-turn loop
 	// stamps of the original dispatch (C6 posture / per-request model /
@@ -178,9 +179,12 @@ func (d *Dispatcher) planApproveResumer(ctx context.Context, planID string) erro
 	// plan id; pop them here and carry them onto the re-published
 	// PlanRequest — the SAME fields publishPlanRequest rides to the
 	// StrategicPlanner.Plan merge site (one shared turnLoopStamps shape,
-	// so the two paths cannot drift again). A lost record (daemon
-	// restart between park and approve) degrades to the pre-fix shape:
-	// derived difficulty only, never wrong values.
+	// so the two paths cannot drift again). All three travel: posture and
+	// model fill their empty fields, and the recorded difficulty replaces
+	// this derivation (the carry was inert while the filler only accepted a
+	// zero). A lost record (daemon restart between park and approve)
+	// degrades to the pre-fix shape: derived difficulty only, never wrong
+	// values.
 	req := PlanRequest{
 		TaskID:         created.ID,
 		SessionID:      sessionID,
