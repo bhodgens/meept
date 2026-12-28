@@ -81,9 +81,13 @@ gains plan-name heads and phase sub-groups ONLY when >1 phase exists.
 
 ### IC3: step started_at (R3)
 
-`task.steps` rows gain `started_at` (RFC3339, null for pending). Set in the
-same transition that sets running state. Duration = completed_at -
-started_at; GUI renders live (now - started_at) for running steps.
+`task.steps` rows gain `started_at` (RFC3339, null for pending) AND
+`completed_at` (RFC3339, null for non-terminal; additive `task_steps.completed_at`
+column, migration 37; UAC delta 2026-12-27 — the TaskStep wire had no
+completed_at, so terminal durations were impossible). started_at stamps on the
+first transition to StepRunning OR StepScheduled (production dispatch writes
+StepScheduled; UAC delta 2026-12-27). Duration = completed_at - started_at;
+GUI renders live (now - started_at) for active steps.
 
 ## Child index
 
@@ -99,10 +103,10 @@ one agent each.
 
 | Req | unit | e2e/manual | status |
 |---|---|---|---|
-| R1 | rpc handler test (calls returned for a step with conversation) | drawer: step detail shows per-step timeline | PENDING |
-| R2 | task.list_extended plan fields test | tree shows plan names + phase groups | PENDING |
-| R3 | started_at transition test | running step shows live duration | PENDING |
-| R4 | = R1 consumer | = R1 manual | PENDING |
+| R1 | step_visualization_test.go + step_tool_calls_route_test.go + executor/tactical/daemon ledger tests | live UAT: step detail shows per-step timeline from the route | PASS |
+| R2 | registry_list_extended_plan_test.go + task_service_plan_join_test.go | live UAT: tree shows plan names + phase groups | PASS |
+| R3 | TestStepStore_SetStateSetsStartedAt + TestStepStore_SetStateSetsCompletedAt + roundtrip/migration tests | live UAT: running/scheduled step ticks, terminal shows completed_at - started_at | PASS |
+| R4 | = R1 consumer (drawer_tasks_tree_test.dart FQ-4/FQ-7 cases) | = R1 manual | PASS |
 
 ## Execution Budgets
 
@@ -142,8 +146,14 @@ drawer fetches.
 
 | leaf | status |
 |---|---|
-| 01-daemon | REVIEWED 2026-12-27 |
-| 02-gui | REVIEWED 2026-12-27 |
+| 01-daemon | COMPLETE 2026-12-27 (9cedd9bb9, 4aff89713; UAC fixes 4c0e65edb) |
+| 02-gui | COMPLETE 2026-12-27 (7f04797bf; UAC fixes b5b68e76c) |
+
+Tree COMPLETE 2026-12-27. UAC review: .scratch/qa-review-2026-12-27-tasks.md
+(4 audit domains, 35 findings filed: #445-#462 fixed+closed, #463-#479 open
+deferred). Integration gates: full flutter suite 1530 pass, go build/vet green,
+go test task/services/comm-http green, make graphs-check/docs-check green, live
+headless-browser UAT on the mock daemon green before and after the UAC fixes.
 
 ## Integration Test Plan
 

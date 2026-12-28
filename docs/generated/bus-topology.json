@@ -230,7 +230,7 @@
       },
       {
         "file": "internal/daemon/components_surfaces.go",
-        "line": 1308,
+        "line": 1329,
         "payload_keys": []
       }
     ],
@@ -2626,14 +2626,14 @@
     "tool.execution.complete": [
       {
         "file": "internal/agent/executor.go",
-        "line": 3289,
+        "line": 3299,
         "payload_keys": []
       }
     ],
     "tool.execution.progress": [
       {
         "file": "internal/agent/executor.go",
-        "line": 3222,
+        "line": 3232,
         "payload_keys": [
           "message",
           "percent"
