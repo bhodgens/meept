@@ -14,6 +14,20 @@ const _unset = Object();
 /// period, so they can render side by side without drift (bughunt wave2).
 const kReviewsWindow = '30d';
 
+/// One-line cause for a failed grades fetch (the clients throw raw
+/// multi-line `DioException` essays; the note has room for the cause).
+String _describeFailure(Object error) {
+  final text = error
+      .toString()
+      .split('\n')
+      .firstWhere(
+        (line) => line.trim().isNotEmpty,
+        orElse: () => 'unknown error',
+      )
+      .trim();
+  return text.length <= 140 ? text : '${text.substring(0, 139)}...';
+}
+
 /// Metrics state for the live metrics panel.
 ///
 /// The `models`, `agents`, and `totals` sections are nullable so the panel
@@ -37,6 +51,13 @@ class MetricsState {
   /// from a degraded payload.
   final Map<String, ReviewGrades?> reviewGrades;
 
+  /// Per-group_by grades FETCH FAILURES, keyed the same way (bughunt
+  /// 2026-12-27 E-8). A failed fetch is kept here and rendered as a
+  /// failure; the previous code fabricated an empty payload, which the
+  /// panel printed as the factual claim 'no reviews recorded in this
+  /// window'. An entry is removed when a later fetch succeeds.
+  final Map<String, String> reviewGradeErrors;
+
   /// Model x category review counts from the same endpoint with
   /// `group_by=model_category`. Null until the first fetch lands; failures
   /// leave the previous value intact (best-effort, never blanks tiles).
@@ -51,6 +72,7 @@ class MetricsState {
     this.totals,
     this.receivedAt,
     this.reviewGrades = const {},
+    this.reviewGradeErrors = const {},
     this.reviewBreakdown,
   });
 
@@ -62,6 +84,7 @@ class MetricsState {
     Object? agentUsage = _unset,
     Object? totals = _unset,
     Object? reviewGrades = _unset,
+    Object? reviewGradeErrors = _unset,
     Object? reviewBreakdown = _unset,
     DateTime? receivedAt,
   }) {
@@ -84,6 +107,11 @@ class MetricsState {
           ? this.reviewGrades
           : (reviewGrades is Map<String, ReviewGrades?>
                 ? reviewGrades
+                : const {}),
+      reviewGradeErrors: identical(reviewGradeErrors, _unset)
+          ? this.reviewGradeErrors
+          : (reviewGradeErrors is Map<String, String>
+                ? reviewGradeErrors
                 : const {}),
       reviewBreakdown: identical(reviewBreakdown, _unset)
           ? this.reviewBreakdown
@@ -200,6 +228,7 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
       // carry them (separate endpoint), so a fresh state must not reset
       // the grades sections back to 'fetching...'.
       reviewGrades: state.reviewGrades,
+      reviewGradeErrors: state.reviewGradeErrors,
       reviewBreakdown: state.reviewBreakdown,
     );
   }
@@ -276,15 +305,19 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
       if (_disposed) return;
       state = state.copyWith(
         reviewGrades: {...state.reviewGrades, groupBy: decoded},
+        // A success clears any earlier failure for this group_by.
+        reviewGradeErrors: {...state.reviewGradeErrors}..remove(groupBy),
       );
     } catch (e) {
       if (_disposed) return;
-      // Degraded: an empty-rows payload under the key keeps the panel's
-      // grades section present (a lowercase note) instead of throwing.
+      // E-8 (bughunt 2026-12-27): keep the FAILURE. Fabricating an empty
+      // payload here made the panel state that zero reviews were recorded
+      // in the window — a factual claim about a fetch that never landed.
       state = state.copyWith(
-        reviewGrades: {
-          ...state.reviewGrades,
-          groupBy: ReviewGrades(window: window, groupBy: groupBy),
+        reviewGrades: {...state.reviewGrades}..remove(groupBy),
+        reviewGradeErrors: {
+          ...state.reviewGradeErrors,
+          groupBy: _describeFailure(e),
         },
       );
     }

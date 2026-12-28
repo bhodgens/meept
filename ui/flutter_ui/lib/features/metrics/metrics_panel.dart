@@ -196,8 +196,9 @@ class _MetricsEmpty extends StatelessWidget {
 /// A lowercase note used when an optional usage section is absent or empty.
 class _SectionNote extends StatelessWidget {
   final String message;
+  final Color? color;
 
-  const _SectionNote(this.message);
+  const _SectionNote(this.message, {this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -206,8 +207,8 @@ class _SectionNote extends StatelessWidget {
       child: Text(
         message,
         style: CyberpunkTypography.bodySmall.copyWith(
-          color: CyberpunkColors.midGray,
-          fontStyle: FontStyle.italic,
+          color: color ?? CyberpunkColors.midGray,
+          fontStyle: color == null ? FontStyle.italic : FontStyle.normal,
         ),
       ),
     );
@@ -246,9 +247,17 @@ class _MetricsContent extends StatelessWidget {
           const SizedBox(height: 16),
           _buildAgentsSection(),
           const SizedBox(height: 16),
-          _buildGradesSection('grades by model', state.reviewGrades['model']),
+          _buildGradesSection(
+            'grades by model',
+            state.reviewGrades['model'],
+            state.reviewGradeErrors['model'],
+          ),
           const SizedBox(height: 16),
-          _buildGradesSection('grades by judge', state.reviewGrades['judge']),
+          _buildGradesSection(
+            'grades by judge',
+            state.reviewGrades['judge'],
+            state.reviewGradeErrors['judge'],
+          ),
           const SizedBox(height: 16),
           _buildBreakdownSection(state.reviewBreakdown),
         ],
@@ -448,13 +457,24 @@ class _MetricsContent extends StatelessWidget {
 
   /// One review-verdict grades table. [grades] is null before the first
   /// fetch lands ('fetching...' note); an entry with zero rows renders the
-  /// 'no reviews recorded' note (the endpoint degrades errors to empty).
-  Widget _buildGradesSection(String title, ReviewGrades? grades) {
+  /// 'no reviews recorded' note. [error] is a FAILED fetch for this
+  /// group_by: it renders as a failure, never as an empty result (bughunt
+  /// E-8 — a 404/5xx used to become 'no reviews recorded in this window').
+  Widget _buildGradesSection(
+    String title,
+    ReviewGrades? grades,
+    String? error,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionLabel(title),
-        if (grades == null)
+        if (error != null)
+          _SectionNote(
+            'grades unavailable: $error',
+            color: CyberpunkColors.redAlert,
+          )
+        else if (grades == null)
           const _SectionNote('fetching grades...')
         else if (grades.rows.isEmpty)
           const _SectionNote('no reviews recorded in this window')
