@@ -53,13 +53,53 @@ func TestCreateLatchDoublePressNoOps(t *testing.T) {
 	}
 }
 
-// TestCreateLatchReleasesOnSwitch: the success shape (SessionSwitchMsg) also
-// releases the latch.
+// TestCreateLatchReleaseIsScopedToTheCreate: only the create's OWN switch
+// releases the latch (bughunt 2026-12-27 scope F, F-10). A picker / search
+// switch landing during an in-flight create used to release it too, which
+// re-opened the double-create window the latch exists to close.
 func TestCreateLatchReleasesOnSwitch(t *testing.T) {
+	// An unrelated switch (no FromCreate) must NOT release the latch.
 	app := &App{createInFlight: true}
 	app.Update(SessionSwitchMsg{Session: nil})
+	if !app.createInFlight {
+		t.Error("an unrelated SessionSwitchMsg released createInFlight: the double-create window re-opens")
+	}
+
+	// The create's own switch (FromCreate) releases it.
+	app.Update(SessionSwitchMsg{Session: nil, FromCreate: true})
 	if app.createInFlight {
-		t.Error("SessionSwitchMsg did not release createInFlight")
+		t.Error("the create's own SessionSwitchMsg (FromCreate) did not release createInFlight")
+	}
+}
+
+// TestCreateLatchReleasedByTheCreateCommand pins the wiring between the
+// create command and the FromCreate gate (bughunt 2026-12-27 scope F, F-10):
+// the success shape of createSession must carry FromCreate, or gating the
+// release would leave the latch stuck forever and block every later create.
+func TestCreateLatchReleasedByTheCreateCommand(t *testing.T) {
+	hp := newHeadlessApp(t, goldenWidth, goldenHeight)
+	settleAsync()
+	app := hp.app
+	hp.stub.setResult("session.create", map[string]any{"id": "sess-created", "name": "created one"})
+
+	cmd := app.createSession("created one")
+	if cmd == nil {
+		t.Fatal("createSession produced no command")
+	}
+	if !app.createInFlight {
+		t.Fatal("createSession did not set createInFlight")
+	}
+	msg := cmd()
+	sw, ok := msg.(SessionSwitchMsg)
+	if !ok {
+		t.Fatalf("create command returned %T, want SessionSwitchMsg", msg)
+	}
+	if !sw.FromCreate {
+		t.Fatal("the create's own SessionSwitchMsg carries FromCreate=false: App.Update will never release the latch")
+	}
+	app.Update(msg)
+	if app.createInFlight {
+		t.Fatal("createInFlight still set after the create's own switch landed")
 	}
 }
 
