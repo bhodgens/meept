@@ -153,6 +153,16 @@ class _PlansTopbar extends ConsumerWidget {
                     selected != null && options.any((o) => o.id == selected)
                     ? selected
                     : options.first.id;
+                // E-5: `value` is a project ID (a UUID on the daemon) — the
+                // closed button must render the NAME like the menu items do,
+                // not the raw id.
+                final label = options
+                    .firstWhere(
+                      (o) => o.id == value,
+                      orElse: () => options.first,
+                    )
+                    .name
+                    .toLowerCase();
                 return PopupMenuButton<String>(
                   key: const ValueKey('plans-project-dropdown'),
                   tooltip: 'project',
@@ -189,7 +199,7 @@ class _PlansTopbar extends ConsumerWidget {
                       vertical: 6,
                     ),
                     child: Text(
-                      value.toLowerCase(),
+                      label,
                       overflow: TextOverflow.ellipsis,
                       style: CyberpunkTypography.bodySmall.copyWith(
                         color: CyberpunkColors.orangePrimary,

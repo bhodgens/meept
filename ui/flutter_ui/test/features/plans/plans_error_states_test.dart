@@ -218,4 +218,30 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('E-5: the closed project dropdown renders the project NAME', () {
+    testWidgets('a UUID project id never appears in the closed button', (
+      tester,
+    ) async {
+      // Daemon project ids are UUIDs (internal/project/manager.go mints
+      // them), so rendering the dropdown VALUE put a UUID in the primary
+      // plans topbar while the menu items rendered names.
+      final client = _PlansStubClient();
+      await _pump(tester, client);
+
+      final dropdown = find.byKey(const ValueKey('plans-project-dropdown'));
+      expect(dropdown, findsOneWidget);
+      expect(
+        find.descendant(of: dropdown, matching: find.text('meept')),
+        findsOneWidget,
+        reason: 'the closed button must name the project',
+      );
+      expect(
+        find.descendant(of: dropdown, matching: find.text('proj-a')),
+        findsNothing,
+        reason: 'the closed button must never render the raw project id',
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
 }
