@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -461,5 +462,89 @@ func TestUpdateJob_PermissionPatch(t *testing.T) {
 	}
 	if stored, ok := s.store.Get("job-perm"); !ok || stored.Permission != PermissionWorkspaceWrite {
 		t.Errorf("row after rejected patch = %+v, want permission kept", stored)
+	}
+}
+
+// TestUpdateJob_FailedRegistrationLeavesRowAndCronConsistent pins bughunt
+// C-04's ordering contract: the durable write is the LAST step of an edit, so
+// a cron re-registration failure cannot leave the new row stored against a
+// missing/adjusted entry. The scenario is a real failure mode — a paused job
+// whose persisted Timing is a one-shot due beyond the scheduler's one-shot
+// horizon (a row written under a wider window, or by a daemon whose window was
+// since narrowed): resuming it via patch must fail AT REGISTRATION, after which
+// the row must still read paused with its timing and revision untouched and no
+// entry may exist.
+func TestUpdateJob_FailedRegistrationLeavesRowAndCronConsistent(t *testing.T) {
+	s := startUpdateJobScheduler(t)
+	cfg := JobConfig{ID: "job-c04", Name: "c04", Type: JobTypeAgent,
+		Schedule: "0 9 * * *", Enabled: true, CreatedAt: time.Now().UTC().Add(-time.Hour),
+		AgentConfig: &AgentJobConfig{Prompt: "p"}}
+	if _, err := s.ScheduleConfig(cfg); err != nil {
+		t.Fatalf("ScheduleConfig: %v", err)
+	}
+	if err := s.PauseJob("job-c04"); err != nil {
+		t.Fatalf("PauseJob: %v", err)
+	}
+
+	// Arm the beyond-horizon one-shot on BOTH the live job and the stored row
+	// (a live-only or row-only arming would not model the real row+engine pair
+	// the edit has to keep consistent).
+	far := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second)
+	spec := &TimingSpec{Kind: TimingAt, At: &far}
+	s.mu.Lock()
+	live, lok := s.jobs["job-c04"].(*AgentJob)
+	if !lok {
+		s.mu.Unlock()
+		t.Fatal("live job missing or not an AgentJob")
+	}
+	liveCfg := live.config
+	liveCfg.Timing = spec
+	liveCfg.Schedule = ""
+	live.config = liveCfg
+	s.mu.Unlock()
+
+	row, ok := s.store.Get("job-c04")
+	if !ok {
+		t.Fatal("row missing")
+	}
+	row.Timing = spec
+	row.Schedule = ""
+	if err := s.store.UpdateBookkeeping(row); err != nil {
+		t.Fatalf("arm row timing: %v", err)
+	}
+
+	before := mustJob(t, s, "job-c04")
+	if before.Enabled {
+		t.Fatal("precondition: the paused row must be disabled")
+	}
+
+	res, err := s.UpdateJob("job-c04", JobPatch{Enabled: boolPtr(true)}, nil)
+	if err == nil {
+		t.Fatalf("resume of a beyond-horizon one-shot must fail, got %+v", res)
+	}
+	if !strings.Contains(err.Error(), "failed to add job to cron") {
+		t.Fatalf("unexpected error shape: %v", err)
+	}
+
+	after := mustJob(t, s, "job-c04")
+	if after.Enabled {
+		t.Errorf("failed registration left the row ENABLED (C-04 regressed): %+v", after)
+	}
+	if after.Timing == nil || after.Timing.At == nil || !after.Timing.At.Equal(far) {
+		t.Errorf("row timing changed across a failed edit: %+v", after.Timing)
+	}
+	if (after.UpdatedAt == nil) != (before.UpdatedAt == nil) {
+		t.Errorf("revision presence changed across a failed edit: before=%v after=%v",
+			before.UpdatedAt, after.UpdatedAt)
+	}
+	if before.UpdatedAt != nil && !after.UpdatedAt.Equal(*before.UpdatedAt) {
+		t.Errorf("failed edit advanced the revision: before=%v after=%v",
+			before.UpdatedAt.Format(time.RFC3339Nano), after.UpdatedAt.Format(time.RFC3339Nano))
+	}
+	s.mu.RLock()
+	_, scheduled := s.entryIDs["job-c04"]
+	s.mu.RUnlock()
+	if scheduled {
+		t.Error("failed registration left a cron entry behind")
 	}
 }
