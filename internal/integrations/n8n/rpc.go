@@ -379,16 +379,33 @@ func (c *Client) post(ctx context.Context, req *rpcRequest) ([]byte, string, err
 
 // sanitizeURLErr keeps net/http error text but guarantees no Authorization
 // material can leak via URL userinfo (defensive; the token lives in a
-// header, never in BaseURL).
+// header, never in BaseURL). The authority's userinfo is dropped WHOLE,
+// userinfo and '@' both: `scheme://user:pass@host/p` becomes
+// `scheme://host/p`, and the same holds for the token-only form
+// `scheme://token@host/p`. An '@' that is not part of the authority (path
+// segment, query, surrounding error prose) is left alone. The returned
+// string carries no prefix — the caller adds the one `request failed: `.
 func sanitizeURLErr(err error) string {
 	msg := err.Error()
-	if i := strings.Index(msg, "//"); i >= 0 {
-		if j := strings.Index(msg[i+2:], "@"); j >= 0 && !strings.Contains(msg[i+2:i+2+j], ":") {
-			// userinfo@host form — drop it.
-			return "request failed: " + msg[:i+2] + msg[i+2+j:]
-		}
+	i := strings.Index(msg, "//")
+	if i < 0 {
+		return msg
 	}
-	return msg
+	rest := msg[i+2:]
+	at := strings.IndexByte(rest, '@')
+	if at < 0 {
+		return msg
+	}
+	// The '@' only marks userinfo when nothing that ENDS the authority
+	// (path / query / fragment / the quote or space that closes the URL
+	// inside the error prose) comes first.
+	if end := strings.IndexAny(rest, "/?#\""); end >= 0 && end < at {
+		return msg
+	}
+	if strings.ContainsAny(rest[:at], " 	") {
+		return msg
+	}
+	return msg[:i+2] + rest[at+1:]
 }
 
 // parseSSEForID reads SSE data lines until one carries a JSON-RPC response
