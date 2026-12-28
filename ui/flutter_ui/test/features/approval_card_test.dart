@@ -263,6 +263,16 @@ void main() {
       final approve = find.text('approve');
       expect(approve, findsWidgets, reason: 'card must exist before tapping');
       await tester.tap(approve.first);
+      await tester.pumpAndSettle();
+
+      // bughunt E-6: approve is irreversible, so the tap only opens the
+      // confirmation; the dialog's confirm is what runs the mutation.
+      expect(
+        client.approveCalls,
+        isEmpty,
+        reason: 'a single tap on approve must not approve the task',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'confirm'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 

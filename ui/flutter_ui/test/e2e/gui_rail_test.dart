@@ -255,6 +255,36 @@ void main() {
       addTearDown(() async => daemon.dispose());
     });
 
+    testWidgets('TestRailKeyHintsAreHonest (D-04): tools advertises its path, '
+        'never ctrl+k (which focuses the composer)', (tester) async {
+      await pumpShell(tester, daemon);
+
+      String tooltipFor(String name) {
+        final tip = find.descendant(
+          of: find.byKey(railKey(name)),
+          matching: find.byType(Tooltip),
+        );
+        expect(tip, findsOneWidget, reason: '$name entry carries a tooltip');
+        return tester.widget<Tooltip>(tip).message!;
+      }
+
+      // Ctrl+K is bound to focus-input (core/shortcuts.dart
+      // CallbackShortcuts: keyK+control -> onFocusInput) and the tools hub
+      // is pointer-only, so advertising '^k' here sent the operator to the
+      // composer. The hint is the destination path, like settings'.
+      expect(
+        tooltipFor('tools'),
+        isNot(contains('^k')),
+        reason: 'the tools entry must not advertise ctrl+k',
+      );
+      expect(tooltipFor('tools'), contains('/tools'));
+      expect(
+        tooltipFor('settings'),
+        contains('/settings'),
+        reason: 'the sibling path hint is the established shape',
+      );
+    });
+
     testWidgets('TestRailExpandedAtNormalHeight: 1440x900 gives a 68 rail '
         'and 60x52 items', (tester) async {
       await pumpShell(tester, daemon, size: const Size(1440, 900));

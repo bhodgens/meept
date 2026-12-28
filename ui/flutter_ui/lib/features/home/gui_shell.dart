@@ -79,8 +79,18 @@ const Key kContextDrawerFocusKey = ValueKey('context-drawer-focus');
 const double kGuiCompactHeight = 720;
 
 /// Width below which the rail, column and drawer no longer fit alongside a
-/// usable chat column (rail + column + drawer + 720px of centre).
-const double kCompetingPanelsWidth = 1200;
+/// usable chat column: rail 68 + column 288 + drawer 340 + 720px of centre
+/// = 1416. Below this the two side panels yield to each other (D-03:
+/// bughunt 2026-12-27 — the constant used to say 1200, which contradicted
+/// the composition it documents and kept both panels open over a 504–719px
+/// centre).
+const double kCompetingPanelsWidth = 68 + 288 + 340 + 720;
+
+/// D-03 (bughunt 2026-12-27): one-shot guard for the mount-time
+/// narrow-window yield. It is app-scope, not shell state, because the shell
+/// is rebuilt per route: without it every section switch at a narrow width
+/// would re-apply the yield and fight the operator's own panel state (F-07).
+final guiPanelYieldSettledProvider = StateProvider<bool>((ref) => false);
 
 /// Single application shell: `rail | context column | centre pane | drawer`.
 ///
@@ -172,6 +182,9 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   /// descendant (ChatTab) after the shell's own build pass.
   bool _footerChatProbeScheduled = false;
 
+  /// D-03: guards the one-shot mount-time narrow-window yield (see build).
+  bool _mountYieldScheduled = false;
+
   @override
   void initState() {
     super.initState();
@@ -247,6 +260,28 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     final drawerAllowed =
         widget.section == GuiSection.chat && widget.breadcrumbLabel == null;
     final drawerVisible = drawerAllowed && drawerOpen;
+
+    // D-03 (bughunt 2026-12-27): the narrow-window yield must run on MOUNT
+    // too, not only inside _setDrawerOpen. Both panel providers default to
+    // open, so without this a fresh shell below kCompetingPanelsWidth
+    // painted drawer + column + a sub-720px centre pane on its first
+    // frames. One post-frame pass per app (the settled flag is app-scope)
+    // applies the same rule the toggle path applies: the open drawer keeps
+    // the space, the column yields to its reopen chevron.
+    if (!_mountYieldScheduled) {
+      _mountYieldScheduled = true;
+      final mountNarrow =
+          MediaQuery.sizeOf(context).width < kCompetingPanelsWidth;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (ref.read(guiPanelYieldSettledProvider)) return;
+        ref.read(guiPanelYieldSettledProvider.notifier).state = true;
+        if (!mountNarrow) return;
+        if (!ref.read(guiDrawerOpenProvider)) return;
+        if (!ref.read(guiColumnOpenProvider)) return;
+        ref.read(guiColumnOpenProvider.notifier).state = false;
+      });
+    }
 
     return AppShortcuts(
       controller: _leaderController,

@@ -9,6 +9,7 @@ import '../../providers/providers.dart';
 import '../../models/ws_events.dart' show WsEventTypes;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/destructive_confirmation_dialog.dart';
 import '../../widgets/loading.dart';
 
 /// The plans surface as the 003 projects-overview mockup
@@ -69,6 +70,26 @@ class _PlansTabState extends ConsumerState<PlansTab> {
 
   @override
   Widget build(BuildContext context) {
+    // E-4 (bughunt 2026-12-27): re-point the surface when the app-wide
+    // active project changes elsewhere (session-column project picker,
+    // branches panel, /project-set). The dropdown's explicit pick wins
+    // until a real project SWITCH happens; the initial settle is not a
+    // switch (it is already what the null-explicit default resolves to).
+    ref.listen<AsyncValue<Project?>>(resolveActiveProjectProvider, (
+      previous,
+      next,
+    ) {
+      final previousId = previous?.valueOrNull?.id;
+      final nextId = next.valueOrNull?.id;
+      if (previousId == null || nextId == null || previousId == nextId) {
+        return;
+      }
+      if (ref.read(selectedProjectIdProvider) == nextId) return;
+      ref.read(selectedProjectIdProvider.notifier).state = nextId;
+      // Same reset the dropdown performs on a user-driven switch.
+      ref.read(selectedPlanIdProvider.notifier).state = null;
+      ref.read(planCollapsedProvider.notifier).state = {};
+    });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -153,6 +174,16 @@ class _PlansTopbar extends ConsumerWidget {
                     selected != null && options.any((o) => o.id == selected)
                     ? selected
                     : options.first.id;
+                // E-5: `value` is a project ID (a UUID on the daemon) — the
+                // closed button must render the NAME like the menu items do,
+                // not the raw id.
+                final label = options
+                    .firstWhere(
+                      (o) => o.id == value,
+                      orElse: () => options.first,
+                    )
+                    .name
+                    .toLowerCase();
                 return PopupMenuButton<String>(
                   key: const ValueKey('plans-project-dropdown'),
                   tooltip: 'project',
@@ -189,7 +220,7 @@ class _PlansTopbar extends ConsumerWidget {
                       vertical: 6,
                     ),
                     child: Text(
-                      value.toLowerCase(),
+                      label,
                       overflow: TextOverflow.ellipsis,
                       style: CyberpunkTypography.bodySmall.copyWith(
                         color: CyberpunkColors.orangePrimary,
@@ -403,6 +434,36 @@ class _TotalsStrip extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // E-2: a failed plans fetch used to be flattened to an empty list
+    // (`.value ?? []`), so the strip reported 'plans 0 / tokens 0 / cost
+    // $0.00' — a spend figure of zero — while the table showed the
+    // error. Branch on the error instead of fabricating zeros.
+    final plansState = ref.watch(plansForProjectProvider);
+    if (plansState.hasError) {
+      return Row(
+        key: const ValueKey('plans-totals-strip'),
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text(
+            'plans unavailable',
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: CyberpunkColors.redAlert,
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('plans-totals-retry'),
+            tooltip: 'retry plans',
+            icon: const Icon(Icons.refresh, size: 14),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+            onPressed: () {
+              ref.invalidate(plansForProjectProvider);
+              ref.invalidate(planUsageRollupProvider);
+            },
+          ),
+        ],
+      );
+    }
     final rows = ref.watch(visiblePlanRowsProvider);
     final rollup = ref.watch(planUsageRollupProvider).value;
 
@@ -477,6 +538,52 @@ class _TotalsStrip extends ConsumerWidget {
 }
 
 // =====================================================================
+// Plans error note (compressed cause + retry)
+// =====================================================================
+
+/// The plans-fetch failure as an operator can read it: one compressed
+/// line plus a retry (bughunt 2026-12-27 E-10). The clients throw raw
+/// multi-line `DioException` essays, and this surface has no poll to
+/// self-heal — the raw `'$e'` + no affordance left the operator stuck.
+class _PlansErrorNote extends ConsumerWidget {
+  final Object error;
+
+  const _PlansErrorNote({required this.error});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Padding(
+      key: const ValueKey('plans-error-note'),
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              'plans unavailable: ${_shortFailure(error)}',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.redAlert,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton.icon(
+            key: const ValueKey('plans-error-retry'),
+            onPressed: () {
+              // One retry re-arms both batched requests of the switch.
+              ref.invalidate(plansForProjectProvider);
+              ref.invalidate(planUsageRollupProvider);
+            },
+            icon: const Icon(Icons.refresh, size: 16),
+            label: const Text('retry', style: CyberpunkTypography.bodySmall),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
 // Plan table
 // =====================================================================
 
@@ -497,15 +604,7 @@ class _PlanTablePane extends ConsumerWidget {
           children: [LoadBar(), SizedBox(height: 12), InlineSpinner(size: 18)],
         ),
       ),
-      error: (e, _) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text(
-          '$e',
-          style: CyberpunkTypography.bodySmall.copyWith(
-            color: CyberpunkColors.redAlert,
-          ),
-        ),
-      ),
+      error: (e, _) => _PlansErrorNote(error: e),
       data: (_) {
         if (visible.isEmpty) {
           return Container(
@@ -741,6 +840,10 @@ class _ChartPane extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final rows = ref.watch(visiblePlanRowsProvider);
+    // E-2: the chart reads the same flattened rows as the totals strip,
+    // so a failed plans fetch drew an empty chart while the table showed
+    // the error. Branch on the plans error here too.
+    final plansState = ref.watch(plansForProjectProvider);
     final rollupState = ref.watch(planUsageRollupProvider);
     final mode = ref.watch(planSurfaceModeProvider);
 
@@ -763,45 +866,39 @@ class _ChartPane extends ConsumerWidget {
               _AxisHeader(axis: axis, width: width),
               Expanded(
                 child: SingleChildScrollView(
-                  child: rollupState.when(
-                    loading: () => const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: LoadBar(),
-                    ),
-                    error: (e, _) => Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        '$e',
-                        style: CyberpunkTypography.bodySmall.copyWith(
-                          color: CyberpunkColors.redAlert,
+                  child: plansState.hasError
+                      ? _PlansErrorNote(error: plansState.error!)
+                      : rollupState.when(
+                          loading: () => const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: LoadBar(),
+                          ),
+                          error: (e, _) => _PlansErrorNote(error: e),
+                          data: (rollup) {
+                            switch (mode) {
+                              case PlansSurfaceMode.hierarchical:
+                                return _HierarchicalChart(
+                                  rows: rows,
+                                  rollup: rollup,
+                                  axis: axis,
+                                  width: width,
+                                );
+                              case PlansSurfaceMode.flat:
+                                return _FlatChart(
+                                  rows: rows,
+                                  axis: axis,
+                                  width: width,
+                                );
+                              case PlansSurfaceMode.burn:
+                                return _BurnChart(
+                                  rows: rows,
+                                  rollup: rollup,
+                                  axis: axis,
+                                  width: width,
+                                );
+                            }
+                          },
                         ),
-                      ),
-                    ),
-                    data: (rollup) {
-                      switch (mode) {
-                        case PlansSurfaceMode.hierarchical:
-                          return _HierarchicalChart(
-                            rows: rows,
-                            rollup: rollup,
-                            axis: axis,
-                            width: width,
-                          );
-                        case PlansSurfaceMode.flat:
-                          return _FlatChart(
-                            rows: rows,
-                            axis: axis,
-                            width: width,
-                          );
-                        case PlansSurfaceMode.burn:
-                          return _BurnChart(
-                            rows: rows,
-                            rollup: rollup,
-                            axis: axis,
-                            width: width,
-                          );
-                      }
-                    },
-                  ),
                 ),
               ),
             ],
@@ -1616,7 +1713,8 @@ class _DetailChevronPane extends ConsumerWidget {
 class _DetailPaneBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final plans = ref.watch(plansForProjectProvider).value ?? const <PlanRow>[];
+    final plansState = ref.watch(plansForProjectProvider);
+    final plans = plansState.value ?? const <PlanRow>[];
     final rollup = ref.watch(planUsageRollupProvider).value;
     final sessionId = ref.watch(activeSessionProvider)?.id;
     final selected = ref.watch(selectedPlanIdProvider);
@@ -1630,7 +1728,19 @@ class _DetailPaneBody extends ConsumerWidget {
         }
       }
     }
-    row ??= plans.isEmpty ? null : plans.first;
+    // E-3: a selection that is not in THIS project's fetched list
+    // (deleted plan, renamed/moved project, or a cross-project search
+    // landing) used to fall through to `plans.first`, silently rendering
+    // a DIFFERENT plan's phases, artifacts and gate cards under the
+    // operator's selection. Render an explicit state instead. No
+    // selection at all still defaults to the first row (mockup
+    // behaviour), and while the plans are still loading nothing is
+    // claimed either way.
+    final selectionMissing =
+        selected != null && plansState.hasValue && row == null;
+    if (selected == null) {
+      row = plans.isEmpty ? null : plans.first;
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1648,7 +1758,44 @@ class _DetailPaneBody extends ConsumerWidget {
         // states) live in tasks.db and render above the plans.db detail,
         // distinct surfaces — preserved from the pre-rebuild tab.
         _TaskGateSection(sessionId: sessionId),
-        if (row == null)
+        if (selectionMissing)
+          Padding(
+            key: const ValueKey('plans-detail-selection-missing'),
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'selection not in this project',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.yellowWarning,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'the selected plan is not in this project (deleted, '
+                  'moved, or found in another project) - nothing is shown '
+                  'in its place',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.midGray,
+                  ),
+                ),
+                if (plans.isNotEmpty)
+                  TextButton(
+                    key: const ValueKey('plans-detail-select-first'),
+                    onPressed: () {
+                      ref.read(selectedPlanIdProvider.notifier).state =
+                          plans.first.plan.id;
+                    },
+                    child: const Text(
+                      'select first plan',
+                      style: CyberpunkTypography.bodySmall,
+                    ),
+                  ),
+              ],
+            ),
+          )
+        else if (row == null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 20),
             child: Text(
@@ -2039,6 +2186,22 @@ final visiblePlanRowsProvider = Provider<List<PlanRow>>((ref) {
 // scoping, WS-triggered reload in PlansTab.initState). Behavior unchanged.
 // =====================================================================
 
+/// Compress a fetch failure into its first line for inline notes. The
+/// clients throw raw multi-line `DioException` essays (the overwatch
+/// provider's `_describe` exists for the same reason), and an inline row
+/// has room for the cause, not the stack.
+String _shortFailure(Object error) {
+  final text = error
+      .toString()
+      .split('\n')
+      .firstWhere(
+        (line) => line.trim().isNotEmpty,
+        orElse: () => 'unknown error',
+      )
+      .trim();
+  return text.length <= 140 ? text : '${text.substring(0, 139)}...';
+}
+
 /// Lists the awaiting_approval / compiler-draft / wait-state tasks and
 /// renders one actionable card per gate. Read-only until the user acts:
 /// no card ever calls approveTask/rejectTask/sealTask by itself.
@@ -2049,7 +2212,45 @@ class _TaskGateSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tasks = ref.watch(taskProvider).tasks;
+    final taskState = ref.watch(taskProvider);
+    final tasks = taskState.tasks;
+    // E-7 (bughunt 2026-12-27): this section read only `.tasks`, so a
+    // failed loadTasks (fired from PlansTab.initState) rendered exactly
+    // what "no pending approvals" renders — the most consequential false
+    // negative on this surface. With no rows to show, name the failure and
+    // offer the retry instead of an empty result.
+    if (tasks.isEmpty) {
+      final error = taskState.error;
+      if (error != null) {
+        return Padding(
+          key: const ValueKey('plans-gate-error'),
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'task list unavailable - retry to load the gates',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.redAlert,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TextButton.icon(
+                key: const ValueKey('plans-gate-error-retry'),
+                onPressed: () => ref.read(taskProvider.notifier).loadTasks(),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text(
+                  'retry',
+                  style: CyberpunkTypography.bodySmall,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+    }
     // Session scoping (TUI parity, internal/tui/models/plans.go
     // pendingTaskGatesForFilter): an empty filter shows every gate, a
     // task with an empty/null session id (legacy publisher / rebind
@@ -2155,7 +2356,7 @@ class _ApprovalTaskCard extends ConsumerWidget {
               _ActionButton(
                 label: 'approve',
                 color: CyberpunkColors.greenSuccess,
-                onPressed: () => notifier.approveTask(task.id),
+                onPressed: () => _confirmApprove(context, ref),
               ),
               _ActionButton(
                 label: 'reject',
@@ -2165,6 +2366,40 @@ class _ApprovalTaskCard extends ConsumerWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  /// E-6 (bughunt 2026-12-27): approving authorizes execution of a parked
+  /// task and cannot be undone, so it confirms first through the repo's
+  /// destructive-action dialog (sibling `reject` already opens a reason
+  /// dialog) and surfaces a refusal instead of discarding the bool result.
+  Future<void> _confirmApprove(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => DestructiveConfirmationDialog(
+        response: {
+          'action': 'approve task',
+          'summary':
+              'approve "${task.title.toLowerCase()}"? approving authorizes '
+              'execution of this task and cannot be undone.',
+          'reversible': false,
+        },
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await ref.read(taskProvider.notifier).approveTask(task.id);
+    if (ok) return;
+    final cause = ref.read(taskProvider).error;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          cause == null || cause.isEmpty
+              ? 'failed to approve task'
+              : 'failed to approve task: ${_shortFailure(cause)}',
+        ),
+        backgroundColor: CyberpunkColors.redAlert,
       ),
     );
   }

@@ -92,6 +92,14 @@ final planProjectsListProvider =
 final effectivePlansProjectIdProvider = Provider<String?>((ref) {
   final explicit = ref.watch(selectedProjectIdProvider);
   if (explicit != null) return explicit;
+  // E-4 (bughunt 2026-12-27): this surface used to default to "the first
+  // project in the daemon's list", ignoring the app-wide active-project
+  // resolution (`providers.dart` resolveActiveProjectProvider: explicit
+  // activeProjectProvider, else the first project with status == active).
+  // An operator who switched project in the session column kept seeing
+  // project #1's plans under a topbar naming the project they chose.
+  final active = ref.watch(resolveActiveProjectProvider).valueOrNull;
+  if (active != null) return active.id;
   // valueOrNull (not value): an async error in the projects list must render
   // the topbar's 'projects unavailable' branch, not throw during build.
   final projects = ref.watch(planProjectsListProvider).valueOrNull;
@@ -198,11 +206,20 @@ class PlanRow {
 
   /// True when a strategic gate parks this plan (pending_approval /
   /// awaiting_approval shapes) — the `needs gate` filter value.
-  bool get needsGate =>
-      plan.state == 'pending_approval' || plan.state == 'awaiting_approval';
+  /// Case-insensitive like [doneLike] (bughunt 2026-12-27 E-12): daemon
+  /// states are lowercase today, but a capitalised state must not silently
+  /// disappear from this filter while `hide completed` still matches it.
+  bool get needsGate {
+    final s = plan.state.toLowerCase();
+    return s == 'pending_approval' || s == 'awaiting_approval';
+  }
 
   /// In-flight = approved or executing (the mockup's `inflight` filter).
-  bool get inFlight => plan.state == 'approved' || plan.state == 'executing';
+  /// Case-insensitive for the same reason as [needsGate].
+  bool get inFlight {
+    final s = plan.state.toLowerCase();
+    return s == 'approved' || s == 'executing';
+  }
 
   /// Done enough to hide under `hide completed`: completed / confirmed /
   /// merged / cancelled.

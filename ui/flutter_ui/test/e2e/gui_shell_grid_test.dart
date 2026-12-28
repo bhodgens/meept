@@ -9,7 +9,7 @@
 //     footer buried inside the centre pane.
 //   F-07 — drawer/column open state must survive section switches (it
 //     used to live on the per-route shell state, so every navigation
-//     reset it). The <1200px yield rule must be reversible via the
+//     reset it). The narrow-window yield rule must be reversible via the
 //     reopen chevrons landed in a46f9aa97.
 //   F-12 — the chat centre pane must carry exactly ONE 48px header bar
 //     (the two-stack GuiTopBar + ChatView header used to measure 96px).
@@ -78,8 +78,11 @@ GoRouter _router() {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<(GoRouter, ProviderContainer)> pumpShell(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1440, 900);
+  Future<(GoRouter, ProviderContainer)> pumpShell(
+    WidgetTester tester, {
+    Size size = const Size(1440, 900),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -240,10 +243,9 @@ void main() {
       );
     });
 
-    testWidgets('TestYieldRuleIsReversible: below 1200px opening the drawer '
-        'yields the column, and the column chevron brings it back', (
-      tester,
-    ) async {
+    testWidgets('TestYieldRuleIsReversible: below the competing-panels '
+        'threshold opening the drawer yields the column, and the column '
+        'chevron brings it back', (tester) async {
       final (r, container) = await pumpShell(tester);
       tester.view.physicalSize = const Size(1100, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -336,5 +338,51 @@ void main() {
         expect(find.byKey(kContextDrawerSlotKey), findsOneWidget);
       },
     );
+
+    testWidgets('TestCompetingPanelsWidthIsTheComposition (D-03): the yield '
+        'threshold equals rail + column + drawer + 720px of centre', (
+      tester,
+    ) async {
+      // The doc claimed rail + column + drawer + 720 of centre while the
+      // constant said 1200: windows 1200-1415 kept both panels open over a
+      // 504-719px centre, below the documented contract.
+      expect(kCompetingPanelsWidth, 68 + kContextColumnWidth + 340 + 720);
+      expect(kCompetingPanelsWidth, 1416);
+    });
+
+    testWidgets('TestYieldRunsOnMount (D-03): a fresh shell below the '
+        'threshold yields the column with NO toggle', (tester) async {
+      // 1300 is above the old 1200 constant and below the real 1416
+      // composition: exactly the band the bug covered.
+      final (_, container) = await pumpShell(
+        tester,
+        size: const Size(1300, 900),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        container.read(guiDrawerOpenProvider),
+        isTrue,
+        reason: 'the drawer keeps the space',
+      );
+      expect(
+        container.read(guiColumnOpenProvider),
+        isFalse,
+        reason:
+            'the yield must run on MOUNT, not only on a toggle — both '
+            'panels default to open, so a first frame kept them both',
+      );
+    });
+
+    testWidgets('TestNoYieldOnWideMount (D-03): a wide mount keeps both '
+        'panels open', (tester) async {
+      final (_, container) = await pumpShell(tester); // 1440 wide
+      await tester.pump();
+      await tester.pump();
+
+      expect(container.read(guiDrawerOpenProvider), isTrue);
+      expect(container.read(guiColumnOpenProvider), isTrue);
+    });
   });
 }

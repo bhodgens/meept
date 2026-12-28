@@ -203,15 +203,49 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a failed grades fetch degrades to the empty note and '
-        'keeps the live tiles', (tester) async {
+    testWidgets('a failed grades fetch renders the FAILURE, not "no reviews '
+        'recorded" (bughunt E-8)', (tester) async {
       final client = _FailingReviewsClient();
       await _settle(tester, client);
 
+      // The live tiles survive (the grades endpoint never fails the
+      // refresh), but the grades sections must name the failure.
       expect(find.text('active agents'), findsOneWidget);
       expect(find.text('grades by model'), findsOneWidget);
       expect(find.text('grades by judge'), findsOneWidget);
-      expect(find.text('no reviews recorded in this window'), findsNWidgets(2));
+      expect(
+        find.textContaining('grades unavailable'),
+        findsNWidgets(2),
+        reason: 'a failed fetch must render as failed',
+      );
+      expect(
+        find.text('no reviews recorded in this window'),
+        findsNothing,
+        reason:
+            'zero reviews is a factual claim about the window; a 404/5xx '
+            'must never produce it',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a later successful fetch clears the failure note', (
+      tester,
+    ) async {
+      final client = _FlakyReviewsClient();
+      await _settle(tester, client);
+      expect(find.textContaining('grades unavailable'), findsNWidgets(2));
+
+      await tester.tap(find.byTooltip('refresh metrics'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pump(const Duration(milliseconds: 20));
+
+      expect(
+        find.textContaining('grades unavailable'),
+        findsNothing,
+        reason: 'a success must clear the retained failure',
+      );
+      expect(find.text('GLM X'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
 
@@ -307,6 +341,35 @@ void main() {
       },
     );
   });
+}
+
+/// Fails the first model+judge round, then serves one GLM X row for each
+/// group_by — the recovery path for the retained grades failure (E-8).
+class _FlakyReviewsClient extends _ReviewsStubClient {
+  _FlakyReviewsClient() : super(const {});
+
+  int calls = 0;
+
+  @override
+  Future<Map<String, dynamic>> getReviewMetrics({
+    String window = '30d',
+    String groupBy = 'model',
+  }) async {
+    calls++;
+    if (calls <= 2) throw Exception('grades endpoint unreachable');
+    return _gradesPayload(
+      groupBy: groupBy,
+      rows: [
+        {
+          'group': 'provider/glm-x',
+          'verdicts': 2,
+          'defects': 1,
+          'pass_rate': 0.5,
+          'label': 'GLM X',
+        },
+      ],
+    );
+  }
 }
 
 /// Stub client whose grades fetch throws (nil-provider path is a 200 with
