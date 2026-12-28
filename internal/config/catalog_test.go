@@ -226,17 +226,27 @@ func TestCatalogN8nEntry(t *testing.T) {
 	}
 
 	// F2 regression contract (plan 20261224-n8n-promotion): the n8n catalog
-	// entry hard-denies the builder family at the MCP subsystem. Exact
-	// membership — bare list, no name drift — and no allowlist (the read/
-	// execute family stays visible by default).
+	// entry hard-denies the builder family — workflow authors AND agent
+	// authors — at the MCP subsystem (bughunt0927 B-H3 widened this from
+	// the 7 workflow verbs to every mutating verb the vendored spec
+	// documents). Exact membership — bare list, no name drift — and no
+	// allowlist (the read/execute family stays visible by default).
 	wantDenied := []string{
 		"create_workflow_from_code",
 		"update_workflow",
 		"publish_workflow",
 		"unpublish_workflow",
 		"archive_workflow",
+		"restore_workflow_version",
 		"prepare_workflow_pin_data",
 		"test_workflow",
+		"create_agent",
+		"mutate_agent",
+		"publish_agent",
+		"unpublish_agent",
+		"revert_agent",
+		"update_agent_integration",
+		"delete_agent",
 	}
 	if len(found.DeniedTools) != len(wantDenied) {
 		t.Errorf("denied_tools = %v, want exactly %d entries %v", found.DeniedTools, len(wantDenied), wantDenied)
