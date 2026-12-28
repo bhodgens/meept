@@ -27,6 +27,7 @@ import 'package:meept_ui/providers/client_config_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/rendering_prefs_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/theme/app_palette.dart';
 
 /// Stub client copied from test/features/settings/client_prefs_editor_test.dart:
 /// serves a JSON5 client config, records every PATCH and applies the
@@ -303,5 +304,37 @@ void main() {
 
     // S-3: the legacy "modifier key" control is removed.
     expect(find.textContaining('modifier'), findsNothing);
+  });
+
+  // F-1 (bughunt 2026-12-27, scope F): the palette row is registry-driven.
+  // A hand-written option list kept only three of ten variants and offered
+  // "paper", which is not a registry variant at all — picking it resolved to
+  // the house palette and rewrote the stored pref to the fallback name.
+  // Pin both halves: every registry variant is offered and reachable in the
+  // open menu, and the phantom option is gone.
+  testWidgets('palette row offers every registry variant', (tester) async {
+    final client = _StubConfigClient();
+    await _pumpClientHub(tester, client);
+    await _selectSection(tester, 'appearance');
+
+    final paletteDropdown = find.descendant(
+      of: _rowFor('palette'),
+      matching: find.byType(DropdownButton<String>),
+    );
+    expect(paletteDropdown, findsOneWidget);
+    final dropdown = tester.widget<DropdownButton<String>>(paletteDropdown);
+    expect(dropdown.value, 'meept', reason: 'stored variant drives the row');
+    expect(
+      dropdown.items!.map((item) => item.value).toList(),
+      paletteVariantNames,
+      reason: 'palette options are the merged registry, in tokens-file order',
+    );
+
+    await tester.tap(paletteDropdown);
+    await tester.pumpAndSettle();
+    // A variant the old list dropped is actually reachable...
+    expect(find.text('sociopath'), findsWidgets);
+    // ...and the phantom option that rewrote the stored pref is not offered.
+    expect(find.text('paper'), findsNothing);
   });
 }

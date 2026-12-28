@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants.dart';
 import '../../providers/background_prefs_provider.dart';
 import '../../services/storage_service.dart';
+import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import 'background_picker.dart';
@@ -36,8 +37,11 @@ List<SettingsSection> clientSettingsSections() {
   const tokenStorageHelp = kIsWeb
       ? 'stored in this browser for this device'
       : 'stored in the macOS keychain';
-  return const <SettingsSection>[
-    SettingsSection(
+  // The appearance section builds its palette row from the merged theme
+  // registry at runtime, so the list cannot be const as a whole; every
+  // section that stays static keeps an explicit `const`.
+  return <SettingsSection>[
+    const SettingsSection(
       id: 'connection',
       icon: Icons.swap_horiz,
       label: 'connection',
@@ -120,10 +124,16 @@ List<SettingsSection> clientSettingsSections() {
                   'previews live and is saved when you press save',
               hint: 'applies immediately and is saved for this client',
               kind: SettingKind.choice,
-              options: <String>['meept', 'cyberpunk', 'midnight', 'paper'],
+              // Registry-driven (F-1, bughunt 2026-12-27): one option per
+              // merged palette variant, so every registry variant is
+              // reachable and a new tokens.json5 variant needs no edit here.
+              // The old hard-coded list dropped 7 variants and offered
+              // 'paper', which is not a variant (it resolved to the house
+              // palette and rewrote the stored pref to the fallback name).
+              options: paletteVariantNames,
               initial: 'meept',
             ),
-            SettingRowSpec(
+            const SettingRowSpec(
               key: 'rendering.background_image',
               label: 'show background image',
               help:
@@ -134,7 +144,7 @@ List<SettingsSection> clientSettingsSections() {
               initial: 'true',
               rowBuilder: _backgroundShowRow,
             ),
-            SettingRowSpec(
+            const SettingRowSpec(
               key: 'rendering.background_image_file',
               label: 'background image',
               help:
@@ -150,7 +160,7 @@ List<SettingsSection> clientSettingsSections() {
               initial: _kBuiltInBackgroundOption,
               rowBuilder: _backgroundSelectRow,
             ),
-            SettingRowSpec(
+            const SettingRowSpec(
               key: 'background-image-path',
               label: 'image path',
               help:
@@ -164,7 +174,7 @@ List<SettingsSection> clientSettingsSections() {
             ),
           ],
         ),
-        SettingTopic(
+        const SettingTopic(
           title: 'markdown rendering',
           help: 'how assistant replies render in chat',
           rows: <SettingRowSpec>[
@@ -200,7 +210,7 @@ List<SettingsSection> clientSettingsSections() {
             ),
           ],
         ),
-        SettingTopic(
+        const SettingTopic(
           title: 'chrome',
           help: 'header and sidebar panels',
           rows: <SettingRowSpec>[
@@ -250,7 +260,7 @@ List<SettingsSection> clientSettingsSections() {
             ),
           ],
         ),
-        SettingTopic(
+        const SettingTopic(
           title: 'timestamps',
           help: 'time zone used for agent quota times',
           rows: <SettingRowSpec>[
@@ -270,7 +280,7 @@ List<SettingsSection> clientSettingsSections() {
         ),
       ],
     ),
-    SettingsSection(
+    const SettingsSection(
       id: 'chat',
       icon: Icons.chat_bubble_outline,
       label: 'chat',
@@ -366,7 +376,7 @@ List<SettingsSection> clientSettingsSections() {
         ),
       ],
     ),
-    SettingsSection(
+    const SettingsSection(
       id: 'speech',
       icon: Icons.mic_none,
       label: 'speech',
@@ -481,7 +491,7 @@ List<SettingsSection> clientSettingsSections() {
         ),
       ],
     ),
-    SettingsSection(
+    const SettingsSection(
       id: 'notifications',
       icon: Icons.notifications_none,
       label: 'notifications',
@@ -506,7 +516,7 @@ List<SettingsSection> clientSettingsSections() {
         ),
       ],
     ),
-    SettingsSection(
+    const SettingsSection(
       id: 'keybindings',
       icon: Icons.keyboard_alt_outlined,
       label: 'keybindings',
