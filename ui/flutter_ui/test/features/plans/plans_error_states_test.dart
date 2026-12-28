@@ -65,14 +65,12 @@ Exception _verboseFailure() => Exception(
 class _PlansStubClient extends SdkApiClient {
   _PlansStubClient({
     this.failPlanCalls = 0,
-    this.failTasks = false,
     this.failApprove = false,
     this.tasks = const [],
   }) : super(host: 'localhost', port: 65432);
 
   /// First N `listPlans` calls throw.
   final int failPlanCalls;
-  final bool failTasks;
   final bool failApprove;
   final List<Map<String, dynamic>> tasks;
 
@@ -132,15 +130,15 @@ class _PlansStubClient extends SdkApiClient {
   @override
   Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
     tasksCalls++;
-    if (failTasks) throw _verboseFailure();
     return tasks;
   }
 
   @override
   Future<Map<String, dynamic>> approveTask(String id) async {
     approveCalls++;
-    if (failApprove)
+    if (failApprove) {
       throw SdkApiException(message: 'gate refused', statusCode: 409);
+    }
     return {'id': id, 'state': 'approved'};
   }
 }

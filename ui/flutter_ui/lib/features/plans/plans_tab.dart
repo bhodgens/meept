@@ -2229,7 +2229,7 @@ class _TaskGateSection extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  'task list unavailable: ${_shortFailure(error)}',
+                  'task list unavailable - retry to load the gates',
                   style: CyberpunkTypography.bodySmall.copyWith(
                     color: CyberpunkColors.redAlert,
                   ),
