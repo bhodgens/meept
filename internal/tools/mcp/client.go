@@ -20,11 +20,15 @@ type Client struct {
 	transport transport.Transport
 	logger    *slog.Logger
 
-	mu        sync.RWMutex
-	tools     []ToolInfo
-	filter    toolFilter // per-server allow/deny policy (see tool_filter.go); zero value = allow-all
-	requestID atomic.Int64
-	connected atomic.Bool
+	mu     sync.RWMutex
+	tools  []ToolInfo
+	filter toolFilter // per-server allow/deny policy (see tool_filter.go); zero value = allow-all
+	// warnedPolicyIssues dedupes the inert-entry warnings (B-M2) to one per
+	// (list, entry) pair per client, so a reconnect or health-monitor respawn
+	// does not repeat a warning the operator has already seen.
+	warnedPolicyIssues map[policyIssue]struct{}
+	requestID          atomic.Int64
+	connected          atomic.Bool
 
 	// Server capabilities from initialize
 	serverInfo   ImplementationInfo
@@ -142,6 +146,10 @@ func (c *Client) refreshTools(ctx context.Context) error {
 
 	c.mu.Lock()
 	c.tools = result.Tools
+	available := make([]string, 0, len(result.Tools))
+	for _, t := range result.Tools {
+		available = append(available, t.Name)
+	}
 	toolCount := len(c.tools)
 	c.mu.Unlock()
 
@@ -149,6 +157,11 @@ func (c *Client) refreshTools(ctx context.Context) error {
 		"name", c.name,
 		"count", toolCount,
 	)
+
+	// Now that the server's real tool list is known, report any policy entry
+	// that matches none of it (B-M2: a typo or glob would otherwise leave the
+	// allow/deny control silently inert).
+	c.warnInertPolicyEntries(available)
 
 	return nil
 }
@@ -159,10 +172,51 @@ func (c *Client) refreshTools(ctx context.Context) error {
 // so clients constructed without a filter (ad-hoc, tests) keep the
 // previous behavior. Enforced in ListTools, ToLLMDefinitions (visibility)
 // and Manager.CallTool (execution).
+//
+// Installing a policy also runs the inert-entry check (B-M2) against the
+// tools known at that moment; Connect's refreshTools re-runs it once the
+// server has actually advertised its tool list.
 func (c *Client) SetToolFilter(f toolFilter) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.filter = f
+	available := make([]string, 0, len(c.tools))
+	for _, t := range c.tools {
+		available = append(available, t.Name)
+	}
+	c.mu.Unlock()
+	c.warnInertPolicyEntries(available)
+}
+
+// warnInertPolicyEntries logs one warning per allow/deny entry that cannot
+// be enforcing this server's policy: a typo, a glob the filter never
+// interpreted as a pattern, or a blank entry. The filter matches exactly
+// (slices.Contains), so an unmatched deny entry silently allows the tool it
+// was meant to block — a security control that reads as enforcement in the
+// config but enforces nothing (bughunt0927 B-M2). Each (list, entry) pair
+// warns once per client.
+func (c *Client) warnInertPolicyEntries(available []string) {
+	c.mu.RLock()
+	issues := c.filter.policyIssues(available)
+	c.mu.RUnlock()
+	for _, issue := range issues {
+		c.mu.Lock()
+		if c.warnedPolicyIssues == nil {
+			c.warnedPolicyIssues = make(map[policyIssue]struct{}, len(issues))
+		}
+		if _, seen := c.warnedPolicyIssues[issue]; seen {
+			c.mu.Unlock()
+			continue
+		}
+		c.warnedPolicyIssues[issue] = struct{}{}
+		c.mu.Unlock()
+		if issue.Glob {
+			c.logger.Warn("MCP tool policy entry is not a pattern (matching is exact) and enforces nothing",
+				"server", c.name, "list", issue.List, "entry", issue.Entry)
+			continue
+		}
+		c.logger.Warn("MCP tool policy entry matches no tool this server advertises - check for a typo",
+			"server", c.name, "list", issue.List, "entry", issue.Entry, "advertised", len(available))
+	}
 }
 
 // toolAllowed reports whether a SHORT tool name passes this client's
