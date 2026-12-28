@@ -66,6 +66,16 @@ See the commented template block in `config/meept.json5`.
 - **Pinned versionId.** The human affirms a specific dry-run trace;
   publish sends `versionId` (C1) — the current draft head is never
   published, and drift detection (C5) catches any later re-publish.
+- **Node-type denial at the instance (deployment hardening).** The
+  promotion scanner blocks dangerous node types policy-side, but that
+  only guards meept-authored workflows. The instance itself should also
+  refuse to LOAD them: set n8n's `NODES_EXCLUDE` env var (it REPLACES
+  the default list — re-include the defaults, n8n ships
+  `executeCommand` + `localFileTrigger` blocked by default) so no client
+  of that instance, including external authoring tools, can create such
+  nodes. Live deployment 2026-12-28: executeCommand, localFileTrigger,
+  readWriteFile, readWriteFileSync excluded; verified instance-side
+  ("Unrecognized node type" on SDK create, normal nodes unaffected).
 - **Publish refuses on ANY block finding** from the C6 scan re-run against
   the fetched instance state — no per-plan override (R3 posture).
 - **Kill switch.** `meept n8n revoke-all` unpublishes every active row in

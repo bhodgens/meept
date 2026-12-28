@@ -69,7 +69,7 @@ R1-R6 against a real n8n instance.
 | Task ID | Objective | Files | Verify | RED reason | PASS state | Given/When/Then |
 |---------|-----------|-------|--------|------------|------------|-----------------|
 | T0 | record facts | findings table | `GET {N8N_URL}/healthz` + version via admin session or the MCP handshake | instance unreachable | healthz ok; exact version recorded IN THE FINDINGS TABLE ONLY | Given inputs filled; When probed; Then version + feature-flag presence documented |
-| T1 | instance hardening | n8n admin surface (owner-gated) | see cells | - | member user `meept-promoter` exists; blocked-node policy set (Execute Command + local file nodes) via the instance's own mechanism; only deliberately-seeded credentials live in its project | |
+| T1 | instance hardening | n8n admin surface (owner-gated) | see cells | - | member user `meept-promoter` exists; blocked-node policy set (Execute Command + local file nodes) via the instance's own mechanism; only deliberately-seeded credentials live in its project | ENV HALF DONE 2026-12-28: NODES_EXCLUDE set instance-side (verified refusal + positive control; note: the real n8n var is NODES_EXCLUDE and it REPLACES the defaults — re-include them). Member-user half OPEN (owner GUI) |
 | T2 | actuator connection | user-tier `~/.meept/meept.json5` [n8n] block + token file | `meept n8n status` | not configured | enabled, breaker closed, tools/list reachable | |
 | T3 | agent connection | user-tier `~/.meept/mcp_servers.json5`: set url to {N8N_URL}/mcp-server/http, enabled true; daemon restart (owner-gated) | daemon log `registered tool name=n8n.` lines | - | ONLY search/read/execute tools registered; builder tool names ABSENT | R4 |
 | T4 | live promotion | n8n instance | `meept plans list` + approve + instance check | - | one promote plan -> preview sections real (creds, egress, trace) -> ONE approve -> published with triggers active -> registry row | R3 |
@@ -113,6 +113,21 @@ tracking notes.
   connection is a personal token; scopes cannot differ per client -> R4
   relies on the catalog `denied_tools` engine enforcement (code-level
   since a3255bdc2) — FILE the version note, do not silently ship.
+- Execution log 2026-12-28 (T6 fix pass, deviations):
+  - N8N_BLOCKED_NODES deviation CLOSED: instance loads NODES_EXCLUDE=
+    [executeCommand, localFileTrigger, readWriteFile, readWriteFileSync]
+    from /opt/n8n.env (note: n8n's variable is NODES_EXCLUDE — it
+    REPLACES the default list, so the defaults are re-included;
+    N8N_BLOCKED_NODES does not exist — my earlier docs said the wrong
+    name). Proof: create_workflow_from_code with an executeCommand node
+    now fails instance-side ("Unrecognized node type"); positive control
+    (schedule+set) still validates. Enforcement is stronger than the
+    scanner plan: the node cannot even be authored, by any client.
+    Remaining doc fix: name in feature doc + acceptance leaf (next commit).
+  - Sandbox member user: blocked on owner GUI (public API user mgmt 401s
+    with the MCP-audience key — audience scoping confirmed). Owner
+    creates `meept-promoter` member + its scoped key, then the token
+    switch + smoke re-run is one pass.
 - Execution log 2026-12-28 (T6, instance: operator lab, mechanism a =
   stop the n8n systemd unit inside its container):
   - Preview during open: 0 advances, zero error spam across the window. PASS
