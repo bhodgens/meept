@@ -340,3 +340,9 @@ jobs:
 
       - name: Run the gui-flows e2e suite
         run: make e2e-affected-area AREA=gui-flows
+
+      - name: Run Flutter feature/widget unit tests
+        # The gui-flows suite runs only test/e2e; test/features/** was
+        # unreachable by CI (audit G-1). This runs the widget-level pin tier,
+        # including features/home/drawer_tasks_tree_test.dart.
+        run: make test-flutter-features
