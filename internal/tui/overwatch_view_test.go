@@ -110,3 +110,80 @@ func TestViewOverwatchInFlightMarker(t *testing.T) {
 		t.Errorf("marker leaked into the settled empty board: %q", out)
 	}
 }
+
+// TestViewOverwatchInFlightMarkerLifecycle pins BOTH real transitions of the
+// in-flight marker (bughunt 2026-12-27 scope F, F-6). The pin above builds
+// the field by hand; neither the setter nor the clear was covered, so
+// dropping the clear in App.Update's overwatchMissionsMsg case left the
+// board stuck on "fetching missions..." forever with every test green.
+// This test drives the PRODUCTION setter (fetchOverwatchCmd) and the
+// PRODUCTION clear (App.Update over the fetch command's own result) over
+// the stub RPC.
+func TestViewOverwatchInFlightMarkerLifecycle(t *testing.T) {
+	hp := newHeadlessApp(t, goldenWidth, goldenHeight)
+	hp.stub.setResult("project.missions", map[string]any{
+		"project": map[string]any{"id": "proj-1", "name": "meept"},
+		"missions": []any{
+			map[string]any{
+				"goal":  map[string]any{"id": "goal-1", "objective": "mission x", "state": "active"},
+				"tasks": []any{map[string]any{"progress": map[string]any{"completed": 1, "total": 2}}},
+			},
+		},
+	})
+	app := hp.app
+
+	// Real setter: the fetch command marks the request in flight before it
+	// returns, so the board says "fetching" while the RPC is outstanding.
+	cmd := app.fetchOverwatchCmd()
+	if cmd == nil {
+		t.Fatal("fetchOverwatchCmd produced no command on a live rpc client")
+	}
+	if !app.overwatchLoading {
+		t.Fatal("fetchOverwatchCmd did not set overwatchLoading: the first fetch renders as the empty state")
+	}
+	if out := app.overwatchView(96, 30); !strings.Contains(out, overwatchLoadingMissions) {
+		t.Errorf("in-flight board missing the %q marker: %q", overwatchLoadingMissions, out)
+	}
+
+	// Real clear: the fetch result is fed through App.Update, the only
+	// place the marker is released.
+	msg := cmd()
+	if _, ok := msg.(overwatchMissionsMsg); !ok {
+		t.Fatalf("fetch command returned %T, want overwatchMissionsMsg", msg)
+	}
+	app.Update(msg)
+	if app.overwatchLoading {
+		t.Fatal("overwatchMissionsMsg did not clear overwatchLoading: the board stays on 'fetching missions...' forever")
+	}
+	out := app.overwatchView(96, 30)
+	if strings.Contains(out, overwatchLoadingMissions) {
+		t.Errorf("marker survived the fetch result: %q", out)
+	}
+	if !strings.Contains(out, "mission x") {
+		t.Errorf("fetched mission row missing after the fetch landed: %q", out)
+	}
+}
+
+// TestViewOverwatchInFlightMarkerClearsOnError pins the other landing shape
+// the clear must cover: an RPC error still releases the marker (the board
+// then explains the failure instead of fetching forever).
+func TestViewOverwatchInFlightMarkerClearsOnError(t *testing.T) {
+	hp := newHeadlessApp(t, goldenWidth, goldenHeight)
+	hp.stub.setError("project.missions", "daemon exploded")
+	app := hp.app
+
+	cmd := app.fetchOverwatchCmd()
+	if cmd == nil {
+		t.Fatal("fetchOverwatchCmd produced no command on a live rpc client")
+	}
+	if !app.overwatchLoading {
+		t.Fatal("fetchOverwatchCmd did not set overwatchLoading")
+	}
+	app.Update(cmd())
+	if app.overwatchLoading {
+		t.Fatal("a failed project.missions fetch left overwatchLoading set: the board fetches forever")
+	}
+	if app.overwatchErr == nil {
+		t.Fatal("failed fetch recorded no error; it must not read as the empty board")
+	}
+}
