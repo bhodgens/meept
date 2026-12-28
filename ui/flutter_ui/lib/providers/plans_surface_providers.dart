@@ -206,11 +206,20 @@ class PlanRow {
 
   /// True when a strategic gate parks this plan (pending_approval /
   /// awaiting_approval shapes) — the `needs gate` filter value.
-  bool get needsGate =>
-      plan.state == 'pending_approval' || plan.state == 'awaiting_approval';
+  /// Case-insensitive like [doneLike] (bughunt 2026-12-27 E-12): daemon
+  /// states are lowercase today, but a capitalised state must not silently
+  /// disappear from this filter while `hide completed` still matches it.
+  bool get needsGate {
+    final s = plan.state.toLowerCase();
+    return s == 'pending_approval' || s == 'awaiting_approval';
+  }
 
   /// In-flight = approved or executing (the mockup's `inflight` filter).
-  bool get inFlight => plan.state == 'approved' || plan.state == 'executing';
+  /// Case-insensitive for the same reason as [needsGate].
+  bool get inFlight {
+    final s = plan.state.toLowerCase();
+    return s == 'approved' || s == 'executing';
+  }
 
   /// Done enough to hide under `hide completed`: completed / confirmed /
   /// merged / cancelled.
