@@ -288,6 +288,64 @@ void main() {
     });
   });
 
+  group('E-6: gate approve confirms first and surfaces a refusal', () {
+    List<Map<String, dynamic>> gateTasks() => [
+      _taskJson('gate-1', state: 'awaiting_approval', title: 'needs your ok'),
+    ];
+
+    testWidgets('one tap does NOT approve; confirm does', (tester) async {
+      final client = _PlansStubClient(tasks: gateTasks());
+      await _pump(tester, client);
+      expect(find.textContaining('strategic approval'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'approve'));
+      await tester.pump();
+
+      expect(
+        client.approveCalls,
+        0,
+        reason: 'approve is irreversible: the tap must only open the dialog',
+      );
+      expect(find.text('approve task - confirm action'), findsOneWidget);
+
+      // Cancel is a real cancel.
+      await tester.tap(find.text('cancel'));
+      await tester.pump();
+      expect(client.approveCalls, 0);
+      expect(find.text('approve task - confirm action'), findsNothing);
+
+      // Confirm runs exactly one approve.
+      await tester.tap(find.widgetWithText(FilledButton, 'approve'));
+      await tester.pump();
+      await tester.tap(find.text('confirm'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(client.approveCalls, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a refused approve renders a failure snackbar', (tester) async {
+      final client = _PlansStubClient(failApprove: true, tasks: gateTasks());
+      await _pump(tester, client);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'approve'));
+      await tester.pump();
+      await tester.tap(find.text('confirm'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(client.approveCalls, 1);
+      expect(
+        find.textContaining('failed to approve task'),
+        findsOneWidget,
+        reason:
+            'approveTask returns false on failure; the result must not '
+            'be discarded silently',
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('E-7: a failed task load never reads as "nothing needs approval"', () {
     testWidgets('the gate section names the failure and retries into cards', (
       tester,

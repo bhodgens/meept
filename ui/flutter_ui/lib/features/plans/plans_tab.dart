@@ -9,6 +9,7 @@ import '../../providers/providers.dart';
 import '../../models/ws_events.dart' show WsEventTypes;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/destructive_confirmation_dialog.dart';
 import '../../widgets/loading.dart';
 
 /// The plans surface as the 003 projects-overview mockup
@@ -2322,7 +2323,7 @@ class _ApprovalTaskCard extends ConsumerWidget {
               _ActionButton(
                 label: 'approve',
                 color: CyberpunkColors.greenSuccess,
-                onPressed: () => notifier.approveTask(task.id),
+                onPressed: () => _confirmApprove(context, ref),
               ),
               _ActionButton(
                 label: 'reject',
@@ -2332,6 +2333,40 @@ class _ApprovalTaskCard extends ConsumerWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  /// E-6 (bughunt 2026-12-27): approving authorizes execution of a parked
+  /// task and cannot be undone, so it confirms first through the repo's
+  /// destructive-action dialog (sibling `reject` already opens a reason
+  /// dialog) and surfaces a refusal instead of discarding the bool result.
+  Future<void> _confirmApprove(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => DestructiveConfirmationDialog(
+        response: {
+          'action': 'approve task',
+          'summary':
+              'approve "${task.title.toLowerCase()}"? approving authorizes '
+              'execution of this task and cannot be undone.',
+          'reversible': false,
+        },
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await ref.read(taskProvider.notifier).approveTask(task.id);
+    if (ok) return;
+    final cause = ref.read(taskProvider).error;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          cause == null || cause.isEmpty
+              ? 'failed to approve task'
+              : 'failed to approve task: ${_shortFailure(cause)}',
+        ),
+        backgroundColor: CyberpunkColors.redAlert,
       ),
     );
   }
