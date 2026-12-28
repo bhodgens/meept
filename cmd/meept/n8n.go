@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 
 	"github.com/spf13/cobra"
 
@@ -57,53 +58,74 @@ func newN8nStatusCmd() *cobra.Command {
 		Use:   "status",
 		Short: "report promotion config, breaker state, workflow + registry counts",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runN8nStatus()
+			return runN8nStatus(cmd.OutOrStdout())
 		},
 	}
 }
 
-func runN8nStatus() error {
-	// Local-config fast path first (meept intake status posture): with
-	// [n8n].enabled=false there is nothing to ask the daemon — the
-	// subsystem is definitionally dark. Only an enabled block dials.
-	cfg, cfgErr := config.LoadDefault()
-	if cfgErr == nil && !cfg.N8n.Enabled {
-		fmt.Println("meept n8n status")
-		fmt.Println("----------------")
-		fmt.Printf("  configured:  false\n  note:        n8n not configured ([n8n].enabled=false); no sweeper, registry, or breaker is running\n")
-		return nil
-	}
+// runN8nStatus reports the subsystem's state, DAEMON FIRST.
+//
+// The daemon is the authority: it may be running with a different
+// MEEPT_HOME, a --config flag, or a config file edited since it booted, so a
+// CLI-local short circuit can report a healthy daemon as dark (bughunt0927
+// B-L1 — this verb used to print "no sweeper, registry, or breaker is
+// running" without ever asking). Ask n8n.status first; only when the daemon
+// cannot be reached does the CLI's own config get a say, and then the output
+// says so instead of claiming liveness.
+func runN8nStatus(w io.Writer) error {
 	out, err := n8nCall("n8n.status", nil)
 	if err != nil {
-		return err
+		return reportN8nStatusUnreachable(w, err)
 	}
-	fmt.Println("meept n8n status")
-	fmt.Println("----------------")
+	printN8nStatus(w, out)
+	return nil
+}
+
+// reportN8nStatusUnreachable renders the fallback view when the daemon could
+// not be asked. A local [n8n].enabled=false is not evidence that nothing is
+// running, so the note names the config source and the dial failure; an
+// enabled local block keeps returning the dial error (same contract as the
+// retry/abandon verbs).
+func reportN8nStatusUnreachable(w io.Writer, dialErr error) error {
+	cfg, cfgErr := config.LoadDefault()
+	if cfgErr != nil || cfg.N8n.Enabled {
+		return dialErr
+	}
+	fmt.Fprintln(w, "meept n8n status")
+	fmt.Fprintln(w, "----------------")
+	fmt.Fprintf(w, "  configured:  unknown (daemon not reachable)\n")
+	fmt.Fprintf(w, "  note:        %v; this CLI's own config has [n8n].enabled=false, which says nothing about a daemon started with another config or an edited file\n", dialErr)
+	return nil
+}
+
+// printN8nStatus renders the daemon's n8n.status reply.
+func printN8nStatus(w io.Writer, out map[string]any) {
+	fmt.Fprintln(w, "meept n8n status")
+	fmt.Fprintln(w, "----------------")
 	configured, _ := out["configured"].(bool)
 	if !configured {
 		note, _ := out["note"].(string)
 		if note == "" {
 			note = "n8n not configured"
 		}
-		fmt.Printf("  configured:  false\n  note:        %s\n", note)
-		return nil
+		fmt.Fprintf(w, "  configured:  false\n  note:        %s\n", note)
+		return
 	}
-	fmt.Printf("  configured:  true\n")
-	fmt.Printf("  breaker:     %s\n", getStringOr(out, "breaker", "unknown"))
-	if w, ok := out["workflows"].(float64); ok && w >= 0 {
-		fmt.Printf("  workflows:   %d (instance search probe)\n", int(w))
+	fmt.Fprintf(w, "  configured:  true\n")
+	fmt.Fprintf(w, "  breaker:     %s\n", getStringOr(out, "breaker", "unknown"))
+	if w2, ok := out["workflows"].(float64); ok && w2 >= 0 {
+		fmt.Fprintf(w, "  workflows:   %d (instance search probe)\n", int(w2))
 	} else if n := getStringOr(out, "note", ""); n != "" {
-		fmt.Printf("  workflows:   not probed — %s\n", n)
+		fmt.Fprintf(w, "  workflows:   not probed — %s\n", n)
 	}
 	if reg, ok := out["registry"].(map[string]any); ok {
 		pub, _ := reg["published"].(float64)
 		drift, _ := reg["drift"].(float64)
-		fmt.Printf("  registry:    %d published, %d drifted\n", int(pub), int(drift))
+		fmt.Fprintf(w, "  registry:    %d published, %d drifted\n", int(pub), int(drift))
 	}
 	if e := getStringOr(out, "error", ""); e != "" {
-		fmt.Printf("  error:       %s\n", e)
+		fmt.Fprintf(w, "  error:       %s\n", e)
 	}
-	return nil
 }
 
 func newN8nRetryCmd() *cobra.Command {

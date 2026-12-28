@@ -403,18 +403,36 @@
       "headers": {
         "Authorization": "Bearer ${N8N_MCP_AGENT_TOKEN}",
       },
-      // F2: workflow-authoring (builder) tools stay off the agent surface
-      // at the engine level, not just by allowlist convention. execute +
-      // read (search_workflows, get_workflow_details, execute_workflow,
-      // get_workflow_execution) remain visible.
+      // F2: builder tools stay off the agent surface at the engine level,
+      // not just by allowlist convention. Two families:
+      //   - workflow authors (create/update/publish/unpublish/archive/
+      //     restore/prepare-pin/test): they write, publish, or mutate a
+      //     workflow definition or its pin data;
+      //   - agent authors (create/mutate/publish/unpublish/revert/delete/
+      //     update-integration): they create and PUBLISH a durable agent
+      //     (tasks + chat integrations) with no human affirmation gate.
+      // Names are taken verbatim from the vendored instance-MCP spec
+      // (docs/plans/n8n-spec-refs/mcp-tools-reference.md); matching is
+      // exact, so a verb missing here is simply reachable.
+      // execute + read (search_workflows, get_workflow_details,
+      // execute_workflow, get_workflow_execution, validate_*, call_agent)
+      // remain visible.
       "denied_tools": [
         "create_workflow_from_code",
         "update_workflow",
         "publish_workflow",
         "unpublish_workflow",
         "archive_workflow",
+        "restore_workflow_version",
         "prepare_workflow_pin_data",
         "test_workflow",
+        "create_agent",
+        "mutate_agent",
+        "publish_agent",
+        "unpublish_agent",
+        "revert_agent",
+        "update_agent_integration",
+        "delete_agent",
       ],
     },
   ],

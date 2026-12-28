@@ -187,6 +187,11 @@ func pruneAutoPosture() bool {
 		if cfg2, err2 := loadDefaultSanitized(); err2 == nil {
 			cfg = cfg2
 		} else {
+			// Report the degrade instead of silently running report-only: a
+			// config that neither loader accepts means hygiene.closeout_gate
+			// and hygiene.prune_merged_worktrees are being ignored
+			// (bughunt0927 B-L3).
+			fmt.Fprintf(os.Stderr, "meept: warning: config unreadable (%v; sanitized retry: %v) — hygiene closeout/prune posture degrades to report-only\n", err, err2)
 			return false
 		}
 	}
@@ -222,6 +227,17 @@ func loadDefaultSanitized() (*config.Config, error) {
 // object. The nested blocks are copied verbatim — their bare keys are
 // quoted by the loader's own quoteBareKeys pass. A document that already
 // starts with '{' is returned unchanged.
+//
+// One entry per line means the separator may also be a NEWLINE rather than a
+// comma (bughunt0927 B-L3: the newline arm used to be an empty "if atKey"
+// block, so a config whose top-level entries were scalars, or two blocks on
+// separate lines, was neither separated nor fully quoted and the sanitized
+// load failed — silently degrading hygiene.closeout_gate and
+// hygiene.prune_merged_worktrees to report-only). At a top-level newline the
+// function now inserts the missing comma and re-enters key mode, but only when
+// the previous significant byte COMPLETES a value and the next significant
+// byte STARTS a key, so ':' / '[' / ',' positions, comments, and blank lines
+// are untouched.
 func quoteTopLevelBareKeys(content string) string {
 	trimmed := strings.TrimLeft(content, " 	\r\n")
 	if strings.HasPrefix(trimmed, "{") {
@@ -232,7 +248,8 @@ func quoteTopLevelBareKeys(content string) string {
 	b.WriteByte('{')
 	i := 0
 	n := len(content)
-	atKey := true // start of document: first token is a top-level key
+	atKey := true        // start of document: first token is a top-level key
+	lastSig := byte('{') // last significant byte written (whitespace and comments excluded)
 	for i < n {
 		c := content[i]
 		switch {
@@ -251,6 +268,7 @@ func quoteTopLevelBareKeys(content string) string {
 				i++
 			}
 			b.WriteString(content[start:i])
+			lastSig = '"'
 		case c == '/' && i+1 < n && content[i+1] == '/':
 			for i < n && content[i] != '\n' {
 				b.WriteByte(content[i])
@@ -277,10 +295,16 @@ func quoteTopLevelBareKeys(content string) string {
 				case '"':
 					// Quoted string inside the block: copy it verbatim,
 					// honoring escapes (issue #318: machine-emitted
-					// `closeout_gate: "push"` must survive sanitization;
-					// the old code scanned past the string without writing
-					// it, silently dropping the value). The opening quote
-					// is already written by the WriteByte(ch) above.
+					// closeout_gate: "push" must survive sanitization; the
+					// old code scanned past the string without writing it,
+					// silently dropping the value). The opening quote is
+					// already written by the WriteByte(ch) above.
+					//
+					// bughunt0927 B-L3a: this arm advances i to the byte
+					// AFTER the closing quote, so it must not fall through to
+					// the shared i++ below — that skipped the following
+					// separator, turning a comma-separated nested block into
+					// two adjacent entries and failing the load.
 					i++
 					for i < n {
 						b.WriteByte(content[i])
@@ -290,34 +314,42 @@ func quoteTopLevelBareKeys(content string) string {
 								b.WriteByte(content[i])
 								i++
 							}
+						} else if content[i] == '"' {
+							i++
+							break
 						} else {
-							if content[i] == '"' {
-								i++
-								break
-							}
 							i++
 						}
 					}
 				case '{':
 					depth++
+					i++
 				case '}':
 					depth--
+					i++
 					if depth == 0 {
-						i++
 						goto blockDone
 					}
+				default:
+					i++
 				}
-				i++
 			}
 		blockDone:
-			atKey = true // a newline after the block starts the next entry
+			atKey = true        // a newline after the block starts the next entry
+			lastSig = byte('}') // a block value is a completed value
 		case c == '\n':
+			// Newline-separated top-level entries: when the previous entry
+			// left a completed value and the next significant byte starts a
+			// key, this newline IS the separator — write the comma the parser
+			// needs and re-enter key mode (bughunt0927 B-L3: this arm used to
+			// be an empty "if atKey" block, so a scalar-first config was
+			// neither quoted nor separated and the sanitized load failed).
+			if next, ok := nextSignificant(content, i+1); ok && startsTopLevelKey(next) && completesValue(lastSig) {
+				b.WriteByte(',')
+				atKey = true
+			}
 			b.WriteByte(c)
 			i++
-			if atKey {
-				// Peek: is the next non-space char an identifier at top
-				// level? If so, stay in key mode; otherwise leave.
-			}
 		case c == ' ' || c == '	' || c == '\r':
 			b.WriteByte(c)
 			i++
@@ -330,9 +362,11 @@ func quoteTopLevelBareKeys(content string) string {
 				b.WriteByte('"')
 				b.WriteString(content[start:i])
 				b.WriteByte('"')
+				lastSig = '"'
 				continue
 			}
 			b.WriteByte(c)
+			lastSig = c
 			i++
 			if c == ':' {
 				atKey = false
@@ -343,6 +377,49 @@ func quoteTopLevelBareKeys(content string) string {
 	}
 	b.WriteByte('}')
 	return b.String()
+}
+
+// nextSignificant returns the first byte at or after i that is neither
+// whitespace nor part of a // or /* */ comment, plus whether one was found.
+// Used to decide what a top-level entry boundary is followed by.
+func nextSignificant(content string, i int) (byte, bool) {
+	n := len(content)
+	for i < n {
+		switch {
+		case content[i] == ' ' || content[i] == '	' || content[i] == '\r' || content[i] == '\n':
+			i++
+		case content[i] == '/' && i+1 < n && content[i+1] == '/':
+			for i < n && content[i] != '\n' {
+				i++
+			}
+		case content[i] == '/' && i+1 < n && content[i+1] == '*':
+			i += 2
+			for i < n {
+				if content[i] == '/' && content[i-1] == '*' {
+					i++
+					break
+				}
+				i++
+			}
+		default:
+			return content[i], true
+		}
+	}
+	return 0, false
+}
+
+// startsTopLevelKey reports whether c can begin a top-level entry key: a
+// quoted string or a bare identifier.
+func startsTopLevelKey(c byte) bool {
+	return c == '"' || isIdentByte(c)
+}
+
+// completesValue reports whether c can END a value (and therefore must be
+// followed by a separator before the next key). A key/value separator ':',
+// the opening braces, and a comma all return false, so the newline arm never
+// inserts a comma mid-value or doubles one up.
+func completesValue(c byte) bool {
+	return c == '"' || c == '}' || c == ']' || isIdentByte(c) || c == '.'
 }
 
 // isIdentByte reports whether c can appear in a JSON5 bare identifier.
