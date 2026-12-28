@@ -713,6 +713,14 @@ test-multiuser:
 	@echo "Running multiuser cluster-pooling integration tests (race, 10x)..."
 	go test ./tests/integration/ -run "TestMultiuserUsersSync" -race -count=10 -v
 
+# Wiring pin for provider-registered tool groups (schedule/job/hermes). The
+# file carries `//go:build toolprov_gate`, so nothing compiles it unless the
+# tag is set; run this target (and the CI step that calls it) so the pin is a
+# live gate rather than dead source.
+test-toolprov:
+	@echo "Running toolprov gate wiring pins (build tag toolprov_gate)..."
+	go test -tags toolprov_gate -count=1 -run TestMigratedGroupsViaProviders -v ./internal/daemon/
+
 # Record one run's per-test results into $MEEPT_HOME/test-history/results.jsonl.
 # Same suite as `make test`; the recorder parses -json output on stdin.
 test-record:
