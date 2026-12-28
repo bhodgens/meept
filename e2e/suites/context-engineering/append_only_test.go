@@ -87,11 +87,21 @@ func TestTurnPrefixByteStable(t *testing.T) {
 	// baseline it shifts every later index by one and the compare
 	// false-REDs on a healthy frozen prefix.
 	msgs0 := requestMessages(reqs[0])
-	if n := len(msgs0); n > 0 {
+	full0 := len(msgs0)
+	if n := full0; n > 0 {
 		if last, ok := msgs0[n-1].(map[string]any); ok &&
 			last["role"] == "assistant" && last["tool_calls"] == nil {
 			msgs0 = msgs0[:n-1]
 		}
+	}
+	// Pin the drop itself: iteration 1's LAST message must be the prefill
+	// frame, so the slice above removes exactly one message. Without this,
+	// a future shape change (prefill moved, renamed, or gone) makes the
+	// drop a no-op and the prefix compare below silently stops comparing
+	// the rendered prefill — the pin passes vacuously instead of failing.
+	if full0-1 != len(msgs0) {
+		t.Fatalf("F3 pin: iteration 1 carried %d messages, prefix after the prefill drop has %d, want exactly one frame dropped — the prefill frame shape changed (last message: %s)",
+			full0, len(msgs0), mustJSON(msgs0))
 	}
 	first := mustJSON(msgs0)
 	for i := 1; i < len(reqs); i++ {
