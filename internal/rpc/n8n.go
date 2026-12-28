@@ -119,7 +119,26 @@ func NewN8nPromotionHandler(ops N8nOps) *N8nPromotionHandler {
 	return &N8nPromotionHandler{ops: ops}
 }
 
-// RegisterN8nMethods registers the five n8n.* verbs on server.
+// RegisterN8nMethods registers the five n8n.* verbs on server. This is
+// the operator reattempt surface, never the agent tool surface: the
+// authoring verbs it re-drives are reachable ONLY through the promotion
+// actuator's separate connection, because the agent-facing MCP entry
+// (config/mcp_servers.json5, "n8n") hard-denies them via its
+// denied_tools list — the workflow writers
+// (create_workflow_from_code, update_workflow, publish_workflow,
+// unpublish_workflow, archive_workflow, restore_workflow_version,
+// prepare_workflow_pin_data, test_workflow) and the agent mutators
+// (create_agent, mutate_agent, publish_agent, unpublish_agent,
+// revert_agent, update_agent_integration, delete_agent). Deny-list
+// matching is exact-name, so that list is the enforced contract and this
+// comment only describes it; it is what keeps a prompt-injected turn
+// from creating and publishing durable automation with no affirmation
+// gate.
+//
+// CLI mapping (cmd/meept/n8n.go): `meept n8n status` -> n8n.status,
+// `retry <plan-id>` -> n8n.retry, `retry-all` -> n8n.retry_all,
+// `abandon <plan-id>` -> n8n.abandon, `revoke-all` -> n8n.revoke. The
+// "all" forms take no argument; retry/abandon require a plan id.
 func (h *N8nPromotionHandler) RegisterN8nMethods(server *Server) {
 	server.RegisterHandler("n8n.status", h.handleStatus)
 	server.RegisterHandler("n8n.retry", h.handleRetry)
