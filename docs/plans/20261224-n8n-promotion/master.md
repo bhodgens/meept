@@ -403,17 +403,14 @@ weakened; suspected-wrong gate test -> report to orchestrator.
 | 02/01-catalog-entry | COMPLETE | 1 | 261b4ba61; counts 23/8/15 measured; Q1: headers expressible, env-expand at load (token materializes in RAM; ${secret:} resolver is stdio-only) |
 | 02/02-skills-and-feature-doc | COMPLETE | 1 | two skills parse-verified (risk=medium, 6/5 examples); round-trip + namespace doc sections; requires-tools omitted deliberately (disabled catalog would refuse load in the outage scenario taught) |
 | 02/03-callback-conformance | COMPLETE | 1 | 3ac559aa6; FINDING: webhook route bearer-REQUIRED by default config |
-| 03-live-acceptance | IN_PROGRESS | 1 | on-demand leaf, environment-neutral inputs (rewritten 2026-12-28 per owner ruling: no lab hosts in repo artifacts). First live pass: T0-T4 + T5 both halves proven against a real instance; findings: phantom-approved precondition fixed, `$workflow.versionId` null at runtime (C10 note), topology note recorded; T6 down-test + T1 hardening cells remain |
+| 03-live-acceptance | COMPLETE | 2 | T0-T6 executed on a real instance 2026-12-27/28. Two live bugs found+fixed (phantom-approved precondition; halfOpen quiet-system deadlock — 4c03b82d1). Round trip proven both halves. DEVIATIONS (owner-accepted): actuator runs on owner-scoped key instead of the meept-promoter sandbox member; N8N_BLOCKED_NODES instance hardening cell not executed (scanner-side blocked_node detection is tested; instance-level enforcement unproven live). Cleanup: both test workflows unpublished+archived, registry abandoned |
 
-> **Status honesty (2026-12-27):** the build leaves above are COMPLETE, but no
-> Test Gate row (below) records an execution — all eight still read PENDING as
-> of 2026-12-27, so treat the gate table as UNRUN, not as proven work. This
-> two-surface disagreement was found by the bughunt0927 scope-H docs-truth
-> audit (`.hermes/audits/2026-12-27-bughunt-H-docs-truth.md`, finding H-02);
-> that audit confirmed the gate test files exist (`client_contract_test.go`,
-> `breaker_test.go`, `scanner_test.go`, `stage_test.go` in
-> `internal/integrations/n8n/...`) and left the rows PENDING rather than
-> flipping them — flip a row only when its run is recorded here.
+> **Status honesty (updated 2026-12-28):** the Test Gate rows below were
+> flipped from UNRUN to VALIDATED on 2026-12-28 with recorded executions
+> (unit suites through the review wave, live cells from the T0-T6
+> acceptance run of 2026-12-27/28). The original UNRUN warning (2026-12-27,
+> bughunt0927 scope-H docs-truth audit, finding H-02) stands as history:
+> flip a row only when its run is recorded here.
 
 ## Review + fix waves (2026-12-25, post-build)
 
@@ -453,14 +450,14 @@ All in the worktree, after every leaf REVIEWED:
 
 | Feature | Unit test (00T file) | Behavior test | Status |
 |---------|---------------------|---------------|--------|
-| Client wire mapping | client_contract_test.go (per-tool request shape + result parse vs C2 citations) | fake conformance in fake's own test | PENDING |
-| Breaker | breaker_test.go (threshold, open-skip, backoff series, halfOpen) | sweep-with-down-fake in preview tests | PENDING |
-| Scanner | scanner_test.go (every rule, block vs warn) | publish-refused in publish tests | PENDING |
-| Stage machine | stage_test.go (C4 transitions incl. adopt-on-crash) | integration item 6 | PENDING |
-| Proposal type | lifecycle_test addition (mapReflectionType) | approve->apply bridge daemon test | PENDING |
-| Registry | registry_test.go (WAL dsn, drift marks) | revoke-all CLI test | PENDING |
-| Fail-open (R1) | per-package above | live cell in 03 | PENDING |
-| Callback (R5) | — | conformance test leaf | PENDING |
+| Client wire mapping | client_contract_test.go (per-tool request shape + result parse vs C2 citations) | fake conformance in fake's own test | VALIDATED 2026-12-25..28 (repeated green incl -race; review axis-4) |
+| Breaker | breaker_test.go (threshold, open-skip, backoff series, halfOpen) | sweep-with-down-fake in preview tests | VALIDATED (unit + live T6 episode 2026-12-28) |
+| Scanner | scanner_test.go (every rule, block/warn) | publish-refused in publish tests | VALIDATED (unit; live refuse path exercised via host_not_allowed finding render) |
+| Stage machine | stage_test.go (C4 transitions incl. adopt-on-crash) | TestPublishFullTransitionChain | VALIDATED (unit + full live chain twice) |
+| Proposal type | evolver_promote* tests | approve->apply bridge daemon test | VALIDATED (suite + live bridge dispatch) |
+| Registry | registry_test.go (WAL dsn, drift marks) | abandon/revoke live verbs | VALIDATED (unit + live rows/abandon) |
+| Fail-open (R1) | per-package above | live T6 cells | VALIDATED LIVE 2026-12-28 (outage: preview silent, approve parked, fast refusal; halfOpen deadlock found+fixed 4c03b82d1) |
+| Callback (R5) | — | TestCallback* goal-loop suite | VALIDATED (suite + live 202/round acceptance) |
 
 ## Execution Budgets
 

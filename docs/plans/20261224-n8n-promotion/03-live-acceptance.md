@@ -111,11 +111,26 @@ tracking notes.
 
 - If the instance predates per-client consent (version < 2.33): the MCP
   connection is a personal token; scopes cannot differ per client -> R4
-  relies on the catalog `denied_tools` engine enforcement (already code-
-  level since a3255bdc2) — FILE the version note, do not silently ship.
-- Execution log 2026-12-27/28 (first live run, single operator lab):
-  T0-T4 + T5-out + T5-in-handoff passed; findings: `$workflow.versionId`
-  resolves null at runtime (C10 version field needs another source);
-  real n8n matched the fake on all six modeled traps; phantom-approved
-  precondition bug found + fixed (approved-family allow-set); topology
-  note — n8n POSTs to 127.0.0.1 land in the instance's own netns.
+  relies on the catalog `denied_tools` engine enforcement (code-level
+  since a3255bdc2) — FILE the version note, do not silently ship.
+- Execution log 2026-12-28 (T6, instance: operator lab, mechanism a =
+  stop the n8n systemd unit inside its container):
+  - Preview during open: 0 advances, zero error spam across the window. PASS
+  - Approve during outage: approval NOT consumed, never failed; landed
+    `approved-unapplied` + `promo-error: publish:transient`; the live
+    file-lag race occurred and the recovery sweep picked it up. PASS
+  - Agent/status path: fast refusal (`breaker open: live instance probe
+    skipped (fail-open)`), no stall; one `n8n breaker opened` Warn per
+    episode with outage_start. PASS
+  - Restore: found BUG — sweeps gated on state==closed while only a
+    successful real call closes halfOpen -> quiet-system deadlock at
+    halfOpen, no auto-recovery. Fixed same day: sweeps attempt on
+    halfOpen (single-trial guard), skip only on open; race-clean tests
+    incl. gate-flip-without-restart. Manual `n8n retry-all` during the
+    deadlock published correctly (trial closed the breaker) — R2 UX
+    verified live. PASS-after-fix
+  - Backoff escalation observed live: probe steps 30s -> 60s -> 300s as
+    outage probes failed.
+- Findings carried to docs: `$workflow.versionId` null at runtime (C10);
+  loopback-topology note (n8n POSTs to 127.0.0.1 land in its own netns).
+
