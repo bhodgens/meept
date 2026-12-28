@@ -74,6 +74,19 @@ pressed, then the PUT body contains the full typed block. Given the files
 section, when first rendered, then no `TextField` with raw JSON5 exists in the
 tree; tapping `edit raw` reveals it.
 
+> **Deviation (recorded 2026-12-27, bughunt0927 scope-H H-08):** T4 was never
+> executed, so this leaf is COMPLETE on T1-T3 only. `settings_panel.dart` still
+> builds the old stacked editors (`OrchestratorConfigEditor` at :421,
+> `UsersPanel` at :425, `MainConfigEditor` at :656), and nothing in
+> `ui/flutter_ui/lib` mounts `SettingsPanel` — `/settings` renders
+> `SettingsPage` -> `settings_hub.dart`, so the legacy blocks are dead UI
+> reachable only from tests (`test/features/home/tools_menu_test.dart:168` and
+> `test/features/settings/main_config_editor_test.dart`). The user-facing
+> surface is correct: `docs/workflows/flutter_gui.md` already says the legacy
+> panel "stays in the tree but is unmounted". Do not read T4 as delivered;
+> deleting the blocks (and the stale `core/router.dart:52` comment naming
+> SettingsPanel) is an open cleanup.
+
 ## Self-Verification Checklist
 
 - [ ] Orchestrator payload typing preserved (int vs double vs bool)
