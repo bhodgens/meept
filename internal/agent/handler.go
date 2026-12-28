@@ -349,11 +349,12 @@ type ChatRequest struct {
 
 	// C6 unattended posture keys (leaf 03-unattended-perms/01): the
 	// scheduler's deliver() stamps "source":"scheduler" + "job_id" on
-	// every chat.request (and "permission"/"session_root" only when the
-	// posture is non-default); the handler previously unmarshalled source
-	// into nothing — these fields close that gap. Every other publisher
-	// (chat.submit RPC, ChatService, MCP HTTP) leaves them empty, so no
-	// interactive turn is ever treated as unattended (D2).
+	// every chat.request (and "permission"/"session_root" only when a
+	// posture was DECLARED — including an explicit "full", which the knob
+	// must not override, bughunt C-03); the handler previously unmarshalled
+	// source into nothing — these fields close that gap. Every other
+	// publisher (chat.submit RPC, ChatService, MCP HTTP) leaves them empty,
+	// so no interactive turn is ever treated as unattended (D2).
 	Source      string `json:"source,omitempty"`
 	JobID       string `json:"job_id,omitempty"`
 	Permission  string `json:"permission,omitempty"`
@@ -4818,25 +4819,31 @@ func (h *ChatHandler) SetSchedulerDefaultPermission(p string) {
 // unattendedPostureFor resolves the C6 posture of a parsed chat.request
 // (leaf 03/01). ok=false for every non-scheduler turn — the entire
 // interactive surface keeps today's behavior exactly (D2). For a scheduler
-// delivery: an explicit wire posture wins when valid ("full" normalizes to
-// "" = today's posture); a junk wire value degrades to the knob rather
-// than trusting the payload; the knob (R13, delivery-time only) fills an
-// absent posture.
+// delivery the three declaration states are distinct (bughunt C-03): an
+// UNSET wire posture takes the [scheduler] default_permission knob (R13,
+// delivery-time only, exactly the plan contract's `cfg.Permission == ""`
+// scope); an EXPLICIT "full" is a declaration of no restriction and
+// outranks the knob (it normalizes to "" = today's posture); an explicit
+// workspace-write/read-only wins verbatim; a junk wire value degrades to
+// the knob rather than trusting the payload.
 func (h *ChatHandler) unattendedPostureFor(req ChatRequest) (tools.UnattendedPosture, bool) {
 	if req.Source != "scheduler" {
 		return tools.UnattendedPosture{}, false
 	}
 	perm := ""
 	switch req.Permission {
-	case "", "full":
+	case "":
+		// Never declared: the knob fills the absent posture (its ONLY
+		// scope — a job that declared a posture is never tightened by it).
+		perm = h.schedulerDefaultPermission
+	case "full":
+		// Explicitly no restriction: stays "" (today's posture) and the
+		// knob must NOT apply — the whole point of the wire stamp.
 	case "workspace-write", "read-only":
 		perm = req.Permission
 	default:
 		// Unknown posture on the wire: fall to the knob — never forward a
 		// value outside the enum to enforcement.
-		perm = h.schedulerDefaultPermission
-	}
-	if perm == "" {
 		perm = h.schedulerDefaultPermission
 	}
 	return tools.UnattendedPosture{

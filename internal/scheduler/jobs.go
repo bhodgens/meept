@@ -526,13 +526,17 @@ func (j *AgentJob) deliver(ctx context.Context, turnID string) error {
 		payload["session_id"] = target
 	}
 
-	// C6 posture stamp (leaf 03/01): the payload gains "permission" ONLY
-	// when the resolved posture is non-default (set and != "full").
-	// ResolvedPermission is the cfg value verbatim — the scheduler-config
-	// default_resolution stays in the handler so this unset path remains
-	// byte-identical to today (D2). workspace-write additionally carries
-	// the creator's jailed root so leaf 02's enforcement can arm it.
-	if p := j.config.ResolvedPermission(); p != "" && p != PermissionFull {
+	// C6 posture stamp (leaf 03/01 + bughunt C-03): the payload carries the
+	// DECLARED posture verbatim whenever one was declared — including an
+	// explicit PermissionFull. Omitting "full" made it indistinguishable from
+	// "never declared", so the [scheduler] default_permission knob (which the
+	// plan contract scopes to `cfg.Permission == ""`,
+	// 03-unattended-perms/01-posture-plumbing.md) silently tightened a job
+	// that had explicitly declared unrestricted. An UNSET posture still adds
+	// NO key, so every legacy row stays byte-identical on the wire (D2).
+	// workspace-write additionally carries the creator's jailed root so leaf
+	// 02's enforcement can arm it.
+	if p := j.config.ResolvedPermission(); p != "" {
 		payload[SchedulerKeyPermission] = p
 		if p == PermissionWorkspaceWrite && j.config.AgentConfig != nil &&
 			j.config.AgentConfig.SessionRoot != "" {
