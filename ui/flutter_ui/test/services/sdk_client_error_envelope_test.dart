@@ -84,5 +84,30 @@ void main() {
         expect(e.message, 'Server error: 500');
       },
     );
+
+    // D-02 (bughunt 2026-12-27, scope D): the flat `message` key was still
+    // direct-cast to String? inside the error path — the exact _TypeError
+    // class the comment above records for `error`. A route answering with a
+    // map or a number under `message` must not replace the real failure with
+    // a cast error, and a usable nested message must survive.
+    test('map-shaped message envelope yields its nested message', () async {
+      final e = await errorFor({
+        'message': {'code': 'uploads', 'message': 'file too large'},
+      });
+      expect(e.message, 'file too large');
+    });
+
+    test('non-string message does not throw out of the error path', () async {
+      final e = await errorFor({'message': 42, 'error': 'real server text'});
+      expect(e.message, 'real server text');
+    });
+
+    test('an empty message does not shadow the error envelope', () async {
+      final e = await errorFor({
+        'message': '',
+        'error': {'code': 'x', 'message': 'nested message'},
+      });
+      expect(e.message, 'nested message');
+    });
   });
 }

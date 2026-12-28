@@ -183,9 +183,12 @@ class SdkApiClient {
       // error envelope — error is a MAP, never cast it to String; that
       // cast threw inside the error path itself and replaced the server
       // message with a _TypeError). Type-test instead, mirroring
-      // overwatch_provider._describe.
+      // overwatch_provider._describe. `message` gets the same treatment:
+      // a route that answers {"message": {code, message}} or
+      // {"message": 42} must not re-throw out of the error handler and
+      // replace the real server text (D-02, 2026-12-27).
       serverMessage =
-          rawResponse['message'] as String? ??
+          _errorEnvelopeMessage(rawResponse['message']) ??
           _errorEnvelopeMessage(rawResponse['error']);
     }
 
