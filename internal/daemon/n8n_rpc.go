@@ -44,12 +44,17 @@ func (o *n8nOps) Status(ctx context.Context) (rpc.N8nStatusView, error) {
 	view.Breaker = o.c.N8nClient.BreakerState()
 	if view.Breaker == "closed" {
 		// SearchWorkflows only when up (C3: never hammer an open
-		// breaker; the gate would short-circuit anyway).
-		wfs, err := o.c.N8nClient.SearchWorkflows(ctx, n8n.SearchQuery{Limit: 1})
+		// breaker; the gate would short-circuit anyway). A2: the
+		// Limit:1 probe fetches one row purely to prove the instance
+		// answers; the reported count is the wire's authoritative
+		// search_workflows.count (total matches BEFORE the limit cut),
+		// never len(page) — which is 1 whenever any workflow exists.
+		_, total, err := o.c.N8nClient.SearchWorkflowsWithCount(ctx, n8n.SearchQuery{Limit: 1})
 		if err != nil {
 			view.Error = "workflow count probe failed: " + err.Error()
+			view.Workflows = -1
 		} else {
-			view.Workflows = len(wfs)
+			view.Workflows = total
 		}
 	} else {
 		view.Note = "breaker " + view.Breaker + ": live instance probe skipped (fail-open)"
