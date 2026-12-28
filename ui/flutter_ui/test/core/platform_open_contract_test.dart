@@ -27,6 +27,11 @@ void main() {
       // must degrade to a bool, never throw (deep-link path contract).
       final bool ok = await openhelpers.openExternal('');
       expect(ok, isA<bool>());
+      expect(
+        ok,
+        isFalse,
+        reason: 'blank URLs are unopenable (open "" would open cwd in Finder)',
+      );
     });
   });
 }

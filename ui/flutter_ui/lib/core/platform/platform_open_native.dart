@@ -13,6 +13,13 @@ import 'package:flutter/foundation.dart' show debugPrint;
 /// launcher was spawned. Failures log lowercase and return false — the
 /// deep-link path never throws on an unopenable URL.
 Future<bool> openExternal(String url) async {
+  // An empty path resolves to the process cwd on macOS (`open ''` opens
+  // Finder on the working directory, e.g. ui/flutter_ui under flutter test).
+  // Treat blank URLs as unopenable before spawning the OS opener.
+  if (url.trim().isEmpty) {
+    debugPrint('[deep-link] refusing to open empty url');
+    return false;
+  }
   try {
     if (Platform.isMacOS) {
       final result = await Process.run('open', <String>[url]);
