@@ -169,12 +169,17 @@ max_concurrent_jobs = 5
 retry_attempts = 3
 retry_delay_seconds = 60
 
-# One-shot (TimingAt) catch-up window. "Run at T" means "run as soon as
-# possible after T": a one-shot overdue by less than this window fires on
-# boot or the next tick. Overdue by more than the window = marked failed
-# (re-runnable via RunNow), never fired. Scheduling a one-shot further
-# than the window in the FUTURE is rejected at schedule time (use cron
-# for later triggers). Default: 2h; zero/empty/unparseable = default.
+# One-shot catch-up window, applied to BOTH one-shot kinds: the absolute
+# "at <RFC3339>" (TimingAt) and the relative "after <duration>"
+# (TimingAfter, whose target is COMMITTED to now+d at parse time).
+# "Run at T" means "run as soon as possible after T": a one-shot overdue
+# by less than this window fires on boot or the next tick. Overdue by more
+# than the window = marked failed (re-runnable via RunNow), never fired.
+# Scheduling a one-shot further than the window in the FUTURE is rejected
+# at schedule time (use cron for later triggers) — the relative form is
+# NOT an escape hatch: with the default 2h window, "after 3h" is refused
+# with one_shot_beyond_horizon. Default: 2h; zero/empty/unparseable =
+# default.
 one_shot_window = "2h"
 
 [scheduler.jobs]

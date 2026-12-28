@@ -259,6 +259,15 @@ func parseTimingAt(fields []string) (*TimingSpec, error) {
 // (>= 1s) for round-trip fidelity. The duration grammar is the same
 // time.ParseDuration form `every` consumes; unlike `every`, the
 // MinTimingEverySeconds recurrence floor does NOT apply (one-shot).
+//
+// Horizon consequence (bughunt C-10, documented not changed): because the
+// committed At is a one-shot due time, registration runs it through
+// validateOneShotHorizon exactly like `at` — so a relative spec is BOUNDED by
+// [scheduler] one_shot_window ("after 3h" is refused at schedule time under
+// the 2h default, with one_shot_beyond_horizon). Kept on the owner ruling that
+// a one-shot is a near-term trigger; operators needing a later run use a cron
+// schedule or widen the window. The operator surface states the bound in
+// docs/workflows/job-scheduling.md.
 func parseTimingAfter(fields []string) (*TimingSpec, error) {
 	if len(fields) != 1 {
 		return nil, fmt.Errorf("%w: after expects \"after <duration>\"", ErrInvalidRule)
