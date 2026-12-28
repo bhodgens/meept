@@ -358,13 +358,23 @@ selector mapping (all in `internal/voicechild/keys.go`): `SmartTurnMode`,
   holds the floor — telemetry kind=backchannel_dropped, and the prompt
   NEVER parks (the #130 distinction: soften defers, hard serialize
   deletes; the reacting model never hears it). T-HR5 (flush rule): a
-  parked PEER prompt flushes ONLY on the holder's (idle AND audio-
-  drained) edge — the drained release always, a margin release ONLY
-  when the same TailActive machinery proved the tail quiet at the fire,
-  and NEVER on the chain watchdog's busy-bypass; the floor itself still
-  releases bounded (T-HR3), the park waits kind=park_flush_deferred, and
-  NoteAudioDrained (no second signal) discharges it on the stream's
-  real drain edge. Hard defer arms NO force-flush timer (a timer flush
+  parked PEER prompt flushes on the holder's AUDIO-TRUTH edge — the
+  drained release always, a margin release ONLY when the same TailActive
+  machinery proved the tail quiet at the fire, and NEVER on the chain
+  watchdog's busy-bypass; the floor itself still releases bounded
+  (T-HR3), the park waits kind=park_flush_deferred, and NoteAudioDrained
+  (no second signal) discharges it on the stream's real drain edge.
+  TWO relief paths deliberately bypass that drained edge and are
+  audio-truth-safe by construction, so "ONLY on idle AND drained" was an
+  overstatement (bughunt 2026-12-27 F-7): (a) the holder's `idle` edge
+  flushes immediately — idle is published ONLY by the loop's
+  cancelPipeline for a non-"supersede" reason (barge-in cancel /
+  teardown), i.e. the holder's audio was DROPPED, not drained; and
+  (b) `Unbind` flushes the peer whenever a side dies — a side that can
+  never answer must not strand the park, and the surviving loop's
+  releaseHeld still re-runs the hold gate and re-parks on a fresh
+  claim. Neither can flush into unproven holder audio. Hard defer arms
+  NO force-flush timer (a timer flush
   into unproven audio is what the rule forbids). COST: interjections
   lost + >=1 s inter-turn gaps — DECISION OWNER: operator ear-check,
   never an agent self-approval. Pins: TestHardSerialize* in link_test.go.
