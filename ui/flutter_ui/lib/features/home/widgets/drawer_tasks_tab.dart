@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/api_models.dart' show Plan, Session, Task;
 import '../../../models/task_step_detail.dart';
 import '../../../providers/providers.dart';
+import '../../../services/sdk_client.dart' show SdkApiException;
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
 import '../../../widgets/error_banner.dart' show ErrorText;
@@ -25,12 +26,16 @@ import '../../../widgets/loading.dart' show LoadingNote;
 ///  * phase data: listTasks rows carry no steps, so the tree's phase level
 ///    comes from a bounded, generation-guarded steps prefetch
 ///    ([_prefetchPhaseSteps]) armed on the POL-05 activation-timer idiom
-///    (one-shot 1s timer, cancelled on dispose). The plain tree renders while
-///    it loads; a failure silently falls back to no phase level.
+///    (1s timer, cancelled on dispose) and re-armed from provider listeners
+///    when new task ids arrive or the active session switches. It fills a
+///    tree-only cache ([_phaseStepsCache]) so it never suppresses the
+///    inspector's own fresh fetch. The plain tree renders while it loads; a
+///    failure silently falls back to no phase level.
 ///  * inspector + step detail: one bounded `tasks/{id}/steps` fetch per
-///    opened task (C-3 generation guard — mirrors sessions_detail.dart's
-///    trace fetch), and one per-step tool-call fetch
-///    (`tasks/steps/{step_id}/tool-calls`) per opened step.
+///    opened task (fresh on open, deduped against an in-flight fetch, C-3
+///    generation guard — mirrors sessions_detail.dart's trace fetch), and
+///    one per-step tool-call fetch (`tasks/steps/{step_id}/tool-calls`) per
+///    opened step.
 /// Mount stays a pure provider consumption (POL-05): the timer defers both
 /// the phase prefetch and the user-tap fetches fire only on interaction.
 ///
@@ -53,16 +58,24 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   /// modal — the pane content swaps in place (drawer idiom).
   final List<String> _nav = [];
 
-  /// One-shot activation timer for the tree's phase prefetch (POL-05
+  /// Activation timer for the tree's phase prefetch (POL-05
   /// activation-timer idiom, same shape as context_drawer.dart's
   /// _ChangesBody): the drawer performs no HTTP at mount; the deferred
   /// bounded steps prefetch starts after 1s so the drawer is a pure provider
-  /// consumer on the mount frame. dispose() cancels it.
+  /// consumer on the mount frame. Re-armed from the provider listeners in
+  /// [build] when new task ids arrive or the session switches; dispose()
+  /// cancels it.
   Timer? _phaseTimer;
 
   @override
   void initState() {
     super.initState();
+    _schedulePhasePrefetch();
+  }
+
+  /// (Re-)arm the 1s phase-prefetch timer, cancelling any pending one.
+  void _schedulePhasePrefetch() {
+    _phaseTimer?.cancel();
     _phaseTimer = Timer(const Duration(seconds: 1), () {
       _phaseTimer = null;
       if (!mounted) return;
@@ -70,8 +83,38 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     });
   }
 
+  /// Clear per-session caches when the active session changes so the new
+  /// session starts from a clean tree, plain inspector and fresh prefetch.
+  void _resetForSessionSwitch() {
+    _phaseTimer?.cancel();
+    _phaseTimer = null;
+    _phaseGeneration++;
+    _stepsGeneration++;
+    _phaseStepsCache.clear();
+    _phaseAttempted.clear();
+    _stepsCache.clear();
+    _stepsErrors.clear();
+    _stepsLoading = null;
+    _nav.clear();
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Re-arm the deferred prefetch when late task rows arrive (provider
+    // still loading at t=1s, error-retry reload, new task added) and reset
+    // caches when the active session switches. Listeners live before the
+    // early returns so they stay registered across loading/error builds.
+    ref.listen<TaskState>(taskProvider, (previous, next) {
+      if (previous == null) return;
+      final previousIds = {for (final t in previous.tasks) t.id};
+      final hasNewIds = next.tasks.any((t) => !previousIds.contains(t.id));
+      if (hasNewIds) _schedulePhasePrefetch();
+    });
+    ref.listen<Session?>(activeSessionProvider, (previous, next) {
+      if ((previous?.id ?? '') == (next?.id ?? '')) return;
+      _resetForSessionSwitch();
+      _schedulePhasePrefetch();
+    });
     // Mount-time posture (POL-05): pure provider watch, no fetch here.
     // isLoading renders the LoadingNote state; a failed load renders
     // ErrorText + the provider's own retry seam via the refresh affordance.
@@ -127,7 +170,6 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
         if (step != null) {
           return _StepDetailPane(
             key: ValueKey('drawer-tasks-step-$seq'),
-            taskId: parts[1],
             step: step,
             onBack: () => setState(() {
               if (_nav.isNotEmpty) _nav.removeLast();
@@ -146,13 +188,13 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
             plan: _planForTask(plans, task),
             steps: _stepsFor(id),
             stepsLoading: _stepsLoading == id,
-            stepsError: _stepsError,
+            stepsError: _stepsErrors[id],
             onBack: () => setState(() {
               if (_nav.isNotEmpty) _nav.removeLast();
             }),
             onOpenStep: (s) =>
                 setState(() => _nav.add('step:${task.id}:${s.sequence}')),
-            onRetrySteps: () => unawaited(_loadSteps(id)),
+            onRetrySteps: () => unawaited(_loadSteps(id, force: true)),
           );
         }
         continue;
@@ -176,12 +218,16 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
       key: const ValueKey('drawer-tasks-body'),
       tasks: tasks,
       plans: plans,
-      stepsByTask: _stepsCache,
+      stepsByTask: _phaseStepsCache,
       selectedTaskId: _selectedTaskId,
-      onOpenTask: (task) => setState(() {
-        _nav.add('task:${task.id}');
-        unawaited(_loadSteps(task.id));
-      }),
+      onOpenTask: (task) {
+        setState(() {
+          _nav.add('task:${task.id}');
+        });
+        // Opening a task always fetches fresh steps (deduped in-flight) so a
+        // prefetched or earlier snapshot can never freeze a running step.
+        unawaited(_loadSteps(task.id, force: true));
+      },
     );
   }
 
@@ -199,9 +245,19 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   // steps fetch (bounded, C-3 guarded)
   // ---------------------------------------------------------------------
 
+  /// Inspector/step-detail steps cache, keyed by task id. Filled only by
+  /// [_loadSteps] (fresh on every task open), never by the tree prefetch.
   final Map<String, List<TaskStepDetail>> _stepsCache = {};
+
+  /// Tree-only steps cache for phase grouping. The prefetch fills this so
+  /// its snapshot can never suppress or stale the inspector's fetch.
+  final Map<String, List<TaskStepDetail>> _phaseStepsCache = {};
+
   String? _stepsLoading;
-  String? _stepsError;
+
+  /// Per-task inspector error text (FQ-2): keyed by task id so one task's
+  /// failure never leaks into another task's inspector.
+  final Map<String, String> _stepsErrors = {};
   int _stepsGeneration = 0;
 
   /// Task ids the bounded phase prefetch already attempted (success or
@@ -210,35 +266,43 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   int _phaseGeneration = 0;
 
   /// Cap on the number of steps fetches the phase prefetch may issue in one
-  /// pass; keeps the drawer bounded on very large task lists.
+  /// pass; keeps the drawer bounded on very large task lists. Further passes
+  /// are re-armed one pass at a time.
   static const int _phasePrefetchLimit = 40;
 
   List<TaskStepDetail>? _stepsFor(String taskId) => _stepsCache[taskId];
 
-  /// Bounded, generation-guarded phase prefetch for the tree's phase
-  /// sub-groups (T2). listTasks rows carry no steps, so the tree can only
-  /// learn a task's phase from its steps fetch; this walks the tasks in the
-  /// drawer scope once (deduped against [_stepsCache] and
-  /// [_phaseAttempted]) and fills [_stepsCache] so the tree rebuilds with
-  /// phase heads. Failures are silent: the tree keeps its plain plan > task
-  /// layout. C-3 guard: bump [_phaseGeneration] discards in-flight results
-  /// after teardown.
-  Future<void> _prefetchPhaseSteps() async {
+  /// The currently scoped tasks, read from the live providers.
+  List<Task> _currentScopedTasks() {
     final session = ref.read(activeSessionProvider);
     final plans = ref.read(planProvider).plans;
     final hasProject = (session?.projectId ?? '').isNotEmpty;
     final knownSessions = hasProject
         ? ref.read(sessionProvider).sessions
         : const <Session>[];
-    final tasks = _scopedTasks(
+    return _scopedTasks(
       ref.read(taskProvider).tasks,
       plans,
       session: session,
       sessions: knownSessions,
     );
+  }
+
+  /// Bounded, generation-guarded phase prefetch for the tree's phase
+  /// sub-groups (T2). listTasks rows carry no steps, so the tree can only
+  /// learn a task's phase from its steps fetch; this walks the tasks in the
+  /// drawer scope once (deduped against [_phaseStepsCache] and
+  /// [_phaseAttempted]) and fills [_phaseStepsCache] so the tree rebuilds
+  /// with phase heads. Failures are silent: the tree keeps its plain
+  /// plan > task layout. C-3 guard: bump [_phaseGeneration] discards
+  /// in-flight results after teardown or a session switch.
+  Future<void> _prefetchPhaseSteps() async {
+    if (!mounted) return;
+    final tasks = _currentScopedTasks();
     final pending = <String>[];
     for (final t in tasks) {
-      if (_stepsCache.containsKey(t.id) || _phaseAttempted.contains(t.id)) {
+      if (_phaseStepsCache.containsKey(t.id) ||
+          _phaseAttempted.contains(t.id)) {
         continue;
       }
       if (pending.contains(t.id)) continue;
@@ -252,13 +316,13 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     for (final id in pending) {
       if (!mounted || gen != _phaseGeneration) return;
       _phaseAttempted.add(id);
-      if (_stepsCache.containsKey(id)) continue;
+      if (_phaseStepsCache.containsKey(id)) continue;
       try {
         final raw = await client.getTaskSteps(id);
         final steps = [for (final s in raw) TaskStepDetail.fromJson(s)]
           ..sort((a, b) => a.sequence.compareTo(b.sequence));
         if (!mounted || gen != _phaseGeneration) return;
-        _stepsCache[id] = steps;
+        _phaseStepsCache[id] = steps;
         changed = true;
       } catch (_) {
         // Phase data is best-effort; the plain tree stays (no error crash).
@@ -267,21 +331,35 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     }
     if (!mounted || gen != _phaseGeneration) return;
     if (changed) setState(() {});
+    // More ids than one pass allows: arm the next bounded pass.
+    final hasMore = _currentScopedTasks().any(
+      (t) =>
+          !_phaseStepsCache.containsKey(t.id) &&
+          !_phaseAttempted.contains(t.id),
+    );
+    if (hasMore) _schedulePhasePrefetch();
   }
 
-  /// One bounded steps fetch per task id: in-flight or cached returns
-  /// immediately, so rebuilds never storm the RPC (same contract as
-  /// tasks_detail.dart's hydration latch).
+  /// One bounded steps fetch per task id: an in-flight fetch for the same
+  /// task returns immediately, so rebuilds never storm the RPC (same
+  /// contract as tasks_detail.dart's hydration latch). Opening a task
+  /// passes [force] to always refetch fresh steps (prefetch never suppresses
+  /// this); a retry on an errored task refetches the same way.
   ///
   /// C-3 guard: the task id is captured at await entry; after the await,
   /// both apply paths discard when the generation moved (another fetch
-  /// superseded, or the pane was torn down — dispose bumps the
-  /// generation) or the inspector no longer shows this task.
-  Future<void> _loadSteps(String taskId) async {
-    if (_stepsCache.containsKey(taskId) || _stepsLoading == taskId) return;
+  /// superseded, a session switch, or the pane was torn down — dispose bumps
+  /// the generation) or the inspector no longer shows this task.
+  Future<void> _loadSteps(String taskId, {bool force = false}) async {
+    if (_stepsLoading == taskId) return;
+    if (!force &&
+        _stepsCache.containsKey(taskId) &&
+        !_stepsErrors.containsKey(taskId)) {
+      return;
+    }
     final gen = ++_stepsGeneration;
     _stepsLoading = taskId;
-    _stepsError = null;
+    _stepsErrors.remove(taskId);
     final client = ref.read(sdkClientProvider);
     try {
       final raw = await client.getTaskSteps(taskId);
@@ -290,13 +368,17 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
       if (!mounted || gen != _stepsGeneration) return;
       setState(() {
         _stepsLoading = null;
+        _stepsErrors.remove(taskId);
         _stepsCache[taskId] = steps;
+        // Mirror into the tree cache so prefetch skips an already-fetched
+        // task's phase data.
+        _phaseStepsCache[taskId] = steps;
       });
     } catch (e) {
       if (!mounted || gen != _stepsGeneration) return;
       setState(() {
         _stepsLoading = null;
-        _stepsError = 'steps unavailable: $e';
+        _stepsErrors[taskId] = 'steps unavailable: ${_uiErrorText(e)}';
       });
     }
   }
@@ -480,7 +562,9 @@ class _TreePaneState extends ConsumerState<_TreePane> {
               heading: group.heading,
               planState: group.state,
               tasks: group.tasks.where(_matches).toList(growable: false),
-              totalTaskCount: group.tasks.length,
+              // Done/total and the phase level come from the unfiltered
+              // group so a state filter never skews or collapses them.
+              allTasks: group.tasks,
               stepsByTask: widget.stepsByTask,
               selectedTaskId: widget.selectedTaskId,
               onOpenTask: widget.onOpenTask,
@@ -603,7 +687,7 @@ class _PlanGroup extends StatelessWidget {
     required this.heading,
     required this.planState,
     required this.tasks,
-    required this.totalTaskCount,
+    required this.allTasks,
     required this.stepsByTask,
     required this.selectedTaskId,
     required this.onOpenTask,
@@ -611,20 +695,31 @@ class _PlanGroup extends StatelessWidget {
 
   final String heading;
   final String planState;
+
+  /// Filtered task rows to render under this plan head.
   final List<Task> tasks;
-  final int totalTaskCount;
+
+  /// Unfiltered plan group: done/total and the phase level are computed from
+  /// this list so a state filter can never skew the count or collapse the
+  /// phase heads (FQ-9).
+  final List<Task> allTasks;
   final Map<String, List<TaskStepDetail>> stepsByTask;
   final String? selectedTaskId;
   final ValueChanged<Task> onOpenTask;
 
-  /// The distinct non-empty phases in a task's steps, in step order.
+  /// The distinct non-empty phases in a task's steps, in step order
+  /// (deduped case-insensitively, keeping the first raw label).
   static List<String> _phasesForTask(List<TaskStepDetail>? steps) {
     final out = <String>[];
     if (steps == null) return out;
+    final seen = <String>{};
     final ordered = _sortSteps(steps);
     for (final s in ordered) {
       final p = s.phase;
-      if (p != null && p.isNotEmpty && !out.contains(p)) out.add(p);
+      if (p == null || p.isEmpty) continue;
+      final key = _phaseKey(p);
+      if (key.isEmpty || !seen.add(key)) continue;
+      out.add(p);
     }
     return out;
   }
@@ -632,29 +727,36 @@ class _PlanGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    final done = tasks
+    final done = allTasks
         .where((t) => t.status.toLowerCase() == 'completed')
         .length;
+    final total = allTasks.length;
 
     // Phase sub-groups: collect each task's phases from the (best-effort,
     // cached) steps; a phase level appears only when >1 distinct phase
-    // across this plan group's tasks.
+    // across this plan group's full task list. Keys are normalized
+    // case-insensitively; the first raw label displays (UX-3).
     final phasesByTask = <String, List<String>>{};
-    final phases = <String>[];
-    for (final task in tasks) {
-      final taskPhases = _phasesForTask(stepsByTask[task.id]);
-      phasesByTask[task.id] = taskPhases;
-      for (final p in taskPhases) {
-        if (!phases.contains(p)) phases.add(p);
+    final phaseOrder = <String>[];
+    final phaseLabels = <String, String>{};
+    for (final task in allTasks) {
+      final taskKeys = <String>[];
+      for (final raw in _phasesForTask(stepsByTask[task.id])) {
+        final key = _phaseKey(raw);
+        if (key.isEmpty || taskKeys.contains(key)) continue;
+        taskKeys.add(key);
+        if (!phaseLabels.containsKey(key)) {
+          phaseLabels[key] = raw;
+          phaseOrder.add(key);
+        }
       }
+      phasesByTask[task.id] = taskKeys;
     }
-    final showPhases = phases.length > 1;
+    final showPhases = phaseOrder.length > 1;
     final phasedTaskIds = <String>{};
     if (showPhases) {
-      for (final task in tasks) {
-        if ((phasesByTask[task.id] ?? const []).isNotEmpty) {
-          phasedTaskIds.add(task.id);
-        }
+      for (final entry in phasesByTask.entries) {
+        if (entry.value.isNotEmpty) phasedTaskIds.add(entry.key);
       }
     }
 
@@ -686,7 +788,7 @@ class _PlanGroup extends StatelessWidget {
               ],
               const SizedBox(width: 6),
               Text(
-                '$done/$totalTaskCount done',
+                '$done/$total done',
                 style: CyberpunkTypography.bodySmall.copyWith(
                   color: palette.textMuted,
                   fontSize: 10,
@@ -710,27 +812,25 @@ class _PlanGroup extends StatelessWidget {
             )
           else if (!showPhases)
             for (final task in tasks) _taskRow(task)
-          else ...[
-            // phase heads with their tasks nested; a task whose steps span
-            // phases appears under each phase it touches.
-            for (final phase in phases)
-              if (tasks.any(
-                (t) => (phasesByTask[t.id] ?? const []).contains(phase),
-              ))
-                Column(
-                  key: ValueKey('drawer-phase-group-${phase.toLowerCase()}'),
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _PhaseHead(phase: phase),
-                    for (final task in tasks)
-                      if ((phasesByTask[task.id] ?? const []).contains(phase))
-                        _taskRow(task, nested: true, phase: phase),
-                  ],
-                ),
+          else ...{
+            // phase heads from the full group; nested rows respect the
+            // state filter, but a filter never removes a phase head. A task
+            // whose steps span phases appears under each phase it touches.
+            for (final phaseKey in phaseOrder)
+              Column(
+                key: ValueKey('drawer-phase-group-$phaseKey'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _PhaseHead(phase: phaseLabels[phaseKey]!),
+                  for (final task in tasks)
+                    if ((phasesByTask[task.id] ?? const []).contains(phaseKey))
+                      _taskRow(task, nested: true, phase: phaseKey),
+                ],
+              ),
             // tasks with no phase on their steps stay visible at plan level.
             for (final task in tasks)
               if (!phasedTaskIds.contains(task.id)) _taskRow(task),
-          ],
+          },
         ],
       ),
     );
@@ -745,7 +845,7 @@ class _PlanGroup extends StatelessWidget {
   Widget _taskRow(Task task, {bool nested = false, String? phase}) {
     final key = phase == null
         ? ValueKey('drawer-task-row-${task.id}')
-        : ValueKey('drawer-task-row-${task.id}-${phase.toLowerCase()}');
+        : ValueKey('drawer-task-row-${task.id}-$phase');
     return _TaskRow(
       key: key,
       task: task,
@@ -766,30 +866,33 @@ class _PhaseHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    return Padding(
-      padding: const EdgeInsets.only(left: 20, top: 2, bottom: 2),
-      child: Row(
-        key: ValueKey('drawer-phase-head-${phase.toLowerCase()}'),
-        children: [
-          Icon(
-            Icons.subdirectory_arrow_right,
-            size: 11,
-            color: palette.textMuted,
-          ),
-          const SizedBox(width: 3),
-          Expanded(
-            child: Text(
-              phase.toLowerCase(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: palette.primary,
-                fontSize: 10,
-                fontFamily: 'monospace',
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 20, top: 2, bottom: 2),
+        child: Row(
+          key: ValueKey('drawer-phase-head-${_phaseKey(phase)}'),
+          children: [
+            Icon(
+              Icons.subdirectory_arrow_right,
+              size: 11,
+              color: palette.textMuted,
+            ),
+            const SizedBox(width: 3),
+            Expanded(
+              child: Text(
+                _phaseKey(phase),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: palette.primary,
+                  fontSize: 10,
+                  fontFamily: 'monospace',
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1356,6 +1459,37 @@ String _fmtResultSize(int bytes) {
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)}mb';
 }
 
+/// User-facing error text for fetch failures: keeps the daemon message and
+/// HTTP status but strips exception wrapper classes (`SdkApiException:`,
+/// `Exception:`, dio's multi-line detail) so banners never leak raw wrappers.
+String _uiErrorText(Object error) {
+  if (error is SdkApiException) {
+    final message = error.message.trim();
+    if (message.isEmpty) {
+      return error.statusCode > 0
+          ? 'HTTP ${error.statusCode}'
+          : 'request failed';
+    }
+    return error.statusCode > 0
+        ? '$message (HTTP ${error.statusCode})'
+        : message;
+  }
+  var text = '$error'.trim();
+  final newline = text.indexOf('\n');
+  if (newline >= 0) text = text.substring(0, newline).trim();
+  final wrapper = RegExp(
+    r'^(?:[A-Za-z_][A-Za-z0-9_.]*)?(?:Exception|Error)\b[^:]*:\s*',
+  ).firstMatch(text);
+  if (wrapper != null) text = text.substring(wrapper.end).trim();
+  if (text.isEmpty) return 'request failed';
+  return text;
+}
+
+/// Case-insensitive phase identity used for grouping and widget keys (UX-3):
+/// phases differing only by case collapse into one group while the first raw
+/// label is kept for display.
+String _phaseKey(String phase) => phase.trim().toLowerCase();
+
 /// review verdict chip (`approved` green / `rejected` red / `needs_info`
 /// warning).
 class _VerdictChip extends StatelessWidget {
@@ -1395,16 +1529,8 @@ class _VerdictChip extends StatelessWidget {
 // ===========================================================================
 
 class _StepDetailPane extends ConsumerStatefulWidget {
-  const _StepDetailPane({
-    super.key,
-    required this.taskId,
-    required this.step,
-    required this.onBack,
-  });
+  const _StepDetailPane({super.key, required this.step, required this.onBack});
 
-  /// The task the step belongs to. Attribution of tool calls is per-step now,
-  /// so the timeline fetches by step id (not the task's sessions).
-  final String taskId;
   final TaskStepDetail step;
   final VoidCallback onBack;
 
@@ -1503,7 +1629,7 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
       if (!mounted || gen != _toolsGeneration) return;
       setState(() {
         _toolsLoading = false;
-        _toolsError = '$e';
+        _toolsError = _uiErrorText(e);
       });
     }
   }
@@ -1692,13 +1818,23 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
       return const LoadingNote('loading tool calls');
     }
     if (_toolsError != null) {
-      return Text(
-        'tool calls unavailable: $_toolsError',
-        key: const ValueKey('drawer-step-tool-calls-unavailable'),
-        style: CyberpunkTypography.bodySmall.copyWith(
-          color: palette.textMuted,
-          fontSize: 11,
-        ),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'tool calls unavailable: $_toolsError',
+            key: const ValueKey('drawer-step-tool-calls-unavailable'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: palette.textMuted,
+              fontSize: 11,
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('drawer-step-tool-calls-retry'),
+            onPressed: () => unawaited(_loadToolCalls()),
+            child: const Text('retry', style: CyberpunkTypography.bodySmall),
+          ),
+        ],
       );
     }
     final calls = _toolRows;
@@ -1747,10 +1883,15 @@ class _ToolCallRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
     final err = call.hasError;
+    // Session-fallback ledger rows carry result_size=0/duration_ms=0 as
+    // "not measured" (FQ-10): render the placeholder instead of a measured
+    // 0b / 0ms when both are zero and there is no error.
+    final measured = call.resultSize > 0 || call.durationMs > 0;
     final meta = [
-      '→ ${_fmtResultSize(call.resultSize)}',
-      _fmtToolDuration(call.durationMs),
+      if (measured) '→ ${_fmtResultSize(call.resultSize)}',
+      if (measured) _fmtToolDuration(call.durationMs),
       if (err) call.error,
+      if (!measured && !err) '-',
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.only(bottom: 5),
@@ -1786,12 +1927,16 @@ class _ToolCallRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 5),
-                    Text(
-                      call.tool.isEmpty ? '?' : call.tool,
-                      style: CyberpunkTypography.bodySmall.copyWith(
-                        color: palette.primary,
-                        fontSize: 11,
-                        fontFamily: 'monospace',
+                    Flexible(
+                      child: Text(
+                        call.tool.isEmpty ? '?' : call.tool,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: palette.primary,
+                          fontSize: 11,
+                          fontFamily: 'monospace',
+                        ),
                       ),
                     ),
                     if (call.argsSummary.isNotEmpty) ...[

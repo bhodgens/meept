@@ -149,9 +149,16 @@ class TaskStepDetail {
   final List<StepToolCall> toolCalls;
 
   /// Whether this step is in an active execution state (live duration).
+  ///
+  /// The daemon stamps `started_at` when a step is dispatched
+  /// (`StepScheduled`), so an executing step is briefly `scheduled` with a
+  /// start stamp. That counts as active; a `scheduled` step without a
+  /// `started_at` (not yet dispatched) stays inactive like pending.
   bool get isRunning {
     final s = status.toLowerCase();
-    return s == 'running' || s == 'executing' || s == 'testing';
+    if (s == 'running' || s == 'executing' || s == 'testing') return true;
+    if (s == 'scheduled') return startedAt != null;
+    return false;
   }
 
   /// Wall-clock execution duration for terminal steps:
