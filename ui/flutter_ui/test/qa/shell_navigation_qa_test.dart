@@ -496,7 +496,7 @@ void main() {
         tester,
         size: const Size(1100, 900),
       );
-      // Toggle once to fire the yield rule at <1200.
+      // Toggle once to fire the yield rule below the threshold.
       await tester.tap(find.byTooltip('context drawer'));
       await tester.pump();
       await tester.tap(find.byTooltip('context drawer'));
