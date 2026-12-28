@@ -303,8 +303,10 @@ EOF
       fi
     done
 
-    # Create a temporary documentation template
-    local temp_doc="/tmp/feature-doc-${feature}.md"
+    # Create a temporary documentation template (honours TMPDIR; never bare
+    # /tmp, per the owner scratch rule).
+    local temp_doc
+    temp_doc="$(mktemp "${TMPDIR:-/tmp}/feature-doc-${feature}.XXXXXX")"
     cat > "$temp_doc" << EOF
 # $(capitalize_first "$feature")
 
@@ -369,13 +371,9 @@ Output the documentation in markdown format." \
     echo "   4. Re-run commit: git commit"
     echo ""
 
-    # Open the file for review if possible
-    if command -v open &> /dev/null; then
-      open "$temp_doc" 2>/dev/null || true
-    elif command -v xdg-open &> /dev/null; then
-      xdg-open "$temp_doc" 2>/dev/null || true
-    fi
-
+    # Do not auto-open the draft in a GUI app from a git hook: committing
+    # must not pop a window (and non-interactive callers have no window to
+    # use). The path is printed above for manual review.
     return 0
   fi
 
