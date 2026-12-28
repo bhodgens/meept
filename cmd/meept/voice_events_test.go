@@ -62,7 +62,7 @@ func TestVoiceEventRenderKinds(t *testing.T) {
 		{voiceEventRow{Kind: "prompt_released", At: "2026-11-11T10:00:09Z", Text: "next question"},
 			"10:00:09 released: next question"},
 		// Unknown kinds pass through the raw kind (future-proof).
-		{voiceEventRow{Kind: "floor_released", At: "short"}, "short floor_released"},
+		{voiceEventRow{Kind: "future_kind", At: "short"}, "short future_kind"},
 		// New attribution kinds (additive): haru self-text speech and
 		// the permanent STT failure surface with their own lines.
 		{voiceEventRow{Kind: "haru_said", At: "2026-11-11T10:00:10Z", Text: "hey! hi!"},
@@ -97,6 +97,53 @@ func TestVoiceEventRenderKinds(t *testing.T) {
 	for _, c := range cases {
 		if got := voiceEventRender(c.ev); got != c.want {
 			t.Errorf("render(%s) = %q, want %q", c.ev.Kind, got, c.want)
+		}
+	}
+}
+
+// TestVoiceEventRenderLinkTurnKinds pins the link turn-taking telemetry
+// kinds the coordinator emits through emitLocked (internal/voice/link.go):
+// the floor lifecycle, the T-HR5 park deferrals, the #130/#143 backchannel
+// soften/drop, and the margin re-arm. Every one used to fall through to the
+// raw-kind default, so an operator watching a link call saw "park_flush_
+// deferred" instead of WHY the peer's prompt had not flushed yet.
+//
+// Red-proof: deleting the corresponding cases in voiceEventRender drops the
+// row to the raw-kind fallback and this table REDs.
+func TestVoiceEventRenderLinkTurnKinds(t *testing.T) {
+	cases := []struct {
+		ev   voiceEventRow
+		want string
+	}{
+		// Floor lifecycle (C-14 ring kinds). Reason names the edge:
+		// drained | margin; the watchdog fire carries its own kind.
+		{voiceEventRow{Kind: "floor_released", At: "2026-12-28T10:00:01Z", Reason: "drained"},
+			"10:00:01 floor released (drained)"},
+		{voiceEventRow{Kind: "floor_released", At: "2026-12-28T10:00:01Z", Reason: "Margin"},
+			"10:00:01 floor released (margin)"},
+		{voiceEventRow{Kind: "floor_released", At: "2026-12-28T10:00:01Z"},
+			"10:00:01 floor released (unknown)"},
+		{voiceEventRow{Kind: "floor_watchdog", At: "2026-12-28T10:00:02Z", Reason: "floor_watchdog"},
+			"10:00:02 floor released (watchdog: holder chain hung)"},
+		{voiceEventRow{Kind: "floor_release_deferred", At: "2026-12-28T10:00:03Z", Reason: "margin"},
+			"10:00:03 floor release deferred (margin): holder chained"},
+		// Hard-serialization park deferrals (#129 T-HR5).
+		{voiceEventRow{Kind: "park_flush_deferred", At: "2026-12-28T10:00:04Z", Reason: "floor_watchdog"},
+			"10:00:04 park flush deferred (floor_watchdog): waiting on a proven drain"},
+		{voiceEventRow{Kind: "park_flush_released", At: "2026-12-28T10:00:05Z", Reason: "drained"},
+			"10:00:05 park flush released (drained)"},
+		{voiceEventRow{Kind: "margin_rearmed", At: "2026-12-28T10:00:06Z"},
+			"10:00:06 margin re-armed (tail still audible)"},
+		// Backchannel soften (#130/#143) and the T-HR6 guard drop.
+		{voiceEventRow{Kind: "backchannel_softened", At: "2026-12-28T10:00:07Z", Reason: "margin"},
+			"10:00:07 backchannel softened (margin): short prompt held"},
+		{voiceEventRow{Kind: "backchannel_dropped", At: "2026-12-28T10:00:08Z", Reason: "peer_holds_floor"},
+			"10:00:08 backchannel dropped (peer_holds_floor): short prompt"},
+	}
+	for _, c := range cases {
+		if got := voiceEventRender(c.ev); got != c.want {
+			t.Errorf("voiceEventRender(%s, reason=%q) = %q, want %q (link turn CLI branch, lowercase rule)",
+				c.ev.Kind, c.ev.Reason, got, c.want)
 		}
 	}
 }
