@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/plans/plans_tab.dart';
 import 'package:meept_ui/models/api_models.dart';
+import 'package:meept_ui/providers/plans_surface_providers.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
@@ -244,4 +245,53 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group(
+    'E-3: a selection outside the project never substitutes another plan',
+    () {
+      testWidgets('a stale selection renders the explicit missing state', (
+        tester,
+      ) async {
+        final client = _PlansStubClient();
+        await _pump(
+          tester,
+          client,
+          overrides: [
+            selectedPlanIdProvider.overrideWith((ref) => 'ghost-plan'),
+          ],
+        );
+
+        final pane = find.byKey(const ValueKey('plans-detail-pane'));
+        expect(
+          find.descendant(
+            of: pane,
+            matching: find.text('selection not in this project'),
+          ),
+          findsOneWidget,
+          reason:
+              'a plan id that is not in the fetched rows must say so instead '
+              'of rendering plans.first under the operator selection',
+        );
+        expect(
+          find.descendant(of: pane, matching: find.text('voice latency audit')),
+          findsNothing,
+          reason:
+              'the previous bug rendered plans.first (another plan\'s phases, '
+              'artifacts and gates) under the stale selection',
+        );
+
+        // The state offers a route back to a real selection.
+        await tester.tap(
+          find.byKey(const ValueKey('plans-detail-select-first')),
+        );
+        await tester.pump();
+        expect(
+          find.descendant(of: pane, matching: find.text('voice latency audit')),
+          findsWidgets,
+          reason: 'selecting the first plan restores a real detail body',
+        );
+        expect(tester.takeException(), isNull);
+      });
+    },
+  );
 }

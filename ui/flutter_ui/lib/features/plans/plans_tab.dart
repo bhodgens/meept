@@ -1659,7 +1659,8 @@ class _DetailChevronPane extends ConsumerWidget {
 class _DetailPaneBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final plans = ref.watch(plansForProjectProvider).value ?? const <PlanRow>[];
+    final plansState = ref.watch(plansForProjectProvider);
+    final plans = plansState.value ?? const <PlanRow>[];
     final rollup = ref.watch(planUsageRollupProvider).value;
     final sessionId = ref.watch(activeSessionProvider)?.id;
     final selected = ref.watch(selectedPlanIdProvider);
@@ -1673,7 +1674,19 @@ class _DetailPaneBody extends ConsumerWidget {
         }
       }
     }
-    row ??= plans.isEmpty ? null : plans.first;
+    // E-3: a selection that is not in THIS project's fetched list
+    // (deleted plan, renamed/moved project, or a cross-project search
+    // landing) used to fall through to `plans.first`, silently rendering
+    // a DIFFERENT plan's phases, artifacts and gate cards under the
+    // operator's selection. Render an explicit state instead. No
+    // selection at all still defaults to the first row (mockup
+    // behaviour), and while the plans are still loading nothing is
+    // claimed either way.
+    final selectionMissing =
+        selected != null && plansState.hasValue && row == null;
+    if (selected == null) {
+      row = plans.isEmpty ? null : plans.first;
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1691,7 +1704,44 @@ class _DetailPaneBody extends ConsumerWidget {
         // states) live in tasks.db and render above the plans.db detail,
         // distinct surfaces — preserved from the pre-rebuild tab.
         _TaskGateSection(sessionId: sessionId),
-        if (row == null)
+        if (selectionMissing)
+          Padding(
+            key: const ValueKey('plans-detail-selection-missing'),
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'selection not in this project',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.yellowWarning,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'the selected plan is not in this project (deleted, '
+                  'moved, or found in another project) - nothing is shown '
+                  'in its place',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.midGray,
+                  ),
+                ),
+                if (plans.isNotEmpty)
+                  TextButton(
+                    key: const ValueKey('plans-detail-select-first'),
+                    onPressed: () {
+                      ref.read(selectedPlanIdProvider.notifier).state =
+                          plans.first.plan.id;
+                    },
+                    child: const Text(
+                      'select first plan',
+                      style: CyberpunkTypography.bodySmall,
+                    ),
+                  ),
+              ],
+            ),
+          )
+        else if (row == null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 20),
             child: Text(
