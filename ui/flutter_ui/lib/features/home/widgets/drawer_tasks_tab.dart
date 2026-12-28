@@ -53,10 +53,27 @@ class DrawerTasksTabBody extends ConsumerStatefulWidget {
 
 class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   /// Drill-down stack: empty = tree pane; 'task:<id>' = task inspector;
-  /// 'step:<taskId>:<seq>' = step evidence detail. Escape pops one level;
-  /// a task click pushes level 2; a step click pushes level 3. NOT a
-  /// modal — the pane content swaps in place (drawer idiom).
+  /// 'step:<taskId>:<stepId>' = step evidence detail (FQ-8: keyed by step
+  /// id, never by sequence, so duplicate/legacy sequence values can never
+  /// collide or misroute). Escape pops one level; a task click pushes
+  /// level 2; a step click pushes level 3. NOT a modal — the pane content
+  /// swaps in place (drawer idiom).
   final List<String> _nav = [];
+
+  /// Stable per-task focus nodes for the tree rows (UX-5): kept on the
+  /// drawer state so a phase-prefetch rebuild that reparents a row can
+  /// re-request focus on the same task after the frame.
+  final Map<String, FocusNode> _taskRowFocusNodes = {};
+
+  /// Bounded live refresh while an open pane shows an active step (FQ-5):
+  /// polls the OPEN task's steps every [_liveRefreshInterval] so a step that
+  /// finishes on the daemon stops ticking as running. Armed only while a
+  /// visible pane renders an active step; cancelled when no active step
+  /// remains, on back/nav, on session switch, and on dispose.
+  Timer? _liveRefreshTimer;
+  String? _liveRefreshTaskId;
+  bool _liveVisible = true;
+  static const Duration _liveRefreshInterval = Duration(seconds: 5);
 
   /// Activation timer for the tree's phase prefetch (POL-05
   /// activation-timer idiom, same shape as context_drawer.dart's
@@ -88,6 +105,11 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   void _resetForSessionSwitch() {
     _phaseTimer?.cancel();
     _phaseTimer = null;
+    _stopLiveRefresh();
+    for (final node in _taskRowFocusNodes.values) {
+      node.dispose();
+    }
+    _taskRowFocusNodes.clear();
     _phaseGeneration++;
     _stepsGeneration++;
     _phaseStepsCache.clear();
@@ -160,16 +182,18 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
 
     // Drill-down levels replace the pane content (breadcrumb back, not a
     // modal), matching the drawer idiom.
+    final visible = TickerMode.valuesOf(context).enabled;
     for (final entry in _nav.reversed) {
       if (entry.startsWith('step:')) {
-        final parts = entry.split(':');
-        final seq = int.tryParse(parts.elementAtOrNull(2) ?? '') ?? -1;
+        final parsed = _parseStepNav(entry);
+        if (parsed == null) continue;
         final step = _stepsFor(
-          parts[1],
-        )?.where((s) => s.sequence == seq).firstOrNull;
+          parsed.$1,
+        )?.where((s) => s.id == parsed.$2).firstOrNull;
         if (step != null) {
+          _syncLiveRefresh(parsed.$1, visible: visible);
           return _StepDetailPane(
-            key: ValueKey('drawer-tasks-step-$seq'),
+            key: ValueKey('drawer-tasks-step-${step.id}'),
             step: step,
             onBack: () => setState(() {
               if (_nav.isNotEmpty) _nav.removeLast();
@@ -182,24 +206,28 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
         final id = entry.substring(5);
         final task = tasks.where((t) => t.id == id).firstOrNull;
         if (task != null) {
+          _syncLiveRefresh(id, visible: visible);
           return _TaskInspectorPane(
             key: const ValueKey('drawer-tasks-inspector'),
             task: task,
             plan: _planForTask(plans, task),
             steps: _stepsFor(id),
-            stepsLoading: _stepsLoading == id,
+            stepsLoading: _stepsLoading == id && _stepsFor(id) == null,
             stepsError: _stepsErrors[id],
             onBack: () => setState(() {
               if (_nav.isNotEmpty) _nav.removeLast();
             }),
             onOpenStep: (s) =>
-                setState(() => _nav.add('step:${task.id}:${s.sequence}')),
+                setState(() => _nav.add('step:${task.id}:${s.id}')),
             onRetrySteps: () => unawaited(_loadSteps(id, force: true)),
           );
         }
         continue;
       }
     }
+
+    // Tree pane: no open task pane to refresh (cancels any live poll).
+    _stopLiveRefresh();
 
     if (tasks.isEmpty) {
       return Text(
@@ -220,6 +248,7 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
       plans: plans,
       stepsByTask: _phaseStepsCache,
       selectedTaskId: _selectedTaskId,
+      rowFocusNodes: _taskRowFocusNodes,
       onOpenTask: (task) {
         setState(() {
           _nav.add('task:${task.id}');
@@ -235,8 +264,88 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   /// on the tree pane or when a step detail is on top).
   String? get _selectedTaskId {
     for (final entry in _nav.reversed) {
-      if (entry.startsWith('step:')) return entry.split(':')[1];
+      if (entry.startsWith('step:')) return _parseStepNav(entry)?.$1;
       if (entry.startsWith('task:')) return entry.substring(5);
+    }
+    return null;
+  }
+
+  /// Parse a step nav entry `step:<taskId>:<stepId>` (the step id may itself
+  /// contain colons, so only the first separator splits).
+  static (String, String)? _parseStepNav(String entry) {
+    final rest = entry.substring(5);
+    final sep = rest.indexOf(':');
+    if (sep <= 0) return null;
+    return (rest.substring(0, sep), rest.substring(sep + 1));
+  }
+
+  // ---------------------------------------------------------------------
+  // bounded live refresh (FQ-5)
+  // ---------------------------------------------------------------------
+
+  bool _hasActiveStep(List<TaskStepDetail>? steps) {
+    if (steps == null) return false;
+    for (final s in steps) {
+      if (s.completedAt == null && s.isRunning && s.startedAt != null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Arm/keep the 5s live refresh only while a visible open pane (inspector
+  /// or step detail) is showing an active step for [taskId]; otherwise stop
+  /// it. Called from build so navigation/back and a terminal refresh cancel
+  /// the timer without extra bookkeeping.
+  void _syncLiveRefresh(String taskId, {required bool visible}) {
+    final shouldRun = visible && _hasActiveStep(_stepsFor(taskId));
+    if (shouldRun) {
+      _liveRefreshTaskId = taskId;
+      _liveVisible = true;
+      _liveRefreshTimer ??= Timer.periodic(
+        _liveRefreshInterval,
+        (_) => _onLiveRefreshTick(),
+      );
+    } else {
+      _stopLiveRefresh();
+    }
+  }
+
+  void _stopLiveRefresh() {
+    _liveRefreshTimer?.cancel();
+    _liveRefreshTimer = null;
+    _liveRefreshTaskId = null;
+    _liveVisible = false;
+  }
+
+  void _onLiveRefreshTick() {
+    if (!mounted) {
+      _stopLiveRefresh();
+      return;
+    }
+    final taskId = _liveRefreshTaskId;
+    if (taskId == null || !_liveVisible) {
+      _stopLiveRefresh();
+      return;
+    }
+    if (!TickerMode.valuesOf(context).enabled || _selectedTaskId != taskId) {
+      _stopLiveRefresh();
+      return;
+    }
+    if (!_hasActiveStep(_stepsFor(taskId))) {
+      _stopLiveRefresh();
+      return;
+    }
+    // Silent single-flight refresh: keeps the pane painted and never turns
+    // a transient poll failure into an error banner.
+    unawaited(_loadSteps(taskId, force: true, silent: true));
+  }
+
+  String? _focusedTaskId() {
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null) return null;
+    for (final entry in _taskRowFocusNodes.entries) {
+      if (identical(entry.value, primary)) return entry.key;
     }
     return null;
   }
@@ -312,6 +421,7 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     if (pending.isEmpty) return;
     final gen = ++_phaseGeneration;
     final client = ref.read(sdkClientProvider);
+    final focusedTaskId = _focusedTaskId();
     var changed = false;
     for (final id in pending) {
       if (!mounted || gen != _phaseGeneration) return;
@@ -330,7 +440,20 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
       }
     }
     if (!mounted || gen != _phaseGeneration) return;
-    if (changed) setState(() {});
+    if (changed) {
+      setState(() {});
+      // UX-5: the phase insert reparents task rows (the stable row key keeps
+      // identity where possible, but a reparent swaps the element). Restore
+      // keyboard focus onto the same task row after the frame, best-effort.
+      if (focusedTaskId != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final node = _taskRowFocusNodes[focusedTaskId];
+          if (node == null || node.context == null) return;
+          if (!node.hasFocus) node.requestFocus();
+        });
+      }
+    }
     // More ids than one pass allows: arm the next bounded pass.
     final hasMore = _currentScopedTasks().any(
       (t) =>
@@ -350,7 +473,11 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   /// both apply paths discard when the generation moved (another fetch
   /// superseded, a session switch, or the pane was torn down — dispose bumps
   /// the generation) or the inspector no longer shows this task.
-  Future<void> _loadSteps(String taskId, {bool force = false}) async {
+  Future<void> _loadSteps(
+    String taskId, {
+    bool force = false,
+    bool silent = false,
+  }) async {
     if (_stepsLoading == taskId) return;
     if (!force &&
         _stepsCache.containsKey(taskId) &&
@@ -359,7 +486,7 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     }
     final gen = ++_stepsGeneration;
     _stepsLoading = taskId;
-    _stepsErrors.remove(taskId);
+    if (!silent) _stepsErrors.remove(taskId);
     final client = ref.read(sdkClientProvider);
     try {
       final raw = await client.getTaskSteps(taskId);
@@ -378,7 +505,11 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
       if (!mounted || gen != _stepsGeneration) return;
       setState(() {
         _stepsLoading = null;
-        _stepsErrors[taskId] = 'steps unavailable: ${_uiErrorText(e)}';
+        // A silent live-refresh failure keeps the last rendered steps (and
+        // any existing error); only user-driven fetches surface an error.
+        if (!silent) {
+          _stepsErrors[taskId] = 'steps unavailable: ${_uiErrorText(e)}';
+        }
       });
     }
   }
@@ -390,6 +521,11 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     _phaseGeneration++;
     _phaseTimer?.cancel();
     _phaseTimer = null;
+    _stopLiveRefresh();
+    for (final node in _taskRowFocusNodes.values) {
+      node.dispose();
+    }
+    _taskRowFocusNodes.clear();
     super.dispose();
   }
 
@@ -476,6 +612,7 @@ class _TreePane extends ConsumerStatefulWidget {
     required this.plans,
     required this.stepsByTask,
     required this.selectedTaskId,
+    required this.rowFocusNodes,
     required this.onOpenTask,
   });
 
@@ -487,6 +624,9 @@ class _TreePane extends ConsumerStatefulWidget {
   /// plan > task tree.
   final Map<String, List<TaskStepDetail>> stepsByTask;
   final String? selectedTaskId;
+
+  /// Stable per-task focus nodes owned by the drawer state (UX-5).
+  final Map<String, FocusNode> rowFocusNodes;
   final ValueChanged<Task> onOpenTask;
 
   @override
@@ -567,6 +707,7 @@ class _TreePaneState extends ConsumerState<_TreePane> {
               allTasks: group.tasks,
               stepsByTask: widget.stepsByTask,
               selectedTaskId: widget.selectedTaskId,
+              rowFocusNodes: widget.rowFocusNodes,
               onOpenTask: widget.onOpenTask,
             ),
       ],
@@ -690,6 +831,7 @@ class _PlanGroup extends StatelessWidget {
     required this.allTasks,
     required this.stepsByTask,
     required this.selectedTaskId,
+    required this.rowFocusNodes,
     required this.onOpenTask,
   });
 
@@ -705,6 +847,7 @@ class _PlanGroup extends StatelessWidget {
   final List<Task> allTasks;
   final Map<String, List<TaskStepDetail>> stepsByTask;
   final String? selectedTaskId;
+  final Map<String, FocusNode> rowFocusNodes;
   final ValueChanged<Task> onOpenTask;
 
   /// The distinct non-empty phases in a task's steps, in step order
@@ -814,8 +957,10 @@ class _PlanGroup extends StatelessWidget {
             for (final task in tasks) _taskRow(task)
           else ...{
             // phase heads from the full group; nested rows respect the
-            // state filter, but a filter never removes a phase head. A task
-            // whose steps span phases appears under each phase it touches.
+            // state filter, but a filter never removes a phase head. UX-4:
+            // each task renders ONCE, under the first phase it touches
+            // (phasesByTask is in step-sequence order), so a multi-phase
+            // task never duplicates its button/tab stop/semantics node.
             for (final phaseKey in phaseOrder)
               Column(
                 key: ValueKey('drawer-phase-group-$phaseKey'),
@@ -823,8 +968,8 @@ class _PlanGroup extends StatelessWidget {
                 children: [
                   _PhaseHead(phase: phaseLabels[phaseKey]!),
                   for (final task in tasks)
-                    if ((phasesByTask[task.id] ?? const []).contains(phaseKey))
-                      _taskRow(task, nested: true, phase: phaseKey),
+                    if ((phasesByTask[task.id]?.firstOrNull) == phaseKey)
+                      _taskRow(task, nested: true),
                 ],
               ),
             // tasks with no phase on their steps stay visible at plan level.
@@ -842,15 +987,19 @@ class _PlanGroup extends StatelessWidget {
     return copy;
   }
 
-  Widget _taskRow(Task task, {bool nested = false, String? phase}) {
-    final key = phase == null
-        ? ValueKey('drawer-task-row-${task.id}')
-        : ValueKey('drawer-task-row-${task.id}-$phase');
+  Widget _taskRow(Task task, {bool nested = false}) {
+    // UX-5: the row key is the stable task id regardless of phase nesting
+    // (the phase wrapper Column carries the phase key instead), so the
+    // phase insert never swaps the row's identity.
     return _TaskRow(
-      key: key,
+      key: ValueKey('drawer-task-row-${task.id}'),
       task: task,
       nested: nested,
       selected: task.id == selectedTaskId,
+      focusNode: rowFocusNodes.putIfAbsent(
+        task.id,
+        () => FocusNode(debugLabel: 'drawer-task-row-${task.id}'),
+      ),
       onTap: () => onOpenTask(task),
     );
   }
@@ -906,12 +1055,14 @@ class _TaskRow extends StatelessWidget {
     required this.task,
     required this.selected,
     required this.onTap,
+    this.focusNode,
     this.nested = false,
   });
 
   final Task task;
   final bool selected;
   final VoidCallback onTap;
+  final FocusNode? focusNode;
 
   /// True when the row is nested under a phase sub-group head.
   final bool nested;
@@ -926,6 +1077,7 @@ class _TaskRow extends StatelessWidget {
         type: MaterialType.transparency,
         child: InkWell(
           onTap: onTap,
+          focusNode: focusNode,
           borderRadius: BorderRadius.circular(4),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
@@ -1248,7 +1400,7 @@ class _TaskInspectorPane extends StatelessWidget {
         else
           for (final step in steps!)
             _InspectorStepRow(
-              key: ValueKey('drawer-step-row-${step.sequence}'),
+              key: ValueKey('drawer-step-row-${step.id}'),
               step: step,
               onTap: () => onOpenStep(step),
             ),
@@ -1354,7 +1506,7 @@ class _InspectorStepRow extends StatelessWidget {
                 ],
                 const SizedBox(width: 6),
                 _StepDurationText(
-                  key: ValueKey('drawer-step-duration-${step.sequence}'),
+                  key: ValueKey('drawer-step-duration-${step.id}'),
                   step: step,
                   style: CyberpunkTypography.bodySmall.copyWith(
                     color: palette.textMuted,

@@ -664,7 +664,10 @@ void main() {
       await tester.tap(find.text('build mock daemon'));
       await tester.pump();
       await tester.pump();
-      expect(find.byKey(const ValueKey('drawer-tasks-step-0')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('drawer-tasks-step-step-qa-1-1')),
+        findsOneWidget,
+      );
       // Owner copy rule: hyphens, not em-dashes.
       expect(find.text('step 0 - build mock daemon'), findsOneWidget);
     });
