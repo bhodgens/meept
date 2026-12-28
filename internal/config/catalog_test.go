@@ -178,12 +178,13 @@ func TestCatalogN8nEntry(t *testing.T) {
 	if found.Type != "http" {
 		t.Errorf("type = %q, want http (streamable HTTP JSON-RPC endpoint)", found.Type)
 	}
-	if found.URL != "http://n8n:5678/mcp-server/http" {
-		t.Errorf("url = %q, want http://n8n:5678/mcp-server/http (n8n built-in instance MCP endpoint; live acceptance replaces host in the user tier)", found.URL)
+	if found.URL != "http://localhost:5678/mcp-server/http" {
+		t.Errorf("url = %q, want http://localhost:5678/mcp-server/http (n8n default local port; machine-specific hosts belong in the user tier, never the repo catalog)", found.URL)
 	}
-	// Issue #328: the shipped url is a LAN host, so the entry must carry
-	// the per-entry SSRF knob — without allow_private the http transport
-	// refuses the target even when the operator enables the entry.
+	// Issue #328: real deployments are commonly LAN-hosted, so the entry
+	// must carry the per-entry SSRF knob — without allow_private the http
+	// transport refuses such targets even when the operator enables the
+	// entry.
 	if !found.AllowPrivate {
 		t.Error("n8n entry must set allow_private: true (LAN-hosted self-hosted instance; see issue #328)")
 	}

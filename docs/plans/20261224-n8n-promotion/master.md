@@ -20,7 +20,9 @@
   bridge branch, an n8n MCP catalog entry (execute-only for agents), the
   callback-conformance proof for the meept webhook trigger route, docs and
   skills. No live n8n instance is needed to build; the live-acceptance leaf
-  is parked on the `~/plans/n8n-lxc` tree.
+  runs on demand whenever an operator has a real instance available (the
+  leaf is environment-neutral: it takes an instance URL + tokens as inputs,
+  never a baked-in host).
 
 ## Goal
 
@@ -84,7 +86,7 @@ Enterprise-only and MUST NOT be assumed.
 ```
 // package n8n  (internal/integrations/n8n)
 type Config struct {
-    BaseURL   string        // instance root, e.g. http://10.9.8.47:5678
+    BaseURL   string        // instance root, e.g. http://localhost:5678
     APIToken  string        // bearer token for /mcp-server/http
     Timeout   time.Duration // per-request; 0 -> 15s default
 }
@@ -310,7 +312,7 @@ documents + pins current behavior, it does NOT add parsing.
 | 02-surface-docs/01-catalog-entry | leaf | none | 35K | G |
 | 02-surface-docs/02-skills-and-feature-doc | leaf | catalog + actuator landed | 30K | H |
 | 02-surface-docs/03-callback-conformance | leaf | none | 25K | G |
-| 03-live-acceptance | leaf | ALL + n8n-lxc tree done | 45K | parked |
+| 03-live-acceptance | leaf | ALL + a real n8n instance available | 45K | on demand |
 
 Waves (branch 01 inside, promotion engine is one branch):
 - Wave 1: 00T-gate-tests (branch 01 gate), 02-fake, 04-scanner,
@@ -320,8 +322,9 @@ Waves (branch 01 inside, promotion engine is one branch):
 - Wave 4: 06-preview, 07-publish (file-disjoint: preview.go vs publish.go).
 - Wave 5: 09-bridge-cli.
 - Wave 6: 02/02-skills-and-feature-doc (needs final tool/key names).
-- Wave 7: 03-live-acceptance (PARKED: requires n8n-lxc integration test
-  green + CT_IP; do not dispatch before then).
+- Wave 7: 03-live-acceptance (ON DEMAND: dispatch only when an operator
+  supplies the leaf's Inputs block — a reachable n8n instance URL,
+  promoter token, service-stop mechanism).
 
 ## Requirement Traceability
 
@@ -400,7 +403,7 @@ weakened; suspected-wrong gate test -> report to orchestrator.
 | 02/01-catalog-entry | COMPLETE | 1 | 261b4ba61; counts 23/8/15 measured; Q1: headers expressible, env-expand at load (token materializes in RAM; ${secret:} resolver is stdio-only) |
 | 02/02-skills-and-feature-doc | COMPLETE | 1 | two skills parse-verified (risk=medium, 6/5 examples); round-trip + namespace doc sections; requires-tools omitted deliberately (disabled catalog would refuse load in the outage scenario taught) |
 | 02/03-callback-conformance | COMPLETE | 1 | 3ac559aa6; FINDING: webhook route bearer-REQUIRED by default config |
-| 03-live-acceptance | PENDING | 0 | PARKED; instance at host `n8n`; blocker filed as #328 (MCP http transport SSRF-blocks private ranges — needs knob ruling) |
+| 03-live-acceptance | IN_PROGRESS | 1 | on-demand leaf, environment-neutral inputs (rewritten 2026-12-28 per owner ruling: no lab hosts in repo artifacts). First live pass: T0-T4 + T5 both halves proven against a real instance; findings: phantom-approved precondition fixed, `$workflow.versionId` null at runtime (C10 note), topology note recorded; T6 down-test + T1 hardening cells remain |
 
 ## Review + fix waves (2026-12-25, post-build)
 
@@ -434,7 +437,7 @@ All in the worktree, after every leaf REVIEWED:
    driving submit -> preview sweep -> approve -> publish against the
    fake, asserting plan Meta transitions none->created->tested->published
    + registry row + audit line format.
-7. Live acceptance: leaf 03 cells (gated on n8n-lxc tree).
+7. Live acceptance: leaf 03 cells (on demand, environment-neutral inputs).
 
 ## Test Gate
 
@@ -504,12 +507,12 @@ calls. Review in-session (main model) after every leaf; commit per leaf.
 
 ## Notes
 
-- Dependency on the ops tree `~/plans/n8n-lxc/` (bastion LXC CT 164, n8n
-  2.x npm maintenance track): its integration test plan is OUR gate for
-  leaf 03. Its leaf 06 already points HERMES gala at the instance — keep
-  that connection's scopes BROAD (authoring) and the meept agent
-  connection SEPARATE and narrow; one fat credential shared by both
-  would defeat C9.
+- Operator note (first live run 2026-12-27/28): the operator's lab also
+  points an EXTERNAL automation client (Hermes) at the same instance with
+  a broad authoring connection. Keep any such connection SEPARATE from
+  both meept connections (agent + actuator); one fat credential shared
+  across them would defeat C9. This is guidance, not a repo dependency —
+  acceptance never requires that external client to exist.
 - create_workflow_from_code auto-sets `availableInMCP: true` and
   auto-assigns credentials (spec ref line 1188, 1186): the sandbox-project
   user is what confines both. This is why C9 mandates a dedicated member
@@ -519,5 +522,6 @@ calls. Review in-session (main model) after every leaf; commit per leaf.
   SANDBOX workflows, and every such edit produces a new draft version;
   drift detection (C5) catches unapproved re-publishes automatically
   because the live version will not equal the approved one.
-- Old instance (2.2.3, being retired by the ops tree) predates scoped API
-  keys (2.14) — live acceptance MUST target CT 164, not the old container.
+- Version floor: scoped API keys need n8n >= 2.14 and the Workflow SDK
+  MCP tools >= 2.12 — acceptance cells record the tested instance's
+  version in their findings table (never in repo files).

@@ -1021,13 +1021,13 @@
     "plan.approved": [
       {
         "file": "internal/plan/manager.go",
-        "line": 757,
+        "line": 778,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1509,
+        "line": 1530,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1035,7 +1035,7 @@
     "plan.cancelled": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1065,
+        "line": 1086,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1043,13 +1043,13 @@
     "plan.completed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1979,
+        "line": 2000,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2444,
+        "line": 2465,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1057,7 +1057,7 @@
     "plan.confirmed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 979,
+        "line": 1000,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1065,7 +1065,7 @@
     "plan.created": [
       {
         "file": "internal/plan/manager.go",
-        "line": 648,
+        "line": 669,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1073,13 +1073,13 @@
     "plan.executing": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1725,
+        "line": 1746,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2144,
+        "line": 2165,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1087,19 +1087,19 @@
     "plan.failed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1262,
+        "line": 1283,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1876,
+        "line": 1897,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2525,
+        "line": 2546,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1107,25 +1107,25 @@
     "plan.phase_state": [
       {
         "file": "internal/plan/manager.go",
-        "line": 2120,
+        "line": 2141,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2199,
+        "line": 2220,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2243,
+        "line": 2264,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2338,
+        "line": 2359,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1133,7 +1133,7 @@
     "plan.rejected": [
       {
         "file": "internal/plan/manager.go",
-        "line": 817,
+        "line": 838,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1141,7 +1141,7 @@
     "plan.revised": [
       {
         "file": "internal/plan/manager.go",
-        "line": 877,
+        "line": 898,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1149,7 +1149,7 @@
     "plan.revision_completed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 900,
+        "line": 921,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1157,13 +1157,13 @@
     "plan.submitting": [
       {
         "file": "internal/plan/manager.go",
-        "line": 696,
+        "line": 717,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1434,
+        "line": 1455,
         "payload_keys": [],
         "via_helper": true
       }

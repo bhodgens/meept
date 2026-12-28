@@ -179,7 +179,7 @@ The entry (see `config/mcp_servers.json5`):
   "category": "automation",
   "description": "n8n instance mcp server (streamable http): search/read/execute workflows on a self-hosted n8n; requires a running instance and N8N_MCP_AGENT_TOKEN exported for the daemon",
   "type": "http",
-  "url": "http://n8n:5678/mcp-server/http",
+  "url": "http://localhost:5678/mcp-server/http",
   "allow_private": true,
   "headers": {
     "Authorization": "Bearer ${N8N_MCP_AGENT_TOKEN}",
@@ -190,8 +190,8 @@ The entry (see `config/mcp_servers.json5`):
 **Enable** (all three conditions, then any of the three catalog surfaces):
 
 1. Stand up (or point at) a self-hosted n8n 2.x instance and create a personal access token for a **dedicated scoped member user** — not an owner/admin. The meept agent connection must stay narrow (search/read/execute scopes); the promotion actuator (plan `20261224-n8n-promotion`) uses a **separate** connection owned by the `meept-promoter` sandbox user.
-2. Export the token where the daemon sees it: `export N8N_MCP_AGENT_TOKEN="<PAT>"` before starting `meept-daemon` (the `${VAR}` in `headers` is expanded by the config loader when the file is read — an unset var yields an empty Bearer header and 401s, not a crash).
-3. Set the `url` host to your instance (the repo ships the LAN placeholder `http://n8n:5678`; live configs should name a real host or IP). Then enable: edit `~/.meept/mcp_servers.json5` (`enabled: true`), or TUI `ctl-x o` → select `n8n` → `e`, or the menubar settings → tools tab toggle.
+2. Export the token where the daemon sees it: `export N8N_MCP_AGENT_TOKEN="***"` before starting `meept-daemon` (the `${VAR}` in `headers` is expanded by the config loader when the file is read — an unset var yields an empty Bearer header and 401s, not a crash).
+3. Point the entry at your instance: the repo ships `http://localhost:5678` (n8n's default local port); a remote instance needs its host set in the USER-TIER copy (`~/.meept/mcp_servers.json5`) — machine-specific hosts never belong in the repo catalog. Then enable: edit that file (`enabled: true`), or TUI `ctl-x o` → select `n8n` → `e`, or the menubar settings → tools tab toggle.
 
 **Tool namespacing:** tools register under the server-name prefix — `n8n.search_workflows`, `n8n.get_workflow_details`, `n8n.execute_workflow`, `n8n.get_workflow_execution`, etc. (see [MCP default catalog](tool-routing.md#mcp-default-catalog) for how namespacing works).
 

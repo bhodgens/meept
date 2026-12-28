@@ -398,7 +398,7 @@
       "category": "automation",
       "description": "n8n instance mcp server (streamable http): search/read/execute workflows on a self-hosted n8n; requires a running instance and N8N_MCP_AGENT_TOKEN exported for the daemon",
       "type": "http",
-      "url": "http://n8n:5678/mcp-server/http",
+      "url": "http://localhost:5678/mcp-server/http",
       "allow_private": true,
       "headers": {
         "Authorization": "Bearer ${N8N_MCP_AGENT_TOKEN}",

@@ -166,4 +166,9 @@ When disambiguating, say "n8n instance skills" vs "meept skills".
 ## Follow-ups (not in this tree)
 
 - TUI/GUI surfaces for the five verbs (leaf doc: follow-up GitHub issue).
-- Live-acceptance cells (plan leaf 03) — parked on `~/plans/n8n-lxc`.
+- Live-acceptance cells (plan leaf 03) — on-demand: the leaf takes a
+  reachable instance URL + tokens as inputs; first pass 2026-12-27/28
+  proved T0-T4 + both round-trip halves. One live finding for authors:
+  `$workflow.versionId` resolves to null at runtime, so the C10 envelope
+  should source the version from a pinned workflow setting or the plan
+  side, not the expression.

@@ -1767,7 +1767,7 @@
   // (executeCommand/file nodes). Builder tools stay actuator-only.
   // "n8n": {
   //   "enabled": false,
-  //   "base_url": "http://n8n:5678",
+  //   "base_url": "http://localhost:5678",
   //   "promoter_token": "n8n-promoter-pat",
   //   "preview_interval": "5m",
   //   "drift_interval": "24h",
