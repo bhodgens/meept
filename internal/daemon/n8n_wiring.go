@@ -391,14 +391,29 @@ func (s *n8nPlanSource) ListPendingPromotions(ctx context.Context) ([]promotion.
 		if mgr == nil {
 			continue
 		}
-		approved, aerr := mgr.ListApprovedPlans(ctx)
-		if aerr != nil {
+		// Approved FAMILY, not just state=="approved": with a
+		// TaskCreator wired, ApprovePlan races approved -> synthesizing
+		// -> executing -> completed within seconds of the plan.approved
+		// event, so a ListApprovedPlans-only scan never saw a real
+		// candidate in production (live finding 2026-12-27 — every
+		// RetryTransientApproved/RecoverApprovedPromotions sweep listed
+		// zero plans). rejected/cancelled are excluded by construction
+		// (not in this set); over-inclusion stays safe because every
+		// consumer re-verifies stage/provenance from disk.
+		inFamily, ferr := mgr.ListPlansInStates(ctx,
+			plan.StateApproved,
+			plan.StateSynthesizing,
+			plan.StateExecuting,
+			plan.StateCompleted,
+			plan.StateConfirmed,
+		)
+		if ferr != nil {
 			// Shared manager may not exist in degraded wiring; the sink
 			// manager covers the real path. Log-level visibility belongs
 			// to the caller's next tick.
 			continue
 		}
-		for _, p := range approved {
+		for _, p := range inFamily {
 			if p == nil || p.FilePath == "" || seen[p.FilePath] {
 				continue
 			}

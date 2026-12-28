@@ -302,7 +302,7 @@ func TestPublishPreconditionsRefuse(t *testing.T) {
 			t.Errorf("refusal must not publish: calls=%d", pub.calls())
 		}
 	})
-	t.Run("plan not approved", func(t *testing.T) {
+	t.Run("plan status lags approval (pending_approval)", func(t *testing.T) {
 		srv := fake.New(t, fake.Options{})
 		dir := t.TempDir()
 		path := writePromotePlan(t, dir, "evo-promote_workflow-b-000002", "b", "why", previewSDKCode)
@@ -313,14 +313,93 @@ func TestPublishPreconditionsRefuse(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		// stage=tested but status is still pending_approval.
+		// stage=tested but the file re-render has not landed yet (the
+		// live-acceptance event race, 2026-12-27): TRANSIENT lag error,
+		// NOT a refusal — no failed-marking, no episode consumed.
 		pub := &pubStub{Client: client}
-		err := PublishApproved(context.Background(), pub, openRegistry(t), publishTestSource{Dir: dir}, ScanConfig{}, path)
-		if err == nil || !strings.Contains(err.Error(), "plan status=\"pending_approval\"") {
-			t.Errorf("err = %v, want refusal naming unapproved status", err)
+		reg := openRegistry(t)
+		audit := captureSlog(t)
+		err := PublishApproved(context.Background(), pub, reg, publishTestSource{Dir: dir}, ScanConfig{}, path)
+		if err == nil || !strings.Contains(err.Error(), "plan file status lags approval; recovery sweep re-drives") {
+			t.Errorf("err = %v, want the lag error naming the recovery sweep", err)
 		}
 		if pub.calls() != 0 {
-			t.Errorf("refusal must not publish: calls=%d", pub.calls())
+			t.Errorf("lag must not publish: calls=%d", pub.calls())
+		}
+		if got := stageOf(t, path); got != PromoStageTested {
+			t.Errorf("stage = %q, want tested unchanged (lag must not mark failed)", got)
+		}
+		if got := metaOf(t, path, MetaKeyPromoError); got != "" {
+			t.Errorf("promo-error = %q, want no marker written by a lag", got)
+		}
+		if n := audit.countContaining("result=err"); n != 0 {
+			t.Errorf("lag must emit no audit line, got %d", n)
+		}
+		if _, ok, _ := reg.Get("evo-promote_workflow-b-000002"); ok {
+			t.Error("lag must not write a registry row")
+		}
+	})
+	t.Run("cancelled status refuses terminally", func(t *testing.T) {
+		srv := fake.New(t, fake.Options{})
+		dir := t.TempDir()
+		path, _, _ := testedFixture(t, srv, dir, "evo-promote_workflow-g1-000021", "g1")
+		if err := plan.UpdatePlanStatus(path, plan.StateCancelled, nil); err != nil {
+			t.Fatal(err)
+		}
+		pub := &pubStub{Client: newFakeClient(t, srv)}
+		err := PublishApproved(context.Background(), pub, openRegistry(t), publishTestSource{Dir: dir}, ScanConfig{}, path)
+		if err == nil || !strings.Contains(err.Error(), "was never affirmed") {
+			t.Errorf("err = %v, want the never-affirmed refusal for cancelled", err)
+		}
+		if pub.calls() != 0 {
+			t.Errorf("cancelled refusal must not publish: calls=%d", pub.calls())
+		}
+	})
+	t.Run("draft status refuses terminally", func(t *testing.T) {
+		srv := fake.New(t, fake.Options{})
+		dir := t.TempDir()
+		path, _, _ := testedFixture(t, srv, dir, "evo-promote_workflow-g2-000022", "g2")
+		if err := plan.UpdatePlanStatus(path, plan.StateDraft, nil); err != nil {
+			t.Fatal(err)
+		}
+		pub := &pubStub{Client: newFakeClient(t, srv)}
+		err := PublishApproved(context.Background(), pub, openRegistry(t), publishTestSource{Dir: dir}, ScanConfig{}, path)
+		if err == nil || !strings.Contains(err.Error(), "was never affirmed") {
+			t.Errorf("err = %v, want the never-affirmed refusal for draft", err)
+		}
+		if pub.calls() != 0 {
+			t.Errorf("draft refusal must not publish: calls=%d", pub.calls())
+		}
+	})
+	t.Run("completed status publishes (live race scenario)", func(t *testing.T) {
+		// The exact live-acceptance shape: ApprovePlan already drove
+		// approved -> synthesizing -> executing -> completed before the
+		// bridge read the file. promo-stage=tested + status=completed
+		// MUST publish, not refuse (the phantom-approved-state bug).
+		srv := fake.New(t, fake.Options{})
+		dir := t.TempDir()
+		path, wfid, vid := testedFixture(t, srv, dir, "evo-promote_workflow-g3-000023", "g3")
+		if err := plan.UpdatePlanStatus(path, plan.StateCompleted, nil); err != nil {
+			t.Fatal(err)
+		}
+		pub := &pubStub{Client: newFakeClient(t, srv)}
+		reg := openRegistry(t)
+		audit := captureSlog(t)
+		if err := PublishApproved(context.Background(), pub, reg, publishTestSource{Dir: dir}, ScanConfig{}, path); err != nil {
+			t.Fatalf("PublishApproved over completed plan: %v", err)
+		}
+		if pub.calls() != 1 || pub.pinned() != vid || pub.lastWfID != wfid {
+			t.Errorf("completed plan published wf=%q version=%q calls=%d, want %s/%s/1",
+				pub.lastWfID, pub.pinned(), pub.calls(), wfid, vid)
+		}
+		if got := stageOf(t, path); got != PromoStagePublished {
+			t.Errorf("stage = %q, want published", got)
+		}
+		if rec, ok, _ := reg.Get("evo-promote_workflow-g3-000023"); !ok || rec.Status != StatusPublished {
+			t.Errorf("registry row = (%+v, %v), want published", rec, ok)
+		}
+		if n := audit.countContaining("result=ok"); n != 1 {
+			t.Errorf("result=ok audit lines = %d, want 1", n)
 		}
 	})
 	t.Run("missing pinned versionid", func(t *testing.T) {
@@ -850,6 +929,35 @@ func TestRecoverApprovedPromotionsSkipsNonCandidates(t *testing.T) {
 	}
 	if got := stageOf(t, stranded); got != PromoStageApprovedUnapplied {
 		t.Errorf("episode-consumed plan stage mutated: %q", got)
+	}
+}
+
+// TestRecoverApprovedPromotionsCompletedStatusPublishes pins the
+// live-acceptance shape end-to-end through the recovery sweep: the
+// stranded plan rests at status=completed (production never rests at
+// approved), stage tested, pins present, no transient marker. The old
+// approved-only candidate filter found zero such plans; the sweep must
+// re-drive this one to published.
+func TestRecoverApprovedPromotionsCompletedStatusPublishes(t *testing.T) {
+	srv := fake.New(t, fake.Options{})
+	dir := t.TempDir()
+	path, wfid, vid := testedFixture(t, srv, dir, "evo-promote_workflow-f3d-000024", "f3d")
+	if err := plan.UpdatePlanStatus(path, plan.StateCompleted, nil); err != nil {
+		t.Fatal(err)
+	}
+	pub := &pubStub{Client: newFakeClient(t, srv)}
+	reg := openRegistry(t)
+	pr := publishTestSource{Dir: dir}
+	n, err := RecoverApprovedPromotions(context.Background(), pub, reg, pr, ScanConfig{})
+	if err != nil || n != 1 {
+		t.Fatalf("RecoverApprovedPromotions over completed-status plan = (%d, %v), want (1, nil)", n, err)
+	}
+	if pub.calls() != 1 || pub.pinned() != vid || pub.lastWfID != wfid {
+		t.Errorf("recovery published wf=%q version=%q calls=%d, want %s/%s/1",
+			pub.lastWfID, pub.pinned(), pub.calls(), wfid, vid)
+	}
+	if got := stageOf(t, path); got != PromoStagePublished {
+		t.Errorf("stage = %q, want published", got)
 	}
 }
 

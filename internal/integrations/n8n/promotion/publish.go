@@ -64,6 +64,64 @@ import (
 // Compile-time proof the frozen client satisfies the publish seam.
 var _ PublishClient = (*n8n.Client)(nil)
 
+// publishAffirmedStates is the status allow-set for the publish gate
+// (contract ruling 2026-12-27, live n8n acceptance). The old gate
+// required status == "approved" — a state production never rests in:
+// ApprovePlan does NOT stop at approved. With a TaskCreator wired,
+// Synthesize advances approved -> synthesizing -> executing ->
+// completed within seconds of the plan.approved bus event, and the
+// bridge handler reads the plan file mid-transition. Every state here
+// is affirmed-or-later: the human already said yes, so the publish
+// precondition must accept the whole approved family, not one
+// instantaneous stop on the way through.
+var publishAffirmedStates = map[string]bool{
+	string(plan.StateApproved):     true,
+	string(plan.StateSynthesizing): true,
+	string(plan.StateExecuting):    true,
+	string(plan.StateCompleted):    true,
+	string(plan.StateConfirmed):    true,
+}
+
+// publishLagStates marks the event-race status: the plan.approved event
+// fired (the store is approved-family) but the file re-render has not
+// landed yet, so the file still says pending_approval. This is
+// TRANSIENT, not a refusal: return the lag error WITHOUT marking the
+// plan failed and WITHOUT consuming any episode — the periodic
+// recovery sweep re-picks the plan seconds later once the file catches
+// up (live finding 2026-12-27: every approval hit this race and was
+// refused as "not approved").
+var publishLagStates = map[string]bool{
+	string(plan.StatePendingApproval): true,
+}
+
+// publishNeverAffirmedStates are terminal refusals: rejected/cancelled
+// means the human said no (never publish); planning/draft means the
+// plan was never approved. Failed falls into the generic terminal
+// refusal below (it carries no affirmation).
+var publishNeverAffirmedStates = map[string]bool{
+	string(plan.StateCancelled): true,
+	string(plan.StatePlanning):  true,
+	string(plan.StateDraft):     true,
+}
+
+// statusLagsApprovalError is the transient status-gate error (no
+// failed-marking, no episode consumed); named so callers/tests can
+// match it without stringifying the message at each site.
+const statusLagsApprovalErrText = "plan file status lags approval; recovery sweep re-drives"
+
+// statusGateError classifies a non-affirmed file status for the publish
+// gate: (true) = transient lag (retry later, change nothing),
+// (false, reason) = terminal refusal.
+func statusGateError(status string) (lag bool, reason string) {
+	if publishLagStates[status] {
+		return true, statusLagsApprovalErrText
+	}
+	if publishNeverAffirmedStates[status] {
+		return false, fmt.Sprintf("plan status=%q was never affirmed (cancelled/planning/draft refuse the publish)", status)
+	}
+	return false, fmt.Sprintf("plan status=%q is outside the approved family {approved synthesizing executing completed confirmed} (publish requires the human affirmation)", status)
+}
+
 // PublishClient extends the frozen N8nClient seam (preview.go) with the
 // one verb the publish actuator adds. *n8n.Client satisfies it directly
 // (breaker-gated, C3). Do not rename: leaf 09 binds the concrete client.
@@ -201,19 +259,31 @@ func publishApproved(ctx context.Context, c PublishClient, reg *Registry, pr Pla
 	}
 
 	// Preconditions (hard, R3): the human affirmed a SPECIFIC trace.
-	// Never publish a draft nobody saw: the plan must actually carry the
-	// approved status, and the pinned version id must exist. Refusals
-	// emit zero client calls and no audit line. Stage: tested is the
-	// normal post-preview state; approved-unapplied re-drives too (F2 —
-	// the transient parking stage), and tested+marker plans parked by
-	// pre-F2 builds remain re-drivable.
+	// Never publish a draft nobody saw: the plan must carry an
+	// affirmed-family status (the live-acceptance fix: production
+	// races past "approved" into synthesizing/executing/completed, so
+	// the gate accepts the whole approved family and refuses only
+	// never-affirmed terminal states; pending_approval is the file-lag
+	// race, a transient no-mark error), and the pinned version id must
+	// exist. Refusals emit zero client calls and no audit line.
+	// Stage: tested is the normal post-preview state; approved-unapplied
+	// re-drives too (F2 — the transient parking stage), and
+	// tested+marker plans parked by pre-F2 builds remain re-drivable.
 	if st := readStage(meta); st != PromoStageTested && st != PromoStageApprovedUnapplied {
 		return fmt.Errorf("promotion publish: refusing %s: promo-stage=%q, want %q or %q (the dry-run trace is missing or already terminal)",
 			filepath.Base(planPath), st, PromoStageTested, PromoStageApprovedUnapplied)
 	}
-	if parsed.Status != string(plan.StateApproved) {
-		return fmt.Errorf("promotion publish: refusing %s: plan status=%q, want %q (publish requires the human affirmation)",
-			filepath.Base(planPath), parsed.Status, string(plan.StateApproved))
+	if !publishAffirmedStates[parsed.Status] {
+		lag, reason := statusGateError(parsed.Status)
+		if lag {
+			// Event race (live finding 2026-12-27): the approval fired
+			// but the file re-render has not landed. Transient by
+			// design: NO failed-marking, NO episode consumed — the
+			// recovery sweep re-drives seconds later.
+			return fmt.Errorf("promotion publish: %s: %s (status=%q)",
+				filepath.Base(planPath), statusLagsApprovalErrText, parsed.Status)
+		}
+		return fmt.Errorf("promotion publish: refusing %s: %s", filepath.Base(planPath), reason)
 	}
 	if wfid == "" {
 		return fmt.Errorf("promotion publish: refusing %s: promo-wfid absent (no workflow to publish)", filepath.Base(planPath))
@@ -507,7 +577,8 @@ func judgePublication(ps *n8n.PublicationStatus, versionID string) error {
 
 // RetryTransientApproved re-drives every listed plan sitting in the
 // post-approval publish-transient state (stage tested or
-// approved-unapplied, status approved, F2 candidate set), EXACTLY ONCE
+// approved-unapplied, status in the approved family, F2 candidate
+// set), EXACTLY ONCE
 // per breaker episode. episodeID is the caller's opaque episode token
 // (09 passes the
 // breaker open-at timestamp); the token is persisted in the plan's
@@ -600,7 +671,10 @@ func publishTransientCandidate(path, episodeID string) bool {
 	if st := readStage(meta); st != PromoStageTested && st != PromoStageApprovedUnapplied {
 		return false
 	}
-	if parsed.Status != string(plan.StateApproved) {
+	// Approved-family status (live finding 2026-12-27): production
+	// races past "approved" into synthesizing/executing/completed, so
+	// an approved-only filter would never match a real stranded plan.
+	if !publishAffirmedStates[parsed.Status] {
 		return false
 	}
 	if stageValue(meta, MetaKeyPromoVersionID) == "" {
@@ -627,7 +701,10 @@ func publishTransientCandidate(path, episodeID string) bool {
 // is non-nil only when the LISTING failed (R1 sweeper rule).
 // Candidates (re-verified
 // FROM DISK, so an over-inclusive lister is safe):
-//   - promote provenance, status approved
+//   - promote provenance, status in the approved family {approved
+//     synthesizing executing completed confirmed} (live finding
+//     2026-12-27: a real approved plan rests at completed, never at
+//     approved)
 //   - stage tested or approved-unapplied
 //   - promo-wfid + promo-versionid pinned
 //   - promo-error has NOT consumed a retry episode: a plain transient
@@ -688,7 +765,11 @@ func recoverApprovedCandidate(path string) bool {
 	if st := readStage(meta); st != PromoStageTested && st != PromoStageApprovedUnapplied {
 		return false // published/failed/created/none: nothing to recover here
 	}
-	if parsed.Status != string(plan.StateApproved) {
+	// Approved-family status (live finding 2026-12-27): an approved
+	// plan rests at synthesizing/executing/completed, never at
+	// approved, so an approved-only filter found zero real candidates
+	// and the F3 stranded-approval sweep was a no-op in production.
+	if !publishAffirmedStates[parsed.Status] {
 		return false
 	}
 	if stageValue(meta, MetaKeyPromoWfID) == "" || stageValue(meta, MetaKeyPromoVersionID) == "" {

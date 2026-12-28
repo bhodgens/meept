@@ -270,6 +270,27 @@ func (m *PlanManager) ListApprovedPlans(ctx context.Context) ([]*Plan, error) {
 	return plans, nil
 }
 
+// ListPlansInStates returns the plans in any of the given states, each
+// state capped at 1000 rows (the same bound ListApprovedPlans uses).
+// Order follows the argument order, and within a state the store's
+// updated_at DESC order. Read-only. The n8n promotion wiring needs the
+// whole approved FAMILY (approved, synthesizing, executing, completed,
+// confirmed): with a TaskCreator wired, ApprovePlan does not rest at
+// approved — Synthesize races the plan through to completed within
+// seconds of the plan.approved event (live finding 2026-12-27), so a
+// state=="approved"-only listing finds zero real candidates.
+func (m *PlanManager) ListPlansInStates(ctx context.Context, states ...PlanState) ([]*Plan, error) {
+	var out []*Plan
+	for _, state := range states {
+		plans, err := m.store.ListPlansByState(ctx, state, 1000)
+		if err != nil {
+			return nil, fmt.Errorf("list %s plans: %w", state, err)
+		}
+		out = append(out, plans...)
+	}
+	return out, nil
+}
+
 // stampTaskInheritance carries the task→task dependency edge onto a
 // synthesized phase child through the optional TaskInheritanceSetter seam
 // (issue #272 producer wiring). Best-effort: a creator without the seam or a
