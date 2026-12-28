@@ -4,6 +4,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -134,6 +135,26 @@ func NewRegistry(cfg Config, logger *slog.Logger) (*ServiceRegistry, error) {
 	}
 	if cfg.TaskRegistry != nil {
 		reg.Task = NewTaskService(cfg.TaskRegistry)
+		// IC2 plan join for the HTTP task list (tasks-visualization-
+		// fidelity): the same batched goal_id -> plan lookup the RPC
+		// task.list_extended handler uses. Nil store keeps tasks plan-less.
+		if !isNilPlanStore(cfg.PlanStore) {
+			ps := cfg.PlanStore
+			reg.Task.SetPlanLister(func(ctx context.Context) ([]task.PlanSummary, error) {
+				plans, lerr := ps.ListPlans(ctx, "", 1000)
+				if lerr != nil {
+					return nil, fmt.Errorf("task list plan join: %w", lerr)
+				}
+				out := make([]task.PlanSummary, 0, len(plans))
+				for _, p := range plans {
+					if p == nil {
+						continue
+					}
+					out = append(out, task.PlanSummary{ID: p.ID, GoalID: p.GoalID, Title: p.Title})
+				}
+				return out, nil
+			})
+		}
 	}
 	if cfg.SessionStore != nil {
 		reg.Session = NewSessionService(cfg.SessionStore)

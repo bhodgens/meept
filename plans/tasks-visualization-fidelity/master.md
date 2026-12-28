@@ -71,7 +71,11 @@ Amended sourcing:
 
 `task.list_extended` rows gain two additive fields: `plan_id` (resolved via
 goal_id -> plan.goal_id lookup the GUI does manually today) and `plan_name`
-(denormalized at resolve time). Phase level: `task.steps` rows gain
+(denormalized at resolve time). The HTTP task list (`GET /api/v1/tasks`,
+services.TaskService.List — the route the Flutter GUI actually consumes)
+carries the same `goal_id`/`plan_id`/`plan_name` join fields (orchestrator
+delta, 2026-12-27: the GUI reads /api/v1/tasks, not the RPC
+task.list_extended). Phase level: `task.steps` rows gain
 `phase` (already persisted, internal/task/step.go:543 — additive). GUI tree
 gains plan-name heads and phase sub-groups ONLY when >1 phase exists.
 

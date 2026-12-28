@@ -94,6 +94,12 @@ type Task struct {
 	TurnID string `json:"turn_id,omitempty"`
 	// TokenUsage tracks total tokens consumed during task execution.
 	TokenUsage int `json:"token_usage,omitempty"`
+	// PlanID / PlanName are additive read-only join fields (IC2, tasks-
+	// visualization-fidelity): resolved from Plan.GoalID == Task.GoalID by
+	// the task list paths (RPC task.list_extended and the HTTP task list).
+	// Never persisted; omitted when no plan matches or no lister is wired.
+	PlanID   string `json:"plan_id,omitempty"`
+	PlanName string `json:"plan_name,omitempty"`
 
 	// pendingAudit is an in-memory Reopen audit note (from/to/reason) awaiting
 	// the next persist through Registry.Update, which writes the

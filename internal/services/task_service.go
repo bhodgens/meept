@@ -11,11 +11,23 @@ import (
 // TaskService handles task operations.
 type TaskService struct {
 	registry *task.Registry
+	// planLister is the optional IC2 goal_id -> plan join seam (same shape
+	// task.Handler uses for task.list_extended). Nil leaves plan_id/
+	// plan_name empty on every row.
+	planLister task.PlanLister
 }
 
-// NewTaskService creates a task service.
+// NewTaskService creates a new task service.
 func NewTaskService(reg *task.Registry) *TaskService {
 	return &TaskService{registry: reg}
+}
+
+// SetPlanLister wires the batched plan lookup used to populate plan_id and
+// plan_name on listed tasks (IC2, HTTP task list). Nil is ignored.
+func (s *TaskService) SetPlanLister(lister task.PlanLister) {
+	if lister != nil {
+		s.planLister = lister
+	}
 }
 
 // CreateTaskRequest contains task creation parameters.
@@ -84,12 +96,45 @@ func (s *TaskService) List(ctx context.Context, req TaskListRequest) ([]*task.Ta
 		limit = 50
 	}
 	// Filter by session if provided
+	var tasks []*task.Task
 	if req.SessionID != "" {
-		return s.registry.GetTasksForSession(ctx, req.SessionID)
+		var err error
+		tasks, err = s.registry.GetTasksForSession(ctx, req.SessionID)
+		if err != nil {
+			return nil, wrapError("task", "List", err)
+		}
+	} else {
+		var err error
+		tasks, err = s.registry.List(ctx, nil, limit)
+		if err != nil {
+			return nil, wrapError("task", "List", err)
+		}
 	}
-	tasks, err := s.registry.List(ctx, nil, limit)
-	if err != nil {
-		return nil, wrapError("task", "List", err)
+	// IC2 plan join: ONE batched plan lookup per response, mirroring the
+	// RPC task.list_extended join. A lookup failure leaves plan fields
+	// empty and never fails the list.
+	if s.planLister != nil && len(tasks) > 0 {
+		plans, perr := s.planLister(ctx)
+		if perr == nil {
+			byGoal := make(map[string]task.PlanSummary, len(plans))
+			for _, p := range plans {
+				if p.GoalID == "" {
+					continue
+				}
+				if _, exists := byGoal[p.GoalID]; !exists {
+					byGoal[p.GoalID] = p
+				}
+			}
+			for _, t := range tasks {
+				if t == nil || t.GoalID == "" {
+					continue
+				}
+				if p, ok := byGoal[t.GoalID]; ok {
+					t.PlanID = p.ID
+					t.PlanName = p.Title
+				}
+			}
+		}
 	}
 	return tasks, nil
 }
