@@ -31,7 +31,7 @@ schema. No loop, no LLM calls, no RPC in this leaf.
 
 ## Context
 
-Meept is a Go monorepo (module github.com/caimlas/meept). New internal
+Meept is a Go monorepo (module github.com/bhodgens/meept). New internal
 packages follow the new-package commit checklist; the ORCHESTRATOR handles
 path_map/allowlist entries - you only create the package and its tests.
 Store design mirrors nanoclimb's host-state discipline: state lives in the

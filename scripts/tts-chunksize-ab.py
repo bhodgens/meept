@@ -1,7 +1,7 @@
 """A/B the qwen3 pcm-stream TTS first-byte time vs chunk_size.
 
 Usage: python3 scripts/tts-chunksize-ab.py [--base http://socrates:8001]
-        [--voice vc_ce7d47c6] [--model caimlas] [--reps 3]
+        [--voice vc_ce7d47c6] [--reps 3]
 Measures TTFB + total for short/long sentences at chunk_size 4/2/1.
 """
 import argparse
