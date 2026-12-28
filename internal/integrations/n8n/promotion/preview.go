@@ -521,6 +521,17 @@ func (s *PreviewSweeper) stepTest(ctx context.Context, pp PromotionPlan, wfid st
 		}
 		return s.markFailedAPI(ctx, pp, PromoErrorTest, err)
 	}
+	// A3: a trace is only approvable if it is PINNED. Advancing created ->
+	// tested without the draft version id lands a plan that every publish
+	// path refuses ("promo-versionid absent (nothing pinned to publish)")
+	// with no failure marker, no self-healing (preview/recovery/auto-retry
+	// all skip a tested plan without a transient marker), and an approval
+	// the human can never apply. Fail loudly instead — before running a
+	// dry-run whose id could never be published.
+	if wf.VersionID == "" {
+		return s.markFailed(ctx, pp, PromoErrorTest,
+			"the instance returned no draft versionId for the created workflow (nothing to pin the tested trace to); refusing to advance created -> tested: check the n8n version, then re-preview")
+	}
 
 	res, err := s.client.TestWorkflow(ctx, wfid, pinData, s.cfg.testTimeoutS)
 	if err != nil {
