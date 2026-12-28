@@ -227,53 +227,51 @@ func TestCatalogN8nEntry(t *testing.T) {
 
 	// F2 regression contract (plan 20261224-n8n-promotion): the n8n catalog
 	// entry hard-denies the builder family — workflow authors AND agent
-	// authors — at the MCP subsystem (bughunt0927 B-H3 widened this from
-	// the 7 workflow verbs to every mutating verb the vendored spec
-	// documents). Exact membership — bare list, no name drift — and no
-	// allowlist (the read/execute family stays visible by default).
-	wantDenied := []string{
-		"create_workflow_from_code",
-		"update_workflow",
-		"publish_workflow",
-		"unpublish_workflow",
-		"archive_workflow",
-		"restore_workflow_version",
-		"prepare_workflow_pin_data",
-		"test_workflow",
-		"create_agent",
-		"mutate_agent",
-		"publish_agent",
-		"unpublish_agent",
-		"revert_agent",
-		"update_agent_integration",
-		"delete_agent",
+	// authors — at the MCP subsystem, and no allowlist is set (the
+	// read/execute family stays visible by default).
+	//
+	// bughunt0927 B-L5: this pin used to compare denied_tools against a
+	// literal list copied out of the same catalog file, so it could only
+	// detect drift with itself. A wrong verb name, a renamed server verb, or a
+	// whole missing family (the B-H3 gap) passed it green. The expectation is
+	// now DERIVED from the vendored instance-MCP spec: every tool the spec
+	// files under a workflow/agent section must be denied unless it is on the
+	// explicit agent-surface keep list below, and every denied entry must name
+	// a real spec heading. A spec refresh that adds a builder verb fails this
+	// test until someone classifies it.
+	specPath := "../../docs/plans/n8n-spec-refs/mcp-tools-reference.md"
+	sections := n8nSpecToolSections(t, specPath)
+	if len(sections) < 50 {
+		t.Fatalf("parsed only %d tool headings from %s — spec path or heading format drifted, so this contract would be vacuous", len(sections), specPath)
 	}
-	if len(found.DeniedTools) != len(wantDenied) {
-		t.Errorf("denied_tools = %v, want exactly %d entries %v", found.DeniedTools, len(wantDenied), wantDenied)
-	} else {
-		for _, w := range wantDenied {
-			hit := false
-			for _, d := range found.DeniedTools {
-				if d == w {
-					hit = true
-					break
-				}
-			}
-			if !hit {
-				t.Errorf("denied_tools missing %q (got %v)", w, found.DeniedTools)
-			}
+	denied := make(map[string]bool, len(found.DeniedTools))
+	for _, d := range found.DeniedTools {
+		denied[d] = true
+		if _, ok := sections[d]; !ok {
+			t.Errorf("denied_tools lists %q, which is not a tool heading in %s (typo, or the server renamed the verb)", d, specPath)
 		}
+	}
+	// The keep list is the agent surface: read + execute verbs that live in a
+	// mutating section of the spec but author nothing.
+	for name := range n8nAgentSurfaceTools {
+		if _, ok := sections[name]; !ok {
+			t.Errorf("agent-surface keep list names %q, which is not a tool heading in %s (keep list rotted)", name, specPath)
+		}
+		if denied[name] {
+			t.Errorf("denied_tools denies %q, but it is on the agent-surface keep list (read/execute must stay visible)", name)
+		}
+	}
+	for name, section := range sections {
+		if !n8nMutatingSections[section] {
+			continue
+		}
+		if n8nAgentSurfaceTools[name] || denied[name] {
+			continue
+		}
+		t.Errorf("spec tool %q (%s section) is neither denied nor on the agent-surface keep list — classify it in the catalog deny list or the keep list", name, section)
 	}
 	if len(found.AllowedTools) != 0 {
 		t.Errorf("allowed_tools should be empty (deny-list posture), got %v", found.AllowedTools)
-	}
-	// The execute/read family must NOT be denied — they are the agent surface.
-	for _, keep := range []string{"search_workflows", "get_workflow_details", "execute_workflow", "get_workflow_execution"} {
-		for _, d := range found.DeniedTools {
-			if d == keep {
-				t.Errorf("denied_tools must not deny the agent-surface tool %q", keep)
-			}
-		}
 	}
 }
 
