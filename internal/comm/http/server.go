@@ -1811,6 +1811,7 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/tasks/{id}/draft", s.handleTaskDraft)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/seal", s.handleTaskSeal)
 	mux.HandleFunc("GET /api/v1/tasks/{id}/steps", s.handleTaskSteps)
+	mux.HandleFunc("GET /api/v1/tasks/steps/{step_id}/tool-calls", s.handleStepToolCalls)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/link-session", s.handleTaskLinkSession)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/unlink-session", s.handleTaskUnlinkSession)
 

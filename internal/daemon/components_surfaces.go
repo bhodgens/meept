@@ -311,11 +311,18 @@ type toolEvidenceCollector struct {
 	invocations map[string]map[string]toolInvocation
 	mu          sync.Mutex
 	byConv      map[string][]map[string]any
-	wg          sync.WaitGroup
+	// toolCalls is the ordered per-conversation IC1 tool-call ledger,
+	// fed from the same tool.execution.complete subscription as the
+	// evidence/invocation maps and drained into the step-job result.
+	toolCalls map[string][]stepToolCallRecord
+	wg        sync.WaitGroup
 }
 
 func newToolEvidenceCollector() *toolEvidenceCollector {
-	return &toolEvidenceCollector{byConv: make(map[string][]map[string]any)}
+	return &toolEvidenceCollector{
+		byConv:    make(map[string][]map[string]any),
+		toolCalls: make(map[string][]stepToolCallRecord),
+	}
 }
 
 // absorb parses one tool.execution.complete payload and files any
@@ -329,9 +336,32 @@ func (c *toolEvidenceCollector) absorb(payload json.RawMessage) {
 		ConversationID string            `json:"conversation_id"`
 		ToolName       string            `json:"tool_name"`
 		Success        bool              `json:"success"`
+		ArgsSummary    string            `json:"args_summary"`
+		ResultSize     int               `json:"result_size"`
+		DurationMS     int64             `json:"duration_ms"`
+		Error          string            `json:"error"`
+		Timestamp      string            `json:"timestamp"`
 		Evidence       []models.Evidence `json:"evidence"`
 	}
-	if err := json.Unmarshal(payload, &ev); err != nil || ev.ConversationID == "" || !ev.Success {
+	if err := json.Unmarshal(payload, &ev); err != nil {
+		return
+	}
+	if ev.ConversationID == "" {
+		return
+	}
+	// IC1: every well-formed completion (success or failure) contributes
+	// one ordered tool-call record to the conversation's ledger.
+	if ev.ToolName != "" {
+		c.recordToolCall(ev.ConversationID, stepToolCallRecord{
+			Tool:        ev.ToolName,
+			ArgsSummary: ev.ArgsSummary,
+			ResultSize:  ev.ResultSize,
+			DurationMS:  ev.DurationMS,
+			Error:       ev.Error,
+			Timestamp:   ev.Timestamp,
+		})
+	}
+	if !ev.Success {
 		return
 	}
 	if len(ev.Evidence) == 0 {
@@ -1068,6 +1098,9 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 	if isStepJob && p.toolEvidence != nil {
 		result["execution_conversation_id"] = conversationID
 		result["tool_invocations"] = p.toolEvidence.drainInvocations(conversationID)
+		// IC1 per-step tool-call ledger: ordered call records drained
+		// alongside the invocations (all from the same subscription).
+		result["tool_calls"] = p.toolEvidence.drainToolCalls(conversationID)
 		if tev := p.toolEvidence.drain(conversationID); len(tev) > 0 {
 			result["tool_evidence"] = tev
 		}

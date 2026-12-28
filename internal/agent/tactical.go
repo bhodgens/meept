@@ -1910,6 +1910,10 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		// the step and measured via one routing.telemetry event. Nothing
 		// consumes it for routing in this tree.
 		SuggestedNextHint string `json:"suggested_next_hint,omitempty"`
+		// ToolCalls is the IC1 per-step tool-call ledger drained by the
+		// daemon's step-job processor from tool.execution.complete events.
+		// Persisted onto the step row via SetToolCalls below.
+		ToolCalls []task.StepToolCall `json:"tool_calls,omitempty"`
 	}
 	// AGENT-14 FIX: Guard against nil result passed to json.Unmarshal,
 	// which can return a misleading error or panic depending on the decoder.
@@ -1952,6 +1956,22 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 			"step_id", step.ID,
 			"entries", len(execResult.Evidence),
 		)
+	}
+
+	// IC1 per-step tool-call ledger: persist the ordered call records
+	// drained from the executor's tool.execution.complete stream. Dedicated
+	// SetToolCalls writer (the full-width Update path does not touch
+	// tool_calls), so later Updates in this flow cannot erase it.
+	if len(execResult.ToolCalls) > 0 {
+		if err := ts.stepStore.SetToolCalls(step.ID, execResult.ToolCalls); err != nil {
+			ts.logger.Warn("Failed to persist step tool calls", "step_id", step.ID, "error", err)
+		} else {
+			step.ToolCalls = execResult.ToolCalls
+			ts.logger.Debug("Persisted step tool-call ledger",
+				"step_id", step.ID,
+				"call_count", len(execResult.ToolCalls),
+			)
+		}
 	}
 
 	// Token usage: only a producer-supplied value is authoritative (the

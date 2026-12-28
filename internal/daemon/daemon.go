@@ -1176,6 +1176,28 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	} else {
 		planStoreIF = planStoreInst
 
+		// IC2 plan join (tasks-visualization-fidelity leaf 01): wire the
+		// one-batched-lookup plan lister onto task.Handler so
+		// task.list_extended resolves plan_id/plan_name via goal_id without
+		// the task package importing internal/plan. Uses the store directly
+		// (limit 1000, unfiltered) so the lookup sees every plan row.
+		if components != nil && components.TaskHandler != nil {
+			components.TaskHandler.SetPlanLister(func(ctx context.Context) ([]task.PlanSummary, error) {
+				plans, lerr := planStoreInst.ListPlans(ctx, "", 1000)
+				if lerr != nil {
+					return nil, fmt.Errorf("task.list_extended plan join: %w", lerr)
+				}
+				out := make([]task.PlanSummary, 0, len(plans))
+				for _, p := range plans {
+					if p == nil {
+						continue
+					}
+					out = append(out, task.PlanSummary{ID: p.ID, GoalID: p.GoalID, Title: p.Title})
+				}
+				return out, nil
+			})
+		}
+
 		// Create TaskCreator adapter wrapping task.Registry
 		var taskCreator plan.TaskCreator
 		if components != nil && components.TaskRegistry != nil {

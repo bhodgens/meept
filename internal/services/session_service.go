@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/bhodgens/meept/internal/project"
 	"github.com/bhodgens/meept/internal/session"
@@ -242,6 +243,82 @@ func (s *SessionService) GetMessages(ctx context.Context, req GetMessagesRequest
 		req.Limit = 1000
 	}
 	return s.store.GetMessages(req.ID, req.Offset, req.Limit)
+}
+
+// GetSessionByConversationIDRequest contains conversation-id lookup params.
+type GetSessionByConversationIDRequest struct {
+	ConversationID string `json:"conversation_id"`
+}
+
+// GetSessionByConversationID resolves a session row by its conversation id
+// (the step row's conversation_id, IC1 fallback lookup). Unknown ids map to
+// ErrNotFound so callers can treat the fallback as absent.
+func (s *SessionService) GetSessionByConversationID(ctx context.Context, req GetSessionByConversationIDRequest) (*session.Session, error) {
+	if req.ConversationID == "" {
+		return nil, wrapError("session", "GetSessionByConversationID", ErrInvalidInput)
+	}
+	if s.store == nil {
+		return nil, wrapError("session", "GetSessionByConversationID", ErrUnavailable)
+	}
+	sess := s.store.GetByConversationID(req.ConversationID)
+	if sess == nil {
+		return nil, wrapError("session", "GetSessionByConversationID", ErrNotFound)
+	}
+	return sess, nil
+}
+
+// SessionToolCall is one persisted tool call joined with its owning message
+// timestamp — the fallback source for the per-step tool-call route (IC1)
+// when the step row carries no persisted ledger.
+type SessionToolCall struct {
+	ToolName  string
+	Arguments string
+	Timestamp string
+}
+
+// sessionToolCallMessageLimit bounds the message window the fallback reads
+// (same default GET /api/v1/sessions/{id}/messages uses).
+const sessionToolCallMessageLimit = 1000
+
+// GetSessionToolCalls reads the persisted tool calls of a session's messages
+// using the same store query as GET /api/v1/sessions/{id}/messages
+// (GetMessages + GetToolCallsForMessages). Calls are returned in message
+// order with the owning message's RFC3339 timestamp.
+func (s *SessionService) GetSessionToolCalls(ctx context.Context, sessionID string) ([]SessionToolCall, error) {
+	if sessionID == "" {
+		return nil, wrapError("session", "GetSessionToolCalls", ErrInvalidInput)
+	}
+	if s.store == nil {
+		return nil, wrapError("session", "GetSessionToolCalls", ErrUnavailable)
+	}
+	msgs, err := s.store.GetMessages(sessionID, 0, sessionToolCallMessageLimit)
+	if err != nil {
+		return nil, wrapError("session", "GetSessionToolCalls", err)
+	}
+	if len(msgs) == 0 {
+		return nil, nil
+	}
+	ids := make([]int64, len(msgs))
+	atByID := make(map[int64]string, len(msgs))
+	for i, m := range msgs {
+		ids[i] = m.ID
+		atByID[m.ID] = m.Timestamp.UTC().Format(time.RFC3339)
+	}
+	byID, err := s.store.GetToolCallsForMessages(ids)
+	if err != nil {
+		return nil, wrapError("session", "GetSessionToolCalls", err)
+	}
+	var out []SessionToolCall
+	for _, m := range msgs {
+		for _, tc := range byID[m.ID] {
+			out = append(out, SessionToolCall{
+				ToolName:  tc.ToolName,
+				Arguments: tc.Arguments,
+				Timestamp: atByID[m.ID],
+			})
+		}
+	}
+	return out, nil
 }
 
 // DeleteSessionRequest contains delete parameters.

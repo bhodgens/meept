@@ -1000,6 +1000,31 @@ type Handler struct {
 	registry *Registry
 	bus      *bus.MessageBus
 	logger   *slog.Logger
+	// planLister is the optional IC2 goal_id -> plan join seam. The task
+	// package stays free of an internal/plan import: the daemon wires a
+	// callback over its plan store. Nil (tests / plan system disabled)
+	// leaves plan_id/plan_name empty on every row.
+	planLister PlanLister
+}
+
+// PlanSummary is the minimal plan projection the task.list_extended join
+// needs (IC2): plan_id resolved via goal_id, with the denormalized title.
+type PlanSummary struct {
+	ID     string
+	GoalID string
+	Title  string
+}
+
+// PlanLister returns the plans eligible for the task.list_extended join. One
+// call is made per response (batched), never per row.
+type PlanLister func(ctx context.Context) ([]PlanSummary, error)
+
+// SetPlanLister wires the plan lookup seam for task.list_extended (IC2).
+// Nil is ignored (leaves the join disabled).
+func (h *Handler) SetPlanLister(lister PlanLister) {
+	if lister != nil {
+		h.planLister = lister
+	}
 }
 
 // NewHandler creates a new task handler.
@@ -1239,26 +1264,33 @@ func (h *Handler) handleList(ctx context.Context, msg *models.BusMessage) (any, 
 //
 //nolint:revive // stutter with package name is intentional for API clarity
 type TaskExtendedResponse struct {
-	ID              string      `json:"id"`
-	Name            string      `json:"name"`
-	Description     string      `json:"description,omitempty"`
-	ProjectDir      string      `json:"project_dir,omitempty"`
-	WorkspaceDir    string      `json:"workspace_dir,omitempty"`
-	State           string      `json:"state"`
-	GitRepo         string      `json:"git_repo,omitempty"`
-	MemvidZone      string      `json:"memvid_zone,omitempty"`
-	TotalJobs       int         `json:"total_jobs"`
-	CompletedJobs   int         `json:"completed_jobs"`
-	FailedJobs      int         `json:"failed_jobs"`
-	LinkedSessions  []string    `json:"linked_sessions,omitempty"`
-	MemoryRefs      []string    `json:"memory_refs,omitempty"`
-	ContextQuery    string      `json:"context_query,omitempty"`
-	InheritedFrom   string      `json:"inherited_from,omitempty"`
-	CreatedMemories []string    `json:"created_memories,omitempty"`
-	AssignedAgent   string      `json:"assigned_agent,omitempty"`
-	CreatedAt       string      `json:"created_at"`
-	UpdatedAt       string      `json:"updated_at"`
-	Steps           []*TaskStep `json:"steps,omitempty"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Description     string   `json:"description,omitempty"`
+	ProjectDir      string   `json:"project_dir,omitempty"`
+	WorkspaceDir    string   `json:"workspace_dir,omitempty"`
+	State           string   `json:"state"`
+	GitRepo         string   `json:"git_repo,omitempty"`
+	MemvidZone      string   `json:"memvid_zone,omitempty"`
+	TotalJobs       int      `json:"total_jobs"`
+	CompletedJobs   int      `json:"completed_jobs"`
+	FailedJobs      int      `json:"failed_jobs"`
+	LinkedSessions  []string `json:"linked_sessions,omitempty"`
+	MemoryRefs      []string `json:"memory_refs,omitempty"`
+	ContextQuery    string   `json:"context_query,omitempty"`
+	InheritedFrom   string   `json:"inherited_from,omitempty"`
+	CreatedMemories []string `json:"created_memories,omitempty"`
+	AssignedAgent   string   `json:"assigned_agent,omitempty"`
+	// GoalID is the task's owning goal (IC2 plan join key); additive, omitted
+	// when empty.
+	GoalID string `json:"goal_id,omitempty"`
+	// PlanID / PlanName are the IC2 join fields resolved via goal_id in one
+	// batched lookup per response (empty when no plan matches).
+	PlanID    string      `json:"plan_id,omitempty"`
+	PlanName  string      `json:"plan_name,omitempty"`
+	CreatedAt string      `json:"created_at"`
+	UpdatedAt string      `json:"updated_at"`
+	Steps     []*TaskStep `json:"steps,omitempty"`
 }
 
 func (h *Handler) handleListExtended(ctx context.Context, _ *models.BusMessage) (any, error) {
@@ -1270,6 +1302,28 @@ func (h *Handler) handleListExtended(ctx context.Context, _ *models.BusMessage) 
 
 	// Get step store for enriching with step data
 	stepStore := h.registry.StepStore()
+
+	// IC2 plan join: ONE batched plan lookup per response (never per row).
+	// A lookup failure (or an unwired lister) leaves plan_id/plan_name
+	// empty and never fails task.list_extended.
+	plansByGoal := make(map[string]PlanSummary)
+	if h.planLister != nil {
+		plans, perr := h.planLister(ctx)
+		if perr != nil {
+			h.logger.Warn("task.list_extended plan lookup failed", "error", perr)
+		} else {
+			for _, p := range plans {
+				if p.GoalID == "" {
+					continue
+				}
+				// listers return newest-updated first; keep the first match
+				// so the choice is deterministic.
+				if _, exists := plansByGoal[p.GoalID]; !exists {
+					plansByGoal[p.GoalID] = p
+				}
+			}
+		}
+	}
 
 	// Build extended response
 	extended := make([]TaskExtendedResponse, len(tasks))
@@ -1292,8 +1346,15 @@ func (h *Handler) handleListExtended(ctx context.Context, _ *models.BusMessage) 
 			InheritedFrom:   t.InheritedFrom,
 			CreatedMemories: t.CreatedMemories,
 			AssignedAgent:   t.AssignedAgent,
+			GoalID:          t.GoalID,
 			CreatedAt:       t.CreatedAt.Format(time.RFC3339),
 			UpdatedAt:       t.UpdatedAt.Format(time.RFC3339),
+		}
+		if t.GoalID != "" {
+			if p, ok := plansByGoal[t.GoalID]; ok {
+				ext.PlanID = p.ID
+				ext.PlanName = p.Title
+			}
 		}
 
 		// Fetch steps if step store is available

@@ -1993,7 +1993,7 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 				"agent", e.agentID,
 				"tool", toolName,
 			)
-			e.publishToolComplete(toolCall.ID, toolName, out.replay)
+			e.publishToolComplete(toolCall.ID, toolName, out.replay, args, 0)
 			return out.replay
 		}
 		idemKey = out.key
@@ -2026,7 +2026,7 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 				Result:     cachedResult,
 				Cached:     true,
 			}
-			e.publishToolComplete(toolCall.ID, toolName, cachedExecResult)
+			e.publishToolComplete(toolCall.ID, toolName, cachedExecResult, args, 0)
 			return cachedExecResult
 		}
 	}
@@ -2043,7 +2043,9 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 	// permission denied, security block) are deterministic failures that
 	// bypass this code entirely.
 	retryConfig := e.getRetryConfigForTool(toolName)
+	execStart := time.Now()
 	toolResult, toolErr := e.executeToolWithRetry(ctx, tool, retryConfig, toolCall.ID, toolName, args, registry)
+	execDurationMS := time.Since(execStart).Milliseconds()
 	if toolErr != nil {
 		e.logger.Error("Tool execution failed",
 			"agent", e.agentID,
@@ -2178,7 +2180,7 @@ func (e *Executor) Execute(ctx context.Context, toolCall llm.ToolCall) *Executio
 	}
 
 	// Publish tool.execution.complete event after successful execution
-	e.publishToolComplete(toolCall.ID, toolName, result)
+	e.publishToolComplete(toolCall.ID, toolName, result, args, execDurationMS)
 
 	return result
 }
@@ -3221,7 +3223,10 @@ func (e *Executor) publishToolProgress(_ context.Context, toolCallID, toolName s
 }
 
 // publishToolComplete emits a tool.execution.complete event on the bus.
-func (e *Executor) publishToolComplete(toolCallID, toolName string, result *ExecutionResult) {
+// args and durationMS feed the additive IC1 ledger fields (args_summary,
+// result_size, error, duration_ms, timestamp); blocked/denied/cached/replay
+// paths pass durationMS=0 as an honest "not measured" value.
+func (e *Executor) publishToolComplete(toolCallID, toolName string, result *ExecutionResult, args map[string]any, durationMS int64) {
 	if e.bus == nil {
 		return
 	}
@@ -3232,6 +3237,15 @@ func (e *Executor) publishToolComplete(toolCallID, toolName string, result *Exec
 		"success":      result.Success,
 		"terminate":    result.Terminate,
 		"cached":       result.Cached,
+		// IC1 additive ledger fields (frozen names): bounded args summary
+		// via the existing summarizeArgs helper, payload size of the
+		// stringified result (integer only — the payload itself is never
+		// carried), error text, measured duration and RFC3339 UTC stamp.
+		"args_summary": summarizeArgs(args),
+		"result_size":  resultPayloadSize(result.Result),
+		"error":        result.Error,
+		"duration_ms":  durationMS,
+		"timestamp":    time.Now().UTC().Format(time.RFC3339),
 	}
 	if e.conversationID != "" {
 		payload[KeyConversationID] = e.conversationID
@@ -3273,6 +3287,28 @@ func (e *Executor) publishToolComplete(toolCallID, toolName string, result *Exec
 		return
 	}
 	e.bus.Publish("tool.execution.complete", msg)
+}
+
+// resultPayloadSize returns the byte length of the stringified tool result
+// for the IC1 ledger (result_size). Strings and byte slices are measured
+// directly; other values are JSON-stringified. On marshal failure the size
+// is reported as 0. Only the integer crosses the wire, so the payload itself
+// is never stored or forwarded.
+func resultPayloadSize(result any) int {
+	if result == nil {
+		return 0
+	}
+	switch v := result.(type) {
+	case string:
+		return len(v)
+	case []byte:
+		return len(v)
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		return 0
+	}
+	return len(data)
 }
 
 // extractEditedFiles parses a file_edit result summary and returns the file paths.

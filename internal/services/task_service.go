@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/bhodgens/meept/internal/task"
@@ -252,4 +253,36 @@ func (s *TaskService) GetSteps(ctx context.Context, req GetTaskStepsRequest) ([]
 	}
 	// Get steps from the step store
 	return s.registry.StepStore().ListByTaskID(req.ID)
+}
+
+// GetStepByIDRequest contains get-step-by-id parameters.
+type GetStepByIDRequest struct {
+	ID string `json:"id"`
+}
+
+// GetStepByID retrieves a single task step by its step id (IC1 route
+// lookup). Unknown step ids map to ErrNotFound; a missing step store is
+// treated as unavailable.
+func (s *TaskService) GetStepByID(ctx context.Context, req GetStepByIDRequest) (*task.TaskStep, error) {
+	if req.ID == "" {
+		return nil, wrapError("task", "GetStepByID", ErrInvalidInput)
+	}
+	if s.registry == nil {
+		return nil, wrapError("task", "GetStepByID", ErrUnavailable)
+	}
+	stepStore := s.registry.StepStore()
+	if stepStore == nil {
+		return nil, wrapError("task", "GetStepByID", ErrUnavailable)
+	}
+	step, err := stepStore.GetByID(req.ID)
+	if err != nil {
+		if errors.Is(err, task.ErrStepNotFound) {
+			return nil, wrapError("task", "GetStepByID", ErrNotFound)
+		}
+		return nil, wrapError("task", "GetStepByID", err)
+	}
+	if step == nil {
+		return nil, wrapError("task", "GetStepByID", ErrNotFound)
+	}
+	return step, nil
 }

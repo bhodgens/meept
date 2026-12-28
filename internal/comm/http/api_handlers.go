@@ -16,6 +16,7 @@ import (
 	"github.com/bhodgens/meept/internal/queue"
 	"github.com/bhodgens/meept/internal/services"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/task"
 	"github.com/bhodgens/meept/internal/tools"
 	"github.com/bhodgens/meept/pkg/id"
 	"github.com/bhodgens/meept/pkg/models"
@@ -3355,6 +3356,82 @@ func (s *Server) handleProjectRebind(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.writeJSON(w, http.StatusOK, result)
+}
+
+// handleStepToolCalls handles GET /api/v1/tasks/steps/{step_id}/tool-calls —
+// the IC1 per-step tool-call ledger route (tasks-visualization-fidelity
+// leaf 01). Primary source: the step row's persisted per-step ledger
+// (step.ToolCalls). Fallback (IC1 amendment rule 3): when the row carries no
+// persisted calls and step.ConversationID resolves to a session row, read
+// the session messages store's tool calls through the same service query
+// GET /api/v1/sessions/{id}/messages include_tool_calls uses. Session tool
+// calls have no measured duration/size, so result_size=0 and duration_ms=0
+// with args_summary bounded from the raw arguments. Unknown step -> 404;
+// step with no conversation and no calls -> empty calls array.
+func (s *Server) handleStepToolCalls(w http.ResponseWriter, r *http.Request) {
+	if s.services == nil || s.services.Task == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "task service not available")
+		return
+	}
+
+	stepID := r.PathValue("step_id")
+	if stepID == "" {
+		s.writeError(w, http.StatusBadRequest, "step id is required")
+		return
+	}
+
+	step, err := s.services.Task.GetStepByID(r.Context(), services.GetStepByIDRequest{ID: stepID})
+	if err != nil {
+		s.handleServiceError(w, err)
+		return
+	}
+
+	calls := make([]task.StepToolCall, 0, len(step.ToolCalls))
+	calls = append(calls, step.ToolCalls...)
+
+	if len(calls) == 0 && step.ConversationID != "" && s.services.Session != nil {
+		sess, serr := s.services.Session.GetSessionByConversationID(r.Context(), services.GetSessionByConversationIDRequest{
+			ConversationID: step.ConversationID,
+		})
+		if serr == nil && sess != nil {
+			tcs, terr := s.services.Session.GetSessionToolCalls(r.Context(), sess.ID)
+			if terr != nil {
+				if s.logger != nil {
+					s.logger.Debug("step tool-calls fallback: session tool-call read failed",
+						"step_id", step.ID, "session_id", sess.ID, "error", terr)
+				}
+			} else {
+				for _, tc := range tcs {
+					calls = append(calls, task.StepToolCall{
+						Tool:        tc.ToolName,
+						ArgsSummary: truncateStepToolCallArgs(tc.Arguments),
+						ResultSize:  0,
+						DurationMS:  0,
+						Timestamp:   tc.Timestamp,
+					})
+				}
+			}
+		}
+	}
+
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"step_id":         step.ID,
+		"conversation_id": step.ConversationID,
+		"calls":           calls,
+		"source":          "step-conversation",
+	})
+}
+
+// truncateStepToolCallArgs bounds a session-store tool-call argument string
+// to the IC1 args_summary preview length (200 runes, rune-safe) for the
+// session-store fallback of handleStepToolCalls.
+func truncateStepToolCallArgs(s string) string {
+	const maxRunes = 200
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	return string(r[:maxRunes-1]) + "…"
 }
 
 // handleProjectMkdir handles POST /api/v1/projects/mkdir — the HTTP mirror

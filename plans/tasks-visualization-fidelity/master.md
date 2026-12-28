@@ -32,11 +32,40 @@ New HTTP route: `GET /api/v1/tasks/steps/{step_id}/tool-calls` ->
 `{step_id, conversation_id, calls: [{tool, args_summary, result_size,
 duration_ms, error, timestamp}], source: "step-conversation"}`.
 
-Sourcing rule: the step's LLM conversation id (`step.ConversationID`) keys a
-transcript query over the EXISTING messages store (same store
-`GET /api/v1/sessions/{id}/messages` reads; tool-call rows already carry
-tool name/args/result). NO new storage. Handler lives beside
-handleProjectRebind in internal/comm/http/api_handlers.go.
+Sourcing rule (AMENDED 2026-12-27, see IC1 amendment below): the step row's
+persisted per-step tool-call ledger is the primary source; the session
+messages store is the fallback for a step whose conversation id resolves to a
+session row. Handler lives beside handleProjectRebind in
+internal/comm/http/api_handlers.go.
+
+### IC1 amendment (orchestrator ruling, 2026-12-27)
+
+Verified premise break: step jobs execute under an ephemeral conversation id
+(`step-<taskID>-<stepID>`, internal/daemon/components_surfaces.go Process) and
+never persist transcript rows to the session messages store (that store is
+written only by the chat lane's persistExchangeWithTurn; step.ConversationID
+is stamped only by orchestrator phase transitions as
+`phase-<phaseID>-<stepID>`). A route reading only the messages store by
+step_conversation_id returns empty for every executed step (vacuous green).
+
+Frozen wire contract (unchanged): route path and response shape above.
+
+Amended sourcing:
+1. Per-step tool-call ledger persisted on the step row at step-job completion
+   (additive `task_steps.tool_calls` JSON column, migration step after the
+   current highest; TaskStep gains `tool_calls` array of
+   {tool, args_summary, result_size, duration_ms, error, timestamp}).
+2. Capture: the executor's `tool.execution.complete` event gains
+   `args_summary` (bounded, use the existing summarizeArgs helper),
+   `result_size`, `error`, `duration_ms`, `timestamp`; the AgentJobProcessor's
+   per-conversation collector records the list and drains it into
+   result["tool_calls"] at step completion; TacticalScheduler.OnJobCompleted
+   persists it via a new StepStore setter.
+3. Route: step row is the primary source; if the row carries no persisted
+   calls and step.ConversationID resolves to a session row, fall back to the
+   session messages store tool-call query (the original plan text).
+4. Unknown step -> 404; step with no conversation and no calls -> empty calls
+   + source "step-conversation".
 
 ### IC2: plan join (R2)
 
@@ -109,7 +138,7 @@ drawer fetches.
 
 | leaf | status |
 |---|---|
-| 01-daemon | PENDING |
+| 01-daemon | REVIEWED 2026-12-27 |
 | 02-gui | PENDING |
 
 ## Integration Test Plan

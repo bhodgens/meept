@@ -230,7 +230,7 @@
       },
       {
         "file": "internal/daemon/components_surfaces.go",
-        "line": 1275,
+        "line": 1308,
         "payload_keys": []
       }
     ],
@@ -613,7 +613,7 @@
     "daemon.reloaded": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3693,
+        "line": 3715,
         "payload_keys": [
           "event"
         ]
@@ -622,7 +622,7 @@
     "daemon.stopping": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3218,
+        "line": 3240,
         "payload_keys": [
           "event"
         ]
@@ -1337,7 +1337,7 @@
     "queue.job.deferred_quota": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 3052,
+        "line": 3072,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1369,7 +1369,7 @@
     "queue.job.retry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 3116,
+        "line": 3136,
         "payload_keys": [],
         "via_helper": true
       },
@@ -1500,7 +1500,7 @@
     "routing.telemetry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 1979,
+        "line": 1999,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1514,7 +1514,7 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3337,
+        "line": 3357,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2061,7 +2061,7 @@
     "step.review_requested": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2423,
+        "line": 2443,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2170,7 +2170,7 @@
       },
       {
         "file": "internal/task/registry.go",
-        "line": 1399,
+        "line": 1460,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2178,7 +2178,7 @@
     "task.completed": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2780,
+        "line": 2800,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2236,7 +2236,7 @@
     "task.error": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 3074,
+        "line": 3094,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2282,13 +2282,13 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 2985,
+        "line": 3005,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3266,
+        "line": 3286,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2296,7 +2296,7 @@
     "task.filter_retry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2136,
+        "line": 2156,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2319,7 +2319,7 @@
     "task.handoff_created": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 4379,
+        "line": 4399,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2392,7 +2392,7 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3646,
+        "line": 3666,
         "payload_keys": [
           "reason"
         ],
@@ -2428,19 +2428,19 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 2815,
+        "line": 2835,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3302,
+        "line": 3322,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3434,
+        "line": 3454,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2456,7 +2456,7 @@
     "task.result": [
       {
         "file": "internal/task/registry.go",
-        "line": 1135,
+        "line": 1160,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2471,7 +2471,7 @@
     "task.review_requested": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2432,
+        "line": 2452,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2485,7 +2485,7 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 2383,
+        "line": 2403,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2499,7 +2499,7 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 2402,
+        "line": 2422,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2558,7 +2558,7 @@
     "task.validation_retry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2280,
+        "line": 2300,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2626,14 +2626,14 @@
     "tool.execution.complete": [
       {
         "file": "internal/agent/executor.go",
-        "line": 3275,
+        "line": 3289,
         "payload_keys": []
       }
     ],
     "tool.execution.progress": [
       {
         "file": "internal/agent/executor.go",
-        "line": 3220,
+        "line": 3222,
         "payload_keys": [
           "message",
           "percent"
@@ -2802,7 +2802,7 @@
     "*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 3641,
+        "line": 3642,
         "subscriber_id": "session.sessionID"
       }
     ],
@@ -2848,14 +2848,14 @@
       },
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 320,
+        "line": 321,
         "subscriber_id": "subID+\"-agent\""
       }
     ],
     "agent.progress.synthesized": [
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 326,
+        "line": 327,
         "subscriber_id": "subID+\"-synth\""
       },
       {
@@ -2926,14 +2926,14 @@
     "chat.processing": [
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 344,
+        "line": 345,
         "subscriber_id": "subID+\"-chatprocessing\""
       }
     ],
     "chat.progress": [
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 338,
+        "line": 339,
         "subscriber_id": "subID+\"-chatprogress\""
       }
     ],
@@ -4036,7 +4036,7 @@
     "task.cancel": [
       {
         "file": "internal/task/registry.go",
-        "line": 1018,
+        "line": 1043,
         "subscriber_id": "topics:task.cancel",
         "via_handler_table": true
       }
@@ -4057,7 +4057,7 @@
     "task.create": [
       {
         "file": "internal/task/registry.go",
-        "line": 1018,
+        "line": 1043,
         "subscriber_id": "topics:task.create",
         "via_handler_table": true
       }
@@ -4065,7 +4065,7 @@
     "task.delete": [
       {
         "file": "internal/task/registry.go",
-        "line": 1018,
+        "line": 1043,
         "subscriber_id": "topics:task.delete",
         "via_handler_table": true
       }
@@ -4080,7 +4080,7 @@
     "task.get": [
       {
         "file": "internal/task/registry.go",
-        "line": 1018,
+        "line": 1043,
         "subscriber_id": "topics:task.get",
         "via_handler_table": true
       }
@@ -4095,7 +4095,7 @@
     "task.link": [
       {
         "file": "internal/task/registry.go",
-        "line": 1018,
+        "line": 1043,
         "subscriber_id": "topics:task.link",
         "via_handler_table": true
       }
@@ -4103,7 +4103,7 @@
     "task.list": [
       {
         "file": "internal/task/registry.go",
-        "line": 1018,
+        "line": 1043,
         "subscriber_id": "topics:task.list",
         "via_handler_table": true
       }
@@ -4111,7 +4111,7 @@
     "task.list_extended": [
       {
         "file": "internal/task/registry.go",
-        "line": 1018,
+        "line": 1043,
         "subscriber_id": "topics:task.list_extended",
         "via_handler_table": true
       }
@@ -4223,7 +4223,7 @@
     "task.steps": [
       {
         "file": "internal/task/registry.go",
-        "line": 1018,
+        "line": 1043,
         "subscriber_id": "topics:task.steps",
         "via_handler_table": true
       }
@@ -4231,7 +4231,7 @@
     "task.unlink": [
       {
         "file": "internal/task/registry.go",
-        "line": 1018,
+        "line": 1043,
         "subscriber_id": "topics:task.unlink",
         "via_handler_table": true
       }
@@ -4239,7 +4239,7 @@
     "task.update": [
       {
         "file": "internal/task/registry.go",
-        "line": 1018,
+        "line": 1043,
         "subscriber_id": "topics:task.update",
         "via_handler_table": true
       }
@@ -4292,7 +4292,7 @@
       },
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 332,
+        "line": 333,
         "subscriber_id": "subID+\"-complete\""
       },
       {
@@ -4304,7 +4304,7 @@
     "tool.execution.progress": [
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 310,
+        "line": 311,
         "subscriber_id": "subID"
       }
     ],

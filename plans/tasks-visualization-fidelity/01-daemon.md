@@ -41,22 +41,37 @@ served today, grep first), test files per package.
    response, not per row (batch).
 3. Test: rows carry plan_id/plan_name; unbound tasks carry empty.
 
-### T4: tool-calls route (IC1)
+### T4: per-step tool-call ledger + route (IC1 + IC1 amendment)
 
-1. New handler `GET /api/v1/tasks/steps/{step_id}/tool-calls` beside
-   handleProjectRebind in api_handlers.go; register in server.go.
-2. Resolve the step -> its conversation_id -> query the messages store
-   for that conversation's tool-call rows (the same store/reader
-   `GET /api/v1/sessions/{id}/messages` uses with include_tool_calls).
-3. Response per master IC1: calls[] with
-   tool/args_summary/result_size/duration_ms/error/timestamp. duration_ms:
-   derive from adjacent message timestamps when available, else null.
-   error: non-empty result prefix heuristic or message error flag —
-   follow how the messages reader classifies errors; document in a comment.
-4. Auth: behind the same middleware chain as sibling project routes.
-5. Tests: happy path returns calls for a step conversation; unknown
-   step_id -> 404; step without conversation -> empty calls with
-   source "step-conversation".
+1. Capture: in internal/agent/executor.go extend the `tool.execution.complete`
+   payload publish (publishToolComplete) with `args_summary` (bounded, reuse
+   the existing summarizeArgs helper), `result_size`, `error`, `duration_ms`
+   (measure elapsed around the tool invocation in Execute), `timestamp`.
+2. Collect: extend the daemon AgentJobProcessor's per-conversation collector
+   (internal/daemon/components_surfaces.go toolEvidenceCollector) to keep an
+   ordered list of call records per conversation and drain it in Process into
+   result["tool_calls"] (bounded: cap list length, truncate args_summary).
+3. Persist: TaskStep gains `ToolCalls []StepToolCall json:"tool_calls,omitempty"`
+   (StepToolCall per master IC1 fields); add additive `task_steps.tool_calls`
+   JSON column via the ColumnSteps migration pattern (internal/task/migrations.go
+   — note the existing step-count comments and keep fresh-DB CREATE in step.go
+   in sync); add StepStore.SetToolCalls and call it from
+   TacticalScheduler.OnJobCompleted (internal/agent/tactical.go) when the job
+   result carries tool_calls.
+4. Route: new handler `GET /api/v1/tasks/steps/{step_id}/tool-calls` beside
+   handleProjectRebind in api_handlers.go; register in server.go beside the
+   tasks routes. Resolve step by id (StepStore.GetByID; unknown -> 404).
+   Response per master; primary source = step.ToolCalls; fallback when empty
+   and step.ConversationID resolves to a session: query the session messages
+   store tool calls (same data GET /api/v1/sessions/{id}/messages
+   include_tool_calls reads). Always return calls as [] not null; source
+   "step-conversation"; conversation_id = step.ConversationID.
+5. Auth: behind the same middleware chain as sibling task/project routes
+   (the mux registration is the auth boundary — verify with a sibling test).
+6. Tests: happy path returns calls from a seeded step; unknown step_id -> 404;
+   step without conversation and no calls -> empty calls with source
+   "step-conversation"; executor event carries the new fields; processor
+   drains into result; OnJobCompleted persists tool_calls roundtrip.
 
 ### T5: docs
 
