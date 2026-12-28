@@ -6149,7 +6149,9 @@ SSRFConfig configures the centralized SSRF guard applied to outbound HTTP client
 	    // (e.g., "api.github.com").
 	    AllowedHosts []string `json:"allowed_hosts" toml:"allowed_hosts"`
 	    // AllowedCIDRs exempt IPs from the blocklist (e.g., "10.0.0.0/8"
-	    // for corporate networks).
+	    // for corporate networks, or "100.64.0.0/10" for a tailnet).
+	    // Cloud-metadata blocks (100.100.100.200, 192.0.0.0/24) cannot be
+	    // exempted.
 	    AllowedCIDRs []string `json:"allowed_cidrs" toml:"allowed_cidrs"`
 	    // BlockedCIDRs replaces the default blocklist when non-empty.
 	    BlockedCIDRs []string `json:"blocked_cidrs" toml:"blocked_cidrs"`
