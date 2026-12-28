@@ -291,6 +291,16 @@ func TestActiveVersionKeysSpecSubset(t *testing.T) {
 			t.Errorf("activeVersion key %q is not in the spec-documented field list (mcp-tools-reference.md:97-100) — fabricated name", k)
 		}
 	}
+	// The omitted-documented-key half. The extra-key loop above only ever
+	// fails on keys the fake INVENTS; a fake that stops emitting a
+	// documented key (or emits it under a different name) passes it
+	// vacuously while every consumer reading that field gets a zero
+	// value. Presence is the other side of the same contract.
+	for k := range specActiveVersionKeys {
+		if _, has := av[k]; !has {
+			t.Errorf("activeVersion omits the spec-documented key %q (mcp-tools-reference.md:97-100)", k)
+		}
+	}
 	// The spec name is nodeGroups; guard the exact regression.
 	if _, has := av["nodeGroupData"]; has {
 		t.Errorf("activeVersion emits nodeGroupData; spec names the field nodeGroups (mcp-tools-reference.md:100)")
