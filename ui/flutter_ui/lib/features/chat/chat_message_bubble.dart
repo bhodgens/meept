@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +11,7 @@ import '../../theme/typography.dart';
 import '../../theme/markdown_style.dart';
 import '../../theme/syntax_highlighter.dart';
 import '../../models/api_models.dart';
+import '../../services/sdk_client.dart' show SdkApiException;
 
 class ChatMessageBubble extends ConsumerStatefulWidget {
   final ChatMessage message;
@@ -43,9 +46,16 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
   bool _traceExpanded = false;
   List<ToolCallRecord>? _traceRows;
   bool _traceLoading = false;
+
+  /// Cause of the last failed trace/route load, kept so the panel can say WHY
+  /// it is unavailable and offer a retry (D-05, 2026-12-27). A 401, a 404 on
+  /// an older daemon and a dropped connection used to render the same
+  /// "trace unavailable" with no cause and no way to retry.
+  String? _traceError;
   bool _routeExpanded = false;
   List<Map<String, dynamic>>? _routeRows;
   bool _routeLoading = false;
+  String? _routeError;
 
   ChatMessage get message => widget.message;
   String? get highlightQuery => widget.highlightQuery;
@@ -69,7 +79,10 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
   }
 
   Future<void> _loadTrace() async {
-    setState(() => _traceLoading = true);
+    setState(() {
+      _traceLoading = true;
+      _traceError = null;
+    });
     final client = ref.read(sdkClientProvider);
     try {
       final page = await client.getMessagesPage(
@@ -90,11 +103,18 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
       if (!mounted) return;
       setState(() {
         _traceLoading = false;
+        _traceError = null;
         _traceRows = rows;
       });
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[chat_message_bubble] trace load failed: $e');
       if (!mounted) return;
-      setState(() => _traceLoading = false);
+      // D-05 (2026-12-27): keep the cause so the panel names it instead of a
+      // bare "unavailable", and leave the retry armed.
+      setState(() {
+        _traceLoading = false;
+        _traceError = _failureText(e);
+      });
     }
   }
 
@@ -106,7 +126,10 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
   }
 
   Future<void> _loadRoute() async {
-    setState(() => _routeLoading = true);
+    setState(() {
+      _routeLoading = true;
+      _routeError = null;
+    });
     final client = ref.read(sdkClientProvider);
     try {
       final raw = await client.getDispatchTrace(message.sessionId!);
@@ -115,13 +138,36 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
       if (!mounted) return;
       setState(() {
         _routeLoading = false;
+        _routeError = null;
         _routeRows = rows;
       });
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[chat_message_bubble] dispatch trace load failed: $e');
       if (!mounted) return;
-      setState(() => _routeLoading = false);
+      setState(() {
+        _routeLoading = false;
+        _routeError = _failureText(e);
+      });
     }
   }
+
+  /// One-line cause for a failed evidence load: the SDK's message when the
+  /// throw is an [SdkApiException], otherwise the error's own text.
+  String _failureText(Object error) =>
+      error is SdkApiException ? error.message : '$error';
+
+  /// Compact retry control rendered inside an unavailable evidence panel
+  /// (D-05, 2026-12-27).
+  Widget _retryButton(Future<void> Function() load) => TextButton(
+    onPressed: () => unawaited(load()),
+    style: TextButton.styleFrom(
+      minimumSize: Size.zero,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      foregroundColor: CyberpunkColors.orangePrimary,
+    ),
+    child: const Text('retry', style: TextStyle(fontSize: 11)),
+  );
 
   void _openTaskDetail() {
     // Reply task chip -> task detail (gate tasks_detail_test chip seam:
@@ -623,12 +669,23 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
               ),
             )
           else if (rows == null)
-            Text(
-              'trace unavailable',
-              style: TextStyle(
-                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
-                fontSize: 11,
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _traceError == null
+                      ? 'trace unavailable'
+                      : 'trace unavailable: $_traceError',
+                  style: TextStyle(
+                    color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                    fontSize: 11,
+                  ),
+                ),
+                // D-05 (2026-12-27): a retry sits on the error state itself,
+                // so a transient daemon failure no longer needs a chat
+                // round-trip to re-arm.
+                if (_traceError != null) _retryButton(_loadTrace),
+              ],
             )
           else if (rows.isEmpty)
             Text(
@@ -686,12 +743,20 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
               ),
             )
           else if (rows == null)
-            Text(
-              'dispatch trace unavailable',
-              style: TextStyle(
-                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
-                fontSize: 11,
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _routeError == null
+                      ? 'dispatch trace unavailable'
+                      : 'dispatch trace unavailable: $_routeError',
+                  style: TextStyle(
+                    color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                    fontSize: 11,
+                  ),
+                ),
+                if (_routeError != null) _retryButton(_loadRoute),
+              ],
             )
           else if (rows.isEmpty)
             Text(

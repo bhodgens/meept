@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'dart:io' show File; // ignore: web_unsafe_import
+import 'dart:io' show File, FileSystemException; // ignore: web_unsafe_import
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,9 +10,8 @@ import '../../core/router.dart' show router;
 import '../../core/session_steer.dart' show isReadOnlySession;
 import '../../core/slash_commands.dart';
 import '../../models/api_models.dart' show Attachment, Session;
-import '../../services/sdk_client.dart' show SdkApiClient;
+import '../../services/sdk_client.dart' show SdkApiClient, SdkApiException;
 import '../../services/session_history.dart';
-import '../../services/skills_service.dart' show SkillsService;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
@@ -306,13 +305,20 @@ class _ChatInputState extends ConsumerState<ChatInput>
     }
   }
 
-  /// Fetch skill names via [SkillsService] (backed by [SdkApiClient]) so the
-  /// autocomplete popup can offer them after `/skill `.
+  /// Fetch skill names via [SdkApiClient] so the autocomplete popup can offer
+  /// them after `/skill `.
   Future<void> _loadSkillNames() async {
     try {
+      // Read the registry straight from the client instead of through
+      // SkillsService: that wrapper swallows a request failure into an empty
+      // list, which left `/skill ` silently empty and made the availability
+      // flag below unreachable (D-08, 2026-12-27).
       final sdk = ref.read(sdkClientProvider);
-      final service = SkillsService(sdk);
-      final names = await service.getSkillNames();
+      final raw = await sdk.getSkillsRaw();
+      final names = raw
+          .map((skill) => skill['name'] as String? ?? '')
+          .where((name) => name.isNotEmpty)
+          .toList();
       if (!mounted) return;
       setState(() {
         _skillNames = names;
@@ -341,12 +347,31 @@ class _ChatInputState extends ConsumerState<ChatInput>
             )
             .where((p) => p.isNotEmpty)
             .toList();
+        // D-08 (2026-12-27): a later successful load clears the availability
+        // flag. Without this the project hint latched for the composer's
+        // whole life even after the index came back.
+        _projectPathsLoadFailed = false;
       });
     } catch (e) {
       debugPrint('[chat_input] project paths fetch failed: $e');
       if (!mounted) return;
       // ERR-06 (2026-12-25): same availability hint contract as skills.
       setState(() => _projectPathsLoadFailed = true);
+    }
+  }
+
+  /// Re-arms any autocomplete index load that failed earlier (D-08,
+  /// 2026-12-27). Before this, a single failed attempt at mount latched the
+  /// availability flag for the composer's whole life: the popup said
+  /// "skills unavailable" with no way to retry short of leaving the chat.
+  void _rearmFailedAutocompleteLoads() {
+    if (_skillNamesLoadFailed) {
+      setState(() => _skillNamesLoadFailed = false);
+      unawaited(_loadSkillNames());
+    }
+    if (_projectPathsLoadFailed) {
+      setState(() => _projectPathsLoadFailed = false);
+      unawaited(_loadProjectPaths());
     }
   }
 
@@ -519,16 +544,22 @@ class _ChatInputState extends ConsumerState<ChatInput>
   /// Upload a detected image path to the daemon.  Reads the file bytes
   /// via [File].  On success the path is removed from [_pendingFilePaths]
   /// and a typed [Attachment] is added.  On failure the chip is dropped
-  /// and a SnackBar tells the user the upload failed (ERR-05, 2026-12-25):
-  /// previously the failure was only debugPrint-ed, so the message went
-  /// out without the image and no one was the wiser.
+  /// and a SnackBar names the cause (ERR-05, 2026-12-25 / D-01
+  /// 2026-12-27): [SdkApiClient.uploadFile] throws on every daemon-side
+  /// rejection, so a 413/401/500 or a timeout lands here instead of
+  /// silently sending the message without the image.
   Future<void> _uploadDetectedImage(String path) async {
     // Skip on web - web uses file pickers, not direct filesystem paths
     if (kIsWeb) return;
 
     try {
       final file = File(path);
-      if (!await file.exists()) return;
+      if (!await file.exists()) {
+        // The pasted path vanished before the upload started. Throw so the
+        // shared failure branch drops the chip and names the cause — a bare
+        // return would leave the chip looking like it will attach.
+        throw FileSystemException('image file no longer exists', path);
+      }
       final bytes = await file.readAsBytes();
 
       if (!mounted) return;
@@ -540,9 +571,16 @@ class _ChatInputState extends ConsumerState<ChatInput>
         filename,
         mime,
       );
-      if (upload == null) return;
-      final uploads = upload['uploads'] as List?;
-      if (uploads == null || uploads.isEmpty) return;
+      final uploads = upload['uploads'];
+      if (uploads is! List || uploads.isEmpty) {
+        // A 2xx that carries no upload record is as broken as an HTTP
+        // failure: the message would go out without the image.
+        throw SdkApiException(
+          message: 'upload response carried no upload record',
+          statusCode: 0,
+          response: upload,
+        );
+      }
       final uploadData = uploads.first as Map<String, dynamic>;
 
       if (!mounted) return;
@@ -562,14 +600,17 @@ class _ChatInputState extends ConsumerState<ChatInput>
       debugPrint('[chat_input] image upload failed for $path: $e');
       if (!mounted) return;
       // ERR-05 (2026-12-25): drop the pending chip — a failed upload must
-      // not linger looking like it will attach — and say why loudly.
+      // not linger looking like it will attach — and say why loudly,
+      // naming the cause so a 413 (too large) reads differently from a
+      // dropped connection.
+      final cause = e is SdkApiException ? e.message : '$e';
       setState(() {
         _pendingFilePaths.remove(path);
         _failedUploadNames.add(_basename(path));
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('upload of ${_basename(path)} failed'),
+          content: Text('upload of ${_basename(path)} failed: $cause'),
           backgroundColor: CyberpunkColors.redAlert,
         ),
       );
@@ -600,11 +641,16 @@ class _ChatInputState extends ConsumerState<ChatInput>
       final query = (isSkillArgs || isProjectArgs)
           ? text
           : (spaceIdx == -1 ? text : text.substring(0, spaceIdx));
+      final wasOpen = _showSlashAutocomplete;
       setState(() {
         _showSlashAutocomplete = true;
         _slashQuery = query;
         _slashSelectedIndex = 0;
       });
+      // D-08 (2026-12-27): a fresh popup open re-arms any index load that
+      // failed earlier, so a daemon that was briefly down at mount heals on
+      // the next slash without leaving the chat.
+      if (!wasOpen) _rearmFailedAutocompleteLoads();
       // Debounced filesystem readdir for `/project ` typeahead.
       if (isProjectArgs) {
         final prefix = spaceIdx == -1 ? '' : text.substring(spaceIdx).trim();
@@ -2372,8 +2418,15 @@ class _ChatInputState extends ConsumerState<ChatInput>
                 ),
               ),
             // Attachment chips — image uploads (typed Attachment) plus
-            // pending file paths that haven't finished uploading yet.
-            if (_attachments.isNotEmpty || _pendingFilePaths.isNotEmpty)
+            // pending file paths that haven't finished uploading yet, plus
+            // the red failed-upload chips. The failed set must be part of
+            // this gate: a failed upload removes its pending path, so
+            // without it the row disappears and the red chip never renders
+            // (D-01, 2026-12-27 — the chip was dead code on exactly the
+            // failure it exists to announce).
+            if (_attachments.isNotEmpty ||
+                _pendingFilePaths.isNotEmpty ||
+                _failedUploadNames.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: SingleChildScrollView(

@@ -57,6 +57,34 @@ class _RecordingAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Answers 500 for the messages route until [failing] is cleared, then the C4
+/// shape — the recover-on-retry double for the D-05 pin.
+class _FailingThenOkAdapter extends _RecordingAdapter {
+  bool failing = true;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (failing && options.path.contains('/messages')) {
+      requests.add(options);
+      return ResponseBody.fromString(
+        '{"message":"trace endpoint offline"}',
+        500,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+    }
+    return super.fetch(options, requestStream, cancelFuture);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 /// SDK client wired to the recording adapter (native test platform).
 /// The public `dio` getter is the existing test seam (kanban_service_test
 /// and list_prompts_raw_test use the same pattern).
@@ -189,6 +217,56 @@ void main() {
       expect(map['name'], 'file_write');
       expect(map['args_summary'], 'quartz.txt');
       expect(map['result_summary'], 'wrote 11 bytes');
+    });
+
+    // D-05 (bughunt 2026-12-27, scope D): a failed trace load must name its
+    // cause and offer a retry while the panel stays expanded. Before the fix
+    // every failure — a 401, a 404 on an older daemon, a dropped connection —
+    // rendered the same bare "trace unavailable" with no cause, no retry, and
+    // no way to re-arm short of leaving the chat.
+    testWidgets('TestTraceExpandError: failure names the cause and retries', (
+      tester,
+    ) async {
+      final adapter = _FailingThenOkAdapter();
+      final client = _recordingClient(adapter);
+      final container = ProviderContainer(
+        overrides: [sdkClientProvider.overrideWith((_) => client)],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: ChatMessageBubble(message: _reply()),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.textContaining('trace').first);
+      await tester.pumpAndSettle();
+
+      // The cause is named instead of a bare placeholder...
+      expect(
+        find.textContaining('trace unavailable: trace endpoint offline'),
+        findsOneWidget,
+      );
+      // ...and the panel carries a retry affordance.
+      final retry = find.widgetWithText(TextButton, 'retry');
+      expect(retry, findsOneWidget);
+
+      // The daemon recovers: the retry re-fetches and the rows render.
+      adapter.failing = false;
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('file_write'), findsWidgets);
+      expect(find.textContaining('trace unavailable'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
     });
   });
 }
