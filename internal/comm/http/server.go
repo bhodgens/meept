@@ -275,6 +275,13 @@ type Server struct {
 	// with empty rows.
 	reviewVerdicts ReviewVerdictProvider
 
+	// toolSchemas supplies content-addressed tool-schema blobs for
+	// GET /api/v1/metrics/toolsets/{hash} (set via WithToolSchemaProvider,
+	// session-fidelity C-C3). When nil the provider falls back to
+	// MetricsService, then the read-only metrics.db handle; unknown hashes
+	// answer 404.
+	toolSchemas ToolSchemaProvider
+
 	// pairing is the optional first-run pairing handshake (WithPairing).
 	// When nil the /api/v1/pair/* routes do not exist and the middleware
 	// chain is byte-identical to the pre-pairing behavior.
@@ -1737,6 +1744,7 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/metrics/live", s.handleLiveMetrics)
 	mux.HandleFunc("GET /api/v1/metrics/historical", s.handleHistoricalMetrics)
 	mux.HandleFunc("GET /api/v1/metrics/reviews", s.handleReviewsMetrics)
+	mux.HandleFunc("GET /api/v1/metrics/toolsets/{hash}", s.handleToolsetGet)
 	mux.HandleFunc("GET /api/v1/metrics/stream", s.handleMetricsStream)
 	mux.HandleFunc("GET /api/v1/metrics/rate-limits", s.handleRateLimitSummary)
 	mux.HandleFunc("GET /api/v1/cluster/metrics", s.handleClusterMetrics)

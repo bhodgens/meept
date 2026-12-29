@@ -2,7 +2,11 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -106,13 +110,31 @@ func (s *SessionService) CreateSession(ctx context.Context, req CreateSessionReq
 		}
 	}
 
+	// Session git context (C-B2): record the git repo root + current branch
+	// in the detection context. Bound sessions take identity from the
+	// resolved project (with a live probe so a detached HEAD yields an
+	// empty branch); unbound sessions are probed live from the client CWD.
+	// A non-git CWD leaves both fields empty. Never fails creation.
+	dc := session.DetectionContext{}
+	hasDC := false
+	if req.DetectionContext != nil {
+		dc = *req.DetectionContext
+		hasDC = true
+	}
+	gitRoot, gitBranch := resolveCreateGitContext(ctx, p, dc.CWD)
+
 	cp := session.CreateParams{
 		Name:                 name,
 		Origin:               req.Origin,
 		CreateConversationID: true,
 	}
-	if req.DetectionContext != nil {
-		cp.DetectionContext = *req.DetectionContext
+	if gitRoot != "" || gitBranch != "" {
+		dc.GitRepoRoot = gitRoot
+		dc.GitBranch = gitBranch
+		hasDC = true
+	}
+	if hasDC {
+		cp.DetectionContext = dc
 	}
 	if p != nil {
 		cp.ProjectID = p.ID
@@ -183,6 +205,156 @@ func (s *SessionService) CreateSession(ctx context.Context, req CreateSessionReq
 	}
 
 	return sess, nil
+}
+
+// resolveCreateGitContext determines the git repo root + current branch for
+// a newly created session. Bound sessions take root/branch from the resolved
+// project, refined by a live probe of the client CWD (or the project root)
+// so a detached HEAD records an empty branch instead of the project default.
+// Unbound sessions are probed live from the client CWD. Any git failure or
+// non-git directory degrades to empty fields; creation never fails on git.
+func resolveCreateGitContext(ctx context.Context, p *project.Project, cwd string) (repoRoot, branch string) {
+	if p != nil {
+		repoRoot = p.GitRoot
+		if repoRoot == "" {
+			repoRoot = p.LocalPath
+		}
+		branch = p.Branch
+		probeDir := repoRoot
+		if cwd != "" {
+			probeDir = cwd
+		}
+		if probedRoot, probedBranch, ok := probeGitContext(ctx, probeDir); ok {
+			if repoRoot == "" {
+				repoRoot = probedRoot
+			}
+			branch = probedBranch
+		}
+		return repoRoot, branch
+	}
+	if cwd != "" {
+		if probedRoot, probedBranch, ok := probeGitContext(ctx, cwd); ok {
+			return probedRoot, probedBranch
+		}
+	}
+	return "", ""
+}
+
+// probeGitContext walks up from dir looking for a .git entry (directory or
+// worktree file), then asks git for the repo root (`rev-parse --show-toplevel`)
+// and the current branch (`symbolic-ref --short HEAD`; detached HEAD -> "").
+// Mirrors the project package's walk-up resolver without importing its
+// unexported helpers; any failure degrades to ok=false.
+func probeGitContext(ctx context.Context, dir string) (root, branch string, ok bool) {
+	if dir == "" {
+		return "", "", false
+	}
+	clean := filepath.Clean(dir)
+	fi, err := os.Stat(clean)
+	if err != nil || !fi.IsDir() {
+		return "", "", false
+	}
+	found := ""
+	for cur := clean; ; {
+		if _, statErr := os.Stat(filepath.Join(cur, ".git")); statErr == nil {
+			found = cur
+			break
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	if found == "" {
+		return "", "", false
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	out, err := runGitProbe(cctx, found, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", "", false
+	}
+	root = filepath.Clean(strings.TrimSpace(string(out)))
+	if root == "" || root == "." {
+		return "", "", false
+	}
+	// Git resolves symlinked paths (macOS /var -> /private/var); keep the
+	// caller's lexical root when the walked-up dir IS the repo root.
+	if resolved, rerr := filepath.EvalSymlinks(found); rerr == nil && resolved == root {
+		root = found
+	}
+	branchOut, branchErr := runGitProbe(cctx, root, "symbolic-ref", "--short", "HEAD")
+	if branchErr != nil {
+		// Detached HEAD (or a git failure): branch stays empty.
+		return root, "", true
+	}
+	return root, strings.TrimSpace(string(branchOut)), true
+}
+
+// runGitProbe runs one git command in dir with the probe context, returning
+// stdout. Errors are returned to the caller (which degrades to empty git
+// context).
+func runGitProbe(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	return cmd.Output()
+}
+
+// BackfillSessionGitContext fills git_repo_root / git_branch into the
+// detection context of legacy sessions bound to a project. Only sessions
+// with project_id set AND both git fields empty are touched; each one copies
+// the project's GitRoot + Branch. Idempotent: a second run returns 0. A
+// missing project, a project without a git root, or an unbound session is
+// skipped. Called from daemon boot after stores open.
+func (s *SessionService) BackfillSessionGitContext(ctx context.Context) (int, error) {
+	if s == nil || s.store == nil || s.pm == nil {
+		return 0, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sessions, err := s.store.List()
+	if err != nil {
+		return 0, fmt.Errorf("backfill session git context: list sessions: %w", err)
+	}
+	updated := 0
+	for _, sess := range sessions {
+		if sess == nil || sess.ProjectID == "" {
+			continue
+		}
+		if sess.DetectionContext != nil &&
+			(sess.DetectionContext.GitRepoRoot != "" || sess.DetectionContext.GitBranch != "") {
+			continue // already populated (or a detached-HEAD record) — never overwrite
+		}
+		p, perr := s.pm.Get(ctx, sess.ProjectID)
+		if perr != nil || p == nil || p.GitRoot == "" {
+			continue // dangling project ref or a non-git local project
+		}
+		dc := session.DetectionContext{}
+		if sess.DetectionContext != nil {
+			dc = *sess.DetectionContext
+		}
+		dc.GitRepoRoot = p.GitRoot
+		dc.GitBranch = p.Branch
+		var werr error
+		if w, ok := s.store.(session.SessionGitContextWriter); ok {
+			werr = w.UpdateSessionGitContext(ctx, sess.ID, &dc)
+		} else {
+			werr = s.store.SetDetectionContext(sess.ID, &dc)
+		}
+		if werr != nil {
+			return updated, fmt.Errorf("backfill session git context: session %s: %w", sess.ID, werr)
+		}
+		updated++
+	}
+	return updated, nil
 }
 
 // GetSessionRequest contains get parameters.

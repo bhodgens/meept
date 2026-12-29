@@ -793,6 +793,12 @@ Params: `{"model_id": "<chosen model id>", "limit": 50}` — `model_id` required
 
 See [Routing decisions](../workflows/routing-decisions.md).
 
+### Metrics Methods
+
+#### `metrics.toolset.get` - Tool-Schema Blob by Content Hash
+
+Returns the content-addressed tool-declaration payload stored under `hash` (sha256 hex of `json.Marshal` over the exact `[]llm.ToolDefinition` slice passed to `llm.WithTools`; session-fidelity C-C3). Params: `{"hash": "<64-char sha256 hex>"}` — `hash` required. Result: `{"hash", "json", "tool_count"}`. An unknown hash returns an error (the HTTP twin `GET /api/v1/metrics/toolsets/{hash}` answers 404).
+
 ## Error Handling
 
 ### Error Response Format

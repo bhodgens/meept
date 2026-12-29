@@ -1824,7 +1824,7 @@ func (r sessionProjectResolver) GetProject(ctx context.Context, id string) (*ses
 	if err != nil || p == nil {
 		return nil, err
 	}
-	return &session.ProjectBinding{ID: p.ID, Path: p.LocalPath}, nil
+	return &session.ProjectBinding{ID: p.ID, Path: p.LocalPath, GitRoot: p.GitRoot, Branch: p.Branch}, nil
 }
 
 // CreateOrResolveProject resolves a filesystem path into a project binding,
@@ -1838,7 +1838,7 @@ func (r sessionProjectResolver) CreateOrResolveProject(ctx context.Context, path
 	if err != nil || p == nil {
 		return nil, err
 	}
-	return &session.ProjectBinding{ID: p.ID, Path: p.LocalPath}, nil
+	return &session.ProjectBinding{ID: p.ID, Path: p.LocalPath, GitRoot: p.GitRoot, Branch: p.Branch}, nil
 }
 
 // listAutoProjectCandidates adapts the project store's List onto the
@@ -1877,7 +1877,7 @@ func (r sessionProjectResolver) MintProject(ctx context.Context, path string) (*
 	if err != nil {
 		return nil, err
 	}
-	return &session.ProjectBinding{ID: p.ID, Path: p.LocalPath}, nil
+	return &session.ProjectBinding{ID: p.ID, Path: p.LocalPath, GitRoot: p.GitRoot, Branch: p.Branch}, nil
 }
 
 // compile-time proof the adapter carries both the resolver surface and the

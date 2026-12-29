@@ -41,6 +41,53 @@ Hot Swap (internal/shadow/adapter_hotswap.go)
     |- DB: SetActiveAdapter flips the flag
 ```
 
+## Training data fidelity (schema v2)
+
+Shadow records store the full trajectory, not just role + content. The
+`shadow_records.messages_json` payload is schema v2 (additive over v1):
+
+```json
+[
+  {"role": "user", "content": "..."},
+  {
+    "role": "assistant",
+    "content": "...",
+    "reasoning": "...",
+    "tool_calls": [
+      {"tool_call_id": "call-1", "name": "shell",
+       "arguments": "{\"command\":\"ls /tmp\"}", "result": "x", "seq": 0}
+    ],
+    "toolset_hash": "<sha256 hex of the exact tool declarations offered>"
+  }
+]
+```
+
+- **Capture** (`internal/shadow/manager.go`, `middleware.go`): the assistant
+  response is appended with its `reasoning`, structured `tool_calls` (dense
+  `seq` per message, `result` matched from `role=tool` history), and the
+  request's `toolset_hash` when known. The middleware path folds the hash from
+  the `llm.WithTools` option (`EffectiveToolsetProvenance`); direct manager
+  callers pass `shadow.WithCaptureToolsetHash(hash)`. Empty fields stay
+  omitted.
+- **Toolset hash**: the same canonical hash recorded on `metrics.db`
+  `llm_calls.toolset_hash` and resolvable through `metrics.toolset.get` /
+  `GET /api/v1/metrics/toolsets/{hash}` to the captured tool-schema blob.
+- **Export** (`meept shadow export`): every format carries `reasoning` and
+  structured `tool_calls` when present.
+  - `jsonl`: `messages` is the v2 array; `metadata.toolset_hash` is added
+    when known (existing metadata keys unchanged).
+  - `dpo`: adds structured `messages` (reasoning + tool_calls preserved) and
+    `metadata.toolset_hash`; legacy keys (`prompt`, `chosen`, `rejected`,
+    `domain`, `task_type`, `margin`) are unchanged.
+  - `openai`: per-message `reasoning`, `tool_calls`, `toolset_hash` fields
+    when present; row-level `metadata.toolset_hash` when known.
+  - `alpaca`: additive row-level `reasoning`, `tool_calls`,
+    `toolset_hash`, `metadata.toolset_hash` when present.
+- **v1 compatibility**: legacy rows (role + content only) still load,
+  round-trip, and export — the new fields decode empty and are omitted from
+  output. No migration is required; `schema_version` here is the message
+  payload shape (`ShadowSchemaVersion = 2`), not the SQLite migration ladder.
+
 ## Configuration
 
 ```toml

@@ -327,7 +327,7 @@ func (a *agentLoopBotExecutorAdapter) ExecuteBot(ctx context.Context, systemProm
 			"error", err)
 	}
 	a.agentLoop.SetTurnSystemPrefix(systemPrompt)
-	response, err := a.agentLoop.RunOnce(ctx, userMessage, conversationID)
+	response, err := a.agentLoop.RunOnce(withEmployeeCallScope(ctx, conversationID, a.employeeID), userMessage, conversationID)
 	tokens := a.agentLoop.LastTurnTokens()
 	persistEmployeeExchange(a.sessions, conversationID, a.employeeID, userMessage, response, a.logger)
 	if err != nil {
@@ -448,7 +448,7 @@ func (a *employeeBoundAgentLoopExecutor) ExecuteBot(ctx context.Context, systemP
 	// C2: prefix the clone's next RunOnce only. The template loop's
 	// permanent system prompt is not written.
 	clone.SetTurnSystemPrefix(systemPrompt)
-	response, err := clone.RunOnce(ctx, userMessage, conversationID)
+	response, err := clone.RunOnce(withEmployeeCallScope(ctx, conversationID, a.employeeID), userMessage, conversationID)
 	tokens := clone.LastTurnTokens()
 	// Goal-loop budget lane: capture the turn's provider dollar cost so
 	// ExecutionCostCents reports it after the round. Unseen cost = 0.

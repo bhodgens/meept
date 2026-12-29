@@ -303,7 +303,20 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     span_id         TEXT NOT NULL DEFAULT '',
     cost_usd        REAL NOT NULL DEFAULT 0,
     task_id         TEXT NOT NULL DEFAULT '',
-    goal_id         TEXT NOT NULL DEFAULT ''
+    goal_id         TEXT NOT NULL DEFAULT '',
+    toolset_hash    TEXT NOT NULL DEFAULT '',
+    tool_count      INTEGER NOT NULL DEFAULT 0
+);
+
+-- Content-addressed tool-declaration payloads offered to the model
+-- (session-fidelity C-C3). hash = sha256 hex of json.Marshal over the exact
+-- []llm.ToolDefinition slice passed to llm.WithTools; INSERT OR IGNORE on
+-- the primary key makes repeated sends of the same tool set one row.
+CREATE TABLE IF NOT EXISTS tool_schema_blobs (
+    hash       TEXT PRIMARY KEY,
+    json       BLOB NOT NULL,
+    tool_count INTEGER NOT NULL,
+    created_at TEXT NOT NULL
 );
 
 -- Error records for retry tracking
@@ -644,6 +657,38 @@ CREATE INDEX IF NOT EXISTS idx_llm_calls_task ON llm_calls(task_id, timestamp);`
 				return indexMissingGuard("idx_llm_calls_task")(db)
 			},
 		},
+		{
+			// Session-fidelity C-C3: llm_calls tool provenance columns.
+			// Existing rows get the NOT NULL DEFAULTs ('' = pre-feature /
+			// no toolset recorded, 0 = no tools offered), matching the
+			// warning-zone / no-tool call shape. Fresh databases get the
+			// columns inline in the CREATE script, making the guard a
+			// no-op there.
+			Version: 14,
+			Name:    "llm_calls toolset_hash/tool_count",
+			SQL: `ALTER TABLE llm_calls ADD COLUMN toolset_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE llm_calls ADD COLUMN tool_count INTEGER NOT NULL DEFAULT 0;`,
+			Guard: migrate.ColumnsMissingGuard("llm_calls", "toolset_hash", "tool_count"),
+		},
+		{
+			// Session-fidelity C-C3: content-addressed tool schema blobs.
+			// Brand-new table; an idempotent CREATE TABLE IF NOT EXISTS
+			// covers fresh and legacy databases alike. Guarded on table
+			// existence so fresh databases (whose CREATE script already
+			// created it) just record the version.
+			Version: 15,
+			Name:    "tool_schema_blobs table",
+			SQL: `CREATE TABLE IF NOT EXISTS tool_schema_blobs (
+    hash       TEXT PRIMARY KEY,
+    json       BLOB NOT NULL,
+    tool_count INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);`,
+			Guard: func(db *sql.DB) (bool, error) {
+				exists, err := migrate.TableExists(db, "tool_schema_blobs")
+				return !exists, err
+			},
+		},
 	})
 	if err != nil {
 		panic(fmt.Sprintf("metrics store migration registry invalid: %v", err))
@@ -964,6 +1009,86 @@ type LLMCallRecord struct {
 	// goal attribution. A goal-only row (GoalID set, TaskID empty) is
 	// valid and rolls up separately from its goal's task rows.
 	GoalID string `json:"goal_id"`
+	// ToolsetHash is the sha256 hex of the exact tool-declaration slice
+	// offered to the model for this call (session-fidelity C-C3);
+	// "" = no tools offered (e.g. warning-zone turns) or pre-feature row.
+	ToolsetHash string
+	// ToolCount is the number of tool declarations offered; 0 = none.
+	ToolCount int
+}
+
+// ToolSchemaBlob is one content-addressed tool-declaration payload stored
+// in tool_schema_blobs (session-fidelity C-C3). Hash is the sha256 hex of
+// JSON (the exact json.Marshal of the []llm.ToolDefinition slice passed to
+// llm.WithTools); ToolCount is the number of tool definitions in JSON.
+type ToolSchemaBlob struct {
+	Hash      string          `json:"hash"`
+	JSON      json.RawMessage `json:"json"`
+	ToolCount int             `json:"tool_count"`
+	CreatedAt string          `json:"created_at"`
+}
+
+func getToolSchemaBlobFrom(db *sqlx.DB, hash string) (*ToolSchemaBlob, error) {
+	if hash == "" {
+		return nil, nil
+	}
+	var (
+		blob ToolSchemaBlob
+		raw  []byte
+	)
+	err := db.QueryRow(
+		`SELECT hash, json, tool_count, created_at FROM tool_schema_blobs WHERE hash = ?`,
+		hash,
+	).Scan(&blob.Hash, &raw, &blob.ToolCount, &blob.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get tool schema blob %s: %w", hash, err)
+	}
+	blob.JSON = json.RawMessage(raw)
+	return &blob, nil
+}
+
+// UpsertToolSchemaBlob stores raw tool-declaration JSON under hash.
+// Repeat writes for the same hash are ignored (INSERT OR IGNORE): the first
+// stored payload wins, so a blob is written once per distinct hash.
+func (s *Store) UpsertToolSchemaBlob(hash string, raw []byte, count int) error {
+	if s == nil || s.db == nil {
+		return errors.New("metrics store is nil")
+	}
+	if hash == "" {
+		return errors.New("tool schema blob hash is empty")
+	}
+	_, err := s.db.Exec(
+		`INSERT OR IGNORE INTO tool_schema_blobs (hash, json, tool_count, created_at)
+		 VALUES (?, ?, ?, ?)`,
+		hash, raw, count, migrate.IsoTime(time.Now()),
+	)
+	if err != nil {
+		return fmt.Errorf("upsert tool schema blob %s: %w", hash, err)
+	}
+	return nil
+}
+
+// GetToolSchemaBlob returns the blob stored under hash, or (nil, nil) when
+// the hash is unknown (the read API maps that to 404). The JSON field is
+// returned verbatim.
+func (s *Store) GetToolSchemaBlob(hash string) (*ToolSchemaBlob, error) {
+	if s == nil || s.db == nil {
+		return nil, errors.New("metrics store is nil")
+	}
+	return getToolSchemaBlobFrom(s.db, hash)
+}
+
+// GetToolSchemaBlob serves the same read contract as Store.GetToolSchemaBlob
+// on the read-only metrics.db fallback handle (HTTP endpoint without a wired
+// provider). Unknown hashes and an unopened handle return (nil, nil).
+func (r *ReadOnlyStore) GetToolSchemaBlob(hash string) (*ToolSchemaBlob, error) {
+	if r == nil || r.db == nil {
+		return nil, nil
+	}
+	return getToolSchemaBlobFrom(r.db, hash)
 }
 
 // RecordLLMCall appends one LLM call to llm_calls and updates the
@@ -1001,8 +1126,8 @@ func (s *Store) RecordLLMCall(record LLMCallRecord) {
 			 error, error_message, latency_ms, ttft_ms,
 			 llm_tier, llm_tier_degraded, llm_tier_depth,
 			 duration, trace_id, span_id,
-			 cost_usd, task_id, goal_id)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 cost_usd, task_id, goal_id, toolset_hash, tool_count)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ts.UTC().Format(time.RFC3339), record.Provider, record.ModelID, record.AgentID,
 		record.SessionID, record.TokensSent, record.TokensRecv, record.TokensCached,
 		record.ReasoningTokens, record.CacheCreationTokens, isErr,
@@ -1011,6 +1136,7 @@ func (s *Store) RecordLLMCall(record LLMCallRecord) {
 		record.DurationMs,
 		record.TraceID, record.SpanID,
 		record.CostUSD, record.TaskID, record.GoalID,
+		record.ToolsetHash, record.ToolCount,
 	)
 	if err != nil {
 		llmCallInsertFailures.Add(1)

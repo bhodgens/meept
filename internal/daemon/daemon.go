@@ -924,6 +924,9 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	// Register dispatch trace handlers
 	if rpcServer != nil && metricsStore != nil {
 		rpc.RegisterDispatchHandlers(rpcServer, metricsStore)
+		// Session-fidelity C-C3: metrics.toolset.get read surface for the
+		// content-addressed tool-schema blobs stored at llm call time.
+		rpc.RegisterToolsetHandlers(rpcServer, metricsStore)
 		// C5 dual-key resolution (02-routing/02): session.dispatch_trace
 		// maps a primary session id or thread id to the owning
 		// conversation. nil-safe setter: unset keeps legacy behavior.
@@ -2072,6 +2075,10 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 				// metrics-plan C5): the wrapper satisfies ReviewVerdictProvider
 				// so verdict aggregates read the real store too.
 				httpOpts = append(httpOpts, http.WithReviewVerdictProvider(wrapper))
+				// Session-fidelity C-C3: tool-schema blob read surface
+				// (GET /api/v1/metrics/toolsets/{hash}) reads the daemon's
+				// actual store, honoring --state-dir.
+				httpOpts = append(httpOpts, http.WithToolSchemaProvider(wrapper))
 			}
 			if ds := components.getDispatchSubmitter(); ds != nil {
 				httpOpts = append(httpOpts, http.WithDispatchSubmitter(&httpDispatchSubmitter{rpc: ds}))
@@ -3841,6 +3848,21 @@ func (w *metricsStoreWrapper) QueryReviewVerdictModelAgentBreakdown(since time.T
 		return []metrics.ReviewVerdictBreakdownRow{}, nil
 	}
 	return w.store.QueryReviewVerdictModelAgentBreakdown(since)
+}
+
+// metricsStoreWrapper must also satisfy the tool-schema provider so the
+// daemon can hand the same instance to http.WithToolSchemaProvider
+// (session-fidelity C-C3). Compile-time proof: a signature drift fails here.
+var _ http.ToolSchemaProvider = (*metricsStoreWrapper)(nil)
+
+// GetToolSchemaBlob forwards the tool-schema blob read to the daemon's
+// metrics store, implementing http.ToolSchemaProvider. Nil-guarded like the
+// review-verdict forwards.
+func (w *metricsStoreWrapper) GetToolSchemaBlob(hash string) (*metrics.ToolSchemaBlob, error) {
+	if w == nil || w.store == nil {
+		return nil, nil
+	}
+	return w.store.GetToolSchemaBlob(hash)
 }
 
 // metricsStoreWrapper must also satisfy the review-verdict provider so the

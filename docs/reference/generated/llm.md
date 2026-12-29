@@ -100,6 +100,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func DefaultBudgetTable\(\) map\[string\]int](<#DefaultBudgetTable>)
 - [func DefaultToolSpillRoot\(\) string](<#DefaultToolSpillRoot>)
 - [func DeriveDifficulty\(mode string, requiresPlanning bool, inputLen int\) int](<#DeriveDifficulty>)
+- [func EffectiveToolsetProvenance\(opts \[\]ChatOption\) \(hash string, count int\)](<#EffectiveToolsetProvenance>)
 - [func EffectiveTraceID\(opts \[\]ChatOption\) string](<#EffectiveTraceID>)
 - [func EndpointKey\(cfg \*ModelConfig\) string](<#EndpointKey>)
 - [func EstimateChatTokens\(messages \[\]ChatMessage\) int](<#EstimateChatTokens>)
@@ -176,6 +177,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func ToolConstraintForRuntime\(rt RuntimeType\) string](<#ToolConstraintForRuntime>)
 - [func ToolConstraintSupported\(mode string\) bool](<#ToolConstraintSupported>)
 - [func ToolOutputMarkerStart\(toolCallID string\) string](<#ToolOutputMarkerStart>)
+- [func ToolsetHash\(tools \[\]ToolDefinition\) \(string, \[\]byte\)](<#ToolsetHash>)
 - [func UnratedPasses\(policy UnratedPolicy, q Quality, floor int\) bool](<#UnratedPasses>)
 - [func UserMessage\(err error\) string](<#UserMessage>)
 - [func ValidateToolCalls\(resp \*Response, offered \[\]string\) error](<#ValidateToolCalls>)
@@ -1928,6 +1930,13 @@ The frozen table \(leaf 07, locked by Q7\):
 	otherwise                            -> level 2
 	
 
+<a name="EffectiveToolsetProvenance"></a>
+## func EffectiveToolsetProvenance
+
+	func EffectiveToolsetProvenance(opts []ChatOption) (hash string, count int)
+
+EffectiveToolsetProvenance folds the option slice and reports the request's toolset hash and definition count \("", 0 when no tools were offered\). Inspection seam mirroring EffectiveTraceID: test\-facing and for callers that re\-derive provenance from options they already hold.
+
 <a name="EffectiveTraceID"></a>
 ## func EffectiveTraceID
 
@@ -2552,6 +2561,13 @@ ToolConstraintSupported reports whether a mode string is a recognized constraint
 	func ToolOutputMarkerStart(toolCallID string) string
 
 ToolOutputMarkerStart returns the START marker for a tool result, anchored on the tool\_call\_id so downstream consumers can correlate the fence with the originating tool call.
+
+<a name="ToolsetHash"></a>
+## func ToolsetHash
+
+	func ToolsetHash(tools []ToolDefinition) (string, []byte)
+
+ToolsetHash returns the canonical content hash of a tool\-declaration slice as sent to the model \(session\-fidelity C\-C3\): the sha256 hex of json.Marshal\(tools\) over the slice EXACTLY in its given order \(never re\-sorted\), plus the marshaled JSON bytes. Empty/nil tools yield \("", nil\) — no hash, no blob. A marshal failure yields \("", nil\) so the caller records no hash rather than a wrong one.
 
 <a name="UnratedPasses"></a>
 ## func UnratedPasses
@@ -3928,7 +3944,7 @@ Only ToolChoiceRequired is honored. An empty value is a no\-op \(prose\).
 
 	func WithTools(tools []ToolDefinition) ChatOption
 
-WithTools sets the tools for the chat request.
+WithTools sets the tools for the chat request and stamps the toolset provenance \(session\-fidelity C\-C3\): the sha256 hex of json.Marshal over the exact slice passed here \(order preserved, never re\-sorted\), the definition count, and the raw JSON the metrics blob store persists. Empty/nil tools clear the provenance \("", 0, no blob\).
 
 <a name="WithTopP"></a>
 ### func WithTopP

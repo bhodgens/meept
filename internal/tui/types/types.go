@@ -338,6 +338,10 @@ type SessionMessage struct {
 	Role      string `json:"role"`
 	Content   string `json:"content"`
 	Timestamp string `json:"timestamp"`
+	// EntryType is session_messages.entry_type ("message", "tool_iteration",
+	// "compaction", ...). Legacy rows/tests may leave it empty; the chat
+	// loader treats "" as "message" and hides non-message rows (C-C2).
+	EntryType string `json:"entry_type,omitempty"`
 	// Metadata is the additive key/value side channel (interactive-usability
 	// leaf 04; issue #187 consumes the "turn_id" key). Legacy rows leave it
 	// nil; absent key simply carries no turn identity.

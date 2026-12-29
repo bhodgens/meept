@@ -821,9 +821,48 @@ func (c *Consolidator) summarizeClusters(ctx context.Context, clusters [][]Memor
 	return summaries, nil
 }
 
+// withMemoryCallScope fills missing CallScope attribution fields on ctx
+// from the memories being processed (session-fidelity C-D1). Existing ctx
+// scope wins field-by-field; a conv-* session id yields to a canonical one.
+// Memory rows carry SessionID/AgentID/TaskID, letting background auxiliary
+// jobs (consolidation, distill, bridges) attribute their LLM calls to the
+// originating session context.
+func withMemoryCallScope(ctx context.Context, memories ...Memory) context.Context {
+	scope := llm.CallScopeFromContext(ctx)
+	for _, m := range memories {
+		if m.SessionID != "" && (scope.SessionID == "" || strings.HasPrefix(scope.SessionID, "conv-")) {
+			if !strings.HasPrefix(m.SessionID, "conv-") || scope.SessionID == "" {
+				scope.SessionID = m.SessionID
+			}
+		}
+		if scope.AgentID == "" && m.AgentID != "" {
+			scope.AgentID = m.AgentID
+		}
+		if scope.TaskID == "" && m.TaskID != "" {
+			scope.TaskID = m.TaskID
+		}
+		if scope.GoalID == "" && m.Metadata != nil {
+			if gid, ok := m.Metadata["goal_id"].(string); ok && gid != "" {
+				scope.GoalID = gid
+			}
+		}
+	}
+	if scope == (llm.CallScope{}) {
+		return ctx
+	}
+	return llm.WithCallScope(ctx, scope)
+}
+
 // summarizeWithLLM sends memories to the LLM for intelligent topic-based
 // grouping and summarization. It returns up to 5 summary groups.
 func (c *Consolidator) summarizeWithLLM(ctx context.Context, memories []MemoryResult) ([]Summary, error) {
+	// Call attribution (session-fidelity C-D1): derive scope from the
+	// memories being consolidated when the caller's ctx is unscoped.
+	mems := make([]Memory, len(memories))
+	for i, m := range memories {
+		mems[i] = m.Memory
+	}
+	ctx = withMemoryCallScope(ctx, mems...)
 	// Build the user prompt from memory content.
 	var b strings.Builder
 	b.WriteString("Memories:\n")

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/bhodgens/meept/internal/migrate"
@@ -27,7 +28,11 @@ var ErrNotFound = errors.New("project not found")
 // version without re-running the ALTER.
 var projectMigrations = func() *migrate.Registry {
 	r, err := migrate.NewRegistry("project", migrate.ColumnSteps(1, "projects",
-		[][2]string{{"scratch_path", "TEXT DEFAULT ''"}}))
+		[][2]string{
+			{"scratch_path", "TEXT DEFAULT ''"},
+			// session-fidelity 02/01: absolute repo root (additive).
+			{"git_root", "TEXT NOT NULL DEFAULT ''"},
+		}))
 	if err != nil {
 		panic(fmt.Sprintf("project store migration registry invalid: %v", err))
 	}
@@ -80,6 +85,7 @@ func (s *Store) initSchema(ctx context.Context) error {
 				git_url      TEXT DEFAULT '',
 				branch       TEXT DEFAULT '',
 				local_path   TEXT NOT NULL,
+				git_root     TEXT NOT NULL DEFAULT '',
 				status       TEXT NOT NULL DEFAULT 'active',
 				last_sync    TEXT DEFAULT '',
 				scratch_path TEXT DEFAULT '',
@@ -157,6 +163,13 @@ func (s *Store) initSchema(ctx context.Context) error {
 		} else if n > 0 {
 			s.logger.Info("project: legacy timestamps padded (worktrees)", "rows", n)
 		}
+		// session-fidelity 02/01: idempotent git identity backfill: populate
+		// git_root for legacy rows, normalize legacy git_url, merge rows that
+		// collapse to one normalized git_url (keeping the oldest row), then
+		// create the partial unique index on normalized git_url.
+		if err := s.backfillGitIdentity(ctx, db); err != nil {
+			return fmt.Errorf("backfill project git identity: %w", err)
+		}
 		return nil
 	})
 }
@@ -190,10 +203,11 @@ func (s *Store) CreateProject(ctx context.Context, p *Project) error {
 	if p.Status == "" {
 		p.Status = "active"
 	}
+	p.GitURL = NormalizeGitURL(p.GitURL)
 	_, err := s.pool.Exec(ctx,
-		`INSERT INTO projects (id, name, mode, git_url, branch, local_path, status, last_sync, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Name, string(p.Mode), p.GitURL, p.Branch, p.LocalPath, p.Status,
+		`INSERT INTO projects (id, name, mode, git_url, branch, local_path, git_root, status, last_sync, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Name, string(p.Mode), p.GitURL, p.Branch, p.LocalPath, p.GitRoot, p.Status,
 		formatTime(p.LastSync), formatTime(p.CreatedAt), formatTime(p.UpdatedAt),
 	)
 	if err != nil {
@@ -205,8 +219,8 @@ func (s *Store) CreateProject(ctx context.Context, p *Project) error {
 // GetProject retrieves a project by ID.
 func (s *Store) GetProject(ctx context.Context, id string) (*Project, error) {
 	row, err := s.pool.QueryRow(ctx,
-		`SELECT id, name, mode, git_url, branch, local_path, status, last_sync, created_at, updated_at
-		 FROM projects WHERE id = ?`, id)
+		`SELECT id, name, mode, git_url, branch, local_path, git_root, status, last_sync, created_at, updated_at
+		FROM projects WHERE id = ?`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -216,8 +230,8 @@ func (s *Store) GetProject(ctx context.Context, id string) (*Project, error) {
 // ListProjects returns all projects.
 func (s *Store) ListProjects(ctx context.Context) ([]*Project, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, name, mode, git_url, branch, local_path, status, last_sync, created_at, updated_at
-		 FROM projects ORDER BY created_at DESC`)
+		`SELECT id, name, mode, git_url, branch, local_path, git_root, status, last_sync, created_at, updated_at
+		FROM projects ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -237,10 +251,11 @@ func (s *Store) ListProjects(ctx context.Context) ([]*Project, error) {
 // UpdateProject updates an existing project.
 func (s *Store) UpdateProject(ctx context.Context, p *Project) error {
 	p.UpdatedAt = time.Now().UTC()
+	p.GitURL = NormalizeGitURL(p.GitURL)
 	res, err := s.pool.Exec(ctx,
-		`UPDATE projects SET name=?, mode=?, git_url=?, branch=?, local_path=?, status=?, last_sync=?, updated_at=?
+		`UPDATE projects SET name=?, mode=?, git_url=?, branch=?, local_path=?, git_root=?, status=?, last_sync=?, updated_at=?
 		 WHERE id=?`,
-		p.Name, string(p.Mode), p.GitURL, p.Branch, p.LocalPath, p.Status,
+		p.Name, string(p.Mode), p.GitURL, p.Branch, p.LocalPath, p.GitRoot, p.Status,
 		formatTime(p.LastSync), formatTime(p.UpdatedAt), p.ID,
 	)
 	if err != nil {
@@ -269,8 +284,46 @@ func (s *Store) DeleteProject(ctx context.Context, id string) error {
 // GetProjectByPath looks up a project by its local_path.
 func (s *Store) GetProjectByPath(ctx context.Context, localPath string) (*Project, error) {
 	row, err := s.pool.QueryRow(ctx,
-		`SELECT id, name, mode, git_url, branch, local_path, status, last_sync, created_at, updated_at
+		`SELECT id, name, mode, git_url, branch, local_path, git_root, status, last_sync, created_at, updated_at
 		 FROM projects WHERE local_path = ?`, localPath)
+	if err != nil {
+		return nil, err
+	}
+	return scanProject(row)
+}
+
+// GetProjectByGitURL looks up a project by normalized git URL. The input is
+// normalized with NormalizeGitURL first; the stored column is normalized on
+// write and backfilled. Returns (nil, false, nil) when no project matches.
+func (s *Store) GetProjectByGitURL(ctx context.Context, url string) (*Project, bool, error) {
+	norm := NormalizeGitURL(url)
+	if norm == "" {
+		return nil, false, nil
+	}
+	row, err := s.pool.QueryRow(ctx,
+		`SELECT id, name, mode, git_url, branch, local_path, git_root, status, last_sync, created_at, updated_at
+		 FROM projects WHERE git_url = ? LIMIT 1`, norm)
+	if err != nil {
+		return nil, false, err
+	}
+	p, err := scanProject(row)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return p, true, nil
+}
+
+// GetProjectByGitRoot looks up a project by its git_root (absolute repo root).
+func (s *Store) GetProjectByGitRoot(ctx context.Context, gitRoot string) (*Project, error) {
+	if gitRoot == "" {
+		return nil, ErrNotFound
+	}
+	row, err := s.pool.QueryRow(ctx,
+		`SELECT id, name, mode, git_url, branch, local_path, git_root, status, last_sync, created_at, updated_at
+		 FROM projects WHERE git_root = ? LIMIT 1`, gitRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -282,8 +335,8 @@ func (s *Store) GetProjectByPath(ctx context.Context, localPath string) (*Projec
 // updated one (deterministic).
 func (s *Store) GetActive(ctx context.Context) (*Project, error) {
 	row, err := s.pool.QueryRow(ctx,
-		`SELECT id, name, mode, git_url, branch, local_path, status, last_sync, created_at, updated_at
-		 FROM projects WHERE status = 'active'
+		`SELECT id, name, mode, git_url, branch, local_path, git_root, status, last_sync, created_at, updated_at
+		FROM projects WHERE status = 'active'
 		 ORDER BY updated_at DESC LIMIT 1`)
 	if err != nil {
 		return nil, err
@@ -317,12 +370,15 @@ func (s *Store) DeactivateActive(ctx context.Context) error {
 }
 
 // UpdateProjectPath updates a project's local_path and name (which must
-// always equal filepath.Base(local_path)).
+// always equal filepath.Base(local_path)). A git_root that tracked the old
+// local_path (git_root == old local_path) follows the move to the new path.
 func (s *Store) UpdateProjectPath(ctx context.Context, id, localPath, name string) error {
 	// #198: fixed-width writer (formatTime), same as DeactivateActive.
 	res, err := s.pool.Exec(ctx,
-		`UPDATE projects SET local_path = ?, name = ?, updated_at = ? WHERE id = ?`,
-		localPath, name, formatTime(time.Now()), id)
+		`UPDATE projects SET local_path = ?, name = ?, updated_at = ?,
+			git_root = CASE WHEN git_root = local_path THEN ? ELSE git_root END
+		 WHERE id = ?`,
+		localPath, name, formatTime(time.Now()), localPath, id)
 	if err != nil {
 		return fmt.Errorf("update project path: %w", err)
 	}
@@ -443,6 +499,151 @@ func (s *Store) CleanupOrphanedWorktrees(ctx context.Context) (int, error) {
 	return int(affected), nil
 }
 
+// ---------- git identity backfill ----------
+
+// legacyProjectRow is the minimal row shape the git-identity backfill reads.
+type legacyProjectRow struct {
+	id        string
+	mode      string
+	gitURL    string
+	localPath string
+	gitRoot   string
+	createdAt string
+}
+
+// backfillGitIdentity fills the git identity columns for projects written
+// before they existed and enforces git_url identity:
+//
+//   - git_root is populated from the probed repo root (or local_path when the
+//     directory is not a git repo)
+//   - git_url is normalized with NormalizeGitURL
+//   - rows whose normalized git_url collide are merged into the OLDEST row
+//     (created_at, then id): worktrees are repointed and the duplicate row is
+//     deleted; surviving row IDs never change
+//   - the partial unique index on non-empty git_url is created (IF NOT EXISTS)
+//
+// Idempotent: once every row is normalized/populated and the index exists, a
+// re-run performs no writes.
+func (s *Store) backfillGitIdentity(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx,
+		`SELECT id, mode, git_url, local_path, git_root, created_at FROM projects`)
+	if err != nil {
+		return fmt.Errorf("read projects: %w", err)
+	}
+	var all []legacyProjectRow
+	for rows.Next() {
+		var r legacyProjectRow
+		if err := rows.Scan(&r.id, &r.mode, &r.gitURL, &r.localPath, &r.gitRoot, &r.createdAt); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan project: %w", err)
+		}
+		all = append(all, r)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close rows: %w", err)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate projects: %w", err)
+	}
+
+	type update struct {
+		id      string
+		gitURL  string
+		gitRoot string
+	}
+	var updates []update
+	byURL := make(map[string][]legacyProjectRow)
+	for _, r := range all {
+		normURL := NormalizeGitURL(r.gitURL)
+		root := r.gitRoot
+		if root == "" {
+			root = legacyGitRoot(ctx, r.mode, r.localPath)
+		}
+		if normURL != r.gitURL || root != r.gitRoot {
+			updates = append(updates, update{id: r.id, gitURL: normURL, gitRoot: root})
+		}
+		if normURL != "" {
+			byURL[normURL] = append(byURL[normURL], r)
+		}
+	}
+
+	type merge struct {
+		dupID    string
+		keeperID string
+	}
+	var merges []merge
+	// Deterministic keeper selection: oldest created_at, then id.
+	for _, group := range byURL {
+		if len(group) < 2 {
+			continue
+		}
+		sort.SliceStable(group, func(i, j int) bool {
+			ti, tj := parseTime(group[i].createdAt), parseTime(group[j].createdAt)
+			if !ti.Equal(tj) {
+				return ti.Before(tj)
+			}
+			return group[i].id < group[j].id
+		})
+		keeper := group[0]
+		for _, dup := range group[1:] {
+			merges = append(merges, merge{dupID: dup.id, keeperID: keeper.id})
+		}
+	}
+	sort.SliceStable(updates, func(i, j int) bool { return updates[i].id < updates[j].id })
+	sort.SliceStable(merges, func(i, j int) bool { return merges[i].dupID < merges[j].dupID })
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	for _, u := range updates {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE projects SET git_url = ?, git_root = ? WHERE id = ?`,
+			u.gitURL, u.gitRoot, u.id); err != nil {
+			return fmt.Errorf("backfill project %s: %w", u.id, err)
+		}
+	}
+	for _, m := range merges {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE project_worktrees SET project_id = ? WHERE project_id = ?`,
+			m.keeperID, m.dupID); err != nil {
+			return fmt.Errorf("repoint worktrees of %s: %w", m.dupID, err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, m.dupID); err != nil {
+			return fmt.Errorf("delete duplicate project %s: %w", m.dupID, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_git_url
+		 ON projects(git_url) WHERE git_url != ''`); err != nil {
+		return fmt.Errorf("create git_url unique index: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	if len(updates) > 0 || len(merges) > 0 {
+		s.logger.Info("project: git identity backfilled", "updated", len(updates), "merged", len(merges))
+	}
+	return nil
+}
+
+// legacyGitRoot returns the git_root to backfill for a legacy row: the
+// probed repo root when the row is a git project or local_path carries its
+// own .git entry, else local_path itself.
+func legacyGitRoot(ctx context.Context, mode, localPath string) string {
+	if localPath == "" {
+		return ""
+	}
+	_, hasDotGit := os.Stat(filepath.Join(localPath, ".git"))
+	if hasDotGit == nil || mode == string(ModeGit) {
+		if info, ok := resolveGitRepoInfo(ctx, localPath); ok {
+			return info.Root
+		}
+	}
+	return localPath
+}
+
 // ---------- helpers ----------
 
 // formatTime emits a fixed-width UTC timestamp. The lexical order of these
@@ -469,7 +670,7 @@ func parseTime(s string) time.Time {
 func scanProject(row *sqlite.PooledRow) (*Project, error) {
 	var p Project
 	var lastSync, createdAt, updatedAt string
-	err := row.Scan(&p.ID, &p.Name, &p.Mode, &p.GitURL, &p.Branch, &p.LocalPath,
+	err := row.Scan(&p.ID, &p.Name, &p.Mode, &p.GitURL, &p.Branch, &p.LocalPath, &p.GitRoot,
 		&p.Status, &lastSync, &createdAt, &updatedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -486,7 +687,7 @@ func scanProject(row *sqlite.PooledRow) (*Project, error) {
 func scanProjectFromRows(rows sqlite.Rows) (*Project, error) {
 	var p Project
 	var lastSync, createdAt, updatedAt string
-	err := rows.Scan(&p.ID, &p.Name, &p.Mode, &p.GitURL, &p.Branch, &p.LocalPath,
+	err := rows.Scan(&p.ID, &p.Name, &p.Mode, &p.GitURL, &p.Branch, &p.LocalPath, &p.GitRoot,
 		&p.Status, &lastSync, &createdAt, &updatedAt)
 	if err != nil {
 		return nil, err

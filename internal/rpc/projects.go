@@ -205,6 +205,20 @@ func (h *ProjectHandler) handleUnregister(ctx context.Context, params json.RawMe
 		return nil, fmt.Errorf("unregister project: %w", err)
 	}
 
+	// Cross-DB cleanup (C-B2): clear dangling session references to the
+	// removed project so no session keeps pointing at a dead project id.
+	if h.sessionStore != nil {
+		if clearer, ok := h.sessionStore.(session.ProjectRefClearer); ok && clearer != nil {
+			if n, cerr := clearer.ClearProjectRef(ctx, req.ID); cerr != nil {
+				h.logger.Warn("project.unregister: failed to clear session project refs",
+					"project_id", req.ID, "error", cerr)
+			} else if n > 0 {
+				h.logger.Info("project.unregister: cleared session project refs",
+					"project_id", req.ID, "sessions", n)
+			}
+		}
+	}
+
 	// Removing a project can change which project is active.
 	h.publishProjectChanged("", "")
 

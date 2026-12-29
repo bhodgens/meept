@@ -960,6 +960,9 @@ func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prom
 	// spoken text's reasoning is what gets retained).
 	sink := &agent.ReasoningSink{}
 	turnCtx := agent.WithReasoningSink(agent.WithVoiceClockStamp(ctx, stamp), sink)
+	// Call attribution (session-fidelity C-D1): the voice turn's LLM calls
+	// carry the bound session's canonical id and employee agent id.
+	turnCtx = withVoiceCallScope(turnCtx, sess.ID, sess.ConversationID, employeeID)
 	// LLM->TTS sentence streaming (branch 02, CT5/CT6): when stream_reply
 	// resolves on for this call, arm a FRESH per-turn StreamSink on the
 	// per-session clone BEFORE RunOnce and clear it AFTER (deferred, even on

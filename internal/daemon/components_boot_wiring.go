@@ -286,6 +286,23 @@ func stageS16TaskRegistryMCP(c *Components, ctx context.Context, cfg *config.Con
 		// count-only auto-complete (rollback flag).
 		taskRegistry.SetCompletionStrict(cfg.Agent.CompletionStrict)
 
+		// Session-fidelity C-D1: the llm_calls canonical-session resolver.
+		// A conv-* accounting id resolves through the session store to its
+		// session-* row; unresolvable conv-* ids record empty (never a
+		// conversation id). internal/llm never imports internal/session.
+		if c.SessionStore != nil {
+			c.llmSessionResolver = func(conversationID string) string {
+				if conversationID == "" {
+					return ""
+				}
+				sess := c.SessionStore.GetByConversationID(conversationID)
+				if sess == nil || sess.ID == "" {
+					return ""
+				}
+				return sess.ID
+			}
+		}
+
 		// Mission-control-foundation leaf 02 (C1): the llm_calls GoalID
 		// resolver. The client stamps task_id/cost_usd at every
 		// recordUsageStore site; goal_id derives through the stored
@@ -318,6 +335,24 @@ func stageS16TaskRegistryMCP(c *Components, ctx context.Context, cfg *config.Con
 				if entry := pm.GetPrimaryProvider(); entry != nil {
 					c.attachChatterGoalResolver(entry.Chatter)
 				}
+			}
+		}
+
+		// Session-fidelity C-D1: attach the canonical-session resolver to
+		// every client built so far and every ProviderManager chatter
+		// (independent of the task-store block above).
+		if c.llmSessionResolver != nil {
+			c.attachLLMGoalResolver(c.LLMClient,
+				c.ClassifierClient, c.SummarizerClient, c.TranscriptSummarizerClient,
+				c.ExtractClient, c.MemoryModelClient, c.PlannerModelClient,
+				c.CriticModelClient, c.HostileCriticModelClient)
+			if pm, ok := c.LLMProvider.(*llm.ProviderManager); ok {
+				pm.SetSessionResolver(c.llmSessionResolver)
+				if entry := pm.GetPrimaryProvider(); entry != nil {
+					llm.AttachSessionResolver(entry.Chatter, c.llmSessionResolver)
+				}
+			} else if c.LLMProvider != nil {
+				llm.AttachSessionResolver(c.LLMProvider, c.llmSessionResolver)
 			}
 		}
 

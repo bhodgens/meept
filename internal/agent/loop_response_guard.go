@@ -445,6 +445,7 @@ func (l *AgentLoop) triggerTitleRefresh(ctx context.Context, conversationID stri
 	// id (AUDIT FIX H11 — 'session not found' warns).
 	l.mu.RLock()
 	sessionID := l.currentSessionID
+	agentID := l.agentID
 	l.mu.RUnlock()
 	turnCount := int(l.turnCounter.Load()) // A2-3: atomic, not under l.mu
 	if l.sessionRefresher == nil || sessionID == "" {
@@ -483,8 +484,20 @@ func (l *AgentLoop) triggerTitleRefresh(ctx context.Context, conversationID stri
 		Keywords:  keywords,
 	}
 
+	// Call attribution (session-fidelity C-D1): the refresher's LLM call
+	// runs under the session's canonical id so the title generation row is
+	// attributed like the rest of the session's work.
+	refreshScope := llm.CallScopeFromContext(ctx)
+	if refreshScope.SessionID == "" || strings.HasPrefix(refreshScope.SessionID, "conv-") {
+		refreshScope.SessionID = sessionID
+	}
+	if refreshScope.AgentID == "" {
+		refreshScope.AgentID = agentID
+	}
+	refreshCtx := llm.WithCallScope(ctx, refreshScope)
+
 	// Call the refresher
-	result, err := l.sessionRefresher.Refresh(ctx, req)
+	result, err := l.sessionRefresher.Refresh(refreshCtx, req)
 	if err != nil {
 		l.logger.Warn("Periodic title refresh failed",
 			"session_id", sessionID,

@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/bhodgens/meept/internal/llm"
 )
 
 // Preference indicates which response was preferred.
@@ -40,9 +42,24 @@ const (
 
 // Message role constants.
 const (
+	RoleSystem    = "system"
 	RoleUser      = "user"
 	RoleAssistant = "assistant"
+	RoleTool      = "tool"
 )
+
+// ShadowSchemaVersion is the schema version of the shadow record message
+// payload stored in shadow_records.messages_json (session-fidelity C-C4):
+//
+//	version 1: [{role, content}]
+//	version 2: [{role, content, reasoning?, tool_calls?: [{tool_call_id,
+//	             name, arguments, result, seq}], toolset_hash?}]
+//
+// v2 is additive over v1: every v2 field is omitempty, so legacy v1 rows
+// decode with empty new fields and new rows stay readable by v1 tools that
+// ignore unknown keys. The shape version is not stored per row; the store
+// reads both shapes indistinguishably.
+const ShadowSchemaVersion = 2
 
 // Classification keyword constants used across classifier, manager, and middleware.
 const (
@@ -54,10 +71,107 @@ const (
 	KwThen     = "then"
 )
 
-// Message represents a chat message for storage.
+// Message represents a chat message for storage (schema v2, C-C4).
 type Message struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
+	// Reasoning carries the assistant's chain-of-thought for this message
+	// when the provider exposed it on a separate channel.
+	Reasoning string `json:"reasoning,omitempty"`
+	// ToolCalls carries the structured tool calls this assistant message
+	// emitted, with their per-row dense sequence and (when captured)
+	// execution result.
+	ToolCalls []MessageToolCall `json:"tool_calls,omitempty"`
+	// ToolsetHash is the canonical hash of the tool declaration slice
+	// offered to the model for this message's request (session-fidelity
+	// C-C3); resolves to the metrics tool_schema_blobs row.
+	ToolsetHash string `json:"toolset_hash,omitempty"`
+}
+
+// MessageToolCall is the structured per-call record inside a shadow Message
+// (schema v2, C-C4): tool_call_id/name/arguments identify the call, result
+// carries the tool-role reply content when known, and seq is the dense
+// 0..N-1 position of the call within its assistant message row.
+type MessageToolCall struct {
+	ToolCallID string `json:"tool_call_id"`
+	Name       string `json:"name"`
+	Arguments  string `json:"arguments"`
+	Result     string `json:"result"`
+	Seq        int    `json:"seq"`
+}
+
+// messagesFromLLM converts an llm chat history plus the captured assistant
+// response into the shadow v2 message shape. Assistant history messages that
+// carry tool calls become structured tool_calls entries (dense seq per
+// message row) with their result filled from matching role=tool replies. The
+// response itself is appended as the final assistant message carrying its
+// reasoning, structured tool calls, and the request's toolset hash.
+func messagesFromLLM(history []llm.ChatMessage, response *llm.Response, toolsetHash string) []Message {
+	results := make(map[string]string)
+	for _, m := range history {
+		if m.Role == llm.RoleTool && m.ToolCallID != "" {
+			results[m.ToolCallID] = m.Content
+		}
+	}
+
+	out := make([]Message, 0, len(history)+1)
+	for _, m := range history {
+		msg := Message{
+			Role:    string(m.Role),
+			Content: m.Content,
+		}
+		if m.Role == llm.RoleAssistant && len(m.ToolCalls) > 0 {
+			msg.ToolCalls = structuredToolCalls(m.ToolCalls, results)
+		}
+		out = append(out, msg)
+	}
+
+	if response != nil {
+		resp := Message{
+			Role:        RoleAssistant,
+			Content:     response.Content,
+			Reasoning:   response.Reasoning,
+			ToolsetHash: toolsetHash,
+		}
+		if len(response.ToolCalls) > 0 {
+			resp.ToolCalls = structuredToolCalls(response.ToolCalls, results)
+		}
+		out = append(out, resp)
+	}
+	return out
+}
+
+// structuredToolCalls maps llm tool calls to the structured shadow shape with
+// a dense per-message seq and any matched tool-role result.
+func structuredToolCalls(calls []llm.ToolCall, results map[string]string) []MessageToolCall {
+	out := make([]MessageToolCall, 0, len(calls))
+	for i, tc := range calls {
+		out = append(out, MessageToolCall{
+			ToolCallID: tc.ID,
+			Name:       tc.Function.Name,
+			Arguments:  tc.Function.Arguments,
+			Result:     results[tc.ID],
+			Seq:        i,
+		})
+	}
+	return out
+}
+
+// messagesToolsetHash returns the last non-empty toolset hash carried by a
+// message slice ("" when none — legacy v1 rows).
+func messagesToolsetHash(messages []Message) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].ToolsetHash != "" {
+			return messages[i].ToolsetHash
+		}
+	}
+	return ""
+}
+
+// ToolsetHash returns the toolset hash carried by the record's messages, or
+// "" for legacy v1 records.
+func (r *ShadowRecord) ToolsetHash() string {
+	return messagesToolsetHash(r.Messages)
 }
 
 // ShadowRecord captures a student response and optional teacher response.
@@ -185,6 +299,12 @@ func (p *PreferencePair) PromptJSON() string {
 // SetPromptFromJSON parses prompt messages from JSON.
 func (p *PreferencePair) SetPromptFromJSON(data string) error {
 	return json.Unmarshal([]byte(data), &p.PromptMessages)
+}
+
+// ToolsetHash returns the toolset hash carried by the pair's prompt messages,
+// or "" for legacy v1 pairs.
+func (p *PreferencePair) ToolsetHash() string {
+	return messagesToolsetHash(p.PromptMessages)
 }
 
 // FewShotExample represents a high-quality example for in-context learning.

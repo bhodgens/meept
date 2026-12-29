@@ -27,6 +27,12 @@ type ProjectManager struct {
 	// autoProjectRoot is the auto-project mint/cleanup root (absolute;
 	// empty = feature unwired). Set via SetAutoProjectRoot at boot.
 	autoProjectRoot string
+	// autoProjectRemovedHook, when non-nil, runs after SweepAutoProjects
+	// deletes a project row (best-effort cross-DB cleanup, e.g. clearing
+	// dangling session project references). Wired at boot via
+	// SetAutoProjectRemovedHook; package project must not import package
+	// session, so the daemon supplies the closure.
+	autoProjectRemovedHook func(ctx context.Context, projectID string) error
 }
 
 // SessionPathUpdater is the narrow interface needed for bulk session path updates.
@@ -89,9 +95,18 @@ func (pm *ProjectManager) RegisterGit(ctx context.Context, id, name, gitURL stri
 		return nil, fmt.Errorf("invalid project id %q: must not contain path separators or '..'", id)
 	}
 	// Reject URLs that begin with '-' to prevent option injection into
-	// git clone (e.g. "--upload-pack=...").
+	// git clone (e.g. "--upload-pack=..."). Keep the raw URL for the clone
+	// call; identity uses the normalized form.
 	if strings.HasPrefix(gitURL, "-") {
 		return nil, fmt.Errorf("clone URL %q starts with '-' (refusing ambiguous git arg)", gitURL)
+	}
+	normURL := NormalizeGitURL(gitURL)
+	if normURL != "" {
+		if existing, ok, err := pm.store.GetProjectByGitURL(ctx, normURL); err != nil {
+			return nil, fmt.Errorf("lookup project by git url: %w", err)
+		} else if ok && existing != nil {
+			return existing, nil
+		}
 	}
 
 	localPath := filepath.Join(pm.cfg.BaseDir, id)
@@ -111,22 +126,16 @@ func (pm *ProjectManager) RegisterGit(ctx context.Context, id, name, gitURL stri
 	}
 
 	// Determine current branch
-	branch, _ := pm.gitOutput(ctx, localPath, "rev-parse", "--abbrev-ref", "HEAD")
-	branch = strings.TrimSpace(branch)
-	if branch == "" {
-		branch = pm.cfg.DefaultBranch
-		if branch == "" {
-			branch = "main"
-		}
-	}
+	branch := pm.branchOrDefault(pm.currentBranch(ctx, localPath))
 
 	p := &Project{
 		ID:        id,
 		Name:      name,
 		Mode:      ModeGit,
-		GitURL:    gitURL,
+		GitURL:    normURL,
 		Branch:    branch,
 		LocalPath: localPath,
+		GitRoot:   localPath,
 		Status:    "active",
 	}
 
@@ -144,6 +153,11 @@ func (pm *ProjectManager) RegisterGit(ctx context.Context, id, name, gitURL stri
 // RegisterLocal registers a local-directory project. Idempotent: if a
 // project already exists at the same absolute local_path, it is returned
 // instead of creating a duplicate row (name is updated to match).
+//
+// The path is probed with the shared git resolver: when it lives inside a
+// git repository the project is registered (or upgraded) as ModeGit with
+// git_root, branch and normalized git_url populated. A non-git directory
+// keeps the existing ModeLocal behavior.
 func (pm *ProjectManager) RegisterLocal(ctx context.Context, id, name, path string) (*Project, error) {
 	if id == "" {
 		id = uuid.New().String()
@@ -155,16 +169,42 @@ func (pm *ProjectManager) RegisterLocal(ctx context.Context, id, name, path stri
 		return nil, fmt.Errorf("resolve path: %w", err)
 	}
 
-	// Dedupe: same path already registered -> return the existing record.
+	info, isGit := resolveGitRepoInfo(ctx, absPath)
+
+	// Dedupe: same path already registered -> return (and upgrade) the
+	// existing record.
 	existing, err := pm.store.GetProjectByPath(ctx, absPath)
 	if err == nil && existing != nil {
+		changed := false
 		if name != "" && existing.Name != name {
 			existing.Name = name
+			changed = true
+		}
+		if pm.applyGitProbe(existing, absPath, info, isGit) {
+			changed = true
+		}
+		if changed {
 			if err := pm.store.UpdateProject(ctx, existing); err != nil {
 				return nil, fmt.Errorf("update project: %w", err)
 			}
 		}
 		return existing, nil
+	}
+
+	// Identity dedupe by normalized git_url: a second clone/worktree of the
+	// same remote resolves to the existing project row.
+	if isGit && info.URL != "" {
+		if existing, ok, err := pm.store.GetProjectByGitURL(ctx, info.URL); err != nil {
+			return nil, fmt.Errorf("lookup project by git url: %w", err)
+		} else if ok && existing != nil {
+			if name != "" && existing.Name != name {
+				existing.Name = name
+				if err := pm.store.UpdateProject(ctx, existing); err != nil {
+					return nil, fmt.Errorf("update project: %w", err)
+				}
+			}
+			return existing, nil
+		}
 	}
 
 	p := &Project{
@@ -174,11 +214,45 @@ func (pm *ProjectManager) RegisterLocal(ctx context.Context, id, name, path stri
 		LocalPath: absPath,
 		Status:    "active",
 	}
+	if isGit {
+		p.Mode = ModeGit
+		p.GitRoot = info.Root
+		p.GitURL = info.URL
+		p.Branch = pm.branchOrDefault(info.Branch)
+	}
 
 	if err := pm.store.CreateProject(ctx, p); err != nil {
 		return nil, fmt.Errorf("store project: %w", err)
 	}
 	return p, nil
+}
+
+// applyGitProbe upgrades/refreshes an existing project row from a git probe.
+// It reports whether any field changed. A local project is never downgraded
+// (a temporarily missing .git must not lose ModeGit); a local project that
+// gains a git repo is upgraded to ModeGit with its git identity populated.
+func (pm *ProjectManager) applyGitProbe(p *Project, _ string, info *gitRepoInfo, isGit bool) bool {
+	if !isGit {
+		return false
+	}
+	changed := false
+	if p.Mode != ModeGit {
+		p.Mode = ModeGit
+		changed = true
+	}
+	if p.GitRoot != info.Root {
+		p.GitRoot = info.Root
+		changed = true
+	}
+	if info.URL != "" && p.GitURL != info.URL {
+		p.GitURL = info.URL
+		changed = true
+	}
+	if info.Branch != "" && p.Branch != info.Branch {
+		p.Branch = info.Branch
+		changed = true
+	}
+	return changed
 }
 
 // Unregister removes a project from the store. It does not delete files.
@@ -196,69 +270,75 @@ func (pm *ProjectManager) List(ctx context.Context) ([]*Project, error) {
 	return pm.store.ListProjects(ctx)
 }
 
-// DetectFromPath walks up from the given path looking for a .git directory.
-// If found, it extracts project info and auto-registers if not already known.
+// DetectFromPath resolves path to the git project containing it using the
+// shared walk-up resolver (resolveGitRepoInfo). If the repo is not already
+// known it is auto-registered. Identity is the normalized git_url when the
+// repo has an origin remote; repos without a remote fall back to path lookup.
 func (pm *ProjectManager) DetectFromPath(ctx context.Context, path string) (*Project, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("resolve path: %w", err)
 	}
 
-	// Walk up looking for .git
-	gitRoot := ""
-	dir := absPath
-	for {
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			gitRoot = dir
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break // reached root
-		}
-		dir = parent
-	}
-
-	if gitRoot == "" {
+	info, ok := resolveGitRepoInfo(ctx, absPath)
+	if !ok {
 		return nil, fmt.Errorf("no git repository found above %s", absPath)
 	}
+	return pm.detectOrRegisterGit(ctx, info)
+}
 
-	// Check if already registered by local_path
-	existing, err := pm.store.GetProjectByPath(ctx, gitRoot)
-	if err == nil && existing != nil {
+// detectOrRegisterGit returns the existing project for a resolved git repo or
+// auto-registers a new one. Shared by DetectFromPath and CreateOrResolve.
+func (pm *ProjectManager) detectOrRegisterGit(ctx context.Context, info *gitRepoInfo) (*Project, error) {
+	// Identity is the normalized git_url: two clones of one remote collapse
+	// to one project row.
+	if info.URL != "" {
+		existing, ok, err := pm.store.GetProjectByGitURL(ctx, info.URL)
+		if err != nil {
+			return nil, fmt.Errorf("lookup project by git url: %w", err)
+		}
+		if ok && existing != nil {
+			return existing, nil
+		}
+	}
+
+	// Path / git-root lookup covers repos without an origin remote.
+	if existing, err := pm.store.GetProjectByPath(ctx, info.Root); err == nil && existing != nil {
+		return existing, nil
+	}
+	if existing, err := pm.store.GetProjectByGitRoot(ctx, info.Root); err == nil && existing != nil {
 		return existing, nil
 	}
 
-	// Auto-register
-	name := filepath.Base(gitRoot)
-	gitURL, _ := pm.gitOutput(ctx, gitRoot, "remote", "get-url", "origin")
-	gitURL = strings.TrimSpace(gitURL)
-
-	branch, _ := pm.gitOutput(ctx, gitRoot, "rev-parse", "--abbrev-ref", "HEAD")
-	branch = strings.TrimSpace(branch)
-	if branch == "" {
-		branch = "main"
-	}
-
+	// Auto-register.
+	name := filepath.Base(info.Root)
+	branch := pm.branchOrDefault(info.Branch)
 	id := uuid.New().String()
 	p := &Project{
 		ID:        id,
 		Name:      name,
 		Mode:      ModeGit,
-		GitURL:    gitURL,
+		GitURL:    info.URL,
 		Branch:    branch,
-		LocalPath: gitRoot,
+		LocalPath: info.Root,
+		GitRoot:   info.Root,
 		Status:    "active",
 	}
 
 	if err := pm.store.CreateProject(ctx, p); err != nil {
+		// A concurrent insert may have won the git_url unique index; reuse it.
+		if info.URL != "" {
+			if existing, ok, lerr := pm.store.GetProjectByGitURL(ctx, info.URL); lerr == nil && ok && existing != nil {
+				return existing, nil
+			}
+		}
 		return nil, fmt.Errorf("auto-register project: %w", err)
 	}
 
 	pm.logger.Info("auto-detected and registered project",
 		"id", id,
 		"name", name,
-		"path", gitRoot,
+		"path", info.Root,
 	)
 	return p, nil
 }
@@ -273,8 +353,7 @@ func (pm *ProjectManager) Status(ctx context.Context, id string) (*ProjectStatus
 	status := &ProjectStatus{}
 
 	// Current branch
-	branch, _ := pm.gitOutput(ctx, p.LocalPath, "rev-parse", "--abbrev-ref", "HEAD")
-	status.Branch = strings.TrimSpace(branch)
+	status.Branch = pm.currentBranch(ctx, p.LocalPath)
 
 	// Dirty check (porcelain output)
 	out, _ := pm.gitOutput(ctx, p.LocalPath, "status", "--porcelain")
@@ -326,6 +405,117 @@ func (pm *ProjectManager) now() time.Time {
 }
 
 // ---------- git helpers ----------
+
+// gitProbeTimeout bounds the git probe commands the resolver runs so a hung
+// git process can never stall project resolution/session creation.
+const gitProbeTimeout = 5 * time.Second
+
+// gitRepoInfo is the git identity resolved for a directory by the single
+// walk-up resolver (resolveGitRepoInfo).
+type gitRepoInfo struct {
+	Root   string // absolute repo root (lexical path when it matches the on-disk repo)
+	Branch string // current branch; "" on detached HEAD
+	URL    string // normalized origin remote URL; "" when no origin remote
+}
+
+// resolveGitRepoInfo is THE single walk-up resolver shared by CreateOrResolve,
+// DetectFromPath and RegisterLocal: it walks up from absPath looking for a
+// .git entry (directory or worktree file), then asks git for the repo root
+// (`rev-parse --show-toplevel`), the current branch (`symbolic-ref --short
+// HEAD`; detached HEAD -> "") and the normalized origin remote URL. Any git
+// failure degrades to ok=false (ModeLocal behavior); it never panics.
+func resolveGitRepoInfo(ctx context.Context, absPath string) (*gitRepoInfo, bool) {
+	if absPath == "" {
+		return nil, false
+	}
+	clean := filepath.Clean(absPath)
+	// A nonexistent path cannot be inside a work tree; avoid walking up from
+	// a phantom path into an unrelated parent repository.
+	if fi, err := os.Stat(clean); err != nil || !fi.IsDir() {
+		return nil, false
+	}
+
+	// Walk up looking for .git (dir for a repo, file for a worktree/submodule).
+	found := ""
+	dir := clean
+	for {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			found = dir
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break // reached filesystem root
+		}
+		dir = parent
+	}
+	if found == "" {
+		return nil, false
+	}
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	root, err := gitOutputTimeout(ctx, found, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, false // git unavailable/broken -> degrade to local
+	}
+	root = filepath.Clean(strings.TrimSpace(root))
+	if root == "" || root == "." {
+		return nil, false
+	}
+	// git resolves symlinked paths (e.g. /var -> /private/var on macOS); when
+	// the walked-up directory IS the repo root, keep the caller's lexical
+	// path so LocalPath/GitRoot match the path the user passed.
+	if resolved, rerr := filepath.EvalSymlinks(found); rerr == nil && resolved == root {
+		root = found
+	}
+
+	branch, _ := gitOutputTimeout(ctx, root, "symbolic-ref", "--short", "HEAD")
+	rawURL, _ := gitOutputTimeout(ctx, root, "remote", "get-url", "origin")
+
+	return &gitRepoInfo{
+		Root:   root,
+		Branch: strings.TrimSpace(branch),
+		URL:    NormalizeGitURL(strings.TrimSpace(rawURL)),
+	}, true
+}
+
+// gitOutputTimeout runs a git command with the probe timeout, returning stdout.
+func gitOutputTimeout(ctx context.Context, dir string, args ...string) (string, error) {
+	cctx, cancel := context.WithTimeout(ctx, gitProbeTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "git", args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	out, err := cmd.Output()
+	return string(out), err
+}
+
+// currentBranch returns the checked-out branch name for dir via
+// `git symbolic-ref --short HEAD` ("" on detached HEAD or git failure).
+func (pm *ProjectManager) currentBranch(ctx context.Context, dir string) string {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	out, err := gitOutputTimeout(ctx, dir, "symbolic-ref", "--short", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// branchOrDefault returns branch, else the configured default, else "main".
+func (pm *ProjectManager) branchOrDefault(branch string) string {
+	if branch != "" {
+		return branch
+	}
+	if pm.cfg.DefaultBranch != "" {
+		return pm.cfg.DefaultBranch
+	}
+	return "main"
+}
 
 func (pm *ProjectManager) runGit(ctx context.Context, dir string, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -487,6 +677,7 @@ func (pm *ProjectManager) EnsureDefault(ctx context.Context) (*Project, error) {
 		Name:      shortID,
 		Mode:      ModeGit,
 		LocalPath: localPath,
+		GitRoot:   localPath,
 		Branch:    branch,
 		Status:    "active",
 	}
@@ -532,6 +723,10 @@ func (pm *ProjectManager) CreateOrResolve(ctx context.Context, arg string) (*Pro
 			return nil, fmt.Errorf("resolve path: %w", err)
 		}
 
+		// Shared walk-up git resolver: one probe serves sidecar adoption,
+		// git auto-registration and local fallback alike.
+		info, isGit := resolveGitRepoInfo(ctx, absPath)
+
 		// Check for sidecar — enables adoption of renamed directories.
 		sidecarID, err := pm.ReadSidecarID(absPath)
 		if err != nil {
@@ -542,34 +737,43 @@ func (pm *ProjectManager) CreateOrResolve(ctx context.Context, arg string) (*Pro
 			// Sidecar exists — look up in DB.
 			existing, err := pm.store.GetProject(ctx, sidecarID)
 			if err == nil && existing != nil {
-				// Adopt: update path and name if they've changed.
+				// Adopt: update path, name and git identity if changed.
 				name := filepath.Base(absPath)
-				if existing.LocalPath != absPath || existing.Name != name {
-					if err := pm.store.UpdateProjectPath(ctx, sidecarID, absPath, name); err != nil {
+				changed := false
+				if existing.LocalPath != absPath {
+					existing.LocalPath = absPath
+					changed = true
+				}
+				if existing.Name != name {
+					existing.Name = name
+					changed = true
+				}
+				if pm.applyGitProbe(existing, absPath, info, isGit) {
+					changed = true
+				}
+				if changed {
+					if err := pm.store.UpdateProject(ctx, existing); err != nil {
 						return nil, fmt.Errorf("adopt project path: %w", err)
 					}
-					existing.LocalPath = absPath
-					existing.Name = name
 				}
 				return existing, nil
 			}
 			// Sidecar exists but project not in DB — re-register with the
 			// sidecar's UUID.
 			name := filepath.Base(absPath)
-			mode := ModeLocal
-			if _, err := os.Stat(filepath.Join(absPath, ".git")); err == nil {
-				mode = ModeGit
-			}
 			p := &Project{
 				ID:        sidecarID,
 				Name:      name,
-				Mode:      mode,
+				Mode:      ModeLocal,
 				LocalPath: absPath,
-				Branch:    pm.cfg.DefaultBranch,
+				Branch:    pm.branchOrDefault(""),
 				Status:    "active",
 			}
-			if p.Branch == "" {
-				p.Branch = "main"
+			if isGit {
+				p.Mode = ModeGit
+				p.GitRoot = info.Root
+				p.GitURL = info.URL
+				p.Branch = pm.branchOrDefault(info.Branch)
 			}
 			if err := pm.store.CreateProject(ctx, p); err != nil {
 				return nil, fmt.Errorf("re-register from sidecar: %w", err)
@@ -577,13 +781,13 @@ func (pm *ProjectManager) CreateOrResolve(ctx context.Context, arg string) (*Pro
 			return p, nil
 		}
 
-		// No sidecar — check for .git.
-		if _, err := os.Stat(filepath.Join(absPath, ".git")); err == nil {
-			// Git repo — use DetectFromPath (auto-registers or returns existing).
-			return pm.DetectFromPath(ctx, absPath)
+		// No sidecar: the shared walk-up resolver decides. A git repo (or
+		// any subdirectory inside one) resolves to the repo-root project;
+		// anything else keeps the existing local-path behavior.
+		if isGit {
+			return pm.detectOrRegisterGit(ctx, info)
 		}
 
-		// No .git, no sidecar — register as local project.
 		name := filepath.Base(absPath)
 		return pm.RegisterLocal(ctx, "", name, absPath)
 	}
@@ -652,14 +856,7 @@ func (pm *ProjectManager) MintGitProject(ctx context.Context, localPath, name st
 	}
 
 	// Determine branch.
-	branch, _ := pm.gitOutput(ctx, localPath, "rev-parse", "--abbrev-ref", "HEAD")
-	branch = strings.TrimSpace(branch)
-	if branch == "" {
-		branch = pm.cfg.DefaultBranch
-		if branch == "" {
-			branch = "main"
-		}
-	}
+	branch := pm.branchOrDefault(pm.currentBranch(ctx, localPath))
 
 	// Use the sidecar ID if it exists, otherwise generate a new one.
 	id, _ := pm.ReadSidecarID(localPath)
@@ -677,6 +874,7 @@ func (pm *ProjectManager) MintGitProject(ctx context.Context, localPath, name st
 		Name:      name,
 		Mode:      ModeGit,
 		LocalPath: localPath,
+		GitRoot:   localPath,
 		Branch:    branch,
 		Status:    "active",
 	}

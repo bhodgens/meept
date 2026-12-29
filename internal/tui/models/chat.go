@@ -4,6 +4,8 @@ package models
 import (
 	"context"
 	"encoding/json"
+	"github.com/bhodgens/meept/internal/agent"
+	"github.com/bhodgens/meept/internal/session"
 	"log/slog"
 	"regexp"
 	"slices"
@@ -2696,6 +2698,14 @@ func (m *ChatModel) loadServerMessages(sessionID string, serverMsgs []types.Sess
 	var history []string
 
 	for _, sm := range serverMsgs {
+		// C-C2 display rule: chat bubbles render only role user/assistant
+		// entry_type "message" rows. Intermediate tool_iteration rows (and
+		// system/anchor/compaction records) stay in the store - trace/tasks/
+		// exports read the full set - but never become bubbles. Empty
+		// entry_type ("") is the legacy/test default and counts as "message".
+		if len(agent.FilterChatDisplayMessages([]session.Message{{Role: sm.Role, EntryType: sm.EntryType}})) == 0 {
+			continue
+		}
 		ts, _ := time.Parse(time.RFC3339, sm.Timestamp)
 		// Issue #187: the persisted user row's metadata "turn_id" key
 		// (stamped daemon-side by persistExchangeWithTurn) gives restored

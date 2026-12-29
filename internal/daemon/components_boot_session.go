@@ -32,6 +32,7 @@ import (
 	"github.com/bhodgens/meept/internal/memory/vector"
 	"github.com/bhodgens/meept/internal/project"
 	intsecurity "github.com/bhodgens/meept/internal/security"
+	"github.com/bhodgens/meept/internal/services"
 	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/internal/storage"
 	"github.com/bhodgens/meept/internal/toolprov"
@@ -581,6 +582,17 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 			// Wire session store into project manager for bulk path updates on rename.
 			if c.SessionStore != nil {
 				pm.SetSessionStore(c.SessionStore)
+				// Boot backfill (C-B2): copy project GitRoot/Branch into
+				// legacy bound sessions whose detection_context lacks the
+				// git fields. Idempotent (second boot is a 0-row no-op);
+				// best-effort so a failure never blocks boot.
+				backfillSvc := services.NewSessionService(c.SessionStore)
+				backfillSvc.SetProjectManager(pm)
+				if n, berr := backfillSvc.BackfillSessionGitContext(context.Background()); berr != nil {
+					logger.Warn("session git context backfill failed", "error", berr)
+				} else if n > 0 {
+					logger.Info("session git context backfilled", "updated", n)
+				}
 			}
 			// AUTO-PROJECT MINT (project-model proposal §2): opt-in
 			// auto-binding of UNBOUND sessions. Root default is the
@@ -596,6 +608,19 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 				resolver := sessionProjectResolver{pm: pm}
 				c.SessionHandler.SetAutoProject(cfg.Session.AutoProject, autoRoot, resolver.listAutoProjectCandidates)
 				pm.SetAutoProjectRoot(autoRoot)
+				// Post-sweep cleanup (C-B2): when SweepAutoProjects
+				// deletes an auto-minted project, clear dangling
+				// session project references so no session keeps
+				// pointing at a dead project id. Best-effort hook:
+				// package project cannot import package session.
+				if c.SessionStore != nil {
+					if clearer, ok := c.SessionStore.(session.ProjectRefClearer); ok && clearer != nil {
+						pm.SetAutoProjectRemovedHook(func(hctx context.Context, projectID string) error {
+							_, cerr := clearer.ClearProjectRef(hctx, projectID)
+							return cerr
+						})
+					}
+				}
 				logger.Info("Auto-project minting enabled for unbound sessions",
 					"root", autoRoot,
 				)

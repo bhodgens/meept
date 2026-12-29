@@ -214,3 +214,37 @@ func toolDefNamesOf(defs []llm.ToolDefinition) []string {
 	}
 	return names
 }
+
+// TestToolSchemaCaptureSendPoint pins session-fidelity C-C3 at the loop's
+// single send point: tools offered to the model get WithTools carrying the
+// sha256 hash of the exact finalized slice; warning-zone and empty tool
+// sets offer no option (hash "" / count 0, so the llm layer stores no blob).
+func TestToolSchemaCaptureSendPoint(t *testing.T) {
+	loop := &AgentLoop{}
+	tools := []llm.ToolDefinition{
+		llm.NewToolDefinition("shell", "run a command", llm.FunctionParameters{Type: "object"}),
+		llm.NewToolDefinition("read_file", "read a file", llm.FunctionParameters{Type: "object"}),
+	}
+	wantHash, _ := llm.ToolsetHash(tools)
+
+	opts := loop.toolsetChatOptions(tools, false)
+	hash, count := llm.EffectiveToolsetProvenance(opts)
+	if hash != wantHash {
+		t.Errorf("send-point toolset hash = %q, want %q", hash, wantHash)
+	}
+	if count != len(tools) {
+		t.Errorf("send-point tool count = %d, want %d", count, len(tools))
+	}
+
+	// Warning zone: tools are withheld, so no provenance is offered.
+	if opts := loop.toolsetChatOptions(tools, true); len(opts) != 0 {
+		t.Errorf("warning-zone toolsetChatOptions returned %d options, want 0", len(opts))
+	}
+	if hash, count := llm.EffectiveToolsetProvenance(loop.toolsetChatOptions(tools, true)); hash != "" || count != 0 {
+		t.Errorf("warning-zone provenance = (%q, %d), want (\"\", 0)", hash, count)
+	}
+	// No tools registered: same empty provenance.
+	if opts := loop.toolsetChatOptions(nil, false); len(opts) != 0 {
+		t.Errorf("empty tool set returned %d options, want 0", len(opts))
+	}
+}

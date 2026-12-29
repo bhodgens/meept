@@ -541,6 +541,12 @@ type Components struct {
 	// stays task-import-free; unwired clients keep goal_id "".
 	llmGoalResolver func(taskID string) string
 
+	// llmSessionResolver is the session-fidelity C-D1 canonical-session
+	// seam: conversationID -> sessionID via the session store, so
+	// llm_calls never records a conv-* id. internal/llm stays
+	// session-import-free; unwired clients record unresolved conv-* as "".
+	llmSessionResolver func(conversationID string) string
+
 	// Token cache for LLM responses
 	TokenCache *llm.TokenCacheCoordinator
 

@@ -549,6 +549,8 @@ Response: `{"status": "started"}`
 |--------|------|-------------|
 | GET | `/api/v1/metrics/live` | Live metrics snapshot; with `?session=<id>` the response gains a per-session `cache` block `{cached_tokens, uncached_tokens, output_tokens, calls, hit_ratio}` (omitted without the param; `{}` when no metrics store) |
 | GET | `/api/v1/metrics/historical` | Historical metrics (query params: `from`, `to`, `resolution`) |
+| GET | `/api/v1/metrics/reviews` | Review-verdict aggregates (query params: `window`, `group_by`) |
+| GET | `/api/v1/metrics/toolsets/{hash}` | Tool-schema blob by content hash: 200 `{hash, json, tool_count, created_at}`; 404 when unknown (content-addressed `tool_schema_blobs`, session-fidelity C-C3) |
 | GET | `/api/v1/metrics/stream` | WebSocket/SSE metrics stream |
 | GET | `/api/v1/metrics/rate-limits` | Rate limit summary |
 | GET | `/api/v1/metrics/firewall` | Context firewall stats |

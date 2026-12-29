@@ -30,6 +30,20 @@ type goalResolverSeam struct {
 	// lock (no I/O under mutex).
 	goalCacheMu sync.Mutex
 	goalCache   map[string]goalCacheEntry
+
+	// sessionResolver is the C-D1 canonical-session seam: when set, a
+	// conv-* session id is resolved to its canonical session-* id before
+	// the llm_calls record is written (the daemon wires a closure over
+	// the session store; internal/llm never imports internal/session).
+	// Unresolved conv-* ids record empty — a conversation id is never
+	// written to the ledger.
+	sessionResolver atomic.Pointer[func(conversationID string) string]
+	// sessionCache bounds conv -> session lookup hits (positives only: a
+	// conversation-to-session mapping is stable once created, while a
+	// miss re-probes so a row created after the first call can resolve).
+	// Guarded by sessionCacheMu; the resolver call runs OUTSIDE the lock.
+	sessionCacheMu sync.Mutex
+	sessionCache   map[string]string
 }
 
 // goalCacheEntry is one cached taskID -> goalID resolution. Empty GoalID

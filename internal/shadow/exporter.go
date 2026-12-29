@@ -177,17 +177,22 @@ func (e *Exporter) exportJSONL(ctx context.Context, writer *bufio.Writer, opts E
 			}
 		}
 
-		// Build JSONL entry
+		// Build JSONL entry. messages carries the v2 shape verbatim
+		// (reasoning, structured tool_calls, toolset_hash per message).
+		metadata := map[string]any{
+			"domain":        record.Domain,
+			"task_type":     record.TaskType,
+			"quality_score": record.QualityScore,
+			"model":         getResponseModel(record),
+		}
+		if h := record.ToolsetHash(); h != "" {
+			metadata["toolset_hash"] = h
+		}
 		entry := map[string]any{
 			"id":       record.ID,
 			"messages": record.Messages,
 			"response": getBestResponse(record),
-			"metadata": map[string]any{
-				"domain":        record.Domain,
-				"task_type":     record.TaskType,
-				"quality_score": record.QualityScore,
-				"model":         getResponseModel(record),
-			},
+			"metadata": metadata,
 		}
 
 		data, err := json.Marshal(entry)
@@ -233,14 +238,22 @@ func (e *Exporter) exportDPO(ctx context.Context, writer *bufio.Writer, opts Exp
 		}
 
 		// Build DPO format
-		// Format: {"prompt": "...", "chosen": "...", "rejected": "...", "domain": "...", "task_type": "...", "margin": ...}
+		// Format: {"prompt": "...", "messages": [...], "chosen": "...", "rejected": "...", "domain": "...", "task_type": "...", "margin": ..., "metadata": {...}}
+		// messages is additive (C-C4): the structured prompt messages carry
+		// reasoning and tool_calls that the flattened prompt string cannot.
+		metadata := map[string]any{}
+		if h := pair.ToolsetHash(); h != "" {
+			metadata["toolset_hash"] = h
+		}
 		entry := map[string]any{
 			"prompt":    formatPrompt(pair.PromptMessages),
+			"messages":  pair.PromptMessages,
 			"chosen":    pair.ChosenResponse,
 			"rejected":  pair.RejectedResponse,
 			"domain":    string(pair.Domain),
 			"task_type": string(pair.TaskType),
 			"margin":    pair.Margin,
+			"metadata":  metadata,
 		}
 
 		data, err := json.Marshal(entry)
@@ -292,24 +305,34 @@ func (e *Exporter) exportOpenAI(ctx context.Context, writer *bufio.Writer, opts 
 			}
 		}
 
-		// Build OpenAI fine-tuning format
-		messages := make([]map[string]string, len(record.Messages)+1)
-
-		for i, msg := range record.Messages {
-			messages[i] = map[string]string{
-				"role":    msg.Role,
-				"content": msg.Content,
-			}
+		// Build OpenAI fine-tuning format. Each message keeps the v2
+		// fidelity fields (reasoning, structured tool_calls, toolset_hash)
+		// when present; v1 messages export role+content only.
+		messages := make([]map[string]any, 0, len(record.Messages)+1)
+		for _, msg := range record.Messages {
+			messages = append(messages, exportMessageMap(msg))
 		}
 
-		// Add assistant response
-		messages[len(record.Messages)] = map[string]string{
-			"role":    "assistant",
-			"content": getBestResponse(record),
+		// Ensure the final assistant message is the preferred response.
+		// A captured v2 record already ends with its assistant reply; a
+		// legacy v1 record ends with the prompt history.
+		best := getBestResponse(record)
+		if n := len(record.Messages); n > 0 && record.Messages[n-1].Role == RoleAssistant {
+			if record.Messages[n-1].Content != best {
+				messages[n-1] = map[string]any{"role": RoleAssistant, "content": best}
+			}
+		} else {
+			messages = append(messages, map[string]any{
+				"role":    RoleAssistant,
+				"content": best,
+			})
 		}
 
 		entry := map[string]any{
 			"messages": messages,
+		}
+		if h := record.ToolsetHash(); h != "" {
+			entry["metadata"] = map[string]any{"toolset_hash": h}
 		}
 
 		data, err := json.Marshal(entry)
@@ -378,11 +401,24 @@ func (e *Exporter) exportAlpaca(ctx context.Context, writer *bufio.Writer, opts 
 			}
 		}
 
-		// Build Alpaca format
-		entry := map[string]string{
+		// Build Alpaca format. reasoning / tool_calls / toolset_hash are
+		// additive v2 fidelity fields carried from the assistant messages.
+		entry := map[string]any{
 			"instruction": instruction,
 			"input":       input,
 			"output":      getBestResponse(record),
+		}
+		if reasoning, toolCalls := lastAssistantFidelity(record.Messages); reasoning != "" || len(toolCalls) > 0 {
+			if reasoning != "" {
+				entry["reasoning"] = reasoning
+			}
+			if len(toolCalls) > 0 {
+				entry["tool_calls"] = toolCalls
+			}
+		}
+		if h := record.ToolsetHash(); h != "" {
+			entry["toolset_hash"] = h
+			entry["metadata"] = map[string]any{"toolset_hash": h}
 		}
 
 		data, err := json.Marshal(entry)
@@ -442,6 +478,37 @@ func getResponseModel(record *ShadowRecord) string {
 		return record.TeacherModel
 	}
 	return record.StudentModel
+}
+
+// exportMessageMap renders one Message for the OpenAI chat format with the
+// v2 fidelity fields (reasoning, structured tool_calls, toolset_hash) emitted
+// only when present, so v1 messages stay byte-identical to the legacy shape.
+func exportMessageMap(msg Message) map[string]any {
+	out := map[string]any{
+		"role":    msg.Role,
+		"content": msg.Content,
+	}
+	if msg.Reasoning != "" {
+		out["reasoning"] = msg.Reasoning
+	}
+	if len(msg.ToolCalls) > 0 {
+		out["tool_calls"] = msg.ToolCalls
+	}
+	if msg.ToolsetHash != "" {
+		out["toolset_hash"] = msg.ToolsetHash
+	}
+	return out
+}
+
+// lastAssistantFidelity returns the reasoning and structured tool calls of
+// the last assistant message in the record (empty when none).
+func lastAssistantFidelity(messages []Message) (reasoning string, toolCalls []MessageToolCall) {
+	for _, v := range slices.Backward(messages) {
+		if v.Role == RoleAssistant {
+			return v.Reasoning, v.ToolCalls
+		}
+	}
+	return "", nil
 }
 
 func formatPrompt(messages []Message) string {

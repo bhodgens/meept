@@ -720,6 +720,20 @@ func (m *DelegateManager) Spawn(ctx context.Context, req DelegateRequest, parent
 	// subagent_interrupt); daemon shutdown terminates children with the
 	// process.
 	childCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	// Call attribution (session-fidelity C-D1): the child's own turn
+	// carries its session row id + agent id, inheriting the parent turn's
+	// task/goal scope when one was stamped on ctx.
+	parentScope := llm.CallScopeFromContext(ctx)
+	childScope := llm.CallScope{
+		SessionID: conversationID,
+		TaskID:    parentScope.TaskID,
+		GoalID:    parentScope.GoalID,
+		AgentID:   req.AgentID,
+	}
+	if childScope.SessionID == "" {
+		childScope.SessionID = parentSessionID
+	}
+	childCtx = llm.WithCallScope(childCtx, childScope)
 	// Budget stamp: the child's own turn context carries the spawn
 	// request's execution budget so the agent loop arms the per-child
 	// stall window + tool-call guard at watchdog registration (and the

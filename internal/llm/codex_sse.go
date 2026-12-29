@@ -344,6 +344,7 @@ func (c *CodexClient) ChatWithDeltaCallback(ctx context.Context, messages []Chat
 	for _, opt := range opts {
 		opt(chatOpts)
 	}
+	applyCallScope(ctx, chatOpts)
 	// Leaf 01 (llm-hop-tracing): wall-clock start for the llm_calls
 	// latency stamp (spans the empty-completion retry lane too).
 	start := time.Now()

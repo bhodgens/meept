@@ -992,4 +992,47 @@ void main() {
       },
     );
   });
+
+  group('chat display filter (tool iterations)', () {
+    test('tool_iteration rows are hidden from chat bubbles; user + final '
+        'assistant message rows render in order', () async {
+      final client = _ScriptedSdkClient()
+        ..serverMessages = [
+          _scriptedMessage(1, role: 'user', content: 'clean the tmp dir')
+            ..['entry_type'] = 'message',
+          _scriptedMessage(2, role: 'assistant', content: 'first check')
+            ..['entry_type'] = 'tool_iteration',
+          _scriptedMessage(3, role: 'assistant', content: 'second check')
+            ..['entry_type'] = 'tool_iteration',
+          _scriptedMessage(
+            4,
+            role: 'assistant',
+            content: 'done, cleaned /tmp/x',
+          )..['entry_type'] = 'message',
+          _scriptedMessage(5, role: 'system', content: 'system notice')
+            ..['entry_type'] = 'message',
+          _scriptedMessage(6, role: 'assistant', content: '{"summary":"s"}')
+            ..['entry_type'] = 'compaction',
+        ];
+      final ws = _ScriptedWebSocket();
+      addTearDown(ws.close);
+      final notifier = ChatNotifier(
+        sdkClient: client,
+        websocket: ws,
+        ttsNotifier: _NoopTts(),
+        sessionId: 's1',
+      );
+      await _flush();
+
+      expect(
+        notifier.state.messages,
+        hasLength(2),
+        reason: 'chat bubbles show only user + final assistant message rows',
+      );
+      expect(notifier.state.messages[0].role, 'user');
+      expect(notifier.state.messages[0].content, 'clean the tmp dir');
+      expect(notifier.state.messages[1].role, 'assistant');
+      expect(notifier.state.messages[1].content, 'done, cleaned /tmp/x');
+    });
+  });
 }

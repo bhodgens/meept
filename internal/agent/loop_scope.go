@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 
 	"github.com/bhodgens/meept/internal/llm"
 )
@@ -20,11 +21,69 @@ import (
 func (l *AgentLoop) scopeOptions() []llm.ChatOption {
 	l.mu.RLock()
 	taskID, sessionID := l.currentTaskID, l.turnAccountingSessionID
+	agentID := l.agentID
 	l.mu.RUnlock()
 	if taskID == "" && sessionID == "" {
 		return nil
 	}
-	return []llm.ChatOption{llm.WithTaskScope(taskID, sessionID)}
+	scope := llm.CallScope{
+		TaskID:    taskID,
+		SessionID: sessionID,
+		GoalID:    l.taskGoalID(taskID),
+		AgentID:   agentID,
+	}
+	return []llm.ChatOption{llm.WithCallScopeOption(scope)}
+}
+
+// taskGoalID resolves the owning goal for a task through the wired task
+// store (empty when no store, no task, or an unresolved task). Used to
+// stamp CallScope.GoalID on agent-originated LLM calls; the client-side
+// SetGoalResolver seam remains the fallback.
+func (l *AgentLoop) taskGoalID(taskID string) string {
+	if taskID == "" {
+		return ""
+	}
+	l.mu.RLock()
+	store := l.taskStore
+	l.mu.RUnlock()
+	if store == nil {
+		return ""
+	}
+	t, err := store.GetByID(taskID)
+	if err != nil || t == nil {
+		return ""
+	}
+	return t.GoalID
+}
+
+// turnCallScope builds the full CallScope for an LLM dispatch from the
+// loop's turn fields merged with any CallScope already on ctx. Context
+// scope wins for a canonical (non-conv-*) session id; loop fields fill or
+// override task/goal/agent identity. The loop's accounting session id is
+// preserved verbatim for wire/budget behavior; this scope is the canonical
+// attribution side-channel.
+func (l *AgentLoop) turnCallScope(ctx context.Context, taskID, sessionID, goalID, agentID, loopSessionID string) llm.CallScope {
+	scope := llm.CallScopeFromContext(ctx)
+	if taskID != "" {
+		scope.TaskID = taskID
+	}
+	if goalID != "" {
+		scope.GoalID = goalID
+	}
+	if agentID != "" {
+		scope.AgentID = agentID
+	}
+	switch {
+	case scope.SessionID != "" && !strings.HasPrefix(scope.SessionID, "conv-"):
+		// keep a caller-supplied canonical session id
+	case loopSessionID != "" && !strings.HasPrefix(loopSessionID, "conv-"):
+		scope.SessionID = loopSessionID
+	case sessionID != "":
+		scope.SessionID = sessionID
+	case loopSessionID != "":
+		scope.SessionID = loopSessionID
+	}
+	return scope
 }
 
 // chatScopeProvider is the seam secondary clients use to obtain the owning

@@ -217,6 +217,11 @@ func (s *SQLiteStore) migrate() error {
 	// Add parts column for multimodal content (JSON array of ContentPart)
 	s.migrationAddColumn("ALTER TABLE session_messages ADD COLUMN parts TEXT", "parts")
 
+	// C-C1 (reasoning retention): additive reasoning text column. NOT NULL
+	// DEFAULT '' back-fills legacy rows as empty; re-run safe via
+	// migrationAddColumn (duplicate column is a no-op).
+	s.migrationAddColumn("ALTER TABLE session_messages ADD COLUMN reasoning TEXT NOT NULL DEFAULT ''", "reasoning")
+
 	// Add designation columns to sessions (Plan 4.1)
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN designation_status TEXT DEFAULT 'none'", "designation_status")
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN designation_reason TEXT DEFAULT ''", "designation_reason")
@@ -1370,8 +1375,8 @@ func (s *SQLiteStore) SaveMessages(sessionID string, messages []Message) error {
 	}
 
 	stmt, err := tx.Prepare(`
-		INSERT INTO session_messages (session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		INSERT INTO session_messages (session_id, role, content, reasoning, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("failed to prepare statement: %w", err)
@@ -1418,7 +1423,7 @@ func (s *SQLiteStore) SaveMessages(sessionID string, messages []Message) error {
 			}
 		}
 
-		_, err := stmt.Exec(sessionID, msg.Role, searchContent, messageTimestamp(msg.Timestamp),
+		_, err := stmt.Exec(sessionID, msg.Role, searchContent, msg.Reasoning, messageTimestamp(msg.Timestamp),
 			msg.ParentID, entryType, branchID, msg.Model, msg.AgentID, msg.Name, msg.ToolCallID, partsJSON, metadataJSON(msg)) //nolint:mutexio // mutex serializes sqlite connection access
 		if err != nil {
 			s.mu.Unlock()
@@ -1430,6 +1435,7 @@ func (s *SQLiteStore) SaveMessages(sessionID string, messages []Message) error {
 		written = append(written, Message{
 			Role:      msg.Role,
 			Content:   searchContent,
+			Reasoning: msg.Reasoning,
 			Timestamp: msg.Timestamp,
 		})
 	}
@@ -1530,8 +1536,8 @@ func (s *SQLiteStore) SaveMessagesWithToolCalls(sessionID string, messages []Mes
 	}
 
 	msgStmt, err := tx.Prepare(`
-		INSERT INTO session_messages (session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		INSERT INTO session_messages (session_id, role, content, reasoning, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("failed to prepare statement: %w", err)
@@ -1577,7 +1583,7 @@ func (s *SQLiteStore) SaveMessagesWithToolCalls(sessionID string, messages []Mes
 			}
 		}
 
-		res, err := msgStmt.Exec(sessionID, msg.Role, searchContent, messageTimestamp(msg.Timestamp),
+		res, err := msgStmt.Exec(sessionID, msg.Role, searchContent, msg.Reasoning, messageTimestamp(msg.Timestamp),
 			msg.ParentID, entryType, branchID, msg.Model, msg.AgentID, msg.Name, msg.ToolCallID, partsJSON, metadataJSON(msg)) //nolint:mutexio // mutex serializes sqlite connection access
 		if err != nil {
 			s.mu.Unlock()
@@ -1741,7 +1747,7 @@ func (s *SQLiteStore) GetMessages(sessionID string, offset, limit int) ([]Messag
 	defer s.mu.RUnlock()
 
 	rows, err := s.db.Query(`
-		SELECT id, session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata
+		SELECT id, session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata, reasoning
 		FROM session_messages
 		WHERE session_id = ?
 		ORDER BY id
@@ -1756,11 +1762,14 @@ func (s *SQLiteStore) GetMessages(sessionID string, offset, limit int) ([]Messag
 		var msg Message
 		var ts string
 		var parentID sql.NullInt64
-		var entryType, branchID, model, agentID, name, toolCallID, partsJSON, metadataCol sql.NullString
-		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &ts, &parentID, &entryType, &branchID, &model, &agentID, &name, &toolCallID, &partsJSON, &metadataCol); err != nil {
+		var entryType, branchID, model, agentID, name, toolCallID, partsJSON, metadataCol, reasoningCol sql.NullString
+		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &ts, &parentID, &entryType, &branchID, &model, &agentID, &name, &toolCallID, &partsJSON, &metadataCol, &reasoningCol); err != nil {
 			return nil, fmt.Errorf("failed to scan message: %w", err)
 		}
 		msg.Metadata = scanMetadataJSON(metadataCol)
+		if reasoningCol.Valid {
+			msg.Reasoning = reasoningCol.String
+		}
 		if t, err := time.Parse(time.RFC3339, ts); err == nil {
 			msg.Timestamp = t
 		}
@@ -2566,16 +2575,16 @@ func (s *SQLiteStore) GetMessagePath(sessionID string, leafID int64) ([]Message,
 
 	query := `
 	WITH RECURSIVE path AS (
-		SELECT id, session_id, parent_id, role, content, timestamp, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata
+		SELECT id, session_id, parent_id, role, content, timestamp, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata, reasoning
 		FROM session_messages
 		WHERE id = ? AND session_id = ?
 		UNION ALL
-		SELECT m.id, m.session_id, m.parent_id, m.role, m.content, m.timestamp, m.entry_type, m.branch_id, m.model, m.agent_id, m.name, m.tool_call_id, m.metadata
+		SELECT m.id, m.session_id, m.parent_id, m.role, m.content, m.timestamp, m.entry_type, m.branch_id, m.model, m.agent_id, m.name, m.tool_call_id, m.metadata, m.reasoning
 		FROM session_messages m
 		INNER JOIN path p ON m.id = p.parent_id
 		WHERE m.session_id = ?
 	)
-	SELECT id, session_id, parent_id, role, content, timestamp, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata
+	SELECT id, session_id, parent_id, role, content, timestamp, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata, reasoning
 	FROM path
 	ORDER BY id`
 
@@ -2591,11 +2600,14 @@ func (s *SQLiteStore) GetMessagePath(sessionID string, leafID int64) ([]Message,
 		var ts string
 		var parentID sql.NullInt64
 		var entryType, branchID, model, agentID, name, toolCallID sql.NullString
-		var metadataCol sql.NullString
-		if err := rows.Scan(&msg.ID, &msg.SessionID, &parentID, &msg.Role, &msg.Content, &ts, &entryType, &branchID, &model, &agentID, &name, &toolCallID, &metadataCol); err != nil {
+		var metadataCol, reasoningCol sql.NullString
+		if err := rows.Scan(&msg.ID, &msg.SessionID, &parentID, &msg.Role, &msg.Content, &ts, &entryType, &branchID, &model, &agentID, &name, &toolCallID, &metadataCol, &reasoningCol); err != nil {
 			return nil, fmt.Errorf("failed to scan message in path: %w", err)
 		}
 		msg.Metadata = scanMetadataJSON(metadataCol)
+		if reasoningCol.Valid {
+			msg.Reasoning = reasoningCol.String
+		}
 		if t, err := time.Parse(time.RFC3339, ts); err == nil {
 			msg.Timestamp = t
 		}
@@ -2825,16 +2837,16 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 	// form a tree, we use a recursive CTE to collect all ancestors.
 	rows, err := tx.Query(`
 		WITH RECURSIVE ancestors AS (
-			SELECT id, session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata
+			SELECT id, session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata, reasoning
 			FROM session_messages
 			WHERE id = ? AND session_id = ?
 			UNION ALL
-			SELECT m.id, m.session_id, m.role, m.content, m.timestamp, m.parent_id, m.entry_type, m.branch_id, m.model, m.agent_id, m.name, m.tool_call_id, m.metadata
+			SELECT m.id, m.session_id, m.role, m.content, m.timestamp, m.parent_id, m.entry_type, m.branch_id, m.model, m.agent_id, m.name, m.tool_call_id, m.metadata, m.reasoning
 			FROM session_messages m
 			INNER JOIN ancestors a ON m.id = a.parent_id
 			WHERE m.session_id = ?
 		)
-		SELECT id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata
+		SELECT id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata, reasoning
 		FROM ancestors
 		ORDER BY id`, fromMessageID, sourceSessionID, sourceSessionID) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
@@ -2855,13 +2867,14 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		name       sql.NullString
 		toolCallID sql.NullString
 		metadata   sql.NullString
+		reasoning  sql.NullString
 	}
 	var sourceMsgs []sourceMsg
 	for rows.Next() {
 		var sm sourceMsg
 		var parentID sql.NullInt64
 		if err := rows.Scan(&sm.oldID, &sm.role, &sm.content, &sm.timestamp, &parentID,
-			&sm.entryType, &sm.branchID, &sm.model, &sm.agentID, &sm.name, &sm.toolCallID, &sm.metadata); err != nil {
+			&sm.entryType, &sm.branchID, &sm.model, &sm.agentID, &sm.name, &sm.toolCallID, &sm.metadata, &sm.reasoning); err != nil {
 			return nil, fmt.Errorf("failed to scan source message: %w", err)
 		}
 		if parentID.Valid {
@@ -2883,8 +2896,8 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 	var newLeafID int64
 
 	insertStmt, err := tx.Prepare(`
-		INSERT INTO session_messages (session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		INSERT INTO session_messages (session_id, role, content, reasoning, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to prepare message insert: %w", err)
 	}
@@ -2925,12 +2938,17 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 			toolCallID = sm.toolCallID.String
 		}
 
+		reasoning := ""
+		if sm.reasoning.Valid {
+			reasoning = sm.reasoning.String
+		}
+
 		var metadata any
 		if sm.metadata.Valid && sm.metadata.String != "" {
 			metadata = sm.metadata.String
 		}
 
-		result, err := insertStmt.Exec(newID, sm.role, sm.content, normalizeMessageTimestamp(sm.timestamp),
+		result, err := insertStmt.Exec(newID, sm.role, sm.content, reasoning, normalizeMessageTimestamp(sm.timestamp),
 			newParentID, entryType, branchID, model, agentID, name, toolCallID,
 			metadata) //nolint:mutexio // mutex serializes sqlite connection access
 		if err != nil {
@@ -3058,8 +3076,8 @@ func (s *SQLiteStore) InsertCompaction(sessionID string, parentID int64, summary
 	}
 
 	result, err := s.db.Exec(`
-		INSERT INTO session_messages (session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata)
-		VALUES (?, 'system', ?, ?, ?, 'compaction', 'main', '', '', '', '', NULL)`,
+		INSERT INTO session_messages (session_id, role, content, reasoning, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata)
+		VALUES (?, 'system', ?, '', ?, ?, 'compaction', 'main', '', '', '', '', NULL)`,
 		sessionID,
 		string(contentJSON),
 		messageTimestamp(time.Now()),

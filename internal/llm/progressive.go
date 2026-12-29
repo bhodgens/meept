@@ -258,7 +258,11 @@ func (p *ProgressiveCompactor) run(snap SegmentSnapshot, gen int64) {
 		return
 	}
 
-	summary := p.summarize(context.Background(), msgs)
+	// Call attribution (session-fidelity C-D1): the background summary job
+	// carries the segment's session id (never conv-*; snapshots key on the
+	// canonical session id).
+	sumCtx := WithCallScope(context.Background(), CallScope{SessionID: snap.SessionID})
+	summary := p.summarize(sumCtx, msgs)
 	if strings.TrimSpace(summary) == "" {
 		p.logger.Debug("progressive: empty summary (dropped)", "session_id", snap.SessionID)
 		return

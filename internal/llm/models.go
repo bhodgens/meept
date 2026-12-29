@@ -2,6 +2,8 @@
 package llm
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -616,6 +618,24 @@ func NewToolDefinition(name, description string, params FunctionParameters) Tool
 			Parameters:  params,
 		},
 	}
+}
+
+// ToolsetHash returns the canonical content hash of a tool-declaration
+// slice as sent to the model (session-fidelity C-C3): the sha256 hex of
+// json.Marshal(tools) over the slice EXACTLY in its given order (never
+// re-sorted), plus the marshaled JSON bytes. Empty/nil tools yield ("",
+// nil) — no hash, no blob. A marshal failure yields ("", nil) so the
+// caller records no hash rather than a wrong one.
+func ToolsetHash(tools []ToolDefinition) (string, []byte) {
+	if len(tools) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(tools)
+	if err != nil {
+		return "", nil
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), raw
 }
 
 // CountTokens returns the approximate token count for a tool definition.

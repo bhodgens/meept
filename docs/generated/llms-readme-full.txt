@@ -1681,7 +1681,7 @@ Meept continuously improves its own model quality and skill coverage through fou
 
 #### Shadow Training (Model Improvement)
 
-Production LLM traffic is shadowed against a teacher model (typically a stronger cloud model). Preference pairs are captured and exported as training data for an external fine-tuning sidecar — the platform itself never trains. Trained adapters can be activated through an eval gate (minimum score and record count) and, when hot-swap is enabled, swapped into the serving loop by explicit operator action; there is no in-platform training loop and no automatic retrain-serve cycle.
+Production LLM traffic is shadowed against a teacher model (typically a stronger cloud model). Preference pairs are captured and exported as training data for an external fine-tuning sidecar — the platform itself never trains. Captured records carry the full trajectory in schema v2 (message reasoning, structured tool calls with per-call id/name/arguments/result/seq, and the toolset hash linking to the captured tool schema), and all export formats (`jsonl`, `dpo`, `openai`, `alpaca`) preserve those fields; legacy v1 rows still export. Trained adapters can be activated through an eval gate (minimum score and record count) and, when hot-swap is enabled, swapped into the serving loop by explicit operator action; there is no in-platform training loop and no automatic retrain-serve cycle.
 
 **Location:** `internal/shadow/`
 **Config:** `[shadow]` block in `meept.json5`
@@ -39186,6 +39186,53 @@ Hot Swap (internal/shadow/adapter_hotswap.go)
     |- DB: SetActiveAdapter flips the flag
 ```
 
+## Training data fidelity (schema v2)
+
+Shadow records store the full trajectory, not just role + content. The
+`shadow_records.messages_json` payload is schema v2 (additive over v1):
+
+```json
+[
+  {"role": "user", "content": "..."},
+  {
+    "role": "assistant",
+    "content": "...",
+    "reasoning": "...",
+    "tool_calls": [
+      {"tool_call_id": "call-1", "name": "shell",
+       "arguments": "{\"command\":\"ls /tmp\"}", "result": "x", "seq": 0}
+    ],
+    "toolset_hash": "<sha256 hex of the exact tool declarations offered>"
+  }
+]
+```
+
+- **Capture** (`internal/shadow/manager.go`, `middleware.go`): the assistant
+  response is appended with its `reasoning`, structured `tool_calls` (dense
+  `seq` per message, `result` matched from `role=tool` history), and the
+  request's `toolset_hash` when known. The middleware path folds the hash from
+  the `llm.WithTools` option (`EffectiveToolsetProvenance`); direct manager
+  callers pass `shadow.WithCaptureToolsetHash(hash)`. Empty fields stay
+  omitted.
+- **Toolset hash**: the same canonical hash recorded on `metrics.db`
+  `llm_calls.toolset_hash` and resolvable through `metrics.toolset.get` /
+  `GET /api/v1/metrics/toolsets/{hash}` to the captured tool-schema blob.
+- **Export** (`meept shadow export`): every format carries `reasoning` and
+  structured `tool_calls` when present.
+  - `jsonl`: `messages` is the v2 array; `metadata.toolset_hash` is added
+    when known (existing metadata keys unchanged).
+  - `dpo`: adds structured `messages` (reasoning + tool_calls preserved) and
+    `metadata.toolset_hash`; legacy keys (`prompt`, `chosen`, `rejected`,
+    `domain`, `task_type`, `margin`) are unchanged.
+  - `openai`: per-message `reasoning`, `tool_calls`, `toolset_hash` fields
+    when present; row-level `metadata.toolset_hash` when known.
+  - `alpaca`: additive row-level `reasoning`, `tool_calls`,
+    `toolset_hash`, `metadata.toolset_hash` when present.
+- **v1 compatibility**: legacy rows (role + content only) still load,
+  round-trip, and export — the new fields decode empty and are omitted from
+  output. No migration is required; `schema_version` here is the message
+  payload shape (`ShadowSchemaVersion = 2`), not the SQLite migration ladder.
+
 ## Configuration
 
 ```toml
@@ -47120,6 +47167,7 @@ Package agent provides the agent loop and related components.
 - [func ExecutorAgentIDs\(\) \[\]string](<#ExecutorAgentIDs>)
 - [func ExposureGateRefusal\(ctx context.Context, toolName string\) \(refuse bool, directive string\)](<#ExposureGateRefusal>)
 - [func ExtractJSON\(s string\) string](<#ExtractJSON>)
+- [func FilterChatDisplayMessages\(msgs \[\]session.Message\) \[\]session.Message](<#FilterChatDisplayMessages>)
 - [func FlattenPlanPhasesToSteps\(taskID string, phases \[\]PlanPhaseSpec, maxStepsPerPhase int\) \[\]\*task.TaskStep](<#FlattenPlanPhasesToSteps>)
 - [func FormatDuration\(d time.Duration\) string](<#FormatDuration>)
 - [func GenerateProposalID\(\) string](<#GenerateProposalID>)
@@ -50392,6 +50440,13 @@ ExtractJSON extracts the first complete JSON object from text that may contain m
 Returns empty string if no valid JSON object is found.
 
 Note: This function only looks for JSON objects \(starting with '\{'\). A bare JSON array like '\[1,2,3\]' will not be matched; this matches the behavior of the legacy extractJSON function and is intentional since the strategic planner always emits object\-shaped JSON.
+
+<a name="FilterChatDisplayMessages"></a>
+## func FilterChatDisplayMessages
+
+	func FilterChatDisplayMessages(msgs []session.Message) []session.Message
+
+FilterChatDisplayMessages returns the rows a chat bubble surface renders: only role user/assistant entries with entry\_type "message". Intermediate tool\_iteration rows \(and system/anchor/compaction/other entry types\) are hidden from chat bubbles while trace/tasks/exports read the full row set from the store. The input slice is never mutated.
 
 <a name="FlattenPlanPhasesToSteps"></a>
 ## func FlattenPlanPhasesToSteps
@@ -78830,6 +78885,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func DefaultBudgetTable\(\) map\[string\]int](<#DefaultBudgetTable>)
 - [func DefaultToolSpillRoot\(\) string](<#DefaultToolSpillRoot>)
 - [func DeriveDifficulty\(mode string, requiresPlanning bool, inputLen int\) int](<#DeriveDifficulty>)
+- [func EffectiveToolsetProvenance\(opts \[\]ChatOption\) \(hash string, count int\)](<#EffectiveToolsetProvenance>)
 - [func EffectiveTraceID\(opts \[\]ChatOption\) string](<#EffectiveTraceID>)
 - [func EndpointKey\(cfg \*ModelConfig\) string](<#EndpointKey>)
 - [func EstimateChatTokens\(messages \[\]ChatMessage\) int](<#EstimateChatTokens>)
@@ -78906,6 +78962,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func ToolConstraintForRuntime\(rt RuntimeType\) string](<#ToolConstraintForRuntime>)
 - [func ToolConstraintSupported\(mode string\) bool](<#ToolConstraintSupported>)
 - [func ToolOutputMarkerStart\(toolCallID string\) string](<#ToolOutputMarkerStart>)
+- [func ToolsetHash\(tools \[\]ToolDefinition\) \(string, \[\]byte\)](<#ToolsetHash>)
 - [func UnratedPasses\(policy UnratedPolicy, q Quality, floor int\) bool](<#UnratedPasses>)
 - [func UserMessage\(err error\) string](<#UserMessage>)
 - [func ValidateToolCalls\(resp \*Response, offered \[\]string\) error](<#ValidateToolCalls>)
@@ -80658,6 +80715,13 @@ The frozen table \(leaf 07, locked by Q7\):
 	otherwise                            -> level 2
 	
 
+<a name="EffectiveToolsetProvenance"></a>
+## func EffectiveToolsetProvenance
+
+	func EffectiveToolsetProvenance(opts []ChatOption) (hash string, count int)
+
+EffectiveToolsetProvenance folds the option slice and reports the request's toolset hash and definition count \("", 0 when no tools were offered\). Inspection seam mirroring EffectiveTraceID: test\-facing and for callers that re\-derive provenance from options they already hold.
+
 <a name="EffectiveTraceID"></a>
 ## func EffectiveTraceID
 
@@ -81282,6 +81346,13 @@ ToolConstraintSupported reports whether a mode string is a recognized constraint
 	func ToolOutputMarkerStart(toolCallID string) string
 
 ToolOutputMarkerStart returns the START marker for a tool result, anchored on the tool\_call\_id so downstream consumers can correlate the fence with the originating tool call.
+
+<a name="ToolsetHash"></a>
+## func ToolsetHash
+
+	func ToolsetHash(tools []ToolDefinition) (string, []byte)
+
+ToolsetHash returns the canonical content hash of a tool\-declaration slice as sent to the model \(session\-fidelity C\-C3\): the sha256 hex of json.Marshal\(tools\) over the slice EXACTLY in its given order \(never re\-sorted\), plus the marshaled JSON bytes. Empty/nil tools yield \("", nil\) — no hash, no blob. A marshal failure yields \("", nil\) so the caller records no hash rather than a wrong one.
 
 <a name="UnratedPasses"></a>
 ## func UnratedPasses
@@ -82658,7 +82729,7 @@ Only ToolChoiceRequired is honored. An empty value is a no\-op \(prose\).
 
 	func WithTools(tools []ToolDefinition) ChatOption
 
-WithTools sets the tools for the chat request.
+WithTools sets the tools for the chat request and stamps the toolset provenance \(session\-fidelity C\-C3\): the sha256 hex of json.Marshal over the exact slice passed here \(order preserved, never re\-sorted\), the definition count, and the raw JSON the metrics blob store persists. Empty/nil tools clear the provenance \("", 0, no blob\).
 
 <a name="WithTopP"></a>
 ### func WithTopP
@@ -102891,6 +102962,8 @@ Response: `{"status": "started"}`
 |--------|------|-------------|
 | GET | `/api/v1/metrics/live` | Live metrics snapshot; with `?session=<id>` the response gains a per-session `cache` block `{cached_tokens, uncached_tokens, output_tokens, calls, hit_ratio}` (omitted without the param; `{}` when no metrics store) |
 | GET | `/api/v1/metrics/historical` | Historical metrics (query params: `from`, `to`, `resolution`) |
+| GET | `/api/v1/metrics/reviews` | Review-verdict aggregates (query params: `window`, `group_by`) |
+| GET | `/api/v1/metrics/toolsets/{hash}` | Tool-schema blob by content hash: 200 `{hash, json, tool_count, created_at}`; 404 when unknown (content-addressed `tool_schema_blobs`, session-fidelity C-C3) |
 | GET | `/api/v1/metrics/stream` | WebSocket/SSE metrics stream |
 | GET | `/api/v1/metrics/rate-limits` | Rate limit summary |
 | GET | `/api/v1/metrics/firewall` | Context firewall stats |
@@ -103957,7 +104030,8 @@ Key tables in `metrics.db` (created by `internal/metrics/store.go`):
 - `metrics_live` - Batched metric name/value/tags rows
 - `metrics_hourly` - Hourly rollups of `metrics_live`
 - `events` - Discrete event log (severity + JSON context)
-- `llm_calls` - Per-call LLM usage, latency, tier, cost
+- `llm_calls` - Per-call LLM usage, latency, tier, cost, tool provenance (`toolset_hash`, `tool_count`)
+- `tool_schema_blobs` - Content-addressed tool-declaration payloads (`hash` PK = sha256 hex of the exact `[]llm.ToolDefinition` JSON offered to the model, `json`, `tool_count`, `created_at`); `INSERT OR IGNORE` dedups repeated sends. Read via RPC `metrics.toolset.get` or `GET /api/v1/metrics/toolsets/{hash}`
 - `error_records` - Retry/error tracking
 - `model_performance` - Per-model performance rollups
 - `response_quality` - Response well-formedness records
@@ -106024,6 +106098,12 @@ Last N model-routing decisions from the routing log. Params: `{"limit": 20}` (de
 Params: `{"model_id": "<chosen model id>", "limit": 50}` — `model_id` required, `limit` default 50. Result: `{"decisions": [...], "count": N}`. CLI: `meept routing recent` / `meept routing by-model`.
 
 See [Routing decisions](../workflows/routing-decisions.md).
+
+### Metrics Methods
+
+#### `metrics.toolset.get` - Tool-Schema Blob by Content Hash
+
+Returns the content-addressed tool-declaration payload stored under `hash` (sha256 hex of `json.Marshal` over the exact `[]llm.ToolDefinition` slice passed to `llm.WithTools`; session-fidelity C-C3). Params: `{"hash": "<64-char sha256 hex>"}` — `hash` required. Result: `{"hash", "json", "tool_count"}`. An unknown hash returns an error (the HTTP twin `GET /api/v1/metrics/toolsets/{hash}` answers 404).
 
 ## Error Handling
 

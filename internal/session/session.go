@@ -100,6 +100,13 @@ type DetectionContext struct {
 	CWD               string   `json:"cwd,omitempty"`
 	DetectedProjectID string   `json:"detected_project_id,omitempty"`
 	CLIArgs           []string `json:"cli_args,omitempty"`
+	// GitRepoRoot / GitBranch record the git identity of the session's
+	// working directory (C-B2): the absolute repo root and the current
+	// branch (empty on detached HEAD). Stored inside the existing
+	// detection_context JSON column; omitempty keeps legacy rows
+	// byte-identical when no git identity was resolved.
+	GitRepoRoot string `json:"git_repo_root,omitempty"`
+	GitBranch   string `json:"git_branch,omitempty"`
 }
 
 // ProjectBinding identifies a project a session can be bound to: its stable
@@ -107,6 +114,14 @@ type DetectionContext struct {
 type ProjectBinding struct {
 	ID   string
 	Path string
+	// GitRoot / Branch carry the project's recorded git identity (C-B2)
+	// when the resolver can supply it. The daemon adapter fills them from
+	// the project row (GitRoot is empty for a non-git local project);
+	// resolvers that leave them empty fall back to a live git probe of
+	// Path. Used to populate DetectionContext.GitRepoRoot/GitBranch on the
+	// RPC session.create path.
+	GitRoot string
+	Branch  string
 }
 
 // ProjectResolver is the narrow project-manager surface the session handler
@@ -2273,6 +2288,23 @@ func (h *Handler) handleCreate(msg *models.BusMessage) (any, error) {
 		sessionAutoProjectTopic(&Session{Description: params.Description}, params.Name),
 	)
 
+	// Session git context (C-B2): record the git repo root + current branch
+	// in the detection context, matching the services create path. Bound
+	// sessions take the resolved project's identity (live-refined so a
+	// detached HEAD records an empty branch); unbound sessions are probed
+	// live from the client CWD. A non-git CWD or a git probe failure leaves
+	// the fields empty — it never fails the create.
+	dc := DetectionContext{}
+	hasDC := params.DetectionContext != nil
+	if params.DetectionContext != nil {
+		dc = *params.DetectionContext
+	}
+	if gitRoot, gitBranch := resolveSessionGitContext(context.Background(), binding, dc.CWD); gitRoot != "" || gitBranch != "" {
+		dc.GitRepoRoot = gitRoot
+		dc.GitBranch = gitBranch
+		hasDC = true
+	}
+
 	// ONE atomic INSERT (C-A2): id/conversation mint, name (default),
 	// description + description_user_set, origin, fixed-width UTC
 	// created_at/last_activity, project, detection context. A create-time
@@ -2287,8 +2319,8 @@ func (h *Handler) handleCreate(msg *models.BusMessage) (any, error) {
 		Origin:               origin,
 		CreateConversationID: true,
 	}
-	if params.DetectionContext != nil {
-		cp.DetectionContext = *params.DetectionContext
+	if hasDC {
+		cp.DetectionContext = dc
 	}
 	if binding != nil {
 		cp.ProjectID = binding.ID

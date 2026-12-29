@@ -3,11 +3,47 @@ package daemon
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/bhodgens/meept/internal/employee"
+	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/session"
 )
+
+// withVoiceCallScope stamps the voice turn context with the bound session's
+// canonical id and employee agent id (session-fidelity C-D1). A canonical
+// session id already on ctx wins over conversationID; other scope fields
+// (task/goal) are preserved.
+func withVoiceCallScope(ctx context.Context, sessionID, conversationID, employeeID string) context.Context {
+	scope := llm.CallScopeFromContext(ctx)
+	if scope.SessionID == "" || strings.HasPrefix(scope.SessionID, "conv-") {
+		switch {
+		case sessionID != "" && !strings.HasPrefix(sessionID, "conv-"):
+			scope.SessionID = sessionID
+		case conversationID != "":
+			scope.SessionID = conversationID
+		}
+	}
+	if scope.AgentID == "" {
+		scope.AgentID = employeeID
+	}
+	return llm.WithCallScope(ctx, scope)
+}
+
+// withEmployeeCallScope stamps an employee turn context with the standing
+// employee session id and employee agent id (session-fidelity C-D1),
+// preserving any task/goal scope already present.
+func withEmployeeCallScope(ctx context.Context, sessionID, employeeID string) context.Context {
+	scope := llm.CallScopeFromContext(ctx)
+	if scope.SessionID == "" || strings.HasPrefix(scope.SessionID, "conv-") {
+		scope.SessionID = sessionID
+	}
+	if scope.AgentID == "" {
+		scope.AgentID = employeeID
+	}
+	return llm.WithCallScope(ctx, scope)
+}
 
 // ensureEmployeeChatSession makes sure the existing session store has a row
 // for the standing employee chat session before Execute. A nil store is a

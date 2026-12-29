@@ -1447,7 +1447,7 @@ Meept continuously improves its own model quality and skill coverage through fou
 
 #### Shadow Training (Model Improvement)
 
-Production LLM traffic is shadowed against a teacher model (typically a stronger cloud model). Preference pairs are captured and exported as training data for an external fine-tuning sidecar — the platform itself never trains. Trained adapters can be activated through an eval gate (minimum score and record count) and, when hot-swap is enabled, swapped into the serving loop by explicit operator action; there is no in-platform training loop and no automatic retrain-serve cycle.
+Production LLM traffic is shadowed against a teacher model (typically a stronger cloud model). Preference pairs are captured and exported as training data for an external fine-tuning sidecar — the platform itself never trains. Captured records carry the full trajectory in schema v2 (message reasoning, structured tool calls with per-call id/name/arguments/result/seq, and the toolset hash linking to the captured tool schema), and all export formats (`jsonl`, `dpo`, `openai`, `alpaca`) preserve those fields; legacy v1 rows still export. Trained adapters can be activated through an eval gate (minimum score and record count) and, when hot-swap is enabled, swapped into the serving loop by explicit operator action; there is no in-platform training loop and no automatic retrain-serve cycle.
 
 **Location:** `internal/shadow/`
 **Config:** `[shadow]` block in `meept.json5`

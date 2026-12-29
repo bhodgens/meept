@@ -34,6 +34,19 @@ func (pm *ProjectManager) SetAutoProjectRoot(root string) {
 	pm.autoProjectRoot = root
 }
 
+// SetAutoProjectRemovedHook wires the best-effort post-delete cleanup
+// callback SweepAutoProjects runs after it deletes a project row (C-B2: the
+// daemon uses it to ClearProjectRef on the session store so no session keeps
+// a dangling project id). Package project must not import package session,
+// so the caller supplies the closure. Nil is a no-op; an error from the hook
+// is logged and never fails the sweep.
+func (pm *ProjectManager) SetAutoProjectRemovedHook(fn func(ctx context.Context, projectID string) error) {
+	if pm == nil {
+		return
+	}
+	pm.autoProjectRemovedHook = fn
+}
+
 // AutoProjectRootWired reports whether SetAutoProjectRoot has armed the
 // auto-project cleanup. The daemon consults it before wiring the lifecycle
 // sweep (unwired = feature off, no sweep cost).
@@ -174,6 +187,17 @@ func (pm *ProjectManager) SweepAutoProjects(ctx context.Context, referenced func
 				"error", err,
 			)
 			continue
+		}
+		// Post-delete cleanup hook (C-B2): clear dangling session
+		// project references to the removed project. Best-effort: a
+		// hook failure is logged and never undoes the sweep.
+		if pm.autoProjectRemovedHook != nil {
+			if herr := pm.autoProjectRemovedHook(ctx, p.ID); herr != nil {
+				pm.logger.Warn("auto-project sweep: post-delete session cleanup failed",
+					"project_id", p.ID,
+					"error", herr,
+				)
+			}
 		}
 		if err := os.RemoveAll(p.LocalPath); err != nil {
 			pm.logger.Warn("auto-project sweep: directory removal failed (project unregistered)",

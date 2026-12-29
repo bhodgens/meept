@@ -40,8 +40,12 @@ type CreateParams struct {
 }
 
 // isZero reports whether dc carries no client detection context at all.
+// The git identity fields count: a detection context carrying ONLY
+// GitRepoRoot/GitBranch (no CWD) still has to be persisted, not dropped as
+// zero (C-B2).
 func (dc DetectionContext) isZero() bool {
-	return dc.CWD == "" && dc.DetectedProjectID == "" && len(dc.CLIArgs) == 0
+	return dc.CWD == "" && dc.DetectedProjectID == "" && len(dc.CLIArgs) == 0 &&
+		dc.GitRepoRoot == "" && dc.GitBranch == ""
 }
 
 // SessionCreator is the atomic create capability (C-A2), implemented by
@@ -170,6 +174,12 @@ type Message struct {
 	// omitempty keeps legacy rows and responses byte-identical; persisted
 	// to the session_messages metadata column (JSON object of strings).
 	Metadata map[string]string `json:"metadata,omitempty"`
+	// Reasoning is the model's reasoning text persisted for assistant rows
+	// (C-C1, session_messages.reasoning TEXT NOT NULL DEFAULT ''). It is
+	// retained for training/audit exports and NEVER re-sent to providers
+	// (llm.StripThinking / conversation history stay stripped). Empty +
+	// omitempty keeps legacy rows and responses byte-identical.
+	Reasoning string `json:"reasoning,omitempty"`
 }
 
 // MessageToolCall is the C4 wire shape for a persisted tool call joined

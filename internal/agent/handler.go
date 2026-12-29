@@ -2083,42 +2083,75 @@ func (h *ChatHandler) persistExchangeWithTurn(sessionID, userMsg string, parts [
 	}
 	msgs = append(msgs, userEntry)
 
+	// Per-iteration persistence (session-fidelity C-C2): the loop's
+	// conversation holds THIS turn's assistant tool-call iterations after
+	// the last user message. Each becomes its own session_messages row
+	// (entry_type "tool_iteration", own content/reasoning/timestamp) with
+	// its OWN session_tool_calls rows attached by message index (seq dense
+	// 0..N-1 per row). The final reply stays an entry_type "message" row.
+	var iterations []turnIterationRow
+	var finalMeta assistantTurnMeta
+	if h.loop != nil {
+		if conv := h.loop.GetConversation(sessionID); conv != nil {
+			iterations, finalMeta = collectTurnIterations(conv)
+		}
+	}
+
+	toolCallMap := make(map[int][]session.ToolCall)
+	for _, it := range iterations {
+		ts := it.timestamp
+		if ts.IsZero() {
+			ts = now
+		}
+		rowIdx := len(msgs)
+		msgs = append(msgs, session.Message{
+			SessionID: sessionID,
+			Role:      "assistant",
+			Content:   it.content,
+			Reasoning: it.reasoning,
+			Timestamp: ts,
+			EntryType: entryTypeToolIteration,
+			BranchID:  "main",
+			AgentID:   agentID,
+		})
+		if len(it.calls) > 0 {
+			toolCallMap[rowIdx] = it.calls
+		}
+	}
+
 	// Assistant reply (skip empty replies, e.g. async-dispatch acks)
-	assistantIdx := -1
 	if reply != "" {
-		assistantIdx = len(msgs)
+		ts := finalMeta.Timestamp
+		if ts.IsZero() {
+			ts = now
+		}
 		msgs = append(msgs, session.Message{
 			SessionID: sessionID,
 			Role:      "assistant",
 			Content:   reply,
-			Timestamp: now,
+			Reasoning: finalMeta.Reasoning,
+			Timestamp: ts,
 			EntryType: "message",
 			BranchID:  "main",
 			AgentID:   agentID,
 		})
 	}
 
-	// Tool-call persistence (wiring-gap-remediation leaf 05): the loop's
-	// conversation holds THIS turn's assistant tool-call messages; extract
-	// them and attach to the assistant row in one store transaction.
-	// Best-effort: a saver without the capability (or a turn with no tool
-	// calls) writes the exchange exactly as before.
-	if assistantIdx >= 0 {
-		if tcs := h.turnToolCalls(sessionID); len(tcs) > 0 {
-			if tcSaver, ok := h.messageSaver.(sessionToolCallSaver); ok {
-				if err := tcSaver.SaveMessagesWithToolCalls(sessionID, msgs, map[int][]session.ToolCall{
-					assistantIdx: tcs,
-				}); err != nil {
-					h.logger.Warn("failed to persist chat exchange with tool calls",
-						"session_id", sessionID,
-						"message_count", len(msgs),
-						"tool_calls", len(tcs),
-						"error", err,
-					)
-					return
-				}
+	// One store transaction for the whole turn: iteration rows + per-row
+	// tool calls. Best-effort: a saver without the capability (or a turn
+	// with no tool calls) writes the exchange through plain SaveMessages.
+	if len(toolCallMap) > 0 {
+		if tcSaver, ok := h.messageSaver.(sessionToolCallSaver); ok {
+			if err := tcSaver.SaveMessagesWithToolCalls(sessionID, msgs, toolCallMap); err != nil {
+				h.logger.Warn("failed to persist chat exchange with tool calls",
+					"session_id", sessionID,
+					"message_count", len(msgs),
+					"tool_call_rows", len(toolCallMap),
+					"error", err,
+				)
 				return
 			}
+			return
 		}
 	}
 
@@ -2197,51 +2230,101 @@ func (h *ChatHandler) persistSkillCatalog(sessionID, agentID string) {
 	}
 }
 
-// turnToolCalls collects the current turn's tool calls from the loop's
-// conversation: every ToolCall on assistant messages after the LAST user
-// message. Read-only and best-effort - a missing conversation, a loop
-// without one, or an empty tail yields nil and the exchange persists
-// without tool calls (pre-leaf behavior).
-func (h *ChatHandler) turnToolCalls(sessionID string) []session.ToolCall {
-	if h.loop == nil {
-		return nil
-	}
-	conv := h.loop.GetConversation(sessionID)
+// turnIterationRow is one assistant tool-call iteration of a chat turn:
+// persisted as its own session_messages row (entry_type "tool_iteration")
+// with only its own tool calls attached.
+type turnIterationRow struct {
+	content   string
+	reasoning string
+	timestamp time.Time
+	calls     []session.ToolCall
+}
+
+// collectTurnIterations extracts THIS turn's assistant tool-call iterations
+// from the loop's conversation: every assistant message carrying tool calls
+// after the LAST user message, in order. Tool-call results are paired from
+// the following tool-role messages by tool_call_id; per-iteration reasoning
+// and timestamps come from the loop-seam metadata capture. Seq restarts at 0
+// densely per iteration row (C-C2). Read-only and best-effort: a session with
+// no loop/conversation or no tool iterations yields nil and the exchange
+// persists as a plain user+assistant pair.
+func collectTurnIterations(conv *Conversation) ([]turnIterationRow, assistantTurnMeta) {
 	if conv == nil {
-		return nil
+		return nil, assistantTurnMeta{}
 	}
 	chatMsgs := conv.GetMessages()
-	var tcs []session.ToolCall
-	seen := map[string]bool{}
-	for _, cm := range chatMsgs {
-		if cm.Role == llm.RoleUser {
-			// New turn boundary: drop everything collected so far.
-			tcs = nil
-			seen = map[string]bool{}
-			continue
+	lastUser := -1
+	for i := len(chatMsgs) - 1; i >= 0; i-- {
+		if chatMsgs[i].Role == llm.RoleUser {
+			lastUser = i
+			break
 		}
+	}
+	if lastUser < 0 {
+		return nil, assistantTurnMeta{}
+	}
+
+	resultsByID := make(map[string]string)
+	for i := lastUser + 1; i < len(chatMsgs); i++ {
+		cm := chatMsgs[i]
+		if cm.Role == llm.RoleTool && cm.ToolCallID != "" {
+			resultsByID[cm.ToolCallID] = cm.Content
+		}
+	}
+
+	// Absolute assistant-message ordinal of the first tail assistant row:
+	// the loop seam records metadata under the count of assistant messages
+	// already in the conversation when the row was appended.
+	assistantOrdinal := 0
+	for i := 0; i <= lastUser; i++ {
+		if chatMsgs[i].Role == llm.RoleAssistant {
+			assistantOrdinal++
+		}
+	}
+
+	var iterations []turnIterationRow
+	var finalMeta assistantTurnMeta
+	for i := lastUser + 1; i < len(chatMsgs); i++ {
+		cm := chatMsgs[i]
 		if cm.Role != llm.RoleAssistant {
 			continue
 		}
+		ordinal := assistantOrdinal
+		assistantOrdinal++
+		meta := lookupAssistantTurnMeta(conv, ordinal)
+		if len(cm.ToolCalls) == 0 {
+			// Final (non-tool) assistant message of the turn: its reasoning
+			// rides the persisted entry_type "message" row, not an iteration.
+			finalMeta = meta
+			continue
+		}
+		calls := make([]session.ToolCall, 0, len(cm.ToolCalls))
+		seen := make(map[string]bool, len(cm.ToolCalls))
 		for _, tc := range cm.ToolCalls {
-			// Dedupe by call id: a re-entrant persist (quota/budget
-			// resume paths both call persistExchange) must not double-
-			// write the same call.
+			// Dedupe by call id within the iteration row: a re-entrant
+			// persist must not double-write the same call.
 			if tc.ID != "" && seen[tc.ID] {
 				continue
 			}
 			if tc.ID != "" {
 				seen[tc.ID] = true
 			}
-			tcs = append(tcs, session.ToolCall{
+			calls = append(calls, session.ToolCall{
 				ToolName:   tc.Function.Name,
 				ToolCallID: tc.ID,
 				Arguments:  tc.Function.Arguments,
-				Seq:        len(tcs),
+				Result:     resultsByID[tc.ID],
+				Seq:        len(calls),
 			})
 		}
+		iterations = append(iterations, turnIterationRow{
+			content:   cm.Content,
+			reasoning: meta.Reasoning,
+			timestamp: meta.Timestamp,
+			calls:     calls,
+		})
 	}
-	return tcs
+	return iterations, finalMeta
 }
 
 // publishPlanRequest sends a plan request to the orchestrator via the bus.
