@@ -9,7 +9,10 @@
 // duplication is gone.
 package sanitize
 
-import "regexp"
+import (
+	"regexp"
+	"unicode/utf8"
+)
 
 // MaxMessageLen is the longest sanitized message that is passed through
 // untruncated.
@@ -27,7 +30,10 @@ var (
 
 // ErrMessage strips filesystem paths and Go package/import paths from error
 // messages before sending them to HTTP clients, then truncates to
-// MaxMessageLen.
+// MaxMessageLen bytes on a RUNE boundary (A9, bughunt 2026-12-27: a plain
+// byte slice split a multi-byte rune and made the JSON encoder emit U+FFFD).
+// The repo's other bound helpers (boundToolCallString,
+// truncateStepToolCallArgs) are rune-safe; this matches them.
 //
 // Sanitization is conservative: only paths and Go package paths are stripped.
 // Sentinel error messages (e.g. "job not found: foo") pass through unchanged
@@ -40,7 +46,19 @@ func ErrMessage(msg string) string {
 	// Collapse "file.go:NN:" debug prefixes that survive the above.
 	msg = FileLineRe.ReplaceAllString(msg, "")
 	if len(msg) > MaxMessageLen {
-		msg = msg[:MaxMessageLen] + "...(truncated)"
+		msg = truncateRunes(msg, MaxMessageLen) + "...(truncated)"
 	}
 	return msg
+}
+
+// truncateRunes returns the longest prefix of s that ends on a UTF-8 rune
+// boundary at or before maxBytes bytes. A trailing partial rune is dropped
+// rather than split, so the result is always valid UTF-8.
+func truncateRunes(s string, maxBytes int) string {
+	cut := maxBytes
+	// A UTF-8 rune is at most 4 bytes, so this walks back at most 3 steps.
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
