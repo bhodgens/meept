@@ -90,7 +90,16 @@ func TestRuntimeManager_StopAll_OrFoldAutoStop(t *testing.T) {
 
 			s1, ok1 := mgr.StatusForProvider("provider-a")
 			if !ok1 || s1.PID == 0 {
-				t.Fatalf("expected running shared process; got ok=%v pid=%d", ok1, s1.PID)
+				// pid 0 here means the shared child is GONE (the exit path
+				// zeroes pid), never that the orfold record is half-built.
+				// Seen in full `-p 2` runs when another package's fixture
+				// SIGKILLs every `sleep 30` on the host (the scheduler spill
+				// pins' old machine-wide `pgrep -f` cleanup); that pin now
+				// scopes its kill to the job's own process group. The
+				// running/healthy fields are reported so a recurrence
+				// self-identifies.
+				t.Fatalf("expected running shared process; got ok=%v pid=%d running=%v healthy=%v; logs:\n%s",
+					ok1, s1.PID, s1.Running, s1.Healthy, strings.Join(handler.dump(), "\n"))
 			}
 			sharedPID := s1.PID
 
