@@ -4190,6 +4190,43 @@ func (h *ChatHandler) resumeQuotaParkedTurn(ctx context.Context, turn QuotaParke
 	)
 
 	loop := h.sessionLoop(turn.ConversationID)
+	// B-02 (C-G2): the resume lane must hold the durable turn lease too, or a
+	// resumed turn runs lease-less and the one-holder-per-session invariant
+	// does not hold. Acquire through the SAME helper the chat path uses; if
+	// another holder is live, re-park the resume rather than run concurrently.
+	acq := h.acquireTurnLease(ctx, turn.ConversationID, turn.SessionID)
+	if acq.busyMsg != "" {
+		if h.quotaResumeWatcher != nil && h.quotaResumeWatcher.Park(QuotaParkedTurn{
+			SessionID:      turn.SessionID,
+			ConversationID: turn.ConversationID,
+			Message:        turn.Message,
+			Parts:          turn.Parts,
+			AgentID:        turn.AgentID,
+			SourceClient:   turn.SourceClient,
+			ProviderID:     turn.ProviderID,
+			CredentialKey:  turn.CredentialKey,
+			UnblockAt:      time.Now().Add(turnLeaseBusyRepollInterval),
+			// Busy is transient: do NOT grow the attempt (that would consume
+			// the give-up cap on lease contention rather than on quota churn).
+			Attempt:     turn.Attempt,
+			MaxAttempts: turn.MaxAttempts,
+			TurnID:      turn.TurnID,
+			ParkedAt:    turn.ParkedAt,
+		}) {
+			h.logger.Info("quota resume deferred: session lease held by another holder",
+				"session_id", turn.SessionID,
+				"conversation_id", turn.ConversationID,
+				"holder", acq.busyHolder,
+			)
+			return
+		}
+		// Could not re-park: fail honestly rather than run lease-less.
+		h.failQuotaResumeTurn(turn, fmt.Errorf("session busy: %s", acq.busyMsg))
+		return
+	}
+	ctx = acq.ctx
+	defer acq.release()
+	defer acq.stop()
 	// H3 (bughunt 2026-09-03): resumed turns must not re-add the user
 	// message — the parked attempt already placed it in the conversation.
 	reply, err := loop.RunOnceWithParts(WithResumedTurn(ctx), turn.Message, turn.Parts, turn.ConversationID)
@@ -4746,7 +4783,29 @@ func (h *ChatHandler) resumeParkedTurn(ctx context.Context, turn ParkedTurn) {
 	// H3 (bughunt 2026-09-03): resumed turns must not re-add the user
 	// message — the parked attempt already placed it in the conversation.
 	loop := h.sessionLoop(turn.ConversationID)
-	reply, err := loop.RunOnceWithParts(WithResumedTurn(ctx), turn.Message, turn.Parts, turn.ConversationID)
+	// B-02 (C-G2): acquire the durable turn lease on the budget resume lane
+	// too, through the SAME helper the chat path uses. A live holder means the
+	// resume must park again rather than run concurrently.
+	acq := h.acquireTurnLease(ctx, turn.ConversationID, turn.SessionID)
+	var reply string
+	var err error
+	if acq.busyMsg != "" {
+		if h.budgetResumeWatcher != nil && h.budgetResumeWatcher.Park(turn) {
+			h.logger.Info("budget resume deferred: session lease held by another holder",
+				"session_id", turn.SessionID,
+				"conversation_id", turn.ConversationID,
+				"holder", acq.busyHolder,
+			)
+			return
+		}
+		// Could not re-park: fail honestly rather than run lease-less.
+		err = fmt.Errorf("session busy: %s", acq.busyMsg)
+	} else {
+		ctx = acq.ctx
+		defer acq.release()
+		defer acq.stop()
+		reply, err = loop.RunOnceWithParts(WithResumedTurn(ctx), turn.Message, turn.Parts, turn.ConversationID)
+	}
 
 	// Gate T8 (01-safety/05): explicit re-park sentinel -- the resume
 	// parked again mid-flight on the throttle parker. Defer delivery

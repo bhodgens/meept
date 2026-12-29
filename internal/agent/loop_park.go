@@ -31,6 +31,11 @@ import (
 	"github.com/bhodgens/meept/internal/tools"
 )
 
+// turnLeaseBusyRepollInterval is how soon a resume lane re-parks itself after
+// finding a live lease holder (B-02). Short enough to resume promptly once the
+// holder's turn finishes, long enough to avoid a tight re-park spin.
+const turnLeaseBusyRepollInterval = 30 * time.Second
+
 // throttledTurnPayload is the class=FailureThrottle TurnPayload encoding
 // stored on a ParkedTurnRecord (SHARED-CONVENTIONS §4.5 freezes the throttle
 // payload keys in leaf 02). Mirrors quotaTurnPayload (quota_resume.go) plus
@@ -655,6 +660,36 @@ func (l *AgentLoop) resumeThrottledTurn(ctx context.Context, rec ParkedTurnRecor
 	// is what survives the SQLite park store's restart re-arm.
 	if parkedAutonomous(rec, turn) {
 		resumeCtx = tools.ContextWithAutonomous(resumeCtx)
+	}
+	// B-02 (C-G2): acquire the durable turn lease on the throttle resume lane
+	// too, through the SAME ChatHandler helper the chat path uses. Without a
+	// routed handler (bare loop-side parker) the lane keeps the legacy
+	// lease-less posture. A live holder re-parks instead of running
+	// concurrently.
+	if handler := l.throttleResumeDeliveryHandler(); handler != nil {
+		acq := handler.acquireTurnLease(resumeCtx, turn.ConversationID, rec.SessionID)
+		if acq.busyMsg != "" {
+			rec2 := rec
+			rec2.ResumeAt = time.Now().Add(turnLeaseBusyRepollInterval)
+			// Busy is transient: do NOT grow the attempt.
+			rec2.Attempt = rec.Attempt
+			if p := l.TurnParker(); p != nil && p.Park(rec2) {
+				l.logger.Info("throttle resume deferred: session lease held by another holder",
+					"session_id", rec.SessionID,
+					"conversation_id", turn.ConversationID,
+					"holder", acq.busyHolder,
+				)
+				return
+			}
+			l.logger.Warn("throttle resume deferred but re-park refused — dropping resume",
+				"session_id", rec.SessionID,
+				"error", acq.busyMsg,
+			)
+			return
+		}
+		resumeCtx = acq.ctx
+		defer acq.release()
+		defer acq.stop()
 	}
 	reply, err := l.RunOnceWithParts(resumeCtx, turn.Message, turn.Parts, turn.ConversationID)
 	// Gate T8 (01-safety/05): explicit re-park sentinel -- the resumed
