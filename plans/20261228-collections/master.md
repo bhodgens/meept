@@ -380,8 +380,8 @@ Output: APPROVED or a list of specific gaps.
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 01-backend/00T-backend-tests | TESTS_VALIDATED | 1 | gate tests + manifest committed 4c39b2d39; RED confirmed; gate files carry build tag e2e && collections_pending (stub gate_pending_test.go keeps package loadable) - lift tag at backend integration |
-| 02-ui/00T-ui-tests | PENDING | 0 | |
-| 01-backend/01-collections-store | PENDING | 0 | |
+| 02-ui/00T-ui-tests | TESTS_VALIDATED | 1 | UI gate committed 8a46f49e8; RED verified (missing keys/text, RPC method not found); no pending build tags |
+| 01-backend/01-collections-store | REVIEWED | 1 | store C1 implemented (SQLite + MemoryStore + facade delegation); gate store arm GREEN; committed |
 | 01-backend/02-aging-policy | PENDING | 0 | |
 | 01-backend/03-collections-surfaces | PENDING | 0 | |
 | 02-ui/01-tui-collections | PENDING | 0 | |
