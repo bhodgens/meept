@@ -191,6 +191,17 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dest := requestDest(r)
+	if p.selfForward(dest) {
+		// A reverse proxy pointed at its own listener recurses without a
+		// bound: each hop opens a fresh loopback connection to us, and the
+		// client side of every hop then parks its ephemeral port in
+		// TIME_WAIT. One such request was measured opening ~16k connections
+		// in ~2s, enough to exhaust the host's 16,384-port ephemeral range
+		// and fail every other process dialing loopback. Refuse instead.
+		p.logger.Warn("refused self-forward", "dest_host", dest)
+		http.Error(w, "proxy loop refused", http.StatusBadGateway)
+		return
+	}
 	if p.policy != nil {
 		action, _, _, err := p.policy.CheckAndResolve(dest)
 		if err != nil {
@@ -239,6 +250,45 @@ func requestDest(r *http.Request) string {
 		return r.URL.Host
 	}
 	return r.Host
+}
+
+// selfForward reports whether dest names this proxy's OWN listener, i.e. the
+// forward would call back into us. The guard exists because that recursion is
+// unbounded and self-destructive on loopback: hop N opens a connection to the
+// listener that hop N-1 was accepted on, so a single request can open thousands
+// of connections in seconds, and each closes client-first, parking its
+// ephemeral port in TIME_WAIT for 2*MSL. Measured on this host: ~16k
+// connections from one probe of the proxy's own URL, which exhausted the
+// 16,384-port ephemeral range (net.inet.ip.portrange.first..last =
+// 49152-65535) and failed unrelated loopback dials across the machine.
+//
+// Only an exact listen-port match counts, and only for a loopback name, since
+// loopbackListen refuses anything else. A nil/unstarted proxy never matches.
+func (p *Proxy) selfForward(dest string) bool {
+	own := p.Addr()
+	if own == "" || dest == "" {
+		return false
+	}
+	ownHost, ownPort, err := net.SplitHostPort(own)
+	if err != nil {
+		return false
+	}
+	host, port, err := net.SplitHostPort(dest)
+	if err != nil || port != ownPort {
+		return false
+	}
+	if strings.EqualFold(host, ownHost) || strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip, ipErr := netip.ParseAddr(host)
+	if ipErr != nil {
+		return false
+	}
+	ownIP, ipErr := netip.ParseAddr(ownHost)
+	if ipErr != nil {
+		return false
+	}
+	return ip.Unmap() == ownIP.Unmap()
 }
 
 // rewriteOutbound performs header and body placeholder resolution on the
