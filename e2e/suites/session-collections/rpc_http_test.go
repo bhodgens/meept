@@ -1,4 +1,4 @@
-//go:build e2e && collections_pending
+//go:build e2e
 
 // Backend test gate (plans/20261228-collections/01-backend/00T-backend-tests.md
 // T3; master contract C4; matrix F7/F8): RPC session.collection.* topics and

@@ -1,4 +1,4 @@
-//go:build e2e && collections_pending
+//go:build e2e
 
 // Backend test gate (plans/20261228-collections/01-backend/00T-backend-tests.md
 // T2; master contracts C2/C3, requirements R5/R6/R7; matrix F3-F6): aging

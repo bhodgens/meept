@@ -1,4 +1,4 @@
-//go:build e2e && collections_pending
+//go:build e2e
 
 // Backend test gate (plans/20261228-collections/01-backend/00T-backend-tests.md
 // T1; master contract C1; matrix F1/F2): collections data model and store
@@ -53,17 +53,6 @@ func collectionsSeedSession(t *testing.T, st session.Store, name string) string 
 		t.Fatalf("Create(%s): %v", name, err)
 	}
 	return sess.ID
-}
-
-func collectionsStrPtr(s string) *string { return &s }
-
-func collectionsContains(list []string, want string) bool {
-	for _, v := range list {
-		if v == want {
-			return true
-		}
-	}
-	return false
 }
 
 func collectionsSameSet(t *testing.T, what string, got []string, want ...string) {
