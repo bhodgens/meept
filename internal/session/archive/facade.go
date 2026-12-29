@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/bhodgens/meept/internal/session"
@@ -348,8 +350,75 @@ func (s *ArchivedStore) SetWorktree(sessionID, worktreeID, worktreePath string) 
 	return s.hot.SetWorktree(sessionID, worktreeID, worktreePath)
 }
 
+// UpdateSessionsProjectPath follows a project rebind/rename in BOTH stores:
+// the hot store first, then every archive file that still carries oldPath.
+//
+// Before this fan-out, only the hot store was updated, so sessions already
+// rolled into a monthly archive kept the pre-rebind path forever — a later
+// thaw restored the stale row and the revived session ran in a directory the
+// project no longer points at. Archive files are mutable by design (thaw
+// rewrites and deletes rows in them), so forwarding the update is the honest
+// alternative to refusing the rebind for archive-resident sessions.
+//
+// Only project_path is rewritten: project_id is unchanged by a rebind or a
+// rename, and last_activity is deliberately NOT bumped (the file a session
+// lives in is bucketed by the month of its last activity; re-stamping would
+// leave a row in the wrong month without the rollover machinery that only
+// Rollover/Thaw own).
 func (s *ArchivedStore) UpdateSessionsProjectPath(ctx context.Context, oldPath, newPath string) error {
-	return s.hot.UpdateSessionsProjectPath(ctx, oldPath, newPath)
+	if err := s.hot.UpdateSessionsProjectPath(ctx, oldPath, newPath); err != nil {
+		return err
+	}
+	if oldPath == newPath {
+		return nil
+	}
+	return s.updateArchivedSessionProjectPaths(ctx, oldPath, newPath)
+}
+
+// updateArchivedSessionProjectPaths rewrites project_path in every archive
+// file holding sessions still pinned to oldPath. Each file is updated on its
+// own write connection (the same open posture rollover uses); a file whose
+// rows changed has its cached read-only handle evicted, mirroring the thaw
+// precedent in handleCache.remove.
+func (s *ArchivedStore) updateArchivedSessionProjectPaths(ctx context.Context, oldPath, newPath string) error {
+	if s.mgr == nil || s.mgr.archiveDir == "" {
+		return nil
+	}
+	paths, err := filepath.Glob(filepath.Join(s.mgr.archiveDir, "sessions-*.db"))
+	if err != nil {
+		return fmt.Errorf("archive: glob for project-path follow-up: %w", err)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		updated, err := rewriteArchiveProjectPath(ctx, path, oldPath, newPath)
+		if err != nil {
+			return err
+		}
+		if updated > 0 {
+			s.cache.remove(path)
+		}
+	}
+	return nil
+}
+
+// rewriteArchiveProjectPath updates one archive file and reports how many rows
+// carried oldPath.
+func rewriteArchiveProjectPath(ctx context.Context, path, oldPath, newPath string) (int64, error) {
+	db, err := openArchiveWrite(path)
+	if err != nil {
+		return 0, err
+	}
+	defer closeArchive(db)
+	res, err := db.ExecContext(ctx,
+		`UPDATE sessions SET project_path = ? WHERE project_path = ?`, newPath, oldPath)
+	if err != nil {
+		return 0, fmt.Errorf("archive: update project path in %s: %w", filepath.Base(path), err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("archive: update project path rows in %s: %w", filepath.Base(path), err)
+	}
+	return n, nil
 }
 
 func (s *ArchivedStore) SetDetectionContext(sessionID string, dc *session.DetectionContext) error {
