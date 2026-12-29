@@ -128,6 +128,8 @@ type SessionsKeys struct {
 	OriginFilter string `json:"origin_filter"`
 	// GroupMode cycles the group axis project/employee/agent (default: "g").
 	GroupMode string `json:"group_mode"`
+	// Lane toggles sessions | collections in the sessions view (default: "c").
+	Lane string `json:"lane"`
 }
 
 // CommandPaletteKeys defines keys for command palette actions.
@@ -240,6 +242,7 @@ func DefaultClientConfig() *ClientConfig {
 				// the pin note in models/sessions.go).
 				OriginFilter: "o",
 				GroupMode:    "g",
+				Lane:         "c",
 			},
 		},
 		Session: SessionConfig{

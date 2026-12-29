@@ -100,6 +100,20 @@ type SessionsModel struct {
 	showingDetail bool
 	showingHelp   bool
 
+	// Collections lane state (session-collections C5): lane switch
+	// sessions <-> collections (`c`), cached collections list, read-through
+	// aging snapshot, picked-collection feed filter, and the `+` dialog.
+	lane                 int
+	laneKey              string
+	collections          []Collection
+	collectionsAging     collectionAging
+	collectionsLoading   bool
+	collectionsLoaded    bool
+	collectionsErr       error
+	selectedCollectionID string
+	collTable            table.Model
+	newCollection        newCollectionDialog
+
 	// Project-grouped tree state. collapsed holds C2 buckets whose children
 	// are hidden; the remaining fields are derived from the last row build
 	// and map table rows (which include group headers) back to sessions.
@@ -261,6 +275,11 @@ func NewSessionsModel(rpc SessionsRPCClient) *SessionsModel {
 		originFilterMode: filterHuman,
 		originKey:        defaultSessionsOriginKey,
 		groupKey:         defaultSessionsGroupKey,
+		// C5 collections lane: default toggle key `c`, default aging
+		// snapshot until a collections fetch lands.
+		laneKey:          defaultSessionsLaneKey,
+		collectionsAging: defaultCollectionAging(),
+		collTable:        newCollectionTable(),
 	}
 }
 
@@ -324,8 +343,10 @@ func (m *SessionsModel) SetSize(width, height int) {
 	// produce a non-positive table width.
 	tableWidth := max(width-detailWidth, 1)
 	tableutil.Size(&m.table, tableWidth, tableHeight)
-
 	m.setSessionsColumns()
+
+	// Collections lane table spans the full view width (no detail pane).
+	m.sizeCollectionTable(max(width-4, 1), max(height-10, 5))
 }
 
 func (m *SessionsModel) setSessionsColumns() {
@@ -359,6 +380,10 @@ func (m *SessionsModel) setSessionsColumns() {
 // with loading=false, so the first paint was an empty table mid-RPC.
 func (m *SessionsModel) Init() tea.Cmd {
 	m.loading = true
+	// Re-entering the sessions view closes any abandoned create dialog so a
+	// global esc (which switches to chat before the model sees the key) can
+	// never leave the dialog stuck open.
+	m.newCollection = newCollectionDialog{}
 	return m.fetchSessions
 }
 
@@ -485,8 +510,21 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 		if m.selected != nil && (prevID == "" || m.selected.ID != prevID) {
 			m.plansLoading = true
 			m.startLineageFetch()
+			// First load also primes the collections cache so feed rows can
+			// carry collection chips without a per-row RPC (C5).
+			if !m.collectionsLoaded {
+				return tea.Batch(m.fetchSessionPlans(m.selected.ID), m.fetchSessionLineage(m.selected.ID), m.fetchCollectionsCmd())
+			}
 			return tea.Batch(m.fetchSessionPlans(m.selected.ID), m.fetchSessionLineage(m.selected.ID))
 		}
+		return nil
+
+	case CollectionsUpdateMsg:
+		m.handleCollectionsUpdate(msg)
+		return nil
+
+	case CollectionCreatedMsg:
+		m.handleCollectionCreated(msg)
 		return nil
 
 	case SessionPlansUpdateMsg:
@@ -557,6 +595,14 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 		if m.groupKey == "" {
 			m.groupKey = defaultSessionsGroupKey
 		}
+		if m.laneKey == "" {
+			m.laneKey = defaultSessionsLaneKey
+		}
+
+		// The new-collection dialog (C5) swallows every key while open.
+		if m.newCollection.active {
+			return m.updateNewCollectionDialog(msg)
+		}
 
 		if m.showingDetail {
 			if msg.String() == KeyEsc || msg.String() == "q" {
@@ -568,6 +614,17 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 		if m.showingHelp {
 			m.showingHelp = false
 			return nil
+		}
+
+		// C5 lane toggle (`c` default): sessions <-> collections.
+		if msg.String() == m.laneKey {
+			return m.toggleLane()
+		}
+
+		// Collections lane key handling (C5 `+`, enter-to-pick, refresh,
+		// navigation). The sessions lane switch below stays untouched.
+		if m.lane == laneCollections {
+			return m.updateCollectionsLane(msg)
 		}
 
 		switch msg.String() {
@@ -809,12 +866,20 @@ func (m *SessionsModel) formatTimeRelative(timestamp string) string {
 
 // View renders the sessions view.
 func (m *SessionsModel) View() string {
+	if m.newCollection.active {
+		return m.renderNewCollectionDialog()
+	}
+
 	if m.showingDetail && m.selected != nil {
 		return m.renderSessionDetailModal()
 	}
 
 	if m.showingHelp {
 		return m.renderHelp()
+	}
+
+	if m.lane == laneCollections {
+		return m.renderCollectionsLane()
 	}
 
 	if m.loading && len(m.sessions) == 0 {
@@ -891,7 +956,7 @@ func (m *SessionsModel) renderHeader() string {
 		Foreground(paletteColor("textMuted"))
 
 	title := titleStyle.Render("sessions")
-	count := countStyle.Render(fmt.Sprintf("(%d)", len(m.sessions)))
+	count := countStyle.Render(fmt.Sprintf("(%d)", len(m.visibleSessions())))
 	// C4 status readout: current origin filter + group mode, lowercase.
 	// The counts sit outside the golden's uppercase probe by construction
 	// (no uppercase letters in either label set).
@@ -1275,6 +1340,8 @@ func (m *SessionsModel) renderHelp() string {
 	content += keyStyle.Render(m.originKey) + descStyle.Render("cycle origin filter (all, human, voice, employee, agent, other)") + "\n"
 	content += keyStyle.Render(m.groupKey) + descStyle.Render("cycle group mode (project, employee, agent)") + "\n"
 	content += keyStyle.Render("f") + descStyle.Render("search sessions") + "\n"
+	content += keyStyle.Render(m.laneKey) + descStyle.Render("switch lane (sessions | collections)") + "\n"
+	content += keyStyle.Render("+") + descStyle.Render("new collection (collections lane)") + "\n"
 	content += keyStyle.Render("?") + descStyle.Render("toggle this help") + "\n"
 
 	content += "\n"
