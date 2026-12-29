@@ -130,6 +130,150 @@ func renewTurnLeaseFromContext(ctx context.Context) error {
 	return r.store.RenewLease(ctx, r.sessionID, session.LeaseKindTurn, r.holder, r.ttl)
 }
 
+// turnLeaseHeartbeatInterval is the cadence at which the heartbeat renews the
+// turn lease: one third of the TTL, so two renewals complete before the lease
+// could expire even if one is delayed. Named so a heartbeat that ever stops
+// firing is easy to trace.
+func turnLeaseHeartbeatInterval(ttl time.Duration) time.Duration {
+	if ttl <= 0 {
+		ttl = session.DefaultLeaseTTL
+	}
+	iv := ttl / 3
+	if iv <= 0 {
+		iv = time.Millisecond
+	}
+	return iv
+}
+
+// startTurnLeaseHeartbeat wraps ctx in a cancellable lease context carrying the
+// renewer and starts a goroutine that renews the turn lease every
+// turnLeaseHeartbeatInterval until the returned stop func runs or ctx is
+// cancelled. If a renewal fails (the lease expired and another holder
+// reclaimed it) the goroutine CANCELS the lease context so the reasoning loop
+// aborts deterministically instead of running against a stolen lease. The
+// returned context must be the one the turn runs under; the stop func is safe
+// to defer and stops the goroutine before the lease is released.
+//
+// B-01: per-iteration renewal alone cannot cover a single long tool call that
+// outlives the TTL, so this timer renews INDEPENDENTLY of the loop. The
+// goroutine exits on ctx cancellation (turn end / shutdown) — no leak: the
+// caller defers stop() for the turn's duration.
+func startTurnLeaseHeartbeat(ctx context.Context, r *turnLeaseRenewer) (context.Context, func()) {
+	if r == nil || r.store == nil {
+		return ctx, func() {}
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	leaseCtx, cancel := context.WithCancel(ctx)
+	leaseCtx = withTurnLeaseRenewer(leaseCtx, r)
+	interval := turnLeaseHeartbeatInterval(r.ttl)
+	var once sync.Once
+	stop := func() { once.Do(cancel) }
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-leaseCtx.Done():
+				return
+			case <-ticker.C:
+				if err := r.store.RenewLease(leaseCtx, r.sessionID, session.LeaseKindTurn, r.holder, r.ttl); err != nil {
+					// Lease lost to expiry + takeover: cancel the turn so the
+					// loop aborts at its next ctx check rather than keep
+					// emitting tool calls against a reclaimed lease.
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return leaseCtx, stop
+}
+
+// turnLeaseTTL returns the lease TTL the chat path and resume lanes use.
+func (h *ChatHandler) turnLeaseTTL() time.Duration {
+	if h != nil && h.leaseTTL > 0 {
+		return h.leaseTTL
+	}
+	return session.DefaultLeaseTTL
+}
+
+// turnLeaseAcquisition is the result of acquiring the C-G2 durable turn lease.
+// ctx carries the renewer + heartbeat and the shell-timeout cap; release and
+// stop are safe no-ops when no lease was acquired (nil store, no capability,
+// empty lease id, or a non-contention error). busyMsg is non-empty only when
+// another holder (a live turn or an out-of-band compaction) owns the session.
+type turnLeaseAcquisition struct {
+	ctx         context.Context
+	release     func()
+	stop        func()
+	busyMsg     string
+	busyHolder  string
+	busyExpires time.Time
+}
+
+// acquireTurnLease attempts the C-G2 durable turn lease for the session behind
+// conversationID / reqSessionID and returns the lease-carrying context plus
+// release/stop funcs. This is the ONE acquisition seam the chat path and the
+// resume lanes share, so a resumed turn cannot run concurrently with a live
+// holder.
+//
+// The busy message names either a live turn (acquire refused with
+// *ErrLeaseHeld) or an out-of-band compaction. A non-contention acquire error
+// logs and continues WITHOUT a lease, matching the chat path's legacy posture;
+// only a real holder makes callers refuse (chat) or re-park (resume).
+func (h *ChatHandler) acquireTurnLease(ctx context.Context, conversationID, reqSessionID string) turnLeaseAcquisition {
+	res := turnLeaseAcquisition{ctx: ctx, release: func() {}, stop: func() {}}
+	if h == nil || h.sessionStore == nil {
+		return res
+	}
+	leaseStore, ok := h.sessionStore.(sessionLeaseStore)
+	if !ok {
+		return res
+	}
+	leaseID := h.leaseSessionID(conversationID, reqSessionID)
+	if leaseID == "" {
+		return res
+	}
+	holder := session.ProcessLeaseHolder()
+	if compHolder, compExpires, compHeld, lerr := leaseStore.LeaseHeldBy(ctx, leaseID, session.LeaseKindCompaction); lerr == nil && compHeld {
+		res.busyHolder, res.busyExpires = compHolder, compExpires
+		res.busyMsg = fmt.Sprintf("session busy: a compaction is running for this session (started by %s, lock expires %s); try again when it finishes",
+			compHolder, compExpires.UTC().Format(time.RFC3339))
+		return res
+	}
+	ttl := h.turnLeaseTTL()
+	rel, leaseErr := leaseStore.AcquireLease(ctx, leaseID, session.LeaseKindTurn, holder, ttl)
+	if leaseErr != nil {
+		var held *session.ErrLeaseHeld
+		if errors.As(leaseErr, &held) {
+			res.busyHolder, res.busyExpires = held.Holder, held.ExpiresAt
+			res.busyMsg = fmt.Sprintf("session busy: another turn is already running for this session (held by %s until %s); try again when it finishes",
+				held.Holder, held.ExpiresAt.UTC().Format(time.RFC3339))
+			return res
+		}
+		if h.logger != nil {
+			h.logger.Warn("turn lease acquire failed; continuing without a lease",
+				"session_id", leaseID, "error", leaseErr)
+		}
+		return res
+	}
+	renewer := &turnLeaseRenewer{store: leaseStore, sessionID: leaseID, holder: holder, ttl: ttl}
+	leaseCtx, stop := startTurnLeaseHeartbeat(ctx, renewer)
+	// Shell-timeout cap derived from the lease: a single shell call must not
+	// outlive the holder (B-01). Only lease-carrying turns get the cap.
+	leaseCtx = tools.ContextWithLeaseTimeoutCap(leaseCtx, tools.LeaseShellTimeoutCap(ttl))
+	res.ctx = leaseCtx
+	res.stop = stop
+	res.release = rel
+	if h.logger != nil {
+		h.logger.Debug("turn lease acquired", "session_id", leaseID, "holder", holder)
+	}
+	return res
+}
+
+
 // leaseSessionID resolves the canonical session row id used as the lease key:
 // conversation id -> session row id, primary-id lookup fallback, then the raw
 // conversation/session id when no row exists.
@@ -370,6 +514,11 @@ type ChatHandler struct {
 	// and retries them when the quota window lifts (quota-reset-resilience
 	// leaf 06 deferral). Nil disables quota deferral.
 	quotaResumeWatcher *QuotaResumeWatcher
+
+	// leaseTTL overrides the C-G2 turn lease TTL. Zero means
+	// session.DefaultLeaseTTL; tests set a short value to exercise the
+	// heartbeat and the shell-timeout cap without waiting five minutes.
+	leaseTTL time.Duration
 
 	// Synchronous dispatch mode: when true, async-dispatched tasks wait
 	// for completion instead of returning immediately (Issue 0022).
@@ -1428,78 +1577,50 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 	// C-G2 durable turn lease (session-fidelity leaf 07/02): only one holder
 	// may run a turn for a session at a time across processes. The lease is
 	// keyed by the canonical session row id, held for the turn's duration
-	// (defer release), renewed per reasoning iteration via the turn context,
-	// and a second holder fails fast with a clean "session busy" error. The
-	// kind=compaction lease is also checked so a turn cannot race an
-	// out-of-band compaction; stores without the lease capability (memory
-	// store, narrow test doubles) keep the legacy behavior.
-	if leaseStore, ok := h.sessionStore.(sessionLeaseStore); ok && h.sessionStore != nil {
-		leaseID := h.leaseSessionID(conversationID, req.SessionID)
-		if leaseID != "" {
-			holder := session.ProcessLeaseHolder()
-			busyMsg := ""
-			busyHolder := ""
-			var busyExpires time.Time
-			if compHolder, compExpires, compHeld, lerr := leaseStore.LeaseHeldBy(ctx, leaseID, session.LeaseKindCompaction); lerr == nil && compHeld {
-				busyHolder, busyExpires = compHolder, compExpires
-				busyMsg = fmt.Sprintf("session busy: a compaction is running for this session (started by %s, lock expires %s); try again when it finishes",
-					busyHolder, busyExpires.UTC().Format(time.RFC3339))
-			} else {
-				rel, leaseErr := leaseStore.AcquireLease(ctx, leaseID, session.LeaseKindTurn, holder, session.DefaultLeaseTTL)
-				if leaseErr != nil {
-					var held *session.ErrLeaseHeld
-					if errors.As(leaseErr, &held) {
-						busyHolder, busyExpires = held.Holder, held.ExpiresAt
-						busyMsg = fmt.Sprintf("session busy: another turn is already running for this session (held by %s until %s); try again when it finishes",
-							busyHolder, busyExpires.UTC().Format(time.RFC3339))
-					} else {
-						h.logger.Warn("turn lease acquire failed; continuing without a lease",
-							"session_id", leaseID, "error", leaseErr)
-					}
-				} else {
-					defer rel()
-					ctx = withTurnLeaseRenewer(ctx, &turnLeaseRenewer{
-						store:     leaseStore,
-						sessionID: leaseID,
-						holder:    holder,
-						ttl:       session.DefaultLeaseTTL,
-					})
-					h.logger.Debug("turn lease acquired", "session_id", leaseID, "holder", holder)
-				}
-			}
-			if busyMsg != "" {
-				h.logger.Info("chat turn refused: session busy",
-					"session_id", leaseID,
-					"holder", busyHolder,
-					"expires_at", busyExpires,
-				)
-				response := ChatResponse{
-					Reply:          busyMsg,
-					Error:          busyMsg,
-					ConversationID: conversationID,
-					SessionID:      persistSessionID(req.SessionID, conversationID),
-				}
-				h.sendResponse(msg.ID, response)
-				h.publishTurnTerminal(TurnTerminalEvent{
-					ConversationID: conversationID,
-					SessionID:      req.SessionID,
-					TurnID:         turnID,
-					HandlerCase:    "session_busy",
-					Status:         "failed",
-					Reply:          busyMsg,
-					DurationMS:     time.Since(start).Milliseconds(),
-					Error:          busyMsg,
-					TraceID:        traceID,
-					TurnSpanID:     turnSpanID,
-				})
-				if req.TurnID != "" {
-					h.completeTurn(req.TurnID)
-				}
-				turnCompleted = true
-				return
-			}
+	// (defer release), renewed per reasoning iteration AND by a TTL/3
+	// heartbeat (B-01) via the turn context, and a second holder fails fast
+	// with a clean "session busy" error. The kind=compaction lease is also
+	// checked so a turn cannot race an out-of-band compaction; stores without
+	// the lease capability (memory store, narrow test doubles) keep the
+	// legacy behavior. acquisition is shared with the resume lanes
+	// (acquireTurnLease).
+	lease := h.acquireTurnLease(ctx, conversationID, req.SessionID)
+	ctx = lease.ctx
+	// Stop the heartbeat before releasing the lease (LIFO: stop runs first).
+	defer lease.release()
+	defer lease.stop()
+	if lease.busyMsg != "" {
+		h.logger.Info("chat turn refused: session busy",
+			"session_id", h.leaseSessionID(conversationID, req.SessionID),
+			"holder", lease.busyHolder,
+			"expires_at", lease.busyExpires,
+		)
+		response := ChatResponse{
+			Reply:          lease.busyMsg,
+			Error:          lease.busyMsg,
+			ConversationID: conversationID,
+			SessionID:      persistSessionID(req.SessionID, conversationID),
 		}
+		h.sendResponse(msg.ID, response)
+		h.publishTurnTerminal(TurnTerminalEvent{
+			ConversationID: conversationID,
+			SessionID:      req.SessionID,
+			TurnID:         turnID,
+			HandlerCase:    "session_busy",
+			Status:         "failed",
+			Reply:          lease.busyMsg,
+			DurationMS:     time.Since(start).Milliseconds(),
+			Error:          lease.busyMsg,
+			TraceID:        traceID,
+			TurnSpanID:     turnSpanID,
+		})
+		if req.TurnID != "" {
+			h.completeTurn(req.TurnID)
+		}
+		turnCompleted = true
+		return
 	}
+
 
 	// Broadcast chat.message.received for bilateral visibility.
 	// All session participants see who sent what.
@@ -4069,6 +4190,43 @@ func (h *ChatHandler) resumeQuotaParkedTurn(ctx context.Context, turn QuotaParke
 	)
 
 	loop := h.sessionLoop(turn.ConversationID)
+	// B-02 (C-G2): the resume lane must hold the durable turn lease too, or a
+	// resumed turn runs lease-less and the one-holder-per-session invariant
+	// does not hold. Acquire through the SAME helper the chat path uses; if
+	// another holder is live, re-park the resume rather than run concurrently.
+	acq := h.acquireTurnLease(ctx, turn.ConversationID, turn.SessionID)
+	if acq.busyMsg != "" {
+		if h.quotaResumeWatcher != nil && h.quotaResumeWatcher.Park(QuotaParkedTurn{
+			SessionID:      turn.SessionID,
+			ConversationID: turn.ConversationID,
+			Message:        turn.Message,
+			Parts:          turn.Parts,
+			AgentID:        turn.AgentID,
+			SourceClient:   turn.SourceClient,
+			ProviderID:     turn.ProviderID,
+			CredentialKey:  turn.CredentialKey,
+			UnblockAt:      time.Now().Add(turnLeaseBusyRepollInterval),
+			// Busy is transient: do NOT grow the attempt (that would consume
+			// the give-up cap on lease contention rather than on quota churn).
+			Attempt:     turn.Attempt,
+			MaxAttempts: turn.MaxAttempts,
+			TurnID:      turn.TurnID,
+			ParkedAt:    turn.ParkedAt,
+		}) {
+			h.logger.Info("quota resume deferred: session lease held by another holder",
+				"session_id", turn.SessionID,
+				"conversation_id", turn.ConversationID,
+				"holder", acq.busyHolder,
+			)
+			return
+		}
+		// Could not re-park: fail honestly rather than run lease-less.
+		h.failQuotaResumeTurn(turn, fmt.Errorf("session busy: %s", acq.busyMsg))
+		return
+	}
+	ctx = acq.ctx
+	defer acq.release()
+	defer acq.stop()
 	// H3 (bughunt 2026-09-03): resumed turns must not re-add the user
 	// message — the parked attempt already placed it in the conversation.
 	reply, err := loop.RunOnceWithParts(WithResumedTurn(ctx), turn.Message, turn.Parts, turn.ConversationID)
@@ -4625,7 +4783,29 @@ func (h *ChatHandler) resumeParkedTurn(ctx context.Context, turn ParkedTurn) {
 	// H3 (bughunt 2026-09-03): resumed turns must not re-add the user
 	// message — the parked attempt already placed it in the conversation.
 	loop := h.sessionLoop(turn.ConversationID)
-	reply, err := loop.RunOnceWithParts(WithResumedTurn(ctx), turn.Message, turn.Parts, turn.ConversationID)
+	// B-02 (C-G2): acquire the durable turn lease on the budget resume lane
+	// too, through the SAME helper the chat path uses. A live holder means the
+	// resume must park again rather than run concurrently.
+	acq := h.acquireTurnLease(ctx, turn.ConversationID, turn.SessionID)
+	var reply string
+	var err error
+	if acq.busyMsg != "" {
+		if h.budgetResumeWatcher != nil && h.budgetResumeWatcher.Park(turn) {
+			h.logger.Info("budget resume deferred: session lease held by another holder",
+				"session_id", turn.SessionID,
+				"conversation_id", turn.ConversationID,
+				"holder", acq.busyHolder,
+			)
+			return
+		}
+		// Could not re-park: fail honestly rather than run lease-less.
+		err = fmt.Errorf("session busy: %s", acq.busyMsg)
+	} else {
+		ctx = acq.ctx
+		defer acq.release()
+		defer acq.stop()
+		reply, err = loop.RunOnceWithParts(WithResumedTurn(ctx), turn.Message, turn.Parts, turn.ConversationID)
+	}
 
 	// Gate T8 (01-safety/05): explicit re-park sentinel -- the resume
 	// parked again mid-flight on the throttle parker. Defer delivery
