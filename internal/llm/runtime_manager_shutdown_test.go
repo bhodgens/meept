@@ -40,7 +40,7 @@ func TestShutdownBlocksAutoRestart_AfterStopAll(t *testing.T) {
 		AutoStart:          false, // do not spawn anything during the test
 		AutoStop:           true,
 		SpawnCommand:       []string{"sleep", "30"},
-		SpawnTimeout:       2 * time.Second,
+		SpawnTimeout:       fixtureSpawnTimeout,
 		HealthEndpoint:     "/health",
 		HealthInterval:     time.Second,
 		HealthTimeout:      time.Second,
@@ -152,7 +152,7 @@ func TestShutdownBlocksAutoRestart_RaceWithStopAll(t *testing.T) {
 		AutoStart:          false,
 		AutoStop:           true,
 		SpawnCommand:       []string{"sleep", "30"},
-		SpawnTimeout:       2 * time.Second,
+		SpawnTimeout:       fixtureSpawnTimeout,
 		HealthEndpoint:     "/health",
 		HealthInterval:     time.Second,
 		HealthTimeout:      time.Second,

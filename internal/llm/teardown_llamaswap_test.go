@@ -71,7 +71,7 @@ func registerSwapRuntime(t *testing.T, mgr *llm.RuntimeManager, endpointKey, bas
 		AutoStart:      false,
 		AutoStop:       true,
 		SpawnCommand:   []string{"llama-swap", "--config", "/tmp/unused.yaml"},
-		SpawnTimeout:   2 * time.Second,
+		SpawnTimeout:   fixtureSpawnTimeout,
 		ModelKeys:      modelKeys,
 		HealthEndpoint: "/health",
 		HealthInterval: time.Hour,

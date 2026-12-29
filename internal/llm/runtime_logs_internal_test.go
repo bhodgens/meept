@@ -560,7 +560,7 @@ func TestRuntimeManager_LegacyModelPath_InUseGate(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "10"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  1 * time.Second,
 		HealthTimeout:   2 * time.Second,
@@ -645,7 +645,7 @@ func TestRuntimeManager_SharedSpawn_PerModelFanOut(t *testing.T) {
 		// process to be alive, so a "sleep 0.1" fake reads unhealthy and
 		// StartAll fails before the log fan-out under test can happen.
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,
@@ -661,7 +661,7 @@ func TestRuntimeManager_SharedSpawn_PerModelFanOut(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,

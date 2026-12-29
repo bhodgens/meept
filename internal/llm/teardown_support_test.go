@@ -453,7 +453,7 @@ func registerTeardownRuntime(t *testing.T, mgr *llm.RuntimeManager, endpointKey,
 		AutoStart:      false,
 		AutoStop:       true,
 		SpawnCommand:   []string{"sleep", "1"},
-		SpawnTimeout:   2 * time.Second,
+		SpawnTimeout:   fixtureSpawnTimeout,
 		HealthEndpoint: "/health",
 		HealthInterval: time.Hour,
 		HealthTimeout:  time.Second,
@@ -572,7 +572,7 @@ func registerKVRewindRuntime(t *testing.T, mgr *llm.RuntimeManager, baseURL stri
 		AutoStart:    false,
 		AutoStop:     true,
 		SpawnCommand: []string{"sleep", "1"},
-		SpawnTimeout: 2 * time.Second,
+		SpawnTimeout: fixtureSpawnTimeout,
 	}
 	if err := mgr.RegisterConfig("kv-rewind-test", cfg, baseURL); err != nil {
 		t.Fatalf("RegisterConfig: %v", err)
