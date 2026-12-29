@@ -67,14 +67,14 @@ const double _kComposerPadH = 16;
 /// Vertical padding above/below the composer band.
 const double _kComposerPadV = 8;
 
-/// Mode-chip height (GUI-C2 chip row).
-const double _kChipHeight = 26;
+/// Icon-rail hit box size (C2: three 30x30 buttons).
+const double _kRailButtonSize = 30;
 
-/// Mode-chip corner radius — a pill (99 is > half the 26px height).
-const double _kChipRadius = 99;
+/// Vertical gap between icon-rail buttons (C2).
+const double _kRailGap = 4;
 
-/// Mode-chip horizontal padding.
-const double _kChipPadH = 10;
+/// Icon-rail glyph size (C2: 14-16px, spec 15px).
+const double _kRailIconSize = 15;
 
 /// Send control is frozen at 44 x 44 (GUI-C2).
 const double _kSendSize = 44;
@@ -173,7 +173,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
 
   // Auto-expand height tracking - terminal style: 3 lines min
   static const int _minLines = 3;
-  static const int _maxLines = 8;
+  static const int _maxLines = 16;
 
   // Owner ruling 2026-12-25: expand mode lifts the maxLines cap so the entry
   // grows to the full prompt. The cap is a sane guard for enormous pastes
@@ -2371,6 +2371,13 @@ class _ChatInputState extends ConsumerState<ChatInput>
     final sttPrefs = ref.watch(sttPrefsProvider);
     final sttState = sttPrefs.enabled ? ref.watch(sttProvider) : SttState.idle;
 
+    // Expanded mode is clamped to the viewport height so a 40-line draft in a
+    // short window (e.g. 1280x700) never overflows the composer; the message
+    // list above shrinks instead.
+    final expandedMaxLines = _expandedLinesFor(
+      MediaQuery.sizeOf(context).height,
+    );
+
     return Focus(
       onKeyEvent: _handleKeyEvent,
       child: Container(
@@ -2556,17 +2563,30 @@ class _ChatInputState extends ConsumerState<ChatInput>
                   ],
                 ),
               ),
+            // Owner pick (2026-12-29): icon rail. Three 30x30 icon buttons in
+            // a 30px column at the entry's top-left (4px gaps), top-aligned
+            // with the entry so no blank band sits above it; the entry + mic +
+            // send sit in a bottom-aligned row taking all remaining width.
             Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    _ComposerChip(
-                      label: 'steer',
+                    _ComposerRailButton(
+                      controlKey: 'composer-steer',
+                      semanticsLabel: 'steer',
+                      tooltip:
+                          'steer mode: inject the next message into the '
+                          'running turn (ctrl+s)',
                       on: steerArmed,
                       accent: roles.primary,
+                      icon: Icon(
+                        Icons.bolt,
+                        size: _kRailIconSize,
+                        color: steerArmed ? roles.primary : roles.textMuted,
+                      ),
                       onTap: () {
                         final armed = chatNotifier.toggleSteerMode();
                         showStatusMessage(
@@ -2576,11 +2596,22 @@ class _ChatInputState extends ConsumerState<ChatInput>
                         setState(() {});
                       },
                     ),
-                    const SizedBox(height: 4),
-                    _ComposerChip(
-                      label: 'verbose:${VerbosityLevel.name(verbosity)}',
+                    const SizedBox(height: _kRailGap),
+                    _ComposerRailButton(
+                      controlKey: 'composer-verbose',
+                      semanticsLabel:
+                          'verbose: ${VerbosityLevel.name(verbosity)}',
+                      tooltip:
+                          'reply verbosity: ${VerbosityLevel.name(verbosity)}'
+                          ' - click to cycle (ctrl+v)',
                       on: verbosity == VerbosityLevel.verbose,
                       accent: roles.primary,
+                      icon: _VerbosityGlyph(
+                        level: verbosity,
+                        on: verbosity == VerbosityLevel.verbose,
+                        accent: roles.primary,
+                        idleColor: roles.textMuted,
+                      ),
                       onTap: () {
                         ref.read(verbosityProvider.notifier).cycle();
                         showStatusMessage(
@@ -2590,13 +2621,22 @@ class _ChatInputState extends ConsumerState<ChatInput>
                         );
                       },
                     ),
-                    const SizedBox(height: 4),
-                    _ComposerChip(
+                    const SizedBox(height: _kRailGap),
+                    _ComposerRailButton(
                       // R3: a positive ON state marks green (secondary),
                       // never the primary action accent.
-                      label: 'tts',
+                      controlKey: 'composer-tts',
+                      semanticsLabel: 'tts',
+                      tooltip: 'read aloud: speak assistant replies (ctrl+t)',
                       on: ttsNotifier.enabled,
                       accent: roles.secondary,
+                      icon: Icon(
+                        Icons.volume_up,
+                        size: _kRailIconSize,
+                        color: ttsNotifier.enabled
+                            ? roles.secondary
+                            : roles.textMuted,
+                      ),
                       onTap: () async {
                         await ttsNotifier.toggleTts();
                         if (!mounted) return;
@@ -2610,45 +2650,74 @@ class _ChatInputState extends ConsumerState<ChatInput>
                   ],
                 ),
                 const SizedBox(width: 8),
-                // Full-width entry (all remaining horizontal space) with:
-                //  * an expand caret pinned at the TOP when the text exceeds
-                //    the visible area — clicking grows the box to the whole
-                //    prompt; the same icon (pointing down) collapses back;
-                //  * a scrollbar on the RIGHT edge, shown only when the
-                //    content is actually scrollable.
+                // Entry + mic + send take all remaining width, bottom-aligned
+                // with each other while the rail stays pinned to the top.
                 Expanded(
-                  child: _EntryField(
-                    controller: _controller,
-                    focusNode: _focusNode,
-                    scrollController: _entryScroll,
-                    expanded: _entryExpanded,
-                    minLines: _minLines,
-                    maxLines: _entryExpanded ? _kExpandedMaxLines : _maxLines,
-                    hintColor: roles.textMuted,
-                    onToggleExpand: _entryExpanded
-                        ? _collapseEntry
-                        : _expandEntry,
-                    onOverflowChanged: (overflowing) {
-                      if (overflowing == _entryOverflowing) return;
-                      setState(() => _entryOverflowing = overflowing);
-                    },
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      // Full-width entry (all remaining horizontal space) with:
+                      //  * an expand caret pinned at the TOP when the text
+                      //    exceeds the visible area — clicking grows the box
+                      //    to the whole prompt; the same icon (pointing down)
+                      //    collapses back;
+                      //  * a scrollbar on the RIGHT edge, shown only when the
+                      //    content is actually scrollable.
+                      Expanded(
+                        child: _EntryField(
+                          controller: _controller,
+                          focusNode: _focusNode,
+                          scrollController: _entryScroll,
+                          expanded: _entryExpanded,
+                          minLines: _minLines,
+                          maxLines: _entryExpanded
+                              ? expandedMaxLines
+                              : _maxLines,
+                          hintColor: roles.textMuted,
+                          onToggleExpand: _entryExpanded
+                              ? _collapseEntry
+                              : _expandEntry,
+                          onOverflowChanged: (overflowing) {
+                            if (overflowing == _entryOverflowing) return;
+                            setState(() => _entryOverflowing = overflowing);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (sttPrefs.enabled) ...[
+                        _MicButton(
+                          recording: sttState == SttState.recording,
+                          onTap: _onMicTap,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      _buildSendButton(chatState),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                if (sttPrefs.enabled) ...[
-                  _MicButton(
-                    recording: sttState == SttState.recording,
-                    onTap: _onMicTap,
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                _buildSendButton(chatState),
               ],
             ),
           ],
         ),
       ),
     );
+  }
+
+  /// Expanded-mode line cap clamped to the available pane height so a long
+  /// draft in a short window (e.g. 1280x700) never overflows the composer.
+  /// The message list above shrinks instead.
+  int _expandedLinesFor(double viewportHeight) {
+    if (!viewportHeight.isFinite) return _kExpandedMaxLines;
+    // Shell chrome outside the composer (top bar + chat header + footer) plus
+    // composer chrome (vertical padding, the always-shown 44px collapse caret
+    // while expanded, the entry's 20px vertical content padding, the 1px top
+    // border, and slack for the transient status line).
+    const double shellChrome = 48 + 48 + 24;
+    const double composerChrome = 2 * _kComposerPadV + 44 + 20 + 1 + 24;
+    const double lineHeight = 16.5;
+    final avail = viewportHeight - shellChrome - composerChrome;
+    if (avail <= 0) return _minLines;
+    return (avail / lineHeight).floor().clamp(_minLines, _kExpandedMaxLines);
   }
 
   Widget _buildSendButton(ChatState chatState) {
@@ -2797,86 +2866,183 @@ class _MicButton extends StatelessWidget {
   }
 }
 
-/// Pill toggle for one composer mode.
+/// 30 x 30 icon button for one composer mode (C2 icon rail).
 ///
-/// Off: outlined in the neutral border colour. On: accent border plus a 10%
-/// accent wash, and the accent text. Exposes `Semantics(toggled:)` so assistive
-/// tech sees a real toggle rather than a label.
-class _ComposerChip extends StatelessWidget {
-  const _ComposerChip({
-    required this.label,
+/// Off: muted glyph on transparent. On: accent 14% tint, 1px inset ring at
+/// 55%, and a 3px left bar (shape cue, never colour-only). Wrapped in a
+/// hover/focus [Tooltip] that is excluded from semantics so assistive tech
+/// reads the short [Semantics] label and toggled state instead. Keyboard
+/// focusable: Enter/Space activate via the InkWell's ActivateIntent actions.
+class _ComposerRailButton extends StatefulWidget {
+  const _ComposerRailButton({
+    required this.controlKey,
+    required this.semanticsLabel,
+    required this.tooltip,
     required this.on,
     required this.accent,
+    required this.icon,
     required this.onTap,
   });
 
-  /// Lowercase chip text.
-  final String label;
+  /// ValueKey exposed for tests ('composer-steer' etc.).
+  final String controlKey;
 
-  /// Whether the mode is currently on (drives both fill and semantics).
+  /// Short semantics label ('steer', 'verbose: normal', 'tts').
+  final String semanticsLabel;
+
+  /// Exact tooltip message (contract C2).
+  final String tooltip;
+
+  /// Whether the mode is currently on (drives fill, ring and semantics).
   final bool on;
 
   /// ON colour — the palette's `secondary` for tts, `primary` otherwise.
   final Color accent;
 
+  /// 15px glyph, already coloured by the caller.
+  final Widget icon;
+
   final VoidCallback onTap;
+
+  @override
+  State<_ComposerRailButton> createState() => _ComposerRailButtonState();
+}
+
+class _ComposerRailButtonState extends State<_ComposerRailButton> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'composer-rail');
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChange);
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_onFocusChange);
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (_focused == _focusNode.hasFocus) return;
+    setState(() => _focused = _focusNode.hasFocus);
+  }
 
   @override
   Widget build(BuildContext context) {
     final roles = CyberpunkColors.active;
-    return Semantics(
-      button: true,
-      enabled: true,
-      toggled: on,
-      label: label,
-      onTap: onTap,
-      child: ExcludeSemantics(
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: onTap,
-            excludeFromSemantics: true,
-            mouseCursor: SystemMouseCursors.click,
-            borderRadius: BorderRadius.circular(_kChipRadius),
-            focusColor: accent.withValues(alpha: 0.15),
-            hoverColor: roles.surfaceAlt.withValues(alpha: 0.4),
-            // UX-4: the tap target is a 44px-tall box; the pill keeps its
-            // 26px visual height, centred inside it (chip row geometry).
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                widthFactor: 1,
-                heightFactor: 1,
-                child: Container(
-                  height: _kChipHeight,
-                  padding: const EdgeInsets.symmetric(horizontal: _kChipPadH),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
+    final accent = widget.accent;
+    final on = widget.on;
+    return Tooltip(
+      message: widget.tooltip,
+      excludeFromSemantics: true,
+      waitDuration: const Duration(milliseconds: 400),
+      child: Semantics(
+        button: true,
+        enabled: true,
+        toggled: on,
+        label: widget.semanticsLabel,
+        onTap: widget.onTap,
+        child: ExcludeSemantics(
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              focusNode: _focusNode,
+              onTap: widget.onTap,
+              excludeFromSemantics: true,
+              mouseCursor: SystemMouseCursors.click,
+              borderRadius: BorderRadius.circular(4),
+              focusColor: accent.withValues(alpha: 0.15),
+              hoverColor: roles.surfaceAlt.withValues(alpha: 0.4),
+              splashColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              child: Container(
+                key: ValueKey(widget.controlKey),
+                width: _kRailButtonSize,
+                height: _kRailButtonSize,
+                decoration: BoxDecoration(
+                  color: on
+                      ? accent.withValues(alpha: 0.14)
+                      : Colors.transparent,
+                  border: Border.all(
                     color: on
-                        ? accent.withValues(alpha: 0.10)
-                        : Colors.transparent,
-                    border: Border.all(
-                      color: on ? accent : roles.border,
-                      width: 1,
-                    ),
-                    borderRadius: BorderRadius.circular(_kChipRadius),
+                        ? accent.withValues(alpha: 0.55)
+                        : (_focused ? roles.primary : Colors.transparent),
+                    width: 1,
                   ),
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(
-                      fontFamily: 'SourceCodePro',
-                      fontSize: 11,
-                      color: on ? accent : roles.textMuted,
-                    ),
-                  ),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    widget.icon,
+                    if (on)
+                      Positioned(
+                        left: 0,
+                        top: 5,
+                        bottom: 5,
+                        child: Container(
+                          width: 3,
+                          decoration: BoxDecoration(
+                            color: accent,
+                            borderRadius: const BorderRadius.horizontal(
+                              right: Radius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Three-bar verbosity glyph: 1, 2 or 3 lit bars for quiet/normal/verbose.
+class _VerbosityGlyph extends StatelessWidget {
+  const _VerbosityGlyph({
+    required this.level,
+    required this.on,
+    required this.accent,
+    required this.idleColor,
+  });
+
+  /// 0 = quiet, 1 = normal, 2 = verbose.
+  final int level;
+  final bool on;
+  final Color accent;
+  final Color idleColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final lit = level + 1;
+    final active = on ? accent : idleColor;
+    final dim = active.withValues(alpha: 0.22);
+    return SizedBox(
+      width: _kRailIconSize,
+      height: _kRailIconSize,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: <Widget>[
+          for (var i = 0; i < 3; i++) ...[
+            if (i > 0) const SizedBox(width: 1.5),
+            Container(
+              width: 3,
+              height: 5 + i * 2.5,
+              decoration: BoxDecoration(
+                color: i < lit ? active : dim,
+                borderRadius: BorderRadius.circular(1),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
