@@ -278,10 +278,10 @@ Parent determines completion. Status values: PENDING | TESTS_IN_PROGRESS | TESTS
 | 01-timestamps-names | COMPLETE | 1 | landed 5826eb68c |
 | 02-project-git | COMPLETE | 1 | landed 26ca880f7 |
 | 03-reasoning-training | COMPLETE | 1 | landed 26ca880f7 |
-| 04-cost-usage | IN_PROGRESS | 0 | leaf 01 landed 26ca880f7; leaves 02-04 pending |
-| 05-lineage-tasks | PENDING | 0 | |
+| 04-cost-usage | COMPLETE | 1 | landed 0d373c35a |
+| 05-lineage-tasks | IN_PROGRESS | 0 | 01-03 landed 0d373c35a; 04 in flight |
 | 06-verification | PENDING | 0 | |
-| 07-lifecycle-hermes | PENDING | 0 | |
+| 07-lifecycle-hermes | IN_PROGRESS | 0 | 01-02 landed 0d373c35a; 03-06 pending |
 | 08-db-aging | PENDING | 0 | |
 
 ## Execution Budgets

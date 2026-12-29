@@ -124,7 +124,7 @@ In-session review; stage exact files; commit; branch Integration Test Plan; docs
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-verify-tests.md | PENDING | 0 | |
+| 00T-verify-tests.md | TESTS_VALIDATED | 1 | gate authored (sf_gate_pending) |
 | 01-session-verify-core.md | PENDING | 0 | |
 | 02-verify-cli-rpc.md | PENDING | 0 | |
 | 03-task-evidence-surface.md | PENDING | 0 | |

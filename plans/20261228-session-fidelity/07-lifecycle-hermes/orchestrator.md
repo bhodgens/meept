@@ -152,9 +152,9 @@ In-session review; run leaf verify commands; confirm gate tests untouched; stage
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-lifecycle-tests.md | PENDING | 0 | |
-| 01-end-reason-taxonomy.md | PENDING | 0 | |
-| 02-turn-leases.md | PENDING | 0 | |
+| 00T-lifecycle-tests.md | COMPLETE | 1 | landed 0d373c35a |
+| 01-end-reason-taxonomy.md | COMPLETE | 1 | landed 0d373c35a |
+| 02-turn-leases.md | COMPLETE | 1 | landed 0d373c35a |
 | 03-fts-trigram.md | PENDING | 0 | |
 | 04-compaction-telemetry.md | PENDING | 0 | |
 | 05-session-export.md | PENDING | 0 | |

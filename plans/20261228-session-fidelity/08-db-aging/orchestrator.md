@@ -146,7 +146,7 @@ In-session review; stage exact files; commit; branch Integration Test Plan; docs
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-aging-tests.md | PENDING | 0 | |
+| 00T-aging-tests.md | TESTS_VALIDATED | 1 | gate authored (sf_gate_pending) |
 | 01-archive-rollover-core.md | PENDING | 0 | |
 | 02-archived-store-facade.md | PENDING | 0 | |
 | 03-aging-daemon-integration.md | PENDING | 0 | |

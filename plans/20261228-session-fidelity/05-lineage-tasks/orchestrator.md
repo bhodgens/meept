@@ -131,10 +131,10 @@ In-session review; stage exact files; commit; branch Integration Test Plan; docs
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-lineage-tests.md | PENDING | 0 | |
-| 01-session-parent-schema.md | PENDING | 0 | |
-| 02-lineage-queries-wire.md | PENDING | 0 | |
-| 03-task-link-normalization.md | PENDING | 0 | |
+| 00T-lineage-tests.md | COMPLETE | 1 | landed 0d373c35a |
+| 01-session-parent-schema.md | COMPLETE | 1 | landed 0d373c35a |
+| 02-lineage-queries-wire.md | COMPLETE | 1 | landed 0d373c35a |
+| 03-task-link-normalization.md | COMPLETE | 1 | landed 0d373c35a |
 | 04-lineage-surfaces.md | PENDING | 0 | |
 
 ## Execution Budgets
