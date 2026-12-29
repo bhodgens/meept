@@ -496,8 +496,17 @@ func TestAllToolsExposesCatalog(t *testing.T) {
 
 // TestBridgePerCallContextCancellation pins that a bridge ctx is cancelled
 // when the run is killed mid-tool (the spike case a).
+//
+// The cancellation is INITIATED synchronously (Execute's deferred cancel()
+// of the runCtx built from Options.Timeout fires before Execute returns,
+// and every per-call ctx is derived from it via
+// context.WithCancel(s.execCtxCopy()) in bridge.go toolFunc), but it is
+// OBSERVED asynchronously: the tool goroutine only reaches its select arm
+// when scheduled. So the assertion waits, bounded, for the observation —
+// reading a flag immediately after Execute returned asserted a scheduler
+// ordering the contract never promised.
 func TestBridgePerCallContextCancellation(t *testing.T) {
-	var cancelled atomic.Bool
+	cancelled := make(chan struct{}, 1)
 	s, err := New(Options{
 		Timeout: 200 * time.Millisecond,
 		Tools: []ToolBridge{
@@ -506,7 +515,10 @@ func TestBridgePerCallContextCancellation(t *testing.T) {
 				case <-time.After(2 * time.Second):
 					return "late", nil
 				case <-ctx.Done():
-					cancelled.Store(true)
+					select {
+					case cancelled <- struct{}{}:
+					default: // already signalled
+					}
 					return "", fmt.Errorf("tool cancelled: %w", ctx.Err())
 				}
 			}},
@@ -517,8 +529,11 @@ func TestBridgePerCallContextCancellation(t *testing.T) {
 	}
 	defer s.Close()
 	_, _ = s.Execute(context.Background(), `const out = await tools.slow({}); return out;`)
-	if !cancelled.Load() {
-		t.Fatalf("bridge ctx was not cancelled on the run timeout")
+	select {
+	case <-cancelled:
+		// The bridge saw its per-call ctx cancelled: the contract holds.
+	case <-time.After(2 * time.Second):
+		t.Fatalf("bridge ctx was not cancelled within 2s of the run timeout")
 	}
 }
 
