@@ -1322,17 +1322,10 @@ func (s *SQLiteStore) Delete(id string) bool {
 	if err := s.db.QueryRow("SELECT conversation_id FROM sessions WHERE id = ?", id).Scan(&conversationID); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
 		s.logger.Debug("Delete: conversation_id capture failed (teardown alternate identity unavailable)", "id", id, "error", err)
 	}
-	result, err := s.db.Exec("DELETE FROM sessions WHERE id = ?", id) //nolint:mutexio // mutex serializes sqlite connection access
+	rows, err := s.deleteAggregateLocked(id)
 	if err != nil {
 		s.mu.Unlock()
 		s.logger.Error("Failed to delete session", "id", id, "error", err)
-		return false
-	}
-
-	rows, err := result.RowsAffected()
-	if err != nil {
-		s.mu.Unlock()
-		s.logger.Warn("Failed to read RowsAffected after Delete", "id", id, "error", err)
 		return false
 	}
 	if rows == 0 {
@@ -1357,6 +1350,96 @@ func (s *SQLiteStore) Delete(id string) bool {
 		})
 	}
 	return true
+}
+
+// deleteAggregateLocked deletes a session row AND the side-table rows that
+// carry no cascading foreign key to it, returning the number of sessions rows
+// removed. Caller holds s.mu.
+//
+// Parity with the archive rollover path (archive.deleteAggregateTx): before
+// this fix the plain Delete removed only the sessions row, so
+// session_message_vectors (a vec0 table with no FK), session_projection_cache,
+// session_message_edges, designation_history and session_turn_leases survived
+// a deleted session forever. Leaked vectors are not just bloat: the KNN query
+// applies k to the vector table BEFORE the join with session_messages, so
+// orphan vectors consume result slots and shrink semantic-search recall.
+//
+// Message-keyed rows are deleted first, while session_messages rows are still
+// addressable; the sessions delete then cascades messages, tool calls, threads
+// and the FTS mirrors through the existing FKs and triggers.
+func (s *SQLiteStore) deleteAggregateLocked(id string) (int64, error) {
+	ctx := context.Background()
+	tx, err := s.db.BeginTx(ctx, nil) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		return 0, fmt.Errorf("begin delete tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) { //nolint:mutexio // mutex serializes sqlite connection access
+			s.logger.Warn("delete session: rollback failed", "id", id, "error", rbErr)
+		}
+	}()
+
+	stmts := []struct {
+		table string
+		query string
+	}{
+		{"session_message_vectors", `DELETE FROM session_message_vectors WHERE message_id IN (SELECT id FROM session_messages WHERE session_id = ?)`},
+		{"session_projection_cache", `DELETE FROM session_projection_cache WHERE session_id = ?`},
+		{"session_message_edges", `DELETE FROM session_message_edges WHERE session_id = ?`},
+		{"designation_history", `DELETE FROM designation_history WHERE session_id = ?`},
+		{"session_turn_leases", `DELETE FROM session_turn_leases WHERE session_id = ?`},
+	}
+	for _, st := range stmts {
+		ok, err := sessionTableExistsTx(ctx, tx, st.table)
+		if err != nil {
+			return 0, fmt.Errorf("delete session: probe %s: %w", st.table, err)
+		}
+		if !ok {
+			// Optional side tables (vec0 vectors, lazily-created edges) may not
+			// exist in this database at all.
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, st.query, id); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
+			return 0, fmt.Errorf("delete session: clear %s: %w", st.table, err)
+		}
+	}
+
+	result, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE id = ?", id) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		return 0, fmt.Errorf("delete sessions row: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("delete sessions row: rows affected: %w", err)
+	}
+	if rows == 0 {
+		return 0, nil
+	}
+	if err := tx.Commit(); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
+		return 0, fmt.Errorf("commit delete tx: %w", err)
+	}
+	committed = true
+	return rows, nil
+}
+
+// sessionTableExistsTx reports whether table exists in the connection's
+// schema. vec0 virtual tables and lazily-created side tables are optional, so
+// the aggregate delete must skip rather than fail on their absence.
+func sessionTableExistsTx(ctx context.Context, tx *sql.Tx, table string) (bool, error) {
+	var name string
+	err := tx.QueryRowContext(ctx,
+		`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&name) //nolint:mutexio // mutex serializes sqlite connection access
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return name == table, nil
 }
 
 // Attach adds a client to a session.
@@ -3969,28 +4052,112 @@ func (s *SQLiteStore) SearchMessagesSemantic(ctx context.Context, embedding []fl
 
 	// Serialize embedding for vec0 MATCH.
 	emb := serializeVec0Embedding(embedding)
-	q := `
-	SELECT v.message_id, sm.session_id, sm.role, sm.content, sm.timestamp, v.distance
-	FROM session_message_vectors v
-	JOIN session_messages sm ON sm.id = v.message_id
-	WHERE v.embedding MATCH ? AND k = ?
-	ORDER BY v.distance
-	LIMIT ?`
-	rows, err := s.db.QueryContext(ctx, q, emb, limit, limit) //nolint:mutexio // mutex serializes sqlite connection access
-	if err != nil {
-		return nil, fmt.Errorf("SearchMessagesSemantic query: %w", err)
+	// vec0 applies k to the VECTOR TABLE before the join with
+	// session_messages, so a candidate whose message row no longer exists
+	// (an orphan vector — the plain Delete used to leak them, see
+	// deleteAggregateLocked) consumes a result slot and never appears in the
+	// output. The historical query passed k = limit and LIMIT limit, so every
+	// orphan silently shrank recall. Over-fetch until the k window cannot be
+	// truncation-limited (fewer than k vector rows exist, or enough joined
+	// rows survive to fill limit), so recall is exact even on databases that
+	// still carry pre-fix leaks.
+	maxK := limit * 64
+	if maxK < 256 {
+		maxK = 256
 	}
-	defer rows.Close()
+	k := limit
+	for {
+		results, kRows, err := s.semanticSearchK(ctx, emb, k, limit)
+		if err != nil {
+			return nil, err
+		}
+		// kRows < k: the vector table holds fewer than k rows, so this window
+		// already contains every candidate — no truncation is possible.
+		if kRows < k || len(results) >= limit || k >= maxK {
+			return results, nil
+		}
+		k *= 4
+		if k > maxK {
+			k = maxK
+		}
+	}
+}
 
-	var results []MessageSearchResult
+// semanticSearchK runs one vec0 KNN probe over the nearest k vector rows,
+// resolves which candidates still have a session_messages row, and returns the
+// first limit survivors in distance order plus the number of candidates the
+// probe examined (so the caller can tell a full k window from an exhausted
+// vector table).
+//
+// The orphan filter runs HERE, after the KNN but before the limit: the old
+// single-statement join applied k to the vector table, so orphan vectors
+// consumed slots that the LIMIT never back-filled.
+func (s *SQLiteStore) semanticSearchK(ctx context.Context, emb string, k, limit int) ([]MessageSearchResult, int, error) {
+	rows, err := s.db.QueryContext(ctx, `
+	SELECT message_id, distance
+	FROM session_message_vectors
+	WHERE embedding MATCH ? AND k = ?
+	ORDER BY distance`, emb, k) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		return nil, 0, fmt.Errorf("SearchMessagesSemantic query: %w", err)
+	}
+	candIDs := make([]int64, 0, k)
+	candDist := make(map[int64]float64, k)
 	for rows.Next() {
-		var r MessageSearchResult
+		var id int64
 		var distance float64
-		if err := rows.Scan(&r.MessageID, &r.SessionID, &r.Role, &r.Content, &r.Timestamp, &distance); err != nil {
-			return nil, fmt.Errorf("scan SearchMessagesSemantic row: %w", err)
+		if err := rows.Scan(&id, &distance); err != nil {
+			rows.Close()
+			return nil, len(candIDs), fmt.Errorf("scan SearchMessagesSemantic candidate: %w", err)
+		}
+		candIDs = append(candIDs, id)
+		candDist[id] = distance
+	}
+	scanErr := rows.Err()
+	rows.Close()
+	if scanErr != nil {
+		return nil, len(candIDs), fmt.Errorf("iterate SearchMessagesSemantic candidates: %w", scanErr)
+	}
+	if len(candIDs) == 0 {
+		return nil, 0, nil
+	}
+
+	placeholders := make([]string, len(candIDs))
+	args := make([]any, len(candIDs))
+	for i, id := range candIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	live := make(map[int64]MessageSearchResult, len(candIDs))
+	msgRows, err := s.db.QueryContext(ctx,
+		`SELECT id, session_id, role, content, timestamp FROM session_messages WHERE id IN (`+strings.Join(placeholders, ",")+`)`,
+		args...) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		return nil, len(candIDs), fmt.Errorf("SearchMessagesSemantic resolve messages: %w", err)
+	}
+	for msgRows.Next() {
+		var r MessageSearchResult
+		if err := msgRows.Scan(&r.MessageID, &r.SessionID, &r.Role, &r.Content, &r.Timestamp); err != nil {
+			msgRows.Close()
+			return nil, len(candIDs), fmt.Errorf("scan SearchMessagesSemantic message: %w", err)
+		}
+		live[r.MessageID] = r
+	}
+	scanErr = msgRows.Err()
+	msgRows.Close()
+	if scanErr != nil {
+		return nil, len(candIDs), fmt.Errorf("iterate SearchMessagesSemantic messages: %w", scanErr)
+	}
+
+	results := make([]MessageSearchResult, 0, limit)
+	for _, id := range candIDs {
+		r, ok := live[id]
+		if !ok {
+			// Orphan vector: the message row is gone. Filtered before the limit.
+			continue
 		}
 		// cosine distance is in 0..2; relevance = 1 - distance/2.
-		r.Relevance = 1.0 - distance/2.0
+		r.Relevance = 1.0 - candDist[id]/2.0
 		if r.Relevance < 0 {
 			r.Relevance = 0
 		}
@@ -3998,11 +4165,11 @@ func (s *SQLiteStore) SearchMessagesSemantic(ctx context.Context, embedding []fl
 			r.Snippet = truncateSnippet(r.Content, 200)
 		}
 		results = append(results, r)
+		if len(results) >= limit {
+			break
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate SearchMessagesSemantic rows: %w", err)
-	}
-	return results, nil
+	return results, len(candIDs), nil
 }
 
 // StoreEmbedding persists an embedding for a message, replacing any prior.
