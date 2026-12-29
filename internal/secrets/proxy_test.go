@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bhodgens/meept/internal/testhttp"
 )
 
 // --- Task 1: helpers -------------------------------------------------------
@@ -443,9 +445,21 @@ func (w *logWriter) Write(p []byte) (int, error) {
 
 // --- Start / Addr / lifecycle ----------------------------------------------
 
+// TestProxy_StartBindsLoopbackAndShutsDownCleanly pins bind + clean shutdown.
+//
+// The probe runs through a downstream stub, which is load-bearing: with no
+// rewriteTransport the proxy forwards to the request's own Host, and this
+// test's probe names the proxy's OWN listener, so the reverse proxy called
+// itself. That recursion has no bound — every hop opens a fresh loopback
+// connection — and was measured at 16,324 connections in ~2s, enough to park
+// the host's entire 16,384-port ephemeral range in TIME_WAIT (2*MSL = 30s) and
+// fail every other package that dials loopback (`connect: can't assign
+// requested address`). The one-hop stub keeps this test about lifecycle.
 func TestProxy_StartBindsLoopbackAndShutsDownCleanly(t *testing.T) {
 	b := newTestBroker(t)
+	stub := startStub(t, echoAuthHandler)
 	p := NewProxy(b, ProxyConfig{Enabled: true, Listen: "127.0.0.1:0"}, newDiscardLogger())
+	attachStub(t, p, stub.URL)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	addr, err := p.Start(ctx)
@@ -458,7 +472,15 @@ func TestProxy_StartBindsLoopbackAndShutsDownCleanly(t *testing.T) {
 	if p.Addr() != addr {
 		t.Fatalf("Addr() = %q, want %q", p.Addr(), addr)
 	}
-	resp, err := http.Get("http://" + addr + "/")
+	// One bounded client for the probe and the shutdown poll. A fresh
+	// http.Client per poll iteration abandons an idle connection each time,
+	// and the client-side close parks an ephemeral port for 2*MSL; the
+	// shared helper closes with RST (SO_LINGER 0) and retries a dial that
+	// only failed because the loopback range was momentarily full.
+	client := testhttp.Client(time.Second)
+	defer client.CloseIdleConnections()
+
+	resp, err := client.Get("http://" + addr + "/")
 	if err != nil {
 		t.Fatalf("probe failed: %v", err)
 	}
@@ -467,7 +489,6 @@ func TestProxy_StartBindsLoopbackAndShutsDownCleanly(t *testing.T) {
 	cancel()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		client := &http.Client{Timeout: 500 * time.Millisecond}
 		resp, err := client.Get("http://" + addr + "/")
 		if err != nil {
 			return // listener gone — clean shutdown, no leaked listener
@@ -476,6 +497,80 @@ func TestProxy_StartBindsLoopbackAndShutsDownCleanly(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("listener still accepting 2s after ctx cancel — leaked listener")
+}
+
+// TestProxy_SelfForwardRefused pins the loop guard: a request whose
+// destination IS the proxy's own listener gets an immediate 502 instead of
+// being forwarded back into the proxy. Without the guard the reverse proxy
+// recursed (~16k loopback connections from one request, sufficient to park the
+// host's whole 16,384-port ephemeral range in TIME_WAIT and fail unrelated
+// packages with `connect: can't assign requested address`).
+func TestProxy_SelfForwardRefused(t *testing.T) {
+	var mu sync.Mutex
+	var logged strings.Builder
+	logger := slog.New(slog.NewTextHandler(&logWriter{mu: &mu, b: &logged}, nil))
+
+	b := newTestBrokerWithLogger(t, logger)
+	p := NewProxy(b, ProxyConfig{Enabled: true, Listen: "127.0.0.1:0"}, logger)
+	addr := startProxy(t, context.Background(), p)
+
+	client := testhttp.Client(2 * time.Second)
+	defer client.CloseIdleConnections()
+
+	for i := range 3 {
+		resp, err := client.Get("http://" + addr + "/path")
+		if err != nil {
+			t.Fatalf("self-probe %d: %v", i, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadGateway {
+			t.Fatalf("self-probe %d status = %d, want 502 (loop refused)", i, resp.StatusCode)
+		}
+	}
+
+	mu.Lock()
+	out := logged.String()
+	mu.Unlock()
+	if got := strings.Count(out, "refused self-forward"); got != 3 {
+		t.Fatalf("refused self-forward logged %d times, want 3 (guard did not fire per request)", got)
+	}
+}
+
+// TestSelfForward covers the destination shapes the guard must and must not
+// claim, so the loop refusal never widens into a false positive on a real
+// upstream.
+func TestSelfForward(t *testing.T) {
+	b := newTestBroker(t)
+	p := NewProxy(b, ProxyConfig{Enabled: true, Listen: "127.0.0.1:0"}, newDiscardLogger())
+
+	if p.selfForward("127.0.0.1:1") {
+		t.Fatal("an unstarted proxy must never claim a self-forward")
+	}
+	addr := startProxy(t, context.Background(), p)
+	_, ownPort, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatalf("split own addr %q: %v", addr, err)
+	}
+
+	cases := []struct {
+		name string
+		dest string
+		want bool
+	}{
+		{"own address", addr, true},
+		{"own address localhost", "localhost:" + ownPort, true},
+		{"own port, real upstream", "api.github.com:" + ownPort, false},
+		{"own host, different port", "127.0.0.1:1", false},
+		{"host without port", "api.github.com", false},
+		{"empty", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := p.selfForward(tc.dest); got != tc.want {
+				t.Fatalf("selfForward(%q) = %v, want %v", tc.dest, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestProxy_NonLoopbackListenIsError(t *testing.T) {

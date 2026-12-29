@@ -505,6 +505,47 @@ func TestPerModelFanOut(t *testing.T) {
 	}
 }
 
+// TestRuntimeLogs_HonorMeeptHome pins that the runtime log directory follows
+// MEEPT_HOME like every other meept path. It used ExpandPath("~/.meept"),
+// which always means the operator's real home, so a rig (or a test binary)
+// with MEEPT_HOME set still wrote into the real ~/.meept/logs/runtimes: the
+// one path family that escaped the relocation convention, and the reason a
+// suite run could append megabytes into thousands of files the operator's
+// daemon also writes to.
+func TestRuntimeLogs_HonorMeeptHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+	// A real home that must NOT be used: point HOME at its own temp dir so a
+	// regression fails locally instead of touching the operator's files.
+	t.Setenv("HOME", t.TempDir())
+
+	pl, err := OpenProcessLogger("127.0.0.1", "9127")
+	if err != nil {
+		t.Fatalf("OpenProcessLogger: %v", err)
+	}
+	if _, werr := pl.Stdout().Write([]byte("under meept home\n")); werr != nil {
+		t.Fatalf("stdout write: %v", werr)
+	}
+	pl.Close()
+
+	path := filepath.Join(home, "logs", "runtimes", "127.0.0.1-9127.process.log")
+	if _, statErr := os.Stat(path); statErr != nil {
+		t.Fatalf("process log not under $MEEPT_HOME (%s): %v", path, statErr)
+	}
+
+	ml, err := OpenModelLogger("provider-home", "gamma")
+	if err != nil {
+		t.Fatalf("OpenModelLogger: %v", err)
+	}
+	ml.Log("spawn_success")
+	ml.Close()
+
+	modelPath := filepath.Join(home, "logs", "runtimes", "provider-home-gamma.log")
+	if _, statErr := os.Stat(modelPath); statErr != nil {
+		t.Fatalf("model log not under $MEEPT_HOME (%s): %v", modelPath, statErr)
+	}
+}
+
 // TestProcessLogger_LinePrefix verifies that the "out: "/"err: " line prefix
 // is actually written to the file (the S3-Bug1 regression). Each newline-
 // delimited line emitted via Stdout/Stderr must be prefixed.
@@ -560,7 +601,7 @@ func TestRuntimeManager_LegacyModelPath_InUseGate(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "10"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  1 * time.Second,
 		HealthTimeout:   2 * time.Second,
@@ -645,7 +686,7 @@ func TestRuntimeManager_SharedSpawn_PerModelFanOut(t *testing.T) {
 		// process to be alive, so a "sleep 0.1" fake reads unhealthy and
 		// StartAll fails before the log fan-out under test can happen.
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,
@@ -661,7 +702,7 @@ func TestRuntimeManager_SharedSpawn_PerModelFanOut(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,
@@ -674,7 +715,7 @@ func TestRuntimeManager_SharedSpawn_PerModelFanOut(t *testing.T) {
 		t.Fatalf("RegisterConfig b: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 	if err := mgr.StartAll(ctx); err != nil {
 		t.Fatalf("StartAll: %v", err)

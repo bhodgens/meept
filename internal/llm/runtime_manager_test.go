@@ -49,7 +49,7 @@ func TestRuntimeManager_RegisterAndGetHealthChecker(t *testing.T) {
 		AutoStart:       false,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "1"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  1 * time.Second,
 		HealthTimeout:   2 * time.Second,
@@ -99,7 +99,7 @@ func TestRuntimeManager_StartStop_ShortLivedProcess(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,
@@ -111,7 +111,7 @@ func TestRuntimeManager_StartStop_ShortLivedProcess(t *testing.T) {
 		t.Fatalf("RegisterConfig returned error: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 
 	err = mgr.StartAll(ctx)
@@ -144,7 +144,7 @@ func TestRuntimeManager_Status(t *testing.T) {
 		AutoStart:       false,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "1"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  1 * time.Second,
 		HealthTimeout:   2 * time.Second,
@@ -210,7 +210,7 @@ func TestRuntimeManager_StopAll_RespectsAutoStop(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,
@@ -226,7 +226,7 @@ func TestRuntimeManager_StopAll_RespectsAutoStop(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        false,
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,
@@ -264,7 +264,7 @@ func TestRuntimeManager_StopAll_RespectsAutoStop(t *testing.T) {
 		t.Fatalf("fixture error: providers share endpoint %q (issue #213 adoption path)", s1.ProcessGroup)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 
 	if err := mgr.StartAll(ctx); err != nil {
@@ -362,7 +362,7 @@ func TestRuntimeManager_StartStopProvider(t *testing.T) {
 		AutoStart:       false,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,
@@ -371,7 +371,10 @@ func TestRuntimeManager_StartStopProvider(t *testing.T) {
 
 	_ = mgr.RegisterConfig("individual", cfg, server.URL) // fixture setup
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// The start ctx must exceed the fixture's spawn/health budget
+	// (fixtureSpawnTimeout); a 5s ctx would decide the outcome instead and
+	// report "context deadline exceeded" for a merely slow slice.
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 
 	// Start individual provider
@@ -462,7 +465,7 @@ func TestRuntimeManager_SharedProcess_Merge(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,
@@ -477,7 +480,7 @@ func TestRuntimeManager_SharedProcess_Merge(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,
@@ -493,7 +496,7 @@ func TestRuntimeManager_SharedProcess_Merge(t *testing.T) {
 		t.Fatalf("RegisterConfig provider-b: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 
 	if err := mgr.StartAll(ctx); err != nil {
@@ -541,7 +544,7 @@ func TestRuntimeManager_InUseGate(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "10"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  1 * time.Second,
 		HealthTimeout:   2 * time.Second,
@@ -600,7 +603,7 @@ func TestRuntimeManager_InUseGate_IncludesModel(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,
@@ -612,7 +615,7 @@ func TestRuntimeManager_InUseGate_IncludesModel(t *testing.T) {
 
 	mgr.SetModelsInUse(map[string]struct{}{"included-provider/alpha": {}})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 	if err := mgr.StartAll(ctx); err != nil {
 		t.Fatalf("StartAll: %v", err)
@@ -700,7 +703,7 @@ func TestRuntimeManager_ConflictingSpawnCommand(t *testing.T) {
 		PIDFile:         filepath.Join(t.TempDir(), "a.pid"),
 		AutoStart:       false,
 		SpawnCommand:    []string{"llama-server", "--port", "7771"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  1 * time.Second,
 		HealthTimeout:   1 * time.Second,
@@ -714,7 +717,7 @@ func TestRuntimeManager_ConflictingSpawnCommand(t *testing.T) {
 		PIDFile:         filepath.Join(t.TempDir(), "b.pid"),
 		AutoStart:       false,
 		SpawnCommand:    []string{"mlx_server", "--port", "7771"}, // Different.
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  1 * time.Second,
 		HealthTimeout:   1 * time.Second,
@@ -752,7 +755,7 @@ func TestRuntimeManager_ConflictingPIDFile(t *testing.T) {
 		PIDFile:         filepath.Join(t.TempDir(), "first.pid"),
 		AutoStart:       false,
 		SpawnCommand:    []string{"sleep", "1"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  1 * time.Second,
 		HealthTimeout:   1 * time.Second,
@@ -766,7 +769,7 @@ func TestRuntimeManager_ConflictingPIDFile(t *testing.T) {
 		PIDFile:         filepath.Join(t.TempDir(), "second.pid"), // Different.
 		AutoStart:       false,
 		SpawnCommand:    []string{"sleep", "1"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  1 * time.Second,
 		HealthTimeout:   1 * time.Second,
@@ -813,7 +816,7 @@ func TestRuntimeManager_StopAll_OneSIGTERMPerEndpoint(t *testing.T) {
 		AutoStart:       true,
 		AutoStop:        true,
 		SpawnCommand:    []string{"sleep", "30"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  100 * time.Millisecond,
 		HealthTimeout:   1 * time.Second,
@@ -830,7 +833,7 @@ func TestRuntimeManager_StopAll_OneSIGTERMPerEndpoint(t *testing.T) {
 		t.Fatalf("RegisterConfig b: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 	if err := mgr.StartAll(ctx); err != nil {
 		t.Fatalf("StartAll: %v", err)

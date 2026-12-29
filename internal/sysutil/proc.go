@@ -10,12 +10,19 @@
 package sysutil
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
 )
+
+// psStatRun reads the process-table state for pid (`ps -o stat= -p <pid>`).
+// A var so tests can drive both failure classes without a real process table.
+var psStatRun = func(pid int) ([]byte, error) {
+	return exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+}
 
 // PIDAlive reports whether pid runs as a LIVE (non-zombie) process, and
 // ProcessAlive is its *os.Process twin. Both pair the classic
@@ -39,14 +46,33 @@ func PIDAlive(pid int) bool {
 	if err := proc.Signal(syscall.Signal(0)); err != nil {
 		return false // signal 0 failed: the pid is gone
 	}
-	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	out, err := psStatRun(pid)
 	if err != nil {
-		// ps found nothing: on a live non-child pid this cannot happen
-		// after a successful signal probe — treat as gone/dead.
-		return false
+		// Two different failures hide in this error, and conflating them
+		// reports live runtimes as dead:
+		//
+		//   - ps RAN and exited non-zero: no row for this pid, so the pid is
+		//     gone. That is an *exec.ExitError.
+		//   - ps could not be STARTED at all (fork/exec failure under
+		//     process-table or memory pressure returns EAGAIN/ENOMEM before
+		//     ps runs). That says nothing about the pid, and the caller may
+		//     be a per-tick liveness probe: the health checker calls this
+		//     every HealthInterval, so one unanswerable probe must not flip a
+		//     live runtime to "dead" — that misread stalls health waits for
+		//     as long as the pressure lasts and can trigger restarts.
+		//
+		// The signal probe above already established that the pid exists, so
+		// an unanswerable table probe defers to it.
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return false // ps ran: no such pid
+		}
+		return true // could not ask the question; trust the signal probe
 	}
 	stat := strings.TrimSpace(string(out))
 	if stat == "" {
+		// ps succeeded but printed no state row: same meaning as a non-zero
+		// exit — the pid is not in the table.
 		return false
 	}
 	// Z (zombie) prefix = dead, awaiting reaping by its parent.
