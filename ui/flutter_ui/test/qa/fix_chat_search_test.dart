@@ -19,7 +19,9 @@ import 'package:go_router/go_router.dart';
 import 'package:meept_ui/features/chat/chat_input.dart';
 import 'package:meept_ui/features/plans/plans_tab.dart';
 import 'package:meept_ui/features/search/search_panel.dart';
-import 'package:meept_ui/features/tasks/tasks_tab.dart';
+import 'package:meept_ui/features/tasks/tasks_section.dart';
+import 'package:meept_ui/features/tasks/tasks_selection.dart'
+    show activeTaskProvider;
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/plans_surface_providers.dart';
 import 'package:meept_ui/providers/providers.dart';
@@ -314,6 +316,9 @@ Map<String, dynamic> _taskJson({
   'description': 'the target task body',
   'state': 'pending',
   'created_at': DateTime.utc(2026, 12, 27).toIso8601String(),
+  // The rail Tasks section is project-scoped: without a project_dir the task
+  // cannot be attributed (and the section rightly hides it).
+  'project_dir': '/tmp/proj-a',
 };
 
 Map<String, dynamic> _planJson({
@@ -340,6 +345,13 @@ Future<({ProviderContainer container, GoRouter router})> _pumpSearchRoutes(
       sdkClientProvider.overrideWithValue(client),
       websocketProvider.overrideWithValue(MockWebSocketService()),
       activeSessionProvider.overrideWith((ref) => null),
+      activeProjectProvider.overrideWith(
+        (ref) => const Project(
+          id: 'proj-a',
+          name: 'proj-a',
+          localPath: '/tmp/proj-a',
+        ),
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -354,7 +366,7 @@ Future<({ProviderContainer container, GoRouter router})> _pumpSearchRoutes(
       GoRoute(
         path: '/tasks',
         builder: (context, state) =>
-            const Scaffold(body: TasksTab(key: ValueKey('route-tasks'))),
+            const Scaffold(body: TasksSection(key: ValueKey('route-tasks'))),
       ),
       GoRoute(
         path: '/plans',
@@ -531,19 +543,28 @@ void main() {
         plans: const [],
       );
       final env = await _pumpSearchRoutes(tester, client);
+      // The rail section CONSUMES taskProvider (the shell owns the load), so
+      // seed it before the navigation under test.
+      await env.container.read(taskProvider.notifier).loadTasks();
 
       await _runSearch(tester, 'target');
       expect(find.text('target task'), findsOneWidget);
 
       await tester.tap(find.text('target task'));
-      await tester.pumpAndSettle();
+      // No pumpAndSettle: the section's local duration ticker repaints every
+      // second while a non-terminal row is on screen.
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(env.router.state.uri.path, '/tasks');
       expect(env.container.read(activeTaskProvider)?.id, 'task-42');
       expect(find.byKey(const ValueKey('route-tasks')), findsOneWidget);
-      // The detail pane opens on the selected task.
+      // The detail pane adopts the seam's selection and opens on the task.
+      expect(find.byKey(const ValueKey('tasks-inspector')), findsOneWidget);
       expect(find.text('target task'), findsWidgets);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
     });
 
     testWidgets('plan result tap selects the matching plan before /plans', (

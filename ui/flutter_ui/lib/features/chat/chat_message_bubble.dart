@@ -5,7 +5,7 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../providers/providers.dart';
-import '../../features/tasks/tasks_tab.dart' show activeTaskProvider;
+import '../../features/tasks/tasks_selection.dart' show activeTaskProvider;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../theme/markdown_style.dart';

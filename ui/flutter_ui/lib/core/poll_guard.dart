@@ -5,7 +5,8 @@
 //
 //  1. not fire while its surface is hidden (the caller owns this through
 //     Visibility.of / TickerMode plus pause()/resume() - see
-//     agents_list_tab.dart and drawer_tasks_tab.dart for the pattern),
+//     agents_list_tab.dart and features/tasks/tasks_section.dart for the
+//     pattern),
 //  2. drop a tick that lands while its OWN previous request is still
 //     unresolved - dropped, never queued ([PollGuard]),
 //  3. spread its interval, so N clients do not align ticks on the same

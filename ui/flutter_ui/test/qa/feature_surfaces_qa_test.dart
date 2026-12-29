@@ -14,6 +14,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -45,8 +46,7 @@ import 'package:meept_ui/features/queue/queue_tab.dart';
 import 'package:meept_ui/features/reflection/reflection_panel.dart';
 import 'package:meept_ui/features/search/search_panel.dart';
 import 'package:meept_ui/features/skills/skill_panel.dart';
-import 'package:meept_ui/features/tasks/tasks_detail.dart';
-import 'package:meept_ui/features/tasks/tasks_tab.dart';
+import 'package:meept_ui/features/tasks/tasks_section.dart';
 import 'package:meept_ui/features/voice/voice_page.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
@@ -204,100 +204,99 @@ void main() {
   // Tasks
   // ===================================================================
 
+  // The legacy master-detail TasksTab pane (list + status dropdown + cancel
+  // actions) RETIRED with the 302-tree-outline ship: the rail Tasks section
+  // is the only tasks surface, it is project-scoped, and its list/detail
+  // behaviour is pinned in test/features/tasks/tasks_section_test.dart.
+  // These cases keep the surface's dataset-level coverage on the new pane.
   group('tasks surface', () {
-    testWidgets('list renders dataset tasks and daemon-down shows error', (
-      tester,
+    // The rail Tasks section is a provider CONSUMER (the shell owns the task
+    // load), so the harness seeds taskProvider/planProvider and pins the
+    // active project the section scopes by.
+    Future<ProviderContainer> pumpTasks(
+      WidgetTester tester,
+      SurfaceSdkClient client,
     ) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final container = ProviderContainer(
+        overrides: [
+          sdkClientProvider.overrideWith((ref) => client),
+          activeProjectProvider.overrideWith(
+            (ref) => const Project(
+              id: 'qa-project-1',
+              name: 'qa-project-1',
+              localPath: '/Volumes/tmp/qa-project-1',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(taskProvider.notifier).loadTasks();
+      await container.read(planProvider.notifier).loadPlans();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: TasksSection())),
+        ),
+      );
+      await tester.pump();
+      return container;
+    }
+
+    testWidgets('tree renders the project dataset tasks; daemon-down shows '
+        'the error branch', (tester) async {
       final client = SurfaceSdkClient(ds);
-      await pumpSurface(tester, const TasksTab(), client: client);
+      await pumpTasks(tester, client);
       expect(find.text('verify chat scroll restoration'), findsOneWidget);
-      expect(find.text('verify settings modal exit paths'), findsOneWidget);
-      expect(find.text('failed task fixture'), findsOneWidget);
+      expect(find.text('verify tasks drawer tree'), findsOneWidget);
+      // task-qa-4 belongs to qa-project-2: out of the project's scope.
+      expect(find.text('failed task fixture'), findsNothing);
 
       final failing = SurfaceSdkClient(ds, fail: true);
-      await pumpSurface(tester, const TasksTab(), client: failing);
-      await _pumpFetches(tester);
+      await pumpTasks(tester, failing);
       expect(find.textContaining('error:'), findsOneWidget);
-      expect(find.text('retry'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tasks-retry')), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
     });
 
-    testWidgets('selecting a task hydrates steps through the steps endpoint '
-        'when the task document carries none', (tester) async {
+    testWidgets('selecting a task reads the steps route and renders the '
+        'step table + per-step timeline', (tester) async {
       final client = SurfaceSdkClient(ds);
-      await pumpSurface(tester, const TasksTab(), client: client);
+      await pumpTasks(tester, client);
 
-      await tester.tap(find.text('verify chat scroll restoration'));
-      await tester.pumpAndSettle();
-
-      expect(client.calls, contains('getTask'));
+      await tester.tap(find.byKey(const ValueKey('tasks-task-row-task-qa-1')));
+      await tester.pump();
+      await tester.pump();
       expect(
         client.calls,
         contains('getTaskSteps'),
         reason:
-            'GET /tasks/{id} embeds no steps on the daemon wire; detail '
+            'GET /tasks/{id} embeds no steps on the daemon wire; the detail '
             'must read /tasks/{id}/steps',
       );
-      expect(find.text('build mock daemon'), findsOneWidget);
-      expect(find.text('scroll the transcript'), findsOneWidget);
-      expect(find.text('mock daemon listening'), findsOneWidget);
-    });
+      expect(find.byKey(const ValueKey('tasks-inspector')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('tasks-step-row-step-qa-1-1')),
+        findsOneWidget,
+      );
 
-    testWidgets('status dropdown updates the task via updateTask', (
-      tester,
-    ) async {
-      final client = SurfaceSdkClient(ds);
-      await pumpSurface(tester, const TasksTab(), client: client);
-      await tester.tap(find.text('verify tasks drawer tree'));
-      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('tasks-step-row-step-qa-1-1')),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('tasks-step-tool-calls')),
+        findsOneWidget,
+      );
+      expect(find.text('file_write'), findsOneWidget);
 
-      await tester.tap(find.byType(DropdownButton<String>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('completed').last);
-      await tester.pumpAndSettle();
-
-      expect(client.updatedTasks, isNotEmpty);
-      expect(client.updatedTasks.single['id'], 'task-qa-3');
-      expect(client.updatedTasks.single['state'], 'completed');
-    });
-
-    testWidgets('cancel task confirm dialog calls cancelTask', (tester) async {
-      final client = SurfaceSdkClient(ds);
-      await pumpSurface(tester, const TasksTab(), client: client);
-      await tester.tap(find.text('verify tasks drawer tree'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('cancel task'));
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsOneWidget);
-      await tester.tap(find.text('cancel').last);
-      await tester.pumpAndSettle();
-
-      expect(client.cancelledTasks, ['task-qa-3']);
-      await _drainSnackbars(tester);
-    });
-
-    testWidgets('keyboard j/k and enter select tasks and the detail follows', (
-      tester,
-    ) async {
-      final client = SurfaceSdkClient(ds);
-      await pumpSurface(tester, const TasksTab(), client: client);
-
-      // No implicit highlight before any selection.
-      expect(find.text('select a task'), findsOneWidget);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
-      await tester.pumpAndSettle();
-      expect(find.text('select a task'), findsNothing);
-      expect(find.byType(TasksDetail), findsOneWidget);
-      expect(find.text('verify chat scroll restoration'), findsWidgets);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
-      await tester.pumpAndSettle();
-      expect(find.text('verify tasks drawer tree'), findsWidgets);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
-      await tester.pumpAndSettle();
-      expect(find.text('verify chat scroll restoration'), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
     });
   });
 

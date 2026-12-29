@@ -396,16 +396,19 @@ The session detail dialog (`features/home/widgets/session_detail_dialog.dart`)
 renders a `lineage` section fetched from `GET /api/v1/sessions/{id}/lineage`:
 the direct parent row and the clickable children list (capped at 6, then
 `+N more`); clicking either switches `activeSessionProvider` to that session
-and closes the dialog. The tasks drawer tab (`drawer_tasks_tab.dart`) exposes
-an `include lineage` toggle (`drawer-tasks-include-lineage`) that re-fetches
-the session-scoped task list with `include_lineage=true`, adding tasks linked
-to ancestor sessions. Step rows show their `session_id` / `conversation_id`
-provenance when present on the step wire.
+and closes the dialog. Step rows in the Tasks section show their `session_id` /
+`conversation_id` provenance when present on the step wire. (The drawer's
+`include lineage` tasks toggle retired with the drawer Tasks tab: the Tasks
+section is project-scoped, not session-scoped, so a lineage-inclusive task
+list is no longer a thing to toggle.)
 
 #### Drawer tabs
 
 The drawer (`features/home/widgets/context_drawer.dart`, `ContextDrawer`) hosts
-three tabs: `plan`, `tools`, `changes`. The `changes` tab renders the OW-C2
+four tabs: `session`, `plans`, `trace`, `changes` (`ContextTab`). The `tasks`
+tab is RETIRED (302-tree-outline ship): tasks have exactly one surface, the
+full-width rail section `features/tasks/tasks_section.dart` mounted for
+`GuiSection.tasks` — see `docs/workflows/tasks-visualization.md`. The `changes` tab renders the OW-C2
 attention feed's `changes` kind as GUI-C4 decision cards
 (`features/home/widgets/change_card.dart`, `changeCardsFromAttention`): the
 feed is the only source, `changeCardsProvider`

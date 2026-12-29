@@ -27,6 +27,7 @@ import 'package:meept_ui/features/home/widgets/help_dialog.dart' show kHelpRows;
 import 'package:meept_ui/features/overwatch/overwatch_models.dart';
 import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
 import 'package:meept_ui/features/settings/settings_page.dart';
+import 'package:meept_ui/features/tasks/tasks_section.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/status_message_provider.dart';
@@ -517,7 +518,7 @@ void main() {
   // -------------------------------------------------------------------------
   // Context drawer (mock dataset)
   // -------------------------------------------------------------------------
-  group('context drawer (5 tabs, mock dataset)', () {
+  group('context drawer (4 tabs, mock dataset)', () {
     Future<ProviderContainer> pumpDrawer(
       WidgetTester tester, {
       required ContextTab tab,
@@ -576,11 +577,15 @@ void main() {
       for (final tab in ContextTab.values) {
         expect(find.byKey(contextTabKey(tab)), findsOneWidget);
       }
-      await tester.ensureVisible(find.byKey(contextTabKey(ContextTab.tasks)));
+      // Tasks retired to the full-width rail section: no drawer tasks pill.
+      expect(find.byKey(const ValueKey('drawer-tab-tasks')), findsNothing);
+      // The tasks tab RETIRED with the 302 rail section (four tabs now):
+      // the pill strip must still switch bodies through the surviving tab.
+      await tester.ensureVisible(find.byKey(contextTabKey(ContextTab.plans)));
       await tester.pump();
-      await tester.tap(find.byKey(contextTabKey(ContextTab.tasks)));
+      await tester.tap(find.byKey(contextTabKey(ContextTab.plans)));
       await tester.pump();
-      expect(find.byKey(contextTabBodyKey(ContextTab.tasks)), findsOneWidget);
+      expect(find.byKey(contextTabBodyKey(ContextTab.plans)), findsOneWidget);
       expect(find.byKey(contextTabBodyKey(ContextTab.session)), findsNothing);
     });
 
@@ -628,83 +633,102 @@ void main() {
       expect(find.text('none.'), findsOneWidget);
     });
 
-    testWidgets('tasks tab groups mock dataset tasks under their plan, '
-        'filters by state, and drills into inspector + step detail', (
-      tester,
-    ) async {
-      final client = DatasetSdkClient(mockDataset);
-      await pumpDrawer(
-        tester,
-        tab: ContextTab.tasks,
-        client: client,
-        session: _datasetSession('qa-chat-long'),
+    // The drawer Tasks tab RETIRED (302-tree-outline ship): the rail Tasks
+    // section is the only tasks surface and it is PROJECT-scoped. These two
+    // cases carry the drawer cases' intent onto that surface.
+    Future<ProviderContainer> pumpTasksSection(
+      WidgetTester tester, {
+      required DatasetSdkClient client,
+    }) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final container = ProviderContainer(
+        overrides: [
+          sdkClientProvider.overrideWithValue(client),
+          websocketProvider.overrideWithValue(OfflineWebSocket()),
+          activeProjectProvider.overrideWith(
+            (ref) => const Project(
+              id: 'qa-project-1',
+              name: 'qa-project-1',
+              localPath: '/Volumes/tmp/qa-project-1',
+            ),
+          ),
+        ],
       );
-      expect(find.byKey(const ValueKey('drawer-tasks-body')), findsOneWidget);
-      // plan-qa-1 + ungrouped task-qa-3.
+      addTearDown(container.dispose);
+      await container.read(taskProvider.notifier).loadTasks();
+      await container.read(planProvider.notifier).loadPlans();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: TasksSection())),
+        ),
+      );
+      await tester.pump();
+      return container;
+    }
+
+    Future<void> drainSection(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    }
+
+    testWidgets('tasks section groups the project dataset under its plan and '
+        'filters by state', (tester) async {
+      final client = DatasetSdkClient(mockDataset);
+      await pumpTasksSection(tester, client: client);
+
+      expect(find.byKey(const ValueKey('tasks-tree')), findsOneWidget);
+      // plan-qa-1 heads its tasks; the ungrouped task-qa-3 still renders.
       expect(find.text('qa ui sweep'), findsOneWidget);
       expect(find.text('verify chat scroll restoration'), findsOneWidget);
       expect(find.text('verify tasks drawer tree'), findsOneWidget);
+      // task-qa-4 lives in qa-project-2: out of the active project's scope.
+      expect(find.text('failed task fixture'), findsNothing);
       expect(client.stepRequests, isEmpty);
 
-      // Filter chip narrows the tree.
-      await tester.tap(find.text('completed').first);
+      // Filter chip narrows the rows (the plan head stays).
+      await tester.tap(
+        find.byKey(const ValueKey('tasks-filter-chip-completed')),
+      );
       await tester.pump();
       expect(find.text('verify chat scroll restoration'), findsNothing);
-      expect(find.text('none in this filter'), findsWidgets);
+      expect(find.text('verify settings modal exit paths'), findsOneWidget);
+      expect(find.text('qa ui sweep'), findsOneWidget);
 
-      // Reset filter and open task-qa-1's inspector.
-      await tester.tap(find.text('all').first);
+      await tester.tap(find.byKey(const ValueKey('tasks-filter-chip-all')));
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('drawer-task-row-task-qa-1')));
+      expect(find.text('verify chat scroll restoration'), findsOneWidget);
+
+      await drainSection(tester);
+    });
+
+    testWidgets('tasks section inspector reads the steps route and the '
+        'per-step tool-call timeline', (tester) async {
+      final client = DatasetSdkClient(mockDataset);
+      await pumpTasksSection(tester, client: client);
+
+      await tester.tap(find.byKey(const ValueKey('tasks-task-row-task-qa-1')));
       await tester.pump();
       await tester.pump();
       expect(client.stepRequests, contains('task-qa-1'));
-      expect(
-        find.byKey(const ValueKey('drawer-tasks-inspector')),
-        findsOneWidget,
-      );
-      expect(find.text('build mock daemon'), findsOneWidget);
-
-      await tester.tap(find.text('build mock daemon'));
-      await tester.pump();
-      await tester.pump();
-      expect(
-        find.byKey(const ValueKey('drawer-tasks-step-step-qa-1-1')),
-        findsOneWidget,
-      );
-      // Owner copy rule: hyphens, not em-dashes.
-      expect(find.text('step 0 - build mock daemon'), findsOneWidget);
-    });
-
-    testWidgets('step detail tool-call timeline reads the per-step route, '
-        'not the task linked session transcript', (tester) async {
-      final rawTasks = (mockDataset['tasks'] as List)
-          .cast<Map<String, dynamic>>();
-      final task3 = rawTasks.firstWhere((t) => t['id'] == 'task-qa-3');
-      final task1 = rawTasks.firstWhere((t) => t['id'] == 'task-qa-1');
-      final client = DatasetSdkClient(
-        mockDataset,
-        tasksOverride: [task3, task1], // task-qa-3 (no linked sessions) first
-      );
-      await pumpDrawer(
-        tester,
-        tab: ContextTab.tasks,
-        client: client,
-        session: _datasetSession('qa-chat-long'),
-      );
-      await tester.tap(find.byKey(const ValueKey('drawer-task-row-task-qa-1')));
-      await tester.pump();
-      await tester.pump();
-      await tester.tap(find.text('build mock daemon'));
-      await tester.pump();
-      await tester.pump();
+      expect(find.byKey(const ValueKey('tasks-inspector')), findsOneWidget);
+      expect(find.text('build mock daemon'), findsWidgets);
 
       // IC1: attribution is per-step (step-qa-1-1), never the task's linked
-      // session transcript (the session-wide fetch was removed).
+      // session transcript.
+      await tester.tap(
+        find.byKey(const ValueKey('tasks-step-row-step-qa-1-1')),
+      );
+      await tester.pump();
+      await tester.pump();
       expect(client.stepToolCallRequests, contains('step-qa-1-1'));
       expect(client.messageRequests, isEmpty);
       expect(find.text('file_write'), findsOneWidget);
       expect(find.textContaining('exit status 1'), findsOneWidget);
+
+      await drainSection(tester);
     });
 
     testWidgets('trace tab loads after its activation timer, renders rows, '

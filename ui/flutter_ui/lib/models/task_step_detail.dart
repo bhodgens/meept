@@ -203,7 +203,10 @@ class TaskStepDetail {
     return TaskStepDetail(
       id: json['id']?.toString() ?? '',
       taskId: json['task_id']?.toString() ?? '',
-      description: json['description']?.toString() ?? '',
+      // The daemon's step wire uses `description`; the mock-daemon dataset
+      // (and older tooling) ship the same text under `name`, so accept both.
+      description:
+          json['description']?.toString() ?? json['name']?.toString() ?? '',
       status:
           json['state']?.toString() ?? json['status']?.toString() ?? 'pending',
       sequence: (json['sequence'] as num?)?.toInt() ?? 0,

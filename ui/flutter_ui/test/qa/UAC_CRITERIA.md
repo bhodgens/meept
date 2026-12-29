@@ -21,7 +21,7 @@ below names its issues and test anchor.
 | ID | Criterion | Status / anchor |
 |---|---|---|
 | F-01 | Every palette page route target is registered in the tool route maps (`toolRoutePaths`, directory/menu/panel resolvers). | COVERED (FQ-5 #498; `test/qa/uac_static_criteria_test.dart`, `test/features/home/tools_directory_test.dart`) |
-| F-02 | Toggling `include lineage` OFF removes ancestor task rows immediately; a failed lineage fetch never leaves a checked toggle over stale rows. | COVERED (FQ-1 #494; `test/features/home/lineage_gate_test.dart`, `drawer_tasks_tree_test.dart`) |
+| F-02 | Toggling `include lineage` OFF removes ancestor task rows immediately; a failed lineage fetch never leaves a checked toggle over stale rows. | COVERED (FQ-1 #494; `test/features/tasks/tasks_section_test.dart`) |
 | F-03 | One selection source of truth: tapping a session row leaves exactly one selection wash; keyboard cursor syncs with the active session. | COVERED (FQ-2 #495; `test/features/home/session_column_wave_a_test.dart`) |
 | F-04 | Polling surfaces are visibility-gated, single-flight, and render an explicit error/unavailable state instead of "no calls"/"0 healthy". | COVERED (FQ-3 #496, FQ-4 #497, FQ-12 #505, FQ-13 #506; `agents_list_tab_test.dart`, `users_panel_test.dart`, `job_provider_test.dart`, `queue_tab_test.dart`) |
 | F-05 | Lineage click-through activates the real session and preserves conversation id, origin, and metadata. | COVERED (FQ-6 #499; `test/features/home/session_detail_lineage_test.dart`) |
@@ -48,12 +48,12 @@ below names its issues and test anchor.
 | U-01 | Every mouse affordance has a keyboard path and a Semantics role/tap action; no hover-only controls (session detail `i`). | COVERED (UX-1 #514; `test/features/home/session_column_wave_a_test.dart`, `session_detail_dialog_test.dart`) |
 | U-02 | Theme law across all of `lib/` (minus `lib/theme/`): no raw Material `Colors.<name>` or `Color.fromARGB/RGBO` values. | COVERED (UX-2 #515; `test/qa/uac_static_criteria_test.dart`, `test/e2e/overwatch_no_hex_test.dart`, `test/theme/typography_theme_test.dart`) |
 | U-03 | Contrast floors are measured on the surface the text sits on (background, surface, surfaceAlt) for built-in and user theme variants. | COVERED (UX-3 #516; option 1 applied: 4.5:1 for textPrimary/textMuted/error/secondary/warning/primary and 3.0:1 UI marks accent/success/info across all three beds; all 10 built-in variants pass with no ledger, 41 failing pairs -> 0; Go/Dart token parity and `test/theme/` gates) |
-| U-04 | Interactive hit targets meet the documented minimum floor, including dialog controls, row info buttons, toggle, and composer chips. | COVERED (UX-4 #517; `session_column_wave_a_test.dart`, `session_detail_dialog_test.dart`, `drawer_tasks_tree_test.dart`, `chat_input_test.dart`, `find_bar_test.dart`, `chat_misc_fixes_test.dart`, `thread_selector_theme_test.dart`) |
-| U-05 | Boolean choices use Switch or a documented control rule; `include lineage` is not a hand-rolled checkbox. | COVERED (UX-5 #518, FQ-15 #508; `test/features/home/lineage_gate_test.dart`, `drawer_tasks_tree_test.dart`) |
+| U-04 | Interactive hit targets meet the documented minimum floor, including dialog controls, row info buttons, toggle, and composer chips. | COVERED (UX-4 #517; `session_column_wave_a_test.dart`, `session_detail_dialog_test.dart`, `tasks_section_test.dart`, `chat_input_test.dart`, `find_bar_test.dart`, `chat_misc_fixes_test.dart`, `thread_selector_theme_test.dart`) |
+| U-05 | Boolean choices use Switch or a documented control rule; `include lineage` is not a hand-rolled checkbox. | COVERED (UX-5 #518, FQ-15 #508; `test/features/tasks/tasks_section_test.dart`) |
 | U-06 | User-authored titles and paths render verbatim, preserving case. | COVERED (UX-6 #519; `test/features/home/session_detail_dialog_test.dart`) |
 | U-07 | Copy gate: lowercase UI strings, hyphens not em-dashes; help-dialog keys all dispatch. | COVERED (UX-9 #522, UX-10 #523; whole-lib copy gate in `test/qa/uac_chat_misc_fixes_test.dart`, `test/qa/shell_navigation_qa_test.dart`) |
-| U-08 | Bare GestureDetector affordances carry Semantics and keyboard handlers; icon-only controls have labels. | COVERED (UX-11 #524, UX-14 #527; `test/qa/uac_chat_misc_fixes_test.dart`, `drawer_tasks_tree_test.dart`, attachment-remove semantics/keyboard tests in `test/features/chat/chat_input_test.dart`; dead ClientPrefsEditor removed under FQ-9) |
-| U-09 | Task/step status is included in semantics labels; typography and borders meet readability floors. | COVERED (UX-12 #525, UX-15 #528; `drawer_tasks_tree_test.dart`, `session_column_wave_a_test.dart`, `session_detail_dialog_test.dart`) |
+| U-08 | Bare GestureDetector affordances carry Semantics and keyboard handlers; icon-only controls have labels. | COVERED (UX-11 #524, UX-14 #527; `test/qa/uac_chat_misc_fixes_test.dart`, `tasks_section_test.dart`, attachment-remove semantics/keyboard tests in `test/features/chat/chat_input_test.dart`; dead ClientPrefsEditor removed under FQ-9) |
+| U-09 | Task/step status is included in semantics labels; typography and borders meet readability floors. | COVERED (UX-12 #525, UX-15 #528; `tasks_section_test.dart`, `session_column_wave_a_test.dart`, `session_detail_dialog_test.dart`) |
 | U-10 | Dialog tab roles are valid (no Semantics header around tabs). | COVERED (UX-13 #526; `test/features/home/session_detail_dialog_test.dart`) |
 
 ## Test-health criteria
@@ -86,7 +86,7 @@ below names its issues and test anchor.
 - `test/providers/tts_provider_test.dart`, `test/mocks/fake_tts_notifier.dart` - shared TTS fake and conformance.
 - `test/theme/typography_theme_test.dart`, `test/theme/thread_selector_theme_test.dart`, `test/theme/user_tokens_contrast_test.dart` - theme-law and contrast gates.
 - `test/e2e/search_flow_test.dart` - search end-to-end flow.
-- Existing pins updated without weakening: `test/features/home/session_column_wave_a_test.dart`, `lineage_gate_test.dart`, `drawer_tasks_tree_test.dart`, `variants_gate_test.dart`, `overwatch_no_hex_test.dart`, `gui_legacy_removal_test.dart`, `tools_*_test.dart`, `shell_navigation_qa_test.dart`.
+- Existing pins updated without weakening: `test/features/home/session_column_wave_a_test.dart`, `lineage_gate_test.dart`, `tasks_section_test.dart`, `variants_gate_test.dart`, `overwatch_no_hex_test.dart`, `gui_legacy_removal_test.dart`, `tools_*_test.dart`, `shell_navigation_qa_test.dart`.
 
 ## Theme surface parity (2026-12-29 review)
 

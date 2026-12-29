@@ -1,13 +1,42 @@
-# Tasks Visualization -- drawer Tasks tab data contracts
+# Tasks Visualization -- rail Tasks section data contracts
 
-The Flutter drawer's **Tasks** tab (`ui/flutter_ui/lib/features/home/widgets/
-drawer_tasks_tab.dart`, mounted from `context_drawer.dart` as
-`DrawerTasksTabBody`) renders a phase-grouped tree of tasks and steps with live
-durations and a per-step tool-call timeline. This doc is the contract for the
-three HTTP surfaces behind it, the persisted ledger that makes the timeline
-survive a daemon restart, and the timestamps that drive the durations. Tree
-that built it: `plans/tasks-visualization-fidelity/master.md` (COMPLETE
-2026-12-27).
+The Flutter **Tasks** section (`ui/flutter_ui/lib/features/tasks/
+tasks_section.dart`, mounted for `GuiSection.tasks` from `section_content.dart`)
+is the owner-picked 302-tree-outline surface: a state filter strip over a
+goal > plan > phase > task tree plus a task-inspector detail pane (header, step
+table, per-step evidence and tool-call timeline). It renders live durations
+from one local 1s ticker and reads the per-step ledger for the timeline.
+
+This doc is the contract for the three HTTP surfaces behind it, the persisted
+ledger that makes the timeline survive a daemon restart, and the timestamps
+that drive the durations. Tree that built it:
+`plans/tasks-visualization-fidelity/master.md` (COMPLETE 2026-12-27).
+
+**Surface ownership (2026-12-28).** The drawer **Tasks** tab
+(`features/home/widgets/drawer_tasks_tab.dart`, `DrawerTasksTabBody`) and the
+legacy master-detail `features/tasks/tasks_tab.dart` pane are RETIRED: the
+section above is the only tasks surface, so no second mounted tasks pane
+exists. Consequences, deliberate and pinned in
+`test/features/tasks/tasks_section_test.dart`:
+
+- scope is the **active project** (`task.project_dir` under the project's
+  `local_path`), not the active session; a project switch clears every cache
+  and re-reads the list;
+- rows with no `project_dir` cannot be attributed and are counted in a muted
+  note instead of being merged into the tree;
+- the drawer's `include lineage` toggle and its session-scoped task fetch
+  retired with the drawer pane (no session scope left to widen);
+- the drawer's 5s step poll retired too: the section's only timer is the
+  local duration ticker (no I/O, TickerMode-gated).
+
+## Layout and keyboard grammar
+
+| Piece | Mockup source | Behaviour |
+|---|---|---|
+| filter strip | `#filters` | `all / pending / executing / awaiting_approval / blocked / completed / failed`; narrows rows only, never phase heads or counts |
+| tree pane | `#treePane` | goal head (done/total) > plan block (state, phases/steps) > phase sub-groups when a plan's steps carry >1 phase > task rows (glyph, id, name, jobs, live duration for non-terminal) with the selected task's steps nested |
+| detail pane | `#detail` | task inspector: state / agent / plan / phase / started / elapsed, the grouped step table, and the inspected step's evidence + tool-call timeline |
+| keys | `document.keydown` | `j`/`k` (and arrows) move, `enter` opens, `-` collapses the selected task's plan, `+` expands all, `escape` backs out one level; every action also has a click path |
 
 ## Routes
 
@@ -139,14 +168,20 @@ a nil viewer (legacy single-key mode) sees everything.
 
 ## GUI consumption
 
-`drawer_tasks_tab.dart` fetches the ledger per step as the tree expands and
-renders three explicit terminal states instead of inventing rows: fetch failure
-(`drawer-step-tool-calls-unavailable` + `drawer-step-tool-calls-retry`), empty
-ledger (`drawer-step-tool-calls-empty`), and the timeline
-(`drawer-step-tool-calls`). Fetches are guarded by a generation token plus a
-mounted check, so a stale in-flight response from a previously selected task
-cannot paint into the current one. The client helper is
-`SdkClient.getStepToolCalls` (`ui/flutter_ui/lib/services/sdk_client.dart`).
+`tasks_section.dart` fetches the ledger when a step row is inspected
+(`tasks-step-row-<id>`) and renders three explicit terminal states instead of
+inventing rows: fetch failure (`tasks-step-tool-calls-unavailable` +
+`tasks-step-tool-calls-retry`), empty ledger
+(`tasks-step-tool-calls-empty`), and the timeline (`tasks-step-tool-calls`).
+Fetches are guarded by a generation token plus a mounted check, so a stale
+in-flight response from a previously selected step cannot paint into the
+current one. The client helper is `SdkClient.getStepToolCalls`
+(`ui/flutter_ui/lib/services/sdk_client.dart`).
+
+Steps are read through `GET /tasks/{id}/steps` on open (fresh every time, one
+in-flight fetch per task, generation guarded) and through the bounded tree
+prefetch that feeds the phase level. Durations come from `started_at`/
+`completed_at` on those rows, re-rendered by the section's local ticker.
 
 ## Schema history
 
@@ -162,7 +197,8 @@ init) is `docs/workflows/migrations.md`.
 ## Edge Cases
 
 - **Pre-migration steps** have NULL `started_at`/`completed_at` and no
-  `tool_calls`; the tab renders them with no duration and the empty-ledger line.
+  `tool_calls`; the section renders them with no duration and the empty-ledger
+  line.
 - **Non-step conversations** (chat, voice, employee) are never retained in the
   collector, so a chat turn's tools can never appear under a task step.
 - **Retries and requeues** reuse the same conversation id; the discard-at-start

@@ -6,7 +6,7 @@ import '../../services/sdk_client.dart';
 import '../../providers/providers.dart';
 import '../../models/api_models.dart' show Task;
 import '../../theme/colors.dart';
-import '../tasks/tasks_tab.dart' show activeTaskProvider;
+import '../tasks/tasks_selection.dart' show activeTaskProvider;
 import 'activity_models.dart';
 
 /// Provider for activity data

@@ -12,7 +12,7 @@ import '../chat/chat_tab.dart';
 import '../overwatch/overwatch_tab.dart';
 import '../plans/plans_tab.dart';
 import '../queue/queue_tab.dart' as queue;
-import '../tasks/tasks_tab.dart';
+import '../tasks/tasks_section.dart';
 
 /// Section body router — the single place a [GuiSection] turns into a body.
 ///
@@ -48,7 +48,9 @@ class SectionContent extends ConsumerWidget {
       case GuiSection.plans:
         return const PlansTab();
       case GuiSection.tasks:
-        return const TasksTab();
+        // Owner-decided 302 tree-outline surface (the retired drawer Tasks
+        // tab's replacement): full-width tree + inspector, project-scoped.
+        return const TasksSection();
       case GuiSection.agents:
         return const AgentsSurface();
       case GuiSection.overwatch:
