@@ -1697,29 +1697,30 @@ func (u *stepEnvelopeTokenUsage) UnmarshalJSON(data []byte) error {
 // task. When a structured envelope carries no usage, the step turn's own LLM
 // ledger rows are summed from metrics by the step-scoped trace id
 // ("stp-<stepID>", stepJobTraceContext in internal/daemon, stamped onto
-// every request by loop_failover.go). Returns true when this path owns the
-// task-total update (so the caller must not aggregate step.TokenUsage a
-// second time).
-func (ts *TacticalScheduler) applyEnvelopeTokenUsage(ctx context.Context, step *task.TaskStep, env stepEnvelopeTokenUsage) bool {
+// every request by loop_failover.go). Returns nil when the usage was recorded
+// (or there was nothing to record) and a non-nil error when the store
+// rejected the write — accounting never fails a completion, but the caller
+// logs the gap instead of it vanishing (B-07: the old bool contract was
+// documentation-only — both call sites discarded it — and a failed apply left
+// step.TokenUsage == 0 with only a Warn no caller could observe).
+func (ts *TacticalScheduler) applyEnvelopeTokenUsage(ctx context.Context, step *task.TaskStep, env stepEnvelopeTokenUsage) error {
 	if step == nil {
-		return false
+		return nil
 	}
 	usage := env.usage
 	if !env.legacyScalar && usage.Total() <= 0 {
 		usage = ts.stepUsageFromMetrics(ctx, step.ID)
 	}
 	if usage.Total() <= 0 {
-		return false
+		return nil
 	}
 	if step.TokenUsage != 0 {
 		// Already recorded by an earlier completion (or a loaded step that
 		// already carries usage): idempotent no-op.
-		return true
+		return nil
 	}
 	if err := ts.taskStore.ApplyStepTokenUsage(step.ID, usage); err != nil {
-		ts.logger.Warn("Failed to apply step token usage",
-			"step_id", step.ID, "error", err)
-		return false
+		return fmt.Errorf("apply step token usage for %s: %w", step.ID, err)
 	}
 	step.TokenUsage = int(usage.Total())
 	if encoded, err := json.Marshal(usage); err != nil {
@@ -1733,7 +1734,7 @@ func (ts *TacticalScheduler) applyEnvelopeTokenUsage(ctx context.Context, step *
 		"tokens", usage.Total(),
 		"cost_usd", usage.CostUSD,
 	)
-	return true
+	return nil
 }
 
 // stepUsageFromMetrics sums the LLM ledger rows for one step job's turn.
@@ -2016,7 +2017,10 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 			// Token usage (C-D2): pair steps return before the shared
 			// completion aggregation below, so record the envelope usage
 			// here (idempotent per step, step + task in one transaction).
-			ts.applyEnvelopeTokenUsage(ctx, step, execResult.TokenUsage)
+			if uerr := ts.applyEnvelopeTokenUsage(ctx, step, execResult.TokenUsage); uerr != nil {
+				ts.logger.Warn("Failed to apply step token usage",
+					"step_id", step.ID, "error", uerr)
+			}
 
 			// Mark step completed. F3 (2026-09-12 bughunt): the
 			// pair-managed path hands the step straight back to the
@@ -2650,7 +2654,12 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 	// task add because the step already records its usage. The caller
 	// must never re-add step.TokenUsage on top (the pre-C-D2 autocommit
 	// AddTokenUsage fallback is gone: it double-counted on retries).
-	ts.applyEnvelopeTokenUsage(ctx, step, execResult.TokenUsage)
+	// B-07: a store rejection is logged with the step id instead of being
+	// swallowed inside the helper.
+	if uerr := ts.applyEnvelopeTokenUsage(ctx, step, execResult.TokenUsage); uerr != nil {
+		ts.logger.Warn("Failed to apply step token usage",
+			"step_id", step.ID, "error", uerr)
+	}
 
 	// Publish token progress event using the atomically incremented counter.
 	if step.TokenUsage > 0 || completedCount > 0 {
