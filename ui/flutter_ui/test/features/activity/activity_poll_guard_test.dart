@@ -21,8 +21,24 @@ import 'package:meept_ui/providers/providers.dart';
 import '../../support/hermetic_sdk_client.dart';
 
 /// Upper bound of one jittered 2s window: pumping this guarantees the tick
-/// fired whatever the jitter draw was.
+/// fired whatever the jitter draw was. It can also carry TWO ticks when it
+/// starts on a due boundary (the next tick is as little as 1.7s away), so
+/// it is safe only where extra ticks are harmless (dropped fetches, frozen
+/// counts) - count pins drive [_pumpTick].
 final Duration _window = maxJitteredInterval(const Duration(seconds: 2));
+
+/// Fires exactly ONE cadence tick, whatever the jitter drew, by pumping the
+/// interval the ticker armed ([ActivityRecentPanelState.debugPollIntervals]).
+/// A fixed [_window] here carried two ticks whenever it started near a due
+/// boundary, which flaked the post-release count ("Expected: <2> Actual:
+/// <3>").
+Future<void> _pumpTick(WidgetTester tester) async {
+  final panel = tester.state<ActivityRecentPanelState>(
+    find.byType(ActivityRecentPanel),
+  );
+  await tester.pump(panel.debugPollIntervals.last);
+  await tester.pump();
+}
 
 class _CountingSdkClient extends HermeticSdkClient {
   _CountingSdkClient() : super(host: 'localhost', port: 8080);
@@ -134,7 +150,8 @@ void main() {
       expect(client.calls, 1);
       expect(client.held, hasLength(1));
 
-      // Resolving reopens the latch: the next tick goes through.
+      // Resolving reopens the latch: the next tick goes through - exactly
+      // one tick (the armed interval), not a window that may carry two.
       client.hold = false;
       client.held.single.complete(<String, dynamic>{
         'records': const [],
@@ -142,8 +159,7 @@ void main() {
         'total': 0,
       });
       await tester.pump();
-      await tester.pump(_window);
-      await tester.pump();
+      await _pumpTick(tester);
       expect(client.calls, 2);
     });
 

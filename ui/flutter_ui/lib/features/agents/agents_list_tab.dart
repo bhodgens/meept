@@ -42,10 +42,13 @@ class AgentsListTab extends ConsumerStatefulWidget {
   final VoidCallback? debugOnBuild;
 
   @override
-  ConsumerState<AgentsListTab> createState() => _AgentsListTabState();
+  ConsumerState<AgentsListTab> createState() => AgentsListTabState();
 }
 
-class _AgentsListTabState extends ConsumerState<AgentsListTab> {
+/// Public so the widget tests can read the ticker's audit trail and the
+/// single-flight latch: a DROPPED tick issues no request, so the armed
+/// intervals are the only observable a tick-count pin can key on (FQ-3).
+class AgentsListTabState extends ConsumerState<AgentsListTab> {
   static const Duration _voicePollInterval = Duration(seconds: 2);
 
   String? _selectedId;
@@ -61,6 +64,17 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
   /// Single-flight latch (rl-polls): a tick that lands while the previous
   /// `status()` is still open is DROPPED, never queued.
   final PollGuard _voiceGuard = PollGuard();
+
+  /// The jittered live-call intervals armed so far, oldest first - the
+  /// ticker's own audit trail. Test seam: pumping `last` fires exactly the
+  /// tick that is already armed, whatever the jitter drew, so a tick-count
+  /// pin does not depend on how many ticks a fixed window happens to carry.
+  @visibleForTesting
+  List<Duration> get debugVoicePollIntervals => _voiceTicker.scheduledIntervals;
+
+  /// True while a live-call `status()` is open (the [PollGuard] latch).
+  @visibleForTesting
+  bool get debugVoicePollInFlight => _voiceGuard.inFlight;
 
   bool _voicePollingActive = false;
   List<VoiceSessionRow> _liveCalls = const [];
