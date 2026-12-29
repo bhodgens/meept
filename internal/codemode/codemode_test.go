@@ -277,26 +277,31 @@ func TestTimeoutMidAwait(t *testing.T) {
 	}
 }
 
-// TestMemoryCap pins T5: an allocation-heavy script under a 64MB cap trips
-// the allocation-counting interrupt and aborts with a memory-cap error.
+// TestMemoryCap pins T5: an allocation-heavy script under a small counted
+// cap trips the allocation-counting interrupt and aborts with a
+// memory-cap error.
+//
+// The loop length and the cap are scaled TOGETHER so the trip is
+// deterministic instead of throughput-dependent: the instrumented
+// entrypoints count String(i) + push(str) = 2*len(str) bytes per
+// iteration, so a 64KB cap is crossed by roughly the first 10k iterations
+// of a 100k-iteration loop — a ~10x margin that still holds when the race
+// detector slows the VM by an order of magnitude. (The previous shape
+// counted ~65MB over 5M iterations, i.e. it only tripped if the loop
+// FINISHED before the 30s wall-clock cap — exactly what -race broke, so
+// the run failed with the deadline error instead of the memory cap.)
 func TestMemoryCap(t *testing.T) {
 	s, err := New(Options{
 		Timeout:     30 * time.Second,
-		MemoryLimit: 64 * 1024 * 1024,
+		MemoryLimit: 64 * 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	// Push 5M 10-char strings — the spike's allocation-heavy shape. Each
-	// push counts its arg bytes; 5M * 10 = 50MB of counted bytes plus
-	// overhead easily crosses a 64MB threshold when the instrumented
-	// push counts conservatively. Use a cap low enough to trip fast: we
-	// use the 64MB cap but the counter's 1:1 byte mapping means ~50MB
-	// of raw arg bytes alone is near it; push more to cross it.
 	res, _ := s.Execute(context.Background(), `
 		const arr = [];
-		for (let i = 0; i < 5000000; i++) {
+		for (let i = 0; i < 100000; i++) {
 			arr.push(String(i));
 		}
 		return arr.length;
@@ -309,6 +314,14 @@ func TestMemoryCap(t *testing.T) {
 	}
 	if !strings.Contains(res.Err, "memory cap") {
 		t.Fatalf("res.Err=%q, want it to name the memory cap", res.Err)
+	}
+	// The abort must come from the CONFIGURED threshold, not the wall-clock
+	// cap: pin both the sentinel and the byte limit it reports.
+	if strings.Contains(res.Err, "deadline exceeded") {
+		t.Fatalf("res.Err=%q names the deadline, not the memory cap — the cap did not trip in time", res.Err)
+	}
+	if !strings.Contains(res.Err, "65536 byte limit") {
+		t.Fatalf("res.Err=%q, want it to report the configured 65536 byte limit", res.Err)
 	}
 }
 
@@ -483,8 +496,17 @@ func TestAllToolsExposesCatalog(t *testing.T) {
 
 // TestBridgePerCallContextCancellation pins that a bridge ctx is cancelled
 // when the run is killed mid-tool (the spike case a).
+//
+// The cancellation is INITIATED synchronously (Execute's deferred cancel()
+// of the runCtx built from Options.Timeout fires before Execute returns,
+// and every per-call ctx is derived from it via
+// context.WithCancel(s.execCtxCopy()) in bridge.go toolFunc), but it is
+// OBSERVED asynchronously: the tool goroutine only reaches its select arm
+// when scheduled. So the assertion waits, bounded, for the observation —
+// reading a flag immediately after Execute returned asserted a scheduler
+// ordering the contract never promised.
 func TestBridgePerCallContextCancellation(t *testing.T) {
-	var cancelled atomic.Bool
+	cancelled := make(chan struct{}, 1)
 	s, err := New(Options{
 		Timeout: 200 * time.Millisecond,
 		Tools: []ToolBridge{
@@ -493,7 +515,10 @@ func TestBridgePerCallContextCancellation(t *testing.T) {
 				case <-time.After(2 * time.Second):
 					return "late", nil
 				case <-ctx.Done():
-					cancelled.Store(true)
+					select {
+					case cancelled <- struct{}{}:
+					default: // already signalled
+					}
 					return "", fmt.Errorf("tool cancelled: %w", ctx.Err())
 				}
 			}},
@@ -504,8 +529,11 @@ func TestBridgePerCallContextCancellation(t *testing.T) {
 	}
 	defer s.Close()
 	_, _ = s.Execute(context.Background(), `const out = await tools.slow({}); return out;`)
-	if !cancelled.Load() {
-		t.Fatalf("bridge ctx was not cancelled on the run timeout")
+	select {
+	case <-cancelled:
+		// The bridge saw its per-call ctx cancelled: the contract holds.
+	case <-time.After(2 * time.Second):
+		t.Fatalf("bridge ctx was not cancelled within 2s of the run timeout")
 	}
 }
 

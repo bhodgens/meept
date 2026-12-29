@@ -108,7 +108,10 @@ void main() {
   bool controlDisabled(WidgetTester tester, Finder finder) {
     for (final w in tester.widgetList(finder)) {
       if (w is TextField) return !(w.enabled ?? true);
-      if (w is TextFormField) return !(w.enabled ?? true);
+      // FormField.enabled is non-nullable (defaults to true), so there is
+      // no null fallback here: the `enabled: false` argument on a
+      // TextFormField lands on it.
+      if (w is TextFormField) return !w.enabled;
       if (w is IgnorePointer) return w.ignoring;
       if (w is AbsorbPointer) return w.absorbing;
     }
