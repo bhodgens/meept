@@ -1103,6 +1103,23 @@ void main() {
         find.byKey(const ValueKey('session-search')),
         reason: 'header search',
       );
+      expectMinTapTarget(
+        tester,
+        find.byKey(const ValueKey('session-new')),
+        reason: 'header new session',
+      );
+      expectMinTapTarget(
+        tester,
+        find.byKey(const ValueKey('session-column-collapse')),
+        reason: 'header collapse',
+      );
+      final filterButton = find.byKey(const ValueKey('session-filter-button'));
+      expect(
+        filterButton,
+        findsOneWidget,
+        reason: 'the compact header filter trigger exists (C4)',
+      );
+      expectMinTapTarget(tester, filterButton, reason: 'header filter button');
     });
 
     testWidgets('session column renders no explicit type below 11px (UX-12)', (

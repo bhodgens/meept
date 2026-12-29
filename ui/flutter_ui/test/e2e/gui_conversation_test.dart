@@ -3,7 +3,7 @@
 //
 // Pins GUI-C2 conversation geometry and R1/R2/R3:
 //   R1 composer spans 100% of the centre pane
-//   R2 conversation column is 84% of the centre pane, NO fixed cap
+//   R2 conversation column fills the centre pane, NO fixed cap
 //   R3 the chat header is a surface band, not a saturated accent fill
 //
 // RED state today: features/home/gui_shell.dart does not exist, so this file
@@ -154,24 +154,29 @@ void main() {
       );
     });
 
-    testWidgets('TestConversationColumnIsEightyFourPercent: the reading '
-        'column holds 0.84 x pane at 1440/1280/1024', (tester) async {
+    testWidgets('TestConversationColumnFillsCentrePane: column width and left '
+        'edge match the centre pane at 1440/1280/1024', (tester) async {
       await pumpShell(tester, daemon, size: const Size(1440, 900));
       await collapseDrawer(tester);
 
       for (final width in <double>[1440, 1280, 1024]) {
         await resize(tester, Size(width, 900));
 
-        final pane = tester.getSize(find.byKey(k('gui-centre-pane'))).width;
-        final column = tester
-            .getSize(find.byKey(k('conversation-column')))
-            .width;
+        final pane = tester.getRect(find.byKey(k('gui-centre-pane')));
+        final column = tester.getRect(find.byKey(k('conversation-column')));
         expect(
-          (column - pane * 0.84).abs(),
-          lessThanOrEqualTo(2),
+          (column.width - pane.width).abs(),
+          lessThanOrEqualTo(1),
           reason:
-              'R2/GUI-C2: conversation column is 84% of the centre pane '
-              'at $width wide (column $column, pane $pane)',
+              'C1: conversation column fills the centre pane width at $width '
+              'wide (column ${column.width}, pane ${pane.width})',
+        );
+        expect(
+          (column.left - pane.left).abs(),
+          lessThanOrEqualTo(1),
+          reason:
+              'C1: conversation column left edge matches the centre pane at '
+              '$width wide (column ${column.left}, pane ${pane.left})',
         );
       }
     });

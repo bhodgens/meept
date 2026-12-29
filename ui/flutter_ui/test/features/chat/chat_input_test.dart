@@ -448,10 +448,10 @@ void main() {
       await pumpBounded(tester);
 
       final textField = tester.widget<TextField>(find.byType(TextField));
-      // Owner ruling 2026-12-25 (second ruling): normal typing keeps the
-      // min/max auto-expand band (3..8); only expand mode lifts the cap.
+      // C2 (2026-12-29): default auto-expand band is 3..16; only expand mode
+      // lifts the cap.
       expect(textField.minLines, 3);
-      expect(textField.maxLines, 8);
+      expect(textField.maxLines, 16);
       // Cursor is transparent (custom terminal cursor used instead)
       expect(textField.cursorColor, Colors.transparent);
       expect(textField.cursorWidth, 0);
@@ -539,7 +539,7 @@ void main() {
       // Grow line by line (the way typing/shift+enter does — a single
       // >2-line replacement is the paste path, which deliberately stores a
       // `{paste:N}` chip instead). Six short lines: past the 3-line
-      // minimum, within the 8-line cap.
+      // minimum, within the 16-line cap.
       var text = 'line one';
       for (var i = 2; i <= 6; i++) {
         text = '$text\nline $i';
@@ -566,7 +566,11 @@ void main() {
     });
 
     testWidgets(
-      'owner ruling 2026-12-25: mode buttons read steer / verbose:<level>',
+      // C2 (2026-12-29): the mode controls are a vertical icon rail LEFT of
+      // the entry box. Each keyed control's render box is its 30x30 hit box,
+      // the three share one x column whose top sits within 1px of the entry
+      // box's top, and each is wrapped in a Tooltip with a non-empty message.
+      'composer icon rail: keys, 30x30 boxes, top-aligned column, tooltips',
       (tester) async {
         await tester.pumpWidget(
           _buildTestApp(
@@ -576,38 +580,63 @@ void main() {
         );
         await pumpBounded(tester);
 
-        expect(find.text('steer'), findsOneWidget);
-        expect(find.text('verbose:normal'), findsOneWidget);
-        expect(find.text('steer mode'), findsNothing);
-        expect(find.text('verbose normal'), findsNothing);
-      },
-    );
+        const names = <String>[
+          'composer-steer',
+          'composer-verbose',
+          'composer-tts',
+        ];
+        final fieldRect = tester.getRect(find.byType(TextField));
+        final rects = <String, Rect>{};
 
-    testWidgets(
-      // Owner ruling 2026-12-25 (second ruling): the steer / verbose:<level> /
-      // tts chips stack VERTICALLY in a narrow, hug-content, left-aligned
-      // column immediately LEFT of the text entry box — the chips' x-coords
-      // agree (a column) and each sits strictly left of the entry field.
-      'chips stack vertically left of the entry box',
-      (tester) async {
-        await tester.pumpWidget(
-          _buildTestApp(
-            child: const ChatInput(sessionId: 'test-session'),
-            agents: testAgents,
-          ),
+        for (final name in names) {
+          final finder = find.byKey(ValueKey(name));
+          expect(finder, findsOneWidget, reason: 'C2: $name key must exist');
+          expect(
+            tester.getSize(finder),
+            const Size(30, 30),
+            reason: 'C2: $name hit box is 30x30',
+          );
+          rects[name] = tester.getRect(finder);
+
+          final tooltips = <Tooltip>[
+            ...tester.widgetList<Tooltip>(
+              find.ancestor(of: finder, matching: find.byType(Tooltip)),
+            ),
+            ...tester.widgetList<Tooltip>(
+              find.descendant(of: finder, matching: find.byType(Tooltip)),
+            ),
+          ];
+          expect(
+            tooltips.any((t) => (t.message ?? '').trim().isNotEmpty),
+            isTrue,
+            reason:
+                'C2: $name must be wrapped in a Tooltip with a non-empty '
+                'message',
+          );
+        }
+
+        final steer = rects['composer-steer']!;
+        final verbose = rects['composer-verbose']!;
+        final tts = rects['composer-tts']!;
+
+        // One vertical column: x agrees, tops descend, and the rail top is
+        // within 1px of the entry box's top.
+        expect(steer.left, closeTo(verbose.left, 1.0));
+        expect(verbose.left, closeTo(tts.left, 1.0));
+        expect(
+          steer.top,
+          closeTo(fieldRect.top, 1.0),
+          reason:
+              'C2: icon rail top must align with the entry top '
+              '(rail ${steer.top}, entry ${fieldRect.top})',
         );
-        await pumpBounded(tester);
-
-        final fieldLeft = tester.getTopLeft(find.byType(TextField)).dx;
-        double chipX(String label) => tester.getTopLeft(find.text(label)).dx;
-        final steerX = chipX('steer');
-        final verboseX = chipX('verbose:normal');
-        final ttsX = chipX('tts');
-
-        // Same x = vertical stack; every chip is left of the entry field.
-        expect(steerX, closeTo(verboseX, 1.0));
-        expect(verboseX, closeTo(ttsX, 1.0));
-        expect(steerX, lessThan(fieldLeft));
+        expect(steer.top, lessThan(verbose.top));
+        expect(verbose.top, lessThan(tts.top));
+        expect(
+          tts.right,
+          lessThanOrEqualTo(fieldRect.left),
+          reason: 'C2: the icon rail sits left of the entry box',
+        );
       },
     );
 
@@ -629,19 +658,15 @@ void main() {
           .getTopLeft(find.byKey(const ValueKey('composer-send')))
           .dx;
 
-      // The entry must span everything between the chip column and the send
+      // The entry spans everything between the icon rail and the send
       // button: the only non-entry space is the 8px gutter before send.
       expect(sendBoxLeft - fieldRight, closeTo(8, 2.0));
-
-      final fieldLeft = tester.getTopLeft(find.byType(TextField)).dx;
-      final verboseRight = tester.getTopRight(find.text('verbose:normal')).dx;
-      expect(fieldLeft - verboseRight, closeTo(18, 4.0));
     });
 
     testWidgets(
-      // Owner ruling 2026-12-25 (second ruling): the expand caret appears
-      // ONLY when the text exceeds the visible area (beyond the 8-line
-      // maxLines cap) — a 4-line draft is inside the cap and shows none.
+      // C2 (2026-12-29): the expand caret appears ONLY when the text exceeds
+      // the visible area (beyond the 16-line maxLines cap) — a 2-line draft
+      // is inside the cap and shows none.
       'expand caret appears only when the content overflows',
       (tester) async {
         await tester.pumpWidget(
@@ -661,8 +686,8 @@ void main() {
           reason: 'short drafts must not show the caret',
         );
 
-        // Beyond the 8-line cap: caret appears.
-        final long = List.generate(12, (i) => 'line $i').join('\n');
+        // Beyond the 16-line cap: caret appears.
+        final long = List.generate(24, (i) => 'line $i').join('\n');
         await tester.enterText(find.byType(TextField), long);
         await pumpBounded(tester, frames: 8);
         expect(
@@ -695,12 +720,12 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        // Grow past the 8-line cap one newline at a time (addedLines == 2
+        // Grow past the 16-line cap one newline at a time (addedLines == 2
         // per step stays below the paste threshold).
         var text = 'line 0';
         await tester.enterText(find.byType(TextField), text);
         await pumpBounded(tester);
-        for (var i = 1; i <= 11; i++) {
+        for (var i = 1; i <= 17; i++) {
           text = '$text\nline $i';
           await tester.enterText(find.byType(TextField), text);
           await pumpBounded(tester, frames: 2);
@@ -716,8 +741,8 @@ void main() {
         await pumpBounded(tester, frames: 8);
         expect(
           tester.widget<TextField>(find.byType(TextField)).maxLines,
-          greaterThan(8),
-          reason: 'expand mode must lift the 8-line cap',
+          greaterThan(16),
+          reason: 'expand mode must lift the 16-line cap',
         );
         expect(
           tester.getSize(find.byType(TextField)).height,
@@ -730,8 +755,8 @@ void main() {
         await pumpBounded(tester, frames: 8);
         expect(
           tester.widget<TextField>(find.byType(TextField)).maxLines,
-          8,
-          reason: 'collapse must restore the 8-line cap',
+          16,
+          reason: 'collapse must restore the 16-line cap',
         );
         expect(
           tester.getSize(find.byType(TextField)).height,
@@ -759,8 +784,9 @@ void main() {
         await pumpBounded(tester, frames: 8);
         expect(find.byType(Scrollbar), findsNothing);
 
-        // Overflowing draft: a Scrollbar wraps the entry field.
-        final long = List.generate(16, (i) => 'line $i').join('\n');
+        // Overflowing draft (20 lines > 16-line cap): a Scrollbar wraps the
+        // entry field.
+        final long = List.generate(20, (i) => 'line $i').join('\n');
         await tester.enterText(find.byType(TextField), long);
         await pumpBounded(tester, frames: 8);
         expect(find.byType(Scrollbar), findsOneWidget);
@@ -1487,9 +1513,8 @@ void main() {
   });
 
   group('ChatInput - UX-4 / UX-11 composer affordances', () {
-    testWidgets('mode chips are 44px hit targets and keyboard activatable', (
-      tester,
-    ) async {
+    testWidgets('icon rail controls are 30px hit targets and keyboard '
+        'activatable', (tester) async {
       await tester.pumpWidget(
         _buildTestApp(
           child: const ChatInput(sessionId: 'test-session'),
@@ -1502,16 +1527,23 @@ void main() {
       );
       final notifier = container.read(chatProvider('test-session').notifier);
 
-      for (final label in ['steer', 'verbose:normal', 'tts']) {
-        final chip = find
-            .ancestor(of: find.text(label), matching: find.byType(InkWell))
-            .first;
-        final size = tester.getSize(chip);
-        expect(size.height, greaterThanOrEqualTo(44), reason: '$label height');
-        expect(size.width, greaterThanOrEqualTo(44), reason: '$label width');
+      for (final name in [
+        'composer-steer',
+        'composer-verbose',
+        'composer-tts',
+      ]) {
+        final control = find.byKey(ValueKey(name));
+        expect(control, findsOneWidget, reason: 'C2: $name key must exist');
+        expect(
+          tester.getSize(control),
+          const Size(30, 30),
+          reason: 'C2: $name hit box is 30x30',
+        );
       }
 
-      Focus.of(tester.element(find.text('steer'))).requestFocus();
+      Focus.of(
+        tester.element(find.byKey(const ValueKey('composer-steer'))),
+      ).requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await pumpBounded(tester);

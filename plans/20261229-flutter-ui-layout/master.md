@@ -194,8 +194,8 @@ Rule (canon C1-Trace): every user requirement maps to a plan element that integr
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-chat-tests | PENDING | 0 | |
-| 00T-gate-shell-sidebar-tests | PENDING | 0 | |
+| 00T-gate-chat-tests | TESTS_VALIDATED | 1 | RED confirmed in worktree: column width, icon rail keys, maxLines 16 (5 failures) |
+| 00T-gate-shell-sidebar-tests | TESTS_VALIDATED | 1 | RED confirmed in worktree: strip widths 22, drawer collapse key, C4 header (11 failures) |
 | 01-chat-column | PENDING | 0 | |
 | 02-composer-icon-rail | PENDING | 0 | |
 | 03-drawer-collapse | PENDING | 0 | |

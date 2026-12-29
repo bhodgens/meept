@@ -269,12 +269,13 @@ void main() {
       expect(
         rects.any(
           (r) =>
-              r.left == kRailWidthCompact + kContextColumnWidth &&
+              r.width == 22 &&
+              r.right <= kRailWidthCompact + kContextColumnWidth &&
               r.height > 100,
         ),
         isTrue,
         reason:
-            'collapse chevron must sit on the column edge '
+            'collapse chevron must be a 22px hit strip inside the column edge '
             '(${kRailWidthCompact + kContextColumnWidth}); rects=$rects',
       );
     });
@@ -293,7 +294,8 @@ void main() {
       expect(
         rects.any(
           (r) =>
-              r.left == kRailWidthExpanded + kContextColumnWidth &&
+              r.width == 22 &&
+              r.right <= kRailWidthExpanded + kContextColumnWidth &&
               r.height > 100,
         ),
         isTrue,
@@ -483,11 +485,13 @@ void main() {
       );
       final reopen = find.byKey(const ValueKey('session-column-reopen'));
       expect(reopen, findsOneWidget);
+      final reopenRect = tester.getRect(reopen.last);
       expect(
-        tester.getRect(reopen.last).left,
-        kRailWidthExpanded,
-        reason: 'reopen chevron sits at the rail edge',
+        reopenRect.width,
+        22,
+        reason: 'the reopen chevron hit strip is narrowed to 22px (C3)',
       );
+      expect(reopenRect.height, greaterThan(100));
 
       await tester.tap(reopen.last);
       await tester.pump();
@@ -508,9 +512,12 @@ void main() {
       await tester.pump();
       expect(container.read(guiDrawerOpenProvider), isTrue);
       expect(container.read(guiColumnOpenProvider), isFalse);
+      final reopen = find.byKey(const ValueKey('session-column-reopen'));
+      expect(reopen, findsOneWidget);
       expect(
-        find.byKey(const ValueKey('session-column-reopen')),
-        findsOneWidget,
+        tester.getRect(reopen.last).width,
+        22,
+        reason: 'the yielded column reopen strip keeps the 22px hit width',
       );
     });
   });
