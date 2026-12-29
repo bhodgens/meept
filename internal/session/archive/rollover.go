@@ -64,6 +64,7 @@ func (m *Manager) Rollover(ctx context.Context, opts RolloverOptions) (*Rollover
 		Rolled:   []string{},
 		Skipped:  []string{},
 		Archives: map[string]int{},
+		Pruned:   []string{},
 	}
 	eligible, err := m.Eligible(ctx, opts)
 	if err != nil {
@@ -89,10 +90,17 @@ func (m *Manager) Rollover(ctx context.Context, opts RolloverOptions) (*Rollover
 	if len(eligible) == 0 {
 		return report, nil
 	}
+	if m.opts.PruneInsteadOfArchive {
+		return m.rolloverPrune(ctx, eligible, opts, report)
+	}
 
-	candidates, err := m.loadCandidates(ctx, eligible)
+	candidates, unitSkipped, err := m.loadCandidates(ctx, eligible)
 	if err != nil {
 		return nil, err
+	}
+	if len(unitSkipped) > 0 {
+		report.Skipped = append(report.Skipped, unitSkipped...)
+		report.Skipped = sortedStrings(report.Skipped)
 	}
 
 	if opts.DryRun {
@@ -157,29 +165,187 @@ func (m *Manager) Rollover(ctx context.Context, opts RolloverOptions) (*Rollover
 	return report, nil
 }
 
+// rolloverPrune implements R7 (prune_instead_of_archive): every eligible
+// session is deleted from hot in one transaction (aggregate + collection
+// membership rows), no ledger row and no archive file is written, and the id
+// lands in report.Pruned. DryRun reports the planned ids without writing.
+func (m *Manager) rolloverPrune(ctx context.Context, eligible []string, opts RolloverOptions, report *RolloverReport) (*RolloverReport, error) {
+	if opts.DryRun {
+		report.Pruned = append(report.Pruned, eligible...)
+		report.Pruned = sortedStrings(report.Pruned)
+		return report, nil
+	}
+	for _, id := range eligible {
+		if err := m.pruneSession(ctx, id); err != nil {
+			return report, fmt.Errorf("archive: prune %s: %w", id, err)
+		}
+		report.Pruned = append(report.Pruned, id)
+	}
+	report.Pruned = sortedStrings(report.Pruned)
+	return report, nil
+}
+
+// pruneSession deletes one session's hot aggregate and its collection
+// membership rows in a single hot transaction.
+func (m *Manager) pruneSession(ctx context.Context, sessionID string) error {
+	tx, err := m.hotDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("archive: begin prune tx: %w", err)
+	}
+	defer func() {
+		if rErr := tx.Rollback(); rErr != nil && !errors.Is(rErr, sql.ErrTxDone) {
+			logDebug("archive: rollback prune tx", "error", rErr)
+		}
+	}()
+	if err := deleteAggregateTx(ctx, tx, sessionID); err != nil {
+		return err
+	}
+	if err := deleteCollectionMembershipTx(ctx, tx, sessionID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("archive: commit prune tx: %w", err)
+	}
+	return nil
+}
+
+// deleteCollectionMembershipTx removes a deleted session's membership rows so
+// a pruned session leaves no dangling member id. Collections themselves are
+// never deleted here.
+func deleteCollectionMembershipTx(ctx context.Context, tx *sql.Tx, sessionID string) error {
+	ok, err := tableExists(ctx, tx, "session_collection_members")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM session_collection_members WHERE session_id = ?`, sessionID); err != nil {
+		return fmt.Errorf("archive: delete collection memberships for %s: %w", sessionID, err)
+	}
+	return nil
+}
+
 // loadCandidates resolves each eligible id to its bucket file. Eligible has
 // already validated parseability; a parse error here is a real error.
-func (m *Manager) loadCandidates(ctx context.Context, ids []string) ([]candidate, error) {
-	out := make([]candidate, 0, len(ids))
+//
+// With RollTogether enabled (R6), eligible collection members are grouped by
+// roll unit (the union of their collections). A unit rolls only when EVERY
+// member of the unit is eligible this run, and all its members share the
+// archive file of the newest member's UTC month; otherwise the whole unit is
+// skipped (all its member ids are returned as skipped). Members of no
+// collection keep their own last_activity bucket.
+func (m *Manager) loadCandidates(ctx context.Context, ids []string) ([]candidate, []string, error) {
+	byID := make(map[string]candidate, len(ids))
+	order := make([]string, 0, len(ids))
 	for _, id := range ids {
 		var lastActivity string
 		err := m.hotDB.QueryRowContext(ctx, `SELECT COALESCE(last_activity, '') FROM sessions WHERE id = ?`, id).Scan(&lastActivity)
 		if err != nil {
-			return nil, fmt.Errorf("archive: load session %s: %w", id, err)
+			return nil, nil, fmt.Errorf("archive: load session %s: %w", id, err)
 		}
 		at, err := parseActivityTime(lastActivity)
 		if err != nil {
-			return nil, fmt.Errorf("archive: session %s last_activity: %w", id, err)
+			return nil, nil, fmt.Errorf("archive: session %s last_activity: %w", id, err)
 		}
 		base := archiveFileName(at)
-		out = append(out, candidate{
+		byID[id] = candidate{
 			id:           id,
 			lastActivity: at,
 			archiveFile:  base,
 			archivePath:  filepath.Join(m.archiveDir, base),
-		})
+		}
+		order = append(order, id)
 	}
-	return out, nil
+
+	out := make([]candidate, 0, len(order))
+	if !m.opts.RollTogether {
+		for _, id := range order {
+			out = append(out, byID[id])
+		}
+		return out, nil, nil
+	}
+
+	byCollection, err := m.collectionMembers(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(byCollection) == 0 {
+		for _, id := range order {
+			out = append(out, byID[id])
+		}
+		return out, nil, nil
+	}
+	eligible := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		eligible[id] = true
+	}
+	handled := map[string]bool{}
+	unitSkipped := map[string]bool{}
+	var skipped []string
+	unitBase := map[string]string{}
+	for _, unit := range rollUnits(byCollection) {
+		anyEligible := false
+		for _, sid := range unit {
+			if eligible[sid] {
+				anyEligible = true
+				break
+			}
+		}
+		if !anyEligible {
+			continue
+		}
+		allEligible := true
+		var newest time.Time
+		haveNewest := false
+		for _, sid := range unit {
+			if !eligible[sid] {
+				allEligible = false
+				break
+			}
+			c, ok := byID[sid]
+			if !ok {
+				allEligible = false
+				break
+			}
+			if !haveNewest || c.lastActivity.After(newest) {
+				newest = c.lastActivity
+				haveNewest = true
+			}
+		}
+		if !allEligible {
+			for _, sid := range unit {
+				skipped = append(skipped, sid)
+				unitSkipped[sid] = true
+			}
+			continue
+		}
+		base := archiveFileName(newest)
+		for _, sid := range unit {
+			unitBase[sid] = base
+			handled[sid] = true
+		}
+	}
+
+	for _, id := range order {
+		if unitSkipped[id] {
+			continue
+		}
+		if !handled[id] {
+			out = append(out, byID[id])
+			continue
+		}
+		c, ok := byID[id]
+		if !ok {
+			continue
+		}
+		if base, inUnit := unitBase[id]; inUnit {
+			c.archiveFile = base
+			c.archivePath = filepath.Join(m.archiveDir, base)
+		}
+		out = append(out, c)
+	}
+	return out, sortedStrings(skipped), nil
 }
 
 // rolloverSession performs one session's crash-safe move:
