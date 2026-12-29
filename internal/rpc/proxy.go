@@ -241,6 +241,19 @@ func (p *ProxyHandler) RegisterProxyMethods(server *Server) {
 	server.RegisterHandler("session.branches.list", p.makeProxy("session.branches.list", "session.result", 10*time.Second))
 	server.RegisterHandler("session.fork", p.makeProxy("session.fork", "session.result", 20*time.Second))
 	server.RegisterHandler("session.tree.get", p.makeProxy("session.tree.get", "session.result", 10*time.Second))
+	// Session collections (session-collections C4): the session handler
+	// subscribes these topics and answers on session.result like every other
+	// session.* proxy. The session handler marshals failures as an
+	// {"error": "..."} payload on session.result, so these use
+	// sessionErrorProxy to promote that envelope to a Go error and give RPC
+	// callers a real JSON-RPC error response.
+	server.RegisterHandler("session.collection.list", p.sessionErrorProxy("session.collection.list", "session.result", 10*time.Second))
+	server.RegisterHandler("session.collection.get", p.sessionErrorProxy("session.collection.get", "session.result", 10*time.Second))
+	server.RegisterHandler("session.collection.create", p.sessionErrorProxy("session.collection.create", "session.result", 10*time.Second))
+	server.RegisterHandler("session.collection.update", p.sessionErrorProxy("session.collection.update", "session.result", 10*time.Second))
+	server.RegisterHandler("session.collection.delete", p.sessionErrorProxy("session.collection.delete", "session.result", 10*time.Second))
+	server.RegisterHandler("session.collection.add_member", p.sessionErrorProxy("session.collection.add_member", "session.result", 10*time.Second))
+	server.RegisterHandler("session.collection.remove_member", p.sessionErrorProxy("session.collection.remove_member", "session.result", 10*time.Second))
 
 	// Task methods
 	server.RegisterHandler("task.create", p.makeProxy("task.create", "task.result", 10*time.Second))
@@ -297,6 +310,28 @@ func (p *ProxyHandler) RegisterProxyMethods(server *Server) {
 	server.RegisterHandler("bus.subscribe", p.handleBusSubscribe)
 	server.RegisterHandler("bus.poll", p.handleBusPoll)
 	server.RegisterHandler("bus.unsubscribe", p.handleBusUnsubscribe)
+}
+
+// sessionErrorProxy is makeProxy plus promotion of the session handler's
+// error envelope: sendResponse marshals a failed session.* call as
+// {"error": "..."} on session.result, which makeProxy would hand back as a
+// successful result. Collection RPC callers (C4) expect a JSON-RPC error, so
+// the envelope becomes a Go error here. Successful payloads pass through
+// unchanged.
+func (p *ProxyHandler) sessionErrorProxy(requestTopic, responseTopic string, timeout time.Duration) Handler {
+	base := p.makeProxy(requestTopic, responseTopic, timeout)
+	return func(ctx context.Context, params json.RawMessage) (any, error) {
+		result, err := base(ctx, params)
+		if err != nil {
+			return nil, err
+		}
+		if m, ok := result.(map[string]any); ok {
+			if raw, has := m["error"]; has && raw != nil {
+				return nil, fmt.Errorf("%v", raw)
+			}
+		}
+		return result, nil
+	}
 }
 
 // makeProxy creates a handler that forwards to requestTopic and waits on responseTopic.

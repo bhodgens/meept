@@ -24,6 +24,7 @@ import (
 const (
 	defaultGraceDays     = 45
 	defaultColdGraceDays = 365
+	defaultKeepHotDays   = 90
 
 	archiveFormatVersion = "1"
 	archiveSource        = "meept-session-rollover"
@@ -52,6 +53,21 @@ type Options struct {
 	// (parks.db lives outside the session store; nil means none).
 	ParkedTurns func(ctx context.Context, sessionID string) (bool, error)
 
+	// KeepHotDays is the collection-member hot-retention override in days
+	// after last activity (0 -> 90 default). Applies only when
+	// NeverArchiveHot is false.
+	KeepHotDays int
+	// NeverArchiveHot marks collection members ineligible (never archived
+	// or pruned). Effective value (zero value false).
+	NeverArchiveHot bool
+	// RollTogether rolls a whole collection into one archive file bucketed
+	// by the newest member's UTC month when every member is eligible.
+	// Effective value (zero value false).
+	RollTogether bool
+	// PruneInsteadOfArchive deletes eligible sessions from hot storage
+	// instead of writing archive files.
+	PruneInsteadOfArchive bool
+
 	// AutoThaw is the facade's auto-thaw toggle (leaf 02).
 	AutoThaw bool
 	// SearchArchives is the facade's archive search fan-out toggle (leaf 02).
@@ -70,6 +86,7 @@ type RolloverReport struct {
 	Skipped  []string       `json:"skipped"`        // requested ids that were not eligible/claimed
 	Archives map[string]int `json:"archives"`       // archive file base name -> sessions in it after run
 	Bytes    int64          `json:"bytes_archived"` // bytes written to archive files
+	Pruned   []string       `json:"pruned"`         // session ids deleted by the prune path
 }
 
 // RecoverReport is the outcome of a Recover call.
@@ -130,6 +147,9 @@ func NewManagerWithOptions(hot *session.SQLiteStore, archiveDir string, opts Opt
 	}
 	if opts.ColdGraceDays <= 0 {
 		opts.ColdGraceDays = defaultColdGraceDays
+	}
+	if opts.KeepHotDays <= 0 {
+		opts.KeepHotDays = defaultKeepHotDays
 	}
 
 	m := &Manager{

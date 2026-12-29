@@ -609,6 +609,33 @@ type AgingConfig struct {
 	AutoThaw bool `json:"auto_thaw" toml:"auto_thaw"`
 	// IntervalHours is the maintenance ticker period in hours.
 	IntervalHours int `json:"interval_hours" toml:"interval_hours"`
+	// KeepHotDays is the collection-member hot-retention override in days
+	// after last activity (default 90). Members are eligible at
+	// last_activity + keep_hot_days; archived/cold grace do not apply to
+	// members. Ignored while NeverArchiveHot is effectively true.
+	KeepHotDays int `json:"keep_hot_days" toml:"keep_hot_days"`
+	// NeverArchiveHot keeps collection members hot: they are never archived
+	// or pruned. nil means true (the default).
+	NeverArchiveHot *bool `json:"never_archive_hot,omitempty" toml:"never_archive_hot,omitempty"`
+	// RollTogether moves all members of a collection into ONE archive file
+	// bucketed by the newest member's UTC month, only when every member is
+	// eligible this run. nil means true (the default).
+	RollTogether *bool `json:"roll_together,omitempty" toml:"roll_together,omitempty"`
+	// PruneInsteadOfArchive deletes eligible sessions from hot storage
+	// instead of writing archive files (default false).
+	PruneInsteadOfArchive bool `json:"prune_instead_of_archive" toml:"prune_instead_of_archive"`
+}
+
+// EffectiveNeverArchiveHot resolves the never_archive_hot knob: nil pointer
+// means true (the default), an explicit pointer value wins.
+func (a AgingConfig) EffectiveNeverArchiveHot() bool {
+	return a.NeverArchiveHot == nil || *a.NeverArchiveHot
+}
+
+// EffectiveRollTogether resolves the roll_together knob: nil pointer means
+// true (the default), an explicit pointer value wins.
+func (a AgingConfig) EffectiveRollTogether() bool {
+	return a.RollTogether == nil || *a.RollTogether
 }
 
 // NormalizeSessionAgingDefaults restores zero-valued aging knobs to their
@@ -627,6 +654,9 @@ func NormalizeSessionAgingDefaults(a *AgingConfig) {
 	if a.IntervalHours == 0 {
 		a.IntervalHours = 24
 	}
+	if a.KeepHotDays == 0 {
+		a.KeepHotDays = 90
+	}
 }
 
 // ValidateSessionAging checks the [session.aging] block at the load boundary:
@@ -644,6 +674,9 @@ func ValidateSessionAging(s *SessionConfig) error {
 	}
 	if a.IntervalHours < 0 {
 		return fmt.Errorf("session.aging.interval_hours: must be non-negative (got %d)", a.IntervalHours)
+	}
+	if a.KeepHotDays < 0 {
+		return fmt.Errorf("session.aging.keep_hot_days: must be non-negative (got %d)", a.KeepHotDays)
 	}
 	if a.GraceDays >= a.ColdGraceDays {
 		return fmt.Errorf("session.aging: grace_days (%d) must be less than cold_grace_days (%d)", a.GraceDays, a.ColdGraceDays)

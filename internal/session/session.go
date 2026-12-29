@@ -954,6 +954,7 @@ func (s *MemoryStore) Delete(id string) bool {
 
 	delete(s.sessions, id)
 	delete(s.messages, id)
+	s.removeSessionCollectionMembers(id)
 	// Collect the hook fire under the lock; invoke AFTER unlock (repo
 	// invariant: never hold a mutex across the hook call).
 	fires := s.collectLockedWithAlternate(s.logger, SessionEventDelete, id, conversationID)
@@ -2328,6 +2329,15 @@ func NewHandler(store Store, msgBus *bus.MessageBus, logger *slog.Logger, opts .
 		"session.thread.switch":  h.handleThreadSwitch,
 		"session.thread.current": h.handleThreadCurrent,
 		"session.thread.delete":  h.handleThreadDelete,
+
+		// Session collections (session-collections C4)
+		"session.collection.list":          h.onCollectionList,
+		"session.collection.get":           h.onCollectionGet,
+		"session.collection.create":        h.onCollectionCreate,
+		"session.collection.update":        h.onCollectionUpdate,
+		"session.collection.delete":        h.onCollectionDelete,
+		"session.collection.add_member":    h.onCollectionAddMember,
+		"session.collection.remove_member": h.onCollectionRemoveMember,
 	}
 
 	for topic, callback := range topics {
@@ -2540,6 +2550,21 @@ func (h *Handler) handleMessage(topic string, msg *models.BusMessage) {
 		response, err = h.handleSetLastUserMessage(msg)
 	case "session.set_end_reason":
 		response, err = h.handleSetEndReason(msg)
+	// Session collections (session-collections C4)
+	case "session.collection.list":
+		response, err = h.handleCollectionList(msg)
+	case "session.collection.get":
+		response, err = h.handleCollectionGet(msg)
+	case "session.collection.create":
+		response, err = h.handleCollectionCreate(msg)
+	case "session.collection.update":
+		response, err = h.handleCollectionUpdate(msg)
+	case "session.collection.delete":
+		response, err = h.handleCollectionDelete(msg)
+	case "session.collection.add_member":
+		response, err = h.handleCollectionAddMember(msg)
+	case "session.collection.remove_member":
+		response, err = h.handleCollectionRemoveMember(msg)
 	// Thread operations
 	case "session.thread.new":
 		response, err = h.handleThreadNewMsg(msg)

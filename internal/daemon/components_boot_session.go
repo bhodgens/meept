@@ -112,10 +112,14 @@ func stageS12SessionStore(c *Components, cfg *config.Config, logger *slog.Logger
 		agingCfg := cfg.Session.Aging
 		archiveDir := agingCfg.ResolveArchiveDir(cfg.Daemon.DataDir)
 		archiveOpts := archive.Options{
-			GraceDays:      agingCfg.GraceDays,
-			ColdGraceDays:  agingCfg.ColdGraceDays,
-			AutoThaw:       agingCfg.AutoThaw,
-			SearchArchives: agingCfg.SearchArchives,
+			GraceDays:             agingCfg.GraceDays,
+			ColdGraceDays:         agingCfg.ColdGraceDays,
+			KeepHotDays:           agingCfg.KeepHotDays,
+			NeverArchiveHot:       agingCfg.EffectiveNeverArchiveHot(),
+			RollTogether:          agingCfg.EffectiveRollTogether(),
+			PruneInsteadOfArchive: agingCfg.PruneInsteadOfArchive,
+			AutoThaw:              agingCfg.AutoThaw,
+			SearchArchives:        agingCfg.SearchArchives,
 		}
 		var selectedStore session.Store = sessionStore
 		c.SessionAgingConfig = agingCfg
@@ -134,6 +138,10 @@ func stageS12SessionStore(c *Components, cfg *config.Config, logger *slog.Logger
 				"enabled", agingCfg.Enabled,
 				"grace_days", agingCfg.GraceDays,
 				"cold_grace_days", agingCfg.ColdGraceDays,
+				"keep_hot_days", archiveOpts.KeepHotDays,
+				"never_archive_hot", archiveOpts.NeverArchiveHot,
+				"roll_together", archiveOpts.RollTogether,
+				"prune_instead_of_archive", archiveOpts.PruneInsteadOfArchive,
 				"auto_thaw", agingCfg.AutoThaw,
 				"search_archives", agingCfg.SearchArchives,
 				"interval_hours", agingCfg.IntervalHours)

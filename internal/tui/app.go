@@ -456,6 +456,8 @@ func NewApp(socketPath string, cwd string) *App {
 	// cycle keys are config-overridable (keybindings.sessions).
 	app.sessions.SetViewKeys(clientConfig.Keybindings.Sessions.OriginFilter,
 		clientConfig.Keybindings.Sessions.GroupMode)
+	// session-collections C5: the sessions lane toggle key is config-overridable.
+	app.sessions.SetLaneKey(clientConfig.Keybindings.Sessions.Lane)
 
 	// Create modals
 	app.commandPalette = CommandPaletteModal(styles, clientConfig)
@@ -2732,6 +2734,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 
+	case models.ClearStatusMessageMsg:
+		// Deliberate navigation (e.g. picking a collection filter) clears a
+		// stale transient status banner immediately.
+		a.statusMessage = ""
+		return a, nil
+
 	case ACPPermissionResolveResultMsg:
 		// Relay answer RPC outcome (acp-human-permission-relay leaf 04).
 		return a, a.handleACPPermissionResolveResult(msg)
@@ -3748,7 +3756,15 @@ func (a *App) renderHeader() string {
 
 	// Build header content
 	var content string
+	filterName := ""
+	if a.currentView == ViewSessions && a.sessions != nil {
+		filterName = a.sessions.ActiveCollectionFilterName()
+	}
 	switch {
+	case filterName != "":
+		// C5: while the sessions feed is filtered to a collection, name the
+		// filter (not the active session, which may not be a member).
+		content = "collection: " + filterName
 	case sessionName != "" && desc != "":
 		// Both name and description
 		maxDescWidth := width - len(sessionName) - 5

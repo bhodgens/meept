@@ -231,6 +231,71 @@ Message ids are remapped inside the transaction (parent links, tool calls
 `parent_message_id` are preserved verbatim while `children_ids` is derived and
 ignored.
 
+## Collections
+
+Named retention groups over sessions ("collection"). A collection is owner-scoped
+and carries an ordered membership list; the data model and store live in
+`internal/session/collections*.go` (C1). Collections are the retention surface:
+collection members are kept hot / roll together by the aging knobs documented in
+`docs/workflows/archive.md`.
+
+### Data model
+
+- Collection JSON keys: `id` (`coll-` prefix), `owner_id`, `name`, `description`,
+  `created_at`, `updated_at`, `member_ids` (ordered by position).
+- CollectionMember JSON keys: `collection_id`, `session_id`, `position`, `note`,
+  `added_at`, `added_by`.
+- Names are trimmed; empty/whitespace names are rejected. Duplicate
+  `(owner_id, name)` is an error. Deleting a session removes its membership rows
+  but never deletes collections; deleting a collection never touches sessions.
+
+### RPC (`session.collection.*`)
+
+Registered in the session handler map (`internal/session/session.go` handler
+map + dispatch switch; handlers in `internal/session/collections_handler.go`)
+and proxied over `session.result` in `internal/rpc/proxy.go`:
+
+| topic | params | result |
+|-------|--------|--------|
+| `session.collection.list` | `{owner_id?}` | `{collections: [Collection]}` (`owner_id` `""` = all owners) |
+| `session.collection.get` | `{collection_id}` | `{collection: Collection, members: [CollectionMember]}` |
+| `session.collection.create` | `{name, description?, owner_id?, session_ids?}` | `{collection: Collection}` (members added in order, `added_by` = `owner_id` or `""`, `note` `""`) |
+| `session.collection.update` | `{collection_id, name?, description?}` | `{collection: Collection}` (absent field left unchanged) |
+| `session.collection.delete` | `{collection_id}` | `{}` |
+| `session.collection.add_member` | `{collection_id, session_id, note?}` | `{collection: Collection}` |
+| `session.collection.remove_member` | `{collection_id, session_id}` | `{collection: Collection}` |
+
+Owner scoping rule: the bus `BusMessage` carries no identity, so RPC `owner_id`
+is EXPLICIT only — `list` with `owner_id: ""` returns every owner's collections
+(same posture as the legacy unfiltered `session.list`). Errors wrap the store
+sentinels (`session.ErrCollectionNotFound`, `session.ErrCollectionNameTaken`)
+with `%w`, so unknown ids error with "collection not found" and duplicates with
+"collection name already exists"; an empty name is a plain error.
+
+### HTTP (`/api/v1/session-collections`)
+
+Routes registered in `internal/comm/http/server.go`; handlers in
+`internal/comm/http/collections_handlers.go` reach the session store directly
+through `ServiceRegistry.SessionStore`:
+
+| route | body | response |
+|-------|------|----------|
+| `GET /api/v1/session-collections` | — | `200 {collections: [Collection]}` |
+| `POST /api/v1/session-collections` | `{name, description?, session_ids?, owner_id?}` | `201 Collection` |
+| `GET /api/v1/session-collections/{id}` | — | `200 {collection: Collection, members: [CollectionMember]}` |
+| `PATCH /api/v1/session-collections/{id}` | `{name?, description?}` | `200 Collection` |
+| `DELETE /api/v1/session-collections/{id}` | — | `200 {}` |
+| `POST /api/v1/session-collections/{id}/members` | `{session_id, note?}` | `200 Collection` |
+| `DELETE /api/v1/session-collections/{id}/members/{session_id}` | — | `200 Collection` |
+
+Owner scoping: `IdentityFromContext` stamps/strips ownership when a principal is
+present (list is scoped to the caller's user id; create ignores the body
+`owner_id` in multi-user mode — same posture as `handleSessionCreate`); legacy
+mode (no identity) uses `owner_id` `""` = all owners.
+
+Error mapping (via `errors.Is`): `session.ErrCollectionNotFound` → `404`,
+`session.ErrCollectionNameTaken` → `409`, empty/whitespace name → `400`.
+
 ---
 
 *Updated with Global Semantic Search spec and soft-archive feature.*

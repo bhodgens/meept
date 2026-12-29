@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/api_models.dart';
+import '../models/collection.dart';
 import 'sdk_client.dart';
 import 'websocket_service.dart';
 
@@ -78,12 +80,20 @@ class SessionState {
   /// Current group-mode axis: 'project' | 'employee' | 'agent'.
   final String groupMode;
 
+  /// Session collections loaded from `GET /api/v1/session-collections`.
+  final List<Collection> collections;
+
+  /// Collection whose members currently filter the session feed (null = all).
+  final String? activeCollectionId;
+
   const SessionState({
     this.sessions = const [],
     this.isLoading = false,
     this.error,
     this.originFilter = 'all',
     this.groupMode = 'project',
+    this.collections = const [],
+    this.activeCollectionId,
   });
 
   SessionState copyWith({
@@ -92,6 +102,8 @@ class SessionState {
     Object? error = _unset,
     String? originFilter,
     String? groupMode,
+    List<Collection>? collections,
+    Object? activeCollectionId = _unset,
   }) {
     return SessionState(
       sessions: sessions ?? this.sessions,
@@ -99,6 +111,10 @@ class SessionState {
       error: identical(error, _unset) ? this.error : error as String?,
       originFilter: originFilter ?? this.originFilter,
       groupMode: groupMode ?? this.groupMode,
+      collections: collections ?? this.collections,
+      activeCollectionId: identical(activeCollectionId, _unset)
+          ? this.activeCollectionId
+          : activeCollectionId as String?,
     );
   }
 }
@@ -184,8 +200,20 @@ class SessionNotifier extends StateNotifier<SessionState> {
     state = state.copyWith(isLoading: true, error: null);
     try {
       final sessions = await _fetchFiltered(state.originFilter);
+      // Collections ride along with the session load so chips render on the
+      // first frame and the collections lane is populated when opened. A
+      // collections failure degrades to the cached list (never fails the
+      // session load — older daemons have no collections route).
+      List<Collection>? collections;
+      try {
+        collections = await sdkClient.listCollections();
+      } catch (_) {}
       if (!mounted) return;
-      state = state.copyWith(sessions: sessions, isLoading: false);
+      state = state.copyWith(
+        sessions: sessions,
+        collections: collections ?? state.collections,
+        isLoading: false,
+      );
     } catch (e) {
       if (!mounted) return;
       state = state.copyWith(isLoading: false, error: e.toString());
@@ -406,6 +434,150 @@ class SessionNotifier extends StateNotifier<SessionState> {
       state = _withArchiveFlag(state, sessionId, archived: false);
     } catch (e) {
       state = state.copyWith(error: e.toString());
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Session collections (plan 20261228-collections, master C4/C5)
+  // -------------------------------------------------------------------------
+
+  /// Reload the collections list from the daemon. Failures keep the cached
+  /// list so the lane and chips degrade instead of blanking.
+  Future<void> loadCollections() async {
+    try {
+      final collections = await sdkClient.listCollections();
+      if (!mounted) return;
+      state = state.copyWith(collections: collections);
+    } catch (e) {
+      // Degrade to the cached list; surface in the collections error slot is
+      // not required for the feed, so keep session state untouched.
+      debugPrint('[session-notifier] loadCollections: $e');
+    }
+  }
+
+  /// Create a collection; on success it is appended to state and returned.
+  /// On failure state.error carries the message and null is returned.
+  Future<Collection?> createCollection({
+    required String name,
+    String description = '',
+    List<String> sessionIds = const <String>[],
+  }) async {
+    try {
+      final created = await sdkClient.createCollection(
+        name: name,
+        description: description,
+        sessionIds: sessionIds,
+      );
+      if (!mounted) return created;
+      state = state.copyWith(
+        collections: [...state.collections, created],
+        error: null,
+      );
+      return created;
+    } catch (e) {
+      if (mounted) state = state.copyWith(error: e.toString());
+      return null;
+    }
+  }
+
+  /// Update a collection's name/description in place.
+  Future<void> updateCollection(
+    String collectionId, {
+    String? name,
+    String? description,
+  }) async {
+    try {
+      final updated = await sdkClient.updateCollection(
+        collectionId,
+        name: name,
+        description: description,
+      );
+      if (!mounted) return;
+      final next = state.collections
+          .map((c) => c.id == collectionId ? updated : c)
+          .toList(growable: false);
+      state = state.copyWith(collections: next, error: null);
+    } catch (e) {
+      if (mounted) state = state.copyWith(error: e.toString());
+    }
+  }
+
+  /// Delete a collection; clears the active filter when it pointed at it.
+  Future<void> deleteCollection(String collectionId) async {
+    try {
+      await sdkClient.deleteCollection(collectionId);
+      if (!mounted) return;
+      state = state.copyWith(
+        collections: state.collections
+            .where((c) => c.id != collectionId)
+            .toList(growable: false),
+        activeCollectionId: state.activeCollectionId == collectionId
+            ? null
+            : state.activeCollectionId,
+        error: null,
+      );
+    } catch (e) {
+      if (mounted) state = state.copyWith(error: e.toString());
+    }
+  }
+
+  /// Add a session to a collection.
+  Future<void> addCollectionMember(
+    String collectionId,
+    String sessionId, {
+    String? note,
+  }) async {
+    try {
+      final updated = await sdkClient.addCollectionMember(
+        collectionId,
+        sessionId,
+        note: note,
+      );
+      if (!mounted) return;
+      _replaceCollection(updated);
+    } catch (e) {
+      if (mounted) state = state.copyWith(error: e.toString());
+    }
+  }
+
+  /// Remove a session from a collection.
+  Future<void> removeCollectionMember(
+    String collectionId,
+    String sessionId,
+  ) async {
+    try {
+      final updated = await sdkClient.removeCollectionMember(
+        collectionId,
+        sessionId,
+      );
+      if (!mounted) return;
+      _replaceCollection(updated);
+    } catch (e) {
+      if (mounted) state = state.copyWith(error: e.toString());
+    }
+  }
+
+  void _replaceCollection(Collection updated) {
+    state = state.copyWith(
+      collections: state.collections
+          .map((c) => c.id == updated.id ? updated : c)
+          .toList(growable: false),
+      error: null,
+    );
+  }
+
+  /// Set the collection whose members filter the session feed (null clears).
+  void setActiveCollection(String? collectionId) {
+    if (state.activeCollectionId == collectionId) return;
+    state = state.copyWith(activeCollectionId: collectionId);
+  }
+
+  /// Toggle the feed filter: picking the active collection clears it (C5).
+  void toggleActiveCollection(String collectionId) {
+    if (state.activeCollectionId == collectionId) {
+      setActiveCollection(null);
+    } else {
+      setActiveCollection(collectionId);
     }
   }
 }

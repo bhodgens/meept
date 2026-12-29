@@ -219,6 +219,28 @@ class StubDaemon {
   /// resolve-path tests read this to prove WHICH rpc an option dispatched.
   final List<Map<String, dynamic>> _busCalls = [];
 
+  /// Session-collections state served by /api/v1/session-collections
+  /// (master C4 wire shape: Collection maps keyed id, owner_id, name,
+  /// description, created_at, updated_at, member_ids). Mutable: a POST
+  /// appends and a PATCH/DELETE rewrites, so the create flow can assert the
+  /// new row appears in the lane after submit.
+  final List<Map<String, dynamic>> _collections = [];
+
+  /// Bodies received on POST /api/v1/session-collections, in call order
+  /// (`{name, description, session_ids}`).
+  final List<Map<String, dynamic>> _collectionCreateBodies = [];
+
+  /// Bodies received on PATCH /api/v1/session-collections/{id}, in order
+  /// (`{name?, description?}`).
+  final List<Map<String, dynamic>> _collectionPatchBodies = [];
+
+  /// Verbatim meept.json5 text served (and rewritten) by
+  /// GET/POST /api/v1/config/main. Empty until a test scripts it.
+  String _mainConfigContent = '';
+
+  /// Bodies received on POST /api/v1/config/main (`{content}`), in order.
+  final List<Map<String, dynamic>> _mainConfigBodies = [];
+
   /// Per-session scripted pending-change rows for
   /// GET /api/v1/sessions/{id}/pending-changes (bare array: id, file_path,
   /// diff, created_at, expires_at).
@@ -416,6 +438,38 @@ class StubDaemon {
   void enqueueAttentionItems(List<Map<String, dynamic>> items) {
     _attentionItems = List.of(items);
   }
+
+  /// Script the collections served by GET /api/v1/session-collections. Each
+  /// row is a Collection map in the C4 wire shape (id, owner_id, name,
+  /// description, created_at, updated_at, member_ids).
+  void enqueueCollections(List<Map<String, dynamic>> collections) {
+    _collections
+      ..clear()
+      ..addAll(collections);
+  }
+
+  /// Script the raw meept.json5 text served by GET /api/v1/config/main.
+  void enqueueMainConfig(String content) {
+    _mainConfigContent = content;
+  }
+
+  /// The live stub collections list, in order (POST appends, PATCH rewrites).
+  List<Map<String, dynamic>> get collections => List.unmodifiable(_collections);
+
+  /// Bodies received on POST /api/v1/session-collections, in call order.
+  List<Map<String, dynamic>> get collectionCreateBodies =>
+      List.unmodifiable(_collectionCreateBodies);
+
+  /// Bodies received on PATCH /api/v1/session-collections/{id}, in order.
+  List<Map<String, dynamic>> get collectionPatchBodies =>
+      List.unmodifiable(_collectionPatchBodies);
+
+  /// Bodies received on POST /api/v1/config/main (`{content}`), in order.
+  List<Map<String, dynamic>> get mainConfigBodies =>
+      List.unmodifiable(_mainConfigBodies);
+
+  /// The current main config text (rewritten by POST /api/v1/config/main).
+  String get mainConfigContent => _mainConfigContent;
 
   /// Script GET /api/v1/sessions/{id}/pending-changes (bare array of
   /// `{id, file_path, diff, created_at, expires_at}`).
@@ -668,6 +722,141 @@ class StubDaemon {
         // handleProjectStatus writes project.ProjectStatus verbatim.
         return _writeJson(req, 200, status);
       }
+      if (req.method == 'GET' && path == '/api/v1/session-collections') {
+        // handleSessionCollectionList (C4): {"collections": [Collection]}.
+        return _writeJson(req, 200, {'collections': _collections});
+      }
+      if (req.method == 'POST' && path == '/api/v1/session-collections') {
+        // handleSessionCollectionCreate (C4): body {name, description,
+        // session_ids} -> 201 Collection. 400 empty name, 409 duplicate name.
+        final body = await _readJsonBody(req);
+        _collectionCreateBodies.add(body);
+        final name = '${body['name'] ?? ''}'.trim();
+        if (name.isEmpty) {
+          return _writeJson(req, 400, {'error': 'collection name is required'});
+        }
+        if (_collections.any((c) => c['name'] == name)) {
+          return _writeJson(req, 409, {
+            'error': 'collection name already exists',
+          });
+        }
+        final rawIds = body['session_ids'];
+        final memberIds = rawIds is List
+            ? rawIds.map((e) => '$e').toList(growable: false)
+            : const <String>[];
+        final created = _stubCollection(
+          'coll-${_collections.length + 1}',
+          name,
+          '${body['description'] ?? ''}',
+          memberIds,
+        );
+        _collections.add(created);
+        return _writeJson(req, 201, created);
+      }
+      final collectionMemberMatch = RegExp(
+        r'^/api/v1/session-collections/([^/]+)/members/([^/]+)$',
+      ).firstMatch(path);
+      if (req.method == 'DELETE' && collectionMemberMatch != null) {
+        // handleSessionCollectionRemoveMember (C4): bare Collection body.
+        final id = collectionMemberMatch.group(1)!;
+        final sid = collectionMemberMatch.group(2)!;
+        final row = _collectionById(id);
+        if (row == null) {
+          return _writeJson(req, 404, {'error': 'collection not found: $id'});
+        }
+        final members = (row['member_ids'] as List)
+            .map((e) => '$e')
+            .where((e) => e != sid)
+            .toList(growable: false);
+        row['member_ids'] = members;
+        return _writeJson(req, 200, row);
+      }
+      final collectionMembersMatch = RegExp(
+        r'^/api/v1/session-collections/([^/]+)/members$',
+      ).firstMatch(path);
+      if (req.method == 'POST' && collectionMembersMatch != null) {
+        // handleSessionCollectionAddMember (C4): body {session_id, note?} ->
+        // bare Collection body; add is idempotent.
+        final id = collectionMembersMatch.group(1)!;
+        final body = await _readJsonBody(req);
+        final row = _collectionById(id);
+        if (row == null) {
+          return _writeJson(req, 404, {'error': 'collection not found: $id'});
+        }
+        final sid = '${body['session_id'] ?? ''}';
+        final members = (row['member_ids'] as List).map((e) => '$e').toList();
+        if (sid.isNotEmpty && !members.contains(sid)) members.add(sid);
+        row['member_ids'] = members;
+        return _writeJson(req, 200, row);
+      }
+      final collectionMatch = RegExp(
+        r'^/api/v1/session-collections/([^/]+)$',
+      ).firstMatch(path);
+      if (collectionMatch != null) {
+        final id = collectionMatch.group(1)!;
+        final row = _collectionById(id);
+        if (req.method == 'GET') {
+          // handleSessionCollectionGet (C4): {collection, members} where
+          // each member carries the CollectionMember key set.
+          if (row == null) {
+            return _writeJson(req, 404, {'error': 'collection not found: $id'});
+          }
+          final memberIds = (row['member_ids'] as List).map((e) => '$e');
+          var pos = 0;
+          final members = [
+            for (final sid in memberIds)
+              {
+                'collection_id': id,
+                'session_id': sid,
+                'position': pos++,
+                'note': '',
+                'added_at': '2026-12-29T00:00:00Z',
+                'added_by': '',
+              },
+          ];
+          return _writeJson(req, 200, {'collection': row, 'members': members});
+        }
+        if (req.method == 'PATCH') {
+          // handleSessionCollectionUpdate (C4): bare Collection body.
+          final body = await _readJsonBody(req);
+          _collectionPatchBodies.add(body);
+          if (row == null) {
+            return _writeJson(req, 404, {'error': 'collection not found: $id'});
+          }
+          if (body['name'] is String) row['name'] = body['name'];
+          if (body['description'] is String) {
+            row['description'] = body['description'];
+          }
+          return _writeJson(req, 200, row);
+        }
+        if (req.method == 'DELETE') {
+          // handleSessionCollectionDelete (C4): 200 {}.
+          if (row == null) {
+            return _writeJson(req, 404, {'error': 'collection not found: $id'});
+          }
+          _collections.remove(row);
+          return _writeJson(req, 200, <String, dynamic>{});
+        }
+      }
+      if (req.method == 'GET' && path == '/api/v1/config/main') {
+        // handleGetMainConfig: {path, content, writable} — the client raises
+        // a malformed-shape error unless path and content are strings.
+        return _writeJson(req, 200, {
+          'path': '/stub/meept.json5',
+          'content': _mainConfigContent,
+          'writable': true,
+        });
+      }
+      if (req.method == 'POST' && path == '/api/v1/config/main') {
+        // handleSaveMainConfig: body {content} -> {ok, path}; the stub keeps
+        // the posted text so a second GET reads the saved document back.
+        final body = await _readJsonBody(req);
+        _mainConfigBodies.add(body);
+        if (body['content'] is String) {
+          _mainConfigContent = body['content'] as String;
+        }
+        return _writeJson(req, 200, {'ok': true, 'path': '/stub/meept.json5'});
+      }
       if (req.method == 'GET' && path == '/api/v1/config/client') {
         // handleGetClientConfig: {"content": <json5 text>}
         return _writeJson(req, 200, {'content': ''});
@@ -745,6 +934,42 @@ class StubDaemon {
     req.response.headers.contentType = ContentType.json;
     req.response.write(jsonEncode(body));
     req.response.close();
+  }
+
+  /// Decode a JSON request body into a mutable string-keyed map; an empty
+  /// body reads as `{}`.
+  Future<Map<String, dynamic>> _readJsonBody(HttpRequest req) async {
+    final raw = await utf8.decoder.bind(req).join();
+    if (raw.isEmpty) return <String, dynamic>{};
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) {
+      return decoded.map((k, v) => MapEntry('$k', v));
+    }
+    return <String, dynamic>{};
+  }
+
+  /// One Collection map in the C4 wire shape (master C1 Collection JSON keys).
+  Map<String, dynamic> _stubCollection(
+    String id,
+    String name,
+    String description,
+    List<String> memberIds,
+  ) => <String, dynamic>{
+    'id': id,
+    'owner_id': '',
+    'name': name,
+    'description': description,
+    'created_at': '2026-12-29T00:00:00Z',
+    'updated_at': '2026-12-29T00:00:00Z',
+    'member_ids': List<String>.of(memberIds),
+  };
+
+  /// The live collection row for [id], or null when absent (404 path).
+  Map<String, dynamic>? _collectionById(String id) {
+    for (final row in _collections) {
+      if (row['id'] == id) return row;
+    }
+    return null;
   }
 
   // ------------------------------------------------------------------

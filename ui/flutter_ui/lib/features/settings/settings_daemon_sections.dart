@@ -8,11 +8,13 @@ import '../../theme/typography.dart';
 import '../../widgets/loading.dart';
 import 'discard_edits_dialog.dart';
 import 'json5_ish.dart';
+import 'session_aging_card.dart';
 import 'settings_model.dart';
 import 'settings_row.dart';
 import 'settings_surface_state.dart';
 
-/// Daemon-side settings sections (C1/C3): orchestrator, config files, users.
+/// Daemon-side settings sections (C1/C3): orchestrator, session aging,
+/// config files, users.
 ///
 /// Every row key here is a plain id without dots, so the hub treats the rows
 /// as display only and the section bodies own their own load/save behaviour:
@@ -33,6 +35,13 @@ List<SettingsSection> daemonSettingsSections() {
       help: 'planner limits, handoff and thresholds (daemon config)',
       topics: _orchestratorTopics(),
       bodyBuilder: (context) => const _OrchestratorBody(),
+    ),
+    SettingsSection(
+      id: 'session-aging',
+      icon: Icons.hourglass_bottom_outlined,
+      label: 'session aging',
+      help: 'global retention policy for archived sessions and members',
+      bodyBuilder: (context) => const SessionAgingCard(),
     ),
     SettingsSection(
       id: 'files',

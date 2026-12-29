@@ -434,6 +434,21 @@ type Store interface {
 	SaveChildDescriptor(ctx context.Context, rec ChildDescriptorRecord) error
 	GetChildDescriptor(ctx context.Context, childID string) (ChildDescriptorRecord, error)
 	RemoveChildDescriptor(ctx context.Context, childID string) error
+
+	// Session collection operations (session-collections C1). Both stores
+	// implement identical semantics: names are trimmed and unique per
+	// owner, unknown collection ids return ErrCollectionNotFound, member
+	// adds/removes are idempotent, member ordering is (position, added_at,
+	// session_id), and deleting a session drops only its membership rows.
+	CreateCollection(ctx context.Context, p CollectionCreateParams) (*Collection, error)
+	UpdateCollection(ctx context.Context, id string, p CollectionUpdateParams) (*Collection, error)
+	DeleteCollection(ctx context.Context, id string) error
+	GetCollection(ctx context.Context, id string) (*Collection, error)
+	ListCollections(ctx context.Context, ownerID string) ([]*Collection, error)
+	AddCollectionMember(ctx context.Context, collectionID, sessionID, note, addedBy string) (*Collection, error)
+	RemoveCollectionMember(ctx context.Context, collectionID, sessionID string) (*Collection, error)
+	CollectionIDsForSession(ctx context.Context, sessionID string) ([]string, error)
+	ListCollectionMembers(ctx context.Context, collectionID string) ([]CollectionMember, error)
 }
 
 // ChildDescriptorRecord is the durable, store-neutral persistence shape for a

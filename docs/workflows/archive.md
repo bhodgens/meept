@@ -67,11 +67,52 @@ sessions referenced by `child_descriptors` rows (parent or session id).
 Non-empty `SessionIDs` narrows the scan to the named candidates while still
 applying every rule.
 
+### Collection members (`never_archive_hot`, `keep_hot_days`)
+
+A session that belongs to any collection (`session_collection_members`) is a
+retention promise:
+
+- `never_archive_hot` (default true; `Options.NeverArchiveHot`) makes every
+  collection member ineligible with reason `never archive hot sessions`. It
+  also blocks the prune path, so a member is never archived or deleted while
+  the toggle is on.
+- With `never_archive_hot` off, `keep_hot_days` (default 90;
+  `Options.KeepHotDays`) is an override deadline for members: a member is
+  eligible once `last_activity < now - keep_hot_days`. The archived grace and
+  cold grace windows do NOT apply to members.
+- All existing exclusions still block members: current UTC month bucket,
+  attached clients, foreground, live lease, parked turns, child descriptors.
+  Non-members keep the default archived-grace / cold-grace rules unchanged.
+
 ## Rollover
 
 `RolloverOptions{DryRun, SessionIDs}`; empty `SessionIDs` scans all eligible
-sessions. `RolloverReport{Rolled, Skipped, Archives, Bytes}` (JSON keys
-`rolled`, `skipped`, `archives`, `bytes_archived`).
+sessions. `RolloverReport{Rolled, Skipped, Archives, Bytes, Pruned}` (JSON keys
+`rolled`, `skipped`, `archives`, `bytes_archived`, `pruned`).
+
+### Roll together (`roll_together`)
+
+With `roll_together` on (default; `Options.RollTogether`), collection members
+roll as a unit: collections sharing a session are unioned into one roll unit
+(the union of their collections), and the unit rolls only when EVERY member
+of the unit is eligible this run — otherwise the whole unit is skipped (all
+unit member ids land in `Skipped` and stay hot). A rolling unit moves all its
+members into ONE archive file bucketed by the UTC month of the most recently
+active member's `last_activity`. Sessions in no collection keep their own
+`last_activity` bucket. With `roll_together` off, each member rolls by its
+own `last_activity` month. Archive rollover KEEPS `session_collection_members`
+rows — a collection stays intact across the archive boundary.
+
+### Prune instead of archive (`prune_instead_of_archive`)
+
+With `prune_instead_of_archive` on, eligible sessions are deleted from hot
+instead of archived: one hot transaction deletes the aggregate and the
+session's `session_collection_members` rows (no archive file, no ledger row),
+and the id is appended to `RolloverReport.Pruned` (JSON `pruned`, not
+`Rolled`). `DryRun` reports the planned `Pruned` ids without writing. The
+collection itself survives; only the pruned session's membership rows are
+removed. `never_archive_hot` members are ineligible, so they are never
+pruned.
 
 Per session, in order:
 
@@ -115,8 +156,13 @@ CompletedThaws, OrphanArchiveSessions}` and is idempotent:
 
 Daemon config (`[session.aging]`: `enabled=false`, `grace_days=45`,
 `cold_grace_days=365`, `archive_dir=""` = `<data_dir>/archive`,
-`search_archives=false`, `auto_thaw=true`, `interval_hours=24`) is wired at
-daemon boot (`internal/daemon/components_boot_session.go`):
+`search_archives=false`, `auto_thaw=true`, `interval_hours=24`,
+`keep_hot_days=90`, `never_archive_hot=true`, `roll_together=true`,
+`prune_instead_of_archive=false`) is wired at
+daemon boot (`internal/daemon/components_boot_session.go`): `archive.Options`
+takes `KeepHotDays`, `EffectiveNeverArchiveHot()`, `EffectiveRollTogether()`,
+and `PruneInsteadOfArchive` from `cfg.Session.Aging` (nil `*bool` pointers mean
+true; `keep_hot_days` 0 normalizes to 90 and negatives fail validation).
 
 - The boot stage builds `archive.Manager` + `archive.ArchivedStore` over the
   hot SQLite store and installs the facade as `Components.SessionStore`.

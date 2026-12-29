@@ -56,13 +56,15 @@ import '../../../core/session_steer.dart';
 import '../../../dialogs/rename_session_dialog.dart'
     show showRenameSessionDialog;
 import '../../../models/api_models.dart';
+import '../../../models/collection.dart';
 import '../../../providers/automation_provider.dart';
 import '../../../providers/providers.dart';
 import '../../../providers/status_message_provider.dart' show showStatusMessage;
 // Also re-exports the WS event models/helpers used below (WsEventTypes,
 // TurnTerminalEvent, isTurnTerminalPayload).
 import '../../../services/websocket_service.dart';
-import '../../../services/session_notifier.dart' show originFilterModes;
+import '../../../services/session_notifier.dart'
+    show originFilterModes, SessionState;
 import '../../../theme/app_palette.dart';
 import '../../../theme/palette_provider.dart';
 import '../../../theme/typography.dart' show CyberpunkTypography;
@@ -80,6 +82,7 @@ import '../../../theme/colors.dart';
 // browser (new_session_modal.dart), not the dropdown menu — that menu
 // (new_session_menu.dart) is deleted as superseded.
 import 'new_session_modal.dart';
+import 'collections_lane.dart';
 import 'project_info_dialog.dart';
 // Per-session detail dialog (consolidation wave A, 2026-12-26): the row
 // hover `i` opens this over the chat pane. It COEXISTS with the right
@@ -346,6 +349,45 @@ final sessionColumnModeProvider = StateProvider<SessionColumnMode>((ref) {
 /// Selected lane in [SessionColumnMode.lanes] (`projects` | `employees` |
 /// `agents`).
 final sessionColumnLaneProvider = StateProvider<String>((ref) => 'projects');
+
+/// Column view lane (plan 20261228-collections, master C5): the session
+/// column header switches between `sessions` (the feed) and `collections`
+/// (the collections lane + filtered feed). Separate axis from
+/// [SessionColumnMode] — it never overloads the grouping enum.
+enum SessionColumnViewLane { sessions, collections }
+
+/// Persisted preference key (optional, default `sessions`).
+const String kSessionColumnLanePref = 'gui_session_column_lane';
+
+/// Current view lane. Initialised from StorageService like the grouping mode.
+final sessionColumnViewLaneProvider = StateProvider<SessionColumnViewLane>((
+  ref,
+) {
+  final raw = ref.read(storageProvider).getString(kSessionColumnLanePref);
+  return raw == 'collections'
+      ? SessionColumnViewLane.collections
+      : SessionColumnViewLane.sessions;
+});
+
+/// Narrow [sessions] to the active collection's members when a collection
+/// filter is set (C5). Unknown/cleared collection id leaves the list intact.
+List<Session> filterSessionsByCollection(
+  List<Session> sessions,
+  SessionState state,
+) {
+  final id = state.activeCollectionId;
+  if (id == null || id.isEmpty) return sessions;
+  Collection? active;
+  for (final c in state.collections) {
+    if (c.id == id) {
+      active = c;
+      break;
+    }
+  }
+  if (active == null) return sessions;
+  final members = active.memberIds;
+  return sessions.where((s) => members.contains(s.id)).toList(growable: false);
+}
 
 /// Voice sessions live on the employee page (calls tab, decision B3), never in
 /// the session column.
@@ -851,21 +893,24 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         : 0;
     final groups = _groupsForSessions(
       ref,
-      sessionState.sessions
-          .where(
-            (s) =>
-                !isVoiceSession(s) &&
-                _passesFilter(
-                  ref,
-                  s,
-                  filter,
-                  activeId,
-                  runStates,
-                  claims,
-                  listen: false,
-                ),
-          )
-          .toList(),
+      filterSessionsByCollection(
+        sessionState.sessions
+            .where(
+              (s) =>
+                  !isVoiceSession(s) &&
+                  _passesFilter(
+                    ref,
+                    s,
+                    filter,
+                    activeId,
+                    runStates,
+                    claims,
+                    listen: false,
+                  ),
+            )
+            .toList(),
+        sessionState,
+      ),
       activeProject: ref.read(activeProjectProvider),
     );
     final rows = _visibleRows(groups, collapsed);
@@ -933,6 +978,43 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     return KeyEventResult.ignored;
   }
 
+  /// Switch the column view lane (C5): switching clears the active collection
+  /// feed filter; opening collections refreshes the list in the background.
+  void _selectViewLane(WidgetRef ref, SessionColumnViewLane lane) {
+    if (ref.read(sessionColumnViewLaneProvider) == lane) return;
+    ref.read(sessionColumnViewLaneProvider.notifier).state = lane;
+    ref.read(sessionProvider.notifier).setActiveCollection(null);
+    if (lane == SessionColumnViewLane.collections) {
+      unawaited(ref.read(sessionProvider.notifier).loadCollections());
+    }
+  }
+
+  /// The feed body (error / empty / grouped list) shared by both view lanes.
+  Widget _feed(
+    BuildContext context,
+    WidgetRef ref,
+    AppPalette palette,
+    List<Session> visible,
+    Project? activeProject,
+    String activeId,
+    SessionState sessionState,
+  ) {
+    if (sessionState.error != null) {
+      return SingleChildScrollView(
+        child: ErrorText(message: sessionState.error!),
+      );
+    }
+    if (visible.isEmpty) {
+      return _empty(context, ref, palette, sessionState.isLoading);
+    }
+    return Focus(
+      key: const ValueKey('session-column-focus'),
+      focusNode: _focusNode,
+      onKeyEvent: _handleKey,
+      child: _list(context, ref, palette, visible, activeProject, activeId),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = ref.watch(paletteProvider);
@@ -945,6 +1027,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     final activeProject = ref.watch(activeProjectProvider);
     final filter = ref.watch(sessionFilterProvider);
     final runStates = ref.watch(sessionRunStatusProvider);
+    final viewLane = ref.watch(sessionColumnViewLaneProvider);
 
     // The review queue carries no session attribution: the claim count is the
     // daemon-global pending total, so it can only be attributed to the session
@@ -955,13 +1038,16 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         ? (ref.watch(memoryReviewPendingProvider).valueOrNull ?? 0)
         : 0;
 
-    final visible = sessionState.sessions
-        .where(
-          (s) =>
-              !isVoiceSession(s) &&
-              _passesFilter(ref, s, filter, activeId, runStates, claims),
-        )
-        .toList();
+    final visible = filterSessionsByCollection(
+      sessionState.sessions
+          .where(
+            (s) =>
+                !isVoiceSession(s) &&
+                _passesFilter(ref, s, filter, activeId, runStates, claims),
+          )
+          .toList(),
+      sessionState,
+    );
 
     // In-flight marker (owner ask: explicit loading states). The column's
     // only fetch-driven branch is the `needs review` filter's per-session
@@ -988,28 +1074,48 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           // mounts no StatusBar, so the `+ new` menu's `create failed: …`
           // messages render here or nowhere.
           const TransientStatusLine(),
-          _header(context, ref, palette, sessionState.sessions.length),
-          _filterRow(context, ref, palette, filter, sessionState.originFilter),
+          _header(
+            context,
+            ref,
+            palette,
+            sessionState.sessions.length,
+            viewLane,
+          ),
+          if (viewLane == SessionColumnViewLane.sessions)
+            _filterRow(
+              context,
+              ref,
+              palette,
+              filter,
+              sessionState.originFilter,
+            ),
           if (loading) const LoadBar(),
           Expanded(
-            child: sessionState.error != null
-                ? SingleChildScrollView(
-                    child: ErrorText(message: sessionState.error!),
+            child: viewLane == SessionColumnViewLane.collections
+                ? Column(
+                    children: [
+                      const CollectionsLane(),
+                      Expanded(
+                        child: _feed(
+                          context,
+                          ref,
+                          palette,
+                          visible,
+                          activeProject,
+                          activeId,
+                          sessionState,
+                        ),
+                      ),
+                    ],
                   )
-                : visible.isEmpty
-                ? _empty(context, ref, palette, sessionState.isLoading)
-                : Focus(
-                    key: const ValueKey('session-column-focus'),
-                    focusNode: _focusNode,
-                    onKeyEvent: _handleKey,
-                    child: _list(
-                      context,
-                      ref,
-                      palette,
-                      visible,
-                      activeProject,
-                      activeId,
-                    ),
+                : _feed(
+                    context,
+                    ref,
+                    palette,
+                    visible,
+                    activeProject,
+                    activeId,
+                    sessionState,
                   ),
           ),
         ],
@@ -1324,86 +1430,116 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     WidgetRef ref,
     AppPalette palette,
     int count,
+    SessionColumnViewLane lane,
   ) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: palette.border, width: 1)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            'sessions',
-            style: TextStyle(
-              fontSize: 11,
-              letterSpacing: 0.8,
-              fontWeight: FontWeight.w600,
-              color: palette.textPrimary,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-            decoration: BoxDecoration(
-              border: Border.all(color: palette.border),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              '$count',
-              style: TextStyle(fontSize: 11, color: palette.textMuted),
-            ),
-          ),
-          const Spacer(),
-          // Scoped search hand-off (owner spec 2026-12-26): same seam the
-          // sessions tab uses — /tools/search with SearchScope.sessions
-          // riding as `extra` (core/router.dart goToolSearchScoped).
-          IconButton(
-            key: const ValueKey('session-search'),
-            tooltip: 'search sessions',
-            icon: const Icon(Icons.search, size: 18),
-            color: palette.primary,
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            padding: EdgeInsets.zero,
-            onPressed: () => context.goToolSearchScoped(SearchScope.sessions),
-          ),
-          // `+` rework (owner spec 2026-12-26): bigger plus glyph replaces
-          // the compact `+ new` chip; same action (opens the new-session
-          // modal browser, key `session-new` kept for the modal tests).
-          Semantics(
-            button: true,
-            label: 'new session',
-            child: InkWell(
-              key: const ValueKey('session-new'),
-              onTap: () => _requestNewSession(context, ref),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                child: Icon(Icons.add, size: 22, color: palette.primary),
+          Row(
+            children: [
+              Expanded(
+                child: _SessionLaneTab(
+                  keyName: 'session-lane-sessions',
+                  label: 'sessions',
+                  selected: lane == SessionColumnViewLane.sessions,
+                  palette: palette,
+                  onTap: () =>
+                      _selectViewLane(ref, SessionColumnViewLane.sessions),
+                ),
               ),
-            ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: _SessionLaneTab(
+                  keyName: 'session-lane-collections',
+                  label: 'collections',
+                  selected: lane == SessionColumnViewLane.collections,
+                  palette: palette,
+                  onTap: () =>
+                      _selectViewLane(ref, SessionColumnViewLane.collections),
+                ),
+              ),
+            ],
           ),
-          // `<<` collapse affordance (owner pick 2026-12-26, mockup 203 puts
-          // it in the sidebar header): wired to the shell's
-          // [guiColumnOpenProvider], collapsing to the same chevron-strip
-          // reopen state the shell renders (gui_shell.dart).
-          Semantics(
-            button: true,
-            label: 'collapse sessions sidebar',
-            child: InkWell(
-              key: const ValueKey('session-column-collapse'),
-              onTap: () =>
-                  ref.read(guiColumnOpenProvider.notifier).state = false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  border: Border.all(color: palette.border),
+                  borderRadius: BorderRadius.circular(8),
+                ),
                 child: Text(
-                  '<<',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: palette.textMuted,
+                  '$count',
+                  style: TextStyle(fontSize: 11, color: palette.textMuted),
+                ),
+              ),
+              const Spacer(),
+              // Scoped search hand-off (owner spec 2026-12-26): same seam the
+              // sessions tab uses — /tools/search with SearchScope.sessions
+              // riding as `extra` (core/router.dart goToolSearchScoped).
+              IconButton(
+                key: const ValueKey('session-search'),
+                tooltip: 'search sessions',
+                icon: const Icon(Icons.search, size: 18),
+                color: palette.primary,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                padding: EdgeInsets.zero,
+                onPressed: () =>
+                    context.goToolSearchScoped(SearchScope.sessions),
+              ),
+              // `+` rework (owner spec 2026-12-26): bigger plus glyph replaces
+              // the compact `+ new` chip; same action (opens the new-session
+              // modal browser, key `session-new` kept for the modal tests).
+              Semantics(
+                button: true,
+                label: 'new session',
+                child: InkWell(
+                  key: const ValueKey('session-new'),
+                  onTap: () => _requestNewSession(context, ref),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 2,
+                    ),
+                    child: Icon(Icons.add, size: 22, color: palette.primary),
                   ),
                 ),
               ),
-            ),
+              // `<<` collapse affordance (owner pick 2026-12-26, mockup 203
+              // puts it in the sidebar header): wired to the shell's
+              // [guiColumnOpenProvider], collapsing to the same chevron-strip
+              // reopen state the shell renders (gui_shell.dart).
+              Semantics(
+                button: true,
+                label: 'collapse sessions sidebar',
+                child: InkWell(
+                  key: const ValueKey('session-column-collapse'),
+                  onTap: () =>
+                      ref.read(guiColumnOpenProvider.notifier).state = false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      '<<',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: palette.textMuted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -2014,6 +2150,60 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
   }
 }
 
+/// Lane switch tab in the session column header (`sessions | collections`,
+/// master C5). Lowercase label; the active tab is marked with the primary
+/// underline + primary text.
+class _SessionLaneTab extends StatelessWidget {
+  const _SessionLaneTab({
+    required this.keyName,
+    required this.label,
+    required this.selected,
+    required this.palette,
+    required this.onTap,
+  });
+
+  final String keyName;
+  final String label;
+  final bool selected;
+  final AppPalette palette;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        key: ValueKey(keyName),
+        onTap: onTap,
+        child: Container(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? palette.primary : Colors.transparent,
+                width: 1.5,
+              ),
+            ),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10,
+              letterSpacing: 0.4,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              color: selected ? palette.primary : palette.textMuted,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// One filter pill: lowercase label, primary outline when lit.
 class _FilterPill extends StatelessWidget {
   const _FilterPill({
@@ -2168,6 +2358,13 @@ class _SessionRowState extends ConsumerState<_SessionRow> {
       }
     }
     final locked = isReadOnlySession(session);
+    // Collection chips (C5): the session's collections by member_ids, one
+    // chip per member row keyed on the session id.
+    final collections = ref.watch(sessionProvider.select((s) => s.collections));
+    final collectionNames = <String>[
+      for (final c in collections)
+        if (c.memberIds.contains(session.id)) c.name.toLowerCase(),
+    ];
 
     return Semantics(
       selected: selected,
@@ -2235,6 +2432,33 @@ class _SessionRowState extends ConsumerState<_SessionRow> {
                               ),
                             ),
                           ),
+                          if (collectionNames.isNotEmpty) ...[
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Container(
+                                key: ValueKey(
+                                  'session-collection-chip-${session.id}',
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  border: Border.all(color: palette.border),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                                child: Text(
+                                  collectionNames.join(', '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: palette.textMuted,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                           if (session.archived) ...[
                             const SizedBox(width: 5),
                             Text(

@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:meept_client/meept_client.dart' as sdk;
 
 import '../core/constants.dart';
+import '../models/collection.dart';
 import '../models/api_models.dart'
     show
         ReviewBreakdownRow,
@@ -444,6 +445,21 @@ class SdkApiClient {
     }
   }
 
+  /// DELETE helper that returns the response JSON object (endpoints such as
+  /// session-collection member removal answer with the updated Collection
+  /// body). Null/empty/non-map bodies coerce to `{}`.
+  Future<Map<String, dynamic>> _deleteMap(String path) async {
+    try {
+      final response = await _dio.delete(path);
+      final data = response.data;
+      if (data is Map<String, dynamic>) return data;
+      if (data is Map) return data.map((k, v) => MapEntry('$k', v));
+      return <String, dynamic>{};
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
   /// GET helper for endpoints that return a bare JSON array rather than a
   /// wrapped object (e.g. pending-changes listing, changes journal).
   /// Mirrors [_get] but coerces the response to a list of maps.
@@ -769,6 +785,105 @@ class SdkApiClient {
         .whereType<Map>()
         .map((s) => Map<String, dynamic>.from(s))
         .toList();
+  }
+
+  // ===== Session collections (master C4) =====
+
+  /// GET /api/v1/session-collections -> `{collections: [Collection]}`.
+  Future<List<Collection>> listCollections() async {
+    final raw = await _get('/api/v1/session-collections');
+    final rows = raw['collections'];
+    if (rows is! List) return const <Collection>[];
+    return rows
+        .whereType<Map>()
+        .map((c) => Collection.fromJson(Map<String, dynamic>.from(c)))
+        .toList(growable: false);
+  }
+
+  /// POST /api/v1/session-collections -> 201 Collection.
+  Future<Collection> createCollection({
+    required String name,
+    String description = '',
+    List<String> sessionIds = const <String>[],
+  }) async {
+    final raw = await _post(
+      '/api/v1/session-collections',
+      body: <String, dynamic>{
+        'name': name,
+        'description': description,
+        'session_ids': List<String>.of(sessionIds),
+      },
+    );
+    return Collection.fromJson(raw);
+  }
+
+  /// GET /api/v1/session-collections/{id} -> `{collection, members}`.
+  Future<({Collection collection, List<CollectionMember> members})>
+  getCollection(String collectionId) async {
+    final raw = await _get('/api/v1/session-collections/$collectionId');
+    final rawCollection = raw['collection'];
+    final collection = rawCollection is Map
+        ? Collection.fromJson(Map<String, dynamic>.from(rawCollection))
+        : const Collection(id: '', name: '');
+    final rawMembers = raw['members'];
+    final members = rawMembers is List
+        ? rawMembers
+              .whereType<Map>()
+              .map(
+                (m) => CollectionMember.fromJson(Map<String, dynamic>.from(m)),
+              )
+              .toList(growable: false)
+        : const <CollectionMember>[];
+    return (collection: collection, members: members);
+  }
+
+  /// PATCH /api/v1/session-collections/{id} -> Collection.
+  Future<Collection> updateCollection(
+    String collectionId, {
+    String? name,
+    String? description,
+  }) async {
+    final body = <String, dynamic>{
+      if (name != null) 'name': name,
+      if (description != null) 'description': description,
+    };
+    final raw = await _patch(
+      '/api/v1/session-collections/$collectionId',
+      body: body,
+    );
+    return Collection.fromJson(raw);
+  }
+
+  /// DELETE /api/v1/session-collections/{id} -> 200 {}.
+  Future<void> deleteCollection(String collectionId) async {
+    await _delete('/api/v1/session-collections/$collectionId');
+  }
+
+  /// POST /api/v1/session-collections/{id}/members -> Collection.
+  Future<Collection> addCollectionMember(
+    String collectionId,
+    String sessionId, {
+    String? note,
+  }) async {
+    final raw = await _post(
+      '/api/v1/session-collections/$collectionId/members',
+      body: <String, dynamic>{
+        'session_id': sessionId,
+        if (note != null && note.isNotEmpty) 'note': note,
+      },
+    );
+    return Collection.fromJson(raw);
+  }
+
+  /// DELETE /api/v1/session-collections/{id}/members/{sessionId} -> Collection.
+  Future<Collection> removeCollectionMember(
+    String collectionId,
+    String sessionId,
+  ) async {
+    final raw = await _deleteMap(
+      '/api/v1/session-collections/$collectionId/members/$sessionId',
+    );
+    return Collection.fromJson(raw);
   }
 
   /// Returns the raw session JSON for `/api/v1/sessions/{id}`.

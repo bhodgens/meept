@@ -1121,6 +1121,11 @@ func DefaultConfig() *Config {
 				SearchArchives: false,
 				AutoThaw:       true,
 				IntervalHours:  24,
+				// Collections aging policy (plans/20261228-collections
+				// C2): nil *bool pointers mean true (never_archive_hot,
+				// roll_together); keep_hot_days default 90.
+				KeepHotDays:           90,
+				PruneInsteadOfArchive: false,
 			},
 		},
 		Cluster: DefaultClusterConfig(),

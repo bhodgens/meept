@@ -2,7 +2,9 @@ package archive
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -56,6 +58,7 @@ func (m *Manager) Eligible(ctx context.Context, opts RolloverOptions) ([]string,
 
 	graceCutoff := now.Add(-time.Duration(m.opts.GraceDays) * 24 * time.Hour)
 	coldCutoff := now.Add(-time.Duration(m.opts.ColdGraceDays) * 24 * time.Hour)
+	keepHotCutoff := now.Add(-time.Duration(m.opts.KeepHotDays) * 24 * time.Hour)
 	currentMonth := now.Format("2006-01")
 
 	var eligible []string
@@ -73,7 +76,7 @@ func (m *Manager) Eligible(ctx context.Context, opts RolloverOptions) ([]string,
 		if requested != nil && !requested[id] {
 			continue
 		}
-		reason, err := m.ineligibleReason(ctx, now, currentMonth, graceCutoff, coldCutoff,
+		reason, err := m.ineligibleReason(ctx, now, currentMonth, graceCutoff, coldCutoff, keepHotCutoff,
 			id, archived != 0, lastActivity, attachedRaw, foreground != 0)
 		if err != nil {
 			return nil, err
@@ -92,8 +95,13 @@ func (m *Manager) Eligible(ctx context.Context, opts RolloverOptions) ([]string,
 
 // ineligibleReason returns a non-empty reason when the candidate must not be
 // rolled, or "" when it is eligible.
+//
+// Collection members (R5): NeverArchiveHot returns "never archive hot
+// sessions" after the existing exclusion checks; otherwise KeepHotDays is an
+// override deadline (last_activity + keep_hot_days) replacing the
+// archived/cold grace branches. Non-members keep the original rules.
 func (m *Manager) ineligibleReason(ctx context.Context, now time.Time, currentMonth string,
-	graceCutoff, coldCutoff time.Time, sessionID string, archived bool,
+	graceCutoff, coldCutoff, keepHotCutoff time.Time, sessionID string, archived bool,
 	lastActivity, attachedRaw string, foreground bool) (string, error) {
 
 	at, err := parseActivityTime(lastActivity)
@@ -103,7 +111,19 @@ func (m *Manager) ineligibleReason(ctx context.Context, now time.Time, currentMo
 	if at.UTC().Format("2006-01") == currentMonth {
 		return "current month bucket", nil
 	}
-	if archived {
+	member, err := m.isCollectionMember(ctx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	if member {
+		// keep_hot_days override: archived/cold grace do not apply to
+		// members. When NeverArchiveHot is on the keep-hot short-circuit
+		// runs after the existing exclusions below so every exclusion can
+		// still reject the candidate.
+		if !m.opts.NeverArchiveHot && !at.Before(keepHotCutoff) {
+			return "within keep hot window", nil
+		}
+	} else if archived {
 		if !at.Before(graceCutoff) {
 			return "within archived grace window", nil
 		}
@@ -139,7 +159,27 @@ func (m *Manager) ineligibleReason(ctx context.Context, now time.Time, currentMo
 	if parked {
 		return "parked turn references session", nil
 	}
+	if member && m.opts.NeverArchiveHot {
+		return "never archive hot sessions", nil
+	}
 	return "", nil
+}
+
+// isCollectionMember reports whether sessionID belongs to any collection.
+// The collections tables belong to the session store (leaf 01); a store
+// without them has no members.
+func (m *Manager) isCollectionMember(ctx context.Context, sessionID string) (bool, error) {
+	var one int
+	err := m.hotDB.QueryRowContext(ctx,
+		`SELECT 1 FROM session_collection_members WHERE session_id = ? LIMIT 1`,
+		sessionID).Scan(&one)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || strings.Contains(err.Error(), "no such table") {
+			return false, nil
+		}
+		return false, fmt.Errorf("archive: probe collection membership for %s: %w", sessionID, err)
+	}
+	return true, nil
 }
 
 func parseActivityTime(raw string) (time.Time, error) {

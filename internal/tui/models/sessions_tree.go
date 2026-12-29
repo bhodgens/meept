@@ -128,8 +128,9 @@ func (m *SessionsModel) buildSessionTreeRows() sessionTreeRows {
 
 	order := make([]string, 0)
 	groups := make(map[string]*bucketGroup)
-	for i := range m.sessions {
-		s := &m.sessions[i]
+	visible := m.visibleSessions()
+	for i := range visible {
+		s := &visible[i]
 		for _, key := range m.bucketKeysFor(*s) {
 			g, ok := groups[key]
 			if !ok {
@@ -211,7 +212,15 @@ func (m *SessionsModel) buildSessionTreeRows() sessionTreeRows {
 				title = sess.Name
 			}
 
-			titleCell := desigPrefix + archPrefix + types.TruncateString(title, titleW)
+			// C5 collection chips: `[<collection name>]` (lowercase) after
+			// the title for each collection holding this session.
+			chipText := ""
+			for _, name := range m.collectionChipsFor(sess.ID) {
+				chipText += " [" + strings.ToLower(name) + "]"
+			}
+
+			titleLimit := max(titleW-len(chipText), 8)
+			titleCell := desigPrefix + archPrefix + types.TruncateString(title, titleLimit) + chipText
 			createdCell := m.formatTime(sess.CreatedAt)
 			activityCell := m.formatTimeRelative(sess.LastActivity)
 

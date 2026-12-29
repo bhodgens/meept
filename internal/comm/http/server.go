@@ -1871,6 +1871,16 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	// dispatch-trace spelling of the same route. Same handler, two names.
 	mux.HandleFunc("GET /api/v1/sessions/{id}/dispatch-trace", s.handleSessionTrace)
 
+	// Session collection endpoints (session-collections C4): named retention
+	// groups over sessions; handlers live in collections_handlers.go.
+	mux.HandleFunc("GET /api/v1/session-collections", s.handleSessionCollectionList)
+	mux.HandleFunc("POST /api/v1/session-collections", s.handleSessionCollectionCreate)
+	mux.HandleFunc("GET /api/v1/session-collections/{id}", s.handleSessionCollectionGet)
+	mux.HandleFunc("PATCH /api/v1/session-collections/{id}", s.handleSessionCollectionUpdate)
+	mux.HandleFunc("DELETE /api/v1/session-collections/{id}", s.handleSessionCollectionDelete)
+	mux.HandleFunc("POST /api/v1/session-collections/{id}/members", s.handleSessionCollectionAddMember)
+	mux.HandleFunc("DELETE /api/v1/session-collections/{id}/members/{session_id}", s.handleSessionCollectionRemoveMember)
+
 	// Change review endpoints (containment leaf 07): pending changes staged
 	// by write tools for human review, and the journal of applied changes.
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/pending-changes", s.handleListPendingChanges)
