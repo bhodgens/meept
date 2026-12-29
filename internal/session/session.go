@@ -954,6 +954,7 @@ func (s *MemoryStore) Delete(id string) bool {
 
 	delete(s.sessions, id)
 	delete(s.messages, id)
+	s.removeSessionCollectionMembers(id)
 	// Collect the hook fire under the lock; invoke AFTER unlock (repo
 	// invariant: never hold a mutex across the hook call).
 	fires := s.collectLockedWithAlternate(s.logger, SessionEventDelete, id, conversationID)

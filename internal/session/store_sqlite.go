@@ -489,6 +489,11 @@ func (s *SQLiteStore) migrate() error {
 		return err
 	}
 
+	// Additive session-collections tables (session-collections C1).
+	if _, err := s.db.Exec(collectionsSchema); err != nil {
+		return fmt.Errorf("failed to create session collections tables: %w", err)
+	}
+
 	return nil
 }
 
@@ -1315,6 +1320,9 @@ func (s *SQLiteStore) Delete(id string) bool {
 	if err := s.db.QueryRow("SELECT conversation_id FROM sessions WHERE id = ?", id).Scan(&conversationID); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
 		s.logger.Debug("Delete: conversation_id capture failed (teardown alternate identity unavailable)", "id", id, "error", err)
 	}
+	// DeleteSession removes that session's collection membership rows;
+	// collections themselves always survive session deletion (C1).
+	s.deleteSessionCollectionMemberships(id)
 	result, err := s.db.Exec("DELETE FROM sessions WHERE id = ?", id) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		s.mu.Unlock()
