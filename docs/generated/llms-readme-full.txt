@@ -195,6 +195,7 @@ Source: https://github.com/bhodgens/meept
   - Voice (phone + local legs)
   - Voicechild (jargo voice child)
   - Voiceframe
+  - Voice telemetry rendering
   - worker pool
 - Reference
   - Agent Loop, Models, and Tool Architecture
@@ -19538,11 +19539,52 @@ sessions referenced by `child_descriptors` rows (parent or session id).
 Non-empty `SessionIDs` narrows the scan to the named candidates while still
 applying every rule.
 
+### Collection members (`never_archive_hot`, `keep_hot_days`)
+
+A session that belongs to any collection (`session_collection_members`) is a
+retention promise:
+
+- `never_archive_hot` (default true; `Options.NeverArchiveHot`) makes every
+  collection member ineligible with reason `never archive hot sessions`. It
+  also blocks the prune path, so a member is never archived or deleted while
+  the toggle is on.
+- With `never_archive_hot` off, `keep_hot_days` (default 90;
+  `Options.KeepHotDays`) is an override deadline for members: a member is
+  eligible once `last_activity < now - keep_hot_days`. The archived grace and
+  cold grace windows do NOT apply to members.
+- All existing exclusions still block members: current UTC month bucket,
+  attached clients, foreground, live lease, parked turns, child descriptors.
+  Non-members keep the default archived-grace / cold-grace rules unchanged.
+
 ## Rollover
 
 `RolloverOptions{DryRun, SessionIDs}`; empty `SessionIDs` scans all eligible
-sessions. `RolloverReport{Rolled, Skipped, Archives, Bytes}` (JSON keys
-`rolled`, `skipped`, `archives`, `bytes_archived`).
+sessions. `RolloverReport{Rolled, Skipped, Archives, Bytes, Pruned}` (JSON keys
+`rolled`, `skipped`, `archives`, `bytes_archived`, `pruned`).
+
+### Roll together (`roll_together`)
+
+With `roll_together` on (default; `Options.RollTogether`), collection members
+roll as a unit: collections sharing a session are unioned into one roll unit
+(the union of their collections), and the unit rolls only when EVERY member
+of the unit is eligible this run — otherwise the whole unit is skipped (all
+unit member ids land in `Skipped` and stay hot). A rolling unit moves all its
+members into ONE archive file bucketed by the UTC month of the most recently
+active member's `last_activity`. Sessions in no collection keep their own
+`last_activity` bucket. With `roll_together` off, each member rolls by its
+own `last_activity` month. Archive rollover KEEPS `session_collection_members`
+rows — a collection stays intact across the archive boundary.
+
+### Prune instead of archive (`prune_instead_of_archive`)
+
+With `prune_instead_of_archive` on, eligible sessions are deleted from hot
+instead of archived: one hot transaction deletes the aggregate and the
+session's `session_collection_members` rows (no archive file, no ledger row),
+and the id is appended to `RolloverReport.Pruned` (JSON `pruned`, not
+`Rolled`). `DryRun` reports the planned `Pruned` ids without writing. The
+collection itself survives; only the pruned session's membership rows are
+removed. `never_archive_hot` members are ineligible, so they are never
+pruned.
 
 Per session, in order:
 
@@ -19586,8 +19628,13 @@ CompletedThaws, OrphanArchiveSessions}` and is idempotent:
 
 Daemon config (`[session.aging]`: `enabled=false`, `grace_days=45`,
 `cold_grace_days=365`, `archive_dir=""` = `<data_dir>/archive`,
-`search_archives=false`, `auto_thaw=true`, `interval_hours=24`) is wired at
-daemon boot (`internal/daemon/components_boot_session.go`):
+`search_archives=false`, `auto_thaw=true`, `interval_hours=24`,
+`keep_hot_days=90`, `never_archive_hot=true`, `roll_together=true`,
+`prune_instead_of_archive=false`) is wired at
+daemon boot (`internal/daemon/components_boot_session.go`): `archive.Options`
+takes `KeepHotDays`, `EffectiveNeverArchiveHot()`, `EffectiveRollTogether()`,
+and `PruneInsteadOfArchive` from `cfg.Session.Aging` (nil `*bool` pointers mean
+true; `keep_hot_days` 0 normalizes to 90 and negatives fail validation).
 
 - The boot stage builds `archive.Manager` + `archive.ArchivedStore` over the
   hot SQLite store and installs the facade as `Components.SessionStore`.
@@ -25821,8 +25868,8 @@ The terminal tool is not part of the GUI: there is no `/tools/terminal` route, n
 
 `/settings` renders inside the rail shell (`ui/flutter_ui/lib/features/settings/settings_page.dart` -> `settings_hub.dart`, wrapped in `ToolPanelShell`), so the rail, top bar and footer stay mounted. It replaces the retired single-scroll settings panel (legacy `settings_panel.dart` stays in the tree but is unmounted).
 
-- Left list: 9 high-level sections by name only — `connection`, `appearance`, `chat`, `speech`, `notifications`, `keybindings` (client.json5), `orchestrator`, `config files`, `users` (daemon).
-- Right pane: the selected section's topic cards (e.g. `appearance` -> palette, markdown rendering, chrome, timestamps) with Material switches, dropdowns and text fields. Dotted row keys auto-bind to the shared `clientConfigProvider` (`lib/providers/client_config_provider.dart`), which writes through `PATCH /api/v1/config/client`; orchestrator fields save through `PUT /api/v1/config/orchestrator`; `users` is read-only status.
+- Left list: 10 high-level sections by name only — `connection`, `appearance`, `chat`, `speech`, `notifications`, `keybindings` (client.json5), `orchestrator`, `session aging`, `config files`, `users` (daemon).
+- Right pane: the selected section's topic cards (e.g. `appearance` -> palette, markdown rendering, chrome, timestamps) with Material switches, dropdowns and text fields. Dotted row keys auto-bind to the shared `clientConfigProvider` (`lib/providers/client_config_provider.dart`), which writes through `PATCH /api/v1/config/client`; orchestrator fields save through `PUT /api/v1/config/orchestrator`; `session aging` reads and writes the daemon main config through `GET`/`POST /api/v1/config/main`; `users` is read-only status.
 - Tooltips: every row and its control carry plain-words help (`InfoTip` + `Tooltip` in `settings_row.dart`).
 - Hidden syntax: structured settings never render dotted keys, JSON5 snippets or patch text. Raw JSON5 appears only under `config files`, behind a collapsed `edit raw` disclosure (client.json5, models.json5, menubar.json5, meept.json5).
 - Save bar: appears only when the section has unsaved edits (`discard` / `save`); leaving with unsaved edits asks `discard and exit` through the open-panel exit guard. Back and esc return to the origin route.
@@ -25833,6 +25880,28 @@ Two client.json5 keys under the `appearance` -> `palette` topic:
 
 - `rendering.background_image` (bool, default `true`) — `show background image` switch; `false` renders the app without the background picture.
 - `rendering.background_image_file` (string, default `""` = bundled `gui-bg.png`) — `background image` select: built-in picture or `choose image file...`, which opens a path dialog and copies a png/jpg/webp into `~/.meept/backgrounds` (stored by file name). The select is disabled while the show switch is off; the `image path` row appears only after choosing a file (or when a custom file is already stored). `backgroundPrefsProvider` derives both values from the client config store and `BackgroundImage` honours them on every mount.
+
+#### Session aging card
+
+`session aging` is a daemon settings section (`ui/flutter_ui/lib/features/settings/settings_daemon_sections.dart`, body `SessionAgingCard` in `session_aging_card.dart`, key `session-aging-card`). It edits the global `[session.aging]` block of the daemon main config file and reads/writes it through the existing daemon-config HTTP surface: `GET /api/v1/config/main` (`{path, content, writable}`) to load and `POST /api/v1/config/main` (`{content: <json5 text>}`) to save. There is no config RPC; loopback hosts only.
+
+Controls (all lowercase, pinned keys):
+
+| key | control | label | config key |
+|-----|---------|-------|------------|
+| `session-aging-never-archive-hot` | switch | `keep collection members hot` (hint `never archive hot sessions`) | `session.aging.never_archive_hot` |
+| `session-aging-keep-hot-days` | number | `keep hot period` (hint `days after last activity`) | `session.aging.keep_hot_days` |
+| `session-aging-roll-together` | switch | `roll collection sessions together` | `session.aging.roll_together` |
+| `session-aging-grace-days` | number | `archived grace` (hint `days after last activity`) | `session.aging.grace_days` |
+| `session-aging-cold-grace-days` | number | `cold grace` (hint `days after last activity`) | `session.aging.cold_grace_days` |
+| `session-aging-interval-hours` | number | `check interval` (hint `hours`) | `session.aging.interval_hours` |
+| `session-aging-prune-instead-of-archive` | switch | `prune instead of archive` | `session.aging.prune_instead_of_archive` |
+| `session-aging-save` | button | `save` | writes the block |
+
+- Defaults when the `session.aging` block (or a key) is absent mirror the daemon: `keep_hot_days` 90, `never_archive_hot` on, `roll_together` on, `prune_instead_of_archive` off, `grace_days` 45, `cold_grace_days` 365, `interval_hours` 24. A missing `never_archive_hot` or `roll_together` reads as on.
+- `keep hot period` is disabled while `keep collection members hot` is on (collection members are never archived in that state).
+- Validation: the numeric fields must be whole numbers `>= 0`, and `archived grace` must be less than `cold grace`; an invalid value shows a visible error (`session-aging-error`) and blocks the save.
+- Save semantics: the card decodes the current main config with `decodeJson5Object` (`lib/features/settings/json5_ish.dart`), sets the seven `session.aging` keys (always writing explicit `true`/`false` for the two boolean toggles), preserves every other top-level block and every sibling key inside `session.aging` (`enabled`, `archive_dir`, `search_archives`, `auto_thaw`), and re-encodes the document as indented JSON text before `POST /api/v1/config/main`. That re-encode drops JSON5 comments; the `config files` section's raw `meept.json5` editor remains the comment-preserving path for hand edits. A 400 (daemon json5 rejection) or 403 (non-loopback / read-only file) surfaces the daemon message in the card. A read-only main config disables the save button and shows a notice.
 
 ### Composer mic (speech-to-text)
 
@@ -25888,7 +25957,18 @@ Mirrors the TUI's `d` / `shift+d` keys with pointer affordances. See [session.md
 
 ### Session origin filter + group modes (session-origin-views C4)
 
-The sessions view (`ui/flutter_ui/lib/features/sessions/sessions_list.dart`) carries a TUI-parity control row above the tree: an origin dropdown (key `session-origin-filter`) cycling `all / human / voice / employee / agent / other` — default `human` (origins `tui`/`cli`/`gui`) — and a group-mode dropdown (key `session-group-mode`) cycling `project / employee / agent`. Same semantics as the TUI (`docs/workflows/tui.md`): `human`/`voice`/`employee`/`agent` fetch server-side via `GET /api/v1/sessions?origin=a,b`; `all`/`other` fetch everything and `other` client-drops the known origins (`originQueryParam` / `sessionMatchesOriginFilter` in `session_notifier.dart`), keeping the TUI complement rule so mcp/telegram/daemon/legacy `''` rows land in `other`. Buckets are collapsible with namespaced collapse keys (`proj:`/`emp:`/`ag:` prefixes) so a bucket name cannot collide across group modes; each bucket shows the newest 20 (`bucketRowCap` in `session_tree.dart`) with a `show more (N)` tile that raises that bucket's slice by 20 per press, no refetch. Startup restore/auto-resume always scan an unfiltered `all`-origins fetch (`_sessionsForRestore` in `session_notifier.dart`) so the visible filter can never hide a session from restore. The `Session.origin` field is parsed from the API row (`api_models.dart`).
+The sessions view (`ui/flutter_ui/lib/features/home/widgets/session_column.dart`) carries a TUI-parity control row above the tree: an origin dropdown (key `session-origin-filter`) cycling `all / human / voice / employee / agent / other` — default `human` (origins `tui`/`cli`/`gui`) — and a group-mode dropdown (key `session-group-mode`) cycling `project / employee / agent`. Same semantics as the TUI (`docs/workflows/tui.md`): `human`/`voice`/`employee`/`agent` fetch server-side via `GET /api/v1/sessions?origin=a,b`; `all`/`other` fetch everything and `other` client-drops the known origins (`originQueryParam` / `sessionMatchesOriginFilter` in `session_notifier.dart`), keeping the TUI complement rule so mcp/telegram/daemon/legacy `''` rows land in `other`. Buckets are collapsible with namespaced collapse keys (`proj:`/`emp:`/`ag:` prefixes) so a bucket name cannot collide across group modes; each bucket shows the newest 20 (`bucketRowCap` in `session_tree.dart`) with a `show more (N)` tile that raises that bucket's slice by 20 per press, no refetch. Startup restore/auto-resume always scan an unfiltered `all`-origins fetch (`_sessionsForRestore` in `session_notifier.dart`) so the visible filter can never hide a session from restore. The `Session.origin` field is parsed from the API row (`api_models.dart`).
+
+### Sessions collections lane
+
+TUI-parity lane switch + collections list layered on the same session column (`ui/flutter_ui/lib/features/home/widgets/session_column.dart`, lane widgets in `collections_lane.dart`, dialog in `new_collection_dialog.dart`, model in `lib/models/collection.dart`). Backend: HTTP `/api/v1/session-collections` CRUD + member routes (RPC `session.collection.*`). All text lowercase.
+
+- Lane switch: `sessions` | `collections` in the column header (keys `session-lane-sessions`, `session-lane-collections`); the active lane is marked. Switching lane clears any collection filter.
+- Collections lane (key `collections-lane`): one row per collection (`collection-row-<id>`) showing the name, member count, and the derived retention state read live from the main config: `hot · never archived` when `session.aging.never_archive_hot` is effective (the default), else `hot until <last_activity + keep_hot_days>`. Empty state invites creating one.
+- Read-only policy row (key `collection-policy-row`) above the rows: `keep hot 90d`, `never archive`, `rolls together` reflecting the effective `[session.aging]` config, plus a `settings` link that routes to `/settings` (where the `session aging` card edits these knobs).
+- `+` control in the lane opens the `new-collection-dialog` (key): `collection-name-field`, `collection-description-field`, a searchable multi-select picker over sessions (`collection-picker-search` filtering `collection-picker-session-<id>` rows) with a footer count (`collection-picker-count`, `<N> selected`), and `collection-create-submit` which POSTs `{name, description, session_ids}` to `/api/v1/session-collections`. No automations tab; membership is session ids only.
+- On create the new collection appears in the lane and its member session rows carry a chip (`session-collection-chip-<id>`).
+- Picking a collection row filters the session feed to its members; picking the active collection again (or switching lane) clears the filter. No per-collection retention controls render.
 
 ### Cached detail providers
 
@@ -39433,6 +39513,71 @@ Message ids are remapped inside the transaction (parent links, tool calls
 `parent_message_id` are preserved verbatim while `children_ids` is derived and
 ignored.
 
+## Collections
+
+Named retention groups over sessions ("collection"). A collection is owner-scoped
+and carries an ordered membership list; the data model and store live in
+`internal/session/collections*.go` (C1). Collections are the retention surface:
+collection members are kept hot / roll together by the aging knobs documented in
+`docs/workflows/archive.md`.
+
+### Data model
+
+- Collection JSON keys: `id` (`coll-` prefix), `owner_id`, `name`, `description`,
+  `created_at`, `updated_at`, `member_ids` (ordered by position).
+- CollectionMember JSON keys: `collection_id`, `session_id`, `position`, `note`,
+  `added_at`, `added_by`.
+- Names are trimmed; empty/whitespace names are rejected. Duplicate
+  `(owner_id, name)` is an error. Deleting a session removes its membership rows
+  but never deletes collections; deleting a collection never touches sessions.
+
+### RPC (`session.collection.*`)
+
+Registered in the session handler map (`internal/session/session.go` handler
+map + dispatch switch; handlers in `internal/session/collections_handler.go`)
+and proxied over `session.result` in `internal/rpc/proxy.go`:
+
+| topic | params | result |
+|-------|--------|--------|
+| `session.collection.list` | `{owner_id?}` | `{collections: [Collection]}` (`owner_id` `""` = all owners) |
+| `session.collection.get` | `{collection_id}` | `{collection: Collection, members: [CollectionMember]}` |
+| `session.collection.create` | `{name, description?, owner_id?, session_ids?}` | `{collection: Collection}` (members added in order, `added_by` = `owner_id` or `""`, `note` `""`) |
+| `session.collection.update` | `{collection_id, name?, description?}` | `{collection: Collection}` (absent field left unchanged) |
+| `session.collection.delete` | `{collection_id}` | `{}` |
+| `session.collection.add_member` | `{collection_id, session_id, note?}` | `{collection: Collection}` |
+| `session.collection.remove_member` | `{collection_id, session_id}` | `{collection: Collection}` |
+
+Owner scoping rule: the bus `BusMessage` carries no identity, so RPC `owner_id`
+is EXPLICIT only — `list` with `owner_id: ""` returns every owner's collections
+(same posture as the legacy unfiltered `session.list`). Errors wrap the store
+sentinels (`session.ErrCollectionNotFound`, `session.ErrCollectionNameTaken`)
+with `%w`, so unknown ids error with "collection not found" and duplicates with
+"collection name already exists"; an empty name is a plain error.
+
+### HTTP (`/api/v1/session-collections`)
+
+Routes registered in `internal/comm/http/server.go`; handlers in
+`internal/comm/http/collections_handlers.go` reach the session store directly
+through `ServiceRegistry.SessionStore`:
+
+| route | body | response |
+|-------|------|----------|
+| `GET /api/v1/session-collections` | — | `200 {collections: [Collection]}` |
+| `POST /api/v1/session-collections` | `{name, description?, session_ids?, owner_id?}` | `201 Collection` |
+| `GET /api/v1/session-collections/{id}` | — | `200 {collection: Collection, members: [CollectionMember]}` |
+| `PATCH /api/v1/session-collections/{id}` | `{name?, description?}` | `200 Collection` |
+| `DELETE /api/v1/session-collections/{id}` | — | `200 {}` |
+| `POST /api/v1/session-collections/{id}/members` | `{session_id, note?}` | `200 Collection` |
+| `DELETE /api/v1/session-collections/{id}/members/{session_id}` | — | `200 Collection` |
+
+Owner scoping: `IdentityFromContext` stamps/strips ownership when a principal is
+present (list is scoped to the caller's user id; create ignores the body
+`owner_id` in multi-user mode — same posture as `handleSessionCreate`); legacy
+mode (no identity) uses `owner_id` `""` = all owners.
+
+Error mapping (via `errors.Is`): `session.ErrCollectionNotFound` → `404`,
+`session.ErrCollectionNameTaken` → `409`, empty/whitespace name → `400`.
+
 ---
 
 *Updated with Global Semantic Search spec and soft-archive feature.*
@@ -42319,6 +42464,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
 - **ACP permission relay modal** (`internal/tui/acp_permission.go`, acp-human-permission-relay leaf 04): when the daemon's human relay publishes `acp.permission.requested` (permission_mode "human" or decision-lane escalation), the TUI opens a modal showing agent id, session id, bounded summary, created time, and request id. Keys reuse the destructive-confirm precedent's vocabulary — `y` allow, `a` always (acp-always-allow leaf 02: resolves decision `always`, echoing the agent's own `allow_always` option; the modal footer advertises `[a] always` ONLY when the pending head carries an `allow_always`-kind option in the frame's additive `options` key, otherwise the 3-key footer stays), `n` deny, `esc` dismiss without answering (the request stays pending and the daemon's `relay_timeout` fails it closed). No new global keybinding, so the palette manifest (`gui_inventory.json`) and parity test are untouched. `y`/`a`/`n` answer via RPC `acp.permissions.resolve`; the modal auto-dismisses (or walks to the next queued head, FIFO) when the `acp.permission.resolved` frame lands — including when another client (GUI/CLI) or the timeout answered it — and toasts the decision. A failed resolve keeps the modal open and allows retry (press `y`/`n` again). Pending count line "acp perms: N pending" shows in the modal footer while open and in the status bar after an esc-dismiss.
 - **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting.
 - **Sessions view** (`internal/tui/models/sessions.go`): list sessions, switch, delete. Press `i` to open the session detail modal (plans + lineage auto-fetched; `esc`/`q` closes); `enter` switches to chat. Press `f` to open global search. Press `t` fetches the dispatch trace and the session lineage summary (`session.lineage`); the detail pane shows a `parent:` row (parent id + link kind) when `parent_session_id` is set and a `children:` summary after a lineage fetch. Origin filter + grouping (session-origin-views C4): `o` cycles the origin filter `all -> human -> voice -> employee -> agent -> other` (default `human` = origins `tui`/`cli`/`gui`; `other` is the client-side complement — an unfiltered fetch with the known origins dropped, so legacy `''` rows and any future origin value land there instead of vanishing). `g` cycles the tree group mode `project -> employee -> agent` (project buckets from `project_id`/`project_path`/`unbound`; employee from `employee_id` with an `unassigned` catch-all; agent fans a session out under every id in its `agents` array). Each bucket shows the newest 20 sessions; the remainder collapses into a `show more (N)` row that `Enter`/`Right` extends by another 20 per press (per-bucket caps, reset on refresh, no refetch — the full filtered list is cached). The header carries a lowercase `filter: <mode>  group: <mode>` readout. The explicit human/voice/employee/agent modes are server-side: the fetch sends `session.list` `origin_any` (`ListSessionsFiltered`); `all`/`other` fetch unfiltered. Keys are overridable via `keybindings.sessions.origin_filter` / `keybindings.sessions.group_mode` in `~/.meept/client.json5` (defaults `o`/`g`).
+- **Sessions view - collections lane (session-collections C5)** (`internal/tui/models/sessions.go`, `internal/tui/models/collections.go`): the sessions view has two lanes, `sessions | collections`; `c` toggles the lane (overridable via `keybindings.sessions.lane` in `~/.meept/client.json5`, default `c`) and switching lane clears the picked-collection filter. The collections lane reloads `session.collection.list` and lists each collection with its name, member count and derived hot state, read through the live config: `hot · never archived` when `session.aging.never_archive_hot` is effectively true (the default), else `hot until <YYYY-MM-DD>` computed from the most recently active member's `last_activity` + `keep_hot_days` (UTC date). Above the table sits the read-only aging policy row `keep hot <N>d  never archive  rolls together` (the last two chips render only when their effective knobs are on) plus the settings hint `settings: meept gui settings` - the TUI has no retention toggle; the settings live in the Flutter GUI session aging card. `enter` on a collection row picks it and filters the session feed to its members (picking the active collection again or switching lane clears the filter); rows in the feed carry a lowercase `[<collection name>]` chip for every collection containing that session (no extra RPC per row). `+` in the collections lane opens the `new collection` dialog: name (required), description, a searchable multi-select picker over sessions (`tab`/`shift+tab` move focus, typing in the picker searches, `space` toggles a session, `up`/`down` move), an `<N> selected` footer, and `enter` submits `session.collection.create {name, description, session_ids}` (from the picker or the submit row); `esc` cancels. On create the collection appears in the lane and member session rows get the chip. There is no per-collection retention control and no automations tab (deferred).
 - **Search view** (`internal/tui/models/search.go`): debounced semantic search (250ms) across all scopes. Scope cycling via `tab`, navigate via `up`/`down`/`j`/`k`, open via `enter`, close via `esc`.
 - **Tasks view** (`internal/tui/models/tasks.go`): three modes cycled with `tab` — tasks, scheduled jobs, lineage (`t` toggles lineage). Each mode has its own column set; switching modes reinstalls the columns and re-renders the cached rows together. Rows are only ever written for the mode that is displayed, so a fetch that lands after a mode switch is ignored.
 - **Table rendering** (`internal/tui/models/*.go`, `internal/tui/agents_panel.go`): every table is sized on both axes through `internal/tui/tableutil.Size` and its rows written through `tableutil.SetRows`. Two failures come from skipping that: a table given only a height keeps a zero-width viewport and renders a header over an empty body, and a row with more cells than the column list panics (`index out of range`) inside `bubbles/table`. Changing columns must clear the rows first (`SetColumns` re-renders them) and repopulate from cache afterwards, or every terminal resize blanks the table.
@@ -42335,6 +42481,8 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
 ## Configuration
 
 Keybindings configurable via `~/.meept/client.json5`. Default leader key: `space`.
+
+- Sessions view lanes: `keybindings.sessions.lane` toggles the `sessions | collections` lane (default `c`); `+` opens the `new collection` dialog while in the collections lane. `keybindings.sessions.origin_filter` (default `o`) and `keybindings.sessions.group_mode` (default `g`) stay untouched by the lane switch.
 
 ## Edge Cases
 
@@ -45524,6 +45672,110 @@ None. This package has no configuration surface and reads no files.
 
 ---
 
+## Voice telemetry rendering
+
+> Source: `workflows/voicetelemetry.md`
+
+**Status**: Implemented
+**Date**: 2026-12-29 (delta audit D-7,
+`.hermes/audits/2026-12-28-delta-D-flutter-tui.md`)
+
+`internal/voicetelemetry` renders ONE `voice.local.events` ring row as the
+operator telemetry line — `HH:MM:SS <lowercase body>` — for every Go
+surface. It exists so the CLI feed and the TUI status bar cannot drift:
+the function body *is* the CLI's `voiceEventRender`, moved out of
+`cmd/meept/voice.go` (which now delegates), plus the TUI's new dispatcher.
+
+## Overview
+
+The ring (`internal/voice/events.go`) carries many kinds per call: the
+heard/said/turn-timing lines, the link turn-taking lines (floor release,
+park flush, backchannel soften/drop, margin re-arm), the haru and omni
+leg-degrade kinds, the echo-drop marker and `call_ended`. Three surfaces
+render it: the CLI feed, the GUI voice page, and the TUI status bar.
+
+## Problem
+
+Before delta audit D-7 the audit found the TUI dropped **every**
+non-haru kind (`internal/tui/models/voice.go`, the `isHaruVoiceEventKind`
+filter in `PollHaruEvents`), while the GUI listed every kind and the CLI
+printed every kind. A TUI operator on a live call saw nothing of the
+conversation telemetry — no `heard`, no `said`, no `replied`, no degrade
+marker — and the parity manifest
+(`internal/tui/testdata/gui_inventory.json`) recorded the gap nowhere.
+A second, latent problem: two full copies of the renderer (CLI and TUI)
+would have to be kept byte-identical by hand.
+
+## Behavior
+
+- `voicetelemetry.Line(Row)` is the single implementation: a pure,
+  state-free switch on `kind` producing the line body. Unknown kinds
+  render the raw kind name (a future daemon-side kind never disappears
+  silently).
+- `models.VoiceSessionModel.PollHaruEvents` delivers a
+  `VoiceHaruEventMsg` for **every** well-formed ring row, carrying
+  `kind/at/text/words/ms/reason/source`.
+- `ApplyHaruEvent` commits the last row of any kind; the haru leg column
+  in `StatusLine()` still flips only on a real `haru_leg_attached` row.
+- `internal/tui/voice_feed.go` dispatches by family: omni kinds →
+  `OmniEventLine`, haru kinds → `HaruEventLine` (both keep their
+  byte-exact Dart parity pins), everything else →
+  `voicetelemetry.Line`. The status-bar chip is clipped to 72 cells
+  (`voiceTelemetryChipCells`) because status chips are never truncated
+  downstream.
+
+### Key Components
+
+| Path | Responsibility |
+|---|---|
+| `internal/voicetelemetry/line.go` | The renderer + `ClockStamp` / `SaidTextOrMissing` / `LowerReasonOr` helpers |
+| `internal/tui/voice_feed.go` | Family dispatch (`VoiceTelemetryLine`, `IsHaruStatusKind`) + the status-bar chip clip |
+| `internal/tui/models/voice.go` | Poll chain that delivers every ring kind; last-row model state |
+| `cmd/meept/voice.go` | `voiceEventRender` / `clockStamp` / `saidTextOrMissing` delegates |
+| `ui/flutter_ui/lib/services/voice_service.dart` | The Dart mirror (`voiceEventLine`) — same strings, same kinds |
+
+### Configuration
+
+None: the renderer is selected by the ring row's kind. No config knob,
+no env var, no feature flag.
+
+### Observability
+
+The renderer is the observable surface (it is what an operator reads).
+Parity is enforced by tests, not by logging:
+
+- `internal/tui/voice_feed_test.go` —
+  `TestAppRendersNonHaruTelemetryKinds` drives the real poll chain
+  through `App.Update` and asserts the turn line in the status bar;
+  `TestVoiceTelemetryLineMatchesFamilyRenderers` pins the family
+  renderers to the shared strings;
+  `TestParityVoiceTelemetryDocumented` requires the manifest entry.
+- `internal/tui/models/voice_test.go` —
+  `TestVoiceModelPollDeliversEveryRingKind`.
+- `cmd/meept/voice_events_test.go`, `voice_local_record_test.go` — the
+  original string tables (they now exercise the shared implementation
+  through the delegate).
+- `internal/tui/omni_status_test.go` — greps the shared file for the
+  omni strings (tri-surface parity with the Dart mirror).
+
+## Edge Cases
+
+- **Empty kind**: rejected by `ApplyHaruEvent` (nothing to render).
+- **Old daemon / truncated row**: `SaidTextOrMissing` keeps the honest
+  `(no text)` marker so a said line never renders bare; a short
+  unparseable stamp passes through unchanged.
+- **Long rows**: the status bar clips the chip to 72 cells with an
+  ellipsis; the parity line itself is unclipped (the GUI lists it in
+  full).
+- **Family drift**: if a haru/omni line changes, both the family
+  renderer and `voicetelemetry.Line` must change together or
+  `TestVoiceTelemetryLineMatchesFamilyRenderers` fails.
+- **No scrollback**: the TUI keeps ONE slot (the last row). The GUI's
+  scrolling feed is the record of the whole call; the shape delta is
+  documented in `gui_inventory.json` under `status:voice telemetry`.
+
+---
+
 ## worker pool
 
 > Source: `workflows/worker.md`
@@ -47532,6 +47784,7 @@ Package agent provides the agent loop and related components.
 - [func ContextWithDelegateBudget\(ctx context.Context, b \*DelegateBudget\) context.Context](<#ContextWithDelegateBudget>)
 - [func ContextWithRequestModelForDispatch\(ctx context.Context, modelRef string\) context.Context](<#ContextWithRequestModelForDispatch>)
 - [func ContextWithToolRegistry\(ctx context.Context, reg ToolRegistry\) context.Context](<#ContextWithToolRegistry>)
+- [func ContextWithTurnDifficulty\(ctx context.Context, difficulty int\) context.Context](<#ContextWithTurnDifficulty>)
 - [func ContextWithUnattendedPostureForDispatch\(ctx context.Context, p tools.UnattendedPosture\) context.Context](<#ContextWithUnattendedPostureForDispatch>)
 - [func ContinuationDescription\(desc string, k, n int\) string](<#ContinuationDescription>)
 - [func CosineSimilarity\(a, b \[\]float64\) float64](<#CosineSimilarity>)
@@ -47622,6 +47875,7 @@ Package agent provides the agent loop and related components.
 - [func ThrottleParkAttemptFromContext\(ctx context.Context\) int](<#ThrottleParkAttemptFromContext>)
 - [func ToolsWithoutProperties\(reg ToolRegistry\) \[\]string](<#ToolsWithoutProperties>)
 - [func TraceIDFromContext\(ctx context.Context\) string](<#TraceIDFromContext>)
+- [func TurnDifficultyFromContext\(ctx context.Context\) \(int, bool\)](<#TurnDifficultyFromContext>)
 - [func TurnStateFunc\(store \*task.Store\) func\(taskID string\) task.TaskState](<#TurnStateFunc>)
 - [func UnattendedPostureFromDispatchContext\(ctx context.Context\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromDispatchContext>)
 - [func UnattendedPostureFromTaskMetadata\(metadata json.RawMessage\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromTaskMetadata>)
@@ -50693,6 +50947,13 @@ ContextWithRequestModelForDispatch stamps the per\-request model ref onto the di
 
 ContextWithToolRegistry stores the agent's filtered tool registry under the typed key, replacing any prior value \(the executor is the single injection point, so there is at most one value on a tool's execution context\).
 
+<a name="ContextWithTurnDifficulty"></a>
+## func ContextWithTurnDifficulty
+
+	func ContextWithTurnDifficulty(ctx context.Context, difficulty int) context.Context
+
+ContextWithTurnDifficulty stamps a classified difficulty onto the turn ctx. A level \<= 0 stores nothing \(an unclassified turn keeps R7 inert\).
+
 <a name="ContextWithUnattendedPostureForDispatch"></a>
 ## func ContextWithUnattendedPostureForDispatch
 
@@ -51368,6 +51629,13 @@ Such a tool is a HAZARD for grammar\-constrained / forced tool calls: the tool\-
 	func TraceIDFromContext(ctx context.Context) string
 
 TraceIDFromContext reports the request's trace ID \("" when the context carries none\). Readers: the loop's tool\-executor hand\-off stamps the same turn trace onto ToolExecutionEndData; leaf 03's span producers subscribe to those events.
+
+<a name="TurnDifficultyFromContext"></a>
+## func TurnDifficultyFromContext
+
+	func TurnDifficultyFromContext(ctx context.Context) (int, bool)
+
+TurnDifficultyFromContext reads the ctx\-carried difficulty for THIS execution. ok=false when the turn carried none \(interactive lanes, or an unclassified dispatch\) — the caller then falls back to the loop latch.
 
 <a name="TurnStateFunc"></a>
 ## func TurnStateFunc
@@ -70996,6 +71264,8 @@ Package config provides configuration loading and validation for meept.
 - [type AgentWorkerPoolConfig](<#AgentWorkerPoolConfig>)
 - [type AgentsConfig](<#AgentsConfig>)
 - [type AgingConfig](<#AgingConfig>)
+  - [func \(a AgingConfig\) EffectiveNeverArchiveHot\(\) bool](<#AgingConfig.EffectiveNeverArchiveHot>)
+  - [func \(a AgingConfig\) EffectiveRollTogether\(\) bool](<#AgingConfig.EffectiveRollTogether>)
   - [func \(a AgingConfig\) ResolveArchiveDir\(dataDir string\) string](<#AgingConfig.ResolveArchiveDir>)
 - [type AllowedModelRouteConfig](<#AllowedModelRouteConfig>)
 - [type AmbientExtractionConfig](<#AmbientExtractionConfig>)
@@ -72693,7 +72963,36 @@ AgingConfig configures sessions.db time\-series aging \(session\-fidelity C\-H3 
 	    AutoThaw bool `json:"auto_thaw" toml:"auto_thaw"`
 	    // IntervalHours is the maintenance ticker period in hours.
 	    IntervalHours int `json:"interval_hours" toml:"interval_hours"`
+	    // KeepHotDays is the collection-member hot-retention override in days
+	    // after last activity (default 90). Members are eligible at
+	    // last_activity + keep_hot_days; archived/cold grace do not apply to
+	    // members. Ignored while NeverArchiveHot is effectively true.
+	    KeepHotDays int `json:"keep_hot_days" toml:"keep_hot_days"`
+	    // NeverArchiveHot keeps collection members hot: they are never archived
+	    // or pruned. nil means true (the default).
+	    NeverArchiveHot *bool `json:"never_archive_hot,omitempty" toml:"never_archive_hot,omitempty"`
+	    // RollTogether moves all members of a collection into ONE archive file
+	    // bucketed by the newest member's UTC month, only when every member is
+	    // eligible this run. nil means true (the default).
+	    RollTogether *bool `json:"roll_together,omitempty" toml:"roll_together,omitempty"`
+	    // PruneInsteadOfArchive deletes eligible sessions from hot storage
+	    // instead of writing archive files (default false).
+	    PruneInsteadOfArchive bool `json:"prune_instead_of_archive" toml:"prune_instead_of_archive"`
 	}
+
+<a name="AgingConfig.EffectiveNeverArchiveHot"></a>
+### func \(AgingConfig\) EffectiveNeverArchiveHot
+
+	func (a AgingConfig) EffectiveNeverArchiveHot() bool
+
+EffectiveNeverArchiveHot resolves the never\_archive\_hot knob: nil pointer means true \(the default\), an explicit pointer value wins.
+
+<a name="AgingConfig.EffectiveRollTogether"></a>
+### func \(AgingConfig\) EffectiveRollTogether
+
+	func (a AgingConfig) EffectiveRollTogether() bool
+
+EffectiveRollTogether resolves the roll\_together knob: nil pointer means true \(the default\), an explicit pointer value wins.
 
 <a name="AgingConfig.ResolveArchiveDir"></a>
 ### func \(AgingConfig\) ResolveArchiveDir

@@ -136,6 +136,7 @@ Package agent provides the agent loop and related components.
 - [func ContextWithDelegateBudget\(ctx context.Context, b \*DelegateBudget\) context.Context](<#ContextWithDelegateBudget>)
 - [func ContextWithRequestModelForDispatch\(ctx context.Context, modelRef string\) context.Context](<#ContextWithRequestModelForDispatch>)
 - [func ContextWithToolRegistry\(ctx context.Context, reg ToolRegistry\) context.Context](<#ContextWithToolRegistry>)
+- [func ContextWithTurnDifficulty\(ctx context.Context, difficulty int\) context.Context](<#ContextWithTurnDifficulty>)
 - [func ContextWithUnattendedPostureForDispatch\(ctx context.Context, p tools.UnattendedPosture\) context.Context](<#ContextWithUnattendedPostureForDispatch>)
 - [func ContinuationDescription\(desc string, k, n int\) string](<#ContinuationDescription>)
 - [func CosineSimilarity\(a, b \[\]float64\) float64](<#CosineSimilarity>)
@@ -226,6 +227,7 @@ Package agent provides the agent loop and related components.
 - [func ThrottleParkAttemptFromContext\(ctx context.Context\) int](<#ThrottleParkAttemptFromContext>)
 - [func ToolsWithoutProperties\(reg ToolRegistry\) \[\]string](<#ToolsWithoutProperties>)
 - [func TraceIDFromContext\(ctx context.Context\) string](<#TraceIDFromContext>)
+- [func TurnDifficultyFromContext\(ctx context.Context\) \(int, bool\)](<#TurnDifficultyFromContext>)
 - [func TurnStateFunc\(store \*task.Store\) func\(taskID string\) task.TaskState](<#TurnStateFunc>)
 - [func UnattendedPostureFromDispatchContext\(ctx context.Context\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromDispatchContext>)
 - [func UnattendedPostureFromTaskMetadata\(metadata json.RawMessage\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromTaskMetadata>)
@@ -3297,6 +3299,13 @@ ContextWithRequestModelForDispatch stamps the per\-request model ref onto the di
 
 ContextWithToolRegistry stores the agent's filtered tool registry under the typed key, replacing any prior value \(the executor is the single injection point, so there is at most one value on a tool's execution context\).
 
+<a name="ContextWithTurnDifficulty"></a>
+## func ContextWithTurnDifficulty
+
+	func ContextWithTurnDifficulty(ctx context.Context, difficulty int) context.Context
+
+ContextWithTurnDifficulty stamps a classified difficulty onto the turn ctx. A level \<= 0 stores nothing \(an unclassified turn keeps R7 inert\).
+
 <a name="ContextWithUnattendedPostureForDispatch"></a>
 ## func ContextWithUnattendedPostureForDispatch
 
@@ -3972,6 +3981,13 @@ Such a tool is a HAZARD for grammar\-constrained / forced tool calls: the tool\-
 	func TraceIDFromContext(ctx context.Context) string
 
 TraceIDFromContext reports the request's trace ID \("" when the context carries none\). Readers: the loop's tool\-executor hand\-off stamps the same turn trace onto ToolExecutionEndData; leaf 03's span producers subscribe to those events.
+
+<a name="TurnDifficultyFromContext"></a>
+## func TurnDifficultyFromContext
+
+	func TurnDifficultyFromContext(ctx context.Context) (int, bool)
+
+TurnDifficultyFromContext reads the ctx\-carried difficulty for THIS execution. ok=false when the turn carried none \(interactive lanes, or an unclassified dispatch\) — the caller then falls back to the loop latch.
 
 <a name="TurnStateFunc"></a>
 ## func TurnStateFunc

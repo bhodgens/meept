@@ -109,6 +109,8 @@ Package config provides configuration loading and validation for meept.
 - [type AgentWorkerPoolConfig](<#AgentWorkerPoolConfig>)
 - [type AgentsConfig](<#AgentsConfig>)
 - [type AgingConfig](<#AgingConfig>)
+  - [func \(a AgingConfig\) EffectiveNeverArchiveHot\(\) bool](<#AgingConfig.EffectiveNeverArchiveHot>)
+  - [func \(a AgingConfig\) EffectiveRollTogether\(\) bool](<#AgingConfig.EffectiveRollTogether>)
   - [func \(a AgingConfig\) ResolveArchiveDir\(dataDir string\) string](<#AgingConfig.ResolveArchiveDir>)
 - [type AllowedModelRouteConfig](<#AllowedModelRouteConfig>)
 - [type AmbientExtractionConfig](<#AmbientExtractionConfig>)
@@ -1806,7 +1808,36 @@ AgingConfig configures sessions.db time\-series aging \(session\-fidelity C\-H3 
 	    AutoThaw bool `json:"auto_thaw" toml:"auto_thaw"`
 	    // IntervalHours is the maintenance ticker period in hours.
 	    IntervalHours int `json:"interval_hours" toml:"interval_hours"`
+	    // KeepHotDays is the collection-member hot-retention override in days
+	    // after last activity (default 90). Members are eligible at
+	    // last_activity + keep_hot_days; archived/cold grace do not apply to
+	    // members. Ignored while NeverArchiveHot is effectively true.
+	    KeepHotDays int `json:"keep_hot_days" toml:"keep_hot_days"`
+	    // NeverArchiveHot keeps collection members hot: they are never archived
+	    // or pruned. nil means true (the default).
+	    NeverArchiveHot *bool `json:"never_archive_hot,omitempty" toml:"never_archive_hot,omitempty"`
+	    // RollTogether moves all members of a collection into ONE archive file
+	    // bucketed by the newest member's UTC month, only when every member is
+	    // eligible this run. nil means true (the default).
+	    RollTogether *bool `json:"roll_together,omitempty" toml:"roll_together,omitempty"`
+	    // PruneInsteadOfArchive deletes eligible sessions from hot storage
+	    // instead of writing archive files (default false).
+	    PruneInsteadOfArchive bool `json:"prune_instead_of_archive" toml:"prune_instead_of_archive"`
 	}
+
+<a name="AgingConfig.EffectiveNeverArchiveHot"></a>
+### func \(AgingConfig\) EffectiveNeverArchiveHot
+
+	func (a AgingConfig) EffectiveNeverArchiveHot() bool
+
+EffectiveNeverArchiveHot resolves the never\_archive\_hot knob: nil pointer means true \(the default\), an explicit pointer value wins.
+
+<a name="AgingConfig.EffectiveRollTogether"></a>
+### func \(AgingConfig\) EffectiveRollTogether
+
+	func (a AgingConfig) EffectiveRollTogether() bool
+
+EffectiveRollTogether resolves the roll\_together knob: nil pointer means true \(the default\), an explicit pointer value wins.
 
 <a name="AgingConfig.ResolveArchiveDir"></a>
 ### func \(AgingConfig\) ResolveArchiveDir
