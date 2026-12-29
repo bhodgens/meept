@@ -93,7 +93,15 @@ type HealthChecker struct {
 	// runTicks is the Contract-4 liveness counter: incremented once per
 	// checkOnce ENTRY. Atomic (not under mu) so RunTicks() is lock-free for
 	// the manager's watchdog sampler.
-	runTicks        atomic.Uint64
+	runTicks atomic.Uint64
+	// probesCompleted counts COMPLETED probes (checkOnce returning, whichever
+	// way it decided) for the life of the checker. RunTicks proves the run
+	// goroutine is ALIVE; this counter proves it is doing WORK, which is what
+	// WaitForHealthy charges its budget against: a window with fewer
+	// completions than the probe cadence promised was a stalled window (the
+	// host descheduled the loop), not evidence about the runtime. Atomic for
+	// the same reason as runTicks.
+	probesCompleted atomic.Uint64
 	mu              sync.RWMutex
 	stopCh          chan struct{}
 	running         bool
@@ -422,6 +430,12 @@ func (h *HealthChecker) HealthVerdictNow() HealthVerdict {
 // gone, and a late "healthy" from the previous generation is exactly the
 // false-healthy report the process probe exists to prevent.
 func (h *HealthChecker) checkOnce(gen <-chan struct{}) {
+	// Completion tick: the probe finished (whichever way it decided, and even
+	// when the generation guard below discards its verdict). WaitForHealthy
+	// measures probe-loop throughput with this, never with entry (a probe
+	// blocked in I/O has entered but has not answered anything yet).
+	defer h.probesCompleted.Add(1)
+
 	// Liveness tick (Contract 4). Incremented at ENTRY — before the
 	// generation guard below — because a superseded run's tick still proves
 	// its goroutine is alive, which is exactly what the manager's watchdog
@@ -599,19 +613,98 @@ func (h *HealthChecker) IsHealthy() bool {
 	return h.healthy
 }
 
-// WaitForHealthy blocks until the runtime becomes healthy or the timeout is reached.
+// Stall tolerance for WaitForHealthy (see the method doc).
+const (
+	// healthWaitPollInterval is how often the wait samples the verdict.
+	healthWaitPollInterval = 500 * time.Millisecond
+	// healthWaitStallFactor caps the DEADLINE's extension for a visibly
+	// stalled probe loop. Without a cap, "credit stalled time" would be an
+	// unbounded wait; with it, a runtime that never answers is still declared
+	// unhealthy in bounded time (at most this multiple of the configured
+	// window, plus whatever a frozen process needs to notice the cap).
+	healthWaitStallFactor = 2
+)
+
+// WaitForHealthy blocks until the runtime becomes healthy or the budget is
+// exhausted.
+//
+// The budget is charged against the checker's PROBE LOOP, not against raw
+// wall time. A wall-clock deadline cannot tell a dead runtime from a live one
+// whose probe loop the host descheduled: both just produce "no healthy
+// verdict yet", and under load (a parallel test sweep, a busy daemon host)
+// the wall clock declared LIVE runtimes unhealthy — StartAll, the F-D8
+// classifier gate and `meept runtime start` all consume this wait, so the
+// false verdict failed boot, and classifier_boot_fail_fast then exited the
+// daemon.
+//
+// So each accounting window (>= 2 probe intervals) in which the run goroutine
+// COMPLETED fewer probes than its cadence promised is credited back to the
+// deadline: the gap between scheduled probes is stalled time, not evidence
+// about the endpoint. One probe of slack absorbs ticker alignment, so a
+// runtime whose loop runs at its nominal cadence is never credited. A
+// genuinely dead endpoint keeps the loop running — a refused connection
+// returns immediately, and a probe against a black-holed port completes on
+// its own timeout — so a dead runtime earns no credit and the nominal budget
+// still decides.
+//
+// The deadline itself is capped at healthWaitStallFactor x timeout: the
+// tolerance buys a stalled host a second chance, it never turns the wait into
+// an unbounded one. A budget shorter than two probe intervals earns no credit
+// (there is no whole window to judge) and expires exactly as before.
 func (h *HealthChecker) WaitForHealthy(ctx context.Context, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	start := time.Now()
+	deadline := start.Add(timeout)
+	hardDeadline := start.Add(timeout * healthWaitStallFactor)
+
+	interval := h.config.HealthInterval
+	if interval <= 0 {
+		interval = healthWaitPollInterval
+	}
+	stallWindow := 2 * interval
+	if stallWindow < healthWaitPollInterval {
+		stallWindow = healthWaitPollInterval
+	}
+
+	completedAtStart := h.probesCompleted.Load()
+	accountedAt := start
+	accountedProbes := completedAtStart
+
+	for {
+		// Ask the verdict FIRST: a probe that completed just before the
+		// deadline is a success, never a timeout.
 		if h.IsHealthy() {
 			return nil
+		}
+		now := time.Now()
+		if window := now.Sub(accountedAt); window >= stallWindow {
+			// Charge the window only when the loop under-delivered. done+1
+			// allows one completed probe of ticker-alignment slack, so a
+			// dead endpoint's full-cadence completions are always charged.
+			done := h.probesCompleted.Load() - accountedProbes
+			if expected := uint64(window / interval); done+1 < expected {
+				if deadline = deadline.Add(window); deadline.After(hardDeadline) {
+					deadline = hardDeadline
+				}
+				h.logger.Debug("Health wait crediting a stalled probe window",
+					"endpoint_key", h.config.EndpointKey,
+					"window", window,
+					"probes_completed", done,
+					"probes_expected", expected,
+					"deadline_in", time.Until(deadline).Round(time.Millisecond))
+			}
+			accountedAt = now
+			accountedProbes = h.probesCompleted.Load()
+		}
+		if !now.Before(deadline) {
+			return fmt.Errorf(
+				"timeout waiting for runtime to become healthy (waited %v, budget %v, stall cap %v; %d probes completed since the wait began)",
+				time.Since(start).Round(time.Millisecond), timeout, hardDeadline.Sub(start),
+				h.probesCompleted.Load()-completedAtStart)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(500 * time.Millisecond):
-			// Poll and retry
+		case <-time.After(healthWaitPollInterval):
 		}
 	}
-	return fmt.Errorf("timeout waiting for runtime to become healthy")
 }

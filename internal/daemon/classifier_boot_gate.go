@@ -26,6 +26,13 @@ package daemon
 // exits non-zero. Cloud-only chains (no lifecycle block) never trip the health
 // wait. orchestrator.classifier_boot_fail_fast = false skips the health wait.
 //
+// The window is a BUDGET, not a wall-clock verdict: prober.WaitForHealthy is
+// the endpoint's HealthChecker, which charges its budget against the checker's
+// completed-probe cadence and credits visibly stalled windows back (capped at
+// 2x). A host that deschedules the probe loop therefore cannot make this gate
+// declare a live runtime unhealthy — but a runtime that never answers is still
+// failed within the window's own bound (at most 2x it under proven stall).
+//
 // A separate config check runs first and is not skipped by that escape hatch
 // when this function is entered: a llama.cpp spawn_command --ctx-size that
 // exceeds any declared context_limit on that provider fails boot immediately.

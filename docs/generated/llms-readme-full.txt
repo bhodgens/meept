@@ -12927,7 +12927,7 @@ Add a `lifecycle` section to your provider configuration in `config/models.json5
 | `supervise` | bool | no | Spawn the runtime under the supervisor process, which terminates it when the platform dies hard (default: true). Only an explicit `false` opts out — see [Orphaned Runtimes](#orphaned-runtimes) |
 | `pid_file` | string | yes | Path to PID file for process tracking |
 | `spawn_command` | array | yes | Command and arguments to spawn the runtime |
-| `spawn_timeout_seconds` | int | no | Timeout waiting for runtime to become healthy (default: 60) |
+| `spawn_timeout_seconds` | int | no | Health-wait budget for the runtime (default: 60). The wait charges the budget against the checker's completed-probe cadence, so a host that visibly starves the probe loop gets stalled time credited back — the effective wall time is at most 2x this value, and a runtime that answers `/health` after a long stall is still reported healthy |
 | `health_check.endpoint` | string | no | Health check endpoint (default: /health) |
 | `health_check.interval_seconds` | int | no | Health check polling interval (default: 10) |
 | `health_check.timeout_seconds` | int | no | HTTP request timeout (default: 5) |
@@ -85436,7 +85436,13 @@ It gates on the CHANNEL, not on the running flag: a superseded goroutine can nev
 
 	func (h *HealthChecker) WaitForHealthy(ctx context.Context, timeout time.Duration) error
 
-WaitForHealthy blocks until the runtime becomes healthy or the timeout is reached.
+WaitForHealthy blocks until the runtime becomes healthy or the budget is exhausted.
+
+The budget is charged against the checker's PROBE LOOP, not against raw wall time. A wall\-clock deadline cannot tell a dead runtime from a live one whose probe loop the host descheduled: both just produce "no healthy verdict yet", and under load \(a parallel test sweep, a busy daemon host\) the wall clock declared LIVE runtimes unhealthy — StartAll, the F\-D8 classifier gate and \`meept runtime start\` all consume this wait, so the false verdict failed boot, and classifier\_boot\_fail\_fast then exited the daemon.
+
+So each accounting window \(\>= 2 probe intervals\) in which the run goroutine COMPLETED fewer probes than its cadence promised is credited back to the deadline: the gap between scheduled probes is stalled time, not evidence about the endpoint. One probe of slack absorbs ticker alignment, so a runtime whose loop runs at its nominal cadence is never credited. A genuinely dead endpoint keeps the loop running — a refused connection returns immediately, and a probe against a black\-holed port completes on its own timeout — so a dead runtime earns no credit and the nominal budget still decides.
+
+The deadline itself is capped at healthWaitStallFactor x timeout: the tolerance buys a stalled host a second chance, it never turns the wait into an unbounded one. A budget shorter than two probe intervals earns no credit \(there is no whole window to judge\) and expires exactly as before.
 
 <a name="HealthVerdict"></a>
 ## type HealthVerdict

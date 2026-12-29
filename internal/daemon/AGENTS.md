@@ -57,8 +57,13 @@ after `ContainerManager.StartAll` launches in `Run` — waits for every LOCAL
 SPAWNED runtime in the classifier chain (models.json5 `classifier_model` /
 `classifier` alias members whose provider carries a lifecycle block on a
 loopback baseURL) to answer `/health` within its configured window
-(spawn timeout + unhealthy_threshold x interval). A local classifier still
-unhealthy after the window is a platform failure: the gate logs an ERROR
+(spawn timeout + unhealthy_threshold x interval). The window is a BUDGET, not
+a wall-clock verdict: `HealthChecker.WaitForHealthy` charges it against the
+checker's completed-probe cadence, so a host that visibly starves the probe
+loop (a stalled accounting window) gets that window credited back — up to 2x
+the configured budget — instead of a LIVE runtime being declared unhealthy. A
+local classifier still unhealthy after the budget (at most 2x under proven
+stall) is a platform failure: the gate logs an ERROR
 naming endpoint, model path and spawn command, shuts down cleanly, and `Run`
 returns the fatal error so `meept-daemon` exits non-zero. Cloud-only chains
 and `classifier_boot_fail_fast: false` skip the gate. Keep the gate AFTER the
