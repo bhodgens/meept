@@ -132,6 +132,7 @@ class HermeticSdkClient extends SdkApiClient {
     required String name,
     String description = '',
     List<String> sessionIds = const <String>[],
+    List<String> automationIds = const <String>[],
   }) async => const Collection(id: '', name: '');
 
   @override
