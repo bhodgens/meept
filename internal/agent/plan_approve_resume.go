@@ -195,7 +195,11 @@ func (d *Dispatcher) planApproveResumer(ctx context.Context, planID string) erro
 		AssignedAgent:  created.AssignedAgent,
 		Difficulty:     llm.DeriveDifficulty(IntentQuickPlan.SuggestedMode(), true, len(input)),
 	}
-	if stamps, ok := d.takeParkedTurnStamps(p.ID); ok {
+	// B-04: PEEK the block, don't pop it. The record is dropped only after
+	// the re-publish actually goes out (delivered > 0) below, so any failure
+	// between the read and the publish leaves the posture/model/difficulty
+	// in place for the next attempt instead of destroying them.
+	if stamps, ok := d.peekParkedTurnStamps(p.ID); ok {
 		stamps.applyTurnStampsToRequest(&req)
 	}
 	payload, err := json.Marshal(req)
@@ -222,9 +226,16 @@ func (d *Dispatcher) planApproveResumer(ctx context.Context, planID string) erro
 		return fmt.Errorf("plan approve resumer: no bus wired, orchestrator.plan not published (task %s)", created.ID)
 	}
 	if delivered := bus.Publish("orchestrator.plan", msg); delivered == 0 {
-		d.logger.Warn("orchestrator.plan approve request published with no subscribers",
+		// B-04: keep the stamp block — the publish reached no subscriber, so
+		// this dispatch never landed and a later attempt must still be able
+		// to carry posture/model/difficulty. Dropping it here was the second
+		// half of the delete-on-read loss window.
+		d.logger.Warn("orchestrator.plan approve request published with no subscribers; keeping parked turn stamps",
 			"task_id", created.ID, "plan_id", p.ID)
 	} else {
+		// Publish went out: consume the recorded block so a re-drive cannot
+		// re-apply a stale posture/model/difficulty.
+		d.takeParkedTurnStamps(p.ID)
 		d.logger.Info("quick_plan contract released by operator approve: task dispatched",
 			"plan_id", p.ID,
 			"task_id", created.ID,

@@ -358,3 +358,57 @@ func TestTurnLoopStampsToMetadataGuards(t *testing.T) {
 		t.Errorf("difficulty-only block = %v", meta)
 	}
 }
+
+// TestIssue324_UndeliveredPublishKeepsParkedStamps pins B-04: the approve
+// resume must not destroy the recorded stamp block when the re-publish never
+// goes out. With no subscriber on orchestrator.plan the publish delivers to
+// zero and returns nil; the recorded posture/model/difficulty must still be
+// there for the next attempt.
+// Revert probe: popping the block before Publish (the old delete-on-read
+// take) makes the post-resume peek miss and this test fail.
+func TestIssue324_UndeliveredPublishKeepsParkedStamps(t *testing.T) {
+	d, _, _ := newAdoptFailureDispatcher(t, 0)
+
+	posture := &tools.UnattendedPosture{
+		Source:      "scheduler",
+		JobID:       "job-b04",
+		Permission:  "read-only",
+		SessionRoot: "/tmp/b04-root",
+	}
+	planID := parkAndCapture(t, d, posture, "local/b04-model")
+
+	// Deliberately no orchestrator.plan subscriber: delivered == 0.
+	if err := d.planApproveResumer(context.Background(), planID); err != nil {
+		t.Fatalf("planApproveResumer (undelivered publish): %v", err)
+	}
+
+	got, ok := d.peekParkedTurnStamps(planID)
+	if !ok {
+		t.Fatal("stamp block lost after an undelivered publish; the next attempt cannot re-apply posture/model/difficulty (B-04)")
+	}
+	if got.RequestModel != "local/b04-model" || got.Unattended == nil || got.Unattended.JobID != "job-b04" {
+		t.Fatalf("kept stamps = %+v, want the parked block (model local/b04-model, posture job-b04)", got)
+	}
+}
+
+// TestIssue324_DeliveredPublishConsumesParkedStamps pins the other half:
+// once the re-publish is delivered the block is dropped, so a re-drive can
+// never re-apply a stale posture/model/difficulty.
+func TestIssue324_DeliveredPublishConsumesParkedStamps(t *testing.T) {
+	d, _, _ := newAdoptFailureDispatcher(t, 0)
+
+	posture := &tools.UnattendedPosture{
+		Source:     "scheduler",
+		JobID:      "job-b04-delivered",
+		Permission: "read-only",
+	}
+	planID := parkAndCapture(t, d, posture, "local/b04-delivered")
+
+	req := resumeAndCapturePlanRequest(t, d, planID)
+	if req.RequestModel != "local/b04-delivered" {
+		t.Fatalf("delivered request model = %q, want local/b04-delivered", req.RequestModel)
+	}
+	if _, ok := d.peekParkedTurnStamps(planID); ok {
+		t.Fatal("stamp block survived a delivered publish; a re-drive would re-apply a stale block")
+	}
+}
