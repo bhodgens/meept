@@ -73,8 +73,32 @@ class _FakeSdkClient extends HermeticSdkClient {
 
 /// One jittered 2s poll window (rl-polls): the live-call ticker arms each
 /// interval at 2s +/-15%, so pumping exactly 2s is a coin flip on whether
-/// the tick fired. The upper bound is deterministic.
+/// the tick fired. The upper bound guarantees AT LEAST one tick - use it
+/// only where the assertion tolerates extra ticks (a dropped/baseline
+/// check), never to advance "by one tick".
 Duration _pollWindow = maxJitteredInterval(_voicePollBase);
+
+/// Drives exactly ONE live-call poll tick: advances the fake clock in small
+/// steps until the poller actually issues its next `status()` call, then
+/// stops. The number of ticks is the contract, so the assertion cannot be
+/// flipped by the jitter draw - a fixed [maxJitteredInterval] window turns
+/// into TWO ticks whenever it starts on a due boundary, which is what made
+/// the single-flight and pause/resume count pins flake under load.
+Future<void> _pumpNextVoicePoll(
+  WidgetTester tester,
+  _FakeVoiceService voice,
+) async {
+  const step = Duration(milliseconds: 50);
+  final before = voice.statusCalls;
+  var steps = 0;
+  while (voice.statusCalls == before) {
+    await tester.pump(step);
+    if (++steps > 100) {
+      fail('the live-call poller issued no request within 5s of fake time');
+    }
+  }
+  await tester.pump();
+}
 
 /// The UNJITTERED live-call cadence (agents_list_tab._voicePollInterval).
 const Duration _voicePollBase = Duration(seconds: 2);
@@ -395,6 +419,8 @@ void main() {
       expect(voice.held, hasLength(1));
 
       // Three timer ticks land while it is still open: all are dropped.
+      // A blind advance here is safe precisely because nothing may happen -
+      // the assertion is "still exactly one request", not a tick count.
       await tester.pump(const Duration(seconds: 6));
       expect(voice.statusCalls, 1);
       expect(voice.held, hasLength(1));
@@ -407,7 +433,9 @@ void main() {
       expect(voice.statusCalls, 1);
       expect(find.byKey(const ValueKey('agent-live-badge')), findsOneWidget);
 
-      await tester.pump(_pollWindow);
+      // Exactly ONE further tick goes through: driven by the poll request
+      // landing, not by a window width (see [_pumpNextVoicePoll]).
+      await _pumpNextVoicePoll(tester, voice);
       expect(voice.statusCalls, 2);
       expect(voice.held, hasLength(2));
 
@@ -456,10 +484,11 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       expect(voice.statusCalls, 0);
 
-      // Shown: one immediate refresh, then the 2s cadence.
+      // Shown: one immediate refresh, then the 2s cadence - exactly one
+      // tick per advance, driven by the poll landing (jitter-proof).
       await host(index: 1, includeTab: true);
       expect(voice.statusCalls, 1);
-      await tester.pump(_pollWindow);
+      await _pumpNextVoicePoll(tester, voice);
       expect(voice.statusCalls, 2);
 
       // Hidden again: the timer is cancelled and the count freezes.
