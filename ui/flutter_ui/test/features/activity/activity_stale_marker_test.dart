@@ -12,10 +12,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/activity/activity_recent_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Succeeds on the first call, throws on every later one.
-class _FlakyActivityClient extends SdkApiClient {
+class _FlakyActivityClient extends HermeticSdkClient {
   _FlakyActivityClient() : super(host: 'localhost', port: 8080);
 
   int calls = 0;

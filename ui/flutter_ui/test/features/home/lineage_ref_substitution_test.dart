@@ -23,11 +23,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/widgets/session_detail_dialog.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 const _parentId = 's-parent01';
 
-class _LineageRefStub extends SdkApiClient {
+class _LineageRefStub extends HermeticSdkClient {
   _LineageRefStub({required this.failGetSession})
     : super(host: 'localhost', port: 8081);
 
