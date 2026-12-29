@@ -241,8 +241,18 @@ type HTTPTransportConfig struct {
 	WSPath         string   `json:"ws_path"       toml:"ws_path"`             // WebSocket endpoint path
 	MCP            bool     `json:"mcp"           toml:"mcp"`                 // Enable MCP over HTTP+SSE
 	MCPPath        string   `json:"mcp_path"      toml:"mcp_path"`            // MCP endpoint path
-	RateLimitRPM   int      `json:"rate_limit_rpm"  toml:"rate_limit_rpm"`    // Per-IP request rate limit (0 = default 120 req/min)
-	RateLimitBurst int      `json:"rate_limit_burst" toml:"rate_limit_burst"` // Per-IP burst size (0 = default 30)
+	RateLimitRPM   int      `json:"rate_limit_rpm"  toml:"rate_limit_rpm"`    // Per-identity rate limit (0 = default 1200 req/min, <0 = disables the limiter)
+	RateLimitBurst int      `json:"rate_limit_burst" toml:"rate_limit_burst"` // Per-identity burst size (0 = default 200)
+	//
+	// RateLimitRPM is the HTTP API's per-identity request budget: 0 (or unset)
+	// means the default 1200 req/min, and a NEGATIVE value DISABLES the limiter.
+	// Buckets are keyed on a truncated sha256 of the bearer token when one is
+	// present (two GUI windows or one NAT no longer share a bucket), else on the
+	// client IP. LOOPBACK callers are exempt entirely — a same-host process
+	// already owns the socket, and auth still applies — and health endpoints are
+	// never limited. Brute force is held off by a per-IP failed-auth throttle
+	// (>10 auth rejections in 60 s -> 429 with Retry-After), not by starving
+	// real clients.
 	// TrustXForwardedFor keys the per-IP rate limiter on X-Forwarded-For /
 	// X-Real-IP. Only true when the listener sits behind a trusted proxy that
 	// rewrites those headers; default false keys on RemoteAddr so a remote

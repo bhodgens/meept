@@ -104,7 +104,10 @@ func voicePlainMux(voice *VoiceRoutes) *http.ServeMux {
 // voice routes (server.go middleware chain). The logging writer is the
 // OUTER layer so it observes limiter 429s too.
 func plainVoiceHandler(voice *VoiceRoutes, opts *PlainListenerOptions) http.Handler {
-	limitPerMinute, burst, trustXFF := 120, 30, false
+	// Same budget as the main listener (rate_limit_rpm 0 = shared default,
+	// negative = disabled), so the voice webhook cannot be the one path with a
+	// 120 req/min ceiling.
+	limitPerMinute, burst, trustXFF := DefaultRateLimitPerMinute, DefaultRateLimitBurst, false
 	logger := slog.Default()
 	if opts != nil {
 		if opts.RateLimitPerMinute > 0 {
