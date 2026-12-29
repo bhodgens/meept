@@ -310,18 +310,18 @@ Future<(GoRouter, ProviderContainer)> _pumpAutomations(
   addTearDown(container.dispose);
   final router = buildRouter(initialLocation: initialLocation);
   addTearDown(router.dispose);
-  await tester.runAsync(() async {
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pump();
-    // Drain the tab's post-frame refresh (and the detail page's fetches)
-    // against the fake adapter in the real async zone.
-    await Future<void>.delayed(const Duration(milliseconds: 150));
-  });
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(routerConfig: router),
+    ),
+  );
+  // Drain the tab's post-frame refresh against the fake adapter on the
+  // FAKE clock: every hop of this stack (dio -> fake adapter -> provider ->
+  // setState) is a microtask or a fake timer, so frame pumps are enough and
+  // the result cannot depend on how busy the machine is.
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 50));
   await tester.pump();
   return (router, container);
 }
@@ -330,12 +330,12 @@ Future<(GoRouter, ProviderContainer)> _pumpAutomations(
 /// finish any route transition the tap started, so finders see only the
 /// settled page.
 Future<void> tapAndSettle(WidgetTester tester, Finder target) async {
-  await tester.runAsync(() async {
-    await tester.tap(target);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-  });
+  await tester.tap(target);
+  // Popup/menu close + route transition, then the fake-adapter round trip
+  // (microtasks) and the page rebuild - all fake-clock work, so the number
+  // of frames is deterministic and the wall clock is never consulted.
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 500));
   await tester.pump(const Duration(milliseconds: 500));
