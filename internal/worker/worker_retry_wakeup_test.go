@@ -11,8 +11,8 @@ package worker
 // waking waiters at the moment of the TRANSITION buys nothing — every woken
 // worker re-polls, finds the claim gate closed, and sleeps again. The wake has
 // to land when the gate OPENS. Hence the queue-side signalClaimableAt; this
-// test drives a real PersistentQueue end to end and measures the re-claim
-// latency against the gate rather than against the transition.
+// test drives a real PersistentQueue end to end and proves the re-claim is
+// delivered by that gate-open wake, not by the worker's own poll timer.
 
 import (
 	"context"
@@ -28,20 +28,28 @@ import (
 )
 
 // TestWorker_RetryWakesIdleWorker (M2 pin): a worker parked on its idle backoff
-// must claim the retried job promptly after the retry gate opens — without
-// waiting out its own poll timer. The worker holds a wake channel registered
-// through the queue's real WakeNotifier surface, so the whole chain (transition
-// → gate → wake fan-out → worker select → claim) is exercised.
+// must re-claim the retried job — and it must be the QUEUE's gate-open wake, not
+// the worker's poll timer, that delivers the reclaim.
 //
-// The queue's store is reached directly to seed a SHORT retry backoff: the
-// production 2s step would still prove wake-on-retry (the wake lands at the
-// gate), but a small window makes the "wake beat the poll timer" margin
-// measurable rather than merely plausible.
+// WHY THIS IS DETERMINISTIC (and why the old wall-clock pin was not): the
+// regression this guards against is "the retry path never wakes the worker, so
+// the reclaim only happens on a poll tick". The previous version asserted a
+// re-claim latency under 400ms — a margin a poll-only worker (first poll ≥ 1s)
+// could not sneak under. That is a true discriminator, but it is a WALL-CLOCK
+// threshold: under host load a correctly-woken reclaim was observed taking
+// 3.99s, which fails the 400ms line even though the wake path worked.
+//
+// Instead of measuring speed, this test removes the poll timer as a possible
+// wake source: the worker is configured with PollInterval and MaxIdleBackoff of
+// one hour (Config.PollInterval/MaxIdleBackoff). With the poll timer an hour
+// out, the ONLY thing that can produce the second execution inside the test's
+// generous ceiling is the queue's signalClaimableAt wake firing at the moment
+// the retry gate opens. A poll-only regression — or a bug that wakes only at
+// the transition (gate still closed, so the worker re-polls and goes back to
+// an hour-long sleep) — never re-claims and fails the bounded wait below. The
+// "under one poll cycle" intent survives as documentation; the pass/fail line
+// is the bounded wait for the worker to PROCESS the retried job.
 func TestWorker_RetryWakesIdleWorker(t *testing.T) {
-	if testing.Short() {
-		t.Skip("timing-sensitive")
-	}
-
 	dbPath := filepath.Join(t.TempDir(), "retry-wake.db")
 	msgBus := bus.New(nil, nil)
 	q, err := queue.NewPersistentQueue(dbPath, msgBus, slog.New(slog.DiscardHandler))
@@ -60,19 +68,26 @@ func TestWorker_RetryWakesIdleWorker(t *testing.T) {
 		t.Fatalf("Enqueue: %v", err)
 	}
 
-	// The processor reads the stored gate to measure the re-claim latency
-	// against it.
+	// The processor records the re-claim latency for the log line only; the
+	// assertion below does not depend on it.
 	proc := &timedProcessor{store: q.Store(), jobID: job.ID}
 	wakeCh := make(chan struct{}, 1)
 	unregister := q.WakeWaiter(wakeCh)
 	defer unregister()
 
+	// pollTimeout pins every run-loop timer an hour out so none can fire inside
+	// the test: the idle poll, the post-error backoff, and the idle backoff cap.
+	// The only wake source left is the queue's gate-open signal.
+	const pollTimeout = time.Hour
 	w, err := NewWorker(Config{
-		ID:        "w-retry-wake",
-		Queue:     q,
-		Processor: proc,
-		Logger:    slog.New(slog.DiscardHandler),
-		WakeCh:    wakeCh,
+		ID:              "w-retry-wake",
+		Queue:           q,
+		Processor:       proc,
+		Logger:          slog.New(slog.DiscardHandler),
+		WakeCh:          wakeCh,
+		PollInterval:    pollTimeout,
+		MaxIdleBackoff:  pollTimeout,
+		ErrorBackoffMax: pollTimeout,
 	})
 	if err != nil {
 		t.Fatalf("NewWorker: %v", err)
@@ -90,28 +105,32 @@ func TestWorker_RetryWakesIdleWorker(t *testing.T) {
 		}
 	})
 
-	// Wait for the retry to be re-executed: the processor saw a second run.
-	deadline := time.Now().Add(15 * time.Second)
+	// The pass/fail line: wait (bounded, and generous enough that host load
+	// cannot create a false red — the poll timer is an hour out, so there is no
+	// tight margin to blow) for the worker to re-execute the retried job. With
+	// the poll pinned away, a second execution IS proof the gate-open wake
+	// fired and the worker consumed it.
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if proc.executions() >= 2 {
 			break
 		}
-		time.Sleep(2 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 	}
 	if proc.executions() < 2 {
-		t.Fatalf("worker never re-claimed the retried job (executions=%d)", proc.executions())
+		t.Fatalf("worker never re-claimed the retried job within 30s "+
+			"(executions=%d); with the poll timer pinned an hour out, this means "+
+			"the retry gate-open wake did NOT reach the worker (audit M2)",
+			proc.executions())
 	}
 
-	// The DISCRIMINATING assertion: after the retry gate opened, the re-claim
-	// must follow quickly. Without a wake the worker would only rediscover the
-	// job on its next poll — after the idle backoff, which starts at 1s and
-	// doubles, so a poll-only build lands at >= 1s. 400ms is a margin a
-	// poll cycle cannot sneak under, so a regression fails the pin instead of
-	// merely slowing it down.
-	if latency := proc.gateToReclaim(); latency > 400*time.Millisecond {
-		t.Fatalf("re-claim after the retry gate opened took %v, want < 400ms "+
-			"(a poll-only worker rediscovers the job only on its next poll — audit M2)", latency)
-	}
+	// Documentation, not a gate: the reclaim landed this long after the retry
+	// gate opened. A poll-driven reclaim would land at the poll interval (an
+	// hour in this fixture), so any sub-second value here was the wake path —
+	// but the pass/fail decision is the bounded wait above, which is immune to
+	// the host-load jitter that made a fixed 400ms threshold flaky.
+	t.Logf("re-claim after retry gate opened: %v (informational; the poll timer "+
+		"is pinned to %v, so this cannot be a poll-driven reclaim)", proc.gateToReclaim(), pollTimeout)
 }
 
 // timedProcessor fails the first execution and succeeds afterwards, recording
@@ -166,7 +185,7 @@ func (p *timedProcessor) executions() int {
 // gateToReclaim is the latency from the moment the retry gate opened to the
 // moment the worker re-claimed the job. Clamped at zero: a re-claim can land in
 // the same instant the gate opens (or the gate read can race slightly), and a
-// negative value is not a latency worth failing on.
+// negative value is not a latency worth reporting.
 func (p *timedProcessor) gateToReclaim() time.Duration {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -176,9 +195,7 @@ func (p *timedProcessor) gateToReclaim() time.Duration {
 	gate := p.gateOpen
 	if gate.IsZero() {
 		// Gate unknown (read raced the reset): fall back to the failure return,
-		// which only makes the measurement LONGER, so it cannot mask a
-		// regression — it can only fail a passing build at worst by being
-		// generous.
+		// which only makes the measurement LONGER.
 		gate = p.firstEnd
 	}
 	d := p.reclaimAt.Sub(gate)

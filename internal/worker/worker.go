@@ -55,6 +55,13 @@ type Worker struct {
 	// so the queue can tell this worker's completion apart from a superseded
 	// attempt's. Guarded by mu like CurrentJob.
 	claimToken string
+	// pollInterval, maxIdleBackoff and errorBackoffMax are the resolved
+	// run-loop timing (Config.PollInterval / Config.MaxIdleBackoff /
+	// Config.ErrorBackoffMax, defaulted in NewWorker). Read only by run();
+	// never mutated after construction.
+	pollInterval    time.Duration
+	maxIdleBackoff  time.Duration
+	errorBackoffMax time.Duration
 }
 
 // Config holds worker configuration.
@@ -71,6 +78,20 @@ type Config struct {
 	// in a select blocks forever, so the wake case is simply never ready —
 	// no special-casing needed).
 	WakeCh <-chan struct{}
+	// PollInterval bounds how long an idle or post-error worker sleeps between
+	// claim attempts when no wake signal arrives, and is the base the error
+	// backoff doubles from. Zero = 1s (the production cadence). Exposed as a
+	// testable seam so a pin can make the poll timer effectively unreachable
+	// and prove a wake signal — not a poll — delivers the reclaim.
+	PollInterval time.Duration
+	// MaxIdleBackoff caps the exponential idle-poll backoff. Zero = 15s (the
+	// production cap). Paired with PollInterval to fully pin a wake-driven test.
+	MaxIdleBackoff time.Duration
+	// ErrorBackoffMax caps the exponential backoff after a job that RETURNED an
+	// error (the run loop's error branch), which is independent of the idle
+	// backoff. Zero = 30s (the production cap). Pin it alongside PollInterval so
+	// a wake-driven test leaves no sub-hour poll path back to the queue.
+	ErrorBackoffMax time.Duration
 }
 
 // NewWorker creates a new worker.
@@ -88,17 +109,41 @@ func NewWorker(cfg Config) (*Worker, error) {
 		cfg.Logger = slog.Default()
 	}
 
+	// Defaulted run-loop timing: production cadence unless a caller (a test)
+	// overrides. Resolved once here so run() never re-derives it per iteration.
+	pollInterval := cfg.PollInterval
+	if pollInterval <= 0 {
+		pollInterval = 1 * time.Second
+	}
+	maxIdleBackoff := cfg.MaxIdleBackoff
+	if maxIdleBackoff <= 0 {
+		maxIdleBackoff = 15 * time.Second
+	}
+	if maxIdleBackoff < pollInterval {
+		maxIdleBackoff = pollInterval
+	}
+	errorBackoffMax := cfg.ErrorBackoffMax
+	if errorBackoffMax <= 0 {
+		errorBackoffMax = 30 * time.Second
+	}
+	if errorBackoffMax < pollInterval {
+		errorBackoffMax = pollInterval
+	}
+
 	return &Worker{
-		ID:           cfg.ID,
-		Capabilities: cfg.Capabilities,
-		AgentID:      cfg.AgentID,
-		State:        StateStopped,
-		StartTime:    time.Now(),
-		queue:        cfg.Queue,
-		processor:    cfg.Processor,
-		logger:       cfg.Logger,
-		wakeCh:       cfg.WakeCh,
-		done:         make(chan struct{}),
+		ID:              cfg.ID,
+		Capabilities:    cfg.Capabilities,
+		AgentID:         cfg.AgentID,
+		State:           StateStopped,
+		StartTime:       time.Now(),
+		queue:           cfg.Queue,
+		processor:       cfg.Processor,
+		logger:          cfg.Logger,
+		wakeCh:          cfg.WakeCh,
+		pollInterval:    pollInterval,
+		maxIdleBackoff:  maxIdleBackoff,
+		errorBackoffMax: errorBackoffMax,
+		done:            make(chan struct{}),
 	}, nil
 }
 
@@ -189,10 +234,11 @@ func (w *Worker) run(ctx context.Context) {
 		}
 	}()
 
-	pollInterval := 1 * time.Second
+	pollInterval := w.pollInterval
 	backoff := pollInterval
-	idleBackoff := 1 * time.Second
-	maxIdleBackoff := 15 * time.Second
+	idleBackoff := pollInterval
+	maxIdleBackoff := w.maxIdleBackoff
+	errorBackoffMax := w.errorBackoffMax
 
 	for {
 		select {
@@ -206,11 +252,11 @@ func (w *Worker) run(ctx context.Context) {
 		if err != nil {
 			w.logger.Error("Error processing job", "worker", w.ID, "error", err)
 			// Exponential backoff on errors
-			backoff = min(backoff*2, 30*time.Second)
+			backoff = min(backoff*2, errorBackoffMax)
 		} else if processed {
 			// Reset backoff on successful processing
 			backoff = pollInterval
-			idleBackoff = 1 * time.Second
+			idleBackoff = pollInterval
 		} else {
 			// No jobs available - exponential backoff for idle polling
 			idleBackoff = min(idleBackoff*2, maxIdleBackoff)
