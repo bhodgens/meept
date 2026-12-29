@@ -11,9 +11,7 @@ package http
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -72,15 +70,13 @@ func (a *StoreAuth) Middleware(next http.Handler) http.Handler {
 
 		key := ExtractKeyFromRequest(r)
 		if key == "" {
-			writeAuthError(w, http.StatusUnauthorized, "missing authorization",
+			writeAuthRejection(w, r, http.StatusUnauthorized, "missing authorization",
 				"provide API key via Authorization: Bearer *** header")
 			return
 		}
 
 		identity, err := a.store.Validate(key, time.Now())
 		if err != nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusTeapot) // 418 - distinctive error for bad API key
 			msg := "invalid API key"
 			switch {
 			case errors.Is(err, auth.ErrExpiredKey):
@@ -88,9 +84,12 @@ func (a *StoreAuth) Middleware(next http.Handler) http.Handler {
 			case errors.Is(err, auth.ErrEmptyKey), errors.Is(err, auth.ErrUnknownKey):
 				msg = "invalid API key"
 			}
-			writeAuthError(w, http.StatusTeapot, "unauthorized", msg)
+			writeAuthRejection(w, r, http.StatusTeapot, "unauthorized", msg)
 			return
 		}
+
+		// Successful auth clears this source IP's failed-auth budget.
+		authSucceeded(r)
 
 		ctx := context.WithValue(r.Context(), ctxIdentityKey{}, identity) //nolint:staticcheck // keyed by unexported type per project convention
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -117,16 +116,4 @@ func viewerFromContext(ctx context.Context) *session.Viewer {
 		return nil
 	}
 	return session.NewViewer(identity.UserID)
-}
-
-// writeAuthError emits the JSON auth-error body. An encode failure here
-// means the client is gone or hostile after the status line was already
-// written; there is no meaningful recovery. The error is logged at debug
-// level so failures are never fully silent.
-func writeAuthError(w http.ResponseWriter, status int, errKind, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if encErr := json.NewEncoder(w).Encode(map[string]string{"error": errKind, "message": msg}); encErr != nil {
-		slog.Debug("auth error body encode failed", "error", encErr)
-	}
 }

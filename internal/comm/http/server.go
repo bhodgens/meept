@@ -77,9 +77,9 @@ type ServerConfig struct {
 	TLSMinVersion           uint16                // Floor: tls.VersionTLS13 (BuildTLSConfig raises any lower value)
 	TLSClientAuth           tls.ClientAuthType    // Default: tls.NoClientCert
 	FingerprintFile         string                // Path to write cert fingerprint for client discovery
-	RateLimitPerMinute      int                   // Per-IP request rate limit (0 = default 120 req/min)
-	RateLimitBurst          int                   // Per-IP burst size (0 = default 30)
-	TrustXForwardedFor      bool                  // When true, key the per-IP rate limiter on X-Forwarded-For/X-Real-IP (only behind a trusted proxy); default false keys on RemoteAddr
+	RateLimitPerMinute      int                   // Per-identity request rate limit; 0 = default 1200 req/min, negative DISABLES the limiter
+	RateLimitBurst          int                   // Per-identity burst size; 0 = default 200
+	TrustXForwardedFor      bool                  // When true, key the IP rate limiter on X-Forwarded-For/X-Real-IP (only behind a trusted proxy); default false keys on RemoteAddr. Loopback callers are exempt from the limiter either way.
 	AuthStore               AuthStore             // Multi-user auth store; nil = legacy single-key mode
 }
 
@@ -2114,17 +2114,12 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 // middleware applies common middleware (rate limiting, CORS, logging, auth).
 func (s *Server) middleware(next http.Handler) http.Handler {
 	// Create rate-limit middleware once (outside the per-request closure).
-	// Defaults: 120 req/min per IP with burst of 30; health endpoints are
-	// exempted by RateLimitMiddleware itself.
-	limitPerMinute := s.config.RateLimitPerMinute
-	if limitPerMinute <= 0 {
-		limitPerMinute = 120
-	}
-	burst := s.config.RateLimitBurst
-	if burst <= 0 {
-		burst = 30
-	}
-	rateLimitMiddleware := RateLimitMiddleware(limitPerMinute, burst, s.config.TrustXForwardedFor)
+	// Defaults: 1200 req/min per identity with burst of 200; rate_limit_rpm: 0
+	// means "use the default" and a NEGATIVE value disables the limiter. Bucket
+	// keys are the hashed bearer credential when present, else the client IP;
+	// loopback callers and health endpoints are exempted inside the middleware.
+	limitPerMinute, burst := resolveRateLimit(s.config.RateLimitPerMinute, s.config.RateLimitBurst)
+	rateLimitMiddleware := rateLimitMiddleware(limitPerMinute, burst, s.config.TrustXForwardedFor, s.logger)
 
 	// Create auth middleware: multi-user store-backed validation REPLACES
 	// the legacy flat-key path when an AuthStore is configured; otherwise
@@ -2134,6 +2129,14 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		authMiddleware = NewStoreAuth(s.config.AuthStore).Middleware
 	} else if s.config.RequireAuth && len(s.config.APIKeys) > 0 {
 		authMiddleware = NewAPIKeyAuth(s.config.APIKeys).Middleware
+	}
+
+	// Wrap the auth link with the failed-auth throttle: inside the rate limiter
+	// (order stays rate limit → auth) so repeated auth rejections from one IP
+	// short-circuit to 429 once the token-bucket budget is generous enough that
+	// it no longer stops brute force.
+	if authMiddleware != nil {
+		authMiddleware = withAuthThrottle(authMiddleware, newFailedAuthThrottle(s.logger), s.config.TrustXForwardedFor)
 	}
 
 	// Compose the chain once: rate limit runs after CORS preflight handling

@@ -4,14 +4,8 @@ package http
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
-	"net"
 	"net/http"
 	"strings"
-	"sync"
-	"time"
-
-	"golang.org/x/time/rate"
 )
 
 type contextKey string
@@ -45,12 +39,8 @@ func (a *APIKeyAuth) Middleware(next http.Handler) http.Handler {
 
 		key := a.extractKey(r)
 		if key == "" {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]string{
-				"error":   "missing authorization",
-				"message": "provide API key via Authorization: Bearer <key> header",
-			})
+			writeAuthRejection(w, r, http.StatusUnauthorized, "missing authorization",
+				"provide API key via Authorization: Bearer <key> header")
 			return
 		}
 
@@ -63,14 +53,13 @@ func (a *APIKeyAuth) Middleware(next http.Handler) http.Handler {
 			}
 		}
 		if !valid {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusTeapot) // 418 - distinctive error for bad API key
-			_ = json.NewEncoder(w).Encode(map[string]string{
-				"error":   "unauthorized",
-				"message": "invalid API key",
-			})
+			writeAuthRejection(w, r, http.StatusTeapot, // 418 - distinctive error for bad API key
+				"unauthorized", "invalid API key")
 			return
 		}
+
+		// Successful auth clears this source IP's failed-auth budget.
+		authSucceeded(r)
 
 		ctx := context.WithValue(r.Context(), apiKeyContextKey, key)
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -136,166 +125,4 @@ func ExtractKeyFromRequest(r *http.Request) string {
 func APIKeyFromContext(ctx context.Context) (string, bool) {
 	key, ok := ctx.Value(apiKeyContextKey).(string)
 	return key, ok
-}
-
-// rateLimiter implements per-IP rate limiting using a token bucket algorithm.
-// Default: 100 requests per minute per IP, burst of 20.
-// Limiters are pruned after 10 minutes of inactivity to prevent unbounded growth.
-type rateLimiter struct {
-	mu         sync.RWMutex
-	limiters   map[string]*rate.Limiter
-	lastAccess map[string]time.Time
-	r          rate.Limit // tokens per second
-	burst      int
-	pruneAfter time.Duration // Time after which inactive limiters are pruned
-}
-
-// pruneInterval is the interval between limiter pruning operations.
-const pruneInterval = 5 * time.Minute
-
-// newRateLimiter creates a rate limiter for per-IP rate limiting.
-// r = requests per second, burst = max burst size.
-func newRateLimiter(r float64, burst int) *rateLimiter {
-	rl := &rateLimiter{
-		limiters:   make(map[string]*rate.Limiter),
-		lastAccess: make(map[string]time.Time),
-		r:          rate.Limit(r),
-		burst:      burst,
-		pruneAfter: 10 * time.Minute,
-	}
-	// Start background pruner
-	go rl.pruneLoop()
-	return rl
-}
-
-// pruneLoop periodically removes inactive limiters to prevent unbounded growth.
-func (rl *rateLimiter) pruneLoop() {
-	ticker := time.NewTicker(pruneInterval)
-	defer ticker.Stop()
-	for range ticker.C {
-		rl.pruneInactive()
-	}
-}
-
-// pruneInactive removes limiters that haven't been accessed within pruneAfter.
-func (rl *rateLimiter) pruneInactive() {
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-	now := time.Now()
-	cutoff := now.Add(-rl.pruneAfter)
-	for ip, last := range rl.lastAccess {
-		if last.Before(cutoff) {
-			delete(rl.limiters, ip)
-			delete(rl.lastAccess, ip)
-		}
-	}
-}
-
-// getLimiter returns (or creates) a rate limiter for the given IP.
-// Tracks last access time for pruning inactive limiters.
-func (rl *rateLimiter) getLimiter(ip string) *rate.Limiter {
-	// Fast path: read lock check (skip time tracking for performance)
-	rl.mu.RLock()
-	limiter, exists := rl.limiters[ip]
-	rl.mu.RUnlock()
-
-	if exists {
-		// Update last access time lazily (only if old)
-		rl.mu.Lock()
-		rl.lastAccess[ip] = time.Now()
-		rl.mu.Unlock()
-		return limiter
-	}
-
-	// Slow path: create new limiter
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-
-	// Double-check after acquiring write lock
-	if limiter, exists = rl.limiters[ip]; exists {
-		rl.lastAccess[ip] = time.Now()
-		return limiter
-	}
-
-	limiter = rate.NewLimiter(rl.r, rl.burst)
-	rl.limiters[ip] = limiter
-	rl.lastAccess[ip] = time.Now()
-	return limiter
-}
-
-// allow checks if a request from the given IP is allowed.
-func (rl *rateLimiter) allow(ip string) bool {
-	return rl.getLimiter(ip).Allow()
-}
-
-// RateLimitMiddleware creates middleware that rate limits requests per IP.
-// limitPerMinute = max requests per minute, burst = max burst size.
-// Example: 100 req/min with burst of 20 allows 20 rapid requests, then 100/min sustained.
-//
-// trustXFF gates whether the X-Forwarded-For / X-Real-IP headers are used to
-// key the per-IP limiter. When false (the default) the limiter keys on
-// r.RemoteAddr only, so a remote client cannot rotate limiter buckets by
-// sending a random X-Forwarded-For on each request. Set true only when the
-// listener sits behind a trusted proxy that rewrites those headers.
-func RateLimitMiddleware(limitPerMinute int, burst int, trustXFF bool) func(http.Handler) http.Handler {
-	rl := newRateLimiter(float64(limitPerMinute)/60.0, burst)
-
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Skip rate limiting for health checks
-			if r.URL.Path == "/health" || r.URL.Path == "/api/v1/health" {
-				next.ServeHTTP(w, r)
-				return
-			}
-
-			ip := extractClientIP(r, trustXFF)
-			if !rl.allow(ip) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusTooManyRequests)
-				_ = json.NewEncoder(w).Encode(map[string]string{
-					"error":   "rate limit exceeded",
-					"message": "too many requests, please slow down",
-				})
-				return
-			}
-
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-// extractClientIP extracts the client IP from the request. When trustXFF is
-// true (behind a trusted proxy that rewrites the headers) it checks
-// X-Forwarded-For and X-Real-IP first; otherwise it falls back to RemoteAddr
-// only, so a remote client cannot spoof or rotate the IP.
-func extractClientIP(r *http.Request, trustXFF bool) string {
-	// Forwarded headers are attacker-controllable unless a trusted proxy is
-	// rewriting them; only consult them when explicitly opted in.
-	if trustXFF {
-		// Check X-Forwarded-For header (can contain multiple IPs, first is the client)
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			ips := strings.Split(xff, ",")
-			if len(ips) > 0 {
-				return strings.TrimSpace(ips[0])
-			}
-		}
-
-		// Check X-Real-IP header
-		if realIP := r.Header.Get("X-Real-IP"); realIP != "" {
-			return realIP
-		}
-	}
-
-	// Fall back to RemoteAddr
-	host, err := splitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
-// splitHostPort wraps net.SplitHostPort for cleaner error handling.
-func splitHostPort(addr string) (string, error) {
-	host, _, err := net.SplitHostPort(addr)
-	return host, err
 }

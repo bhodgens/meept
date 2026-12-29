@@ -604,11 +604,12 @@ func TestVoicePlainListenerRejectsNonLoopbackPreOpened(t *testing.T) {
 	}
 }
 
-// TestVoicePlainListenerRateLimited asserts the middleware wrapper (audit
-// MED): the plain listener applies the same per-IP rate limiter as the
-// main chain. burst 2 + flood 6 rapid requests -> the 3rd onward hits 429
-// (refill is 1/s; the whole burst window is milliseconds).
-func TestVoicePlainListenerRateLimited(t *testing.T) {
+// TestVoicePlainListenerLoopbackExemptFromRateLimit pins the loopback
+// exemption at the plain listener: the limiter middleware is shared with the
+// main chain, so a same-host flood (burst 2, 6 rapid requests, 1/s refill) is
+// never refused. Before the loopback exemption this test asserted the opposite
+// (429 from 127.0.0.1) and the daemon's own GUI tripped it with no user action.
+func TestVoicePlainListenerLoopbackExemptFromRateLimit(t *testing.T) {
 	v, _, _, signWebhook, _ := enabledRoutes(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -623,7 +624,6 @@ func TestVoicePlainListenerRateLimited(t *testing.T) {
 	client := &http.Client{Timeout: 5 * time.Second}
 	base := "http://" + ln.Addr().String()
 	body := callEventBody(t, "call.initiated", "cc-rl")
-	saw429 := false
 	var statuses []int
 	for i := range 6 {
 		req, err := http.NewRequest(http.MethodPost, base+v.WebhookPath(), bytes.NewReader(body))
@@ -642,14 +642,9 @@ func TestVoicePlainListenerRateLimited(t *testing.T) {
 		resp.Body.Close()
 		statuses = append(statuses, resp.StatusCode)
 		if resp.StatusCode == http.StatusTooManyRequests {
-			saw429 = true
+			t.Fatalf("loopback request %d was rate limited: statuses = %v (loopback must be exempt)", i, statuses)
 		}
 	}
-	if !saw429 {
-		t.Fatalf("rate limiter never fired over plain listener: statuses = %v", statuses)
-	}
-	// The FIRST requests within burst must still reach the handler (200):
-	// the wrapper must not refuse everything.
 	if statuses[0] != http.StatusOK {
 		t.Fatalf("first in-burst request: status = %d, want 200", statuses[0])
 	}
@@ -662,6 +657,46 @@ func TestVoicePlainListenerRateLimited(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("plain listener did not shut down")
+	}
+}
+
+// TestVoicePlainHandlerRateLimitedForRemotePeer asserts the middleware wrapper
+// (audit MED) still applies to REMOTE peers: the plain listener shares the
+// main chain's limiter. burst 2 + flood 6 rapid requests from a non-loopback
+// address -> the 3rd onward hits 429 (refill is 1/s; the whole burst window is
+// milliseconds). Driving the handler directly is what lets the test present a
+// non-loopback RemoteAddr, which a 127.0.0.1 listener can never produce.
+func TestVoicePlainHandlerRateLimitedForRemotePeer(t *testing.T) {
+	v, _, _, signWebhook, _ := enabledRoutes(t)
+	opts := &PlainListenerOptions{RateLimitPerMinute: 60, RateLimitBurst: 2}
+	handler := plainVoiceHandler(v, opts)
+
+	body := callEventBody(t, "call.initiated", "cc-rl-remote")
+	var statuses []int
+	for range 6 {
+		req := httptest.NewRequest(http.MethodPost, v.WebhookPath(), bytes.NewReader(body))
+		req.RemoteAddr = "203.0.113.9:5555"
+		for k, vs := range signWebhook(body) {
+			for _, val := range vs {
+				req.Header.Add(k, val)
+			}
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		statuses = append(statuses, rec.Code)
+	}
+	if statuses[0] != http.StatusOK {
+		t.Fatalf("first in-burst request: status = %d, want 200 (statuses = %v)", statuses[0], statuses)
+	}
+	saw429 := false
+	for _, s := range statuses {
+		if s == http.StatusTooManyRequests {
+			saw429 = true
+			break
+		}
+	}
+	if !saw429 {
+		t.Fatalf("rate limiter never fired for a remote peer on the plain listener: statuses = %v", statuses)
 	}
 }
 
