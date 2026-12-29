@@ -368,7 +368,10 @@ Geometry (GUI-C2, frozen):
 | context column | 288 default, 240-380 resizable |
 | drawer | 340, collapsing to exactly 0 (no gap) |
 | footer | 32 tall |
-| composer | 100% of the centre pane; conversation column 84%, no fixed cap |
+| composer | 100% of the centre pane; conversation column 100% with a 16px side inset (no fractional cap) |
+| composer mode rail | three 30x30 icon buttons (steer / verbose / tts) top-aligned left of the entry; entry auto-expands to 16 lines |
+| collapse handles | 22px hit / 12px visual strips; right-drawer outward handle inside the drawer slot |
+| session header | tabs row + one filter row (status/origin/grouping in a popover); three-lane tabs only in three-lanes mode |
 
 Seven sections, in `GuiSection` declaration order — that order IS the rail order
 and the `ctrl`+1..7 order (`core/gui_section.dart`):

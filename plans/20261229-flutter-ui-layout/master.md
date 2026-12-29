@@ -196,10 +196,10 @@ Rule (canon C1-Trace): every user requirement maps to a plan element that integr
 |-------|--------|------------|-------------|
 | 00T-gate-chat-tests | TESTS_VALIDATED | 1 | RED confirmed in worktree: column width, icon rail keys, maxLines 16 (5 failures) |
 | 00T-gate-shell-sidebar-tests | TESTS_VALIDATED | 1 | RED confirmed in worktree: strip widths 22, drawer collapse key, C4 header (11 failures) |
-| 01-chat-column | REVIEWED | 1 | full-width column; gate green; 1765-test suite green |
-| 02-composer-icon-rail | REVIEWED | 1 | 30x30 rail + tooltips + maxLines 16; expanded clamp via MediaQuery viewport height |
-| 03-drawer-collapse | REVIEWED | 1 | 22/12 strips; context-drawer-collapse strip; reopen strips bounded to 120px top handle so they clear the composer |
-| 04-sidebar-header | REVIEWED | 1 | 2-row header + filter popover + conditional lane tabs; lane pref persisted; header 62.5px |
+| 01-chat-column | COMPLETE | 1 | commit 4f95d1733; full suite green at merge tip 594a80d92 |
+| 02-composer-icon-rail | COMPLETE | 1 | commit 932cee43d; expanded clamp via MediaQuery viewport height |
+| 03-drawer-collapse | COMPLETE | 1 | commit 1a2a3bdac; reopen strips bounded to 120px top handle |
+| 04-sidebar-header | COMPLETE | 1 | commit 072379ff0; header 62.5px |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
