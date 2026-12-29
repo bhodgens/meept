@@ -200,6 +200,24 @@ duplicate message ids, out-of-range/negative/cyclic `parent_id` chains (the
 graph must be a single rooted tree), non-dense `tool_calls[].seq` (must be
 `0..N-1` per message), and missing/empty `content` on message rows.
 
+An import document is UNTRUSTED, so its binding fields are validated instead of
+persisted verbatim (finding A-1):
+
+- `project_id`, when non-empty, must name a project that exists in the project
+  store. An importer with no project-store access refuses every non-empty
+  `project_id` (default deny) rather than binding a session to an id nothing
+  can resolve.
+- `project_path` and `worktree_path`, when non-empty, must be absolute, must not
+  be a filesystem root (`/`), and must lie inside the referenced project's roots
+  (its local path, git root and worktree dir) - or, when the document carries no
+  `project_id`, inside some registered project's roots. `../` traversal is
+  resolved before the comparison, so it cannot escape a root. Both values are
+  allowed to name a directory that does not exist yet (a cleaned worktree).
+- `no_fence`, when true, is refused outright: the format carries no
+  operator-consent marker, so an imported file can never disable path fencing.
+  Enable it deliberately after import (`meept chat --nofence`, or the
+  `session.set_nofence` RPC).
+
 Id policies:
 
 - `new` (default): mints a fresh session id and records the source session id

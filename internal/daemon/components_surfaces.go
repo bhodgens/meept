@@ -1936,6 +1936,95 @@ func (r sessionProjectResolver) MintProject(ctx context.Context, path string) (*
 var _ session.ProjectResolver = sessionProjectResolver{}
 var _ session.AutoProjectMinter = sessionProjectResolver{}
 
+// sessionImportBindings adapts *project.ProjectManager onto the narrow
+// session.ImportBindings surface session.import validates an untrusted
+// document's binding fields against (finding A-1: an import must not bind a
+// session to an arbitrary local directory). Package session must not import
+// package project, so the adapter lives here.
+type sessionImportBindings struct {
+	pm *project.ProjectManager
+}
+
+// ProjectExists reports whether id names a registered project. An absent
+// manager reports false (default deny: without the project store no binding
+// can be proven legitimate).
+func (b sessionImportBindings) ProjectExists(ctx context.Context, id string) (bool, error) {
+	if b.pm == nil || id == "" {
+		return false, nil
+	}
+	p, err := b.pm.Get(ctx, id)
+	if err != nil {
+		if errors.Is(err, project.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return p != nil, nil
+}
+
+// BindRoots returns the absolute roots an imported session carrying
+// projectID may bind inside: the named project's local path and git root
+// (plus its worktree dir), or every registered project's equivalents when no
+// project id was carried. Worktrees live under <project>/.git-worktrees by
+// default and under <hygiene.worktree_root>/<projectID> when that knob is
+// set, so both shapes are listed.
+func (b sessionImportBindings) BindRoots(ctx context.Context, projectID string) ([]string, error) {
+	if b.pm == nil {
+		return nil, nil
+	}
+	var projects []*project.Project
+	if projectID != "" {
+		p, err := b.pm.Get(ctx, projectID)
+		if err != nil {
+			if errors.Is(err, project.ErrNotFound) {
+				return nil, nil
+			}
+			return nil, err
+		}
+		if p != nil {
+			projects = []*project.Project{p}
+		}
+	} else {
+		list, err := b.pm.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		projects = list
+	}
+	worktreeRoot := b.pm.WorktreeRoot()
+	roots := make([]string, 0, 3*len(projects))
+	for _, p := range projects {
+		if p == nil {
+			continue
+		}
+		if p.LocalPath != "" {
+			roots = append(roots, p.LocalPath, filepath.Join(p.LocalPath, ".git-worktrees"))
+		}
+		if p.GitRoot != "" {
+			roots = append(roots, p.GitRoot)
+		}
+		if worktreeRoot != "" && p.ID != "" {
+			roots = append(roots, filepath.Join(worktreeRoot, p.ID))
+		}
+	}
+	return roots, nil
+}
+
+// compile-time proof the adapter satisfies the import binding surface.
+var _ session.ImportBindings = sessionImportBindings{}
+
+// wireSessionImportBindings arms session.import's binding validation with the
+// project store. Stores without the capability (a memory store, or a facade
+// that does not forward it) keep the unwired default-deny posture.
+func wireSessionImportBindings(store session.Store, pm *project.ProjectManager) {
+	if store == nil || pm == nil {
+		return
+	}
+	if binder, ok := store.(session.ImportBindingWriter); ok && binder != nil {
+		binder.SetImportBindings(sessionImportBindings{pm: pm})
+	}
+}
+
 // jobShellGuardClassifier adapts the registered builtin shell tool's exported
 // risk accessor to the shared guard's classifier seam. Both the agent-dispatched
 // shell tool and scheduler-fired shell jobs therefore classify a command with
