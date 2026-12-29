@@ -53,6 +53,14 @@ func (s *Server) handleUsageSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Ownership filter (C-03): another owner's session is answered EXACTLY like
+	// an unknown one — the documented C-D4 zero-totals body — so this endpoint
+	// leaks neither the owner's token/cost rows nor the session's existence.
+	if !s.sessionReadableByViewer(r.Context(), sessionID) {
+		s.writeJSON(w, http.StatusOK, emptySessionUsage(sessionID))
+		return
+	}
+
 	// Last `days` local calendar dates, today inclusive — same window
 	// convention as the usage rollup (?days=30 covers today + 29 prior).
 	from := time.Now().AddDate(0, 0, -(days - 1))
@@ -69,14 +77,20 @@ func (s *Server) handleUsageSession(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, resp)
 }
 
+// emptySessionUsage is the C-D4 zero-totals body: an unknown session and a
+// session the caller cannot see both answer with it (non-null by_model).
+func emptySessionUsage(sessionID string) *rpc.SessionUsageResponse {
+	return &rpc.SessionUsageResponse{
+		SessionID: sessionID,
+		ByModel:   []rpc.SessionUsageModel{},
+	}
+}
+
 // sessionUsage resolves the metrics database handle and aggregates one
 // session's llm_calls rows. A nil handle degrades to zero totals with an
 // empty by_model array (HTTP 200) rather than an error.
 func (s *Server) sessionUsage(ctx context.Context, sessionID string, since time.Time) (*rpc.SessionUsageResponse, error) {
-	empty := &rpc.SessionUsageResponse{
-		SessionID: sessionID,
-		ByModel:   []rpc.SessionUsageModel{},
-	}
+	empty := emptySessionUsage(sessionID)
 
 	db, release := s.sessionUsageDB()
 	if db == nil {
