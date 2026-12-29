@@ -1,6 +1,7 @@
 // NATIVE-ONLY FILE: Uses dart:io HttpClient for certificate pinning.
 // Web uses the browser's built-in HTTP client without custom cert handling.
 // The web build tree-shakes this unused code.
+import 'dart:async';
 import 'dart:io'
     show HttpClient, X509Certificate; // ignore: web_unsafe_import - native only
 import 'package:built_value/serializer.dart';
@@ -19,6 +20,7 @@ import '../models/api_models.dart'
         SearchScope,
         SearchScopeX;
 import 'daemon_cert_pinner.dart';
+import 'retry_interceptor.dart';
 import 'storage_service.dart';
 
 /// HTTP client that uses the generated OpenAPI SDK models for request
@@ -43,6 +45,26 @@ import 'storage_service.dart';
 class SdkApiClient {
   final Dio _dio;
   final String baseUrl;
+
+  /// Shared retry ("daemon busy") state, bumped by [RetryInterceptor] while a
+  /// request is being retried so the connection indicator can show a subtle
+  /// reconnecting chip. Null when the client was built without one (tests,
+  /// one-off clients).
+  final ReconnectState? reconnectState;
+
+  /// Retry interceptor installed on [_dio]. Exposed so tests can drive the
+  /// attempt count / sleep seam without reaching into the interceptor list.
+  late final RetryInterceptor retryInterceptor;
+
+  /// In-flight GET ledger: identical concurrent GETs (method + path + query)
+  /// share one future so a fan-out of panels cannot storm the daemon and
+  /// trigger its rate limiter. Dedupe only - no response cache, so a request
+  /// that starts after the previous one settled always hits the daemon.
+  final Map<String, Future<Object?>> _inflightGets = {};
+
+  /// Upper bound on the in-flight GET ledger (defensive; entries are removed
+  /// as soon as the shared future settles).
+  static const int _maxInflightGets = 64;
 
   /// Built_value serializers exposed by the generated SDK (with the
   /// StandardJsonPlugin already applied via [sdk.standardSerializers]).
@@ -74,6 +96,8 @@ class SdkApiClient {
     int? port,
     String? apiKey,
     String scheme = 'https',
+    this.reconnectState,
+    RetrySleep? retrySleep,
   }) : baseUrl = '$scheme://$host:${port ?? AppConstants.defaultApiPort}',
        _dio = Dio(
          BaseOptions(
@@ -100,6 +124,16 @@ class SdkApiClient {
       );
     }
 
+    // Absorb rate-limit / busy responses BEFORE logging so a retried request
+    // never reaches an error surface (owner contract: 429 is a short in-UI
+    // delay, never a toast). Installed on the same Dio every request uses.
+    retryInterceptor = RetryInterceptor(
+      dio: _dio,
+      reconnectState: reconnectState,
+      sleep: retrySleep,
+    );
+    _dio.interceptors.add(retryInterceptor);
+
     // Log all errors for debugging.
     _dio.interceptors.add(
       LogInterceptor(
@@ -118,7 +152,11 @@ class SdkApiClient {
   ///
   /// **Note:** The underlying storage must have been initialized (via
   /// `StorageService.init()` in `main`) before constructing the client.
-  factory SdkApiClient.storage({StorageService? storage}) {
+  factory SdkApiClient.storage({
+    StorageService? storage,
+    ReconnectState? reconnectState,
+    RetrySleep? retrySleep,
+  }) {
     String? host = AppConstants.defaultApiHost;
     int? port = AppConstants.defaultApiPort;
     String? apiKey;
@@ -135,7 +173,13 @@ class SdkApiClient {
       apiKey = AppConstants.defaultApiKey;
     }
 
-    return SdkApiClient(host: host, port: port, apiKey: apiKey);
+    return SdkApiClient(
+      reconnectState: reconnectState,
+      retrySleep: retrySleep,
+      host: host,
+      port: port,
+      apiKey: apiKey,
+    );
   }
 
   /// Initialize cert pinning by loading the daemon's certificate fingerprint.
@@ -154,12 +198,22 @@ class SdkApiClient {
 
   /// Dispose the underlying Dio/HttpClient resources.
   void dispose() {
+    // Drop the in-flight GET ledger and clear any reconnecting indicator so a
+    // torn-down client never leaves the UI spinning.
+    _inflightGets.clear();
+    reconnectState?.reset();
     _dio.close(force: true);
   }
 
   // ------------------------------------------------------------------
   // Error handling
   // ------------------------------------------------------------------
+
+  /// Calm wording for a daemon that is still busy after the retry budget.
+  ///
+  /// No status code, no "slow down": the user did nothing wrong and the
+  /// client already retried in the background.
+  static const String _busyMessage = 'daemon is busy -- try again in a moment';
 
   /// Extracts the human message from the `error` field of a server error
   /// envelope: a plain String passes through (legacy shape), the RPC map
@@ -215,13 +269,25 @@ class SdkApiClient {
                 serverMessage ?? 'missing API token -- configure in settings';
             break;
           case 429:
-            message = serverMessage ?? 'Rate limited (HTTP 429) -- slow down';
+            // Owner contract (rate-limit absorb, 2026-12-29): a 429 must read
+            // as a short in-UI delay, never as "slow down". Reaching this
+            // branch means the retry interceptor already burned its
+            // attempts, so keep the wording calm and free of status codes.
+            message = _busyMessage;
             break;
           case 418:
             message = serverMessage ?? 'invalid API token (HTTP 418)';
             break;
           case 426:
             message = serverMessage ?? 'Use HTTPS for this endpoint (HTTP 426)';
+            break;
+          case 502:
+          case 503:
+          case 504:
+            // Same transient "daemon is busy/restarting" family as 429: the
+            // retry interceptor exhausted its budget, the wording stays calm
+            // and carries no raw status code.
+            message = _busyMessage;
             break;
           default:
             message = serverMessage ?? 'Server error: $statusCode';
@@ -248,12 +314,67 @@ class SdkApiClient {
   // Raw HTTP helpers (used by typed methods below)
   // ------------------------------------------------------------------
 
+  /// Canonical dedupe key for an in-flight GET: method + path + sorted query.
+  static String _inflightKey(
+    String method,
+    String path,
+    Map<String, dynamic>? query,
+  ) {
+    final parts = <String>[];
+    if (query != null && query.isNotEmpty) {
+      final keys = query.keys.where((k) => query[k] != null).toList()..sort();
+      for (final k in keys) {
+        parts.add('$k=${query[k]}');
+      }
+    }
+    return '$method $path?${parts.join('&')}';
+  }
+
+  /// Share one future between identical concurrent GETs.
+  ///
+  /// Dedupe only - the entry is removed the instant the shared future
+  /// settles, so a later call always goes to the daemon (no stale cache).
+  /// The very same [Future] is handed to every caller, which keeps the
+  /// daemon-facing request count at one for a fan-out of panels asking the
+  /// same question (the daemon's per-IP limiter is the reason).
+  Future<T> _dedupeGet<T>(String key, Future<T> Function() run) {
+    final existing = _inflightGets[key];
+    if (existing != null) {
+      return existing.then((value) => value as T);
+    }
+    final future = run();
+    // Bound the ledger: a pathological burst of distinct keys would otherwise
+    // grow unbounded for as long as the requests hang.
+    if (_inflightGets.length >= _maxInflightGets) {
+      _inflightGets.remove(_inflightGets.keys.first);
+    }
+    _inflightGets[key] = future;
+    // Swallow the settle notification into the cleanup only (callers still
+    // see the original future, including its error).
+    unawaited(
+      future.then<void>(
+        (_) => _clearInflight(key, future),
+        onError: (Object _) => _clearInflight(key, future),
+      ),
+    );
+    return future;
+  }
+
+  void _clearInflight(String key, Future<Object?> future) {
+    if (identical(_inflightGets[key], future)) {
+      _inflightGets.remove(key);
+    }
+  }
+
   Future<Map<String, dynamic>> _get(
     String path, {
     Map<String, dynamic>? query,
   }) async {
     try {
-      final response = await _dio.get(path, queryParameters: query);
+      final response = await _dedupeGet<Response<dynamic>>(
+        _inflightKey('GET', path, query),
+        () => _dio.get(path, queryParameters: query),
+      );
       return response.data as Map<String, dynamic>;
     } on DioException catch (e) {
       throw _handleError(e);
@@ -337,11 +458,18 @@ class SdkApiClient {
     CancelToken? cancelToken,
   }) async {
     try {
-      final response = await _dio.get(
-        path,
-        queryParameters: query,
-        cancelToken: cancelToken,
-      );
+      // A caller-scoped cancel token must never be shared with another
+      // caller, so only token-less GETs join the in-flight dedupe ledger.
+      final response = cancelToken == null
+          ? await _dedupeGet<Response<dynamic>>(
+              _inflightKey('GET', path, query),
+              () => _dio.get(path, queryParameters: query),
+            )
+          : await _dio.get(
+              path,
+              queryParameters: query,
+              cancelToken: cancelToken,
+            );
       final data = response.data;
       if (data is! List) return <Map<String, dynamic>>[];
       return data
@@ -1678,7 +1806,10 @@ class SdkApiClient {
   /// wrong shape degrades silently instead of blocking chat init.
   Future<List<Map<String, dynamic>>> listCustomCommands() async {
     try {
-      final response = await _dio.get('/api/v1/templates');
+      final response = await _dedupeGet<Response<dynamic>>(
+        _inflightKey('GET', '/api/v1/templates', null),
+        () => _dio.get('/api/v1/templates'),
+      );
       final data = response.data;
       if (data is! List) return <Map<String, dynamic>>[];
       return data
@@ -1763,7 +1894,10 @@ class SdkApiClient {
   Future<List<Map<String, dynamic>>> listPromptsRaw() async {
     final Response<dynamic> response;
     try {
-      response = await _dio.get('/api/v1/prompts');
+      response = await _dedupeGet<Response<dynamic>>(
+        _inflightKey('GET', '/api/v1/prompts', null),
+        () => _dio.get('/api/v1/prompts'),
+      );
     } on DioException catch (e) {
       throw _handleError(e);
     }

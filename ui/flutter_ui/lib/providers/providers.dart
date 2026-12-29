@@ -22,6 +22,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/sdk_client.dart';
+import '../services/retry_interceptor.dart' show ReconnectState;
 import '../services/websocket_service.dart';
 import '../services/storage_service.dart';
 import '../services/session_notifier.dart';
@@ -62,6 +63,20 @@ final storageIdentityRevisionProvider =
       return StorageIdentityRevisionNotifier(ref.watch(storageProvider));
     });
 
+// Daemon "busy" retry state (rate-limit absorb, 2026-12-29).
+//
+// The SDK's [RetryInterceptor] bumps this notifier while a 429/502/503/504 is
+// being retried in the background; the connection indicator renders a subtle
+// "reconnecting" chip off it. Deliberately a plain [Provider] returning a
+// [ChangeNotifier]: watching the provider itself never rebuilds (the instance
+// is stable), and consumers listen to the notifier via `ListenableBuilder`, so
+// a retry storm can never rebuild (and dispose) the SDK client below.
+final reconnectStateProvider = Provider<ReconnectState>((ref) {
+  final state = ReconnectState();
+  ref.onDispose(state.dispose);
+  return state;
+});
+
 // SDK Client provider — wraps the OpenAPI-generated Dart SDK.
 //
 // Loads persisted host/port/API key from storage. All feature panels and
@@ -71,7 +86,10 @@ final storageIdentityRevisionProvider =
 final sdkClientProvider = Provider<SdkApiClient>((ref) {
   final storage = ref.watch(storageProvider);
   ref.watch(storageIdentityRevisionProvider);
-  final client = SdkApiClient.storage(storage: storage);
+  final client = SdkApiClient.storage(
+    storage: storage,
+    reconnectState: ref.watch(reconnectStateProvider),
+  );
   ref.onDispose(() => client.dispose());
   return client;
 });

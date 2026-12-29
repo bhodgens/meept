@@ -111,6 +111,58 @@ class ConnectionDetailsDialog extends ConsumerWidget {
   }
 }
 
+/// Subtle "reconnecting" chip for the connection indicator.
+///
+/// Shown while the SDK's retry interceptor is absorbing a 429/502/503/504
+/// from the daemon ("daemon is busy" family) so the user sees that the client
+/// is retrying in the background instead of a rate-limit error. Renders
+/// nothing when idle, so it can sit in the indicator unconditionally and
+/// clears itself the moment the retry chain ends.
+class ReconnectingIndicator extends ConsumerWidget {
+  const ReconnectingIndicator({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(reconnectStateProvider);
+    // Listen to the notifier directly: watching a notifying provider here
+    // would rebuild the SDK client that owns the interceptor.
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) {
+        if (!state.isReconnecting) return const SizedBox.shrink();
+        return Padding(
+          key: const ValueKey('connection-reconnecting'),
+          padding: const EdgeInsets.only(left: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 9,
+                height: 9,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.4,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    CyberpunkColors.orangePrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                'reconnecting',
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: CyberpunkColors.orangePrimary,
+                  fontFamily: 'SourceCodePro',
+                  fontSize: 10,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Connection status dot - small indicator in toolbar.
 /// Tapping opens a popup menu with details, disconnect/reconnect actions.
 class ConnectionStatusButton extends ConsumerWidget {
@@ -194,6 +246,9 @@ class ConnectionStatusButton extends ConsumerWidget {
               fontSize: 10,
             ),
           ),
+          // Rate-limit absorb: visible only while a 429/busy response is
+          // being retried in the background; clears itself on success.
+          const ReconnectingIndicator(),
         ],
       ),
     );
