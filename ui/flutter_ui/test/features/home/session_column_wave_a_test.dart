@@ -803,6 +803,10 @@ void main() {
       await _pumpColumn(tester, sessions: [_session('s1')], client: client);
       final nBefore = client.originParams.length;
 
+      // Header rework 2026-12-29 (C4): the origin control lives in the filter popover.
+      await tester.tap(find.byKey(const ValueKey('session-filter-button')));
+      await tester.pumpAndSettle();
+
       final trigger = find.byKey(const ValueKey('session-origin-filter'));
       expect(trigger, findsOneWidget);
 

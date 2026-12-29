@@ -230,6 +230,10 @@ void main() {
         'from the column', (tester) async {
       await pumpSessions(tester, daemon);
 
+      // Header rework 2026-12-29 (C4): status filters live in the filter popover.
+      await tester.tap(find.byKey(k('session-filter-button')));
+      await tester.pumpAndSettle();
+
       expect(
         find.byKey(k('session-filter-needs-review')),
         findsOneWidget,

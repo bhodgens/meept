@@ -589,9 +589,14 @@ void main() {
 
       final tabsRow = find.byKey(const ValueKey('session-lane-sessions'));
       expect(tabsRow, findsOneWidget);
-      final firstRow = find.byKey(const ValueKey('session-row-sess-alpha-run'));
-      expect(firstRow, findsOneWidget);
-      final height = tester.getRect(firstRow).top - tester.getRect(tabsRow).top;
+      // Gate addendum 2026-12-29: measure the HEADER (tabs row top to filter
+      // row bottom), not to the first session row - the project group header
+      // (>=44px tap target + padding) is not part of the header. Assertions on
+      // the numbers are unchanged.
+      final filterRow = find.byKey(const ValueKey('session-filter-button'));
+      expect(filterRow, findsOneWidget);
+      final height =
+          tester.getRect(filterRow).bottom - tester.getRect(tabsRow).top;
       expect(
         height,
         lessThanOrEqualTo(64),

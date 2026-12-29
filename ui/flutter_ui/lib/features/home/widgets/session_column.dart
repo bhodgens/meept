@@ -347,8 +347,13 @@ final sessionColumnModeProvider = StateProvider<SessionColumnMode>((ref) {
 });
 
 /// Selected lane in [SessionColumnMode.lanes] (`projects` | `employees` |
-/// `agents`).
-final sessionColumnLaneProvider = StateProvider<String>((ref) => 'projects');
+/// `agents`). Persisted under [kSessionColumnLanePref] on change.
+final sessionColumnLaneProvider = StateProvider<String>((ref) {
+  final raw = ref.read(storageProvider).getString(kSessionColumnLanePref);
+  if (raw == 'employees') return 'employees';
+  if (raw == 'agents') return 'agents';
+  return 'projects';
+});
 
 /// Column view lane (plan 20261228-collections, master C5): the session
 /// column header switches between `sessions` (the feed) and `collections`
@@ -983,10 +988,72 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
   void _selectViewLane(WidgetRef ref, SessionColumnViewLane lane) {
     if (ref.read(sessionColumnViewLaneProvider) == lane) return;
     ref.read(sessionColumnViewLaneProvider.notifier).state = lane;
+    unawaited(
+      ref
+          .read(storageProvider)
+          .setString(
+            kSessionColumnLanePref,
+            lane == SessionColumnViewLane.collections
+                ? 'collections'
+                : 'sessions',
+          ),
+    );
     ref.read(sessionProvider.notifier).setActiveCollection(null);
     if (lane == SessionColumnViewLane.collections) {
       unawaited(ref.read(sessionProvider.notifier).loadCollections());
     }
+  }
+
+  /// Select a lane tab in three-lanes mode and persist it (C4).
+  void _selectColumnLane(WidgetRef ref, String lane) {
+    if (ref.read(sessionColumnLaneProvider) == lane) return;
+    ref.read(sessionColumnLaneProvider.notifier).state = lane;
+    unawaited(
+      ref.read(storageProvider).setString(kSessionColumnLanePref, lane),
+    );
+  }
+
+  /// Compact-header filter popover (C4): one anchored popup holding status,
+  /// origin and grouping. Outside tap and escape dismiss it (menu route).
+  Future<void> _showFilterPopover(
+    BuildContext anchorContext,
+    WidgetRef ref,
+  ) async {
+    final palette = ref.read(paletteProvider);
+    var position = const RelativeRect.fromLTRB(0, 0, 0, 0);
+    final box = anchorContext.findRenderObject();
+    final overlayBox = Overlay.maybeOf(
+      anchorContext,
+    )?.context.findRenderObject();
+    if (box is RenderBox &&
+        box.hasSize &&
+        overlayBox is RenderBox &&
+        overlayBox.hasSize) {
+      final topLeft = overlayBox.globalToLocal(box.localToGlobal(Offset.zero));
+      final bottom = topLeft.dy + box.size.height;
+      position = RelativeRect.fromLTRB(
+        topLeft.dx.clamp(0.0, overlayBox.size.width),
+        bottom.clamp(0.0, overlayBox.size.height),
+        (overlayBox.size.width - topLeft.dx - box.size.width).clamp(
+          0.0,
+          overlayBox.size.width,
+        ),
+        (overlayBox.size.height - bottom).clamp(0.0, overlayBox.size.height),
+      );
+    }
+    await showMenu<void>(
+      context: anchorContext,
+      position: position,
+      color: palette.surfaceAlt,
+      items: [
+        PopupMenuItem<void>(
+          enabled: false,
+          padding: EdgeInsets.zero,
+          height: 44,
+          child: _SessionFilterPopover(palette: palette),
+        ),
+      ],
+    );
   }
 
   /// The feed body (error / empty / grouped list) shared by both view lanes.
@@ -1074,21 +1141,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           // mounts no StatusBar, so the `+ new` menu's `create failed: …`
           // messages render here or nowhere.
           const TransientStatusLine(),
-          _header(
-            context,
-            ref,
-            palette,
-            sessionState.sessions.length,
-            viewLane,
-          ),
-          if (viewLane == SessionColumnViewLane.sessions)
-            _filterRow(
-              context,
-              ref,
-              palette,
-              filter,
-              sessionState.originFilter,
-            ),
+          _header(context, ref, palette, viewLane),
           if (loading) const LoadBar(),
           Expanded(
             child: viewLane == SessionColumnViewLane.collections
@@ -1429,11 +1482,23 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     BuildContext context,
     WidgetRef ref,
     AppPalette palette,
-    int count,
     SessionColumnViewLane lane,
   ) {
+    final filter = ref.watch(sessionFilterProvider);
+    final originFilter = ref.watch(
+      sessionProvider.select((s) => s.originFilter),
+    );
+    final mode = ref.watch(sessionColumnModeProvider);
+    final laneName = ref.watch(sessionColumnLaneProvider);
+    final summary = [
+      sessionFilterLabel(filter),
+      'origin $originFilter',
+      mode == SessionColumnMode.lanes
+          ? '${sessionColumnModeLabel(mode)} › $laneName'
+          : sessionColumnModeLabel(mode),
+    ].join(' · ');
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
+      padding: const EdgeInsets.fromLTRB(8, 0, 4, 0),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: palette.border, width: 1)),
       ),
@@ -1466,33 +1531,66 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
               ),
             ],
           ),
-          const SizedBox(height: 2),
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(
-                  border: Border.all(color: palette.border),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '$count',
-                  style: TextStyle(fontSize: 11, color: palette.textMuted),
+              Expanded(
+                child: Builder(
+                  builder: (buttonContext) => Semantics(
+                    button: true,
+                    label: 'filters: $summary',
+                    child: InkWell(
+                      key: const ValueKey('session-filter-button'),
+                      onTap: () =>
+                          unawaited(_showFilterPopover(buttonContext, ref)),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            summary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const Spacer(),
               // Scoped search hand-off (owner spec 2026-12-26): same seam the
               // sessions tab uses — /tools/search with SearchScope.sessions
               // riding as `extra` (core/router.dart goToolSearchScoped).
-              IconButton(
-                key: const ValueKey('session-search'),
-                tooltip: 'search sessions',
-                icon: const Icon(Icons.search, size: 18),
-                color: palette.primary,
-                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                padding: EdgeInsets.zero,
-                onPressed: () =>
-                    context.goToolSearchScoped(SearchScope.sessions),
+              Semantics(
+                button: true,
+                label: 'search sessions',
+                child: Tooltip(
+                  message: 'search sessions',
+                  child: InkWell(
+                    key: const ValueKey('session-search'),
+                    onTap: () =>
+                        context.goToolSearchScoped(SearchScope.sessions),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      child: Center(
+                        child: Icon(
+                          Icons.search,
+                          size: 18,
+                          color: palette.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
               // `+` rework (owner spec 2026-12-26): bigger plus glyph replaces
               // the compact `+ new` chip; same action (opens the new-session
@@ -1503,12 +1601,14 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                 child: InkWell(
                   key: const ValueKey('session-new'),
                   onTap: () => _requestNewSession(context, ref),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 2,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
                     ),
-                    child: Icon(Icons.add, size: 22, color: palette.primary),
+                    child: Center(
+                      child: Icon(Icons.add, size: 22, color: palette.primary),
+                    ),
                   ),
                 ),
               ),
@@ -1523,17 +1623,19 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                   key: const ValueKey('session-column-collapse'),
                   onTap: () =>
                       ref.read(guiColumnOpenProvider.notifier).state = false,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 2,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
                     ),
-                    child: Text(
-                      '<<',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: palette.textMuted,
+                    child: Center(
+                      child: Text(
+                        '<<',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textMuted,
+                        ),
                       ),
                     ),
                   ),
@@ -1541,226 +1643,48 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
               ),
             ],
           ),
+          if (lane == SessionColumnViewLane.sessions &&
+              mode == SessionColumnMode.lanes)
+            _laneTabs(ref, palette, laneName),
         ],
       ),
     );
   }
 
-  Widget _filterRow(
-    BuildContext context,
-    WidgetRef ref,
-    AppPalette palette,
-    SessionFilter current,
-    String originFilter,
-  ) {
+  /// Three-lane tabs row (C4): rendered ONLY while grouping is three lanes.
+  Widget _laneTabs(WidgetRef ref, AppPalette palette, String lane) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      // Wrap, not Row: at the 240px minimum column width the three pills do
-      // not fit on one line, and a hard Row would overflow.
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final filter in SessionFilter.values)
-                _FilterPill(
-                  palette: palette,
-                  label: sessionFilterLabel(filter),
-                  keyName: sessionFilterKey(filter),
-                  selected: filter == current,
-                  onTap: () =>
-                      ref.read(sessionFilterProvider.notifier).state = filter,
-                ),
-              // Origin filter (consolidation wave A, owner default ruling
-              // 2026-12-26): ported from the sessions tab (gap #1). Daemon-side
-              // filtering — the dropdown writes through
-              // [SessionNotifier.setOriginFilter], which refetches the list with
-              // the origin query param; no client-side predicate here. A
-              // PopupMenuButton (not DropdownButton — its internal IndexedStack
-              // collides with the pinned session-info-overlay IndexedStack, the
-              // same substitution the tab made).
-              PopupMenuButton<String>(
-                key: const ValueKey('session-origin-filter'),
-                tooltip: 'origin filter',
-                color: palette.surfaceAlt,
-                padding: EdgeInsets.zero,
-                initialValue: originFilter,
-                onSelected: (mode) => unawaited(
-                  ref.read(sessionProvider.notifier).setOriginFilter(mode),
-                ),
-                itemBuilder: (context) => [
-                  for (final mode in originFilterModes)
-                    PopupMenuItem<String>(
-                      value: mode,
-                      height: 32,
-                      child: Text(
-                        'origin: $mode',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: mode == originFilter
-                              ? palette.primary
-                              : palette.textPrimary,
-                        ),
-                      ),
-                    ),
-                ],
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                      color: originFilter == 'all'
-                          ? palette.primary
-                          : palette.border,
-                    ),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'origin: $originFilter',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: originFilter == 'all'
-                              ? palette.primary
-                              : palette.textMuted,
-                        ),
-                      ),
-                      Icon(
-                        Icons.arrow_drop_down,
-                        size: 14,
-                        color: palette.textMuted,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          _groupingRow(context, ref, palette),
-        ],
+      key: const ValueKey('session-lane-tabs'),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: palette.border, width: 1)),
       ),
-    );
-  }
-
-  /// Grouping control (session-citizens decision A): identity feed default,
-  /// three lanes and project-only selectable via configuration. Persists the
-  /// choice to StorageService; in lanes mode a lane switcher row renders.
-  Widget _groupingRow(BuildContext context, WidgetRef ref, AppPalette palette) {
-    final mode = ref.watch(sessionColumnModeProvider);
-    final lane = ref.watch(sessionColumnLaneProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            Text(
-              'grouping',
-              style: TextStyle(fontSize: 11, color: palette.textMuted),
-            ),
-            const SizedBox(width: 6),
+      child: Row(
+        children: [
+          for (final entry in const [
+            ('projects', 'projects'),
+            ('employees', 'employees'),
+            ('agents', 'agents'),
+          ])
             Expanded(
-              child: PopupMenuButton<SessionColumnMode>(
-                key: const ValueKey('session-grouping'),
-                tooltip: 'session grouping',
-                color: palette.surfaceAlt,
-                padding: EdgeInsets.zero,
-                initialValue: mode,
-                onSelected: (m) {
-                  ref.read(sessionColumnModeProvider.notifier).state = m;
-                  unawaited(
-                    ref
-                        .read(storageProvider)
-                        .setString(
-                          kSessionColumnGroupingPref,
-                          sessionColumnModeToPref(m),
-                        ),
-                  );
-                },
-                itemBuilder: (_) => [
-                  for (final m in SessionColumnMode.values)
-                    PopupMenuItem<SessionColumnMode>(
-                      value: m,
-                      height: 32,
-                      child: Text(
-                        sessionColumnModeLabel(m),
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: m == mode
-                              ? palette.primary
-                              : palette.textPrimary,
-                        ),
-                      ),
+              child: Semantics(
+                button: true,
+                selected: lane == entry.$1,
+                child: InkWell(
+                  key: ValueKey('session-lane-${entry.$1}'),
+                  onTap: () => _selectColumnLane(ref, entry.$1),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
                     ),
-                ],
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: palette.border),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          sessionColumnModeLabel(mode),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: palette.textMuted,
-                          ),
-                        ),
-                      ),
-                      Icon(
-                        Icons.arrow_drop_down,
-                        size: 14,
-                        color: palette.textMuted,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        if (mode == SessionColumnMode.lanes) ...[
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              for (final entry in const [
-                ('projects', 'projects'),
-                ('employees', 'employees'),
-                ('agents', 'agents'),
-              ])
-                Expanded(
-                  child: InkWell(
-                    key: ValueKey('session-lane-${entry.$1}'),
-                    onTap: () =>
-                        ref.read(sessionColumnLaneProvider.notifier).state =
-                            entry.$1,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         border: Border(
                           bottom: BorderSide(
                             color: lane == entry.$1
                                 ? palette.primary
-                                : palette.border,
+                                : Colors.transparent,
                             width: lane == entry.$1 ? 2 : 1,
                           ),
                         ),
@@ -1769,6 +1693,9 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                         entry.$2,
                         style: TextStyle(
                           fontSize: 11,
+                          fontWeight: lane == entry.$1
+                              ? FontWeight.w600
+                              : FontWeight.w400,
                           color: lane == entry.$1
                               ? palette.primary
                               : palette.textMuted,
@@ -1777,10 +1704,10 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                     ),
                   ),
                 ),
-            ],
-          ),
+              ),
+            ),
         ],
-      ],
+      ),
     );
   }
 
@@ -2178,7 +2105,7 @@ class _SessionLaneTab extends StatelessWidget {
         onTap: onTap,
         child: Container(
           alignment: Alignment.centerLeft,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
@@ -2231,24 +2158,352 @@ class _FilterPill extends StatelessWidget {
       child: InkWell(
         key: ValueKey(keyName),
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: selected ? palette.surfaceAlt : null,
-            border: Border.all(
-              color: selected ? palette.primary : palette.border,
-            ),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              color: selected ? palette.primary : palette.textMuted,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: selected ? palette.surfaceAlt : null,
+                border: Border.all(
+                  color: selected ? palette.primary : palette.border,
+                ),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: selected ? palette.primary : palette.textMuted,
+                ),
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Compact filter popover body (C4): status pills, origin control and
+/// grouping control in one anchored popup. Lives inside the showMenu route so
+/// outside tap / escape closes it.
+class _SessionFilterPopover extends ConsumerWidget {
+  const _SessionFilterPopover({required this.palette});
+
+  final AppPalette palette;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final filter = ref.watch(sessionFilterProvider);
+    final originFilter = ref.watch(
+      sessionProvider.select((s) => s.originFilter),
+    );
+    final mode = ref.watch(sessionColumnModeProvider);
+    final sessionCount = ref.watch(
+      sessionProvider.select((s) => s.sessions.length),
+    );
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
+          Navigator.of(context).pop();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: SizedBox(
+        width: 248,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    'filters',
+                    style: TextStyle(
+                      fontSize: 11,
+                      letterSpacing: 0.6,
+                      color: palette.textMuted,
+                    ),
+                  ),
+                  const Spacer(),
+                  Semantics(
+                    button: true,
+                    label: 'close filters',
+                    child: InkWell(
+                      key: const ValueKey('session-filter-close'),
+                      onTap: () => Navigator.of(context).pop(),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        child: Center(
+                          child: Text(
+                            '×',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                'status',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5,
+                  color: palette.textMuted,
+                ),
+              ),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final f in SessionFilter.values)
+                    _FilterPill(
+                      palette: palette,
+                      label: sessionFilterLabel(f),
+                      keyName: sessionFilterKey(f),
+                      selected: f == filter,
+                      onTap: () =>
+                          ref.read(sessionFilterProvider.notifier).state = f,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'origin',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5,
+                  color: palette.textMuted,
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: PopupMenuButton<String>(
+                  key: const ValueKey('session-origin-filter'),
+                  tooltip: 'origin filter',
+                  color: palette.surfaceAlt,
+                  padding: EdgeInsets.zero,
+                  initialValue: originFilter,
+                  onSelected: (m) => unawaited(
+                    ref.read(sessionProvider.notifier).setOriginFilter(m),
+                  ),
+                  itemBuilder: (context) => [
+                    for (final m in originFilterModes)
+                      PopupMenuItem<String>(
+                        value: m,
+                        height: 44,
+                        child: Text(
+                          'origin: $m',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: m == originFilter
+                                ? palette.primary
+                                : palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                  ],
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: originFilter == 'all'
+                              ? palette.primary
+                              : palette.border,
+                        ),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'origin: $originFilter',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: originFilter == 'all'
+                                  ? palette.primary
+                                  : palette.textMuted,
+                            ),
+                          ),
+                          Icon(
+                            Icons.arrow_drop_down,
+                            size: 14,
+                            color: palette.textMuted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'grouping',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5,
+                  color: palette.textMuted,
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: PopupMenuButton<SessionColumnMode>(
+                  key: const ValueKey('session-grouping'),
+                  tooltip: 'session grouping',
+                  color: palette.surfaceAlt,
+                  padding: EdgeInsets.zero,
+                  initialValue: mode,
+                  onSelected: (m) {
+                    ref.read(sessionColumnModeProvider.notifier).state = m;
+                    unawaited(
+                      ref
+                          .read(storageProvider)
+                          .setString(
+                            kSessionColumnGroupingPref,
+                            sessionColumnModeToPref(m),
+                          ),
+                    );
+                  },
+                  itemBuilder: (_) => [
+                    for (final m in SessionColumnMode.values)
+                      PopupMenuItem<SessionColumnMode>(
+                        value: m,
+                        height: 44,
+                        child: Text(
+                          sessionColumnModeLabel(m),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: m == mode
+                                ? palette.primary
+                                : palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                  ],
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: palette.border),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            sessionColumnModeLabel(mode),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                          Icon(
+                            Icons.arrow_drop_down,
+                            size: 14,
+                            color: palette.textMuted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      label: 'reset filters',
+                      child: InkWell(
+                        key: const ValueKey('session-filter-reset'),
+                        onTap: () => _resetFilters(ref),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 44,
+                            minHeight: 44,
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'reset filters',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: palette.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      '$sessionCount sessions',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 11, color: palette.textMuted),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _resetFilters(WidgetRef ref) {
+    ref.read(sessionFilterProvider.notifier).state = SessionFilter.all;
+    if (ref.read(sessionProvider).originFilter != 'all') {
+      unawaited(ref.read(sessionProvider.notifier).setOriginFilter('all'));
+    }
+    ref.read(sessionColumnModeProvider.notifier).state =
+        SessionColumnMode.identityFeed;
+    unawaited(
+      ref
+          .read(storageProvider)
+          .setString(
+            kSessionColumnGroupingPref,
+            sessionColumnModeToPref(SessionColumnMode.identityFeed),
+          ),
     );
   }
 }
