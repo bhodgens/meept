@@ -206,12 +206,17 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
   /// `project_id`, message count or agents. Resolve the REAL session instead
   /// of fabricating one: prefer the already-loaded session list, then fetch
   /// `/api/v1/sessions/{id}` and seed the list with the resolved row. Only if
-  /// both fail does the click-through fall back to the ref payload.
+  /// both fail does the click-through fall back to the ref payload — and that
+  /// substitution is now VISIBLE (D-9): the row is still installed (the click
+  /// would otherwise be a dead end) but a snackbar names the session and says
+  /// its details may be incomplete, so a daemon error can no longer pass for
+  /// a real click-through.
   Future<void> _openLineageRef(Map<String, dynamic> refData) async {
     final id = (refData['id'] as String?) ?? '';
     if (id.isEmpty) return;
 
     Session? resolved;
+    var substituted = false;
     final seeded = ref.read(sessionProvider).sessions;
     for (final s in seeded) {
       if (s.id == id) {
@@ -238,12 +243,32 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
         }
       } catch (_) {
         if (!mounted) return;
+        // D-9: the ref payload cannot carry conversation id, origin, project
+        // or agents, so this row is a stand-in — say so instead of installing
+        // it as if it were the fetched session (see the note below).
         resolved = _syntheticSessionFromRef(id, refData);
+        substituted = true;
       }
     }
     if (!mounted) return;
+    // Capture the messenger before the dialog route pops.
+    final messenger = substituted ? ScaffoldMessenger.maybeOf(context) : null;
+    final navigator = Navigator.of(context);
     ref.read(activeSessionProvider.notifier).state = resolved;
-    Navigator.of(context).pop();
+    navigator.pop();
+    if (messenger != null) {
+      messenger
+        ..removeCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'could not load session $id - opened from its lineage '
+              'reference; details may be incomplete',
+            ),
+            duration: const Duration(seconds: 5),
+          ),
+        );
+    }
   }
 
   /// Fallback when the real session cannot be loaded: carry everything the
