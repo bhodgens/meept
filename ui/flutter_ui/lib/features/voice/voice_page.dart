@@ -11,10 +11,12 @@
 // "voice: local leg is disabled" when voice.local.enabled=false) and is
 // rendered as-is, never re-mapped.
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/poll_guard.dart';
 import '../../providers/providers.dart';
 import '../../services/voice_audio.dart';
 import '../../services/voice_service.dart';
@@ -119,9 +121,19 @@ const _unset = Object();
 /// page's mount/visibility (same contract as overwatch_provider /
 /// execution_runs_provider), so the 2s cadence runs only while the page
 /// is actually visible and costs zero when the app is elsewhere.
+///
+/// rl-polls additions on top of that gate: the cadence is a jittered
+/// ticker (+/-15%, [PollJitterTicker]), a tick that lands while the
+/// previous status request is unresolved is DROPPED ([PollGuard]), and
+/// the per-call telemetry subscriptions are paused/resumed with the page
+/// so their (now 1s) cadence never runs behind a hidden page either.
 class VoicePageNotifier extends StateNotifier<VoicePageState> {
-  VoicePageNotifier({required this.voiceService, this.employeeLister})
-    : super(const VoicePageState(isLoading: true));
+  VoicePageNotifier({
+    required this.voiceService,
+    this.employeeLister,
+    Random? random,
+  }) : _random = random,
+       super(const VoicePageState(isLoading: true));
 
   final VoiceServiceContract voiceService;
 
@@ -130,7 +142,19 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
   /// inject a fake.
   final Future<List<Map<String, dynamic>>> Function()? employeeLister;
 
-  Timer? _pollTimer;
+  /// Seed seam for the poller jitter RNG (tests inject a seeded Random).
+  final Random? _random;
+
+  late final PollJitterTicker _pollTicker = PollJitterTicker(
+    interval: voiceStatusPollInterval,
+    onTick: () => unawaited(_polledRefreshStatus()),
+    random: _random,
+  );
+
+  /// Single-flight latch for the status poll tick (rl-polls): a tick that
+  /// fires while the previous status() is unresolved is dropped.
+  final PollGuard _statusGuard = PollGuard();
+
   Timer? _firstTickTimer;
   bool _disposed = false;
   bool _pollingActive = false;
@@ -144,6 +168,21 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
   /// True while the visibility-gated 2s poll cadence is armed (test pin).
   @visibleForTesting
   bool get isPollingActive => _pollingActive;
+
+  /// True while the page owns at least one telemetry subscription (test
+  /// pin for the visibility pause/resume contract).
+  @visibleForTesting
+  int get telemetrySubscriptionCount => _eventSubs.length;
+
+  /// True when every owned telemetry subscription is armed (test pin).
+  @visibleForTesting
+  bool get allTelemetryActive =>
+      _eventSubs.values.every((s) => s.isActive) && _eventSubs.isNotEmpty;
+
+  /// The jittered status-poll intervals scheduled so far (test pin for the
+  /// cadence and its +/-15% bounds).
+  @visibleForTesting
+  List<Duration> get statusPollIntervals => _pollTicker.scheduledIntervals;
 
   void _checkMounted() {
     assert(() {
@@ -163,6 +202,10 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
   /// HTTP call would leave a Dio timeout timer pending at teardown (the
   /// documented overwatch_provider.dart rationale). A pending fake-async
   /// timer that dispose() cancels is clean; an in-flight request is not.
+  ///
+  /// rl-polls: activation/deactivation also starts/pauses every per-call
+  /// telemetry subscription, so the 1s ring polls cost nothing while the
+  /// page is hidden.
   void setPollingActive(bool active) {
     if (_disposed || _pollingActive == active) return;
     _pollingActive = active;
@@ -176,31 +219,45 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
           unawaited(_loadEmployees());
           unawaited(_refreshOpeningStatus());
         }
-        unawaited(_refreshStatus());
+        // Guarded like every other tick: the bootstrap refresh is load too,
+        // and a status request that is still open when the first periodic
+        // tick fires must not be stacked on.
+        unawaited(_polledRefreshStatus());
       });
-      _pollTimer?.cancel();
-      _pollTimer = Timer.periodic(voiceStatusPollInterval, (_) {
-        if (!_pollingActive || _disposed) return;
-        unawaited(_refreshStatus());
-      });
+      _pollTicker.start();
+      for (final sub in _eventSubs.values) {
+        sub.setActive(true);
+      }
     } else {
       _firstTickTimer?.cancel();
       _firstTickTimer = null;
-      _pollTimer?.cancel();
-      _pollTimer = null;
+      _pollTicker.pause();
+      for (final sub in _eventSubs.values) {
+        sub.setActive(false);
+      }
     }
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _pollTimer?.cancel();
+    _pollTicker.dispose();
     _firstTickTimer?.cancel();
     for (final sub in _eventSubs.values) {
       sub.stop();
     }
     _eventSubs.clear();
     super.dispose();
+  }
+
+  /// One poll TICK of the status list, single-flight (rl-polls): a tick
+  /// that fires while the previous poll's status() is unresolved is
+  /// dropped instead of stacking a second GET. Explicit refreshes
+  /// ([startCall]/[endCall]/[refresh]) deliberately bypass this latch —
+  /// those are user actions, not ticks.
+  Future<void> _polledRefreshStatus() async {
+    if (_disposed || !_pollingActive) return;
+    await _statusGuard.run(_refreshStatus);
   }
 
   /// One opening-status fetch: the daemon's main config through

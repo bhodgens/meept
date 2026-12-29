@@ -31,11 +31,13 @@
 //     polls it on the same cadence through VoiceEventsSubscription.)
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../core/constants.dart';
+import '../core/poll_guard.dart';
 import 'storage_service.dart';
 
 /// One live voice call row from voice.local.status (CL8 shape,
@@ -263,9 +265,22 @@ abstract class VoiceServiceContract {
   Future<String> mainConfigRaw();
 }
 
-/// Poll cadence for the per-call telemetry feed (bughunt C-12): the
-/// CLI's voiceEventPollInterval (cmd/meept/voice.go, 500 ms).
-const Duration voiceEventsPollInterval = Duration(milliseconds: 500);
+/// Poll cadence for the per-call telemetry feed (bughunt C-12, retuned by
+/// rl-polls): formerly the CLI's voiceEventPollInterval (500 ms).
+///
+/// 500 ms per live call was 120 requests/min from the GUI alone, and the
+/// GUI's own polling is what exhausted the daemon's request budget. There
+/// is NO WebSocket topic carrying this feed, so the poll cannot be
+/// replaced by a push yet (rl-polls evidence: the ring's rows are
+/// {seq, kind, at, text, words, ms, reason, source}; the only voice bus
+/// topics are voice.call.progress ({call_id, employee_id, kind,
+/// at} only) and voice.call.ended, and internal/comm/http/server.go's
+/// relay subscription list has no `voice.*` pattern at all, so neither
+/// ever reaches a WS client). The cadence is therefore 1000 ms, armed
+/// ONLY while the voice page is visible, and a tick that lands while the
+/// previous read is unresolved is dropped (see [VoiceEventsSubscription]
+/// and lib/core/poll_guard.dart).
+const Duration voiceEventsPollInterval = Duration(milliseconds: 1000);
 
 /// One voice.local.events round-trip is bounded like the CLI's poller
 /// (C-11): a wedged daemon connection cannot hold a tick past this
@@ -445,11 +460,24 @@ class VoiceService implements VoiceServiceContract {
 /// Bounded per-call telemetry poller over [VoiceServiceContract.events]
 /// (bughunt C-12, the GUI twin of the CLI's voiceEventTracker).
 ///
-/// One subscription per call id: a [Timer.periodic] at
-/// [voiceEventsPollInterval] (500 ms, the CLI cadence) issues one
+/// One subscription per call id: a jittered ticker at
+/// [voiceEventsPollInterval] (1000 ms; it was the CLI's 500 ms, halved the
+/// GUI's own request budget - see the constant) issues one
 /// voice.local.events round-trip, each bounded by
-/// [voiceEventsCallTimeout] (5 s, the CLI's C-11 bound) — a timed-out or
+/// [voiceEventsCallTimeout] (5 s, the CLI's C-11 bound) - a timed-out or
 /// errored tick is abandoned silently and retried on the next cycle.
+///
+/// Polling hygiene (rl-polls):
+/// - VISIBILITY: the ticker is armed only while [setActive] is true. The
+///   voice page drives it from `Visibility.of`, so a hidden page costs
+///   zero requests. A response that resolves after the page hid is
+///   dropped, and the cursor is NOT advanced, so the next visible tick
+///   re-reads exactly those rows.
+/// - SINGLE-FLIGHT: a tick that fires while the previous read is still
+///   unresolved is dropped, never queued ([PollGuard]).
+/// - JITTER: every interval is [voiceEventsPollInterval] +/- 15%
+///   ([PollJitterTicker]), so several live calls on several clients do
+///   not align their ticks.
 ///
 /// Semantics mirrored from cmd/meept/voice.go:
 /// - the cursor advances by assignment (daemon echo semantics);
@@ -468,7 +496,8 @@ class VoiceEventsSubscription {
     required this.callId,
     required this.onRows,
     this.limit,
-  });
+    Random? random,
+  }) : _random = random;
 
   final VoiceServiceContract voiceService;
   final String callId;
@@ -478,45 +507,72 @@ class VoiceEventsSubscription {
   /// it unset; the GUI does too by default).
   final int? limit;
 
+  /// Seed seam for the jitter RNG (tests inject a seeded Random).
+  final Random? _random;
+
   int _cursor = 0;
   bool _consumedAny = false;
   bool _stopped = false;
-  Timer? _timer;
-  bool _ticking = false;
+  bool _active = false;
+
+  final PollGuard _guard = PollGuard();
+
+  late final PollJitterTicker _ticker = PollJitterTicker(
+    interval: voiceEventsPollInterval,
+    onTick: () => unawaited(_tick()),
+    random: _random,
+  );
 
   /// Whether found=false at cursor > 0 has ended this feed.
   bool get ended => _ended;
   bool _ended = false;
 
-  void start() {
-    if (_stopped || _timer != null) return;
-    _timer = Timer.periodic(voiceEventsPollInterval, (_) {
-      unawaited(_tick());
-    });
+  /// True while the ticker is armed (test pin).
+  bool get isActive => _active && !_stopped && !_ended;
+
+  /// The jittered intervals scheduled so far (test pin for the cadence
+  /// and its +/-15% bounds).
+  List<Duration> get scheduledIntervals => _ticker.scheduledIntervals;
+
+  /// Arms the poller (equivalently `setActive(true)`).
+  void start() => setActive(true);
+
+  /// Visibility seam: false pauses the ticker while KEEPING the cursor,
+  /// the consumed-any flag and the ended state; true resumes the cadence.
+  /// Idempotent, and a no-op after [stop].
+  void setActive(bool active) {
+    if (_stopped || _ended || _active == active) return;
+    _active = active;
+    if (active) {
+      _ticker.start();
+    } else {
+      _ticker.pause();
+    }
   }
 
   /// Stops the poller. A tick already in flight finishes its RPC but
   /// appends nothing after this returns.
   void stop() {
     _stopped = true;
-    _timer?.cancel();
-    _timer = null;
+    _active = false;
+    _ticker.dispose();
   }
 
   Future<void> _tick() async {
-    if (_stopped || _ended || _ticking) return;
-    _ticking = true;
-    try {
-      final result = await voiceService
-          .events(callId, limit: limit)
-          .timeout(voiceEventsCallTimeout);
-      if (_stopped || _ended) return; // abandoned window: print nothing
-      _apply(result);
-    } on Exception {
-      // Best-effort like the CLI: error/timeout retries on the next tick.
-    } finally {
-      _ticking = false;
-    }
+    if (_stopped || _ended || !_active) return;
+    await _guard.run(() async {
+      try {
+        final result = await voiceService
+            .events(callId, limit: limit)
+            .timeout(voiceEventsCallTimeout);
+        // Abandoned window (page hid, feed ended/stopped mid-flight):
+        // print nothing and leave the cursor untouched.
+        if (_stopped || _ended || !_active) return;
+        _apply(result);
+      } on Exception {
+        // Best-effort like the CLI: error/timeout retries on the next tick.
+      }
+    });
   }
 
   /// One good round-trip: append rows, note gaps, advance the cursor,

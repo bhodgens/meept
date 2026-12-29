@@ -9,9 +9,13 @@
 // NOTE on timers: the page starts a periodic 2s poll. Each test ends by
 // disposing the ProviderScope (pumping a fresh empty widget tree), which
 // cancels the notifier's timer, so no pending-timer flakes.
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:meept_ui/core/poll_guard.dart';
 import 'package:meept_ui/features/voice/voice_page.dart';
 import 'package:meept_ui/services/voice_audio.dart';
 import 'package:meept_ui/services/voice_service.dart';
@@ -22,6 +26,11 @@ class _FakeVoiceService implements VoiceServiceContract {
   List<VoiceSessionRow> statusRows = const [];
   VoiceServiceException? openError;
   VoiceLocalOpenResult? openResult;
+
+  /// When true, every `status()` returns a fresh pending [Completer] the
+  /// test resolves by hand (rl-polls single-flight pin).
+  bool holdStatus = false;
+  final List<Completer<List<VoiceSessionRow>>> heldStatus = [];
 
   // Telemetry (bughunt C-12): batches returned per call, in order; the
   // fake pops one batch per events() call, then repeats the last entry.
@@ -60,9 +69,14 @@ class _FakeVoiceService implements VoiceServiceContract {
   }
 
   @override
-  Future<List<VoiceSessionRow>> status() async {
+  Future<List<VoiceSessionRow>> status() {
     statusCalls++;
-    return statusRows;
+    if (holdStatus) {
+      final completer = Completer<List<VoiceSessionRow>>();
+      heldStatus.add(completer);
+      return completer.future;
+    }
+    return Future<List<VoiceSessionRow>>.value(statusRows);
   }
 
   @override
@@ -139,6 +153,11 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 1));
   await tester.pump(const Duration(milliseconds: 50));
 }
+
+/// One jittered poll window (rl-polls): the pollers arm each interval at
+/// `base +/-15%` ([PollJitterTicker]), so pumping [base] is a coin flip on
+/// whether the tick fired. Pumping the upper bound is deterministic.
+Duration _tick(Duration base) => maxJitteredInterval(base);
 
 /// Pump past an action's futures WITHOUT crossing the 1s first-tick /
 /// 2s poll boundary: a poll tick that lands here would clear a transient
@@ -307,16 +326,16 @@ void main() {
     expect(callsAfterInit, greaterThanOrEqualTo(1));
 
     // Advance one poll interval; the periodic timer fires.
-    await tester.pump(voiceStatusPollInterval);
+    await tester.pump(_tick(voiceStatusPollInterval));
     expect(service.statusCalls, greaterThan(callsAfterInit));
 
     // A new live row appears on the next snapshot without any action.
     service.statusRows = [_row('c9')];
-    await tester.pump(voiceStatusPollInterval);
+    await tester.pump(_tick(voiceStatusPollInterval));
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.textContaining('c9'), findsNothing); // rows show employee
     service.statusRows = [_row('c9', employeeId: 'zoe', target: 'lab')];
-    await tester.pump(voiceStatusPollInterval);
+    await tester.pump(_tick(voiceStatusPollInterval));
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('zoe -> lab'), findsOneWidget);
 
@@ -374,7 +393,7 @@ void main() {
       await _settle(tester);
       // Let the 500ms telemetry timer fire and its future complete
       // (fake async: each await needs its own pump).
-      await tester.pump(voiceEventsPollInterval);
+      await tester.pump(_tick(voiceEventsPollInterval));
       await tester.pump();
 
       // One subscription started for the live call; the batch rendered.
@@ -407,7 +426,7 @@ void main() {
         ];
       await tester.pumpWidget(_host(service: service));
       await _settle(tester);
-      await tester.pump(voiceEventsPollInterval);
+      await tester.pump(_tick(voiceEventsPollInterval));
       await tester.pump();
 
       expect(find.text('12:00:03 >> barge-in'), findsOneWidget);
@@ -440,7 +459,7 @@ void main() {
         ];
       await tester.pumpWidget(_host(service: service));
       await _settle(tester);
-      await tester.pump(voiceEventsPollInterval);
+      await tester.pump(_tick(voiceEventsPollInterval));
       await tester.pump();
       expect(find.textContaining('heard: hi'), findsOneWidget);
 
@@ -449,10 +468,10 @@ void main() {
       // fire in the same pump window as the status refresh are legal;
       // the counter resets only after the reconcile has run.
       service.statusRows = const [];
-      await tester.pump(voiceStatusPollInterval);
+      await tester.pump(_tick(voiceStatusPollInterval));
       await tester.pump();
       service.eventsCallIds.clear();
-      await tester.pump(voiceEventsPollInterval * 3);
+      await tester.pump(_tick(voiceEventsPollInterval) * 3);
       await tester.pump();
       expect(find.textContaining('heard: hi'), findsNothing);
       expect(service.eventsCallIds, isEmpty);
@@ -486,7 +505,7 @@ void main() {
         // Before the ring row lands: the snapshot leg renders verbatim.
         expect(find.text('local - since 2026-11-07T12:00:00Z'), findsOneWidget);
 
-        await tester.pump(voiceEventsPollInterval);
+        await tester.pump(_tick(voiceEventsPollInterval));
         await tester.pump();
 
         // The attach row lands in the feed AND the leg column flips to
@@ -637,9 +656,9 @@ void main() {
       expect(service.statusCalls, 1);
       expect(service.mainConfigCalls, 1);
       expect(employeeListCalls, 1);
-      await tester.pump(voiceStatusPollInterval);
+      await tester.pump(_tick(voiceStatusPollInterval));
       expect(service.statusCalls, 2);
-      await tester.pump(voiceStatusPollInterval);
+      await tester.pump(_tick(voiceStatusPollInterval));
       expect(service.statusCalls, 3);
 
       // Deactivation: idempotent no-op aside, the timer is cancelled and
@@ -658,7 +677,7 @@ void main() {
       expect(service.statusCalls, frozen + 1);
       expect(employeeListCalls, 1);
       expect(service.mainConfigCalls, 1);
-      await tester.pump(voiceStatusPollInterval);
+      await tester.pump(_tick(voiceStatusPollInterval));
       expect(service.statusCalls, frozen + 2);
 
       // Leave the gate closed for teardown (dispose also cancels, but
@@ -807,6 +826,178 @@ void main() {
       // Dispose the poll timer.
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
+    });
+  });
+
+  // F8 (00T) / leaf 07 T3 rl-polls: the page's own poll load on the
+  // daemon's request budget — hidden means zero requests (status AND the
+  // per-call telemetry ring), a tick never stacks on its own unresolved
+  // request, and the cadence stays inside the +/-15% jitter band.
+  group('rl-polls: poll load', () {
+    testWidgets('hidden page runs neither the status poll nor any telemetry '
+        'poll; showing arms both, hiding pauses both', (tester) async {
+      final service = _FakeVoiceService()
+        ..statusRows = [_row('c1')]
+        ..eventBatches['c1'] = [
+          const VoiceLocalEventsResult(
+            callId: 'c1',
+            events: [
+              VoiceCallEvent(
+                seq: 1,
+                kind: 'heard',
+                at: '2026-11-07T12:00:01Z',
+                text: 'hi',
+              ),
+            ],
+            cursor: 1,
+            found: true,
+          ),
+        ];
+      final container = ProviderContainer(
+        overrides: [
+          voiceProvider.overrideWith(
+            (ref) => VoicePageNotifier(
+              voiceService: service,
+              employeeLister: () async => [],
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final keepAlive = container.listen(voiceProvider, (_, __) {});
+      addTearDown(keepAlive.close);
+
+      Future<void> host({required int index, required bool includePage}) async {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: IndexedStack(
+                  index: index,
+                  children: [
+                    const SizedBox(key: Key('host-first')),
+                    if (includePage) const VoicePage() else const SizedBox(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+      }
+
+      // Mounted but hidden: the 2s status cadence AND the 1s per-call ring
+      // cadence stay cold (10s of wall clock = 0 requests).
+      await host(index: 0, includePage: true);
+      await tester.pump(const Duration(seconds: 10));
+      expect(service.statusCalls, 0);
+      expect(service.eventsCalls, 0);
+
+      // Shown: the first tick reconciles the live call set and arms its
+      // telemetry subscription.
+      await host(index: 1, includePage: true);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      await tester.pump(_tick(voiceEventsPollInterval));
+      await tester.pump();
+      expect(service.statusCalls, greaterThanOrEqualTo(1));
+      final armed = service.eventsCalls;
+      expect(armed, greaterThanOrEqualTo(1));
+
+      // Hidden again: both cadences freeze (paused, not merely slowed).
+      await host(index: 0, includePage: true);
+      await tester.pump(const Duration(seconds: 10));
+      expect(service.eventsCalls, armed);
+    });
+
+    testWidgets('status poll is single-flight: ticks landing on an '
+        'unresolved request are dropped', (tester) async {
+      final service = _FakeVoiceService()..holdStatus = true;
+      final container = ProviderContainer(
+        overrides: [
+          voiceProvider.overrideWith(
+            (ref) => VoicePageNotifier(
+              voiceService: service,
+              employeeLister: () async => [],
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(voiceProvider.notifier);
+
+      notifier.setPollingActive(true);
+      await tester.pump(const Duration(seconds: 1)); // first tick
+      await tester.pump();
+      expect(service.statusCalls, 1);
+      expect(service.heldStatus, hasLength(1));
+
+      // Three poll windows with the request still open: every tick is
+      // dropped instead of stacking a second GET.
+      await tester.pump(_tick(voiceStatusPollInterval) * 3);
+      await tester.pump();
+      expect(service.statusCalls, 1);
+      expect(service.heldStatus, hasLength(1));
+
+      // Resolving reopens the latch: the next tick goes through.
+      service.heldStatus.single.complete(const []);
+      await tester.pump();
+      await tester.pump(_tick(voiceStatusPollInterval));
+      await tester.pump();
+      expect(service.statusCalls, 2);
+
+      // Drain the second (held) request and close the gate so teardown
+      // leaves no pending timer.
+      service.holdStatus = false;
+      for (final pending in service.heldStatus) {
+        if (!pending.isCompleted) pending.complete(const []);
+      }
+      notifier.setPollingActive(false);
+      await tester.pump();
+    });
+
+    testWidgets('status cadence holds at 2s inside the +/-15% jitter band', (
+      tester,
+    ) async {
+      final service = _FakeVoiceService();
+      final container = ProviderContainer(
+        overrides: [
+          voiceProvider.overrideWith(
+            (ref) => VoicePageNotifier(
+              voiceService: service,
+              employeeLister: () async => [],
+              random: Random(6),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(voiceProvider.notifier);
+
+      notifier.setPollingActive(true);
+      await tester.pump(const Duration(seconds: 20));
+
+      final scheduled = notifier.statusPollIntervals;
+      // 20s at a 1.7-2.3s cadence: 8..11 scheduled intervals.
+      expect(scheduled.length, greaterThanOrEqualTo(8));
+      expect(scheduled.length, lessThanOrEqualTo(11));
+      final low = (voiceStatusPollInterval.inMicroseconds * 0.85).floor();
+      final high = (voiceStatusPollInterval.inMicroseconds * 1.15).ceil();
+      for (final d in scheduled) {
+        expect(d.inMicroseconds, greaterThanOrEqualTo(low));
+        expect(d.inMicroseconds, lessThanOrEqualTo(high));
+      }
+      // Non-degenerate jitter (identical intervals would re-align clients).
+      expect(scheduled.toSet().length, greaterThan(1));
+      // The requests kept flowing on that cadence.
+      expect(service.statusCalls, greaterThanOrEqualTo(8));
+
+      // Close the gate so no timer survives the body (the framework's
+      // pending-timer invariant runs before addTearDown).
+      notifier.setPollingActive(false);
+      await tester.pump();
     });
   });
 }

@@ -4,6 +4,9 @@
 // error/timeout ticks, truncated gap note, found=false only ends a feed
 // that was ever seen). Driven by a scripted fake service against the
 // real 500ms timer cadence; asserts observable onRows behavior only.
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/services/voice_service.dart';
 
@@ -82,6 +85,35 @@ class _SlowEventsService implements VoiceServiceContract {
       cursor: 0,
       found: true,
     );
+  }
+
+  @override
+  Future<String> mainConfigRaw() async => '';
+}
+
+/// Events service whose reads stay UNRESOLVED until the test completes
+/// them: the single-flight pin (a tick landing mid-read must be dropped).
+class _HeldEventsService implements VoiceServiceContract {
+  int calls = 0;
+  final List<Completer<VoiceLocalEventsResult>> held = [];
+
+  @override
+  Future<VoiceLocalOpenResult> open(String employeeId, String label) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<bool> end(String callId) async => true;
+
+  @override
+  Future<List<VoiceSessionRow>> status() async => const [];
+
+  @override
+  Future<VoiceLocalEventsResult> events(String callId, {int? limit}) {
+    calls++;
+    final completer = Completer<VoiceLocalEventsResult>();
+    held.add(completer);
+    return completer.future;
   }
 
   @override
@@ -426,4 +458,99 @@ void main() {
       expect(service.requestedLimits.length, greaterThanOrEqualTo(2));
     },
   );
+
+  // ---------------------------------------------------------------------
+  // rl-polls: the poller's own load on the daemon's request budget.
+  // ---------------------------------------------------------------------
+
+  test('subscription: a hidden (never activated) feed issues NO request '
+      'and resumes on activation', () async {
+    final service = _ScriptedService();
+    final seen = <VoiceEventRow>[];
+    final sub = VoiceEventsSubscription(
+      voiceService: service,
+      callId: 'c1',
+      onRows: seen.addAll,
+    );
+    addTearDown(sub.stop);
+
+    // Constructed but not activated: the visibility gate keeps the ticker
+    // cold, so a page that is mounted-but-hidden costs zero requests.
+    await Future<void>.delayed(voiceEventsPollInterval * 3);
+    expect(sub.isActive, isFalse);
+    expect(service.requestedLimits, isEmpty);
+    expect(seen, isEmpty);
+
+    // Shown: the cadence arms.
+    sub.setActive(true);
+    await Future<void>.delayed(voiceEventsPollInterval * 2);
+    expect(sub.isActive, isTrue);
+    expect(service.requestedLimits, isNotEmpty);
+
+    // Hidden again: the count freezes (paused, not merely slowed).
+    sub.setActive(false);
+    final frozen = service.requestedLimits.length;
+    await Future<void>.delayed(voiceEventsPollInterval * 3);
+    expect(service.requestedLimits.length, frozen);
+  });
+
+  test('subscription: a tick that fires while the previous read is '
+      'unresolved is DROPPED (one in flight at most)', () async {
+    final service = _HeldEventsService();
+    final sub = VoiceEventsSubscription(
+      voiceService: service,
+      callId: 'c1',
+      onRows: (_) {},
+    )..start();
+    addTearDown(sub.stop);
+
+    // Three cadence windows pass with the first read still unresolved: the
+    // guard drops every tick instead of stacking overlapping RPCs.
+    await Future<void>.delayed(voiceEventsPollInterval * 3);
+    expect(service.calls, 1);
+    expect(service.held, hasLength(1));
+
+    // Resolving it reopens the latch: the next tick goes through.
+    service.held.single.complete(
+      VoiceLocalEventsResult(
+        callId: 'c1',
+        events: [_ev(1, 'heard', text: 'x')],
+        cursor: 1,
+        found: true,
+      ),
+    );
+    await Future<void>.delayed(voiceEventsPollInterval * 3);
+    expect(service.calls, greaterThanOrEqualTo(2));
+  });
+
+  test('subscription: cadence holds at the 1s base within the +/-15% '
+      'jitter band', () async {
+    // rl-polls: 500ms -> 1000ms halves this poller's 120 req/min, and the
+    // cadence must stay inside the jitter band rather than collapsing.
+    expect(voiceEventsPollInterval, const Duration(milliseconds: 1000));
+
+    final service = _ScriptedService();
+    final sub = VoiceEventsSubscription(
+      voiceService: service,
+      callId: 'c1',
+      onRows: (_) {},
+      random: Random(4),
+    )..start();
+    addTearDown(sub.stop);
+
+    await Future<void>.delayed(voiceEventsPollInterval * 5);
+
+    final scheduled = sub.scheduledIntervals;
+    expect(scheduled.length, greaterThanOrEqualTo(4));
+    final low = (voiceEventsPollInterval.inMicroseconds * 0.85).floor();
+    final high = (voiceEventsPollInterval.inMicroseconds * 1.15).ceil();
+    for (final d in scheduled) {
+      expect(d.inMicroseconds, greaterThanOrEqualTo(low));
+      expect(d.inMicroseconds, lessThanOrEqualTo(high));
+    }
+    // Non-degenerate jitter: identical intervals would re-align clients.
+    expect(scheduled.toSet().length, greaterThan(1));
+    // And the requests kept flowing on that cadence.
+    expect(service.requestedLimits, isNotEmpty);
+  });
 }
