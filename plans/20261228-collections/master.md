@@ -379,7 +379,7 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-backend/00T-backend-tests | TESTS_VALIDATED | 1 | gate tests + manifest committed; RED confirmed (compile-RED on C1-C3) |
+| 01-backend/00T-backend-tests | TESTS_VALIDATED | 1 | gate tests + manifest committed 4c39b2d39; RED confirmed; gate files carry build tag e2e && collections_pending (stub gate_pending_test.go keeps package loadable) - lift tag at backend integration |
 | 02-ui/00T-ui-tests | PENDING | 0 | |
 | 01-backend/01-collections-store | PENDING | 0 | |
 | 01-backend/02-aging-policy | PENDING | 0 | |

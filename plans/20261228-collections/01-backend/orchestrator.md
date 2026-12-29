@@ -125,7 +125,7 @@ Output: APPROVED or a list of specific gaps with file:line.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-backend-tests | TESTS_VALIDATED | 1 | RED confirmed; addendum: CollectionMember gains CollectionID `json:"collection_id"` (gate-pinned) |
+| 00T-backend-tests | TESTS_VALIDATED | 1 | RED confirmed; addendum: CollectionMember gains CollectionID `json:"collection_id"` (gate-pinned). Build-tag pattern: 3 gate test files = `e2e && collections_pending`; stub gate_pending_test.go keeps pkg loadable; lift tag at backend integration |
 | 01-collections-store | PENDING | 0 | |
 | 02-aging-policy | PENDING | 0 | |
 | 03-collections-surfaces | PENDING | 0 | |
