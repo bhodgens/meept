@@ -7,13 +7,13 @@ import 'package:meept_ui/features/chat/chat_message_list.dart';
 import 'package:meept_ui/features/chat/chat_message_bubble.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 import '../../mocks/fake_tts_notifier.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 // ===== Mocks (adapted from chat_message_list_test.dart) =====
 
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 
   @override

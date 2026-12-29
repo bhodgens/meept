@@ -21,6 +21,7 @@ import 'package:meept_ui/services/sdk_client.dart';
 
 import '../mocks/mock_websocket_service.dart';
 import '../mocks/fake_tts_notifier.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Gate on a single page request; complete with true to throw.
 class _Gate {
@@ -48,7 +49,7 @@ Map<String, dynamic> _scriptedMessage(
 /// per-request gates. The page snapshot is taken BEFORE the gate awaits so a
 /// test can simulate frames racing the snapshot. When [serverMessages] is
 /// set it is served verbatim instead of the generated transcript.
-class _ScriptedSdkClient extends SdkApiClient {
+class _ScriptedSdkClient extends HermeticSdkClient {
   _ScriptedSdkClient() : super(host: 'localhost', port: 8081);
 
   int total = 0;

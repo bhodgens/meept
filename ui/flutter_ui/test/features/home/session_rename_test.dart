@@ -17,13 +17,13 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/dialogs/rename_session_dialog.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/session_notifier.dart';
 import '../../mocks/mock_websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// SDK stub recording rename calls and returning one session in the list so
 /// the real SessionNotifier has state to update.
-class _RenameSdkClient extends SdkApiClient {
+class _RenameSdkClient extends HermeticSdkClient {
   _RenameSdkClient() : super(host: 'localhost', port: 8081);
 
   final List<String> renamedIds = [];

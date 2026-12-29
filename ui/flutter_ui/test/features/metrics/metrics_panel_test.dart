@@ -11,11 +11,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/metrics/metrics_panel.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Serves a fixed live-metrics payload and counts fetches (for refresh).
-class _MetricsStubClient extends SdkApiClient {
+class _MetricsStubClient extends HermeticSdkClient {
   _MetricsStubClient(this._payload) : super(host: 'localhost', port: 8081);
 
   final Map<String, dynamic> _payload;

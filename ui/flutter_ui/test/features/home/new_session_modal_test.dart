@@ -29,9 +29,10 @@ import 'package:meept_ui/providers/status_message_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/session_notifier.dart';
 import '../../mocks/mock_websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Records listProjects/readdir/getMainConfig/browseDirectories/create calls.
-class _RecordingClient extends SdkApiClient {
+class _RecordingClient extends HermeticSdkClient {
   _RecordingClient() : super(host: 'localhost', port: 65441);
 
   int createCalls = 0;

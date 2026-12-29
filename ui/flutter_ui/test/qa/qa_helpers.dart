@@ -16,6 +16,7 @@ import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Locate and parse tool/mock_daemon/mock_dataset.json from the test CWD.
 Map<String, dynamic> loadMockDataset() {
@@ -39,7 +40,7 @@ Map<String, dynamic> loadMockDataset() {
 final Map<String, dynamic> mockDataset = loadMockDataset();
 
 /// Offline SDK client: every call the shell chrome can issue resolves empty.
-class OfflineSdkClient extends SdkApiClient {
+class OfflineSdkClient extends HermeticSdkClient {
   OfflineSdkClient() : super(host: 'localhost', port: 65530);
 
   @override
@@ -80,7 +81,7 @@ class OfflineWebSocket extends WebSocketService {
 /// Serves the mock dataset in-process for panels/providers that read through
 /// [SdkApiClient]. Real HTTP behaviour (StubDaemon) stays for the flows that
 /// need sockets or route-level modal tests.
-class DatasetSdkClient extends SdkApiClient {
+class DatasetSdkClient extends HermeticSdkClient {
   DatasetSdkClient(
     this.dataset, {
     this.traces = const {},

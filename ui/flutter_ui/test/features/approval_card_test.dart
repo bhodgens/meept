@@ -37,6 +37,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 import '../mocks/mock_websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Fake HttpClientAdapter recording method+path+body and replying with a
 /// canned JSON body per path suffix (same shape as the sdk_client_submit
@@ -102,7 +103,7 @@ SdkApiClient _gateClient(_GateAdapter adapter) {
 /// empty and the card must come from the TASK side. approveTask /
 /// rejectTask are declared here (they shadow the base once 02 lands) so
 /// the widget pins can record the C2 calls without a network round-trip.
-class _GateTaskSdkClient extends SdkApiClient {
+class _GateTaskSdkClient extends HermeticSdkClient {
   _GateTaskSdkClient({required this.task})
     : super(host: 'localhost', port: 65432);
 

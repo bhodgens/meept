@@ -23,12 +23,13 @@ import 'package:meept_ui/features/settings/settings_model.dart';
 import 'package:meept_ui/features/settings/settings_row.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 const String _rawMarker = 'raw-config-marker';
 
 /// Stub client for the daemon sections: answers the orchestrator block, the
 /// four raw config files (all carrying [_rawMarker]) and the client config.
-class _StubDaemonClient extends SdkApiClient {
+class _StubDaemonClient extends HermeticSdkClient {
   _StubDaemonClient() : super(host: 'localhost', port: 8081);
 
   Map<String, dynamic> orchestrator = <String, dynamic>{

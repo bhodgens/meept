@@ -5,9 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/session_project_provider.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../support/hermetic_sdk_client.dart';
 
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 
   @override

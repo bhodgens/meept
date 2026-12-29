@@ -16,9 +16,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/search/search_panel.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
-class _StubSearchClient extends SdkApiClient {
+class _StubSearchClient extends HermeticSdkClient {
   _StubSearchClient() : super(host: 'localhost', port: 8081);
 
   final List<({String query, SearchScope scope, String? mode})> semanticCalls =

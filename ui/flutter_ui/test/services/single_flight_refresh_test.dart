@@ -10,6 +10,7 @@ import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/session_notifier.dart';
 import '../mocks/mock_websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Dio adapter counting requests, with a controllable first-leg delay so a
 /// concurrent caller can arrive while one poll is in flight.
@@ -181,7 +182,7 @@ void main() {
 }
 
 /// Stub client for the session list: counts calls, slow enough to race.
-class _ListCountingClient extends SdkApiClient {
+class _ListCountingClient extends HermeticSdkClient {
   _ListCountingClient(this.onCall) : super(host: 'localhost', port: 65441);
 
   final void Function() onCall;

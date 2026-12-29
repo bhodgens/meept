@@ -13,6 +13,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 import '../../mocks/mock_websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 Map<String, dynamic> _dailyJob() => {
   'id': 'j-daily',
@@ -65,7 +66,7 @@ Map<String, dynamic> _endedJob() => {
   'config': {'id': 'j-ended'},
 };
 
-class _AutomationsSdkClient extends SdkApiClient {
+class _AutomationsSdkClient extends HermeticSdkClient {
   _AutomationsSdkClient({List<Map<String, dynamic>>? jobs})
     : jobs = jobs ?? [_dailyJob(), _pausedJob(), _endedJob()],
       super(host: '127.0.0.1', port: 8081);

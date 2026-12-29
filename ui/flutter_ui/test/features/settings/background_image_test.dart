@@ -28,13 +28,13 @@ import 'package:meept_ui/features/settings/settings_client_sections.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/features/settings/settings_row.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/widgets/background_image.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Stub client (same pattern as client_prefs_editor_test.dart): serves the
 /// client config text, records every PATCH and applies it so a re-read sees
 /// the write.
-class _StubConfigClient extends SdkApiClient {
+class _StubConfigClient extends HermeticSdkClient {
   _StubConfigClient(this.configText) : super(host: 'localhost', port: 8081);
 
   String configText;

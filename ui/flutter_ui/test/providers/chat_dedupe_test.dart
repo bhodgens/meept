@@ -31,9 +31,10 @@ import 'package:meept_ui/services/websocket_service.dart';
 
 import '../mocks/mock_websocket_service.dart';
 import '../mocks/fake_tts_notifier.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// SDK stub: submitTurn returns a canned ack for the requested turn id.
-class _DedupeStubSdk extends SdkApiClient {
+class _DedupeStubSdk extends HermeticSdkClient {
   _DedupeStubSdk() : super(host: 'localhost', port: 8081);
 
   String nextTurnId = 'turn-dedupe-1';

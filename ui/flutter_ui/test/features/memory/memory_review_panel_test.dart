@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/memory/memory_review_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 void main() {
   testWidgets('renders pending claims from the reviewQueue RPC', (
@@ -133,7 +134,7 @@ Map<String, dynamic> _claim(String id, String content, double confidence) => {
 };
 
 /// Fake [SdkApiClient] serving a canned review queue.
-class _ReviewTestClient implements SdkApiClient {
+class _ReviewTestClient extends HermeticSdkClient {
   final List<Map<String, dynamic>> claims;
   final List<String> promoted = [];
   final List<String> rejected = [];
@@ -170,7 +171,4 @@ class _ReviewTestClient implements SdkApiClient {
     claims.removeWhere((c) => c['id'] == id);
     return {};
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

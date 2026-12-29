@@ -16,6 +16,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 import '../../mocks/mock_websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 // ---------------------------------------------------------------------
 // Fixtures
@@ -62,7 +63,7 @@ Exception _verboseFailure() => Exception(
 
 /// Stub SDK client for the plans surface. Failure knobs are per-endpoint
 /// call counts so a "fails once, then succeeds" retry is expressible.
-class _PlansStubClient extends SdkApiClient {
+class _PlansStubClient extends HermeticSdkClient {
   _PlansStubClient({
     this.failPlanCalls = 0,
     this.failApprove = false,

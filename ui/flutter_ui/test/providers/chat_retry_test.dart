@@ -4,10 +4,11 @@ import 'package:meept_ui/services/sdk_client.dart';
 
 import '../mocks/mock_websocket_service.dart';
 import '../mocks/fake_tts_notifier.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// SDK stub whose send always throws, so sends land in the retry slot.
 /// (Async migration leaf 05: sends go through submitTurn.)
-class _ThrowingSdkClient extends SdkApiClient {
+class _ThrowingSdkClient extends HermeticSdkClient {
   _ThrowingSdkClient() : super(host: 'localhost', port: 8081);
 
   @override
@@ -21,7 +22,7 @@ class _ThrowingSdkClient extends SdkApiClient {
   }
 }
 
-class _RecordingSdkClient extends SdkApiClient {
+class _RecordingSdkClient extends HermeticSdkClient {
   _RecordingSdkClient() : super(host: 'localhost', port: 8081);
 
   final sent = <String>[];

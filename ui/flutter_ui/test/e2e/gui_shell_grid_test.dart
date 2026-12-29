@@ -27,10 +27,10 @@ import 'package:meept_ui/features/home/widgets/gui_topbar.dart'
     show GuiBrandCell, GuiTopBar, kTopBarHeight;
 import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider;
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
-class _OfflineSdkClient extends SdkApiClient {
+class _OfflineSdkClient extends HermeticSdkClient {
   _OfflineSdkClient() : super(host: 'localhost', port: 65530);
 
   @override

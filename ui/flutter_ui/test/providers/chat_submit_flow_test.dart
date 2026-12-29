@@ -6,11 +6,12 @@ import 'package:meept_ui/services/websocket_service.dart';
 
 import '../mocks/mock_websocket_service.dart';
 import '../mocks/fake_tts_notifier.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// SDK stub whose submitTurn returns a canned ack and records calls.
 /// Overrides the PUBLIC submitTurn surface (privacy is library-scoped, so
 /// private helpers cannot be overridden from tests).
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient({ChatSubmitAck? ack})
     : _ack = ack ?? _acceptedAck,
       super(host: 'localhost', port: 8081);

@@ -5,16 +5,16 @@ import 'package:meept_ui/features/chat/chat_message_list.dart';
 import 'package:meept_ui/features/chat/scroll_state.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/chat_provider.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 
 import '../../mocks/mock_websocket_service.dart';
 import '../../mocks/fake_tts_notifier.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 const _sessionId = 'clear-scroll';
 
 /// Stub SDK client: `getClientConfig` is answered inline so the notifier's
 /// best-effort liveness fetch never leaves a pending Dio timer behind.
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 
   @override

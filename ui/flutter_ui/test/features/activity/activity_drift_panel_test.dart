@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/activity/activity_drift_panel.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/features/activity/activity_models.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 void main() {
   group('ActivityDriftPanel', () {
@@ -66,7 +66,7 @@ void main() {
 }
 
 /// Mock SDK client for drift panel testing
-class MockSdkApiClient extends SdkApiClient {
+class MockSdkApiClient extends HermeticSdkClient {
   final ActivityOverviewResult? overviewResult;
 
   MockSdkApiClient({this.overviewResult})

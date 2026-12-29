@@ -19,13 +19,13 @@ import 'package:go_router/go_router.dart';
 import 'package:meept_ui/core/gui_section.dart' show GuiSection;
 import 'package:meept_ui/features/home/gui_shell.dart' show GuiShell;
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 
 import '../mocks/mock_websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Offline stub serving two sessions: an OLD empty one (the reuse trap)
 /// and the MOST RECENT one with real history (the restore target).
-class _RestoreStubClient extends SdkApiClient {
+class _RestoreStubClient extends HermeticSdkClient {
   _RestoreStubClient() : super(host: 'localhost', port: 65432);
 
   final created = <String>[];

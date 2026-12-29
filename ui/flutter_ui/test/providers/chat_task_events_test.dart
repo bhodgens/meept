@@ -14,13 +14,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/providers/chat_provider.dart';
 import 'package:meept_ui/providers/verbosity_provider.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 
 import '../mocks/mock_websocket_service.dart';
 import '../mocks/fake_tts_notifier.dart';
+import '../support/hermetic_sdk_client.dart';
 
-class _StubSdk extends SdkApiClient {
+class _StubSdk extends HermeticSdkClient {
   _StubSdk() : super(host: 'localhost', port: 8081);
 
   String? persistedVerbosity;

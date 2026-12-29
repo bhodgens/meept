@@ -18,13 +18,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/core/poll_guard.dart';
 import 'package:meept_ui/features/activity/activity_recent_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Upper bound of one jittered 2s window: pumping this guarantees the tick
 /// fired whatever the jitter draw was.
 final Duration _window = maxJitteredInterval(const Duration(seconds: 2));
 
-class _CountingSdkClient extends SdkApiClient {
+class _CountingSdkClient extends HermeticSdkClient {
   _CountingSdkClient() : super(host: 'localhost', port: 8080);
 
   int calls = 0;
@@ -48,9 +48,6 @@ class _CountingSdkClient extends SdkApiClient {
       'total': 0,
     });
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Widget _host({required int index, required Widget child}) {

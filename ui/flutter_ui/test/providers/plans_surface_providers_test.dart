@@ -12,9 +12,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/plans_surface_providers.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../support/hermetic_sdk_client.dart';
 
-class _ProjectsStub extends SdkApiClient {
+class _ProjectsStub extends HermeticSdkClient {
   _ProjectsStub(this.projects) : super(host: 'localhost', port: 65432);
 
   final List<Map<String, dynamic>> projects;

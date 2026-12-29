@@ -34,12 +34,12 @@ import 'package:meept_ui/features/search/search_panel.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/status_message_provider.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/session_notifier.dart' show SessionNotifier;
 import 'package:meept_ui/theme/palette_provider.dart';
 import '../../mocks/mock_websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
-class _StubClient extends SdkApiClient {
+class _StubClient extends HermeticSdkClient {
   _StubClient() : super(host: 'localhost', port: 65442);
 
   final List<String> archiveCalls = [];

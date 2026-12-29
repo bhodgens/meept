@@ -6,6 +6,7 @@ import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/agent_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Bughunt C-5 (GUI half) pins: the SupervisorStatusWidget must actually
 /// render on the agents tab goals pane (the agent-detail surface) when
@@ -15,7 +16,7 @@ import 'package:meept_ui/services/sdk_client.dart';
 /// TUI detail view renders.
 
 /// Fake SdkApiClient (the quota_detail_wiring_test shape).
-class _FakeSdkClient implements SdkApiClient {
+class _FakeSdkClient extends HermeticSdkClient {
   final List<Agent> agents;
   _FakeSdkClient({this.agents = const []});
 
@@ -39,9 +40,6 @@ class _FakeSdkClient implements SdkApiClient {
   @override
   Future<Map<String, dynamic>> getAgentsRoster() async =>
       throw SdkApiException(message: 'not found', statusCode: 404);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Future<void> _pumpAgentsTab(

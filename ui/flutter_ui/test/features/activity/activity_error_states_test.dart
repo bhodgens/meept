@@ -9,12 +9,13 @@ import 'package:meept_ui/features/activity/activity_list.dart';
 import 'package:meept_ui/features/activity/activity_recent_panel.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/providers/providers.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// ERR-01/02/03 + POL-04 + WDG-02 regression pins.
 ///
 /// Failing client: throws on every activity fetch, stub-subclassed per the
 /// repo convention (MockSdkApiClient shape from the existing panel tests).
-class _FailingSdkClient extends SdkApiClient {
+class _FailingSdkClient extends HermeticSdkClient {
   _FailingSdkClient() : super(host: 'localhost', port: 8080);
 
   @override
@@ -51,7 +52,7 @@ class _FailingSdkClient extends SdkApiClient {
 
 /// Recovering client for the WDG-02 stale-banner pin: first load fails,
 /// the retry succeeds.
-class _RecoveringSdkClient extends SdkApiClient {
+class _RecoveringSdkClient extends HermeticSdkClient {
   _RecoveringSdkClient() : super(host: 'localhost', port: 8080);
 
   bool failedOnce = false;
@@ -199,7 +200,7 @@ void main() {
 }
 
 /// POL-04 seam: a recent fetch that lands AFTER the panel unmounted.
-class _SlowRecentClient extends SdkApiClient {
+class _SlowRecentClient extends HermeticSdkClient {
   _SlowRecentClient() : super(host: 'localhost', port: 8080);
 
   final _completer = Completer<Map<String, dynamic>>();

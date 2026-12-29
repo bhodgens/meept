@@ -18,14 +18,14 @@ import 'package:go_router/go_router.dart';
 import 'package:meept_ui/features/home/gui_shell.dart'; // provides gui_section
 import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider;
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 import 'package:meept_ui/widgets/command_palette.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Offline SDK: the shell re-reads the active project on every section switch
 /// (`currentProjectProvider.refresh`), which is one `listProjects` call. An
 /// empty list ends that path, so no socket is ever opened.
-class _OfflineSdkClient extends SdkApiClient {
+class _OfflineSdkClient extends HermeticSdkClient {
   _OfflineSdkClient() : super(host: 'localhost', port: 65530);
 
   @override

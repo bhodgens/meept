@@ -2,11 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Stub [SdkApiClient] that captures the last [setClientConfig] patch without
 /// performing any network I/O. Used by provider-level tests that go through
 /// [verbosityProvider] (and therefore through [sdkClientProvider]).
-class _CapturingSdkClient extends SdkApiClient {
+class _CapturingSdkClient extends HermeticSdkClient {
   _CapturingSdkClient() : super(host: 'localhost', port: 8081);
 
   Map<String, dynamic>? lastPatch;

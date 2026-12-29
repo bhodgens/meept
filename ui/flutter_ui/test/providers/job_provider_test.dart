@@ -2,11 +2,11 @@ import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/providers/job_provider.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Stub SDK client counting the queue fallback poll's REST calls.
-class _StubJobsSdk extends SdkApiClient {
+class _StubJobsSdk extends HermeticSdkClient {
   _StubJobsSdk() : super(host: 'localhost', port: 8081);
 
   int listJobsCalls = 0;
@@ -23,7 +23,7 @@ class _StubJobsSdk extends SdkApiClient {
 
 /// Holds every listJobs call open until the test resolves it — the
 /// single-flight pin for delta-audit D-5.
-class _HoldingJobsSdk extends SdkApiClient {
+class _HoldingJobsSdk extends HermeticSdkClient {
   _HoldingJobsSdk() : super(host: 'localhost', port: 8081);
 
   int listJobsCalls = 0;

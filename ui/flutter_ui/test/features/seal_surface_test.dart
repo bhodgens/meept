@@ -32,6 +32,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 import '../mocks/mock_websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Recording adapter (same shape as approval_card_test.dart's gate
 /// adapter): canned JSON per path suffix, records method+path+body.
@@ -99,7 +100,7 @@ const _draftMarkdown =
 /// SDK stub serving one compiler-draft task (planning state, draft in
 /// metadata) and empty plans.db rows. getDraft/sealTask record calls so
 /// the widget pins can assert the seal flow without a network.
-class _SealTaskSdkClient extends SdkApiClient {
+class _SealTaskSdkClient extends HermeticSdkClient {
   _SealTaskSdkClient({required this.task, this.problems = const []})
     : super(host: 'localhost', port: 65432);
 

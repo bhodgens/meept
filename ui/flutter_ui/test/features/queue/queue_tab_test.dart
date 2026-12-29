@@ -7,8 +7,8 @@ import 'package:meept_ui/features/queue/queue_detail.dart';
 import 'package:meept_ui/features/queue/queue_list.dart';
 import 'package:meept_ui/features/queue/queue_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 // ===== SdkApiClient stubs =====
 
@@ -36,7 +36,7 @@ Map<String, dynamic> _jobJson({
 ///
 /// Stats use the Go field-name keys (`ByState`/`DeadCount`) exactly as
 /// `*queue.QueueStats` marshals (no json tags on the struct).
-class _QueueSdkClient extends SdkApiClient {
+class _QueueSdkClient extends HermeticSdkClient {
   final List<Map<String, dynamic>> jobs;
 
   _QueueSdkClient(this.jobs) : super(host: 'localhost', port: 65450);
@@ -54,7 +54,7 @@ class _QueueSdkClient extends SdkApiClient {
 }
 
 /// Client that throws on every call.
-class _FailingQueueSdkClient extends SdkApiClient {
+class _FailingQueueSdkClient extends HermeticSdkClient {
   _FailingQueueSdkClient() : super(host: 'localhost', port: 65451);
 
   @override
@@ -69,7 +69,7 @@ class _FailingQueueSdkClient extends SdkApiClient {
 }
 
 /// Minimal SDK stub for the jobProvider fallback poll wired by QueueTab.
-class _StubJobSdk extends SdkApiClient {
+class _StubJobSdk extends HermeticSdkClient {
   _StubJobSdk() : super(host: 'localhost', port: 65452);
 
   int listJobsCalls = 0;

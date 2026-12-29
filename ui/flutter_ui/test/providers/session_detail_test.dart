@@ -4,12 +4,13 @@ import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/session_detail.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Stub [SdkApiClient] that counts `getSession` invocations per id.
 ///
 /// Subclasses override the endpoint method directly so no network call is
 /// made; the base constructor's host/port are unused but required.
-class _CountingSdkClient extends SdkApiClient {
+class _CountingSdkClient extends HermeticSdkClient {
   final Map<String, int> callCount = {};
 
   _CountingSdkClient() : super(host: 'localhost', port: 8081);

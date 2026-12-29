@@ -30,10 +30,10 @@ import 'package:meept_ui/core/router.dart' show router;
 import 'package:meept_ui/features/activity/activity_list.dart';
 import 'package:meept_ui/features/activity/activity_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// SDK stub: activity records for TWO sessions; panels answer empty.
-class _ActivityStubClient extends SdkApiClient {
+class _ActivityStubClient extends HermeticSdkClient {
   _ActivityStubClient() : super(host: 'localhost', port: 65432);
 
   @override

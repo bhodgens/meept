@@ -26,6 +26,7 @@ import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/theme/app_palette.dart';
 import 'package:meept_ui/theme/colors.dart';
 import 'package:meept_ui/theme/palette_provider.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Locates the reusable mock dataset from the Flutter package root (the test
 /// CWD is ui/flutter_ui).
@@ -76,7 +77,7 @@ void _deepMerge(Map<String, dynamic> base, Map<String, dynamic> patch) {
 }
 
 /// Stub daemon whose config endpoints serve the mock dataset values.
-class _QaConfigClient extends SdkApiClient {
+class _QaConfigClient extends HermeticSdkClient {
   _QaConfigClient()
     : clientJson = jsonEncode(datasetClient),
       mainText = datasetMainJson5,

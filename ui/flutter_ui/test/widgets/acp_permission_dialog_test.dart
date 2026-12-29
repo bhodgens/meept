@@ -18,12 +18,12 @@ import 'package:meept_ui/models/acp_status.dart';
 import 'package:meept_ui/providers/acp_permission_provider.dart';
 import 'package:meept_ui/providers/acp_status_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 import 'package:meept_ui/widgets/acp_permission_dialog.dart';
 import 'package:meept_ui/widgets/status_bar.dart';
+import '../support/hermetic_sdk_client.dart';
 
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 
   Map<String, dynamic> snapshot = {'enabled': true, 'pending': <Object>[]};

@@ -11,12 +11,13 @@ import 'package:meept_ui/providers/chat_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 import '../../mocks/fake_tts_notifier.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 // ===== Mock / Stub Classes =====
 
 /// Stub [SdkApiClient] for chat tests that overrides the chat-related
 /// endpoint methods so tests don't hit the network.
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 
   @override
