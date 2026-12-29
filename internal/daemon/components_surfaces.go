@@ -19,9 +19,11 @@ import (
 	"github.com/bhodgens/meept/internal/agent"
 	"github.com/bhodgens/meept/internal/agent/turnjournal"
 	"github.com/bhodgens/meept/internal/agents"
+	authpkg "github.com/bhodgens/meept/internal/auth"
 	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/comm/web"
 	"github.com/bhodgens/meept/internal/config"
+	"github.com/bhodgens/meept/internal/employee"
 	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/memory"
 	"github.com/bhodgens/meept/internal/project"
@@ -1936,13 +1938,23 @@ func (r sessionProjectResolver) MintProject(ctx context.Context, path string) (*
 var _ session.ProjectResolver = sessionProjectResolver{}
 var _ session.AutoProjectMinter = sessionProjectResolver{}
 
-// sessionImportBindings adapts *project.ProjectManager onto the narrow
+// sessionImportBindings adapts the daemon's stores onto the narrow
 // session.ImportBindings surface session.import validates an untrusted
 // document's binding fields against (finding A-1: an import must not bind a
-// session to an arbitrary local directory). Package session must not import
-// package project, so the adapter lives here.
+// session to an arbitrary local directory, unknown project worktree, owner,
+// employee or goal). Package session must not import package project, auth or
+// employee, so the adapter lives here.
+//
+// Fields are concrete pointers (not interfaces) on purpose: a nil check on a
+// concrete pointer is a REAL nil check, whereas a typed-nil boxed into an
+// interface field would pass a != nil guard and panic on the first call.
+// A nil field means that store is not reachable in this daemon, and the
+// matching method reports session.ErrImportBindingsUnavailable (default deny).
 type sessionImportBindings struct {
-	pm *project.ProjectManager
+	pm        *project.ProjectManager
+	users     *authpkg.Store
+	employees *employee.Manager
+	goals     *employee.GoalStore
 }
 
 // ProjectExists reports whether id names a registered project. An absent
@@ -2013,15 +2025,73 @@ func (b sessionImportBindings) BindRoots(ctx context.Context, projectID string) 
 // compile-time proof the adapter satisfies the import binding surface.
 var _ session.ImportBindings = sessionImportBindings{}
 
+// WorktreeExists reports whether worktreeID names a worktree the project
+// store records FOR projectID.
+func (b sessionImportBindings) WorktreeExists(ctx context.Context, projectID, worktreeID string) (bool, error) {
+	if b.pm == nil {
+		return false, session.ErrImportBindingsUnavailable
+	}
+	return b.pm.WorktreeExists(ctx, projectID, worktreeID)
+}
+
+// OwnerExists reports whether ownerID names a user in the multi-user identity
+// store. Without that store (multiuser disabled) no owner can be proven, so
+// the field is refused rather than trusted.
+func (b sessionImportBindings) OwnerExists(_ context.Context, ownerID string) (bool, error) {
+	if b.users == nil {
+		return false, session.ErrImportBindingsUnavailable
+	}
+	return b.users.UserExists(ownerID), nil
+}
+
+// EmployeeExists reports whether employeeID names a registered employee.
+func (b sessionImportBindings) EmployeeExists(ctx context.Context, employeeID string) (bool, error) {
+	if b.employees == nil {
+		return false, session.ErrImportBindingsUnavailable
+	}
+	emp, err := b.employees.GetEmployee(ctx, employeeID)
+	if err != nil {
+		if errors.Is(err, employee.ErrEmployeeNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return emp != nil, nil
+}
+
+// GoalExists reports whether goalID names a goal the goal store records.
+func (b sessionImportBindings) GoalExists(ctx context.Context, goalID string) (bool, error) {
+	if b.goals == nil {
+		return false, session.ErrImportBindingsUnavailable
+	}
+	g, err := b.goals.Get(ctx, goalID)
+	if err != nil {
+		if errors.Is(err, employee.ErrGoalNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return g != nil, nil
+}
+
 // wireSessionImportBindings arms session.import's binding validation with the
-// project store. Stores without the capability (a memory store, or a facade
-// that does not forward it) keep the unwired default-deny posture.
-func wireSessionImportBindings(store session.Store, pm *project.ProjectManager) {
-	if store == nil || pm == nil {
+// stores a document's fields resolve against: projects (worktrees, paths),
+// the multi-user identity store (owners), and the employee framework
+// (employees, goals). It is called at the END of boot, once every store
+// exists — import RPCs are only served after NewComponents returns, so arming
+// there still precedes the first possible import. Stores without the
+// capability (a memory store, or a facade that does not forward it) keep the
+// unwired default-deny posture, and a nil dependency makes its OWN fields
+// default-deny without weakening the others.
+func wireSessionImportBindings(store session.Store, pm *project.ProjectManager, users *authpkg.Store, employees *employee.Manager, goals *employee.GoalStore) {
+	if store == nil {
+		return
+	}
+	if pm == nil && users == nil && employees == nil && goals == nil {
 		return
 	}
 	if binder, ok := store.(session.ImportBindingWriter); ok && binder != nil {
-		binder.SetImportBindings(sessionImportBindings{pm: pm})
+		binder.SetImportBindings(sessionImportBindings{pm: pm, users: users, employees: employees, goals: goals})
 	}
 }
 

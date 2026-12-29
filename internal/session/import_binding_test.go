@@ -39,14 +39,56 @@ func impBindDoc(t *testing.T, sessionFields map[string]any) []byte {
 }
 
 // impFakeImportBindings is the in-package stand-in for the daemon's
-// project-store adapter: id -> the absolute roots it may bind inside.
+// import-bindings adapter: id -> the absolute roots it may bind inside, plus
+// the identity registries (worktrees, owners, employees, goals) an import may
+// resolve against. A nil identity map means the backing store is NOT
+// reachable in this importer (multiuser off, employee framework off), which
+// the validator must treat as default-deny rather than default-allow; an
+// empty but non-nil map means the store is reachable and knows nothing.
 type impFakeImportBindings struct {
-	roots map[string][]string
+	roots     map[string][]string
+	worktrees map[string]string // worktree id -> owning project id
+	owners    map[string]bool
+	employees map[string]bool
+	goals     map[string]bool
 }
 
 func (f impFakeImportBindings) ProjectExists(_ context.Context, id string) (bool, error) {
 	_, ok := f.roots[id]
 	return ok, nil
+}
+
+// WorktreeExists reports whether worktreeID is recorded under projectID.
+func (f impFakeImportBindings) WorktreeExists(_ context.Context, projectID, worktreeID string) (bool, error) {
+	if f.worktrees == nil {
+		return false, ErrImportBindingsUnavailable
+	}
+	owner, ok := f.worktrees[worktreeID]
+	return ok && projectID != "" && owner == projectID, nil
+}
+
+// OwnerExists reports whether ownerID is a known user.
+func (f impFakeImportBindings) OwnerExists(_ context.Context, ownerID string) (bool, error) {
+	if f.owners == nil {
+		return false, ErrImportBindingsUnavailable
+	}
+	return f.owners[ownerID], nil
+}
+
+// EmployeeExists reports whether employeeID is a known employee.
+func (f impFakeImportBindings) EmployeeExists(_ context.Context, employeeID string) (bool, error) {
+	if f.employees == nil {
+		return false, ErrImportBindingsUnavailable
+	}
+	return f.employees[employeeID], nil
+}
+
+// GoalExists reports whether goalID is a known goal.
+func (f impFakeImportBindings) GoalExists(_ context.Context, goalID string) (bool, error) {
+	if f.goals == nil {
+		return false, ErrImportBindingsUnavailable
+	}
+	return f.goals[goalID], nil
 }
 
 func (f impFakeImportBindings) BindRoots(_ context.Context, projectID string) ([]string, error) {
@@ -318,5 +360,230 @@ func TestImportSession_BindsPathWithoutProjectID(t *testing.T) {
 		t.Fatal("ImportSession accepted a path outside every registered project")
 	} else if !strings.Contains(err.Error(), "session.project_path") {
 		t.Fatalf("error = %v, want it to name session.project_path", err)
+	}
+}
+
+// identityFake returns a fake whose identity stores are all reachable and
+// know exactly one of each: proj-real/wt-real, owner-real, emp-real,
+// goal-real. Tests add the one registry entry they need on top.
+func identityFake(t *testing.T) impFakeImportBindings {
+	t.Helper()
+	root := t.TempDir()
+	return impFakeImportBindings{
+		roots:     map[string][]string{"proj-real": {root}, "proj-other": {root}},
+		worktrees: map[string]string{"wt-real": "proj-real", "wt-other": "proj-other"},
+		owners:    map[string]bool{"owner-real": true},
+		employees: map[string]bool{"emp-real": true},
+		goals:     map[string]bool{"goal-real": true},
+	}
+}
+
+// TestImportSession_RejectsUnknownWorktreeID: a document may not bind a
+// session to a worktree id the project store does not record FOR THAT
+// PROJECT (finding A-1 follow-up). Pre-fix the id was persisted verbatim.
+func TestImportSession_RejectsUnknownWorktreeID(t *testing.T) {
+	cases := []struct {
+		name       string
+		projectID  string
+		worktreeID string
+	}{
+		{"unknown id", "proj-real", "wt-ghost"},
+		{"belongs to another project", "proj-real", "wt-other"},
+		{"no project id", "", "wt-real"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := impTestStore(t)
+			store.SetImportBindings(identityFake(t))
+			fields := map[string]any{"worktree_id": tc.worktreeID}
+			if tc.projectID != "" {
+				fields["project_id"] = tc.projectID
+			}
+			_, err := store.ImportSession(context.Background(), impBindDoc(t, fields), ImportPolicyNew)
+			if err == nil {
+				t.Fatalf("ImportSession accepted worktree_id %q for project %q", tc.worktreeID, tc.projectID)
+			}
+			if !strings.Contains(err.Error(), "session.worktree_id") {
+				t.Fatalf("error = %v, want it to name session.worktree_id", err)
+			}
+			if n := impBindSessionCount(t, store); n != 0 {
+				t.Fatalf("sessions written = %d, want 0 (a rejected import must leave the store untouched)", n)
+			}
+		})
+	}
+}
+
+// TestImportSession_RejectsUnknownOwner: owner_id drives viewer scoping, so
+// an import may not mint a session owned by an id no user store knows.
+func TestImportSession_RejectsUnknownOwner(t *testing.T) {
+	store := impTestStore(t)
+	store.SetImportBindings(identityFake(t))
+
+	_, err := store.ImportSession(context.Background(), impBindDoc(t, map[string]any{"owner_id": "owner-ghost"}), ImportPolicyNew)
+	if err == nil {
+		t.Fatal("ImportSession accepted owner_id owner-ghost with no such user")
+	}
+	if !strings.Contains(err.Error(), "session.owner_id") {
+		t.Fatalf("error = %v, want it to name session.owner_id", err)
+	}
+	if n := impBindSessionCount(t, store); n != 0 {
+		t.Fatalf("sessions written = %d, want 0", n)
+	}
+}
+
+// TestImportSession_RejectsUnknownEmployee: employee_id routes goal anchoring
+// to an employee, so it must name a registered employee.
+func TestImportSession_RejectsUnknownEmployee(t *testing.T) {
+	store := impTestStore(t)
+	store.SetImportBindings(identityFake(t))
+
+	_, err := store.ImportSession(context.Background(), impBindDoc(t, map[string]any{"employee_id": "emp-ghost"}), ImportPolicyNew)
+	if err == nil {
+		t.Fatal("ImportSession accepted employee_id emp-ghost with no such employee")
+	}
+	if !strings.Contains(err.Error(), "session.employee_id") {
+		t.Fatalf("error = %v, want it to name session.employee_id", err)
+	}
+	if n := impBindSessionCount(t, store); n != 0 {
+		t.Fatalf("sessions written = %d, want 0", n)
+	}
+}
+
+// TestImportSession_RejectsUnknownGoal: goal_id binds the session to a goal's
+// completion loop, so it must name a goal the goal store records.
+func TestImportSession_RejectsUnknownGoal(t *testing.T) {
+	store := impTestStore(t)
+	store.SetImportBindings(identityFake(t))
+
+	_, err := store.ImportSession(context.Background(), impBindDoc(t, map[string]any{"goal_id": "goal-ghost"}), ImportPolicyNew)
+	if err == nil {
+		t.Fatal("ImportSession accepted goal_id goal-ghost with no such goal")
+	}
+	if !strings.Contains(err.Error(), "session.goal_id") {
+		t.Fatalf("error = %v, want it to name session.goal_id", err)
+	}
+	if n := impBindSessionCount(t, store); n != 0 {
+		t.Fatalf("sessions written = %d, want 0", n)
+	}
+}
+
+// TestImportSession_RejectsIdentityBindingWithoutStore pins default-deny for
+// the four fields on an unpacked importer: no bindings seam means every
+// non-empty identity field is refused, never persisted unvalidated.
+func TestImportSession_RejectsIdentityBindingWithoutStore(t *testing.T) {
+	cases := []struct {
+		name  string
+		field string
+		value string
+	}{
+		{"worktree", "worktree_id", "wt-real"},
+		{"owner", "owner_id", "owner-real"},
+		{"employee", "employee_id", "emp-real"},
+		{"goal", "goal_id", "goal-real"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := impTestStore(t) // bindings deliberately left unwired
+			fields := map[string]any{tc.field: tc.value}
+			_, err := store.ImportSession(context.Background(), impBindDoc(t, fields), ImportPolicyNew)
+			if err == nil {
+				t.Fatalf("ImportSession persisted %s unvalidated with no bindings wired", tc.field)
+			}
+			if !strings.Contains(err.Error(), "session."+tc.field) || !strings.Contains(err.Error(), "cannot be validated") {
+				t.Fatalf("error = %v, want it to name session.%s and explain the field cannot be validated", err, tc.field)
+			}
+			if n := impBindSessionCount(t, store); n != 0 {
+				t.Fatalf("sessions written = %d, want 0", n)
+			}
+		})
+	}
+}
+
+// TestImportSession_RejectsIdentityBindingWhenStoreUnavailable: a wired seam
+// whose backing store is absent (multiuser off, employee framework off) is
+// treated exactly like an unwired one — refused, with an actionable message.
+func TestImportSession_RejectsIdentityBindingWhenStoreUnavailable(t *testing.T) {
+	root := t.TempDir()
+	cases := []struct {
+		name  string
+		field string
+		value string
+		why   string
+	}{
+		{"owner", "owner_id", "owner-real", "multiuser.enabled"},
+		{"employee", "employee_id", "emp-real", "employee framework"},
+		{"goal", "goal_id", "goal-real", "employee framework"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := impTestStore(t)
+			// Roots reachable, identity registries deliberately nil.
+			store.SetImportBindings(impFakeImportBindings{roots: map[string][]string{"proj-real": {root}}})
+			_, err := store.ImportSession(context.Background(), impBindDoc(t, map[string]any{tc.field: tc.value}), ImportPolicyNew)
+			if err == nil {
+				t.Fatalf("ImportSession accepted %s with no reachable store", tc.field)
+			}
+			if !strings.Contains(err.Error(), "session."+tc.field) || !strings.Contains(err.Error(), tc.why) {
+				t.Fatalf("error = %v, want it to name session.%s and mention %q", err, tc.field, tc.why)
+			}
+			if n := impBindSessionCount(t, store); n != 0 {
+				t.Fatalf("sessions written = %d, want 0", n)
+			}
+		})
+	}
+}
+
+// TestImportSession_AcceptsValidIdentityBindings is the positive control: all
+// four identity fields resolving against reachable stores still import, and
+// the validated values are what land in the sessions row.
+func TestImportSession_AcceptsValidIdentityBindings(t *testing.T) {
+	ctx := context.Background()
+	store := impTestStore(t)
+	store.SetImportBindings(identityFake(t))
+
+	doc := impBindDoc(t, map[string]any{
+		"project_id":  "proj-real",
+		"worktree_id": "wt-real",
+		"owner_id":    "owner-real",
+		"employee_id": "emp-real",
+		"goal_id":     "goal-real",
+	})
+	res, err := store.ImportSession(ctx, doc, ImportPolicyNew)
+	if err != nil {
+		t.Fatalf("ImportSession with fully valid identity bindings: %v", err)
+	}
+	imported := store.Get(res.SessionID)
+	if imported == nil {
+		t.Fatalf("Get(%q) = nil", res.SessionID)
+	}
+	if imported.ProjectID != "proj-real" || imported.WorktreeID != "wt-real" ||
+		imported.OwnerID != "owner-real" || imported.EmployeeID != "emp-real" || imported.GoalID != "goal-real" {
+		t.Fatalf("persisted identity binding = (%q, %q, %q, %q, %q), want (proj-real, wt-real, owner-real, emp-real, goal-real)",
+			imported.ProjectID, imported.WorktreeID, imported.OwnerID, imported.EmployeeID, imported.GoalID)
+	}
+}
+
+// TestImportSession_AcceptsEmptyIdentityBindings: a legacy document that
+// carries the four fields explicitly EMPTY stays importable and persists
+// them empty (the pre-fix behaviour for documents that never used them).
+func TestImportSession_AcceptsEmptyIdentityBindings(t *testing.T) {
+	store := impTestStore(t) // deliberately unwired: empty values need no seam
+	doc := impBindDoc(t, map[string]any{
+		"worktree_id": "",
+		"owner_id":    "",
+		"employee_id": "",
+		"goal_id":     "",
+	})
+	res, err := store.ImportSession(context.Background(), doc, ImportPolicyNew)
+	if err != nil {
+		t.Fatalf("ImportSession with empty identity fields: %v", err)
+	}
+	imported := store.Get(res.SessionID)
+	if imported == nil {
+		t.Fatalf("Get(%q) = nil", res.SessionID)
+	}
+	if imported.WorktreeID != "" || imported.OwnerID != "" || imported.EmployeeID != "" || imported.GoalID != "" {
+		t.Fatalf("persisted identity binding = (%q, %q, %q, %q), want all empty",
+			imported.WorktreeID, imported.OwnerID, imported.EmployeeID, imported.GoalID)
 	}
 }
