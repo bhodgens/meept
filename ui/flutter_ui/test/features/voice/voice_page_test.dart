@@ -165,8 +165,27 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// One jittered poll window (rl-polls): the pollers arm each interval at
 /// `base +/-15%` ([PollJitterTicker]), so pumping [base] is a coin flip on
-/// whether the tick fired. Pumping the upper bound is deterministic.
+/// whether the tick fired. Pumping the upper bound guarantees AT LEAST one
+/// tick — use it only where the assertion tolerates extra ticks.
 Duration _tick(Duration base) => maxJitteredInterval(base);
+
+/// Fires exactly ONE status-poll tick, by pumping the interval the ticker
+/// actually armed ([VoicePageNotifier.statusPollIntervals], the ticker's
+/// own audit trail). One call = one tick, whatever the jitter drew.
+///
+/// WHY THIS EXISTS: a fixed window of `maxJitteredInterval(base)` can
+/// deliver TWO ticks when it starts on an already-due boundary (the second
+/// tick is only `base * 0.85` behind the first), which turned the POL-03
+/// cadence pin into `Expected: <3> Actual: <4>` under parallel load. The
+/// tick COUNT is the contract here, so the test drives ticks one at a time
+/// instead of hoping a window width lines up with a random draw.
+Future<void> _pumpStatusTick(
+  WidgetTester tester,
+  VoicePageNotifier notifier,
+) async {
+  await tester.pump(notifier.statusPollIntervals.last);
+  await tester.pump();
+}
 
 /// Pump past an action's futures WITHOUT crossing the 1s first-tick /
 /// 2s poll boundary: a poll tick that lands here would clear a transient
@@ -718,10 +737,13 @@ void main() {
       expect(service.statusCalls, 1);
       expect(service.mainConfigCalls, 1);
       expect(employeeListCalls, 1);
-      await tester.pump(_tick(voiceStatusPollInterval));
+      await _pumpStatusTick(tester, notifier);
       expect(service.statusCalls, 2);
-      await tester.pump(_tick(voiceStatusPollInterval));
+      await _pumpStatusTick(tester, notifier);
       expect(service.statusCalls, 3);
+      // TICK COUNT, not elapsed wall clock: the 1s first tick plus two
+      // ticker ticks = three armed intervals on the audit trail.
+      expect(notifier.statusPollIntervals, hasLength(3));
 
       // Deactivation: idempotent no-op aside, the timer is cancelled and
       // the clock no longer produces fetches.
@@ -739,7 +761,7 @@ void main() {
       expect(service.statusCalls, frozen + 1);
       expect(employeeListCalls, 1);
       expect(service.mainConfigCalls, 1);
-      await tester.pump(_tick(voiceStatusPollInterval));
+      await _pumpStatusTick(tester, notifier);
       expect(service.statusCalls, frozen + 2);
 
       // Leave the gate closed for teardown (dispose also cancels, but
@@ -996,18 +1018,21 @@ void main() {
       expect(service.statusCalls, 1);
       expect(service.heldStatus, hasLength(1));
 
-      // Three poll windows with the request still open: every tick is
-      // dropped instead of stacking a second GET.
-      await tester.pump(_tick(voiceStatusPollInterval) * 3);
-      await tester.pump();
+      // Three poll ticks with the request still open: every tick is
+      // dropped instead of stacking a second GET. Each pump fires exactly
+      // one tick (the armed interval), so the count here is tick-driven.
+      for (var i = 0; i < 3; i++) {
+        await _pumpStatusTick(tester, notifier);
+      }
+      // The activation arm + the three arms that fired = four intervals.
+      expect(notifier.statusPollIntervals, hasLength(4));
       expect(service.statusCalls, 1);
       expect(service.heldStatus, hasLength(1));
 
       // Resolving reopens the latch: the next tick goes through.
       service.heldStatus.single.complete(const []);
       await tester.pump();
-      await tester.pump(_tick(voiceStatusPollInterval));
-      await tester.pump();
+      await _pumpStatusTick(tester, notifier);
       expect(service.statusCalls, 2);
 
       // Drain the second (held) request and close the gate so teardown
