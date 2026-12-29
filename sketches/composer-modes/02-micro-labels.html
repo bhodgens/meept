@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept composer modes · 02 micro labels</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  --bg:#000;--surface:#1A1A1A;--alt:#2A2A2A;--border:#333;--text:#E0E0E0;
+  --muted:#8A93A3;--primary:#FF6600;--pdim:#CC5500;--pglow:#FFAA33;
+  --ok:#00FFAA;--warn:#FFCC00;--err:#FF3366;
+}
+:root{--mono:"Source Code Pro",Menlo,ui-monospace,monospace;--pane:1100px}
+body{background:#050403;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Source Code Pro",Menlo,monospace;font-size:12px;line-height:1.4;-webkit-font-smoothing:antialiased;min-width:1140px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+a{color:var(--primary);text-decoration:none}
+a:hover{text-decoration:underline}
+.strip{height:30px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#120d08;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.strip b{color:var(--primary);font-weight:600}
+.strip .stance{color:var(--text);overflow:hidden;text-overflow:ellipsis}
+.strip .right{margin-left:auto;flex:0 0 auto}
+.wrap{width:var(--pane);margin:0 auto;padding:16px 0 34px}
+.head .eyebrow{font:10px/1.4 var(--mono);color:var(--muted);letter-spacing:.06em}
+.head h1{margin:6px 0 0;font:600 21px/1.25 var(--mono);color:var(--text);letter-spacing:-.01em}
+.head h1 .num{display:inline-block;min-width:38px;color:var(--primary)}
+.head .one{margin:7px 0 0;font-size:12.5px;line-height:1.55;color:#c9ccd3;max-width:900px}
+.harness{display:flex;align-items:center;gap:10px;margin:12px 0 0;padding:6px 10px;border:1px dashed #3a3a3a;border-radius:4px;background:#0a0908;font-size:11px;color:var(--muted)}
+.harness .hl{color:#b98a5c;font-size:10px;letter-spacing:.05em;border:1px solid #4a3826;border-radius:3px;padding:1px 5px;white-space:nowrap}
+.harness code{color:var(--text);font-size:11px;white-space:nowrap}
+.harness .grow{flex:1}
+.hb{height:24px;padding:0 9px;border:1px solid var(--border);border-radius:3px;background:var(--surface);color:var(--text);font:11px/22px var(--mono);white-space:nowrap}
+.hb:hover{border-color:var(--primary);color:var(--primary)}
+.cap{display:flex;align-items:baseline;gap:8px;margin:14px 0 6px;font-size:11px;color:var(--muted)}
+.cap b{color:var(--text);font-weight:600;font-family:var(--mono);font-size:11px;white-space:nowrap}
+.cap span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.band{width:var(--pane);background:var(--bg);border-top:1px solid var(--border);padding:8px 16px}
+.band .row{display:flex;align-items:flex-end;gap:8px}
+.entry{flex:1;min-width:0;display:flex;background:#000;border:1px solid var(--border);border-radius:4px}
+.entry:focus-within{border-color:var(--primary)}
+.ta{display:block;width:100%;flex:1;margin:0;border:0;outline:0;resize:none;background:transparent;color:var(--ok);font:12px/18px var(--mono);padding:9px 10px;caret-color:var(--ok);overflow:auto}
+.ta::placeholder{color:var(--muted);opacity:1}
+.send{flex:0 0 44px;width:44px;height:44px;display:grid;place-items:center;background:var(--primary);color:#000;border-radius:4px}
+.send:hover{background:var(--pglow)}
+.send svg{display:block}
+.pc{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:24px}
+.pc h2{margin:0 0 6px;font:10px/1.4 var(--mono);letter-spacing:.08em;color:var(--muted)}
+.pc ul{margin:0;padding:0;list-style:none}
+.pc li{position:relative;padding:0 0 5px 14px;font-size:12px;line-height:1.5;color:#c9ccd3}
+.pc li::before{position:absolute;left:0;top:0;font-family:var(--mono);font-size:12px;line-height:18px}
+.pros li::before{content:"+";color:var(--ok)}
+.costs li::before{content:"-";color:var(--pdim)}
+.foot{display:flex;align-items:center;gap:8px;margin-top:20px;padding-top:10px;border-top:1px solid #1c1c1c;font-size:11px;color:var(--muted)}
+.foot a{white-space:nowrap}
+#tip{position:fixed;left:0;top:0;z-index:999;display:none;max-width:290px;padding:6px 8px;background:var(--surface);border:1px solid #444;border-radius:4px;color:var(--text);font:11px/1.45 var(--mono);box-shadow:0 6px 18px rgba(0,0,0,.7);pointer-events:none}
+#tip.on{display:block}
+.micro{flex:0 0 96px;width:96px;display:flex;flex-direction:column;gap:2px;align-items:stretch}
+.m{position:relative;display:block;width:100%;height:20px;padding:0 4px 0 8px;font:500 10px/20px var(--mono);letter-spacing:.01em;color:var(--muted);text-align:left;white-space:nowrap;--acc:var(--primary);--accrgb:255,102,0}
+.m[data-ctl="tts"]{--acc:var(--ok);--accrgb:0,255,170}
+.m::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:2px;border-radius:2px;background:transparent}
+.m:hover{color:var(--text)}
+.m.on{color:var(--acc);font-weight:600}
+.m.on::before{background:var(--acc)}
+.m:focus-visible{outline-offset:1px}
+</style>
+</head>
+<body>
+<div class="strip"><b>v2</b><span class="stance">micro labels · borderless 10px words, muted at rest, accent and left bar when on</span><span class="right">meept · composer modes · 1100px pane</span></div>
+<div class="wrap">
+<header class="head">
+  <div class="eyebrow">composer mode controls · variation 02 of 04</div>
+  <h1><span class="num">02</span>micro labels</h1>
+  <p class="one">three borderless text micro-labels stacked in a narrow column; muted at rest, accent plus a 2px left bar when on.</p>
+</header>
+<div class="harness" role="group" aria-label="mockup harness">
+  <span class="hl">mockup harness</span>
+  <code id="ro">steer off · verbosity normal · tts off</code>
+  <span class="grow"></span>
+  <button type="button" class="hb" data-preset="rest">set rest</button>
+  <button type="button" class="hb" data-preset="active">set all on</button>
+</div>
+<div class="cap"><b>a · empty entry</b><span>both bands share one live state, read out in the mockup harness above. click a control to toggle it; hover or tab to a control for the tooltip.</span></div>
+<div class="band" data-inst="empty">
+  <div class="row">
+    <div class="micro" role="group" aria-label="composer modes">
+      <button class="m" type="button" data-ctl="steer" aria-pressed="false" aria-label="steer">steer</button>
+      <button class="m" type="button" data-ctl="verbose" data-level="normal" aria-pressed="false" aria-label="verbosity: normal"><span data-vtext>verbose:normal</span></button>
+      <button class="m" type="button" data-ctl="tts" aria-pressed="false" aria-label="text-to-speech">tts</button>
+    </div>
+    <div class="entry"><textarea class="ta" rows="3" spellcheck="false" placeholder="enter send..."></textarea></div>
+    <button class="send" type="button" aria-label="send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
+  </div>
+</div>
+<div class="cap"><b>b · expanded entry</b><span>15 lines of draft in the same live state. the controls stay anchored to the bottom of the row.</span></div>
+<div class="band" data-inst="tall">
+  <div class="row">
+    <div class="micro" role="group" aria-label="composer modes">
+      <button class="m" type="button" data-ctl="steer" aria-pressed="false" aria-label="steer">steer</button>
+      <button class="m" type="button" data-ctl="verbose" data-level="normal" aria-pressed="false" aria-label="verbosity: normal"><span data-vtext>verbose:normal</span></button>
+      <button class="m" type="button" data-ctl="tts" aria-pressed="false" aria-label="text-to-speech">tts</button>
+    </div>
+    <div class="entry"><textarea class="ta" rows="15" spellcheck="false" placeholder="enter send...">the composer chips still read as three fat pills pressed against the left
+edge, and they eat 130px of height next to a three-line box. can you look
+at these four ways of showing the three composer modes and tell me which
+one feels like part of the window instead of bolted on?
+
+what i care about, in order:
+1. the entry keeps every pixel of width it has today.
+2. steer has to look armed, because it changes what send does.
+3. verbosity has to show its current level without a hover.
+4. tts is the least used of the three and can be the quietest.
+
+keep the 44x44 send button and the 1px top border exactly as they are.
+no new palette roles, and every control keeps a keyboard focus ring and
+a plain-words tooltip. if a mode is on, colour alone should not be the
+only signal - add a shape or a word.</textarea></div>
+    <button class="send" type="button" aria-label="send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
+  </div>
+</div>
+<section class="pc">
+  <div class="pros"><h2>pros</h2><ul><li>words stay visible: steer, verbose:normal, tts. no hover needed to learn the cluster.</li><li>no borders and no pills: muted 10px words read as a quiet legend, not as three buttons competing with the orange send.</li><li>active state is unmistakable: accent word, weight 600, and a 2px left bar.</li><li>64px tall instead of 140px, and the column is fixed at 96px so cycling verbosity never shifts the entry.</li></ul></div>
+  <div class="costs"><h2>costs</h2><ul><li>96px wide: the longest label (verbose:normal) sets the column. a two-line label (verbose over its level) would cut it to about 60px.</li><li>20px rows are below the 44px target; fine with a mouse, tight for touch.</li><li>the 2px left bar is a new motif the composer does not use elsewhere.</li><li>three stacked words still add a text column beside the draft.</li></ul></div>
+</section>
+<footer class="foot"><a href="index.html">gallery</a><span>·</span><a href="03-overflow-popover.html">next: 03 overflow popover</a><span>·</span><span>composer-modes/02-micro-labels.html</span></footer>
+</div>
+<div id="tip" role="tooltip"></div>
+<script>
+(function(){
+'use strict';
+var LEVELS=['quiet','normal','verbose'];
+var state={steer:false,verbose:'normal',tts:false};
+var tipEl=document.getElementById('tip');
+var tipOwner=null;
+var openMenu=null, menuOpener=null;
+
+function isOn(k){ if(k==='steer') return state.steer; if(k==='tts') return state.tts; return state.verbose==='verbose'; }
+
+function tipFor(kind){
+  if(kind==='steer') return state.steer
+    ? 'steer: on. the next message is injected into the running turn instead of queued as a new turn. click to disarm.'
+    : 'steer: off. click to arm: the next message is injected into the running turn instead of queued as a new turn.';
+  if(kind==='verbose') return 'verbosity: '+state.verbose+'. click to cycle quiet, normal, verbose. quiet shows only completion events, verbose adds tool starts.';
+  if(kind==='tts') return state.tts
+    ? 'text-to-speech: on. assistant replies are read aloud. click to turn off.'
+    : 'text-to-speech: off. click to read assistant replies aloud.';
+  if(kind==='menu'){
+    var parts=[];
+    if(state.steer) parts.push('steer on');
+    if(state.verbose==='verbose') parts.push('verbosity verbose');
+    if(state.tts) parts.push('tts on');
+    return 'composer modes: '+(parts.length?parts.join(', '):'all at rest')+'. open the menu for steer, verbosity and text-to-speech.';
+  }
+  return '';
+}
+
+function placeTip(){
+  if(!tipOwner) return;
+  tipEl.classList.add('on');
+  tipEl.style.left='0px'; tipEl.style.top='0px';
+  var r=tipOwner.getBoundingClientRect();
+  var tr=tipEl.getBoundingClientRect();
+  var vw=window.innerWidth, vh=window.innerHeight;
+  var x=r.right+8, y=r.top+(r.height-tr.height)/2;
+  if(x+tr.width>vw-8) x=r.left-tr.width-8;
+  if(x<8) x=8;
+  if(y<8) y=8;
+  if(y+tr.height>vh-8) y=vh-8-tr.height;
+  tipEl.style.left=Math.round(x)+'px';
+  tipEl.style.top=Math.round(y)+'px';
+}
+
+function showTip(el){
+  if(!el || !el.dataset.tip) return;
+  tipOwner=el;
+  tipEl.textContent=el.dataset.tip;
+  tipEl.classList.add('on');
+  placeTip();
+}
+
+function hideTip(){
+  if(!tipOwner) return;
+  tipOwner=null;
+  tipEl.classList.remove('on');
+  tipEl.textContent='';
+}
+
+function refreshTip(){
+  if(!tipOwner) return;
+  var t=tipOwner.dataset.tip||'';
+  if(!t){ hideTip(); return; }
+  tipEl.textContent=t;
+  placeTip();
+}
+
+function render(){
+  var els=document.querySelectorAll('[data-ctl]');
+  for(var i=0;i<els.length;i++){
+    var el=els[i], k=el.dataset.ctl, on=isOn(k);
+    el.classList.toggle('on', on);
+    if(k==='verbose'){
+      el.dataset.level=state.verbose;
+      el.setAttribute('aria-label','verbosity: '+state.verbose);
+    }
+    if(el.getAttribute('role')==='switch') el.setAttribute('aria-checked', String(on));
+    else el.setAttribute('aria-pressed', String(on));
+    el.dataset.tip=tipFor(k);
+  }
+  var vs=document.querySelectorAll('[data-vtext]');
+  for(var j=0;j<vs.length;j++) vs[j].textContent='verbose:'+state.verbose;
+  var lv=document.querySelectorAll('[data-lvl]');
+  for(var m=0;m<lv.length;m++){
+    var b=lv[m], l=b.dataset.lvl, sel=(l===state.verbose);
+    b.classList.toggle('on', sel);
+    b.setAttribute('aria-pressed', String(sel));
+    b.dataset.tip = l==='quiet' ? 'verbosity quiet: only high-level completion events.'
+      : l==='normal' ? 'verbosity normal: tool results and agent completions.'
+      : 'verbosity verbose: everything, including tool starts.';
+  }
+  var mt=document.querySelectorAll('[data-menu-trigger]');
+  for(var n=0;n<mt.length;n++){
+    var t=mt[n];
+    t.classList.toggle('armed', state.steer || state.tts || state.verbose==='verbose');
+    t.dataset.tip=tipFor('menu');
+  }
+  var ro=document.getElementById('ro');
+  if(ro) ro.textContent='steer '+(state.steer?'on':'off')+' \u00b7 verbosity '+state.verbose+' \u00b7 tts '+(state.tts?'on':'off');
+  if(tipOwner) refreshTip();
+}
+
+function applyPreset(p){
+  if(p==='rest'){ state.steer=false; state.verbose='normal'; state.tts=false; }
+  else { state.steer=true; state.verbose='verbose'; state.tts=true; }
+  render();
+}
+
+
+
+document.addEventListener('click', function(e){
+  var t=e.target;
+  var preset=t.closest('[data-preset]');
+  if(preset){ applyPreset(preset.dataset.preset); return; }
+  var lv=t.closest('[data-lvl]');
+  if(lv){ if(state.verbose!==lv.dataset.lvl){ state.verbose=lv.dataset.lvl; render(); } return; }
+  var c=t.closest('[data-ctl]');
+  if(c){
+    var k=c.dataset.ctl;
+    if(k==='steer') state.steer=!state.steer;
+    else if(k==='tts') state.tts=!state.tts;
+    else if(k==='verbose') state.verbose=LEVELS[(LEVELS.indexOf(state.verbose)+1)%3];
+    render();
+    return;
+  }
+  var trig=t.closest('[data-menu-trigger]');
+  if(trig){ if(typeof toggleMenu==='function') toggleMenu(trig); return; }
+  if(openMenu && typeof closeMenus==='function' && !t.closest('.menu')) closeMenus(false);
+});
+
+document.addEventListener('mouseover', function(e){
+  var el=e.target.closest ? e.target.closest('[data-tip]') : null;
+  if(el){ if(el!==tipOwner) showTip(el); } else hideTip();
+});
+document.addEventListener('mouseout', function(e){
+  if(!tipOwner) return;
+  if(e.relatedTarget && tipOwner.contains(e.relatedTarget)) return;
+  var from=e.target.closest ? e.target.closest('[data-tip]') : null;
+  if(from===tipOwner) hideTip();
+});
+document.addEventListener('focusin', function(e){
+  var el=e.target.closest ? e.target.closest('[data-tip]') : null;
+  if(el) showTip(el);
+});
+document.addEventListener('focusout', function(e){
+  if(tipOwner && e.target===tipOwner) hideTip();
+});
+window.addEventListener('resize', function(){ if(tipOwner) placeTip(); });
+window.addEventListener('scroll', function(){ if(tipOwner) placeTip(); }, true);
+
+render();
+})();
+</script>
+</body>
+</html>

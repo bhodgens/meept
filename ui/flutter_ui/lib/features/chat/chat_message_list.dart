@@ -15,29 +15,12 @@ import 'find_bar.dart';
 import 'find_state.dart';
 import 'scroll_state.dart';
 
-/// Reading measure (GUI-rail-shell leaf 02-03, plan master GDD GUI-R2).
+/// Horizontal inset applied to the transcript column on each side.
 ///
-/// The transcript is a column, not a full-bleed canvas: it takes
-/// [kChatColumnFraction] of the centre pane's width. There is deliberately
-/// **no fixed maximum width** — the old 760px cap is what produced dead
-/// space on wide windows, so the measure grows with the pane instead.
-const double kChatColumnFraction = 0.84;
-
-/// Smallest gutter kept on each side of the column, so a narrow pane still
-/// separates prose from the pane edge.
-const double kChatColumnMinGutter = 24.0;
-
-/// Width of the reading column for a centre pane [paneWidth] wide.
-///
-/// Proportional with a gutter floor: at wide panes the 84% band wins, and
-/// below roughly 300px the two 24px gutters are what is left, so the column
-/// can never collapse to nothing or overlap the pane edges.
-double chatColumnWidth(double paneWidth) {
-  if (paneWidth <= 0) return 0;
-  final proportional = paneWidth * kChatColumnFraction;
-  final gutters = paneWidth - 2 * kChatColumnMinGutter;
-  return max(0, min(proportional, gutters));
-}
+/// Matches the composer's `_kComposerPadH` (chat_input.dart) so the
+/// conversation text lines up with the message entry below it. The column
+/// itself (C1) fills the centre pane; the inset lives on the list padding.
+const double _kChatColumnInset = 16.0;
 
 /// Chat message list - displays chat messages as a reversed, bottom-anchored
 /// transcript with a visible scrollbar, a scroll-to-latest arrow, and a
@@ -534,141 +517,131 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
         child: Stack(
           children: [
             Positioned.fill(
-              // GUI-C2 / R2 reading measure: the transcript sits in a
-              // centred column instead of spanning the whole pane. The key
+              // C1: the transcript column fills the centre pane. The key
               // `gui-conversation-column` is the frozen handle the shell
               // contract names; `conversation-column` is the alias the
-              // gui_conversation gate test measures. Both are the same box,
-              // so either measurement reports the column width. There is
-              // no maximum width — that cap is what created the dead space.
-              child: LayoutBuilder(
-                builder: (context, constraints) => Center(
-                  child: SizedBox(
-                    key: const ValueKey('gui-conversation-column'),
-                    width: chatColumnWidth(constraints.maxWidth),
-                    height: double.infinity,
-                    child: KeyedSubtree(
-                      key: const ValueKey('conversation-column'),
-                      child: showList
-                          ? ScrollbarTheme(
-                              data: ScrollbarThemeData(
-                                thumbColor: WidgetStatePropertyAll(
-                                  CyberpunkColors.active.primary,
-                                ),
-                                trackColor: WidgetStatePropertyAll(
-                                  CyberpunkColors.active.border.withValues(
-                                    alpha: 0.55,
-                                  ),
-                                ),
-                                trackBorderColor: WidgetStatePropertyAll(
-                                  CyberpunkColors.active.border,
-                                ),
-                                thickness: const WidgetStatePropertyAll(8.0),
-                                radius: const Radius.circular(4),
-                                interactive: true,
+              // gui_conversation gate test measures. Both wrap the same
+              // full-width box; the 16px inset matching the composer lives
+              // on the list padding, not on the column.
+              child: KeyedSubtree(
+                key: const ValueKey('gui-conversation-column'),
+                child: KeyedSubtree(
+                  key: const ValueKey('conversation-column'),
+                  child: showList
+                      ? ScrollbarTheme(
+                          data: ScrollbarThemeData(
+                            thumbColor: WidgetStatePropertyAll(
+                              CyberpunkColors.active.primary,
+                            ),
+                            trackColor: WidgetStatePropertyAll(
+                              CyberpunkColors.active.border.withValues(
+                                alpha: 0.55,
                               ),
-                              child: Scrollbar(
-                                controller: _scrollController,
-                                thumbVisibility: true,
-                                trackVisibility: true,
-                                interactive: true,
-                                thickness: 8,
-                                radius: const Radius.circular(4),
-                                child: ListView.builder(
-                                  key: ValueKey('chat-list-$sessionId'),
-                                  controller: _scrollController,
-                                  padding: EdgeInsets.fromLTRB(
-                                    16,
-                                    findVisible ? 56 : 16,
-                                    16,
-                                    chatState.error != null ? 100 : 16,
-                                  ),
-                                  reverse: true,
-                                  physics: const ClampingScrollPhysics(),
-                                  itemCount:
-                                      chatState.messages.length + trailing,
-                                  itemBuilder: (context, index) {
-                                    if (trailing == 1 && index == 0) {
-                                      return _buildTrailingSlot(chatState);
-                                    }
-                                    final messageIndex =
-                                        chatState.messages.length -
-                                        1 -
-                                        (index - trailing);
-                                    final message =
-                                        chatState.messages[messageIndex];
-                                    _messageIndexById[message.id] =
-                                        messageIndex;
-                                    // Find matches belonging to this
-                                    // message, with their absolute index so
-                                    // we can mark the current one.
-                                    final localMatches = <int>[];
-                                    for (
-                                      var i = 0;
-                                      i < findResult.matches.length;
-                                      i++
-                                    ) {
-                                      if (findResult.matches[i].messageIndex ==
-                                          messageIndex) {
-                                        localMatches.add(i);
-                                      }
-                                    }
-                                    // Assign a GlobalKey so scroll-to-
-                                    // message can measure this bubble's
-                                    // actual rendered position.
-                                    final key = _messageKeys.putIfAbsent(
-                                      message.id,
-                                      () => GlobalKey(),
-                                    );
-                                    // Leaf 03: plan lifecycle
-                                    // notifications render as structured
-                                    // bubbles, not plain text (TUI parity
-                                    // with the plan cards). The parsed data
-                                    // lives in chatState.planNotifications
-                                    // keyed by message id.
-                                    final planData =
-                                        chatState.planNotifications[message.id];
-                                    if (planData != null) {
-                                      return KeyedSubtree(
-                                        key: key,
-                                        child: PlanNotificationBubble(
-                                          data: planData,
-                                        ),
-                                      );
-                                    }
-                                    return KeyedSubtree(
-                                      key: key,
-                                      child: ChatMessageBubble(
-                                        message: message,
-                                        highlightQuery:
-                                            findVisible && findQuery.isNotEmpty
-                                            ? findQuery
-                                            : null,
-                                        caseSensitive: findCase,
-                                        isRegex: findRegex,
-                                        highlightRanges: localMatches
-                                            .map(
-                                              (absIdx) =>
-                                                  findResult.matches[absIdx],
-                                            )
-                                            .toList(),
-                                        currentRangeAbsIndex:
-                                            effectiveFindCursor,
-                                        rangeAbsIndices: localMatches,
-                                        regexError: findResult.regexError,
-                                      ),
-                                    );
-                                  },
-                                ),
+                            ),
+                            trackBorderColor: WidgetStatePropertyAll(
+                              CyberpunkColors.active.border,
+                            ),
+                            thickness: const WidgetStatePropertyAll(8.0),
+                            radius: const Radius.circular(4),
+                            interactive: true,
+                          ),
+                          child: Scrollbar(
+                            controller: _scrollController,
+                            thumbVisibility: true,
+                            trackVisibility: true,
+                            interactive: true,
+                            thickness: 8,
+                            radius: const Radius.circular(4),
+                            child: ListView.builder(
+                              key: ValueKey('chat-list-$sessionId'),
+                              controller: _scrollController,
+                              padding: EdgeInsets.fromLTRB(
+                                _kChatColumnInset,
+                                findVisible ? 56 : 16,
+                                _kChatColumnInset,
+                                chatState.error != null ? 100 : 16,
                               ),
-                            )
-                          : (chatState.isLoading
-                                ? const _SessionLoadingPlaceholder()
-                                : chatState.error != null
-                                ? const _TranscriptUnavailablePlaceholder()
-                                : const MessagePlaceholder()),
-                    ),
-                  ),
+                              reverse: true,
+                              physics: const ClampingScrollPhysics(),
+                              itemCount: chatState.messages.length + trailing,
+                              itemBuilder: (context, index) {
+                                if (trailing == 1 && index == 0) {
+                                  return _buildTrailingSlot(chatState);
+                                }
+                                final messageIndex =
+                                    chatState.messages.length -
+                                    1 -
+                                    (index - trailing);
+                                final message =
+                                    chatState.messages[messageIndex];
+                                _messageIndexById[message.id] = messageIndex;
+                                // Find matches belonging to this
+                                // message, with their absolute index so
+                                // we can mark the current one.
+                                final localMatches = <int>[];
+                                for (
+                                  var i = 0;
+                                  i < findResult.matches.length;
+                                  i++
+                                ) {
+                                  if (findResult.matches[i].messageIndex ==
+                                      messageIndex) {
+                                    localMatches.add(i);
+                                  }
+                                }
+                                // Assign a GlobalKey so scroll-to-
+                                // message can measure this bubble's
+                                // actual rendered position.
+                                final key = _messageKeys.putIfAbsent(
+                                  message.id,
+                                  () => GlobalKey(),
+                                );
+                                // Leaf 03: plan lifecycle
+                                // notifications render as structured
+                                // bubbles, not plain text (TUI parity
+                                // with the plan cards). The parsed data
+                                // lives in chatState.planNotifications
+                                // keyed by message id.
+                                final planData =
+                                    chatState.planNotifications[message.id];
+                                if (planData != null) {
+                                  return KeyedSubtree(
+                                    key: key,
+                                    child: PlanNotificationBubble(
+                                      data: planData,
+                                    ),
+                                  );
+                                }
+                                return KeyedSubtree(
+                                  key: key,
+                                  child: ChatMessageBubble(
+                                    message: message,
+                                    highlightQuery:
+                                        findVisible && findQuery.isNotEmpty
+                                        ? findQuery
+                                        : null,
+                                    caseSensitive: findCase,
+                                    isRegex: findRegex,
+                                    highlightRanges: localMatches
+                                        .map(
+                                          (absIdx) =>
+                                              findResult.matches[absIdx],
+                                        )
+                                        .toList(),
+                                    currentRangeAbsIndex: effectiveFindCursor,
+                                    rangeAbsIndices: localMatches,
+                                    regexError: findResult.regexError,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        )
+                      : (chatState.isLoading
+                            ? const _SessionLoadingPlaceholder()
+                            : chatState.error != null
+                            ? const _TranscriptUnavailablePlaceholder()
+                            : const MessagePlaceholder()),
                 ),
               ),
             ),

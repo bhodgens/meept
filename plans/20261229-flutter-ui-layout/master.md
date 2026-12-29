@@ -194,12 +194,12 @@ Rule (canon C1-Trace): every user requirement maps to a plan element that integr
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-chat-tests | PENDING | 0 | |
-| 00T-gate-shell-sidebar-tests | PENDING | 0 | |
-| 01-chat-column | PENDING | 0 | |
-| 02-composer-icon-rail | PENDING | 0 | |
-| 03-drawer-collapse | PENDING | 0 | |
-| 04-sidebar-header | PENDING | 0 | |
+| 00T-gate-chat-tests | TESTS_VALIDATED | 1 | RED confirmed in worktree: column width, icon rail keys, maxLines 16 (5 failures) |
+| 00T-gate-shell-sidebar-tests | TESTS_VALIDATED | 1 | RED confirmed in worktree: strip widths 22, drawer collapse key, C4 header (11 failures) |
+| 01-chat-column | REVIEWED | 1 | full-width column; gate green; 1765-test suite green |
+| 02-composer-icon-rail | REVIEWED | 1 | 30x30 rail + tooltips + maxLines 16; expanded clamp via MediaQuery viewport height |
+| 03-drawer-collapse | REVIEWED | 1 | 22/12 strips; context-drawer-collapse strip; reopen strips bounded to 120px top handle so they clear the composer |
+| 04-sidebar-header | REVIEWED | 1 | 2-row header + filter popover + conditional lane tabs; lane pref persisted; header 62.5px |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
@@ -278,9 +278,27 @@ Owner rulings received in chat on 2026-12-29:
 
 ## Notes
 
-- Layout specs are untracked sketches: commit `sketches/composer-modes/` and
-  `sketches/session-sidebar-top/` with the plan tree before creating the
-  worktree (rule 7e).
+- Errata (2026-12-29, orchestrator):
+  - Gate repair: `test/qa/fix_shell_sessions_test.dart` C3 non-overlap test now
+    passes `stubDrawer: false` (the stub drawer carried no `drawer-close`);
+    no assertions changed.
+  - Gate repair: the C4 header-height test measures tabs row top to filter row
+    bottom (it previously measured to the first session row, which includes the
+    56px project group header); the <=64 assertion is unchanged.
+  - Deviation: `_ReopenStrip` reopen handles (column and drawer) are bounded to
+    a 120px top handle (`reopenHeight`) so the 22px hit strip at the window
+    edge clears the composer band; the full-height strip overlapped the
+    composer rect.
+  - Deviation: the new `context-drawer-collapse` icon is `Icons.chevron_right`
+    (master C3 text said chevron_left; leaf 03 table wins - it points outward
+    into the drawer).
+  - Deviation: expanded-mode line clamp uses `MediaQuery.sizeOf(...).height`
+    minus shell/composer chrome (ChatInput has unbounded height in the ChatView
+    column, so LayoutBuilder constraints cannot be used).
+  - Pre-existing base break fixed in the gate commit: `test/support/hermetic_sdk_client.dart`
+    `createCollection` stub lacked the `automationIds` named param added by
+    gh-541; it blocked every test importing qa_helpers.
+
 - Existing pins that MUST be rewritten by the gate leaves:
   `test/e2e/gui_conversation_test.dart` (0.84 ratio), `test/features/chat/chat_input_test.dart`
   (maxLines 8, chip gap 18, 44px chip box), `test/qa/fix_shell_sessions_test.dart`

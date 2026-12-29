@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept - session sidebar top mockups</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#000;--surface:#1A1A1A;--alt:#2A2A2A;--border:#333;--text:#E0E0E0;--muted:#8A93A3;
+  --p:#FF6600;--pd:#CC5500;--pglow:#FFAA33;--ok:#00FFAA;--warn:#FFCC00;--err:#FF3366;
+  --mono:ui-monospace,"SF Code Pro","SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{background:#050403;color:var(--text);font:12px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--p);text-decoration:none}
+a:hover{text-decoration:underline}
+header{position:sticky;top:0;z-index:5;background:rgba(5,4,3,.94);backdrop-filter:blur(6px);
+  border-bottom:1px solid var(--border);padding:10px 18px;display:flex;align-items:center;gap:14px}
+header .brand{color:var(--p);font-weight:600;font-size:14px;letter-spacing:.5px}
+header h1{font-size:13px;font-weight:600;color:var(--text)}
+header .meta{color:var(--muted);font-size:11px}
+header nav{margin-left:auto;display:flex;gap:6px}
+header nav a{border:1px solid var(--border);border-radius:4px;padding:3px 8px;font:11px var(--mono);color:var(--muted)}
+header nav a:hover{border-color:var(--p);color:var(--p);text-decoration:none}
+.decision{margin:14px 18px 0;border:1px solid var(--border);background:var(--surface);border-radius:6px;
+  padding:10px 12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--muted)}
+.decision b{color:var(--p)}
+.chip{font:10px var(--mono);border-radius:4px;padding:1px 6px;background:rgba(255,255,255,.06);color:var(--muted)}
+.chip.on{color:var(--p);background:rgba(255,102,0,.14)}
+main{padding:8px 18px 40px}
+section{margin-top:22px}
+.shead{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.shead .letter{color:var(--p);font:600 13px var(--mono)}
+.shead h2{font-size:13px;font-weight:600}
+.shead p{color:var(--muted);font-size:11px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (max-width:1100px){.cards{grid-template-columns:1fr}}
+.card{border:1px solid var(--border);background:var(--surface);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
+.card .shot{position:relative;display:block;border-bottom:1px solid var(--border);background:#050403}
+.card .shot img{display:block;width:100%;height:auto}
+.card .shot .open{position:absolute;right:8px;bottom:8px;background:var(--p);color:#000;font-weight:600;
+  font-size:10px;padding:3px 7px;border-radius:4px;opacity:.95}
+.card .shot:hover .open{background:var(--pglow)}
+.card .body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:5px}
+.card .vname{display:flex;gap:8px;align-items:baseline}
+.card .vname .l{color:var(--p);font:600 12px var(--mono)}
+.card .vname .n{font-weight:600;font-size:12px}
+.card .stance{color:var(--text);font-size:11px}
+.card .row{display:flex;gap:6px;font-size:10.5px;color:var(--muted)}
+.card .row b{color:var(--muted);font-weight:600;min-width:56px;flex:none}
+.card .row span{flex:1}
+.card .links{display:flex;gap:10px;margin-top:4px;font:10px var(--mono);align-items:center}
+.card .links .m{color:var(--muted)}
+table{border-collapse:collapse;width:100%;margin-top:10px;font-size:11px}
+th,td{border:1px solid var(--border);padding:4px 8px;text-align:left;vertical-align:top}
+th{background:var(--alt);color:var(--muted);font-weight:600}
+td:first-child{color:var(--muted);white-space:nowrap}
+td b{color:var(--p);font-weight:600}
+.rec{border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:10px 12px;margin-top:12px;font-size:11px;color:var(--muted);display:flex;gap:18px;flex-wrap:wrap}
+.rec div{flex:1;min-width:240px}
+.rec h3{font-size:10px;letter-spacing:.6px;color:var(--muted);margin-bottom:4px}
+.rec ol{margin-left:16px}
+.rec li{margin-bottom:3px}
+.rec li b{color:var(--text)}
+.rec p b{color:var(--p)}
+.picknote{border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:6px;font-size:11px;color:var(--muted)}
+.picknote h3{font-size:10px;letter-spacing:.6px;color:var(--muted);margin-bottom:2px}
+.picknote b{color:var(--p)}
+.picknote code{font-family:var(--mono);color:var(--text)}
+.picknote ul{list-style:none}
+.picknote li{padding-left:10px;position:relative;margin-bottom:3px}
+.picknote li:before{content:"-";position:absolute;left:0;color:var(--border)}
+footer{margin-top:26px;color:var(--muted);font-size:10.5px;line-height:1.7}
+footer code{font-family:var(--mono);color:var(--text)}
+</style></head>
+<body>
+<header>
+  <span class="brand">meept</span>
+  <h1>session sidebar top mockups</h1>
+  <span class="meta">4 variations + 1 revised spec · column 288 · click a screenshot to open the live mockup</span>
+  <nav>
+    <a href="01-progressive-disclosure.html">01</a>
+    <a href="01-progressive-disclosure-2-three-lanes.html">01r</a>
+    <a href="02-state-chips.html">02</a>
+    <a href="03-segmented-toolbar.html">03</a>
+    <a href="04-hierarchical-reduction.html">04</a>
+  </nav>
+</header>
+
+<div class="decision">
+  <span><b>surface</b> top of the sessions column, 288px wide</span>
+  <span><b>problem</b> 6 stacked control rows, big gap in the count row, list pushed down ~135px</span>
+  <span><b>constraint</b> every current control stays reachable</span>
+  <span><b>states shown</b> rest and filter active (status needs review, origin human, three lanes, lane projects)</span>
+  <span><b>picked</b> 01 progressive disclosure, revised as 01-progressive-disclosure-2-three-lanes.html (conditional three-lane tab row)</span>
+</div>
+
+<main>
+  <section>
+    <div class="shead"><span class="letter">A</span><h2>four design principles applied to the same control set</h2><p>each card is a live interactive page; shots are 1440x900 captures</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="01-progressive-disclosure.html"><img src="shots/01-progressive-disclosure-rest.png" alt="01 progressive disclosure rest state"><span class="open">open live</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">01</span><span class="n">progressive disclosure</span></div>
+          <div class="stance">one header line plus a one-line state summary; all filters live in one popover.</div>
+          <div class="row"><b>best for</b><span>maximum list height and a header that only speaks when a filter is set</span></div>
+          <div class="row"><b>cost</b><span>one extra click per filter change; state read as a sentence, not a control</span></div>
+          <div class="row"><b>list top</b><span>61px rest, 75px active</span></div>
+          <div class="links"><a href="01-progressive-disclosure.html">live mockup</a><a href="shots/01-progressive-disclosure-active.png">active shot</a><span class="m">01-progressive-disclosure.html</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <a class="shot" href="02-state-chips.html"><img src="shots/02-state-chips-rest.png" alt="02 state as chips rest state"><span class="open">open live</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">02</span><span class="n">state as chips</span></div>
+          <div class="stance">header is one row at rest; set filters appear as removable chips only while they are active.</div>
+          <div class="row"><b>best for</b><span>the smallest rest header (41px) and a literal, one-click-to-clear active state</span></div>
+          <div class="row"><b>cost</b><span>add is two steps; three or more chips wrap the row back to two lines</span></div>
+          <div class="row"><b>list top</b><span>41px rest, 88px active</span></div>
+          <div class="links"><a href="02-state-chips.html">live mockup</a><a href="shots/02-state-chips-active.png">active shot</a><span class="m">02-state-chips.html</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <a class="shot" href="03-segmented-toolbar.html"><img src="shots/03-segmented-toolbar-rest.png" alt="03 segmented toolbar rest state"><span class="open">open live</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">03</span><span class="n">segmented toolbar</span></div>
+          <div class="stance">full-width status segment, then origin and grouping as dense icon+value dropdowns on one line.</div>
+          <div class="row"><b>best for</b><span>keeping every value readable with no popover in front of the list</span></div>
+          <div class="row"><b>cost</b><span>least reduced (97px list top), 22px targets, two glyph-only dropdowns</span></div>
+          <div class="row"><b>list top</b><span>97px rest, 125px active</span></div>
+          <div class="links"><a href="03-segmented-toolbar.html">live mockup</a><a href="shots/03-segmented-toolbar-active.png">active shot</a><span class="m">03-segmented-toolbar.html</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <a class="shot" href="04-hierarchical-reduction.html"><img src="shots/04-hierarchical-reduction-rest.png" alt="04 hierarchical reduction rest state"><span class="open">open live</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">04</span><span class="n">hierarchical reduction</span></div>
+          <div class="stance">count folded into the tab label, status as inline text tabs, origin and grouping in one overflow.</div>
+          <div class="row"><b>best for</b><span>removing a whole header level while keeping status one click</span></div>
+          <div class="row"><b>cost</b><span>origin and grouping are the least discoverable of the four</span></div>
+          <div class="row"><b>list top</b><span>60px rest, 84px active</span></div>
+          <div class="links"><a href="04-hierarchical-reduction.html">live mockup</a><a href="shots/04-hierarchical-reduction-active.png">active shot</a><span class="m">04-hierarchical-reduction.html</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="shead"><span class="letter">B</span><h2>picked: 01 progressive disclosure, revised</h2><p>one change on the picked variation; 01-progressive-disclosure.html stays untouched as the comparison record</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="01-progressive-disclosure-2-three-lanes.html"><img src="shots/01-progressive-disclosure-2-three-lanes.png" alt="01 revised: three-lane tab row state"><span class="open">open live</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">01r</span><span class="n">progressive disclosure + three-lane tabs</span></div>
+          <div class="stance">the same two-row header; while grouping is three lanes, a full-width projects | employees | agents tab row sits directly under the state summary.</div>
+          <div class="row"><b>best for</b><span>the picked variant with the lane visible as a control in the one mode that has lanes</span></div>
+          <div class="row"><b>cost</b><span>three lanes adds a 29px row on the wrapped summary: 104px list top</span></div>
+          <div class="row"><b>list top</b><span>61px rest, 104px three lanes, 104px filter active, 63px collections header</span></div>
+          <div class="links"><a href="01-progressive-disclosure-2-three-lanes.html">live mockup</a><a href="shots/01-progressive-disclosure-2-filtered.png">filtered shot</a><a href="shots/01-progressive-disclosure-2-collections.png">collections shot</a><span class="m">01-progressive-disclosure-2-three-lanes.html</span></div>
+        </div>
+      </div>
+      <div class="picknote">
+        <h3>what the revised spec adds</h3>
+        <ul>
+          <li>Lane tab row: 3 equal flex tabs (projects, employees, agents), full column width, 29px, 11px type, active tab primary 600 with a 2px primary underline on the 1px row border; keys session-lane-projects, session-lane-employees, session-lane-agents.</li>
+          <li>Conditional and live: the row renders only while grouping is three lanes in the sessions view; changing grouping in the open popover shows or removes it without closing the popover.</li>
+          <li>Mirrored state: the popover keeps a lane section while grouping is three lanes; a popover lane pick moves the tab underline, a tab click moves the popover highlight, and the state summary still names the lane (three lanes › projects).</li>
+          <li>Unchanged from 01: rest header (61px list top), popover contents and footer, demo state switch, stub toasts for search and new session, lowercase strings.</li>
+          <li>Collections keeps the sessions | collections tabs and hides the filter button and the lane row; the mock shows the collections block above the session rows, same as 01.</li>
+          <li>Measured list top (list top minus column top): rest 61px, three lanes 103.84px, filter active 103.84px, collections header 63.17px.</li>
+        </ul>
+        <h3>files</h3>
+        <p><code>01-progressive-disclosure-2-three-lanes.html</code>, shots <code>01-progressive-disclosure-2-rest|three-lanes|filtered|collections.png</code>, appended README section, extended <code>verify.mjs</code> (01r block).</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="shead"><span class="letter">C</span><h2>head to head</h2><p>measured in the live pages with the count row, pills, origin pill and grouping control all retained</p></div>
+    <table>
+      <tr><th></th><th>01 progressive disclosure</th><th>02 state as chips</th><th>03 segmented toolbar</th><th>04 hierarchical reduction</th></tr>
+      <tr><td>rows at rest</td><td>2</td><td><b>1</b></td><td>3</td><td>2</td></tr>
+      <tr><td>rows with filter set</td><td>2 (summary wraps)</td><td>2 (chips wrap)</td><td>4 (lanes appears)</td><td>3 (lanes appears)</td></tr>
+      <tr><td>list top at rest</td><td>61px</td><td><b>41px</b></td><td>97px</td><td>60px</td></tr>
+      <tr><td>list top, filter active</td><td>75px</td><td>88px</td><td>125px</td><td>84px</td></tr>
+      <tr><td>status change</td><td>2 clicks</td><td>2 clicks</td><td><b>1 click</b></td><td><b>1 click</b></td></tr>
+      <tr><td>origin visible at rest</td><td>in popover</td><td>only when set</td><td><b>yes</b></td><td>in overflow</td></tr>
+      <tr><td>grouping visible at rest</td><td>in popover</td><td>only when set</td><td><b>yes</b></td><td>in overflow</td></tr>
+      <tr><td>count placement</td><td>summary line</td><td>tab label</td><td>tab label</td><td>tab label</td></tr>
+      <tr><td>lanes row</td><td>popover + summary text</td><td>grouping chip</td><td>underline row, lanes mode</td><td>inline tabs, lanes mode</td></tr>
+      <tr><td>current 6-row stack</td><td colspan="4">for reference: real code is 2 header rows + pills/origin wrap row + grouping row + lanes row (lanes only); list starts ~135px down, ~165px in three lanes</td></tr>
+    </table>
+
+    <div class="rec">
+      <div>
+        <h3>ranked recommendation</h3>
+        <ol>
+          <li><b>04 hierarchical reduction</b> - removes a level, not controls; 60px list top at rest, status still one click.</li>
+          <li><b>02 state as chips</b> - smallest rest header (41px) and the clearest active state; weakest discoverability at rest.</li>
+          <li><b>01 progressive disclosure</b> - quietest chrome, but an extra click per change and a two-line summary when filters stack.</li>
+          <li><b>03 segmented toolbar</b> - everything visible, least reduced; 97px list top and 22px targets.</li>
+        </ol>
+      </div>
+      <div>
+        <h3>best combination for a next round</h3>
+        <p><b>04 header + 02 chips row.</b> `sessions 50 | collections` tab line, status text tabs, a chip row that exists only when origin, grouping or lanes are non-default, and the `...` overflow to add them. Rest stays at two rows, every set filter is one click from removed.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    variants: <code>01-progressive-disclosure.html</code> <code>02-state-chips.html</code> <code>03-segmented-toolbar.html</code> <code>04-hierarchical-reduction.html</code><br>
+    picked, revised spec: <code>01-progressive-disclosure-2-three-lanes.html</code> (shots <code>01-progressive-disclosure-2-rest|three-lanes|filtered|collections.png</code>)<br>
+    shots: <code>shots/</code> (rest and active, 1440x900) · verify: <code>node sketches/session-sidebar-top/verify.mjs</code> · notes: <code>README.md</code> · palette + geometry from sketches/session-citizens/final-a-sessions.html
+  </footer>
+</main>
+</body></html>

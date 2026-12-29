@@ -11,7 +11,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/gui_section.dart' show GuiSection, kSectionRoutes;
 import 'package:meept_ui/features/home/gui_shell.dart'
-    show GuiShell, kContextColumnWidth;
+    show GuiShell, kContextColumnWidth, kContextDrawerSlotKey;
 import 'package:meept_ui/features/home/widgets/change_card.dart';
 import 'package:meept_ui/features/home/widgets/gui_footer.dart'
     show footerTurnSummary;
@@ -134,11 +134,38 @@ Session _session(
   archived: archived,
 );
 
+/// Stand-in composer for the C3 non-overlap pin: sits in the centre pane with
+/// the same 16px side insets the real composer uses, and carries the composer
+/// control keys from C2.
+Widget _composerBody() => Stack(
+  children: [
+    Positioned(
+      left: 16,
+      right: 16,
+      bottom: 16,
+      height: 120,
+      child: Container(
+        key: const ValueKey('composer'),
+        child: const Row(
+          children: [
+            SizedBox(key: ValueKey('composer-steer'), width: 30, height: 30),
+            SizedBox(width: 4),
+            SizedBox(key: ValueKey('composer-verbose'), width: 30, height: 30),
+            SizedBox(width: 4),
+            SizedBox(key: ValueKey('composer-tts'), width: 30, height: 30),
+          ],
+        ),
+      ),
+    ),
+  ],
+);
+
 Future<ProviderContainer> _pumpShell(
   WidgetTester tester, {
   Session? session,
   bool stubDrawer = true,
   _FakeClient? client,
+  Widget? body,
 }) async {
   tester.view.physicalSize = const Size(1440, 900);
   tester.view.devicePixelRatio = 1.0;
@@ -151,7 +178,7 @@ Future<ProviderContainer> _pumpShell(
         path: kSectionRoutes[GuiSection.chat]!,
         builder: (_, __) => GuiShell(
           section: GuiSection.chat,
-          body: const SizedBox.shrink(),
+          body: body ?? const SizedBox.shrink(),
           column: const SizedBox.shrink(),
           drawer: stubDrawer ? const SizedBox.shrink() : null,
         ),
@@ -419,39 +446,135 @@ void main() {
         expect(closeSize.height, greaterThanOrEqualTo(44));
         expect(closeSize.height, lessThanOrEqualTo(48));
 
-        // Session-column collapse strip: 44 hit width, 18 visual width,
-        // pinned at the column edge.
+        // C3: session-column collapse strip is a 22px hit strip with a 12px
+        // visual, tucked inside the session column so it never reaches the
+        // centre pane.
         final collapse = find.byKey(const ValueKey('session-column-collapse'));
         expect(collapse, findsOneWidget);
         final collapseRect = tester.getRect(collapse);
-        expect(collapseRect.width, greaterThanOrEqualTo(44));
-        expect(collapseRect.left, kRailWidthExpanded + kContextColumnWidth);
+        expect(collapseRect.width, 22);
+        expect(
+          collapseRect.right,
+          lessThanOrEqualTo(kRailWidthExpanded + kContextColumnWidth),
+          reason: 'the collapse strip must sit inside the session column',
+        );
         final collapseVisual = find.descendant(
           of: collapse,
           matching: find.byType(Container),
         );
-        expect(tester.getSize(collapseVisual.first).width, 18);
+        expect(tester.getSize(collapseVisual.first).width, 12);
 
-        // Tap drawer close -> reopen strip appears with 44 hit width and an
-        // 18px visual strip hugging the right edge.
+        // C3: with the drawer open a drawer collapse strip sits at the
+        // drawer slot's left edge (22 hit / 12 visual).
+        final drawerCollapse = find.byKey(
+          const ValueKey('context-drawer-collapse'),
+        );
+        expect(drawerCollapse, findsOneWidget);
+        final drawerCollapseRect = tester.getRect(drawerCollapse);
+        expect(drawerCollapseRect.width, 22);
+        expect(
+          drawerCollapseRect.left,
+          tester.getRect(find.byKey(kContextDrawerSlotKey)).left,
+          reason: 'the drawer collapse strip hugs the drawer slot left edge',
+        );
+        final drawerCollapseVisual = find.descendant(
+          of: drawerCollapse,
+          matching: find.byType(Container),
+        );
+        expect(tester.getSize(drawerCollapseVisual.first).width, 12);
+
+        // Tap drawer close -> reopen strip appears with 22 hit width and a
+        // 12px visual strip hugging the right edge.
         await tester.tap(close);
         await tester.pump();
         final reopen = find.byKey(const ValueKey('context-drawer-reopen'));
         expect(reopen, findsOneWidget);
         final reopenRect = tester.getRect(reopen);
-        expect(reopenRect.width, greaterThanOrEqualTo(44));
+        expect(reopenRect.width, 22);
         expect(reopenRect.right, 1440);
         final reopenVisual = tester.getRect(
           find.descendant(of: reopen, matching: find.byType(Container)).first,
         );
-        expect(reopenVisual.width, 18);
+        expect(reopenVisual.width, 12);
         expect(reopenVisual.right, reopenRect.right);
-        // The widened hit area still opens the drawer on tap.
+        // The narrowed hit area still opens the drawer on tap.
         await tester.tap(reopen);
         await tester.pump();
         expect(find.byKey(const ValueKey('drawer-close')), findsOneWidget);
       },
     );
+
+    testWidgets('C3: no collapse strip overlaps the composer or its controls', (
+      tester,
+    ) async {
+      await _pumpShell(tester, body: _composerBody(), stubDrawer: false);
+
+      expect(find.byKey(const ValueKey('composer')), findsOneWidget);
+      final composerRect = tester.getRect(
+        find.byKey(const ValueKey('composer')),
+      );
+      final controlRects = <String, Rect>{
+        for (final key in const [
+          'composer-steer',
+          'composer-verbose',
+          'composer-tts',
+        ])
+          if (find.byKey(ValueKey(key)).evaluate().isNotEmpty)
+            key: tester.getRect(find.byKey(ValueKey(key))),
+      };
+      const stripKeys = [
+        'session-column-collapse',
+        'session-column-reopen',
+        'context-drawer-reopen',
+        'context-drawer-collapse',
+      ];
+
+      void expectNoOverlap(String phase) {
+        for (final key in stripKeys) {
+          final finder = find.byKey(ValueKey(key));
+          for (var i = 0; i < finder.evaluate().length; i++) {
+            final rect = tester.getRect(finder.at(i));
+            expect(
+              rect.overlaps(composerRect),
+              isFalse,
+              reason: '$key ($rect) overlaps composer ($composerRect) [$phase]',
+            );
+            for (final entry in controlRects.entries) {
+              expect(
+                rect.overlaps(entry.value),
+                isFalse,
+                reason:
+                    '$key ($rect) overlaps ${entry.key} (${entry.value}) '
+                    '[$phase]',
+              );
+            }
+          }
+        }
+      }
+
+      // Drawer open: session-column-collapse + context-drawer-collapse.
+      expectNoOverlap('drawer open');
+
+      // Drawer closed: session-column-collapse + context-drawer-reopen.
+      await tester.tap(find.byKey(const ValueKey('drawer-close')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('context-drawer-reopen')),
+        findsOneWidget,
+      );
+      expectNoOverlap('drawer closed');
+
+      // Column closed: session-column-reopen + context-drawer-reopen.
+      await tester.tap(find.byKey(const ValueKey('context-drawer-reopen')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('session-column-collapse')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('session-column-reopen')),
+        findsOneWidget,
+      );
+      expectNoOverlap('column closed');
+    });
 
     testWidgets('change-card option rows have a 44px hit target', (
       tester,

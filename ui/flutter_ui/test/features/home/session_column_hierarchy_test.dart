@@ -520,4 +520,134 @@ void main() {
       );
     });
   });
+
+  group('C4 compact header (count badge removed, filter popover, lanes)', () {
+    testWidgets('header renders no session count badge (C4)', (tester) async {
+      tester.view.physicalSize = const Size(480, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      // Five sessions: the old badge rendered an exact `5` text in the header.
+      await _pumpColumn(tester, sessions: hierarchySessions());
+
+      final column = find.byKey(const ValueKey('session-column'));
+      expect(column, findsOneWidget);
+      expect(
+        find.descendant(of: column, matching: find.text('5')),
+        findsNothing,
+        reason: 'the session count badge is removed from the header (C4)',
+      );
+    });
+
+    testWidgets('filter button opens one popover with status, origin and '
+        'grouping controls (C4)', (tester) async {
+      tester.view.physicalSize = const Size(480, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await _pumpColumn(tester, sessions: hierarchySessions());
+
+      final filterButton = find.byKey(const ValueKey('session-filter-button'));
+      expect(
+        filterButton,
+        findsOneWidget,
+        reason: 'the compact header exposes one filter button',
+      );
+
+      // Filter controls are disclosed by the button, not stacked in the
+      // header at rest.
+      expect(find.text('needs review'), findsNothing);
+      expect(find.byKey(const ValueKey('session-origin-filter')), findsNothing);
+      expect(find.byKey(const ValueKey('session-grouping')), findsNothing);
+
+      final size = tester.getSize(filterButton);
+      expect(size.width, greaterThanOrEqualTo(44));
+      expect(size.height, greaterThanOrEqualTo(44));
+
+      await tester.tap(filterButton);
+      await tester.pumpAndSettle();
+
+      // Status options.
+      expect(find.text('all'), findsWidgets);
+      expect(find.text('active'), findsWidgets);
+      expect(find.text('needs review'), findsWidgets);
+      // Origin and grouping controls live in the same popover.
+      expect(
+        find.byKey(const ValueKey('session-origin-filter')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('session-grouping')), findsOneWidget);
+    });
+
+    testWidgets('header at rest is <=64px tall (tabs row to first session '
+        'row)', (tester) async {
+      tester.view.physicalSize = const Size(480, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await _pumpColumn(tester, sessions: hierarchySessions());
+
+      final tabsRow = find.byKey(const ValueKey('session-lane-sessions'));
+      expect(tabsRow, findsOneWidget);
+      // Gate addendum 2026-12-29: measure the HEADER (tabs row top to filter
+      // row bottom), not to the first session row - the project group header
+      // (>=44px tap target + padding) is not part of the header. Assertions on
+      // the numbers are unchanged.
+      final filterRow = find.byKey(const ValueKey('session-filter-button'));
+      expect(filterRow, findsOneWidget);
+      final height =
+          tester.getRect(filterRow).bottom - tester.getRect(tabsRow).top;
+      expect(
+        height,
+        lessThanOrEqualTo(64),
+        reason:
+            'header at rest is the tabs row plus one compact filter row '
+            '(got $height px)',
+      );
+    });
+
+    testWidgets('lane tabs render only when grouping is three lanes (C4)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(480, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final container = await _pumpColumn(
+        tester,
+        sessions: hierarchySessions(),
+      );
+
+      // Default identity feed: no lane tab row.
+      expect(find.byKey(const ValueKey('session-lane-tabs')), findsNothing);
+      expect(find.byKey(const ValueKey('session-lane-projects')), findsNothing);
+
+      // Three lanes: row appears with the three lane keys.
+      container.read(sessionColumnModeProvider.notifier).state =
+          SessionColumnMode.lanes;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('session-lane-tabs')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('session-lane-projects')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('session-lane-employees')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('session-lane-agents')), findsOneWidget);
+
+      // Project only: the row hides again.
+      container.read(sessionColumnModeProvider.notifier).state =
+          SessionColumnMode.projectOnly;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('session-lane-tabs')), findsNothing);
+      expect(find.byKey(const ValueKey('session-lane-projects')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('session-lane-employees')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('session-lane-agents')), findsNothing);
+    });
+  });
 }

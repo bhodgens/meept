@@ -803,6 +803,10 @@ void main() {
       await _pumpColumn(tester, sessions: [_session('s1')], client: client);
       final nBefore = client.originParams.length;
 
+      // Header rework 2026-12-29 (C4): the origin control lives in the filter popover.
+      await tester.tap(find.byKey(const ValueKey('session-filter-button')));
+      await tester.pumpAndSettle();
+
       final trigger = find.byKey(const ValueKey('session-origin-filter'));
       expect(trigger, findsOneWidget);
 
@@ -1103,6 +1107,23 @@ void main() {
         find.byKey(const ValueKey('session-search')),
         reason: 'header search',
       );
+      expectMinTapTarget(
+        tester,
+        find.byKey(const ValueKey('session-new')),
+        reason: 'header new session',
+      );
+      expectMinTapTarget(
+        tester,
+        find.byKey(const ValueKey('session-column-collapse')),
+        reason: 'header collapse',
+      );
+      final filterButton = find.byKey(const ValueKey('session-filter-button'));
+      expect(
+        filterButton,
+        findsOneWidget,
+        reason: 'the compact header filter trigger exists (C4)',
+      );
+      expectMinTapTarget(tester, filterButton, reason: 'header filter button');
     });
 
     testWidgets('session column renders no explicit type below 11px (UX-12)', (

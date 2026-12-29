@@ -1141,7 +1141,7 @@ void main() {
           size: const Size(900, 760),
         );
 
-        await tester.tap(find.text('steer'));
+        await tester.tap(find.byKey(const ValueKey('composer-steer')));
         await pumpQaFrames(tester);
         expect(env.container.read(statusMessageProvider), 'steer mode: on');
 
@@ -1217,16 +1217,26 @@ void main() {
           size: const Size(900, 760),
         );
 
-        expect(find.text('verbose:normal'), findsOneWidget);
-        await tester.tap(find.text('verbose:normal'));
+        String verboseTip() {
+          final tip = tester.widget<Tooltip>(
+            find.ancestor(
+              of: find.byKey(const ValueKey('composer-verbose')),
+              matching: find.byType(Tooltip),
+            ),
+          );
+          return tip.message ?? '';
+        }
+
+        expect(verboseTip(), contains('reply verbosity: normal'));
+        await tester.tap(find.byKey(const ValueKey('composer-verbose')));
         await pumpQaFrames(tester);
-        expect(find.text('verbose:verbose'), findsOneWidget);
+        expect(verboseTip(), contains('reply verbosity: verbose'));
         expect(env.container.read(statusMessageProvider), 'verbosity: verbose');
         expect(env.container.read(verbosityProvider), 2);
 
-        await tester.tap(find.text('verbose:verbose'));
+        await tester.tap(find.byKey(const ValueKey('composer-verbose')));
         await pumpQaFrames(tester);
-        expect(find.text('verbose:quiet'), findsOneWidget);
+        expect(verboseTip(), contains('reply verbosity: quiet'));
         expect(env.container.read(statusMessageProvider), 'verbosity: quiet');
         expect(env.container.read(verbosityProvider), 0);
         await _flushStatusTimer(tester);
@@ -1243,13 +1253,13 @@ void main() {
         size: const Size(900, 760),
       );
 
-      await tester.tap(find.text('tts'));
+      await tester.tap(find.byKey(const ValueKey('composer-tts')));
       await pumpQaFrames(tester);
       expect(env.container.read(ttsProvider), TtsState.idle);
       expect(env.container.read(ttsProvider.notifier).enabled, isTrue);
       expect(env.container.read(statusMessageProvider), 'tts: on');
 
-      await tester.tap(find.text('tts'));
+      await tester.tap(find.byKey(const ValueKey('composer-tts')));
       await pumpQaFrames(tester);
       expect(env.container.read(ttsProvider.notifier).enabled, isFalse);
       expect(env.container.read(statusMessageProvider), 'tts: off');
@@ -1382,8 +1392,13 @@ void main() {
         await pumpQaFrames(tester);
         expect(env.container.read(activeSessionProvider)?.id, 'qa-chat-short');
 
+        // Header rework 2026-12-29 (C4): the status filter lives in the popover.
+        await tester.tap(find.byKey(const ValueKey('session-filter-button')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('session-filter-active')));
         await pumpQaFrames(tester);
+        await tester.tap(find.byKey(const ValueKey('session-filter-close')));
+        await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('session-row-qa-chat-short')),
           findsOneWidget,
@@ -1466,10 +1481,14 @@ void main() {
           findsNothing,
         );
 
-        // Narrow to human: the fetch is narrowed server-side.
+        // Narrow to human: the fetch is narrowed server-side. Header rework
+        // 2026-12-29 (C4): the origin control lives in the filter popover.
+        await tester.tap(find.byKey(const ValueKey('session-filter-button')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('session-origin-filter')));
         await pumpQaFrames(tester);
         await tester.tap(find.text('origin: human').last);
+        await tester.pumpAndSettle();
         await pumpQaFrames(tester, frames: 8);
         expect(env.client.originCalls, contains('tui,cli,gui'));
         expect(
@@ -1477,10 +1496,18 @@ void main() {
           findsNothing,
         );
 
+        // Close the popover (a nested origin menu selection keeps it open),
+        // then reopen for the second selection.
+        await tester.tap(find.byKey(const ValueKey('session-filter-close')));
+        await tester.pumpAndSettle();
+
         // Back to all: refetches everything; voice stays out of the column.
+        await tester.tap(find.byKey(const ValueKey('session-filter-button')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('session-origin-filter')));
         await pumpQaFrames(tester);
         await tester.tap(find.text('origin: all').last);
+        await tester.pumpAndSettle();
         await pumpQaFrames(tester, frames: 8);
         expect(
           find.byKey(const ValueKey('session-row-qa-chat-long')),
@@ -1501,10 +1528,16 @@ void main() {
       'needs review filter shows the session with staged pending changes',
       (tester) async {
         await _pumpColumn(tester);
+        // Header rework 2026-12-29 (C4): filters live in the filter popover.
+        await tester.tap(find.byKey(const ValueKey('session-filter-button')));
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('session-filter-needs-review')),
         );
         await tester.pump();
+        // Dismiss the popover so the list is unobstructed.
+        await tester.tap(find.byKey(const ValueKey('session-filter-close')));
+        await tester.pumpAndSettle();
         // Staggered pending-changes timers resolve within ~4.5s.
         await tester.pump(const Duration(seconds: 5));
         await pumpQaFrames(tester, frames: 8);

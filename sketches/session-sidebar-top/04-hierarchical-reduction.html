@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>04 · hierarchical reduction · meept session column top</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#000;--surface:#1A1A1A;--alt:#2A2A2A;--border:#333;--text:#E0E0E0;--muted:#8A93A3;
+  --primary:#FF6600;--pdim:#CC5500;--pglow:#FFAA33;--ok:#00FFAA;--warn:#FFCC00;--err:#FF3366}
+body{background:#050403;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Source Code Pro",Menlo,monospace;font-size:12px;line-height:1.35;-webkit-font-smoothing:antialiased}
+.strip{height:30px;display:flex;align-items:center;gap:12px;padding:0 12px;background:#120d08;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted)}
+.strip b{color:var(--primary);font-weight:600}
+.strip .stance{color:var(--text)}
+.strip .right{margin-left:auto;font-size:10.5px}
+.page{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:26px;padding:18px;max-width:1060px;margin:0 auto;align-items:start}
+h1{font-size:15px;font-weight:600;margin:2px 0 7px}
+h1 .num{color:var(--primary);font-family:"Source Code Pro",Menlo,monospace;margin-right:8px}
+.principle{font-size:12px;margin-bottom:13px;max-width:640px}
+.pc{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:640px}
+.pc h3{font-size:10px;font-weight:600;color:var(--muted);letter-spacing:.6px;margin-bottom:4px}
+.pc ul{list-style:none}
+.pc li{font-size:11px;color:var(--muted);padding-left:10px;position:relative;margin-bottom:3px}
+.pc li:before{content:"-";position:absolute;left:0;color:var(--border)}
+.demo{margin-top:15px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.demo span{font-size:10px;color:var(--muted);letter-spacing:.5px}
+.dbtn{font-family:inherit;font-size:11px;background:transparent;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:3px 8px;cursor:pointer}
+.dbtn:hover{border-color:var(--primary);color:var(--primary)}
+.dbtn.on{border-color:var(--primary);color:var(--primary);background:rgba(255,102,0,.12)}
+.state{margin-top:9px;font-size:10.5px;color:var(--muted);font-family:"Source Code Pro",Menlo,monospace}
+.state b{color:var(--primary);font-weight:600}
+.note{margin-top:15px;font-size:10.5px;color:var(--muted);max-width:640px;border-top:1px solid var(--border);padding-top:10px}
+.stage{width:288px}
+/* column */
+.col{width:288px;height:600px;background:#0b0907;border:1px solid var(--border);border-radius:4px;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.col.collapsed{width:30px;align-items:center;padding-top:8px}
+.collapse-reopen{background:transparent;border:1px solid var(--border);border-radius:3px;color:var(--muted);font-family:inherit;font-size:11px;padding:4px 2px;cursor:pointer}
+.collapse-reopen:hover{border-color:var(--primary);color:var(--primary)}
+.hdwrap{position:relative;flex:none}
+.hd{display:flex;align-items:center;gap:2px;padding:8px 8px 4px 12px}
+.tab{background:transparent;border:0;border-bottom:1.5px solid transparent;font-family:inherit;font-size:11px;letter-spacing:.4px;color:var(--muted);padding:3px 4px 6px;cursor:pointer}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--primary);border-bottom-color:var(--primary);font-weight:600}
+.tab .n{color:var(--muted);font-weight:400;font-size:10px;margin-left:4px}
+.tab.on .n{color:var(--primary)}
+.hd .grow{flex:1}
+.ic{display:flex;align-items:center;justify-content:center;width:24px;height:24px;background:transparent;border:0;border-radius:4px;color:var(--primary);cursor:pointer}
+.ic:hover{background:var(--alt)}
+.collbtn{background:transparent;border:0;color:var(--muted);font-family:inherit;font-size:11px;font-weight:600;padding:3px 6px;cursor:pointer}
+.collbtn:hover{color:var(--primary)}
+.frow{display:flex;align-items:center;gap:4px;padding:0 8px 2px 9px}
+.txtab{background:transparent;border:0;border-bottom:1.5px solid transparent;font-family:inherit;font-size:11px;color:var(--muted);padding:3px 4px 4px;cursor:pointer}
+.txtab:hover{color:var(--text)}
+.txtab.on{color:var(--primary);border-bottom-color:var(--primary)}
+.frow .sp{flex:1}
+.ovf{position:relative;background:transparent;border:0;border-radius:4px;color:var(--muted);font-family:inherit;font-size:13px;line-height:1;padding:2px 6px 4px;cursor:pointer}
+.ovf:hover{color:var(--primary);background:var(--alt)}
+.ovf.dotted:after{content:"";position:absolute;right:1px;top:2px;width:5px;height:5px;border-radius:50%;background:var(--primary)}
+.lanes{display:flex;gap:10px;padding:0 10px 4px 12px;border-bottom:1px solid var(--border)}
+.lane{background:transparent;border:0;border-bottom:1.5px solid transparent;font-family:inherit;font-size:11px;color:var(--muted);padding:2px 1px 3px;cursor:pointer}
+.lane:hover{color:var(--text)}
+.lane.on{color:var(--primary);border-bottom-color:var(--primary)}
+.rule{border-bottom:1px solid var(--border)}
+.menu{position:absolute;right:8px;top:100%;margin-top:-3px;width:206px;background:var(--alt);border:1px solid var(--border);border-radius:5px;padding:8px;z-index:6;box-shadow:0 10px 24px rgba(0,0,0,.65)}
+.menu-hd{display:flex;align-items:center;margin-bottom:6px}
+.menu-hd span{font-size:10px;letter-spacing:.6px;color:var(--muted)}
+.menu-hd .x{margin-left:auto;background:transparent;border:0;color:var(--muted);font-family:inherit;font-size:13px;line-height:1;cursor:pointer;padding:2px 4px}
+.menu-hd .x:hover{color:var(--text)}
+.sec{margin-bottom:7px}
+.sec h4{font-size:10px;font-weight:600;color:var(--muted);letter-spacing:.5px;margin-bottom:4px}
+.opts{display:flex;flex-wrap:wrap;gap:4px}
+.opt{background:transparent;border:1px solid var(--border);border-radius:9px;font-family:inherit;font-size:11px;color:var(--text);padding:2px 8px;cursor:pointer}
+.opt:hover{border-color:var(--primary);color:var(--primary)}
+.opt.on{border-color:var(--primary);color:var(--primary);background:rgba(255,102,0,.12)}
+.menu-ft{border-top:1px solid var(--border);padding-top:6px;margin-top:2px;display:flex;justify-content:space-between;font-size:10px;color:var(--muted)}
+.menu-ft button{background:transparent;border:0;color:var(--primary);font-family:inherit;font-size:10.5px;cursor:pointer;padding:0}
+.list{flex:1;overflow:auto}
+.row{display:flex;align-items:center;gap:8px;height:46px;padding:0 4px 0 9px;border-left:3px solid transparent;cursor:pointer}
+.row:hover{background:var(--alt)}
+.row.sel{background:var(--alt);border-left-color:var(--primary)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--muted);flex:none}
+.dot.run{background:var(--ok)}
+.dot.err{background:var(--err)}
+.r-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.r-top{display:flex;align-items:center;gap:5px;min-width:0}
+.r-title{font-size:11.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-meta{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{font-size:10px;border-radius:3px;padding:1px 4px;white-space:nowrap;border:1px solid var(--border);color:var(--muted);flex:none}
+.tag-employee{color:var(--pglow);border-color:rgba(255,170,51,.35);background:rgba(255,170,51,.12)}
+.tag-agent{color:var(--primary);border-color:rgba(255,102,0,.4);background:rgba(255,102,0,.12)}
+.arch{font-size:10.5px;font-style:italic;color:var(--muted);flex:none}
+.empty{padding:18px 12px;font-size:11px;color:var(--muted)}
+.colls{border-bottom:1px solid var(--border);padding:6px 0 4px}
+.colls h4{font-size:10px;color:var(--muted);letter-spacing:.5px;padding:2px 12px 4px}
+.coll-item{display:flex;width:100%;align-items:center;gap:8px;background:transparent;border:0;color:var(--text);font-family:inherit;font-size:11px;padding:4px 12px;cursor:pointer;text-align:left}
+.coll-item:hover{background:var(--alt)}
+.coll-item .n{margin-left:auto;color:var(--muted);font-size:10.5px}
+.toast{position:absolute;left:8px;right:8px;bottom:8px;background:var(--alt);border:1px solid var(--border);border-radius:4px;padding:5px 8px;font-size:10.5px;color:var(--muted);z-index:7}
+</style></head>
+<body>
+<div class="strip">
+  <b>V4</b><span class="stance">hierarchical reduction - remove levels, not controls: count inside the tab label, status as inline text tabs, origin and grouping in one overflow.</span>
+  <span class="right">meept ui · session column 288</span>
+</div>
+<div class="page">
+  <section class="brief">
+    <h1><span class="num">04</span>hierarchical reduction</h1>
+    <p class="principle">Remove levels instead of controls: fold the count into the view tab label, keep status as quiet inline text tabs, move the rare origin and grouping controls into one overflow menu, and render the lane tabs inline only when grouping is three lanes.</p>
+    <div class="pc">
+      <div><h3>pros</h3><ul>
+        <li>The count badge row disappears completely: sessions 50 carries the count in the label.</li>
+        <li>Status stays one click and drops from three bordered pills to three plain words.</li>
+        <li>Origin and grouping stop occupying a permanent row; the overflow gets an orange dot when either is non-default.</li>
+        <li>2 rows at rest; the lane row appears only in lanes mode, where it is real navigation.</li>
+      </ul></div>
+      <div><h3>costs</h3><ul>
+        <li>Origin and grouping are hidden behind ⋯, the least discoverable of the four options.</li>
+        <li>Two idioms in one header (text tabs plus a menu) and the overflow needs a tooltip to name itself.</li>
+        <li>Header height still changes when three lanes turns on.</li>
+        <li>Plain text status tabs have a ~20px hit height; the pills today are taller.</li>
+      </ul></div>
+    </div>
+    <div class="demo">
+      <span>demo state</span>
+      <button class="dbtn" id="demoRest" data-act="demo:rest">rest</button>
+      <button class="dbtn" id="demoActive" data-act="demo:active">filter active</button>
+    </div>
+    <p class="state" id="stateLine"></p>
+    <p class="note">Read from session_column.dart at HEAD: the count badge is a separate bordered Container beside a Spacer, the lane tabs (projects | employees | agents) are their own row under the grouping dropdown, and the grouping row is a Text label plus an Expanded dropdown. The mock dataset holds 10 of 50 sessions; an active filter narrows the visible rows.</p>
+  </section>
+  <div class="stage">
+    <div class="col" id="col"></div>
+  </div>
+</div>
+<script>
+const TOTAL = 50;
+const ICON = {
+  search: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 14 14"/></svg>',
+  plus: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10"/></svg>'
+};
+const SESSIONS = [
+  {id:'s1', title:'fix session column grouping', meta:'18 msgs · 12m', origin:'cli', active:true, review:true, lane:'projects'},
+  {id:'s2', title:'consolidation wave A review', meta:'40 msgs · 1h', origin:'gui', active:true, review:true, lane:'projects', coll:['sidebar work']},
+  {id:'s3', title:'delegate · explore · repo map', meta:'9 msgs · 2h', origin:'cli', active:true, review:true, lane:'projects', dot:'run'},
+  {id:'s4', title:'nightly triage', meta:'3 msgs · 6h', origin:'agent', active:true, lane:'agents', dot:'run'},
+  {id:'s5', title:'weekly memo', meta:'5 msgs · 1d', origin:'employee', review:true, lane:'employees'},
+  {id:'s6', title:'standing chat · eve', meta:'2 msgs · 25m', origin:'employee', lane:'employees'},
+  {id:'s7', title:'agent child · repo map', meta:'3 msgs · 40m', origin:'agent', lane:'agents', dot:'err'},
+  {id:'s8', title:'merge window · 20261229', meta:'11 msgs · 3d', origin:'tui', lane:'projects'},
+  {id:'s9', title:'plan tree · session fidelity', meta:'7 msgs · 4d', origin:'cli', archived:true, lane:'projects'},
+  {id:'s10', title:'audit sweep · gui tokens', meta:'22 msgs · 6h', origin:'gui', lane:'projects', coll:['release']}
+];
+const STATUS = ['all', 'active', 'needs review'];
+const ORIGINS = ['all', 'human', 'voice', 'employee', 'agent', 'other'];
+const GROUPINGS = ['identity feed', 'three lanes', 'project only'];
+const LANES = ['projects', 'employees', 'agents'];
+const S = {view:'sessions', status:'all', origin:'all', grouping:'identity feed', lane:'projects', open:false, sel:'s1', collapsed:false, toast:''};
+
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function isHuman(o){ return ['tui','cli','gui'].indexOf(o) >= 0; }
+function visible(){
+  return SESSIONS.filter(function(s){
+    if (S.status === 'active' && !s.active) return false;
+    if (S.status === 'needs review' && !s.review) return false;
+    if (S.origin !== 'all') {
+      if (S.origin === 'human') { if (!isHuman(s.origin)) return false; }
+      else if (s.origin !== S.origin) return false;
+    }
+    if (S.grouping === 'three lanes' && s.lane !== S.lane) return false;
+    return true;
+  });
+}
+function isDefault(){ return S.status === 'all' && S.origin === 'all' && S.grouping === 'identity feed' && S.lane === 'projects'; }
+function hiddenActive(){ return S.origin !== 'all' || S.grouping !== 'identity feed'; }
+
+function rowHtml(s){
+  const chip = (s.origin && !isHuman(s.origin)) ? '<span class="tag tag-' + s.origin + '">' + s.origin + '</span>' : '';
+  const coll = (s.coll || []).map(function(c){ return '<span class="tag">' + esc(c) + '</span>'; }).join('');
+  const arch = s.archived ? '<span class="arch">archived</span>' : '';
+  return '<div class="row' + (s.id === S.sel ? ' sel' : '') + '" data-act="sel:' + s.id + '">' +
+    '<span class="dot ' + (s.dot || '') + '"></span>' +
+    '<div class="r-body"><div class="r-top"><span class="r-title">' + esc(s.title) + '</span>' + coll + arch + chip + '</div>' +
+    '<div class="r-meta">' + esc(s.meta) + '</div></div></div>';
+}
+
+function opts(kind, list, current){
+  return list.map(function(v){
+    return '<button class="opt' + (v === current ? ' on' : '') + '" data-act="' + kind + ':' + v + '">' + esc(v) + '</button>';
+  }).join('');
+}
+
+function menuHtml(){
+  if (!S.open || S.view !== 'sessions') return '';
+  return '<div class="menu" role="dialog" aria-label="more filters">' +
+    '<div class="menu-hd"><span>more filters</span><button class="x" data-act="close" aria-label="close more filters">×</button></div>' +
+    '<div class="sec"><h4>origin</h4><div class="opts">' + opts('origin', ORIGINS, S.origin) + '</div></div>' +
+    '<div class="sec"><h4>grouping</h4><div class="opts">' + opts('grouping', GROUPINGS, S.grouping) + '</div></div>' +
+    '<div class="menu-ft"><span>' + visible().length + ' of ' + TOTAL + ' sessions</span><button data-act="reset">reset</button></div>' +
+    '</div>';
+}
+
+function lanesHtml(){
+  if (S.grouping !== 'three lanes' || S.view !== 'sessions') return '';
+  return '<div class="lanes" role="tablist" aria-label="lane">' + LANES.map(function(v){
+    return '<button class="lane' + (S.lane === v ? ' on' : '') + '" data-act="lane:' + v + '" role="tab" aria-selected="' + (S.lane === v) + '">' + esc(v) + '</button>';
+  }).join('') + '</div>';
+}
+
+function topHtml(){
+  return '<div class="hdwrap">' +
+    '<div class="hd">' +
+      '<button class="tab' + (S.view === 'sessions' ? ' on' : '') + '" data-act="view:sessions">sessions<span class="n">' + TOTAL + '</span></button>' +
+      '<button class="tab' + (S.view === 'collections' ? ' on' : '') + '" data-act="view:collections">collections</button>' +
+      '<span class="grow"></span>' +
+      '<button class="ic" data-act="search" aria-label="search sessions" title="search sessions">' + ICON.search + '</button>' +
+      '<button class="ic" data-act="new" aria-label="new session" title="new session">' + ICON.plus + '</button>' +
+      '<button class="collbtn" data-act="collapse" aria-label="collapse sessions sidebar" title="collapse sessions sidebar">&lt;&lt;</button>' +
+    '</div>' +
+    (S.view === 'sessions' ? '<div class="frow">' + STATUS.map(function(v){
+        return '<button class="txtab' + (S.status === v ? ' on' : '') + '" data-act="status:' + v + '" aria-pressed="' + (S.status === v) + '">' + esc(v) + '</button>';
+      }).join('') +
+      '<span class="sp"></span>' +
+      '<button class="ovf' + (hiddenActive() ? ' dotted' : '') + '" data-act="open" aria-label="more filters" title="more filters: origin, grouping">⋯</button>' +
+    '</div>' + lanesHtml() : '') +
+    menuHtml() +
+  '</div>';
+}
+
+function collsHtml(){
+  return '<div class="colls"><h4>collections</h4>' +
+    '<button class="coll-item" data-act="noop"><span>sidebar work</span><span class="n">6</span></button>' +
+    '<button class="coll-item" data-act="noop"><span>release</span><span class="n">4</span></button></div>';
+}
+
+function render(){
+  const col = document.getElementById('col');
+  if (S.collapsed) {
+    col.className = 'col collapsed';
+    col.innerHTML = '<button class="collapse-reopen" data-act="collapse" aria-label="reopen sessions sidebar" title="reopen sessions sidebar">&gt;&gt;</button>';
+  } else {
+    col.className = 'col';
+    const rows = visible();
+    const list = rows.length ? rows.map(rowHtml).join('') : '<div class="empty">no sessions match these filters</div>';
+    col.innerHTML = topHtml() +
+      (S.view === 'collections' ? collsHtml() : '') +
+      '<div class="list' + (S.view === 'sessions' && S.grouping !== 'three lanes' && S.open === false ? ' rule' : '') + '" id="list">' + list + '</div>' +
+      (S.toast ? '<div class="toast">' + esc(S.toast) + '</div>' : '');
+  }
+  const sl = document.getElementById('stateLine');
+  if (sl) sl.innerHTML = '<b>state</b> view=' + S.view + ' · status=' + S.status + ' · origin=' + S.origin +
+    ' · grouping=' + S.grouping + ' · lane=' + (S.grouping === 'three lanes' ? S.lane : '-') +
+    ' · showing ' + visible().length + ' of ' + TOTAL + (S.open ? ' · overflow open' : '');
+  document.getElementById('demoRest').className = 'dbtn' + (S.view === 'sessions' && isDefault() && !S.open ? ' on' : '');
+  document.getElementById('demoActive').className = 'dbtn' + (S.status === 'needs review' ? ' on' : '');
+}
+
+function act(a){
+  if (a === 'open') { S.open = !S.open; S.toast = ''; }
+  else if (a === 'close') { S.open = false; }
+  else if (a === 'reset') { S.status = 'all'; S.origin = 'all'; S.grouping = 'identity feed'; S.lane = 'projects'; S.open = false; S.toast = ''; }
+  else if (a === 'demo:rest') { S.status = 'all'; S.origin = 'all'; S.grouping = 'identity feed'; S.lane = 'projects'; S.view = 'sessions'; S.open = false; S.toast = ''; }
+  else if (a === 'demo:active') { S.status = 'needs review'; S.origin = 'human'; S.grouping = 'three lanes'; S.lane = 'projects'; S.view = 'sessions'; S.open = false; S.toast = ''; }
+  else if (a.indexOf('view:') === 0) { S.view = a.slice(5); S.open = false; S.toast = ''; }
+  else if (a.indexOf('status:') === 0) { S.status = a.slice(7); S.open = false; }
+  else if (a.indexOf('origin:') === 0) { S.origin = a.slice(7); }
+  else if (a.indexOf('grouping:') === 0) { S.grouping = a.slice(9); }
+  else if (a.indexOf('lane:') === 0) { S.lane = a.slice(5); }
+  else if (a.indexOf('sel:') === 0) { S.sel = a.slice(4); S.toast = ''; }
+  else if (a === 'collapse') { S.collapsed = !S.collapsed; S.open = false; S.toast = ''; }
+  else if (a === 'search') { S.toast = 'stub: search sessions routes to /tools/search'; }
+  else if (a === 'new') { S.toast = 'stub: new session browser modal'; }
+  else if (a === 'noop') { S.toast = 'stub: opens the collection'; }
+  render();
+}
+
+document.addEventListener('click', function(e){
+  const el = e.target.closest('[data-act]');
+  if (el) { e.preventDefault(); act(el.getAttribute('data-act')); return; }
+  if (S.open && !e.target.closest('.menu')) { S.open = false; render(); }
+});
+render();
+</script>
+</body></html>
