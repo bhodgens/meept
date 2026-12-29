@@ -117,8 +117,8 @@ The terminal tool is not part of the GUI: there is no `/tools/terminal` route, n
 
 `/settings` renders inside the rail shell (`ui/flutter_ui/lib/features/settings/settings_page.dart` -> `settings_hub.dart`, wrapped in `ToolPanelShell`), so the rail, top bar and footer stay mounted. It replaces the retired single-scroll settings panel (legacy `settings_panel.dart` stays in the tree but is unmounted).
 
-- Left list: 9 high-level sections by name only — `connection`, `appearance`, `chat`, `speech`, `notifications`, `keybindings` (client.json5), `orchestrator`, `config files`, `users` (daemon).
-- Right pane: the selected section's topic cards (e.g. `appearance` -> palette, markdown rendering, chrome, timestamps) with Material switches, dropdowns and text fields. Dotted row keys auto-bind to the shared `clientConfigProvider` (`lib/providers/client_config_provider.dart`), which writes through `PATCH /api/v1/config/client`; orchestrator fields save through `PUT /api/v1/config/orchestrator`; `users` is read-only status.
+- Left list: 10 high-level sections by name only — `connection`, `appearance`, `chat`, `speech`, `notifications`, `keybindings` (client.json5), `orchestrator`, `session aging`, `config files`, `users` (daemon).
+- Right pane: the selected section's topic cards (e.g. `appearance` -> palette, markdown rendering, chrome, timestamps) with Material switches, dropdowns and text fields. Dotted row keys auto-bind to the shared `clientConfigProvider` (`lib/providers/client_config_provider.dart`), which writes through `PATCH /api/v1/config/client`; orchestrator fields save through `PUT /api/v1/config/orchestrator`; `session aging` reads and writes the daemon main config through `GET`/`POST /api/v1/config/main`; `users` is read-only status.
 - Tooltips: every row and its control carry plain-words help (`InfoTip` + `Tooltip` in `settings_row.dart`).
 - Hidden syntax: structured settings never render dotted keys, JSON5 snippets or patch text. Raw JSON5 appears only under `config files`, behind a collapsed `edit raw` disclosure (client.json5, models.json5, menubar.json5, meept.json5).
 - Save bar: appears only when the section has unsaved edits (`discard` / `save`); leaving with unsaved edits asks `discard and exit` through the open-panel exit guard. Back and esc return to the origin route.
@@ -129,6 +129,28 @@ Two client.json5 keys under the `appearance` -> `palette` topic:
 
 - `rendering.background_image` (bool, default `true`) — `show background image` switch; `false` renders the app without the background picture.
 - `rendering.background_image_file` (string, default `""` = bundled `gui-bg.png`) — `background image` select: built-in picture or `choose image file...`, which opens a path dialog and copies a png/jpg/webp into `~/.meept/backgrounds` (stored by file name). The select is disabled while the show switch is off; the `image path` row appears only after choosing a file (or when a custom file is already stored). `backgroundPrefsProvider` derives both values from the client config store and `BackgroundImage` honours them on every mount.
+
+#### Session aging card
+
+`session aging` is a daemon settings section (`ui/flutter_ui/lib/features/settings/settings_daemon_sections.dart`, body `SessionAgingCard` in `session_aging_card.dart`, key `session-aging-card`). It edits the global `[session.aging]` block of the daemon main config file and reads/writes it through the existing daemon-config HTTP surface: `GET /api/v1/config/main` (`{path, content, writable}`) to load and `POST /api/v1/config/main` (`{content: <json5 text>}`) to save. There is no config RPC; loopback hosts only.
+
+Controls (all lowercase, pinned keys):
+
+| key | control | label | config key |
+|-----|---------|-------|------------|
+| `session-aging-never-archive-hot` | switch | `keep collection members hot` (hint `never archive hot sessions`) | `session.aging.never_archive_hot` |
+| `session-aging-keep-hot-days` | number | `keep hot period` (hint `days after last activity`) | `session.aging.keep_hot_days` |
+| `session-aging-roll-together` | switch | `roll collection sessions together` | `session.aging.roll_together` |
+| `session-aging-grace-days` | number | `archived grace` (hint `days after last activity`) | `session.aging.grace_days` |
+| `session-aging-cold-grace-days` | number | `cold grace` (hint `days after last activity`) | `session.aging.cold_grace_days` |
+| `session-aging-interval-hours` | number | `check interval` (hint `hours`) | `session.aging.interval_hours` |
+| `session-aging-prune-instead-of-archive` | switch | `prune instead of archive` | `session.aging.prune_instead_of_archive` |
+| `session-aging-save` | button | `save` | writes the block |
+
+- Defaults when the `session.aging` block (or a key) is absent mirror the daemon: `keep_hot_days` 90, `never_archive_hot` on, `roll_together` on, `prune_instead_of_archive` off, `grace_days` 45, `cold_grace_days` 365, `interval_hours` 24. A missing `never_archive_hot` or `roll_together` reads as on.
+- `keep hot period` is disabled while `keep collection members hot` is on (collection members are never archived in that state).
+- Validation: the numeric fields must be whole numbers `>= 0`, and `archived grace` must be less than `cold grace`; an invalid value shows a visible error (`session-aging-error`) and blocks the save.
+- Save semantics: the card decodes the current main config with `decodeJson5Object` (`lib/features/settings/json5_ish.dart`), sets the seven `session.aging` keys (always writing explicit `true`/`false` for the two boolean toggles), preserves every other top-level block and every sibling key inside `session.aging` (`enabled`, `archive_dir`, `search_archives`, `auto_thaw`), and re-encodes the document as indented JSON text before `POST /api/v1/config/main`. That re-encode drops JSON5 comments; the `config files` section's raw `meept.json5` editor remains the comment-preserving path for hand edits. A 400 (daemon json5 rejection) or 403 (non-loopback / read-only file) surfaces the daemon message in the card. A read-only main config disables the save button and shows a notice.
 
 ### Composer mic (speech-to-text)
 
@@ -184,7 +206,18 @@ Mirrors the TUI's `d` / `shift+d` keys with pointer affordances. See [session.md
 
 ### Session origin filter + group modes (session-origin-views C4)
 
-The sessions view (`ui/flutter_ui/lib/features/sessions/sessions_list.dart`) carries a TUI-parity control row above the tree: an origin dropdown (key `session-origin-filter`) cycling `all / human / voice / employee / agent / other` — default `human` (origins `tui`/`cli`/`gui`) — and a group-mode dropdown (key `session-group-mode`) cycling `project / employee / agent`. Same semantics as the TUI (`docs/workflows/tui.md`): `human`/`voice`/`employee`/`agent` fetch server-side via `GET /api/v1/sessions?origin=a,b`; `all`/`other` fetch everything and `other` client-drops the known origins (`originQueryParam` / `sessionMatchesOriginFilter` in `session_notifier.dart`), keeping the TUI complement rule so mcp/telegram/daemon/legacy `''` rows land in `other`. Buckets are collapsible with namespaced collapse keys (`proj:`/`emp:`/`ag:` prefixes) so a bucket name cannot collide across group modes; each bucket shows the newest 20 (`bucketRowCap` in `session_tree.dart`) with a `show more (N)` tile that raises that bucket's slice by 20 per press, no refetch. Startup restore/auto-resume always scan an unfiltered `all`-origins fetch (`_sessionsForRestore` in `session_notifier.dart`) so the visible filter can never hide a session from restore. The `Session.origin` field is parsed from the API row (`api_models.dart`).
+The sessions view (`ui/flutter_ui/lib/features/home/widgets/session_column.dart`) carries a TUI-parity control row above the tree: an origin dropdown (key `session-origin-filter`) cycling `all / human / voice / employee / agent / other` — default `human` (origins `tui`/`cli`/`gui`) — and a group-mode dropdown (key `session-group-mode`) cycling `project / employee / agent`. Same semantics as the TUI (`docs/workflows/tui.md`): `human`/`voice`/`employee`/`agent` fetch server-side via `GET /api/v1/sessions?origin=a,b`; `all`/`other` fetch everything and `other` client-drops the known origins (`originQueryParam` / `sessionMatchesOriginFilter` in `session_notifier.dart`), keeping the TUI complement rule so mcp/telegram/daemon/legacy `''` rows land in `other`. Buckets are collapsible with namespaced collapse keys (`proj:`/`emp:`/`ag:` prefixes) so a bucket name cannot collide across group modes; each bucket shows the newest 20 (`bucketRowCap` in `session_tree.dart`) with a `show more (N)` tile that raises that bucket's slice by 20 per press, no refetch. Startup restore/auto-resume always scan an unfiltered `all`-origins fetch (`_sessionsForRestore` in `session_notifier.dart`) so the visible filter can never hide a session from restore. The `Session.origin` field is parsed from the API row (`api_models.dart`).
+
+### Sessions collections lane
+
+TUI-parity lane switch + collections list layered on the same session column (`ui/flutter_ui/lib/features/home/widgets/session_column.dart`, lane widgets in `collections_lane.dart`, dialog in `new_collection_dialog.dart`, model in `lib/models/collection.dart`). Backend: HTTP `/api/v1/session-collections` CRUD + member routes (RPC `session.collection.*`). All text lowercase.
+
+- Lane switch: `sessions` | `collections` in the column header (keys `session-lane-sessions`, `session-lane-collections`); the active lane is marked. Switching lane clears any collection filter.
+- Collections lane (key `collections-lane`): one row per collection (`collection-row-<id>`) showing the name, member count, and the derived retention state read live from the main config: `hot · never archived` when `session.aging.never_archive_hot` is effective (the default), else `hot until <last_activity + keep_hot_days>`. Empty state invites creating one.
+- Read-only policy row (key `collection-policy-row`) above the rows: `keep hot 90d`, `never archive`, `rolls together` reflecting the effective `[session.aging]` config, plus a `settings` link that routes to `/settings` (where the `session aging` card edits these knobs).
+- `+` control in the lane opens the `new-collection-dialog` (key): `collection-name-field`, `collection-description-field`, a searchable multi-select picker over sessions (`collection-picker-search` filtering `collection-picker-session-<id>` rows) with a footer count (`collection-picker-count`, `<N> selected`), and `collection-create-submit` which POSTs `{name, description, session_ids}` to `/api/v1/session-collections`. No automations tab; membership is session ids only.
+- On create the new collection appears in the lane and its member session rows carry a chip (`session-collection-chip-<id>`).
+- Picking a collection row filters the session feed to its members; picking the active collection again (or switching lane) clears the filter. No per-collection retention controls render.
 
 ### Cached detail providers
 
