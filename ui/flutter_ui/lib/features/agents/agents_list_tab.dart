@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/poll_guard.dart';
 import '../../models/api_models.dart';
 import '../../providers/providers.dart';
 import '../../services/voice_service.dart';
@@ -50,9 +51,18 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
   String? _selectedId;
   String _dashTab = 'overview';
 
-  Timer? _voiceTimer;
+  /// Jittered 2s live-call cadence (rl-polls): every interval is
+  /// [_voicePollInterval] +/-15% so several tabs/clients do not align.
+  late final PollJitterTicker _voiceTicker = PollJitterTicker(
+    interval: _voicePollInterval,
+    onTick: () => unawaited(_refreshLiveCalls()),
+  );
+
+  /// Single-flight latch (rl-polls): a tick that lands while the previous
+  /// `status()` is still open is DROPPED, never queued.
+  final PollGuard _voiceGuard = PollGuard();
+
   bool _voicePollingActive = false;
-  bool _voiceRefreshInFlight = false;
   List<VoiceSessionRow> _liveCalls = const [];
   String? _voiceCallsError;
 
@@ -78,8 +88,7 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
 
   @override
   void dispose() {
-    _voiceTimer?.cancel();
-    _voiceTimer = null;
+    _voiceTicker.dispose();
     _voicePollingActive = false;
     super.dispose();
   }
@@ -94,47 +103,44 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
     final visible = Visibility.of(context);
     if (visible == _voicePollingActive) return;
     _voicePollingActive = visible;
-    _voiceTimer?.cancel();
-    _voiceTimer = null;
+    _voiceTicker.pause();
     if (!visible) return;
     _refreshLiveCalls();
-    _voiceTimer = Timer.periodic(_voicePollInterval, (_) {
-      _refreshLiveCalls();
-    });
+    _voiceTicker.start();
   }
 
-  /// Fetches live voice calls once. Single-flight (a tick that lands while
-  /// the previous `status()` is still open is dropped) and change-gated
-  /// (identical rows or an unchanged error never schedule a rebuild). A
-  /// failed fetch flips to an explicit unavailable state instead of leaving
-  /// `_liveCalls` empty, which the calls tab used to render as "no calls".
+  /// Fetches live voice calls once. Single-flight ([PollGuard]: a tick that
+  /// lands while the previous `status()` is still open is dropped) and
+  /// change-gated (identical rows or an unchanged error never schedule a
+  /// rebuild). A failed fetch flips to an explicit unavailable state instead
+  /// of leaving `_liveCalls` empty, which the calls tab used to render as
+  /// "no calls".
   Future<void> _refreshLiveCalls() async {
-    if (_voiceRefreshInFlight || !mounted) return;
-    _voiceRefreshInFlight = true;
-    try {
-      final rows = await ref.read(voiceServiceProvider).status();
-      if (!mounted) return;
-      final next = rows
-          .where((r) => r.employeeId.isNotEmpty)
-          .toList(growable: false);
-      if (_voiceCallsError == null && _sameVoiceRows(_liveCalls, next)) {
-        return;
+    if (!mounted) return;
+    await _voiceGuard.run(() async {
+      try {
+        final rows = await ref.read(voiceServiceProvider).status();
+        if (!mounted) return;
+        final next = rows
+            .where((r) => r.employeeId.isNotEmpty)
+            .toList(growable: false);
+        if (_voiceCallsError == null && _sameVoiceRows(_liveCalls, next)) {
+          return;
+        }
+        setState(() {
+          _liveCalls = next;
+          _voiceCallsError = null;
+        });
+      } catch (e) {
+        if (!mounted) return;
+        final message = e.toString();
+        if (_voiceCallsError == message && _liveCalls.isEmpty) return;
+        setState(() {
+          _liveCalls = const [];
+          _voiceCallsError = message;
+        });
       }
-      setState(() {
-        _liveCalls = next;
-        _voiceCallsError = null;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      final message = e.toString();
-      if (_voiceCallsError == message && _liveCalls.isEmpty) return;
-      setState(() {
-        _liveCalls = const [];
-        _voiceCallsError = message;
-      });
-    } finally {
-      _voiceRefreshInFlight = false;
-    }
+    });
   }
 
   /// Field-wise comparison of two live-call snapshots. [VoiceSessionRow] has

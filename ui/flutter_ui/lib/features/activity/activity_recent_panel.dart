@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/poll_guard.dart';
 import '../../providers/providers.dart';
 import '../../theme/colors.dart';
 import 'activity_models.dart';
@@ -16,58 +17,74 @@ class ActivityRecentPanel extends ConsumerStatefulWidget {
 }
 
 class _ActivityRecentPanelState extends ConsumerState<ActivityRecentPanel> {
-  Timer? _timer;
+  static const Duration _pollInterval = Duration(seconds: 2);
+
+  /// Jittered 2s cadence (rl-polls): +/-15% per interval.
+  late final PollJitterTicker _ticker = PollJitterTicker(
+    interval: _pollInterval,
+    onTick: () => unawaited(_fetchRecent()),
+  );
+
   List<ActivityRecord> _records = [];
   int _dropped = 0;
   String? _error;
 
+  /// Visibility gate (rl-polls): the panel never polls while its surface is
+  /// hidden — the same `Visibility.of` contract as agents_list_tab /
+  /// voice_page. A bare-mounted panel (widget tests) reads true.
+  bool _pollingActive = false;
+
   /// Single-flight guard (POL-04): a poll slower than the 2s cadence must
-  /// never stack overlapping GETs racing on the same state fields.
-  bool _fetchInFlight = false;
+  /// never stack overlapping GETs racing on the same state fields. A tick
+  /// that fires mid-request is dropped, never queued.
+  final PollGuard _guard = PollGuard();
 
   @override
-  void initState() {
-    super.initState();
-    _startPolling();
-    // Fetch immediately so the panel does not show a misleading "no recent
-    // events" for the first 2s poll tick.
-    _fetchRecent();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPolling();
   }
 
-  void _startPolling() {
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 2), (timer) {
-      _fetchRecent();
-    });
+  void _syncPolling() {
+    if (!mounted) return;
+    final visible = Visibility.of(context);
+    if (visible == _pollingActive) return;
+    _pollingActive = visible;
+    _ticker.pause();
+    if (!visible) return;
+
+    // Fetch immediately so the panel does not show a misleading "no recent
+    // events" for the first poll interval.
+    _fetchRecent();
+    _ticker.start();
   }
 
   Future<void> _fetchRecent() async {
-    if (_fetchInFlight || !mounted) return;
-    _fetchInFlight = true;
-    try {
-      final client = ref.read(sdkClientProvider);
-      final raw = await client.getActivityRecent(limit: 20);
-      final result = ActivityRecentResult.fromJson(raw);
-      if (!mounted) return;
-      setState(() {
-        _records = result.records;
-        _dropped = result.dropped;
-        _error = null;
-      });
-    } catch (e) {
-      debugPrint('activity recent poll failed: $e');
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-      });
-    } finally {
-      _fetchInFlight = false;
-    }
+    if (!mounted || !_pollingActive) return;
+    await _guard.run(() async {
+      try {
+        final client = ref.read(sdkClientProvider);
+        final raw = await client.getActivityRecent(limit: 20);
+        final result = ActivityRecentResult.fromJson(raw);
+        if (!mounted) return;
+        setState(() {
+          _records = result.records;
+          _dropped = result.dropped;
+          _error = null;
+        });
+      } catch (e) {
+        debugPrint('activity recent poll failed: $e');
+        if (!mounted) return;
+        setState(() {
+          _error = e.toString();
+        });
+      }
+    });
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _ticker.dispose();
     super.dispose();
   }
 

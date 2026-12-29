@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:meept_ui/core/poll_guard.dart';
 import 'package:meept_ui/features/agents/agents_list_tab.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
@@ -71,6 +72,14 @@ class _FakeSdkClient implements SdkApiClient {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+/// One jittered 2s poll window (rl-polls): the live-call ticker arms each
+/// interval at 2s +/-15%, so pumping exactly 2s is a coin flip on whether
+/// the tick fired. The upper bound is deterministic.
+Duration _pollWindow = maxJitteredInterval(_voicePollBase);
+
+/// The UNJITTERED live-call cadence (agents_list_tab._voicePollInterval).
+const Duration _voicePollBase = Duration(seconds: 2);
 
 class _FakeVoiceService implements VoiceServiceContract {
   _FakeVoiceService({List<VoiceSessionRow>? rows}) : rows = rows ?? const [];
@@ -361,7 +370,7 @@ void main() {
       // renders the live call card.
       voice.statusError = null;
       voice.rows = [_voiceRow('call-1')];
-      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(_pollWindow);
       await _settle(tester);
       expect(
         find.byKey(const ValueKey('agent-calls-unavailable')),
@@ -397,7 +406,7 @@ void main() {
       expect(voice.statusCalls, 1);
       expect(find.byKey(const ValueKey('agent-live-badge')), findsOneWidget);
 
-      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(_pollWindow);
       expect(voice.statusCalls, 2);
       expect(voice.held, hasLength(2));
 
@@ -449,7 +458,7 @@ void main() {
       // Shown: one immediate refresh, then the 2s cadence.
       await host(index: 1, includeTab: true);
       expect(voice.statusCalls, 1);
-      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(_pollWindow);
       expect(voice.statusCalls, 2);
 
       // Hidden again: the timer is cancelled and the count freezes.
@@ -601,7 +610,7 @@ void main() {
       // From here only the poll can rebuild the tab.
       builds = 0;
       voice.holdStatus = true;
-      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(_pollWindow);
       expect(voice.held, hasLength(1));
 
       // Fresh VoiceSessionRow instances with identical field values: no
@@ -613,10 +622,35 @@ void main() {
       // A changed row does rebuild and reaches the overview card.
       voice.holdStatus = false;
       voice.rows = [_voiceRow('call-2', display: 'local:call-2')];
-      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(_pollWindow);
       await _settle(tester);
       expect(builds, greaterThan(0));
       expect(find.text('call · local:call-2'), findsOneWidget);
+
+      await _unmount(tester);
+    });
+  });
+
+  // rl-polls: the live-call poll keeps its 2s cadence but jitters it, so
+  // several tabs/clients do not align ticks on the same millisecond.
+  group('rl-polls voice poll cadence', () {
+    testWidgets('cadence holds at the 2s base (jittered, not collapsed and '
+        'not doubled)', (tester) async {
+      final voice = _FakeVoiceService(rows: [_voiceRow('call-1')]);
+      await _pumpTab(tester, voice: voice);
+      await _settle(tester);
+
+      // The activation refresh already ran once; count from there.
+      final base = voice.statusCalls;
+      // 10s of wall clock at a 1.7-2.3s cadence: 4..6 polls. A 500ms-style
+      // pile-up (or a double-fire per tick) would blow the upper bound; a
+      // dead cadence would miss the lower one.
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(_pollWindow);
+      }
+      final polls = voice.statusCalls - base;
+      expect(polls, greaterThanOrEqualTo(4));
+      expect(polls, lessThanOrEqualTo(6));
 
       await _unmount(tester);
     });
