@@ -978,6 +978,13 @@ func (s *Server) handleSessionLineage(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
 		return
 	}
+	// Ownership filter (C-03): the sibling GET /sessions/{id} resolves through
+	// GetSessionViewable, so another owner's lineage must not be readable here.
+	// Refusal is the route's own missing-session shape (404).
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
+		return
+	}
 	lin, err := s.services.Session.GetLineage(r.Context(), id)
 	if err != nil {
 		s.handleServiceError(w, err)

@@ -98,6 +98,13 @@ func (s *Server) handleSessionExport(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
 		return
 	}
+	// Ownership filter (C-03): refuse another owner's session BEFORE the RPC,
+	// so the export document (messages included) never crosses a tenant
+	// boundary. Same 404 shape the route already gives a missing session.
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
+		return
+	}
 
 	params, err := json.Marshal(map[string]any{"session_id": id})
 	if err != nil {

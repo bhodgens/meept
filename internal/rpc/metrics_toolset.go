@@ -13,6 +13,16 @@ import (
 // {hash, json, tool_count}. Unknown hashes answer an error (the HTTP twin
 // answers 404). A nil store is a no-op (the daemon may run without a metrics
 // store).
+//
+// DEPRECATED SURFACE (delta-C C-05, 2026-12-29): this RPC has NO caller
+// anywhere in the tree — not the CLI, the TUI, the GUI or the WS relay. The
+// identical data is served end to end by GET /api/v1/metrics/toolsets/{hash}
+// (internal/comm/http/toolset_handler.go, provider wired at
+// internal/daemon/daemon.go WithToolSchemaProvider), which is the surface
+// every client actually uses. The registration is kept (a registered handler
+// costs nothing until called, and removing a public method breaks any
+// out-of-tree client) but must not be treated as a live edge: do not point new
+// work at it, and delete it only on the owner's call.
 func RegisterToolsetHandlers(server *Server, store *metrics.Store) {
 	if server == nil || store == nil {
 		return

@@ -926,6 +926,10 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		rpc.RegisterDispatchHandlers(rpcServer, metricsStore)
 		// Session-fidelity C-C3: metrics.toolset.get read surface for the
 		// content-addressed tool-schema blobs stored at llm call time.
+		// DEPRECATED (delta-C C-05): no client in the tree calls it — the GUI
+		// reads GET /api/v1/metrics/toolsets/{hash} via WithToolSchemaProvider
+		// below. Registered for compatibility only; see
+		// internal/rpc/metrics_toolset.go.
 		rpc.RegisterToolsetHandlers(rpcServer, metricsStore)
 		// C5 dual-key resolution (02-routing/02): session.dispatch_trace
 		// maps a primary session id or thread id to the owning

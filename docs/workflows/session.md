@@ -167,7 +167,8 @@ stdout is the default (`--out -` is equivalent). Surfaces:
 - RPC: `session.export {session_id} -> {json: "<document>"}` (unknown id errors).
 - HTTP: `GET /api/v1/sessions/{id}/export` returns the same document as
   `application/json` with `Content-Disposition: attachment; filename="session-<id>.json"`
-  (404 for an unknown session).
+  (404 for an unknown session, and 404 for a session owned by another viewer —
+  see "Session-scoped route ownership" below).
 
 Document shape (`schema_version: 1`, `format: "meept-session-v1"`, `exported_at`
 in `migrate.IsoTime` format):
@@ -184,6 +185,28 @@ Messages are ordered by id ascending (all entry types, including
 `tool_iteration`), `tool_calls` by `seq` ascending, and `children_ids` sorted;
 empty arrays marshal as `[]`. The export omits no message rows and never leaves
 the store (no daemon config or secret material is included).
+
+### Session-scoped route ownership (viewer filter)
+
+Every session-ID-addressed READ route resolves the session through the SAME
+viewer filter as `GET /api/v1/sessions/{id}` (`GetSessionViewable` +
+`viewerFromContext`): a session owned by another user answers exactly like a
+missing one, in each route's own missing-session shape (delta-C C-03,
+2026-12-29). No route is an existence oracle for another tenant's sessions.
+
+| Route | Owner | Other viewer / unknown id |
+|-------|-------|---------------------------|
+| `GET /api/v1/sessions/{id}` | 200 session body | 404 |
+| `GET /api/v1/sessions/{id}/lineage` | 200 `{ancestors,children}` | 404 `session not found: <id>` |
+| `GET /api/v1/sessions/{id}/export` | 200 document | 404, refused BEFORE `session.export` fires |
+| `GET /api/v1/usage/session/{id}` | 200 totals + `by_model` | 200 zero totals with an empty (non-null) `by_model` — the documented unknown-session body |
+
+The filter lives in `sessionReadableByViewer`
+(`internal/comm/http/session_viewer_scope.go`) and is inert in legacy
+single-key mode (no identity in the request context = no viewer = unfiltered)
+and on a server with no session service (degraded boot). Pinned by
+`TestPinSessionScopeViewer_{Lineage,Export,Usage}` in
+`internal/comm/http/session_scope_viewer_pin_test.go`.
 
 ### Session import (`meept-session-v1`)
 
