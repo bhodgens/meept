@@ -195,15 +195,13 @@ func (s *sweepStubClient) liveWorkflow(wfid, versionID string) {
 	}
 }
 
-// startRecoveryForTest shortens the boot settle, starts the recovery
-// loop on fresh components, and returns a stop func that joins the loop.
+// startRecoveryForTest shortens the boot settle on the Components instance
+// (never package state — C-08), starts the recovery loop, and returns a stop
+// func that joins the loop.
 func startRecoveryForTest(t *testing.T, cl n8nSweepClient, pr promotion.PlanSource, reg *promotion.Registry, interval time.Duration, h *memHandler) {
 	t.Helper()
-	origSettle := n8nBootRecoverySettle
-	n8nBootRecoverySettle = 5 * time.Millisecond
-	t.Cleanup(func() { n8nBootRecoverySettle = origSettle })
-
 	c, _ := wiringTestComponents(t)
+	c.N8nBootRecoverySettle = 5 * time.Millisecond
 	c.N8nRegistry = reg
 	hnd := h
 	if hnd == nil {

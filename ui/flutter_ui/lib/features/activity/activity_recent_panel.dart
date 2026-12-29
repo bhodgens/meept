@@ -104,6 +104,18 @@ class _ActivityRecentPanelState extends ConsumerState<ActivityRecentPanel> {
             ),
           ),
           const SizedBox(height: 8),
+          // Stale marker (D-8): after one successful poll `_records` stays
+          // populated, so the empty-error branch below can never fire again
+          // and a later failure would otherwise render old events as if they
+          // were current. The feed keeps its last-good rows and says so.
+          if (_error != null && _records.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'stale - last refresh failed: $_error',
+                style: TextStyle(color: CyberpunkColors.redAlert, fontSize: 10),
+              ),
+            ),
           if (_error != null && _records.isEmpty)
             // ERR-03: a failing poll must not look like a quiet feed — the
             // empty list only renders 'no recent events' when the last

@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -258,5 +259,80 @@ func TestMCPHandler_SetToolRefresher_NilGuard(t *testing.T) {
 	handler.SetToolRefresher(nil)
 	if handler.toolRefresher != nil {
 		t.Error("expected nil toolRefresher after SetToolRefresher(nil)")
+	}
+}
+
+// TestMCPHandler_HandleList_MasksSecrets pins delta-C C-06 on the RPC
+// surface: mcp.list must not serve credential VALUES verbatim - header
+// values, env values, URL userinfo, or a credential flag's value in a stdio
+// command - and the manager's OWN config must survive unmasked (the masker
+// copies; ServerStatusEntry.Config aliases the live manager config).
+func TestMCPHandler_HandleList_MasksSecrets(t *testing.T) {
+	manager := mcp.NewManager(nil)
+	t.Cleanup(manager.StopAll)
+	manager.SetConfigs([]mcp.ServerConfig{
+		{
+			Name:    "http-srv",
+			Type:    "http",
+			URL:     "https://user:credUserinfo@mcp.example.com/mcp?v=2",
+			Headers: map[string]string{"Authorization": "Bearer credHeaderValue"},
+			Env:     map[string]string{"SLACK_BOT_TOKEN": "credEnvValue"},
+		},
+		{
+			Name:    "stdio-srv",
+			Type:    "stdio",
+			Command: []string{"npx", "-y", "some-server", "--api-key", "credFlagValue"},
+		},
+	})
+
+	handler := NewMCPHandler(manager, "")
+	result, err := handler.handleList(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("handleList: %v", err)
+	}
+	envelope, ok := result.(map[string]any)
+	if !ok {
+		t.Fatalf("handleList result = %T, want the servers envelope", result)
+	}
+	servers, ok := envelope["servers"].([]mcp.ServerStatusEntry)
+	if !ok || len(servers) != 2 {
+		t.Fatalf("servers = %v (%T), want 2 typed entries", envelope["servers"], envelope["servers"])
+	}
+
+	wire, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+	for _, secret := range []string{
+		"credHeaderValue", "credEnvValue", "credUserinfo", "credFlagValue",
+	} {
+		if bytes.Contains(wire, []byte(secret)) {
+			t.Errorf("mcp.list leaked %q: %s", secret, wire)
+		}
+	}
+	if !bytes.Contains(wire, []byte(`"Authorization"`)) {
+		t.Errorf("credential KEY names must stay visible: %s", wire)
+	}
+
+	// The masker must not have rewritten the manager's live config.
+	live, _, ok := manager.ServerStatus("http-srv")
+	if !ok {
+		t.Fatal("http-srv vanished from the manager")
+	}
+	if live.Headers["Authorization"] != "Bearer credHeaderValue" {
+		t.Errorf("manager header was masked in place: %v", live.Headers)
+	}
+	if live.Env["SLACK_BOT_TOKEN"] != "credEnvValue" {
+		t.Errorf("manager env was masked in place: %v", live.Env)
+	}
+	if live.URL != "https://user:credUserinfo@mcp.example.com/mcp?v=2" {
+		t.Errorf("manager url was rewritten: %s", live.URL)
+	}
+	liveStdio, _, ok := manager.ServerStatus("stdio-srv")
+	if !ok {
+		t.Fatal("stdio-srv vanished from the manager")
+	}
+	if len(liveStdio.Command) != 5 || liveStdio.Command[4] != "credFlagValue" {
+		t.Errorf("manager argv was masked in place: %v", liveStdio.Command)
 	}
 }

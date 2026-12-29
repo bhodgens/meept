@@ -38,14 +38,25 @@ import (
 // n8nClientTimeout is the per-request client timeout (leaf brief job 2).
 const n8nClientTimeout = 15 * time.Second
 
-// n8nBootRecoverySettle is how long the boot recovery pass (F3) waits
-// before its first sweep: the breaker probe + sweeper goroutines are
-// still starting, and the plan files a just-completed shutdown may have
-// mid-flight written need their locks to be released. One pass per boot,
-// delayed — never on the critical boot path. var (not const) so the
-// halfOpen gating tests can shorten the boot wait; production never
-// mutates it.
-var n8nBootRecoverySettle = 5 * time.Second
+// n8nBootRecoverySettleDefault is how long the boot recovery pass (F3) waits
+// before its first sweep: the breaker probe + sweeper goroutines are still
+// starting, and the plan files a just-completed shutdown may have mid-flight
+// written need their locks to be released. One pass per boot, delayed — never
+// on the critical boot path.
+//
+// The wait is a const so it can never be mutated at runtime; a gating test
+// shortens it through Components.N8nBootRecoverySettle (delta-C C-08 — the
+// package var it used to be was test-order dependent under t.Parallel() or a
+// -count rerun that left it shortened).
+const n8nBootRecoverySettleDefault = 5 * time.Second
+
+// n8nBootSettleDelay resolves the settle wait for this Components instance.
+func (c *Components) n8nBootSettleDelay() time.Duration {
+	if c != nil && c.N8nBootRecoverySettle > 0 {
+		return c.N8nBootRecoverySettle
+	}
+	return n8nBootRecoverySettleDefault
+}
 
 // n8nSweepClient is the daemon-local seam the recovery + drift ticker
 // goroutines gate and drive through: promotion.PublishClient (every verb
@@ -199,7 +210,7 @@ func (c *Components) startN8nRecoverySweep(cl n8nSweepClient, pr promotion.PlanS
 		select {
 		case <-c.ctx.Done():
 			return
-		case <-time.After(n8nBootRecoverySettle):
+		case <-time.After(c.n8nBootSettleDelay()):
 		}
 		recoverOnce()
 		// F4 boot detection pass (log-only, owner rule: never act).

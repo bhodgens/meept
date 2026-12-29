@@ -80,6 +80,53 @@ class _SurfaceErrorGuard {
   final String marker;
 }
 
+/// True when [marker] appears in [source] on a line of LIVE code — that is,
+/// outside a `//` line comment and outside a `/* ... */` block (including one
+/// spanning several lines). A marker mentioned only in a comment no longer
+/// satisfies an error-branch guard (D-10): commenting an error branch out, or
+/// describing it in prose, is exactly the regression these guards exist to
+/// catch, and `contains` matched both.
+///
+/// Heuristic, deliberately small: `//` inside a string literal is treated as a
+/// comment start. Every marker registered today is an expression fragment, not
+/// a URL or a regex, so this cannot produce a false negative on any of them.
+bool _markerInLiveCode(String source, String marker) {
+  var inBlockComment = false;
+  for (final raw in source.split('\n')) {
+    final code = StringBuffer();
+    var i = 0;
+    while (i < raw.length) {
+      if (inBlockComment) {
+        final end = raw.indexOf('*/', i);
+        if (end < 0) {
+          i = raw.length;
+        } else {
+          inBlockComment = false;
+          i = end + 2;
+        }
+      } else {
+        final start = raw.indexOf('/*', i);
+        if (start < 0) {
+          code.write(raw.substring(i));
+          i = raw.length;
+        } else {
+          code.write(raw.substring(i, start));
+          inBlockComment = true;
+          i = start + 2;
+        }
+      }
+    }
+    final live = code.toString();
+    if (live.trimLeft().startsWith('//')) {
+      continue; // whole line is a line comment
+    }
+    if (live.contains(marker)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const List<_SurfaceErrorGuard> _surfaceErrorGuards = [
   _SurfaceErrorGuard('plans', 'plans/plans_tab.dart', 'error != null'),
   _SurfaceErrorGuard(
@@ -298,15 +345,70 @@ void main() {
           isTrue,
           reason: 'surface ${guard.dir} source file is missing: ${guard.file}',
         );
+        // D-10: `contains` alone matched the marker in a COMMENT or an
+        // unrelated condition, so an error branch could be commented out (or
+        // mentioned in prose) and the guard would still pass. The marker must
+        // now appear on a line of LIVE code.
         expect(
-          file.readAsStringSync(),
-          contains(guard.marker),
+          _markerInLiveCode(file.readAsStringSync(), guard.marker),
+          isTrue,
           reason:
               'surface ${guard.dir} lost its explicit error branch '
-              '(`$guard.marker` not found in ${guard.file}); a daemon-down '
-              'render must stay an explicit error, never a blank state',
+              '(`$guard.marker` not found in live code of ${guard.file}); a '
+              'daemon-down render must stay an explicit error, never a blank '
+              'state. A match only in a comment does not count.',
         );
       }
+    });
+
+    test('the live-code matcher rejects comment-only occurrences', () {
+      // The discrimination the guard above depends on: the same marker text
+      // satisfies it in code and fails it in a line or block comment.
+      expect(
+        _markerInLiveCode('Text(error != null ? a : b)', 'error != null'),
+        isTrue,
+      );
+      expect(
+        _markerInLiveCode(
+          'if (state.error != null) {\n  return ErrorText();\n}',
+          'error != null',
+        ),
+        isTrue,
+      );
+      expect(
+        _markerInLiveCode(
+          '// if (error != null) render error',
+          'error != null',
+        ),
+        isFalse,
+      );
+      expect(
+        _markerInLiveCode('    // error != null', 'error != null'),
+        isFalse,
+      );
+      expect(
+        _markerInLiveCode(
+          '/* error != null\n   still a comment */\nreturn null;',
+          'error != null',
+        ),
+        isFalse,
+      );
+      expect(
+        _markerInLiveCode(
+          '/* block */ if (error != null) return e;',
+          'error != null',
+        ),
+        isTrue,
+        reason: 'code after a closed block comment is still live code',
+      );
+      expect(
+        _markerInLiveCode(
+          'final code = 1; /* error != null */',
+          'error != null',
+        ),
+        isFalse,
+        reason: 'a marker inside a same-line block comment is not live code',
+      );
     });
   });
 

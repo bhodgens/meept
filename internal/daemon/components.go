@@ -231,6 +231,12 @@ type Components struct {
 	// SessionAgingInterval overrides the ticker period in tests; zero means
 	// SessionAgingConfig.IntervalHours (default 24h).
 	SessionAgingInterval time.Duration
+	// N8nBootRecoverySettle overrides the n8n boot-recovery settle wait in
+	// tests; zero means the production default (n8nBootRecoverySettleDefault,
+	// 5s). A Components field rather than package state so a gating test
+	// cannot shorten the boot window for a concurrently running one
+	// (delta-C C-08).
+	N8nBootRecoverySettle time.Duration
 	// SessionAgingTickerDone closes when the aging maintenance ticker exits
 	// (daemon Stop). Nil when the ticker was never started (aging disabled).
 	SessionAgingTickerDone chan struct{}
