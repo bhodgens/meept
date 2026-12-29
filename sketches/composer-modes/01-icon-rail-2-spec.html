@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept composer modes · 01 icon rail · layout spec</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  --bg:#000;--surface:#1A1A1A;--alt:#2A2A2A;--border:#333;--text:#E0E0E0;
+  --muted:#8A93A3;--primary:#FF6600;--pdim:#CC5500;--pglow:#FFAA33;
+  --ok:#00FFAA;--warn:#FFCC00;--err:#FF3366;
+}
+:root{--mono:"Source Code Pro",Menlo,ui-monospace,monospace;--pane:1100px}
+body{background:#050403;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Source Code Pro",Menlo,monospace;font-size:12px;line-height:1.4;-webkit-font-smoothing:antialiased;min-width:1140px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+a{color:var(--primary);text-decoration:none}
+a:hover{text-decoration:underline}
+.strip{height:30px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#120d08;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.strip b{color:var(--primary);font-weight:600}
+.strip .stance{color:var(--text);overflow:hidden;text-overflow:ellipsis}
+.strip .right{margin-left:auto;flex:0 0 auto}
+.wrap{width:var(--pane);margin:0 auto;padding:16px 0 34px}
+.head .eyebrow{font:10px/1.4 var(--mono);color:var(--muted);letter-spacing:.06em}
+.head h1{margin:6px 0 0;font:600 21px/1.25 var(--mono);color:var(--text);letter-spacing:-.01em}
+.head h1 .num{display:inline-block;min-width:38px;color:var(--primary)}
+.head .one{margin:7px 0 0;font-size:12.5px;line-height:1.55;color:#c9ccd3;max-width:900px}
+.harness{display:flex;align-items:center;gap:10px;margin:12px 0 0;padding:6px 10px;border:1px dashed #3a3a3a;border-radius:4px;background:#0a0908;font-size:11px;color:var(--muted)}
+.harness .hl{color:#b98a5c;font-size:10px;letter-spacing:.05em;border:1px solid #4a3826;border-radius:3px;padding:1px 5px;white-space:nowrap}
+.harness code{color:var(--text);font-size:11px;white-space:nowrap}
+.harness .grow{flex:1}
+.hb{height:24px;padding:0 9px;border:1px solid var(--border);border-radius:3px;background:var(--surface);color:var(--text);font:11px/22px var(--mono);white-space:nowrap}
+.hb:hover{border-color:var(--primary);color:var(--primary)}
+.cap{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:14px 0 6px;font-size:11px;color:var(--muted)}
+.cap b{color:var(--text);font-weight:600;font-family:var(--mono);font-size:11px;white-space:nowrap}
+.cap span{line-height:1.5}
+.band{width:var(--pane);background:var(--bg);border-top:1px solid var(--border);padding:8px 16px}
+.band[hidden]{display:none}
+.band .row{display:flex;align-items:flex-start;gap:8px}
+
+/* chip column -> icon rail: 30px wide, 30x30 hit boxes, 4px gaps, 15px icons */
+.rail{flex:0 0 30px;width:30px;display:flex;flex-direction:column;gap:4px}
+.ib{position:relative;width:30px;height:30px;display:grid;place-items:center;border-radius:4px;color:var(--muted);--acc:var(--primary);--accrgb:255,102,0}
+.ib[data-ctl="tts"]{--acc:var(--ok);--accrgb:0,255,170}
+.ib:hover{color:var(--text);background:rgba(224,224,224,.07)}
+.ib:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.ib.on{color:var(--acc);background:rgba(var(--accrgb),.14);box-shadow:inset 0 0 0 1px rgba(var(--accrgb),.55)}
+.ib.on::before{content:"";position:absolute;left:0;top:5px;bottom:5px;width:3px;border-radius:0 2px 2px 0;background:var(--acc)}
+.ib svg{width:15px;height:15px;display:block}
+.ib .bar{opacity:.22}
+.ib[data-level="quiet"] .bar1{opacity:1}
+.ib[data-level="normal"] .bar1,.ib[data-level="normal"] .bar2{opacity:1}
+.ib[data-level="verbose"] .bar1,.ib[data-level="verbose"] .bar2,.ib[data-level="verbose"] .bar3{opacity:1}
+.ib.on .gl-steer path{fill:currentColor}
+.ib[data-ctl="tts"] .wave{opacity:.5}
+.ib.on .wave{opacity:1}
+
+/* the rest of the row: entry column, optional mic, send. all bottom-aligned */
+.mid{flex:1;min-width:0;display:flex;align-items:flex-end;gap:8px}
+.ecol{flex:1;min-width:0;display:flex;flex-direction:column}
+.caret{width:44px;height:44px;display:flex;align-items:center;justify-content:flex-start;padding:1px 8px;border:1px solid var(--border);border-radius:4px;background:transparent;color:var(--muted)}
+.caret:hover{border-color:#444;color:var(--text)}
+.caret:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.caret svg{display:none}
+.band[data-mode="expanded"] .caret .down{display:block}
+.band[data-mode="capped"] .caret .up{display:block}
+.band[data-mode="expanded"] .caret{background:rgba(255,102,0,.10);color:var(--primary)}
+
+/* entry box: shipped borderless black fill. 1px primary inset only on focus */
+.entry{position:relative;background:#000;border:0;border-radius:0}
+.entry:focus-within{box-shadow:inset 0 0 0 1px var(--primary)}
+.ta{display:block;width:100%;margin:0;border:0;outline:0;resize:none;background:transparent;color:var(--ok);font:13px/16.33px var(--mono);padding:10px 8px;caret-color:transparent;overflow:auto;scrollbar-width:none}
+.ta::-webkit-scrollbar{display:none}
+.ta::placeholder{color:var(--muted);opacity:1;font-size:12px}
+.entry .sbar{display:none;position:absolute;right:2px;top:4px;width:4px;height:calc(50% - 4px);border-radius:2px;background:rgba(224,224,224,.35);pointer-events:none}
+.entry[data-scrollable="true"] .sbar{display:block}
+.mic{flex:0 0 44px;width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--border);border-radius:4px;background:transparent;color:var(--muted)}
+.mic:hover{color:var(--text);border-color:#444}
+.mic svg{display:block}
+.send{flex:0 0 44px;width:44px;height:44px;display:grid;place-items:center;background:var(--primary);color:#000;border-radius:4px}
+.send:hover{background:var(--pglow)}
+.send svg{display:block}
+
+.spec{margin-top:26px}
+.spec h2{margin:18px 0 6px;font:10px/1.4 var(--mono);letter-spacing:.08em;color:var(--muted);font-weight:400}
+.spec table{width:100%;border-collapse:collapse;font-size:11px;line-height:1.55}
+.spec th{text-align:left;font:10px/1.4 var(--mono);letter-spacing:.05em;color:var(--muted);font-weight:400;padding:6px 8px;border-bottom:1px solid var(--border)}
+.spec td{padding:7px 8px;border-bottom:1px solid #1a1a1a;color:#c9ccd3;vertical-align:top}
+.spec td:first-child{white-space:nowrap;color:var(--text);font-family:var(--mono);font-size:11px}
+.spec td code{font-family:var(--mono);color:var(--ekbd,#ffb27a);font-size:11px}
+.spec ul{margin:0;padding:0;list-style:none}
+.spec li{position:relative;padding:0 0 6px 14px;font-size:12px;line-height:1.55;color:#c9ccd3}
+.spec li::before{position:absolute;left:0;top:0;content:"-";color:var(--pdim);font-family:var(--mono);line-height:18px}
+.spec .strings li::before{content:"\"";color:var(--pdim)}
+.tips{display:grid;grid-template-columns:1fr;gap:4px;margin:0;padding:9px 11px;border:1px dashed #3a3a3a;border-radius:4px;background:#0a0908;font:11px/1.6 var(--mono);color:#c9ccd3}
+.tips b{color:var(--primary);font-weight:600}
+.foot{display:flex;align-items:center;gap:8px;margin-top:20px;padding-top:10px;border-top:1px solid #1c1c1c;font-size:11px;color:var(--muted)}
+.foot a{white-space:nowrap}
+#tip{position:fixed;left:0;top:0;z-index:999;display:none;max-width:300px;padding:6px 8px;background:var(--surface);border:1px solid #444;border-radius:4px;color:var(--text);font:11px/1.45 var(--mono);box-shadow:0 6px 18px rgba(0,0,0,.7);pointer-events:none}
+#tip.on{display:block}
+</style>
+</head>
+<body data-hstate="both">
+<div class="strip"><b>spec</b><span class="stance">icon rail · revised layout spec: 30px hit boxes, borderless entry, 3-line and 16-line heights, hover and focus tooltips</span><span class="right">meept · composer modes · 1100px pane</span></div>
+<div class="wrap">
+<header class="head">
+  <div class="eyebrow">composer mode controls · variation 01, revised as the implementation layout spec</div>
+  <h1><span class="num">01</span>icon rail · layout spec</h1>
+  <p class="one">owner pick: variation 01. three 30x30 icon buttons in a 30px column at the entry's top-left (8px gap), the shipped borderless entry at 3 lines (69px) and 16 lines (281px), the shipped 44x44 caret, mic slot and send button, and hover plus keyboard-focus tooltips. 01-icon-rail.html stays untouched as the comparison record.</p>
+</header>
+<div class="harness" role="group" aria-label="mockup harness">
+  <span class="hl">mockup harness</span>
+  <code id="ro">steer off · verbosity normal · tts off</code>
+  <span class="grow"></span>
+  <button type="button" class="hb" id="hbtn" data-height>entry height: both</button>
+  <button type="button" class="hb" data-preset="rest">set rest</button>
+  <button type="button" class="hb" data-preset="active">set all on</button>
+</div>
+
+<div class="cap"><b>a · 3-line entry, empty</b><span>rail 30px wide (3 x 30x30 hit boxes, 4px gaps, 15px icons, 98px column) · 8px gap to the entry · entry 926px wide with mic, 69px tall · no border at rest, 1px #ff6600 inset on focus.</span></div>
+<div class="band" data-inst="short" data-mode="plain">
+  <div class="row">
+    <div class="rail" role="group" aria-label="composer modes">
+      <button class="ib" type="button" data-ctl="steer" aria-pressed="false" aria-label="steer mode"><svg class="gl-steer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/></svg></button>
+      <button class="ib" type="button" data-ctl="verbose" data-level="normal" aria-pressed="false" aria-label="reply verbosity: normal"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect class="bar bar1" x="4" y="13" width="3.4" height="7" rx="1"/><rect class="bar bar2" x="10.3" y="8.5" width="3.4" height="11.5" rx="1"/><rect class="bar bar3" x="16.6" y="4" width="3.4" height="16" rx="1"/></svg></button>
+      <button class="ib" type="button" data-ctl="tts" aria-pressed="false" aria-label="read aloud"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7"/><path class="wave" d="M19 5a10 10 0 0 1 0 14"/></svg></button>
+    </div>
+    <div class="mid">
+      <div class="ecol">
+        <div class="entry" data-scrollable="false">
+          <textarea class="ta" rows="3" spellcheck="false" placeholder="enter send..." aria-label="message entry"></textarea>
+          <div class="sbar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <button class="mic" type="button" aria-label="start dictation" data-tip="start dictation"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
+      <button class="send" type="button" aria-label="send" data-tip="send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
+    </div>
+  </div>
+</div>
+
+<div class="cap"><b>b · 16-line draft, expanded</b><span>entry 281px tall (16 x 16.33px lines + 20px padding) · caret-down 44x44 above the entry at its left edge · no scrollbar while the draft fits · click the caret to cap at 8 lines.</span></div>
+<div class="band" data-inst="tall" data-mode="expanded">
+  <div class="row">
+    <div class="rail" role="group" aria-label="composer modes">
+      <button class="ib" type="button" data-ctl="steer" aria-pressed="false" aria-label="steer mode"><svg class="gl-steer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/></svg></button>
+      <button class="ib" type="button" data-ctl="verbose" data-level="normal" aria-pressed="false" aria-label="reply verbosity: normal"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect class="bar bar1" x="4" y="13" width="3.4" height="7" rx="1"/><rect class="bar bar2" x="10.3" y="8.5" width="3.4" height="11.5" rx="1"/><rect class="bar bar3" x="16.6" y="4" width="3.4" height="16" rx="1"/></svg></button>
+      <button class="ib" type="button" data-ctl="tts" aria-pressed="false" aria-label="read aloud"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7"/><path class="wave" d="M19 5a10 10 0 0 1 0 14"/></svg></button>
+    </div>
+    <div class="mid">
+      <div class="ecol">
+        <button class="caret" type="button" aria-label="collapse message entry" aria-expanded="true" data-tip="collapse message entry"><svg class="up" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 15 12 9 18 15"/></svg><svg class="down" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
+        <div class="entry" data-scrollable="false">
+          <textarea class="ta" rows="16" spellcheck="false" placeholder="enter send..." aria-label="message entry">the composer chips still read as three fat pills pressed against the left
+edge, and they eat 140px of height beside a three-line box that is 69px.
+the owner picked the icon rail, so this page is the layout spec: three
+30px hit boxes stacked at the entry's top-left, 4px gaps, 15px glyphs.
+
+what the spec has to nail, in order:
+1. the entry keeps the shipped look: black fill, no border at rest, a
+   1px primary border only on focus, 13px source code pro on 16.33px.
+2. three lines is 69px; sixteen lines expanded is 281px; the cap is
+   maxLines 8, so a longer draft clamps at 151px with a scrollbar.
+3. the caret is 44x44 above the entry at its left edge, up while the
+   draft overflows, down while expanded, and it adds 44px when shown.
+4. on state is a tint, an inset ring and a 3px left bar, plus a solid
+   bolt for steer and one to three lit bars for verbosity.
+5. every control keeps a hover and focus tooltip with the exact words
+   and the keyboard chord, and the verbosity tip states its level.</textarea>
+          <div class="sbar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <button class="mic" type="button" aria-label="start dictation" data-tip="start dictation"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
+      <button class="send" type="button" aria-label="send" data-tip="send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
+    </div>
+  </div>
+</div>
+
+<div class="cap"><b>c · 16-line draft, capped at maxLines 8</b><span>entry 151px tall (8 x 16.33px lines + 20px padding) · caret-up 44x44 above the entry · 4px scrollbar thumb on the right edge · click the caret to expand to 16 lines.</span></div>
+<div class="band" data-inst="capped" data-mode="capped">
+  <div class="row">
+    <div class="rail" role="group" aria-label="composer modes">
+      <button class="ib" type="button" data-ctl="steer" aria-pressed="false" aria-label="steer mode"><svg class="gl-steer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/></svg></button>
+      <button class="ib" type="button" data-ctl="verbose" data-level="normal" aria-pressed="false" aria-label="reply verbosity: normal"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect class="bar bar1" x="4" y="13" width="3.4" height="7" rx="1"/><rect class="bar bar2" x="10.3" y="8.5" width="3.4" height="11.5" rx="1"/><rect class="bar bar3" x="16.6" y="4" width="3.4" height="16" rx="1"/></svg></button>
+      <button class="ib" type="button" data-ctl="tts" aria-pressed="false" aria-label="read aloud"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7"/><path class="wave" d="M19 5a10 10 0 0 1 0 14"/></svg></button>
+    </div>
+    <div class="mid">
+      <div class="ecol">
+        <button class="caret" type="button" aria-label="expand message entry" aria-expanded="false" data-tip="expand message entry"><svg class="up" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 15 12 9 18 15"/></svg><svg class="down" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
+        <div class="entry" data-scrollable="true">
+          <textarea class="ta" rows="8" spellcheck="false" placeholder="enter send..." aria-label="message entry">the composer chips still read as three fat pills pressed against the left
+edge, and they eat 140px of height beside a three-line box that is 69px.
+the owner picked the icon rail, so this page is the layout spec: three
+30px hit boxes stacked at the entry's top-left, 4px gaps, 15px glyphs.
+
+what the spec has to nail, in order:
+1. the entry keeps the shipped look: black fill, no border at rest, a
+   1px primary border only on focus, 13px source code pro on 16.33px.
+2. three lines is 69px; sixteen lines expanded is 281px; the cap is
+   maxLines 8, so a longer draft clamps at 151px with a scrollbar.
+3. the caret is 44x44 above the entry at its left edge, up while the
+   draft overflows, down while expanded, and it adds 44px when shown.
+4. on state is a tint, an inset ring and a 3px left bar, plus a solid
+   bolt for steer and one to three lit bars for verbosity.
+5. every control keeps a hover and focus tooltip with the exact words
+   and the keyboard chord, and the verbosity tip states its level.</textarea>
+          <div class="sbar" aria-hidden="true"></div>
+        </div>
+      </div>
+      <button class="mic" type="button" aria-label="start dictation" data-tip="start dictation"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
+      <button class="send" type="button" aria-label="send" data-tip="send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
+    </div>
+  </div>
+</div>
+
+<section class="spec">
+  <h2>layout spec · measured in this page</h2>
+  <table>
+    <thead><tr><th>part</th><th>spec</th><th>source / note</th></tr></thead>
+    <tbody>
+      <tr><td>band</td><td>1100px wide, padding 8px 16px, 1px #333 top border, #000 fill</td><td>shipped <code>_kComposerPadH</code> 16, <code>_kComposerPadV</code> 8</td></tr>
+      <tr><td>chip column (rail)</td><td>30px wide, 3 buttons, 4px gaps, 98px tall</td><td>replaces the shipped ~112px pill column, so the entry gains ~74px</td></tr>
+      <tr><td>hit box</td><td>30 x 30, radius 4, 4px gaps</td><td>owner raised from 26; shipped chip tap box is 44 x 44</td></tr>
+      <tr><td>icon</td><td>15 x 15, centred in the hit box</td><td>steer bolt, 3 verbosity bars, tts speaker</td></tr>
+      <tr><td>gap to entry</td><td>8px</td><td>shipped <code>SizedBox(width: 8)</code></td></tr>
+      <tr><td>entry box</td><td>926px wide with mic (978px without), no border at rest, 1px #FF6600 inset on focus, #000 fill, radius 0, padding 10px 8px</td><td>shipped <code>InputBorder.none</code>, fill black, contentPadding h8 v10</td></tr>
+      <tr><td>entry type</td><td>13px / 16.33px Source Code Pro, #00FFAA; hint 12px #8A93A3</td><td>shipped bodyMedium 13, greenSuccess, hint 12</td></tr>
+      <tr><td>entry heights</td><td>3 lines 69px; 16 lines 281px; maxLines 8 cap 151px</td><td>shipped minLines 3, maxLines 8, expanded <code>_kExpandedMaxLines</code> 40</td></tr>
+      <tr><td>overflow caret</td><td>44 x 44, 1px #333, radius 4, 16px chevron at the left, above the entry; adds 44px when shown</td><td>shipped <code>_EntryField</code> caret, top-left above the entry</td></tr>
+      <tr><td>scrollbar</td><td>4px thumb, radius 2, right edge 4px inset, only while scrollable</td><td>shipped <code>Scrollbar</code> while <code>_overflowing || expanded</code>; thickness is the Material default in the app</td></tr>
+      <tr><td>mic / send</td><td>44 x 44 each, 8px gaps; mic 1px #333, send #FF6600 radius 4 with a 20px arrow</td><td>shipped <code>_MicButton</code> (only when stt.enabled), <code>_SendButton</code> (<code>_kSendSize</code> 44)</td></tr>
+      <tr><td>on state</td><td>accent tint 14% + 1px inset ring 55% + 3px left bar; solid bolt on steer; 1-3 lit bars on verbosity</td><td>never colour-only: the left bar and the lit bar count are shapes</td></tr>
+      <tr><td>tooltips</td><td>next to the button, hover and keyboard focus, exact strings below</td><td>verbosity message states the current level</td></tr>
+    </tbody>
+  </table>
+
+  <h2>tooltip strings, exact</h2>
+  <div class="tips">
+    <div><b>steer</b> steer mode: inject the next message into the running turn (ctrl+s)</div>
+    <div><b>verbosity</b> reply verbosity: quiet / normal / verbose - click to cycle (ctrl+v) - current: &lt;quiet|normal|verbose&gt;</div>
+    <div><b>tts</b> read aloud: speak assistant replies (ctrl+t)</div>
+    <div><b>caret</b> expand message entry / collapse message entry</div>
+    <div><b>mic</b> start dictation (shipped string)</div>
+  </div>
+
+  <h2>implementation notes</h2>
+  <ul>
+    <li>row: keep the 8px gaps and 44x44 mic and send; top-align the rail by switching the row's <code>CrossAxisAlignment.end</code> to <code>start</code> and wrapping the mic and send in <code>Align(alignment: Alignment.bottomCenter)</code> (or <code>IntrinsicHeight</code> + <code>CrossAxisAlignment.stretch</code> with the rail column at <code>MainAxisAlignment.start</code>).</li>
+    <li>rail: <code>Column(mainAxisSize: MainAxisSize.min, children: [button, SizedBox(height: 4), button, SizedBox(height: 4), button])</code>; each button a 30x30 <code>SizedBox</code> around a 15px icon, radius 4; the column is 30 + 30 + 30 + 4 + 4 = 98px tall.</li>
+    <li>entry: <code>_EntryField</code> is unchanged (borderless, black fill, padding h8 v10, minLines 3, maxLines 8, expanded 40). add the 1px primary focus border and the 1px primary inset ring only if the owner wants the focus cue from this page.</li>
+    <li>verbosity: keep the 3-bar glyph, light 1, 2 or 3 bars for quiet, normal, verbose; the tooltip is rebuilt on every cycle so it states the current level.</li>
+    <li>tooltips: a real <code>Tooltip(message: ...)</code> per mode button (the shipped chips have none today); show on hover and keyboard focus, never colour-only.</li>
+  </ul>
+
+  <h2>brief vs shipped code</h2>
+  <ul>
+    <li>caret position: the brief says top-right; shipped <code>_EntryField</code> puts the 44x44 caret at the top-LEFT above the entry (<code>Align(alignment: Alignment.centerLeft)</code>). this page draws it where the code does.</li>
+    <li>entry focus border: shipped has <code>border: InputBorder.none</code> and no focus treatment, and hides the text caret (<code>cursorColor: transparent, cursorWidth: 0</code>). the 1px primary border on focus is spec from this page, not shipped.</li>
+    <li>entry heights: the brief's ~67px and ~290px are close; from the shipped type (13px Source Code Pro, ~16.33px line height) plus 10px vertical padding the real numbers are 69px for 3 lines and 281px for 16 lines, and the expanded cap is maxLines 40, not 16.</li>
+    <li>rail height: 3 x 30px + 2 x 4px = 98px, which is 29px taller than the 69px 3-line entry, so the 3-line band is 115px tall (shipped chip column 140px, band 156px). the rail does not fit inside a 3-line entry: that would need hit boxes of 20px or less, or the 4px gaps dropped.</li>
+    <li>rail top axis: with the caret shown, the rail's top aligns with the caret's top (the entry column's top), not with the black box's top, which is 44px lower.</li>
+  </ul>
+</section>
+
+<footer class="foot"><a href="index.html">gallery</a><span>·</span><a href="01-icon-rail.html">01 icon rail · comparison record</a><span>·</span><span>composer-modes/01-icon-rail-2-spec.html</span></footer>
+</div>
+<div id="tip" role="tooltip"></div>
+<script>
+(function(){
+'use strict';
+var LEVELS=['quiet','normal','verbose'];
+var state={steer:false,verbose:'normal',tts:false};
+var tipEl=document.getElementById('tip');
+var tipOwner=null;
+var heights=['both','3','16'];
+var heightIdx=0;
+
+function isOn(k){ if(k==='steer') return state.steer; if(k==='tts') return state.tts; return state.verbose==='verbose'; }
+
+function tipFor(k){
+  if(k==='steer') return 'steer mode: inject the next message into the running turn (ctrl+s)';
+  if(k==='verbose') return 'reply verbosity: quiet / normal / verbose - click to cycle (ctrl+v) - current: '+state.verbose;
+  if(k==='tts') return 'read aloud: speak assistant replies (ctrl+t)';
+  return '';
+}
+
+function placeTip(){
+  if(!tipOwner) return;
+  tipEl.classList.add('on');
+  tipEl.style.left='0px'; tipEl.style.top='0px';
+  var r=tipOwner.getBoundingClientRect();
+  var tr=tipEl.getBoundingClientRect();
+  var vw=window.innerWidth, vh=window.innerHeight;
+  var x=r.right+8, y=r.top+(r.height-tr.height)/2;
+  if(x+tr.width>vw-8) x=r.left-tr.width-8;
+  if(x<8) x=8;
+  if(y<8) y=8;
+  if(y+tr.height>vh-8) y=vh-8-tr.height;
+  tipEl.style.left=Math.round(x)+'px';
+  tipEl.style.top=Math.round(y)+'px';
+}
+
+function showTip(el){
+  if(!el || !el.dataset.tip) return;
+  tipOwner=el;
+  tipEl.textContent=el.dataset.tip;
+  tipEl.classList.add('on');
+  placeTip();
+}
+
+function hideTip(){
+  if(!tipOwner) return;
+  tipOwner=null;
+  tipEl.classList.remove('on');
+  tipEl.textContent='';
+}
+
+function refreshTip(){
+  if(!tipOwner) return;
+  var t=tipOwner.dataset.tip||'';
+  if(!t){ hideTip(); return; }
+  tipEl.textContent=t;
+  placeTip();
+}
+
+function render(){
+  var els=document.querySelectorAll('[data-ctl]');
+  for(var i=0;i<els.length;i++){
+    var el=els[i], k=el.dataset.ctl, on=isOn(k);
+    el.classList.toggle('on', on);
+    if(k==='verbose'){
+      el.dataset.level=state.verbose;
+      el.setAttribute('aria-label','reply verbosity: '+state.verbose);
+    }
+    el.setAttribute('aria-pressed', String(on));
+    el.dataset.tip=tipFor(k);
+  }
+  var ro=document.getElementById('ro');
+  if(ro) ro.textContent='steer '+(state.steer?'on':'off')+' \u00b7 verbosity '+state.verbose+' \u00b7 tts '+(state.tts?'on':'off');
+  if(tipOwner) refreshTip();
+}
+
+function applyPreset(p){
+  if(p==='rest'){ state.steer=false; state.verbose='normal'; state.tts=false; }
+  else { state.steer=true; state.verbose='verbose'; state.tts=true; }
+  render();
+}
+
+function setMode(band, mode){
+  var expanded = mode==='expanded';
+  var ta=band.querySelector('.ta');
+  var entry=band.querySelector('.entry');
+  var caret=band.querySelector('.caret');
+  band.dataset.mode=mode;
+  ta.setAttribute('rows', expanded ? '16' : '8');
+  entry.dataset.scrollable = expanded ? 'false' : 'true';
+  if(caret){
+    var label = expanded ? 'collapse message entry' : 'expand message entry';
+    caret.dataset.tip=label;
+    caret.setAttribute('aria-label', label);
+    caret.setAttribute('aria-expanded', String(expanded));
+  }
+}
+
+function applyHeight(){
+  var h=heights[heightIdx];
+  var bands=document.querySelectorAll('.band');
+  for(var i=0;i<bands.length;i++){
+    var b=bands[i], inst=b.dataset.inst;
+    var show = h==='both' || (h==='3' && inst==='short') || (h==='16' && inst!=='short');
+    b.hidden = !show;
+  }
+  document.body.dataset.hstate=h;
+  var btn=document.getElementById('hbtn');
+  if(btn) btn.textContent='entry height: '+(h==='both' ? 'both' : h+' lines');
+}
+
+document.addEventListener('click', function(e){
+  var t=e.target;
+  var preset=t.closest('[data-preset]');
+  if(preset){ applyPreset(preset.dataset.preset); return; }
+  var hb=t.closest('[data-height]');
+  if(hb){ heightIdx=(heightIdx+1)%heights.length; applyHeight(); return; }
+  var caret=t.closest('.caret');
+  if(caret){
+    var band=caret.closest('.band');
+    setMode(band, band.dataset.mode==='expanded' ? 'capped' : 'expanded');
+    return;
+  }
+  var c=t.closest('[data-ctl]');
+  if(c){
+    var k=c.dataset.ctl;
+    if(k==='steer') state.steer=!state.steer;
+    else if(k==='tts') state.tts=!state.tts;
+    else if(k==='verbose') state.verbose=LEVELS[(LEVELS.indexOf(state.verbose)+1)%3];
+    render();
+    return;
+  }
+});
+
+document.addEventListener('mouseover', function(e){
+  var el=e.target.closest ? e.target.closest('[data-tip]') : null;
+  if(el){ if(el!==tipOwner) showTip(el); } else hideTip();
+});
+document.addEventListener('mouseout', function(e){
+  if(!tipOwner) return;
+  if(e.relatedTarget && tipOwner.contains(e.relatedTarget)) return;
+  var from=e.target.closest ? e.target.closest('[data-tip]') : null;
+  if(from===tipOwner) hideTip();
+});
+document.addEventListener('focusin', function(e){
+  var el=e.target.closest ? e.target.closest('[data-tip]') : null;
+  if(el) showTip(el);
+});
+document.addEventListener('focusout', function(e){
+  if(tipOwner && e.target===tipOwner) hideTip();
+});
+window.addEventListener('resize', function(){ if(tipOwner) placeTip(); });
+window.addEventListener('scroll', function(){ if(tipOwner) placeTip(); }, true);
+
+render();
+applyHeight();
+})();
+</script>
+</body>
+</html>
