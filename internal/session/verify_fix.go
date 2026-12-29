@@ -64,7 +64,19 @@ func VerifyAndFix(ctx context.Context, store *SQLiteStore, opts VerifyOptions) (
 	}
 
 	repaired := make(map[string]int)
-	if err := applyVerifySafeRepairs(ctx, store, opts.SessionID, initial.Findings, repaired); err != nil {
+	// The repair pass writes sessions.db in place. Take the store's write
+	// mutex for the whole snapshot-and-repair section, exactly like every
+	// store write does: the repairs re-chain parent_id / leaf pointers from
+	// ids read inside this section, so an in-process writer
+	// (AppendMessage and friends hold mu) must not interleave with it
+	// (L-3). The CLI additionally refuses --fix behind a live daemon
+	// (refuseFixUnderLiveDaemon), so this closes the in-process hole for
+	// any future caller (e.g. an RPC-backed fix verb).
+	if err := func() error {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		return applyVerifySafeRepairs(ctx, store, opts.SessionID, initial.Findings, repaired)
+	}(); err != nil {
 		return nil, nil, err
 	}
 
