@@ -431,6 +431,10 @@ func (c *CodexClient) recordUsageStore(cfg *ModelConfig, chatOpts *chatOptions, 
 	recordedToolsetHash, recordedToolsetCount, recordedToolsetJSON := toolsetProvenanceOf(chatOpts)
 	ctxScopeSession := callScopeSessionFromChatOpts(chatOpts)
 	recordedGoalID := goalIDFromChatOpts(chatOpts)
+	// Cost provenance (session-fidelity C-D3): list-price estimate on a
+	// priced success, unpriced/none on a no-price model, unknown/none on
+	// errors and unknown models.
+	recordedCostStatus, recordedCostSource := costProvenanceForRecord(isErr, modelID, resp, recordedCostUSD)
 	done := c.trackUsageRecord()
 	//nolint:gosec // goroutine outlives request context
 	go func() {
@@ -465,6 +469,8 @@ func (c *CodexClient) recordUsageStore(cfg *ModelConfig, chatOpts *chatOptions, 
 			GoalID:      recordedGoalID,
 			ToolsetHash: recordedToolsetHash,
 			ToolCount:   recordedToolsetCount,
+			CostStatus:  recordedCostStatus,
+			CostSource:  recordedCostSource,
 		}
 		if c.usageStore != nil {
 			persistToolsetBlob(c.usageStore, c.logger, recordedToolsetHash, recordedToolsetJSON, recordedToolsetCount)
@@ -528,8 +534,7 @@ func (c *CodexClient) Chat(ctx context.Context, messages []ChatMessage, opts ...
 	// budget row below records); zero when prices are unconfigured.
 	// Stamped on EVERY success so the response carries its cost even when
 	// no budget is wired.
-	resp.CostUSD = float64(resp.Usage.PromptTokens)*effCfg.CostPerMillionInput/1_000_000 +
-		float64(resp.Usage.CompletionTokens)*effCfg.CostPerMillionOutput/1_000_000
+	stampResponseCost(resp, effCfg)
 
 	// Record usage against the budget (mutex-free; Budget locks internally).
 	if c.budget != nil {

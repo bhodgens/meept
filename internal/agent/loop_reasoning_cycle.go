@@ -80,6 +80,19 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 	l.mu.RUnlock()
 
 	for iteration := 1; iteration <= l.config.MaxIterations; iteration++ {
+		// C-G2 turn lease heartbeat: renew the ctx-carried durable turn
+		// lease once per iteration. No lease in ctx (non-chat turns,
+		// lease-less stores) returns nil immediately. A renewal failure
+		// means the lease was lost to expiry + takeover; abort rather
+		// than keep running against a holder that may have taken over.
+		if err := renewTurnLeaseFromContext(ctx); err != nil {
+			l.logger.Warn("turn lease renewal failed; aborting turn",
+				"iteration", iteration,
+				"conversation", conversationID,
+				"error", err,
+			)
+			return "", fmt.Errorf("turn lease lost: %w", err)
+		}
 		// Reset per-iteration tracking
 		hadToolCalls = false
 		toolCallCount = 0
@@ -332,7 +345,7 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// intentionally forces one prefix break at the NEXT iteration
 		// (blocks append; tail shrinks from the front). Flag-off /
 		// nil-lane: returns immediately, byte-identical.
-		l.progressiveTick(ctx, conv, l.SessionID())
+		l.progressiveTickWithLease(ctx, conv, l.SessionID())
 
 		// Prefill retry (2026-09-24 8B prose-answer investigation): the
 		// unbacked-claims nudge stashes a prefill when the model declines

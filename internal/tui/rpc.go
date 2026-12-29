@@ -419,6 +419,22 @@ func (c *RPCClient) Status() (*types.DaemonStatusResponse, error) {
 	return &resp, nil
 }
 
+// UsageSession gets per-session token/cost usage (C-D4 usage.session RPC:
+// {session_id} -> {session_id, totals{...}, by_model[...]}).
+func (c *RPCClient) UsageSession(sessionID string) (*types.UsageSessionResponse, error) {
+	result, err := c.Call("usage.session", map[string]any{"session_id": sessionID})
+	if err != nil {
+		return nil, err
+	}
+
+	var resp types.UsageSessionResponse
+	if err := json.Unmarshal(result, &resp); err != nil {
+		return nil, fmt.Errorf("failed to parse usage.session response: %w", err)
+	}
+
+	return &resp, nil
+}
+
 // ListJobs gets the list of scheduled jobs.
 func (c *RPCClient) ListJobs() (*types.JobListResponse, error) {
 	result, err := c.Call("scheduler.list_jobs", nil)
@@ -800,6 +816,17 @@ func (c *RPCClient) StopSession(sessionID string) (*types.StopSessionResponse, e
 	}
 
 	return &resp, nil
+}
+
+// SetEndReason records the C-G1 close-path end_reason on a session
+// (session.set_end_reason RPC). Validated daemon-side against the enum.
+func (c *RPCClient) SetEndReason(sessionID, reason string) error {
+	params := map[string]string{
+		ParamSessionID: sessionID,
+		"end_reason":   reason,
+	}
+	_, err := c.Call("session.set_end_reason", params)
+	return err
 }
 
 // GetSessionChildTasks gets tasks associated with a session.

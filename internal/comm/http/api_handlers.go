@@ -754,9 +754,21 @@ func (s *Server) handleTaskList(w http.ResponseWriter, r *http.Request) {
 
 	sessionID := r.URL.Query().Get("session_id")
 
+	// Task list include_lineage.
+	includeLineage := false
+	if raw := r.URL.Query().Get("include_lineage"); raw != "" {
+		b, perr := strconv.ParseBool(raw)
+		if perr != nil {
+			s.writeError(w, http.StatusBadRequest, "invalid include_lineage parameter")
+			return
+		}
+		includeLineage = b
+	}
+
 	tasks, err := s.services.Task.List(r.Context(), services.TaskListRequest{
-		Limit:     limit,
-		SessionID: sessionID,
+		Limit:          limit,
+		SessionID:      sessionID,
+		IncludeLineage: includeLineage,
 	})
 	if err != nil {
 		s.handleServiceError(w, err)
@@ -931,6 +943,25 @@ func (s *Server) handleSessionGet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.writeJSON(w, http.StatusOK, session)
+}
+
+// handleSessionLineage handles GET /api/v1/sessions/{id}/lineage.
+func (s *Server) handleSessionLineage(w http.ResponseWriter, r *http.Request) {
+	if s.services == nil || s.services.Session == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "session service not available")
+		return
+	}
+	id := r.PathValue("id")
+	if id == "" {
+		s.writeError(w, http.StatusBadRequest, "session id is required")
+		return
+	}
+	lin, err := s.services.Session.GetLineage(r.Context(), id)
+	if err != nil {
+		s.handleServiceError(w, err)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, lin)
 }
 
 // handleSessionDelete handles DELETE /api/v1/sessions/{id}.

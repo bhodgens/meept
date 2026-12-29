@@ -132,7 +132,8 @@ func (s *SQLiteStore) migrate() error {
 		created_at      TEXT NOT NULL,
 		last_activity   TEXT NOT NULL,
 		attached_clients TEXT DEFAULT '[]',
-		worker_ids      TEXT DEFAULT '[]'
+		worker_ids      TEXT DEFAULT '[]',
+		end_reason      TEXT NOT NULL DEFAULT ''
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_sessions_last_activity ON sessions(last_activity DESC);
@@ -165,6 +166,8 @@ func (s *SQLiteStore) migrate() error {
 	}
 	// Forward-compatible additive column on the child_descriptors table.
 	s.migrationAddColumn("ALTER TABLE child_descriptors ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''", "agent_id")
+	// Lineage join (session-fidelity C-E1): the child session row id.
+	s.migrationAddColumn("ALTER TABLE child_descriptors ADD COLUMN session_id TEXT NOT NULL DEFAULT ''", "session_id")
 
 	// Add description column if not present (migration for existing databases)
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN description TEXT DEFAULT ''", "description")
@@ -256,8 +259,26 @@ func (s *SQLiteStore) migrate() error {
 	// where '' means "legacy/unknown". Legacy rows get a best-effort
 	// name-pattern backfill immediately below (migrationBackfillOrigin).
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN origin TEXT NOT NULL DEFAULT ''", "origin")
+	// End-reason taxonomy (session-fidelity C-G1 / master GC9): additive
+	// TEXT NOT NULL DEFAULT '' column; legacy rows default to '' (open /
+	// unknown) and existing close paths write the enum value.
+	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN end_reason TEXT NOT NULL DEFAULT ''", "end_reason")
 	if err := s.migrationBackfillOrigin(); err != nil {
 		return fmt.Errorf("failed to backfill session origins: %w", err)
+	}
+
+	// Add session lineage parent columns (session-fidelity 05/01, C-E1).
+	// NOT NULL DEFAULT ''/0 back-fills legacy rows as roots; re-run safe via
+	// migrationAddColumn. The backfill below resolves legacy "fork of <name>"
+	// rows to their unique source session (ambiguous names are skipped).
+	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN parent_session_id TEXT NOT NULL DEFAULT ''", "parent_session_id")
+	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN parent_kind TEXT NOT NULL DEFAULT ''", "parent_kind")
+	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN parent_message_id INTEGER NOT NULL DEFAULT 0", "parent_message_id")
+	s.migrationCreateIndex("CREATE INDEX IF NOT EXISTS idx_sessions_parent_session ON sessions(parent_session_id)", "idx_sessions_parent_session")
+	if applied, ambiguous, err := s.BackfillForkLinks(context.Background()); err != nil {
+		return fmt.Errorf("failed to backfill fork links: %w", err)
+	} else if applied > 0 || ambiguous > 0 {
+		s.logger.Info("session fork link backfill", "applied", applied, "ambiguous_skipped", ambiguous)
 	}
 
 	// Add the per-session plan-mode flag (dsh-convergence DSH-9c).
@@ -416,6 +437,11 @@ func (s *SQLiteStore) migrate() error {
 
 	// Initialize the designation history store backed by the same database.
 	s.designationHistory = NewSQLiteDesignationHistoryStore(s.db, s.logger)
+
+	// C-G2 durable turn/compaction leases (store_leases.go).
+	if err := s.ensureLeasesSchema(); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -898,7 +924,7 @@ func (s *SQLiteStore) GetMostRecent() *Session {
 	defer s.mu.RUnlock()
 
 	row := s.db.QueryRow(`
-		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin
+		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin, parent_session_id, parent_kind, parent_message_id, end_reason
 		FROM sessions
 		WHERE archived = 0
 		ORDER BY (leaf_message_id IS NOT NULL) DESC, last_activity DESC
@@ -911,7 +937,7 @@ func (s *SQLiteStore) getByColumn(column, value string) *Session {
 	// #nosec G201 -- column name is hardcoded at call sites, not user input
 	//nolint:gosec // column name is hardcoded at call sites, not user input
 	query := fmt.Sprintf(`
-		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin
+		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin, parent_session_id, parent_kind, parent_message_id, end_reason
 		FROM sessions
 		WHERE %s = ?`, column)
 
@@ -952,9 +978,13 @@ func (s *SQLiteStore) scanSessionRow(scan func(dest ...any) error) *Session {
 		planMode                  bool
 		descriptionUserSet        bool
 		origin                    sql.NullString
+		parentSessionID           sql.NullString
+		parentKind                sql.NullString
+		parentMessageID           sql.NullInt64
+		endReason                 sql.NullString
 	)
 
-	err := scan(&id, &name, &convID, &createdAt, &lastActivity, &attachedJSON, &workersJSON, &description, &leafMessageID, &projectID, &projectPath, &noFence, &archived, &worktreeID, &worktreePath, &ownerID, &foreground, &lastUserMessageAt, &detectionContextJSON, &goalID, &employeeID, &planMode, &descriptionUserSet, &origin)
+	err := scan(&id, &name, &convID, &createdAt, &lastActivity, &attachedJSON, &workersJSON, &description, &leafMessageID, &projectID, &projectPath, &noFence, &archived, &worktreeID, &worktreePath, &ownerID, &foreground, &lastUserMessageAt, &detectionContextJSON, &goalID, &employeeID, &planMode, &descriptionUserSet, &origin, &parentSessionID, &parentKind, &parentMessageID, &endReason)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			s.logger.Error("Failed to scan session", "error", err)
@@ -1013,6 +1043,18 @@ func (s *SQLiteStore) scanSessionRow(scan func(dest ...any) error) *Session {
 	if origin.Valid {
 		session.Origin = origin.String
 	}
+	if parentSessionID.Valid {
+		session.ParentSessionID = parentSessionID.String
+	}
+	if parentKind.Valid {
+		session.ParentKind = parentKind.String
+	}
+	if parentMessageID.Valid {
+		session.ParentMessageID = parentMessageID.Int64
+	}
+	if endReason.Valid {
+		session.EndReason = endReason.String
+	}
 	session.PlanMode = planMode
 
 	if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
@@ -1050,7 +1092,7 @@ func (s *SQLiteStore) ListFiltered(originAny []string) ([]*Session, error) {
 	defer s.mu.RUnlock()
 
 	query := `
-		SELECT s.id, s.name, s.conversation_id, s.created_at, s.last_activity, s.attached_clients, s.worker_ids, s.description, s.leaf_message_id, s.project_id, s.project_path, s.no_fence, s.archived, s.worktree_id, s.worktree_path, s.owner_id, s.foreground, s.last_user_message_at, s.detection_context, s.goal_id, s.employee_id, s.plan_mode, s.description_user_set, s.origin
+		SELECT s.id, s.name, s.conversation_id, s.created_at, s.last_activity, s.attached_clients, s.worker_ids, s.description, s.leaf_message_id, s.project_id, s.project_path, s.no_fence, s.archived, s.worktree_id, s.worktree_path, s.owner_id, s.foreground, s.last_user_message_at, s.detection_context, s.goal_id, s.employee_id, s.plan_mode, s.description_user_set, s.origin, s.parent_session_id, s.parent_kind, s.parent_message_id, s.end_reason
 		FROM sessions s`
 	var args []any
 	if len(originAny) > 0 {
@@ -1957,7 +1999,10 @@ func (s *SQLiteStore) UpdateName(sessionID, name string) error {
 func (s *SQLiteStore) Archive(sessionID string, archived bool) error {
 	s.mu.Lock()
 
-	result, err := s.db.Exec("UPDATE sessions SET archived = ? WHERE id = ?", archived, sessionID) //nolint:mutexio // mutex serializes sqlite connection access
+	// C-G1 archive writer: record end_reason=archive in the same statement,
+	// only when the session has no reason yet (never overwrite a prior close
+	// path's reason — leaf 01 note).
+	result, err := s.db.Exec(`UPDATE sessions SET archived = ?, end_reason = CASE WHEN ? = 1 AND end_reason = '' THEN ? ELSE end_reason END WHERE id = ?`, archived, archived, EndReasonArchive, sessionID) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("failed to update archived flag: %w", err)
@@ -2225,7 +2270,7 @@ func (s *SQLiteStore) getByColumnUnsafe(column, value string) *Session {
 	// #nosec G201 -- column name is hardcoded at call sites, not user input
 	//nolint:gosec // column name is hardcoded at call sites, not user input
 	query := fmt.Sprintf(`
-		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin
+		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin, parent_session_id, parent_kind, parent_message_id, end_reason
 		FROM sessions
 		WHERE %s = ?`, column)
 
@@ -2431,6 +2476,35 @@ func (s *SQLiteStore) SetOrigin(sessionID, origin string) error {
 		return fmt.Errorf("failed to set origin for session: %w", err)
 	}
 	rows, _ := result.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("session not found: %s", sessionID)
+	}
+	return nil
+}
+
+// SetEndReason persists the session close-path reason (session-fidelity
+// C-G1 / master GC9). reason must be one of the EndReason* enum values —
+// exact match, unknown values error before any row is touched. The column
+// write is a single UPDATE; last_activity is deliberately untouched (end
+// reason is a closing fact, not activity).
+func (s *SQLiteStore) SetEndReason(ctx context.Context, sessionID, reason string) error {
+	if err := ValidateEndReason(reason); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE sessions SET end_reason = ? WHERE id = ?`,
+		reason, sessionID,
+	) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		return fmt.Errorf("failed to set end_reason for session: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to read end_reason update result: %w", err)
+	}
 	if rows == 0 {
 		return fmt.Errorf("session not found: %s", sessionID)
 	}
@@ -2820,13 +2894,14 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 	// inherits the source's origin (session-origin-views C1): forking a
 	// cli-origin session must not mint the fork as legacy ('').
 	_, err = tx.Exec(`
-		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, schema_version, origin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, '', '', false, ?, ?)`,
+		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, schema_version, origin, parent_session_id, parent_kind, parent_message_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, '', '', false, ?, ?, ?, ?, ?)`,
 		newID, newName, newConvID,
 		recencyTime(now), recencyTime(now),
 		string(attachedJSON), string(workersJSON),
 		SessionFormatVersion,
 		source.Origin,
+		sourceSessionID, ParentKindFork, fromMessageID,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return nil, fmt.Errorf("failed to create forked session: %w", err)
@@ -3047,6 +3122,10 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		WorkerIDs:       []string{},
 		LeafMessageID:   &newLeafID,
 		Origin:          source.Origin, // matches the INSERT above (fork inherits origin)
+		// Lineage (C-E1): matches the INSERT above.
+		ParentSessionID: sourceSessionID,
+		ParentKind:      ParentKindFork,
+		ParentMessageID: fromMessageID,
 	}
 
 	s.logger.Info("Session forked",

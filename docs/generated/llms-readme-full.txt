@@ -47943,6 +47943,7 @@ Package agent provides the agent loop and related components.
   - [func \(d \*Dispatcher\) SetBurstDetector\(det \*metrics.BurstDetector\)](<#Dispatcher.SetBurstDetector>)
   - [func \(d \*Dispatcher\) SetCapabilityMatcher\(matcher \*CapabilityMatcher\)](<#Dispatcher.SetCapabilityMatcher>)
   - [func \(d \*Dispatcher\) SetClassifierBootReadiness\(b \*ClassifierBootReadiness\)](<#Dispatcher.SetClassifierBootReadiness>)
+  - [func \(d \*Dispatcher\) SetConversationResolver\(r conversationResolver\)](<#Dispatcher.SetConversationResolver>)
   - [func \(d \*Dispatcher\) SetDefaultWorkingDir\(dir string\)](<#Dispatcher.SetDefaultWorkingDir>)
   - [func \(d \*Dispatcher\) SetDriftDetector\(det \*SessionDriftDetector\)](<#Dispatcher.SetDriftDetector>)
   - [func \(d \*Dispatcher\) SetGoalAnchor\(anchor GoalAnchorStore\)](<#Dispatcher.SetGoalAnchor>)
@@ -57403,6 +57404,13 @@ SetCapabilityMatcher sets the capability matcher for fast routing.
 	func (d *Dispatcher) SetClassifierBootReadiness(b *ClassifierBootReadiness)
 
 SetClassifierBootReadiness wires the daemon's F\-D8 classifier boot\-gate signal onto the dispatcher's LLM classifiers \(LLMClassifier and IntentAnalyzer\), so classification calls arriving inside the boot window wait — bounded, never failing — for the gate instead of silently degrading to keyword routing. Nil is a no\-op \(setter nil\-guard rule\).
+
+<a name="Dispatcher.SetConversationResolver"></a>
+### func \(\*Dispatcher\) SetConversationResolver
+
+	func (d *Dispatcher) SetConversationResolver(r conversationResolver)
+
+SetConversationResolver wires the conversation\-id \-\> canonical\-session\-id resolver createTask consults before persisting a session\_tasks link. Nil is a no\-op; without a resolver ids are stored as given \(legacy behavior\).
 
 <a name="Dispatcher.SetDefaultWorkingDir"></a>
 ### func \(\*Dispatcher\) SetDefaultWorkingDir
@@ -78868,6 +78876,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func AmbientCandidateGrammar\(\) string](<#AmbientCandidateGrammar>)
 - [func AttachGoalResolver\(chatter Chatter, fn func\(taskID string\) string\)](<#AttachGoalResolver>)
 - [func AttachGrammar\(reqPayload map\[string\]any, mode string, g string\)](<#AttachGrammar>)
+- [func AttachSessionResolver\(chatter Chatter, fn func\(conversationID string\) string\)](<#AttachSessionResolver>)
 - [func AttachUsageStore\(chatter Chatter, store \*appmetrics.Store\)](<#AttachUsageStore>)
 - [func AttachUsageToRefusal\(refusal \*RefusalError, usage TokenUsage\)](<#AttachUsageToRefusal>)
 - [func BackoffWithJitter\(delay time.Duration, maxDelay time.Duration, useJitter bool\) time.Duration](<#BackoffWithJitter>)
@@ -78966,6 +78975,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func UnratedPasses\(policy UnratedPolicy, q Quality, floor int\) bool](<#UnratedPasses>)
 - [func UserMessage\(err error\) string](<#UserMessage>)
 - [func ValidateToolCalls\(resp \*Response, offered \[\]string\) error](<#ValidateToolCalls>)
+- [func WithCallScope\(ctx context.Context, s CallScope\) context.Context](<#WithCallScope>)
 - [func WrapToolOutputMarkers\(toolCallID, output string\) string](<#WrapToolOutputMarkers>)
 - [func WriteSpawnRecord\(rec SpawnRecord\) error](<#WriteSpawnRecord>)
 - [type AKVConfig](<#AKVConfig>)
@@ -79006,6 +79016,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*AnthropicClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#AnthropicClient.SetLLMCallObserver>)
   - [func \(c \*AnthropicClient\) SetQuotaMaxWait\(d time.Duration\)](<#AnthropicClient.SetQuotaMaxWait>)
   - [func \(c \*AnthropicClient\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#AnthropicClient.SetSessionAffinityConfig>)
+  - [func \(c \*AnthropicClient\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#AnthropicClient.SetSessionResolver>)
   - [func \(c \*AnthropicClient\) SetUsageStore\(store \*appmetrics.Store\)](<#AnthropicClient.SetUsageStore>)
   - [func \(c \*AnthropicClient\) Warm\(\_ context.Context, \_ \[\]ChatMessage, \_ ...ChatOption\) error](<#AnthropicClient.Warm>)
 - [type AnthropicClientOption](<#AnthropicClientOption>)
@@ -79077,6 +79088,8 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(b \*CacheKeyBuilder\) ExtractFileReferences\(prompt string\) \[\]string](<#CacheKeyBuilder.ExtractFileReferences>)
 - [type CacheScope](<#CacheScope>)
 - [type CacheStats](<#CacheStats>)
+- [type CallScope](<#CallScope>)
+  - [func CallScopeFromContext\(ctx context.Context\) CallScope](<#CallScopeFromContext>)
 - [type CanaryConfig](<#CanaryConfig>)
 - [type Candidate](<#Candidate>)
 - [type CapabilityError](<#CapabilityError>)
@@ -79090,6 +79103,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func WithAdapter\(path string\) ChatOption](<#WithAdapter>)
   - [func WithAgentScope\(agentID string\) ChatOption](<#WithAgentScope>)
   - [func WithAssistantPrefill\(content string\) ChatOption](<#WithAssistantPrefill>)
+  - [func WithCallScopeOption\(s CallScope\) ChatOption](<#WithCallScopeOption>)
   - [func WithDifficulty\(d int\) ChatOption](<#WithDifficulty>)
   - [func WithFrequencyPenalty\(p float64\) ChatOption](<#WithFrequencyPenalty>)
   - [func WithFrozenPrompt\(enabled bool\) ChatOption](<#WithFrozenPrompt>)
@@ -79134,6 +79148,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*Client\) SetPacer\(p \*AdaptivePacer\)](<#Client.SetPacer>)
   - [func \(c \*Client\) SetQuotaMaxWait\(d time.Duration\)](<#Client.SetQuotaMaxWait>)
   - [func \(c \*Client\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#Client.SetSessionAffinityConfig>)
+  - [func \(c \*Client\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#Client.SetSessionResolver>)
   - [func \(c \*Client\) SetSwapCompletionFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#Client.SetSwapCompletionFeed>)
   - [func \(c \*Client\) SetSwapDispatchFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#Client.SetSwapDispatchFeed>)
   - [func \(c \*Client\) SetUsageStore\(store \*appmetrics.Store\)](<#Client.SetUsageStore>)
@@ -79169,6 +79184,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*CodexClient\) DrainUsageStores\(ctx context.Context\)](<#CodexClient.DrainUsageStores>)
   - [func \(c \*CodexClient\) SetGoalResolver\(fn func\(taskID string\) string\)](<#CodexClient.SetGoalResolver>)
   - [func \(c \*CodexClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#CodexClient.SetLLMCallObserver>)
+  - [func \(c \*CodexClient\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#CodexClient.SetSessionResolver>)
   - [func \(c \*CodexClient\) SetUsageStore\(store \*appmetrics.Store\)](<#CodexClient.SetUsageStore>)
   - [func \(c \*CodexClient\) Warm\(\_ context.Context, \_ \[\]ChatMessage, \_ ...ChatOption\) error](<#CodexClient.Warm>)
 - [type CodexClientOption](<#CodexClientOption>)
@@ -79489,6 +79505,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(pm \*ProviderManager\) SetQuotaMaxWait\(d time.Duration\)](<#ProviderManager.SetQuotaMaxWait>)
   - [func \(pm \*ProviderManager\) SetSessionActivityCallback\(callback func\(sessionID, endpointKey, providerID, modelID string\)\)](<#ProviderManager.SetSessionActivityCallback>)
   - [func \(pm \*ProviderManager\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#ProviderManager.SetSessionAffinityConfig>)
+  - [func \(pm \*ProviderManager\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#ProviderManager.SetSessionResolver>)
   - [func \(pm \*ProviderManager\) SetStickyEndpointResolver\(r \*Resolver\)](<#ProviderManager.SetStickyEndpointResolver>)
   - [func \(pm \*ProviderManager\) SetSwapCompletionFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#ProviderManager.SetSwapCompletionFeed>)
   - [func \(pm \*ProviderManager\) SetSwapDispatchFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#ProviderManager.SetSwapDispatchFeed>)
@@ -79695,6 +79712,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(s \*SemanticCache\) LookupBehindMiss\(ctx context.Context, modelID, prompt string\) \(\*Response, bool, error\)](<#SemanticCache.LookupBehindMiss>)
   - [func \(s \*SemanticCache\) Store\(ctx context.Context, modelID, prompt string, response \*Response\)](<#SemanticCache.Store>)
 - [type SemanticCacheConfig](<#SemanticCacheConfig>)
+- [type SessionResolverSetter](<#SessionResolverSetter>)
 - [type ShadowCandidate](<#ShadowCandidate>)
 - [type ShadowDecision](<#ShadowDecision>)
 - [type ShadowRequest](<#ShadowRequest>)
@@ -80566,6 +80584,13 @@ AttachGrammar attaches a grammar constraint to a request payload using the wire 
 
 For json\_schema mode g should be the JSON\-encoded schema produced by JSONSchemaForTools.
 
+<a name="AttachSessionResolver"></a>
+## func AttachSessionResolver
+
+	func AttachSessionResolver(chatter Chatter, fn func(conversationID string) string)
+
+AttachSessionResolver attaches the canonical session resolver to a Chatter when the underlying client implements SessionResolverSetter. No\-op otherwise; nil\-safe, mirroring AttachGoalResolver.
+
 <a name="AttachUsageStore"></a>
 ## func AttachUsageStore
 
@@ -81388,6 +81413,13 @@ UserMessage returns a human\-readable error message from any LLM error type. It 
 
 ValidateToolCalls returns ErrToolCallInvalid \(the BARE sentinel, pointer identity\) when any tool call in resp names a function absent from offered, or when its arguments do not parse as a JSON object. A response with no tool calls returns nil; an EMPTY offered list returns nil for ANY call \(the caller offered no tools, so there is no contract to violate — a call there is the model hallucinating a tool it was never told about, a different defect this check deliberately does not own\).
 
+<a name="WithCallScope"></a>
+## func WithCallScope
+
+	func WithCallScope(ctx context.Context, s CallScope) context.Context
+
+WithCallScope attaches s to ctx. A nil ctx falls back to context.Background so callers never have to nil\-check.
+
 <a name="WrapToolOutputMarkers"></a>
 ## func WrapToolOutputMarkers
 
@@ -81798,6 +81830,13 @@ SetQuotaMaxWait sets the quota wait upper bound. Nil\-receiver safe.
 	func (c *AnthropicClient) SetSessionAffinityConfig(cfg *AffinityConfig)
 
 SetSessionAffinityConfig injects the resolved llm.session\_affinity config onto this Anthropic client \(session\-affinity tree leaf 03\). Nil\-receiver and nil\-config safe; a nil cfg disables the Anthropic affinity header. Propagated by ProviderManager.SetSessionAffinityConfig, mirroring the OpenAI\-compatible Client wiring.
+
+<a name="AnthropicClient.SetSessionResolver"></a>
+### func \(\*AnthropicClient\) SetSessionResolver
+
+	func (c *AnthropicClient) SetSessionResolver(fn func(conversationID string) string)
+
+WithSessionResolver is the ClientOption form of SetSessionResolver. AnthropicClient.SetSessionResolver mirrors Client.SetSessionResolver.
 
 <a name="AnthropicClient.SetUsageStore"></a>
 ### func \(\*AnthropicClient\) SetUsageStore
@@ -82470,6 +82509,25 @@ CacheStats holds statistics about cache performance.
 	    L2Entries  int
 	}
 
+<a name="CallScope"></a>
+## type CallScope
+
+CallScope carries per\-call attribution \(session\-fidelity C\-D1 / master GC6\). Every production LLM call should log a canonical session id plus task/goal/agent identity where known. A scope travels with context so auxiliary callers inherit it without threading options everywhere.
+
+	type CallScope struct {
+	    SessionID string
+	    TaskID    string
+	    GoalID    string
+	    AgentID   string
+	}
+
+<a name="CallScopeFromContext"></a>
+### func CallScopeFromContext
+
+	func CallScopeFromContext(ctx context.Context) CallScope
+
+CallScopeFromContext returns the CallScope carried by ctx, or the zero value when none is attached \(nil ctx included\).
+
 <a name="CanaryConfig"></a>
 ## type CanaryConfig
 
@@ -82600,6 +82658,13 @@ WithAssistantPrefill sets a partial assistant message appended after the convers
 Why: the LFM2.5\-8B GGUF is not tool\-trained. Live probes \(2026\-09\-24, issue \#57\) measured tool\_choice=required honored only 2/5 — the server accepts the field but the model has no tool\-call format to constrain. A HALF\-WRITTEN tool call continued to the complete, correct call 1/1; the platform\-side prefill retry \(loop.go unbacked\-claims nudge\) uses the same mechanism.
 
 Wire format: the prefill rides as a final assistant chat message. The server continues the assistant turn from it. When the model completes the call with native \<|tool\_call\_start|\> markers the existing marker parser recovers it; when it completes with bare JSON \(the LFM2.5 template parser only recognizes markers, so the continuation lands in \`content\` as the tail of the prefill's opened object\) parseLFMPrefillContinuation reconstructs the call — prefill\- and shape\-gated, see lfm\_tool\_calls.go.
+
+<a name="WithCallScopeOption"></a>
+### func WithCallScopeOption
+
+	func WithCallScopeOption(s CallScope) ChatOption
+
+WithCallScopeOption folds a CallScope into explicit chat options. Empty fields are no\-ops \(mirroring WithAgentScope\), so a caller can layer the option over earlier scope options without erasing them.
 
 <a name="WithDifficulty"></a>
 ### func WithDifficulty
@@ -82979,6 +83044,13 @@ SetQuotaMaxWait sets the quota wait upper bound. Nil\-receiver safe.
 
 SetSessionAffinityConfig injects the resolved llm.session\_affinity config. Nil\-receiver safe; a nil cfg disables the affinity header \(the daemon wires DefaultConfig\(\) defaults, so production keeps the header on\). Nil\-safe on the fields too: an empty Header or an unset session scope simply omits the header \(applyAffinityHeader\).
 
+<a name="Client.SetSessionResolver"></a>
+### func \(\*Client\) SetSessionResolver
+
+	func (c *Client) SetSessionResolver(fn func(conversationID string) string)
+
+Client.SetSessionResolver attaches the conversation\-id \-\> session\-id resolver used to canonicalize llm\_calls session attribution \(C\-D1\). Nil\-safe; internal/llm never imports internal/session, so the daemon wires a closure over the session store.
+
 <a name="Client.SetSwapCompletionFeed"></a>
 ### func \(\*Client\) SetSwapCompletionFeed
 
@@ -83236,6 +83308,13 @@ SetGoalResolver attaches the taskID \-\> goalID resolver used to stamp GoalID on
 	func (c *CodexClient) SetLLMCallObserver(fn func(appmetrics.LLMCallRecord))
 
 SetLLMCallObserver attaches the llm\-hop\-tracing observer seam \(leaf 01\) on the Codex client \-\- same contract as Client.SetLLMCallObserver: nil\-guarded, fired from recordUsageStore's async goroutine, never blocks the request path.
+
+<a name="CodexClient.SetSessionResolver"></a>
+### func \(\*CodexClient\) SetSessionResolver
+
+	func (c *CodexClient) SetSessionResolver(fn func(conversationID string) string)
+
+CodexClient.SetSessionResolver mirrors Client.SetSessionResolver.
 
 <a name="CodexClient.SetUsageStore"></a>
 ### func \(\*CodexClient\) SetUsageStore
@@ -86460,6 +86539,13 @@ SetSessionActivityCallback wires the daemon\-side activity feed \(leaf 06\): on 
 
 SetSessionAffinityConfig propagates the resolved llm.session\_affinity config onto every OpenAI\-compatible Client chatter this manager owns \(existing and future\), mirroring SetFailurePolicyConfig. Anthropic chatters get the same config via the shared AffinityConfig shape \(leaf 03: the client reads only Enabled\+AnthropicHeader\); Codex \(wire\-mandated header\) chatters are unaffected. Nil\-receiver and nil\-config safe; a nil cfg disables the header.
 
+<a name="ProviderManager.SetSessionResolver"></a>
+### func \(\*ProviderManager\) SetSessionResolver
+
+	func (pm *ProviderManager) SetSessionResolver(fn func(conversationID string) string)
+
+ProviderManager.SetSessionResolver fans the canonical session resolver out to every managed provider chatter that supports the seam.
+
 <a name="ProviderManager.SetStickyEndpointResolver"></a>
 ### func \(\*ProviderManager\) SetStickyEndpointResolver
 
@@ -87562,6 +87648,7 @@ Response represents a parsed response from the LLM API.
 	    // Zero when prices are unconfigured (e.g. local runtimes) or the call
 	    // failed; the budget lane converts it to cents for spend accounting.
 	    CostUSD float64 `json:"cost_usd,omitempty"`
+	
 	    // Reasoning holds the assistant's chain-of-thought text when the
 	    // vendor exposes it as a separate channel (Anthropic thinking,
 	    // OpenAI o1-style reasoning, DeepSeek reasons). Empty when not
@@ -87585,6 +87672,7 @@ Response represents a parsed response from the LLM API.
 	    // default and disabled posture: zero bytes of metadata change when
 	    // the feature is off). Clients never populate it.
 	    Metadata map[string]any `json:"-"`
+	    // contains filtered or unexported fields
 	}
 
 <a name="Response.HasToolCalls"></a>
@@ -88456,6 +88544,15 @@ SemanticCacheConfig is the llm\-side shape of Contract C4 \(json5 key llm.cache.
 	    // Values >= Threshold are clamped to 0 (a useless band) at
 	    // construction; negative values are clamped to 0 as well.
 	    VerifyFloor float64
+	}
+
+<a name="SessionResolverSetter"></a>
+## type SessionResolverSetter
+
+SessionResolverSetter is implemented by LLM clients that accept the conversation\-id \-\> session\-id canonicalization seam.
+
+	type SessionResolverSetter interface {
+	    SetSessionResolver(fn func(conversationID string) string)
 	}
 
 <a name="ShadowCandidate"></a>
@@ -94560,6 +94657,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func \(j \*SecurityJob\) Execute\(ctx context.Context\) error](<#SecurityJob.Execute>)
 - [type SecurityJobConfig](<#SecurityJobConfig>)
 - [type SecurityScanner](<#SecurityScanner>)
+- [type SessionCompleter](<#SessionCompleter>)
 - [type SessionMinter](<#SessionMinter>)
 - [type ShellCommandGuard](<#ShellCommandGuard>)
 - [type ShellJob](<#ShellJob>)
@@ -96000,6 +96098,15 @@ SecurityScanner is the interface for security scanning operations.
 
 	type SecurityScanner interface {
 	    ScanAll(ctx context.Context) ([]SecurityIssue, error)
+	}
+
+<a name="SessionCompleter"></a>
+## type SessionCompleter
+
+SessionCompleter is the optional C\-G1 capability a minter may implement: close a per\-run minted session with end\_reason=cron\_complete once its scheduled delivery has completed. Minters without it keep the prior bookkeeping\-only behavior \(type assertion at the call site\).
+
+	type SessionCompleter interface {
+	    CompleteSession(ctx context.Context, sessionID string) error
 	}
 
 <a name="SessionMinter"></a>
@@ -102143,6 +102250,7 @@ rendering semantics: `docs/workflows/employees.md`.
 | GET | `/api/v1/metrics/stream` | Stream metrics (SSE) |
 | GET | `/api/v1/metrics/firewall` | Firewall statistics |
 | GET | `/api/v1/usage/rollup` | Per-plan token/cost usage rollup (2026-12-26 plans→projects overview redesign; query params: `project_id`, `days`) — returns per-plan daily buckets, totals, window, unattributed; task-less calls whose session matches a plan's source session attribute to that plan as labeled `via_session_*` (heuristic); degrades to zeroed buckets with `warning` set when metrics.db is unavailable |
+| GET | `/api/v1/usage/session/{id}` | Per-session token/cost usage (session-fidelity C-D4; query param: `days` default 30, max 365, bad value => 400) — returns `{session_id, totals{calls,input_tokens,output_tokens,cached_tokens,reasoning_tokens,cost_usd,estimated,provider_reported,unpriced}, by_model[...]}`; unknown session answers 200 with zero totals and empty `by_model` |
 
 ---
 
@@ -102622,7 +102730,7 @@ curl http://localhost:8081/api/v1/memory/vector/stats
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/tasks` | List tasks |
+| GET | `/api/v1/tasks` | List tasks (query params: `session_id`, `include_lineage`) |
 | POST | `/api/v1/tasks` | Create task |
 | GET | `/api/v1/tasks/{id}` | Get task by ID |
 | PUT | `/api/v1/tasks/{id}` | Update task |
@@ -102632,6 +102740,11 @@ curl http://localhost:8081/api/v1/memory/vector/stats
 | GET | `/api/v1/tasks/steps/{step_id}/tool-calls` | Per-step tool-call ledger (IC1) |
 | POST | `/api/v1/tasks/{id}/link-session` | Link a task to a session |
 | POST | `/api/v1/tasks/{id}/unlink-session` | Unlink a task from a session |
+
+`GET /api/v1/tasks?session_id=<id>&include_lineage=true` unions tasks linked
+to the session and its ancestor sessions (deduped, first occurrence wins);
+`include_lineage` defaults to false and requires `session_id`. Task steps
+carry `session_id` and `conversation_id` provenance keys.
 
 **Step tool calls:**
 ```bash
@@ -102712,6 +102825,7 @@ Response: `{"status": "queued"}`
 | GET | `/api/v1/sessions/{id}/branches` | List branches for a session |
 | POST | `/api/v1/sessions/{id}/fork` | Fork a session from a specific message |
 | GET | `/api/v1/sessions/{id}/tree` | Get session tree structure |
+| GET | `/api/v1/sessions/{id}/lineage` | Get session ancestors + children (`SessionRef` arrays) |
 | GET | `/api/v1/sessions/{id}/messages` | Get session messages (query params: `offset`, `limit`) |
 | POST | `/api/v1/sessions/{id}/compact` | Trigger compaction on a session |
 | GET | `/api/v1/sessions/{id}/designation` | Get a session's designation status |
@@ -103264,6 +103378,7 @@ Response: `{"events": [...], "count": N}`. Defaults to the last hour when `since
 | POST | `/api/v1/plans/{id}/revise` | Revise plan |
 | GET | `/api/v1/sessions/{id}/plans` | List plans for a session |
 | GET | `/api/v1/usage/rollup` | Per-plan token/cost rollup over `llm_calls` (2026-12-26 plans→projects overview redesign, leaf 01; query params: `project_id` (required, filters via the plan service), `days` (default 30, max 365)). Returns `{plans: [{plan_id, tokens, cost_usd, days: [{date, tokens, cost_usd}]}], totals: {tokens, cost_usd}, window: {from, to}, unattributed: {tokens, cost_usd, days[]}, warning?}` — `days` arrays are sparse (only days with activity) and always emitted; `unattributed` carries calls whose `task_id` matched no project plan AND whose `session_id` matched no plan `source_session` (session-fallback, 2026-12-26 follow-up: a task-less call whose session matches a plan's source session attributes to that plan, counted in `tokens`/`cost_usd` and labeled `via_session_tokens`/`via_session_cost_usd` - heuristic, not task-verified); `warning` is set only when metrics.db is unavailable and every bucket degrades to zero (HTTP 200 either way). Cost is the stored `cost_usd` sum, honestly 0.00 for uncosted providers |
+| GET | `/api/v1/usage/session/{id}` | Per-session token/cost usage over `llm_calls` (session-fidelity C-D4; query param: `days` default 30, max 365, non-numeric/out-of-range => 400). Returns `{session_id, totals: {calls, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_usd, estimated, provider_reported, unpriced}, by_model: [{model_id, provider, calls, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_usd, cost_status}]}` — provenance cost buckets split `cost_usd` by `cost_status` (estimated | provider_reported | unpriced) and sum to `cost_usd`; an unknown session answers 200 with zero totals and an empty `by_model` array |
 
 **Example:**
 ```bash
@@ -104030,7 +104145,7 @@ Key tables in `metrics.db` (created by `internal/metrics/store.go`):
 - `metrics_live` - Batched metric name/value/tags rows
 - `metrics_hourly` - Hourly rollups of `metrics_live`
 - `events` - Discrete event log (severity + JSON context)
-- `llm_calls` - Per-call LLM usage, latency, tier, cost, tool provenance (`toolset_hash`, `tool_count`)
+- `llm_calls` - Per-call LLM usage, latency, tier, cost, cost provenance (`cost_status`: `estimated|provider_reported|unpriced|unknown`; `cost_source`: `models_json5|provider|none`), tool provenance (`toolset_hash`, `tool_count`)
 - `tool_schema_blobs` - Content-addressed tool-declaration payloads (`hash` PK = sha256 hex of the exact `[]llm.ToolDefinition` JSON offered to the model, `json`, `tool_count`, `created_at`); `INSERT OR IGNORE` dedups repeated sends. Read via RPC `metrics.toolset.get` or `GET /api/v1/metrics/toolsets/{hash}`
 - `error_records` - Retry/error tracking
 - `model_performance` - Per-model performance rollups

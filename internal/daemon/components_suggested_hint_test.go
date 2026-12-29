@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/queue"
+	"github.com/bhodgens/meept/internal/task"
 	"github.com/bhodgens/meept/pkg/security"
 )
 
@@ -139,6 +141,131 @@ func TestAgentJobProcessor_EnvelopeCarriesSuggestedNextHint(t *testing.T) {
 		}
 		if strings.Contains(string(wire), "suggested_next_hint") {
 			t.Errorf("serialized envelope contains suggested_next_hint: %s", wire)
+		}
+	})
+}
+
+// usageStepChatter answers every turn with a scripted response carrying
+// provider usage + dollar cost — the stand-in for a finished step turn whose
+// LLM call reported usage (the C-D2 / F75 envelope producer input).
+type usageStepChatter struct {
+	response *llm.Response
+}
+
+func (c *usageStepChatter) Chat(_ context.Context, _ []llm.ChatMessage, _ ...llm.ChatOption) (*llm.Response, error) {
+	return c.response, nil
+}
+
+func (c *usageStepChatter) ChatWithProgress(ctx context.Context, msgs []llm.ChatMessage, _ llm.ProgressCallback, opts ...llm.ChatOption) (*llm.Response, error) {
+	return c.Chat(ctx, msgs, opts...)
+}
+
+func (c *usageStepChatter) Config() *llm.ModelConfig {
+	return &llm.ModelConfig{ModelID: "usage-step"}
+}
+
+// TestAgentJobProcessor_EnvelopeCarriesTokenUsage pins the C-D2 / F75 step-job
+// envelope producer: the result envelope carries the structured token_usage
+// object {input_tokens,output_tokens,cached_tokens,reasoning_tokens,cost_usd}
+// built from the loop's accumulated turn usage (the exact shape
+// agent.stepEnvelopeTokenUsage decodes), and omits the key entirely when the
+// turn reported no usage (legacy behavior: the scheduler then falls back to
+// the step's llm_calls ledger rows).
+func TestAgentJobProcessor_EnvelopeCarriesTokenUsage(t *testing.T) {
+	t.Run("accumulated turn usage lands on envelope in C-D2 shape", func(t *testing.T) {
+		p, _, _ := newTestAgentJobProcessor(t)
+		loop := agent.NewAgentLoop("sess-usage-env-test", t.TempDir(),
+			agent.WithMessageBus(bus.New(nil, slog.New(slog.DiscardHandler))),
+			agent.WithLLMChatter(&usageStepChatter{response: &llm.Response{
+				Content: "step done",
+				Usage:   llm.TokenUsage{PromptTokens: 8, CompletionTokens: 9, TotalTokens: 17},
+				CostUSD: 0.0123,
+			}}),
+			agent.WithSecurityChecker(security.NewPermissionChecker(security.Config{})),
+		)
+		p.agentLoop = loop
+
+		job := &queue.Job{
+			ID:      "job-usage-env-1",
+			TaskID:  "task-usage-env-1",
+			AgentID: "coder",
+			Type:    queue.JobTypeProjectTask,
+			Payload: stepJobPayload(t, "step-usage-env-1", "task-usage-env-1", "do the step work"),
+		}
+		result, err := p.Process(context.Background(), job)
+		if err != nil {
+			t.Fatalf("Process: %v", err)
+		}
+
+		env, ok := result.(map[string]any)
+		if !ok {
+			t.Fatalf("Process result type %T, want map[string]any", result)
+		}
+		if _, present := env["token_usage"]; !present {
+			t.Fatalf("envelope missing token_usage key: %v", env)
+		}
+
+		wire, err := json.Marshal(env)
+		if err != nil {
+			t.Fatalf("marshal envelope: %v", err)
+		}
+		var generic map[string]any
+		if err := json.Unmarshal(wire, &generic); err != nil {
+			t.Fatalf("unmarshal envelope: %v", err)
+		}
+		obj, ok := generic["token_usage"].(map[string]any)
+		if !ok {
+			t.Fatalf("envelope token_usage = %T, want a JSON object", generic["token_usage"])
+		}
+		for _, k := range []string{"input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens", "cost_usd"} {
+			if _, present := obj[k]; !present {
+				t.Errorf("envelope token_usage missing contract key %q (got %v)", k, obj)
+			}
+		}
+		if len(obj) != 5 {
+			t.Errorf("envelope token_usage has %d keys (%v), want exactly the 5 contract keys", len(obj), obj)
+		}
+
+		var typed struct {
+			TokenUsage task.TokenUsage `json:"token_usage"`
+		}
+		if err := json.Unmarshal(wire, &typed); err != nil {
+			t.Fatalf("decode envelope into task.TokenUsage: %v", err)
+		}
+		if typed.TokenUsage.Total() != 17 {
+			t.Errorf("envelope token_usage total = %d, want 17 (loop's accumulated turn tokens)", typed.TokenUsage.Total())
+		}
+		if math.Abs(typed.TokenUsage.CostUSD-0.0123) > 1e-12 {
+			t.Errorf("envelope token_usage cost_usd = %v, want 0.0123", typed.TokenUsage.CostUSD)
+		}
+	})
+
+	t.Run("unknown usage omits token_usage", func(t *testing.T) {
+		p, _, _ := newTestAgentJobProcessor(t)
+		p.agentLoop = newReportHintLoop(t, "step done")
+
+		job := &queue.Job{
+			ID:      "job-usage-env-2",
+			TaskID:  "task-usage-env-2",
+			AgentID: "coder",
+			Type:    queue.JobTypeProjectTask,
+			Payload: stepJobPayload(t, "step-usage-env-2", "task-usage-env-2", "do the step work"),
+		}
+		result, err := p.Process(context.Background(), job)
+		if err != nil {
+			t.Fatalf("Process: %v", err)
+		}
+
+		env := result.(map[string]any)
+		if _, present := env["token_usage"]; present {
+			t.Errorf("envelope carries token_usage = %v for a usage-less turn, want the key absent", env["token_usage"])
+		}
+		wire, err := json.Marshal(env)
+		if err != nil {
+			t.Fatalf("marshal envelope: %v", err)
+		}
+		if strings.Contains(string(wire), "token_usage") {
+			t.Errorf("serialized envelope contains token_usage: %s", wire)
 		}
 	})
 }

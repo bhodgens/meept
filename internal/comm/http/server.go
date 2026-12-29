@@ -1856,6 +1856,7 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/sessions/{id}/branches", s.handleSessionBranches)
 	mux.HandleFunc("POST /api/v1/sessions/{id}/fork", s.handleSessionFork)
 	mux.HandleFunc("GET /api/v1/sessions/{id}/tree", s.handleSessionTree)
+	mux.HandleFunc("GET /api/v1/sessions/{id}/lineage", s.handleSessionLineage)
 	mux.HandleFunc("GET /api/v1/sessions/{id}/messages", s.handleSessionMessages)
 	mux.HandleFunc("POST /api/v1/sessions/{id}/compact", s.handleSessionCompact)
 	mux.HandleFunc("GET /api/v1/sessions/{id}/designation", s.handleSessionDesignationGet)
@@ -2014,6 +2015,7 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	// Plan endpoints
 	mux.HandleFunc("GET /api/v1/plans", s.handlePlanList)
 	mux.HandleFunc("GET /api/v1/usage/rollup", s.handleUsageRollup)
+	mux.HandleFunc("GET /api/v1/usage/session/{id}", s.handleUsageSession)
 	mux.HandleFunc("POST /api/v1/plans", s.handlePlanCreate)
 	mux.HandleFunc("GET /api/v1/plans/{id}", s.handlePlanGet)
 	mux.HandleFunc("GET /api/v1/plans/{id}/phases", s.handlePlanPhases)

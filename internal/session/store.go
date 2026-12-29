@@ -360,6 +360,11 @@ type Store interface {
 	// session after Create/Ensure. It never bumps last_activity — origin
 	// is a creation-time fact, not an activity. Errors on a missing row.
 	SetOrigin(sessionID, origin string) error
+	// SetEndReason persists the session close-path reason (session-fidelity
+	// C-G1 / master GC9): reason must be one of the EndReason* enum values
+	// (exact match; unknown values are a validation error and never mutate
+	// the row). It never bumps last_activity. Errors on a missing row.
+	SetEndReason(ctx context.Context, sessionID, reason string) error
 	// SetPlanMode persists the per-session plan-mode collaboration flag
 	// (dsh DSH-9c) so the toggle survives a daemon restart. It backs the
 	// PlanModeController's PlanModePersistence seam; the durable read side
@@ -435,9 +440,13 @@ type Store interface {
 type ChildDescriptorRecord struct {
 	ChildID         string
 	ParentSessionID string
-	AgentID         string
-	State           string
-	DescriptorJSON  []byte
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// SessionID is the child's sessions row id (additive lineage column,
+	// session-fidelity C-E1): it makes the durable child descriptor joinable
+	// to the child session row and its parent lineage.
+	SessionID      string
+	AgentID        string
+	State          string
+	DescriptorJSON []byte
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }

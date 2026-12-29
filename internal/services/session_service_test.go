@@ -422,3 +422,43 @@ func TestSessionServiceCreateSession_OriginStamp(t *testing.T) {
 		t.Errorf("origin-less create stamped %q, want \"\"", plain.Origin)
 	}
 }
+
+func TestLeaseCompactionServiceRefusesDuringTurn(t *testing.T) {
+	ctx := context.Background()
+	store, err := session.NewSQLiteStore(filepath.Join(t.TempDir(), "sessions.db"), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("NewSQLiteStore: %v", err)
+	}
+	defer store.Close()
+	svc := NewSessionService(store)
+	sess, err := svc.CreateSession(ctx, CreateSessionRequest{Name: "compact-lease"})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+
+	relTurn, err := store.AcquireLease(ctx, sess.ID, session.LeaseKindTurn, "4242:inst-test", session.DefaultLeaseTTL)
+	if err != nil {
+		t.Fatalf("AcquireLease(turn): %v", err)
+	}
+
+	_, err = svc.CompactSession(ctx, CompactSessionRequest{ID: sess.ID})
+	var held *session.ErrLeaseHeld
+	if !errors.As(err, &held) {
+		t.Fatalf("CompactSession during active turn = %v, want *session.ErrLeaseHeld", err)
+	}
+	if held.Holder != "4242:inst-test" {
+		t.Errorf("ErrLeaseHeld.Holder = %q, want 4242:inst-test", held.Holder)
+	}
+
+	relTurn()
+	// After the turn lease releases, compaction passes the lease gate (this
+	// session has no leaf message, so the handler's next error is the
+	// no-message validation, never ErrLeaseHeld) and releases its own lease.
+	_, err = svc.CompactSession(ctx, CompactSessionRequest{ID: sess.ID})
+	if errors.As(err, &held) {
+		t.Fatalf("CompactSession after turn release = %v, still refused by lease", err)
+	}
+	if holder, _, ok, lerr := store.LeaseHeldBy(ctx, sess.ID, session.LeaseKindCompaction); lerr != nil || ok {
+		t.Fatalf("compaction lease still held after CompactSession: holder=%q ok=%v err=%v", holder, ok, lerr)
+	}
+}

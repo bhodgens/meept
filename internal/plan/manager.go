@@ -154,13 +154,15 @@ func (m *PlanManager) GetPlan(ctx context.Context, planID string) (*Plan, error)
 // GoalLoop.Plan persists Plan.GoalID right after CreatePlan returns. Errors
 // surface to the caller (the GoalLoop logs them as non-fatal).
 func (m *PlanManager) SetPlanGoal(ctx context.Context, planID, goalID string) error {
-	p, err := m.store.GetPlan(ctx, planID)
-	if err != nil {
-		return fmt.Errorf("set plan goal: get plan: %w", err)
-	}
-	p.GoalID = goalID
-	if err := m.store.UpdatePlan(ctx, p); err != nil {
-		return fmt.Errorf("set plan goal: update plan: %w", err)
+	// Targeted column write (T4 re-read seam): a full-row UpdatePlan from
+	// a pre-transition snapshot could rewrite a task_id stamped
+	// concurrently by Synthesize/AdoptTask back to empty (session-fidelity
+	// 04/03 rollup fix — plans.task_id must stay populated once bound).
+	if err := m.updatePlanColumns(ctx, planID, func(p *Plan) {
+		p.GoalID = goalID
+		p.UpdatedAt = time.Now().UTC()
+	}); err != nil {
+		return fmt.Errorf("set plan goal: %w", err)
 	}
 	return nil
 }

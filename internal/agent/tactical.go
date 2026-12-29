@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1656,6 +1657,104 @@ type completionFreshChecker interface {
 	CompletionIsFresh(ctx context.Context, jobID, claimToken string) (fresh, ok bool)
 }
 
+// stepEnvelopeTokenUsage decodes the step-job completion envelope's
+// token_usage key (C-D2): the structured contract object
+// {input_tokens,output_tokens,cached_tokens,reasoning_tokens,cost_usd} or
+// the pre-C-D2 bare integer total some legacy producers/tests still emit
+// (decoded as legacyScalar, input=tokens so Total() is the scalar).
+type stepEnvelopeTokenUsage struct {
+	usage        task.TokenUsage
+	legacyScalar bool
+}
+
+// UnmarshalJSON accepts both the C-D2 object shape and a bare integer.
+func (u *stepEnvelopeTokenUsage) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+	if trimmed[0] == '{' {
+		if err := json.Unmarshal(trimmed, &u.usage); err != nil {
+			return err
+		}
+		return nil
+	}
+	var total int64
+	if err := json.Unmarshal(trimmed, &total); err != nil {
+		return err
+	}
+	u.usage.InputTokens = total
+	u.legacyScalar = true
+	return nil
+}
+
+// applyEnvelopeTokenUsage records a completed step's token usage once via
+// task.Store.ApplyStepTokenUsage (step + parent task in one transaction;
+// idempotent per step). When the envelope carries no structured usage (the
+// daemon step-job processor does not emit token_usage yet — F75), the step
+// turn's own LLM ledger rows are summed from metrics by the step-scoped
+// trace id ("stp-<stepID>", stepJobTraceContext in internal/daemon,
+// stamped onto every request by loop_failover.go). Legacy scalar envelopes
+// return false and keep the pre-C-D2 step->task aggregation path. Returns
+// true when this path owns the task-total update (so the caller must not
+// aggregate step.TokenUsage a second time).
+func (ts *TacticalScheduler) applyEnvelopeTokenUsage(ctx context.Context, step *task.TaskStep, env stepEnvelopeTokenUsage) bool {
+	if step == nil || env.legacyScalar {
+		return false
+	}
+	usage := env.usage
+	if usage.Total() <= 0 {
+		usage = ts.stepUsageFromMetrics(ctx, step.ID)
+	}
+	if usage.Total() <= 0 {
+		return false
+	}
+	if step.TokenUsage != 0 {
+		// Already recorded by an earlier completion: idempotent no-op.
+		return true
+	}
+	if err := ts.taskStore.ApplyStepTokenUsage(step.ID, usage); err != nil {
+		ts.logger.Warn("Failed to apply step token usage",
+			"step_id", step.ID, "error", err)
+		return false
+	}
+	step.TokenUsage = int(usage.Total())
+	ts.logger.Debug("Applied step token usage",
+		"step_id", step.ID,
+		"tokens", usage.Total(),
+		"cost_usd", usage.CostUSD,
+	)
+	return true
+}
+
+// stepUsageFromMetrics sums the LLM ledger rows for one step job's turn.
+// Best-effort: a nil metrics store or a query error yields the zero usage
+// (completion never fails on usage accounting).
+func (ts *TacticalScheduler) stepUsageFromMetrics(ctx context.Context, stepID string) task.TokenUsage {
+	if ts.metricsStore == nil || stepID == "" {
+		return task.TokenUsage{}
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var usage task.TokenUsage
+	err := ts.metricsStore.DB().QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(tokens_sent), 0),
+		       COALESCE(SUM(tokens_received), 0),
+		       COALESCE(SUM(tokens_cached), 0),
+		       COALESCE(SUM(reasoning_tokens), 0),
+		       COALESCE(SUM(cost_usd), 0)
+		FROM llm_calls
+		WHERE trace_id = ?`, "stp-"+stepID,
+	).Scan(&usage.InputTokens, &usage.OutputTokens, &usage.CachedTokens, &usage.ReasoningTokens, &usage.CostUSD)
+	if err != nil {
+		ts.logger.Warn("Failed to sum step token usage from metrics",
+			"step_id", stepID, "error", err)
+		return task.TokenUsage{}
+	}
+	return usage
+}
+
 // OnJobCompleted handles a completed job by updating the step, promoting
 // newly unblocked steps, and checking task completion.
 // claimToken is the attempt token carried by the queue.job.completed event
@@ -1844,10 +1943,11 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		// Claims are the parsed report's accomplished entries — the
 		// model's narration, checked against ToolEvidence below.
 		Claims []string `json:"claims,omitempty"`
-		// TokenUsage is the turn's token consumption, when the job
-		// envelope carries it (F75: the daemon does not emit it today, so
-		// the aggregation below is only live for producers that do).
-		TokenUsage int `json:"token_usage,omitempty"`
+		// TokenUsage is the step-job envelope's token usage (C-D2):
+		// {input_tokens,output_tokens,cached_tokens,reasoning_tokens,
+		// cost_usd}. A bare integer (pre-C-D2) still decodes as the
+		// legacy scalar total.
+		TokenUsage stepEnvelopeTokenUsage `json:"token_usage,omitempty"`
 		// SuggestedNextHint is the finished step's ADVISORY successor
 		// suggestion (agent-routing tree leaf 03), placed on the envelope
 		// by the daemon's step-job processor. Adopted below: persisted onto
@@ -1903,6 +2003,11 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 			if err := ts.stepStore.SetResult(step.ID, resultStr); err != nil {
 				ts.logger.Error("Failed to set pair step result", "step_id", step.ID, "error", err)
 			}
+
+			// Token usage (C-D2): pair steps return before the shared
+			// completion aggregation below, so record the envelope usage
+			// here (idempotent per step, step + task in one transaction).
+			ts.applyEnvelopeTokenUsage(ctx, step, execResult.TokenUsage)
 
 			// Mark step completed. F3 (2026-09-12 bughunt): the
 			// pair-managed path hands the step straight back to the
@@ -1980,11 +2085,14 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		)
 	}
 
-	// Token usage: only a producer-supplied value is authoritative (the
-	// step-job envelope does not carry token_usage today — F75), so adopt
-	// it when present and the step has none of its own.
-	if execResult.TokenUsage > 0 && step.TokenUsage == 0 {
-		step.TokenUsage = execResult.TokenUsage
+	// Legacy scalar token_usage envelopes (pre-C-D2): adopt a
+	// producer-supplied total when the step has none of its own; the
+	// end-of-completion aggregation adds it to the task. Structured
+	// envelopes take the single-transaction ApplyStepTokenUsage path at
+	// the completion aggregation point below (after every requeue branch
+	// has returned, so a retried attempt's trace rows land once).
+	if execResult.TokenUsage.legacyScalar && execResult.TokenUsage.usage.Total() > 0 && step.TokenUsage == 0 {
+		step.TokenUsage = int(execResult.TokenUsage.usage.Total())
 		if err := ts.stepStore.Update(step); err != nil {
 			ts.logger.Warn("Failed to persist step token usage", "step_id", step.ID, "error", err)
 		}
@@ -2531,8 +2639,13 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		ts.logger.Error("Failed to increment completed jobs", "task_id", step.TaskID, "error", err)
 	}
 
-	// Aggregate token usage from step to parent task (also atomic).
-	if step.TokenUsage > 0 {
+	// Token usage (C-D2): structured envelope usage is applied to the step
+	// and parent task in ONE idempotent transaction here, after every
+	// requeue branch has returned, so a validation-retried step's turn
+	// trace rows all land once at terminal completion. Legacy scalar
+	// envelopes keep the atomic step->task aggregation below.
+	structuredTokenUsageApplied := ts.applyEnvelopeTokenUsage(ctx, step, execResult.TokenUsage)
+	if step.TokenUsage > 0 && !structuredTokenUsageApplied {
 		if err := ts.taskStore.AddTokenUsage(step.TaskID, step.TokenUsage); err != nil {
 			ts.logger.Error("Failed to add token usage to task", "task_id", step.TaskID, "error", err)
 		}

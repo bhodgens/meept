@@ -63,6 +63,66 @@ var validOrigins = map[string]bool{
 	OriginDaemon:   true,
 }
 
+// Session end-reason taxonomy (session-fidelity C-G1 / master GC9). Written
+// by the close paths (agent loop close, CLI close, new-session rotation,
+// Archive, IdleReaper, cron completion, compression replacement, error
+// terminations, lease takeover, import) into sessions.end_reason. Empty
+// string = open/unknown (pre-column rows and live sessions).
+const (
+	// EndReasonAgentClose is written when the agent loop closes a session.
+	EndReasonAgentClose = "agent_close"
+	// EndReasonCLIClose is written when a CLI session closes (oneshot/interactive exit).
+	EndReasonCLIClose = "cli_close"
+	// EndReasonSessionNew is written on the previous session when a new session rotates in.
+	EndReasonSessionNew = "session_new"
+	// EndReasonArchive is written by Archive() when no reason is already set.
+	EndReasonArchive = "archive"
+	// EndReasonIdleReap is written by the IdleReaper when a session goes idle.
+	EndReasonIdleReap = "idle_reap"
+	// EndReasonCronComplete is written when a scheduled-run session completes.
+	EndReasonCronComplete = "cron_complete"
+	// EndReasonCompressionReplaced is written when a session is replaced by a compression child.
+	EndReasonCompressionReplaced = "compression_replaced"
+	// EndReasonError is written when a session terminates due to an error.
+	EndReasonError = "error"
+	// EndReasonLeaseExpired is written on lease takeover after a turn was interrupted.
+	EndReasonLeaseExpired = "lease_expired"
+	// EndReasonImport is reserved for imported sessions.
+	EndReasonImport = "import"
+)
+
+// validEndReasons is the C-G1 end-reason enum set. Only these exact strings
+// are accepted by SetEndReason (no trimming/case folding).
+var validEndReasons = map[string]bool{
+	EndReasonAgentClose:          true,
+	EndReasonCLIClose:            true,
+	EndReasonSessionNew:          true,
+	EndReasonArchive:             true,
+	EndReasonIdleReap:            true,
+	EndReasonCronComplete:        true,
+	EndReasonCompressionReplaced: true,
+	EndReasonError:               true,
+	EndReasonLeaseExpired:        true,
+	EndReasonImport:              true,
+}
+
+// ValidEndReasonsList is the human-readable end-reason value list quoted in
+// validation errors.
+const ValidEndReasonsList = "agent_close, cli_close, session_new, archive, idle_reap, cron_complete, compression_replaced, error, lease_expired, import"
+
+// ValidateEndReason rejects values outside the C-G1 enum.
+func ValidateEndReason(reason string) error {
+	if !ValidEndReason(reason) {
+		return fmt.Errorf("invalid end_reason %q: valid end reasons are %s", reason, ValidEndReasonsList)
+	}
+	return nil
+}
+
+// ValidEndReason reports whether reason is an accepted end-reason enum value.
+func ValidEndReason(reason string) bool {
+	return validEndReasons[reason]
+}
+
 // Constants for session management.
 const (
 	// BranchMain is the default branch ID for sessions.
@@ -166,24 +226,36 @@ type Session struct {
 	// Legacy rows default false = pre-marker behavior. Written only through
 	// Store.UpdateDescription (the user rename lane); Store.UpdateDescriptionAuto
 	// (the auto-namer lane) is a no-op while it is set.
-	DescriptionUserSet bool              `json:"description_user_set,omitempty"`
-	ConversationID     string            `json:"conversation_id"` // DEPRECATED: use thread.ConversationID
-	CreatedAt          time.Time         `json:"created_at"`
-	LastActivity       time.Time         `json:"last_activity"`
-	AttachedClients    []string          `json:"attached_clients"`
-	WorkerIDs          []string          `json:"worker_ids,omitempty"`
-	LeafMessageID      *int64            `json:"leaf_message_id,omitempty"`
-	ProjectID          string            `json:"project_id,omitempty"`
-	ProjectPath        string            `json:"project_path,omitempty"`
-	WorktreeID         string            `json:"worktree_id,omitempty"`
-	WorktreePath       string            `json:"worktree_path,omitempty"`
-	DetectionContext   *DetectionContext `json:"detection_context,omitempty"`
-	NoFence            bool              `json:"no_fence,omitempty"`
+	DescriptionUserSet bool      `json:"description_user_set,omitempty"`
+	ConversationID     string    `json:"conversation_id"` // DEPRECATED: use thread.ConversationID
+	CreatedAt          time.Time `json:"created_at"`
+	LastActivity       time.Time `json:"last_activity"`
+	AttachedClients    []string  `json:"attached_clients"`
+	WorkerIDs          []string  `json:"worker_ids,omitempty"`
+	LeafMessageID      *int64    `json:"leaf_message_id,omitempty"`
+	// Session lineage (session-fidelity C-E1): the parent session, the link
+	// kind (fork|delegate|continuation) and the source message at fork time.
+	// Additive omitempty JSON keys; empty/zero means no parent (root).
+	ParentSessionID  string            `json:"parent_session_id,omitempty"`
+	ParentKind       string            `json:"parent_kind,omitempty"`
+	ParentMessageID  int64             `json:"parent_message_id,omitempty"`
+	ProjectID        string            `json:"project_id,omitempty"`
+	ProjectPath      string            `json:"project_path,omitempty"`
+	WorktreeID       string            `json:"worktree_id,omitempty"`
+	WorktreePath     string            `json:"worktree_path,omitempty"`
+	DetectionContext *DetectionContext `json:"detection_context,omitempty"`
+	NoFence          bool              `json:"no_fence,omitempty"`
 
 	// Archived indicates the session has been soft-archived. Archived sessions
 	// are excluded from the default visible set and sort to the bottom of
 	// listings; their data is preserved.
 	Archived bool `json:"archived,omitempty"`
+
+	// EndReason is the durable close-path taxonomy (session-fidelity C-G1):
+	// one of the EndReason* constants, or "" while open / for legacy rows.
+	// Persisted in the additive sessions.end_reason column. Omitted from JSON
+	// while empty.
+	EndReason string `json:"end_reason,omitempty"`
 
 	// Foreground is the client-declared foreground-session flag (D11): the
 	// TUI/GUI sets it when the user has this session open and focused. It
@@ -269,6 +341,113 @@ type Session struct {
 	// designationHistory is an optional store for recording designation transitions.
 	// When nil, SetDesignation skips history recording (nil-safe).
 	designationHistory DesignationHistoryStore `json:"-"`
+}
+
+// SessionRef is the compact lineage wire shape for an ancestor or child
+// session (session-fidelity C-E2). All keys are always emitted (no omitempty)
+// so clients can rely on the exact shape.
+type SessionRef struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Description  string    `json:"description"`
+	Origin       string    `json:"origin"`
+	ParentKind   string    `json:"parent_kind"`
+	CreatedAt    time.Time `json:"created_at"`
+	LastActivity time.Time `json:"last_activity"`
+}
+
+// Lineage is the C-E2 session.lineage response payload.
+type Lineage struct {
+	Ancestors []SessionRef `json:"ancestors"`
+	Children  []SessionRef `json:"children"`
+}
+
+// LineageQuerier is the store capability behind lineage queries. Both
+// SQLiteStore and MemoryStore implement it (store_lineage.go).
+type LineageQuerier interface {
+	GetChildren(ctx context.Context, sessionID string) ([]Session, error)
+	GetAncestors(ctx context.Context, sessionID string) ([]Session, error)
+}
+
+// NewSessionRef projects a Session onto the compact lineage wire shape.
+func NewSessionRef(sess Session) SessionRef {
+	return SessionRef{
+		ID:           sess.ID,
+		Name:         sess.Name,
+		Description:  sess.Description,
+		Origin:       sess.Origin,
+		ParentKind:   sess.ParentKind,
+		CreatedAt:    sess.CreatedAt,
+		LastActivity: sess.LastActivity,
+	}
+}
+
+// sessionRefs converts lineage rows to wire refs, always returning a non-nil
+// slice so empty arrays marshal as [], never null.
+func sessionRefs(sessions []Session) []SessionRef {
+	out := make([]SessionRef, 0, len(sessions))
+	for _, sess := range sessions {
+		out = append(out, NewSessionRef(sess))
+	}
+	return out
+}
+
+// GetLineage returns the ancestors and children of sessionID. A missing
+// session row is an error; a store without lineage capability returns empty
+// lists.
+func GetLineage(ctx context.Context, st Store, sessionID string) (*Lineage, error) {
+	if sessionID == "" {
+		return nil, fmt.Errorf("get session lineage: session id required")
+	}
+	if st == nil {
+		return nil, fmt.Errorf("get session lineage: nil store")
+	}
+	if st.Get(sessionID) == nil {
+		return nil, fmt.Errorf("session not found: %s", sessionID)
+	}
+	out := &Lineage{Ancestors: []SessionRef{}, Children: []SessionRef{}}
+	q, ok := st.(LineageQuerier)
+	if !ok {
+		return out, nil
+	}
+	anc, err := q.GetAncestors(ctx, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("get session lineage %s: %w", sessionID, err)
+	}
+	kids, err := q.GetChildren(ctx, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("get session lineage %s: %w", sessionID, err)
+	}
+	out.Ancestors = sessionRefs(anc)
+	out.Children = sessionRefs(kids)
+	return out, nil
+}
+
+// LineageSessionIDs returns sessionID plus its ancestor ids (nearest parent
+// first) from a lineage-capable store. Used by include_lineage task queries;
+// a store without lineage capability yields just sessionID.
+func LineageSessionIDs(ctx context.Context, st Store, sessionID string) ([]string, error) {
+	ids := []string{sessionID}
+	if st == nil {
+		return ids, nil
+	}
+	q, ok := st.(LineageQuerier)
+	if !ok {
+		return ids, nil
+	}
+	anc, err := q.GetAncestors(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{sessionID: true}
+	for _, a := range anc {
+		if a.ID == "" || seen[a.ID] {
+			continue
+		}
+		seen[a.ID] = true
+		ids = append(ids, a.ID)
+	}
+	return ids, nil
 }
 
 // GetActiveThread returns the currently active thread.
@@ -994,6 +1173,11 @@ func (s *MemoryStore) Archive(sessionID string, archived bool) error {
 		return fmt.Errorf("session not found: %s", sessionID)
 	}
 	session.Archived = archived
+	// C-G1 archive writer: record end_reason=archive only when no other close
+	// path already set a reason (leaf 01 note: never overwrite).
+	if archived && session.EndReason == "" {
+		session.EndReason = EndReasonArchive
+	}
 	// Collect under the lock; fire after unlock.
 	var fires []lifecycleFire
 	if archived {
@@ -1002,6 +1186,23 @@ func (s *MemoryStore) Archive(sessionID string, archived bool) error {
 	s.mu.Unlock()
 
 	fireLifecycle(s.logger, fires...)
+	return nil
+}
+
+// SetEndReason persists the session close-path reason (C-G1) on the
+// in-memory session. reason must be one of the EndReason* enum values.
+func (s *MemoryStore) SetEndReason(_ context.Context, sessionID, reason string) error {
+	if err := ValidateEndReason(reason); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	session, exists := s.sessions[sessionID]
+	if !exists {
+		return fmt.Errorf("session not found: %s", sessionID)
+	}
+	session.EndReason = reason
 	return nil
 }
 
@@ -1518,6 +1719,11 @@ func (s *MemoryStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		AttachedClients: []string{},
 		WorkerIDs:       []string{},
 		Origin:          source.Origin, // fork inherits the source's origin (C1)
+		// Lineage (C-E1): the fork points at its source session and the
+		// source message the fork was taken from.
+		ParentSessionID: sourceSessionID,
+		ParentKind:      ParentKindFork,
+		ParentMessageID: fromMessageID,
 	}
 
 	s.sessions[newID] = newSession
@@ -2029,6 +2235,7 @@ func NewHandler(store Store, msgBus *bus.MessageBus, logger *slog.Logger, opts .
 		"session.refresh_title":         h.handleSessionRefreshTitle,
 		"session.stop":                  h.handleSessionStop,
 		"session.get_child_tasks":       h.handleSessionGetChildTasks,
+		"session.lineage":               h.handleSessionLineage,
 		"session.branch.navigate":       h.handleBranchNavigate,
 		"session.branches.list":         h.handleBranchesList,
 		"session.fork":                  h.handleSessionFork,
@@ -2036,6 +2243,7 @@ func NewHandler(store Store, msgBus *bus.MessageBus, logger *slog.Logger, opts .
 		"session.set_nofence":           h.handleSessionSetNoFence, // F-04 FIX
 		"session.set_foreground":        h.handleSessionSetForeground,
 		"session.set_last_user_message": h.handleSessionSetLastUserMessage,
+		"session.set_end_reason":        h.handleSessionSetEndReason,
 		// Thread operations
 		"session.thread.new":     h.handleThreadNew,
 		"session.thread.list":    h.handleThreadList,
@@ -2116,6 +2324,11 @@ func (h *Handler) handleSessionGetChildTasks(ctx context.Context, topic string, 
 	h.handleMessage(topic, msg.(*models.BusMessage))
 }
 
+// callback for session.lineage topic (session-fidelity C-E2).
+func (h *Handler) handleSessionLineage(ctx context.Context, topic string, msg any) {
+	h.handleMessage(topic, msg.(*models.BusMessage))
+}
+
 func (h *Handler) handleBranchNavigate(ctx context.Context, topic string, msg any) {
 	h.handleMessage(topic, msg.(*models.BusMessage))
 }
@@ -2148,6 +2361,11 @@ func (h *Handler) handleSessionSetForeground(ctx context.Context, topic string, 
 
 // callback for session.set_last_user_message topic (D11 recency source).
 func (h *Handler) handleSessionSetLastUserMessage(ctx context.Context, topic string, msg any) {
+	h.handleMessage(topic, msg.(*models.BusMessage))
+}
+
+// callback for session.set_end_reason topic (session-fidelity C-G1).
+func (h *Handler) handleSessionSetEndReason(ctx context.Context, topic string, msg any) {
 	h.handleMessage(topic, msg.(*models.BusMessage))
 }
 
@@ -2205,6 +2423,8 @@ func (h *Handler) handleMessage(topic string, msg *models.BusMessage) {
 		response, err = h.handleStop(msg)
 	case "session.get_child_tasks":
 		response, err = h.handleGetChildTasks(msg)
+	case "session.lineage":
+		response, err = h.handleLineage(msg)
 	case "session.branch.navigate":
 		response, err = h.handleBranchNavigateMsg(msg)
 	case "session.branches.list":
@@ -2219,6 +2439,8 @@ func (h *Handler) handleMessage(topic string, msg *models.BusMessage) {
 		response, err = h.handleSetForeground(msg)
 	case "session.set_last_user_message":
 		response, err = h.handleSetLastUserMessage(msg)
+	case "session.set_end_reason":
+		response, err = h.handleSetEndReason(msg)
 	// Thread operations
 	case "session.thread.new":
 		response, err = h.handleThreadNewMsg(msg)
@@ -2482,6 +2704,25 @@ func (h *Handler) handleSetLastUserMessage(msg *models.BusMessage) (any, error) 
 	return map[string]any{"session_id": params.SessionID, "at": at.Format(time.RFC3339)}, nil
 }
 
+// handleSetEndReason writes the C-G1 close-path reason on a session.
+// Invalid enum values are rejected by the store with a validation error.
+func (h *Handler) handleSetEndReason(msg *models.BusMessage) (any, error) {
+	var params struct {
+		SessionID string `json:"session_id"`
+		EndReason string `json:"end_reason"`
+	}
+	if err := json.Unmarshal(msg.Payload, &params); err != nil {
+		return nil, err
+	}
+	if params.SessionID == "" {
+		return nil, fmt.Errorf("session_id is required")
+	}
+	if err := h.store.SetEndReason(context.Background(), params.SessionID, params.EndReason); err != nil {
+		return nil, fmt.Errorf("failed to set end_reason: %w", err)
+	}
+	return map[string]any{"session_id": params.SessionID, "end_reason": params.EndReason}, nil
+}
+
 // handleList lists all sessions.
 //
 // Params (session-origin-views C2): optional {"origin_any": ["tui",...],
@@ -2492,10 +2733,11 @@ func (h *Handler) handleSetLastUserMessage(msg *models.BusMessage) (any, error) 
 // not a silent zero-row result (bughunt 2026-12-08 D F1: reject at the
 // surface; the empty string stays valid as the legacy bucket).
 func (h *Handler) handleList(msg *models.BusMessage) (any, error) {
-	// Apply limit + optional origin filter if provided in the payload
+	// Apply limit + optional origin/end_reason filters if provided in the payload
 	var params struct {
 		Limit     int      `json:"limit"`
 		OriginAny []string `json:"origin_any"`
+		EndReason string   `json:"end_reason"`
 	}
 	if msg.Payload != nil {
 		_ = json.Unmarshal(msg.Payload, &params)
@@ -2503,9 +2745,25 @@ func (h *Handler) handleList(msg *models.BusMessage) (any, error) {
 	if err := ValidateOrigins(params.OriginAny); err != nil {
 		return nil, err
 	}
+	if params.EndReason != "" {
+		if err := ValidateEndReason(params.EndReason); err != nil {
+			return nil, err
+		}
+	}
 	sessions, err := h.store.ListFiltered(params.OriginAny)
 	if err != nil {
 		return nil, err
+	}
+	// Optional end_reason filter (C-G1): an absent value lists everything;
+	// a set value narrows to rows whose stored end_reason matches exactly.
+	if params.EndReason != "" {
+		filtered := make([]*Session, 0, len(sessions))
+		for _, s := range sessions {
+			if s != nil && s.EndReason == params.EndReason {
+				filtered = append(filtered, s)
+			}
+		}
+		sessions = filtered
 	}
 	if params.Limit > 0 && params.Limit < len(sessions) {
 		sessions = sessions[:params.Limit]
@@ -2909,6 +3167,21 @@ func (h *Handler) handleGetChildTasks(msg *models.BusMessage) (any, error) {
 		KeySessionID: params.SessionID,
 		"tasks":      session.WorkerIDs,
 	}, nil
+}
+
+// handleLineage returns {ancestors:[SessionRef], children:[SessionRef]} for
+// the requested session id (session-fidelity C-E2). Unknown ids error.
+func (h *Handler) handleLineage(msg *models.BusMessage) (any, error) {
+	var params struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal(msg.Payload, &params); err != nil {
+		return nil, err
+	}
+	if params.SessionID == "" {
+		return nil, fmt.Errorf("session_id is required")
+	}
+	return GetLineage(context.Background(), h.store, params.SessionID)
 }
 
 // handleBranchNavigateMsg handles a branch navigate request.

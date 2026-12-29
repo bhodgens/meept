@@ -30,6 +30,7 @@ const childDescriptorSchema = `
 CREATE TABLE IF NOT EXISTS child_descriptors (
 	child_id          TEXT PRIMARY KEY,
 	parent_session_id TEXT NOT NULL,
+	session_id        TEXT NOT NULL DEFAULT '',
 	agent_id          TEXT NOT NULL DEFAULT '',
 	state             TEXT NOT NULL DEFAULT 'pending',
 	descriptor_json   TEXT NOT NULL,
@@ -60,16 +61,17 @@ func (s *SQLiteStore) SaveChildDescriptor(ctx context.Context, rec ChildDescript
 	}
 	rec.UpdatedAt = now
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO child_descriptors (child_id, parent_session_id, agent_id, state, descriptor_json, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO child_descriptors (child_id, parent_session_id, session_id, agent_id, state, descriptor_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(child_id) DO UPDATE SET
 			parent_session_id = excluded.parent_session_id,
+			session_id        = CASE WHEN excluded.session_id != '' THEN excluded.session_id ELSE child_descriptors.session_id END,
 			agent_id          = excluded.agent_id,
 			state             = excluded.state,
 			descriptor_json   = excluded.descriptor_json,
 			created_at        = excluded.created_at,
 			updated_at        = excluded.updated_at`,
-		rec.ChildID, rec.ParentSessionID, rec.AgentID, rec.State, rec.DescriptorJSON,
+		rec.ChildID, rec.ParentSessionID, rec.SessionID, rec.AgentID, rec.State, rec.DescriptorJSON,
 		rec.CreatedAt.UTC().Format(time.RFC3339Nano), rec.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	)
 	if err != nil {
@@ -82,12 +84,12 @@ func (s *SQLiteStore) SaveChildDescriptor(ctx context.Context, rec ChildDescript
 // ErrChildDescriptorNotFound when no row exists.
 func (s *SQLiteStore) GetChildDescriptor(ctx context.Context, childID string) (ChildDescriptorRecord, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT child_id, parent_session_id, agent_id, state, descriptor_json, created_at, updated_at
+		SELECT child_id, parent_session_id, session_id, agent_id, state, descriptor_json, created_at, updated_at
 		FROM child_descriptors WHERE child_id = ?`, childID)
 
 	var rec ChildDescriptorRecord
 	var jsonBlob, createdAt, updatedAt string
-	if err := row.Scan(&rec.ChildID, &rec.ParentSessionID, &rec.AgentID, &rec.State, &jsonBlob, &createdAt, &updatedAt); err != nil {
+	if err := row.Scan(&rec.ChildID, &rec.ParentSessionID, &rec.SessionID, &rec.AgentID, &rec.State, &jsonBlob, &createdAt, &updatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ChildDescriptorRecord{}, ErrChildDescriptorNotFound
 		}
@@ -120,7 +122,7 @@ func (s *SQLiteStore) RemoveChildDescriptor(ctx context.Context, childID string)
 // test fakes stay untouched.
 func (s *SQLiteStore) ListChildDescriptors(ctx context.Context) ([]ChildDescriptorRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT child_id, parent_session_id, agent_id, state, descriptor_json, created_at, updated_at
+		SELECT child_id, parent_session_id, session_id, agent_id, state, descriptor_json, created_at, updated_at
 		FROM child_descriptors`)
 	if err != nil {
 		return nil, fmt.Errorf("session: list child descriptors: %w", err)
@@ -130,7 +132,7 @@ func (s *SQLiteStore) ListChildDescriptors(ctx context.Context) ([]ChildDescript
 	for rows.Next() {
 		var rec ChildDescriptorRecord
 		var jsonBlob, createdAt, updatedAt string
-		if err := rows.Scan(&rec.ChildID, &rec.ParentSessionID, &rec.AgentID, &rec.State, &jsonBlob, &createdAt, &updatedAt); err != nil {
+		if err := rows.Scan(&rec.ChildID, &rec.ParentSessionID, &rec.SessionID, &rec.AgentID, &rec.State, &jsonBlob, &createdAt, &updatedAt); err != nil {
 			return nil, fmt.Errorf("session: list child descriptors: %w", err)
 		}
 		rec.DescriptorJSON = []byte(jsonBlob)
@@ -144,6 +146,39 @@ func (s *SQLiteStore) ListChildDescriptors(ctx context.Context) ([]ChildDescript
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("session: list child descriptors: %w", err)
+	}
+	return out, nil
+}
+
+// ListChildDescriptorsByParent returns the durable child records whose
+// parent_session_id is parentSessionID (durable children listing, session
+// fidelity 05/01 T3). No ordering guarantee.
+func (s *SQLiteStore) ListChildDescriptorsByParent(ctx context.Context, parentSessionID string) ([]ChildDescriptorRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT child_id, parent_session_id, session_id, agent_id, state, descriptor_json, created_at, updated_at
+		FROM child_descriptors WHERE parent_session_id = ?`, parentSessionID)
+	if err != nil {
+		return nil, fmt.Errorf("session: list child descriptors by parent %s: %w", parentSessionID, err)
+	}
+	defer rows.Close()
+	var out []ChildDescriptorRecord
+	for rows.Next() {
+		var rec ChildDescriptorRecord
+		var jsonBlob, createdAt, updatedAt string
+		if err := rows.Scan(&rec.ChildID, &rec.ParentSessionID, &rec.SessionID, &rec.AgentID, &rec.State, &jsonBlob, &createdAt, &updatedAt); err != nil {
+			return nil, fmt.Errorf("session: list child descriptors by parent: %w", err)
+		}
+		rec.DescriptorJSON = []byte(jsonBlob)
+		if ts, err := time.Parse(time.RFC3339Nano, createdAt); err == nil {
+			rec.CreatedAt = ts
+		}
+		if ts, err := time.Parse(time.RFC3339Nano, updatedAt); err == nil {
+			rec.UpdatedAt = ts
+		}
+		out = append(out, rec)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("session: list child descriptors by parent: %w", err)
 	}
 	return out, nil
 }
@@ -168,6 +203,13 @@ func (s *MemoryStore) SaveChildDescriptor(_ context.Context, rec ChildDescriptor
 	defer s.mu.Unlock()
 	if s.childDescs == nil {
 		s.childDescs = make(map[string]ChildDescriptorRecord)
+	}
+	// An upsert that does not carry a session id (older callers / resume
+	// re-persist) must not wipe a previously recorded join id.
+	if rec.SessionID == "" {
+		if prev, ok := s.childDescs[rec.ChildID]; ok {
+			rec.SessionID = prev.SessionID
+		}
 	}
 	s.childDescs[rec.ChildID] = rec
 	return nil
@@ -203,6 +245,20 @@ func (s *MemoryStore) ListChildDescriptors(_ context.Context) ([]ChildDescriptor
 	out := make([]ChildDescriptorRecord, 0, len(s.childDescs))
 	for _, rec := range s.childDescs {
 		out = append(out, rec)
+	}
+	return out, nil
+}
+
+// ListChildDescriptorsByParent returns the in-memory child records whose
+// parent_session_id is parentSessionID (durable children listing, T3).
+func (s *MemoryStore) ListChildDescriptorsByParent(_ context.Context, parentSessionID string) ([]ChildDescriptorRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]ChildDescriptorRecord, 0)
+	for _, rec := range s.childDescs {
+		if rec.ParentSessionID == parentSessionID {
+			out = append(out, rec)
+		}
 	}
 	return out, nil
 }

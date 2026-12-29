@@ -928,6 +928,7 @@ Package agent provides the agent loop and related components.
   - [func \(d \*Dispatcher\) SetBurstDetector\(det \*metrics.BurstDetector\)](<#Dispatcher.SetBurstDetector>)
   - [func \(d \*Dispatcher\) SetCapabilityMatcher\(matcher \*CapabilityMatcher\)](<#Dispatcher.SetCapabilityMatcher>)
   - [func \(d \*Dispatcher\) SetClassifierBootReadiness\(b \*ClassifierBootReadiness\)](<#Dispatcher.SetClassifierBootReadiness>)
+  - [func \(d \*Dispatcher\) SetConversationResolver\(r conversationResolver\)](<#Dispatcher.SetConversationResolver>)
   - [func \(d \*Dispatcher\) SetDefaultWorkingDir\(dir string\)](<#Dispatcher.SetDefaultWorkingDir>)
   - [func \(d \*Dispatcher\) SetDriftDetector\(det \*SessionDriftDetector\)](<#Dispatcher.SetDriftDetector>)
   - [func \(d \*Dispatcher\) SetGoalAnchor\(anchor GoalAnchorStore\)](<#Dispatcher.SetGoalAnchor>)
@@ -10388,6 +10389,13 @@ SetCapabilityMatcher sets the capability matcher for fast routing.
 	func (d *Dispatcher) SetClassifierBootReadiness(b *ClassifierBootReadiness)
 
 SetClassifierBootReadiness wires the daemon's F\-D8 classifier boot\-gate signal onto the dispatcher's LLM classifiers \(LLMClassifier and IntentAnalyzer\), so classification calls arriving inside the boot window wait — bounded, never failing — for the gate instead of silently degrading to keyword routing. Nil is a no\-op \(setter nil\-guard rule\).
+
+<a name="Dispatcher.SetConversationResolver"></a>
+### func \(\*Dispatcher\) SetConversationResolver
+
+	func (d *Dispatcher) SetConversationResolver(r conversationResolver)
+
+SetConversationResolver wires the conversation\-id \-\> canonical\-session\-id resolver createTask consults before persisting a session\_tasks link. Nil is a no\-op; without a resolver ids are stored as given \(legacy behavior\).
 
 <a name="Dispatcher.SetDefaultWorkingDir"></a>
 ### func \(\*Dispatcher\) SetDefaultWorkingDir

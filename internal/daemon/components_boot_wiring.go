@@ -41,6 +41,7 @@ import (
 	"github.com/bhodgens/meept/internal/pty"
 	"github.com/bhodgens/meept/internal/queue"
 	"github.com/bhodgens/meept/internal/runtime"
+	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/internal/task"
 	"github.com/bhodgens/meept/internal/tools/builtin"
 	"github.com/bhodgens/meept/internal/tools/guard"
@@ -300,6 +301,18 @@ func stageS16TaskRegistryMCP(c *Components, ctx context.Context, cfg *config.Con
 					return ""
 				}
 				return sess.ID
+			}
+			// Session-fidelity C-E3 (leaf 05/03): rewrite legacy
+			// conversation-id-keyed session_tasks rows to canonical
+			// session ids at boot (idempotent, dedupe-safe).
+			migrateTaskSessionLinks(ctx, c.TaskStore, c.SessionStore, logger)
+			// Session-fidelity C-E2 (leaf 05/02): task.list include_lineage
+			// ancestor walk wired to the session store.
+			if c.TaskHandler != nil {
+				sessStore := c.SessionStore
+				c.TaskHandler.SetLineageResolver(func(ctx context.Context, sessionID string) ([]string, error) {
+					return session.LineageSessionIDs(ctx, sessStore, sessionID)
+				})
 			}
 		}
 

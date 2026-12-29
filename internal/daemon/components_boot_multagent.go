@@ -719,6 +719,9 @@ func stageS19MultiAgent(c *Components, cfg *config.Config, logger *slog.Logger, 
 		// wiring. Here we only wire what is available now.
 		if c.SessionStore != nil {
 			c.Dispatcher.SetSessionStore(c.SessionStore)
+			// Canonical session_tasks links (session-fidelity leaf 05/03,
+			// C-E3): resolve conversation ids to session ids before linking.
+			c.Dispatcher.SetConversationResolver(conversationSessionResolver{store: c.SessionStore})
 		}
 		// daemon.default_working_dir is the documented last resort, consulted
 		// only after the session's own binding (worktree > project >

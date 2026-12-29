@@ -48,6 +48,14 @@ func (s *SessionService) ownerStore() session.OwnerStore {
 	return os
 }
 
+// sessionLeaseStore is the optional C-G2 durable-lease capability the
+// configured session store may carry (*session.SQLiteStore satisfies it; the
+// memory store does not, keeping its legacy behavior).
+type sessionLeaseStore interface {
+	AcquireLease(ctx context.Context, sessionID, kind, holder string, ttl time.Duration) (session.ReleaseFunc, error)
+	LeaseHeldBy(ctx context.Context, sessionID, kind string) (holder string, expiresAt time.Time, ok bool, err error)
+}
+
 // SetProjectManager wires the project manager for default project resolution
 // on session creation.
 func (s *SessionService) SetProjectManager(pm ProjectResolver) {
@@ -377,6 +385,25 @@ func (s *SessionService) GetSession(ctx context.Context, req GetSessionRequest) 
 	// Migration: backfill DetectionContext from ProjectPath for legacy sessions
 	migrateSessionDetectionContext(sess)
 	return sess, nil
+}
+
+// GetLineage returns the parent (ancestors) and children SessionRefs for a
+// session (session-fidelity C-E2). Unknown session ids map to ErrNotFound.
+func (s *SessionService) GetLineage(ctx context.Context, sessionID string) (*session.Lineage, error) {
+	if sessionID == "" {
+		return nil, wrapError("session", "GetLineage", ErrInvalidInput)
+	}
+	if s.store == nil {
+		return nil, wrapError("session", "GetLineage", ErrUnavailable)
+	}
+	if sess := s.store.Get(sessionID); sess == nil {
+		return nil, wrapError("session", "GetLineage", ErrNotFound)
+	}
+	lin, err := session.GetLineage(ctx, s.store, sessionID)
+	if err != nil {
+		return nil, wrapError("session", "GetLineage", err)
+	}
+	return lin, nil
 }
 
 // GetMessagesRequest contains get-messages parameters.
@@ -737,6 +764,22 @@ func (s *SessionService) ForkSession(ctx context.Context, req ForkSessionRequest
 	if err != nil {
 		return nil, wrapError("session", "ForkSession", err)
 	}
+	// Lineage propagation (session-fidelity C-E1): production stores stamp
+	// the fork themselves; a store that predates lineage columns but still
+	// implements SetParent gets the parent stamped here so the RPC path never
+	// returns an unlinked fork.
+	if newSession != nil && (newSession.ParentSessionID == "" || newSession.ParentKind == "") {
+		if setter, ok := s.store.(interface {
+			SetParent(ctx context.Context, sessionID, parentID, kind string, parentMessageID int64) error
+		}); ok {
+			if err := setter.SetParent(ctx, newSession.ID, req.SessionID, session.ParentKindFork, req.FromMessageID); err != nil {
+				return nil, wrapError("session", "ForkSession", err)
+			}
+			newSession.ParentSessionID = req.SessionID
+			newSession.ParentKind = session.ParentKindFork
+			newSession.ParentMessageID = req.FromMessageID
+		}
+	}
 	return newSession, nil
 }
 
@@ -906,6 +949,27 @@ func (s *SessionService) CompactSession(ctx context.Context, req CompactSessionR
 	sess := s.store.Get(req.ID)
 	if sess == nil {
 		return nil, wrapError("session", "CompactSession", ErrNotFound)
+	}
+
+	// C-G2 compaction lock (session-fidelity leaf 07/02): compaction
+	// acquires kind=compaction for the session and refuses while a turn
+	// lease is active (a live turn must never race an out-of-band
+	// compaction). Stores without the lease capability keep the legacy
+	// unguarded path.
+	if leaseStore, ok := s.store.(sessionLeaseStore); ok {
+		if holder, expiresAt, held, lerr := leaseStore.LeaseHeldBy(ctx, sess.ID, session.LeaseKindTurn); lerr != nil {
+			return nil, wrapError("session", "CompactSession", lerr)
+		} else if held {
+			return nil, wrapError("session", "CompactSession", &session.ErrLeaseHeld{
+				Holder:    holder,
+				ExpiresAt: expiresAt,
+			})
+		}
+		rel, lerr := leaseStore.AcquireLease(ctx, sess.ID, session.LeaseKindCompaction, session.ProcessLeaseHolder(), session.DefaultLeaseTTL)
+		if lerr != nil {
+			return nil, wrapError("session", "CompactSession", lerr)
+		}
+		defer rel()
 	}
 
 	// Get current leaf and message count

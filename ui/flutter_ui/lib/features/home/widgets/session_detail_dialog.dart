@@ -64,6 +64,12 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
   bool _tasksLoading = false;
   String? _tasksError;
 
+  // Session usage (C-D4, GET /api/v1/usage/session/{id}): fetched once on
+  // dialog open alongside tasks; failures degrade to a note, never an error.
+  bool _usageLoading = false;
+  String? _usageError;
+  Map<String, dynamic>? _usage;
+
   // C5 dispatch trace (09-cli-affordances D-2 pattern): lazily hydrated on
   // FIRST activation of the trace tab, never eagerly — the dialog must not
   // issue an RPC while the user is only reading the overview.
@@ -87,6 +93,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_fetchTasks());
+      if (mounted) unawaited(_fetchUsage());
     });
   }
 
@@ -112,6 +119,32 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
       setState(() {
         _tasksLoading = false;
         _tasksError = e.toString();
+      });
+    }
+  }
+
+  /// Session usage fetch for the overview cost/tokens section (C-D4,
+  /// GET /api/v1/usage/session/{id}). Failures and unknown sessions render
+  /// a note rather than failing the dialog.
+  Future<void> _fetchUsage() async {
+    final sessionId = _sessionId;
+    setState(() {
+      _usageLoading = true;
+      _usageError = null;
+    });
+    final client = ref.read(sdkClientProvider);
+    try {
+      final raw = await client.getUsageSession(sessionId);
+      if (!mounted || sessionId != _sessionId) return;
+      setState(() {
+        _usageLoading = false;
+        _usage = Map<String, dynamic>.from(raw);
+      });
+    } catch (e) {
+      if (!mounted || sessionId != _sessionId) return;
+      setState(() {
+        _usageLoading = false;
+        _usageError = _shortError(e.toString());
       });
     }
   }
@@ -343,6 +376,8 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
               valueKey: const ValueKey('session-detail-project'),
             ),
           const SizedBox(height: 10),
+          _usageSection(palette),
+          const SizedBox(height: 10),
           // PLANS ARE NOT RE-EMBEDDED (485c9d122 made the plans tab the
           // projects overview): a reference line + an open link, nothing
           // more.
@@ -386,6 +421,69 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
           ),
         ],
       ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Cost/tokens section: C-D4 GET /api/v1/usage/session/{id} totals.
+  // ---------------------------------------------------------------------
+
+  Widget _usageSection(AppPalette palette) {
+    if (_usageLoading) {
+      return _row(
+        palette,
+        'cost / tokens',
+        'fetching usage...',
+        valueKey: const ValueKey('session-detail-usage-loading'),
+      );
+    }
+    if (_usageError != null) {
+      return _row(
+        palette,
+        'cost / tokens',
+        'usage unavailable',
+        valueKey: const ValueKey('session-detail-usage-error'),
+      );
+    }
+    final usage = _usage;
+    final totals = usage?['totals'];
+    if (totals is! Map) {
+      return _row(
+        palette,
+        'cost / tokens',
+        'not reported',
+        valueKey: const ValueKey('session-detail-usage-empty'),
+      );
+    }
+    final cost = totals['cost_usd'];
+    final costText = cost is num ? '\$${cost.toStringAsFixed(2)}' : '\$0.00';
+    String count(String key) => '${totals[key] ?? 0}';
+    return Column(
+      key: const ValueKey('session-detail-usage'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _row(
+          palette,
+          'cost / tokens',
+          costText,
+          valueKey: const ValueKey('session-detail-usage-cost'),
+        ),
+        _row(
+          palette,
+          'tokens in',
+          count('input_tokens'),
+          valueKey: const ValueKey('session-detail-usage-input'),
+        ),
+        _row(
+          palette,
+          'tokens out',
+          count('output_tokens'),
+          valueKey: const ValueKey('session-detail-usage-output'),
+        ),
+        _row(palette, 'cached tokens', count('cached_tokens')),
+        _row(palette, 'reasoning tokens', count('reasoning_tokens')),
+        _row(palette, 'calls', count('calls')),
+      ],
     );
   }
 

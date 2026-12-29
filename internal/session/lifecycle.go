@@ -206,6 +206,12 @@ type IdleReaper struct {
 	hook    SessionLifecycleHook
 	logger  *slog.Logger
 
+	// endReasonStore is the optional C-G1 writer target: when wired, the
+	// reaper records end_reason=idle_reap on each session newly entering an
+	// idle episode (only when no reason is already set — archive/agent_close
+	// win). Nil-safe (reaping still fires the lifecycle hook without it).
+	endReasonStore EndReasonStore
+
 	// idleCheckInterval is the ticker period (leaf contract: interval is a
 	// field so tests can shorten it). Test-only writes happen before Start;
 	// Start/Stop synchronize via startOnce/stopOnce.
@@ -235,6 +241,25 @@ type IdleReaper struct {
 // defaultIdleCheckInterval is the reaper's ticker period (leaf contract:
 // default 1m).
 const defaultIdleCheckInterval = 1 * time.Minute
+
+// EndReasonStore is the narrow C-G1 close-path writer surface the IdleReaper
+// needs: read the session (to preserve an existing reason) and persist the
+// idle_reap reason. session.Store implementations satisfy it structurally.
+type EndReasonStore interface {
+	Get(id string) *Session
+	SetEndReason(ctx context.Context, sessionID, reason string) error
+}
+
+// SetEndReasonStore wires the optional C-G1 end_reason writer. Nil and
+// typed-nil stores are no-ops (reaper stays hook-only).
+func (r *IdleReaper) SetEndReasonStore(store EndReasonStore) {
+	if r == nil || store == nil {
+		return
+	}
+	r.mu.Lock()
+	r.endReasonStore = store
+	r.mu.Unlock()
+}
 
 // NewIdleReaper constructs a reaper over the store's activity tracker.
 // Reaping is DISABLED until SetIdleRelease is called with a positive
@@ -320,6 +345,8 @@ func (r *IdleReaper) reaperTick(ctx context.Context) {
 	// reaper.mu -> tracker.mu (and no other path takes tracker.mu while
 	// holding a store lock), so no inversion is possible.
 	var fires []lifecycleFire
+	var newlyIdle []string
+	endReasonStore := r.endReasonStore
 	if hook != nil {
 		type activitySnapshot struct {
 			id           string
@@ -340,6 +367,7 @@ func (r *IdleReaper) reaperTick(ctx context.Context) {
 				if _, already := r.idleFired[snap.id]; !already {
 					r.idleFired[snap.id] = struct{}{}
 					fires = append(fires, lifecycleFire{hook: hook, sessionID: snap.id, event: SessionEventIdle})
+					newlyIdle = append(newlyIdle, snap.id)
 				}
 			} else {
 				delete(r.idleFired, snap.id) // new activity re-arms the episode
@@ -356,8 +384,39 @@ func (r *IdleReaper) reaperTick(ctx context.Context) {
 		}
 	} else {
 		r.idleFired = make(map[string]struct{})
+		// An idle reaper may be wired WITHOUT a lifecycle hook (hook is
+		// optional); collect newly-idle sessions from the tracker even in
+		// that shape so the end_reason writer still runs.
+		if endReasonStore != nil && release > 0 {
+			r.tracker.mu.RLock()
+			now := time.Now()
+			for id, state := range r.tracker.activity {
+				if now.Sub(state.LastActivity) >= release {
+					if _, already := r.idleFired[id]; !already {
+						r.idleFired[id] = struct{}{}
+						newlyIdle = append(newlyIdle, id)
+					}
+				}
+			}
+			r.tracker.mu.RUnlock()
+		}
 	}
 	r.mu.Unlock()
+
+	// C-G1 idle_reap writer: best-effort, outside the reaper lock. Only
+	// writes when the session has no reason yet (archive/agent_close win).
+	if endReasonStore != nil {
+		for _, id := range newlyIdle {
+			sess := endReasonStore.Get(id)
+			if sess == nil || sess.EndReason != "" {
+				continue
+			}
+			if err := endReasonStore.SetEndReason(context.Background(), id, EndReasonIdleReap); err != nil {
+				r.logger.Warn("idle reaper: failed to record end_reason",
+					"session_id", id, "error", err)
+			}
+		}
+	}
 
 	fireLifecycle(r.logger, fires...)
 }

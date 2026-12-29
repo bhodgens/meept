@@ -485,6 +485,15 @@ func NewApp(socketPath string, cwd string) *App {
 		WithProjectIDGetter(func() string {
 			return app.currentProjectID
 		}),
+		// /usage current-session block (C-D4): the chat transcript session
+		// is the session llm_calls rows carry; fall back to the active
+		// session row when the chat model has none bound.
+		WithSessionIDGetter(func() string {
+			if sid := app.chat.SessionID(); sid != "" {
+				return sid
+			}
+			return app.ActiveSessionID()
+		}),
 		// /theme state lives on the App's in-memory client config, so a
 		// second /theme in one session highlights the latest pick (leaf 03).
 		WithThemeState(func() string {
@@ -3368,12 +3377,25 @@ func (a *App) createSession(name string) tea.Cmd {
 		return nil
 	}
 	a.createInFlight = true
+	// C-G1 session_new rotation: remember the session being rotated away so
+	// the new-session create records end_reason=session_new on it.
+	var previousSessionID string
+	if cur := a.sessionMgr.GetCurrentSession(); cur != nil {
+		previousSessionID = cur.ID
+	}
+	rpc := a.rpc
 	return func() tea.Msg {
 		err := a.sessionMgr.CreateSession(context.TODO(), name, a.projectDir)
 		if err != nil {
 			return SessionLoadedMsg{Session: nil, Err: err}
 		}
 		updatedSession := a.sessionMgr.GetCurrentSession()
+		if previousSessionID != "" && (updatedSession == nil || updatedSession.ID != previousSessionID) {
+			if err := rpc.SetEndReason(previousSessionID, "session_new"); err != nil {
+				slog.Debug("failed to set end_reason on rotated session",
+					"session_id", previousSessionID, "error", err)
+			}
+		}
 		// FromCreate marks this switch as the create's own result so
 		// App.Update releases the latch for it (and only for it).
 		return SessionSwitchMsg{Session: updatedSession, FromCreate: true}

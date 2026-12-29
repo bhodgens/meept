@@ -40,6 +40,178 @@ type SessionStoreReader interface {
 	GetByConversationID(conversationID string) *session.Session
 }
 
+// sessionEndReasonSetter is the optional C-G1 capability the session store
+// may carry: persist a close-path end_reason. session.Store implementations
+// satisfy it structurally; the type assertion keeps narrow test doubles
+// unchanged.
+type sessionEndReasonSetter interface {
+	SetEndReason(ctx context.Context, sessionID, reason string) error
+}
+
+// markSessionEndReason records a C-G1 end_reason on the session behind a
+// conversation or session id, best-effort. Existing non-empty reasons are
+// preserved (archive/agent_close win over later writers). No-ops when the
+// store does not expose SetEndReason.
+func (h *ChatHandler) markSessionEndReason(ctx context.Context, conversationID, sessionID, reason string) {
+	if h == nil || h.sessionStore == nil {
+		return
+	}
+	setter, ok := h.sessionStore.(sessionEndReasonSetter)
+	if !ok {
+		return
+	}
+	var sess *session.Session
+	if conversationID != "" {
+		sess = h.sessionStore.GetByConversationID(conversationID)
+	}
+	if sess == nil && sessionID != "" {
+		sess = h.sessionStore.Get(sessionID)
+	}
+	if sess == nil {
+		return
+	}
+	if sess.EndReason != "" {
+		return
+	}
+	if err := setter.SetEndReason(ctx, sess.ID, reason); err != nil && h.logger != nil {
+		h.logger.Warn("failed to record session end_reason",
+			"session_id", sess.ID, "end_reason", reason, "error", err)
+	}
+}
+
+// sessionLeaseStore is the optional C-G2 durable-lease capability the session
+// store may carry. *session.SQLiteStore satisfies it structurally; the type
+// assertion keeps narrow test doubles (and the in-memory store) unchanged.
+type sessionLeaseStore interface {
+	AcquireLease(ctx context.Context, sessionID, kind, holder string, ttl time.Duration) (session.ReleaseFunc, error)
+	LeaseHeldBy(ctx context.Context, sessionID, kind string) (holder string, expiresAt time.Time, ok bool, err error)
+	RenewLease(ctx context.Context, sessionID, kind, holder string, ttl time.Duration) error
+}
+
+// compactionLeaseStore is the optional C-G2 compaction-lock capability: it
+// refuses to race a live turn held by another holder while allowing in-turn
+// compaction by the same holder.
+type compactionLeaseStore interface {
+	AcquireCompactionLease(ctx context.Context, sessionID, holder string, ttl time.Duration) (session.ReleaseFunc, error)
+}
+
+// turnLeaseRenewer carries the active turn lease on the turn context so the
+// reasoning loop can renew it once per iteration (loop_reasoning_cycle.go).
+type turnLeaseRenewer struct {
+	store     sessionLeaseStore
+	sessionID string
+	holder    string
+	ttl       time.Duration
+}
+
+type turnLeaseCtxKey struct{}
+
+// withTurnLeaseRenewer attaches a turn-lease renewer to the turn context.
+// nil is a no-op (stores without lease capability).
+func withTurnLeaseRenewer(ctx context.Context, r *turnLeaseRenewer) context.Context {
+	if r == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, turnLeaseCtxKey{}, r)
+}
+
+// renewTurnLeaseFromContext renews the ctx-carried turn lease for one loop
+// iteration. No renewer in ctx returns nil (non-chat turns / lease-less
+// stores). A renewal error means the lease was lost (expired + reclaimed or
+// held by another holder).
+func renewTurnLeaseFromContext(ctx context.Context) error {
+	if ctx == nil {
+		return nil
+	}
+	r, _ := ctx.Value(turnLeaseCtxKey{}).(*turnLeaseRenewer)
+	if r == nil || r.store == nil {
+		return nil
+	}
+	return r.store.RenewLease(ctx, r.sessionID, session.LeaseKindTurn, r.holder, r.ttl)
+}
+
+// leaseSessionID resolves the canonical session row id used as the lease key:
+// conversation id -> session row id, primary-id lookup fallback, then the raw
+// conversation/session id when no row exists.
+func (h *ChatHandler) leaseSessionID(conversationID, reqSessionID string) string {
+	if h != nil && h.sessionStore != nil {
+		if conversationID != "" {
+			if sess := session.ResolveThreadConversationID(conversationID,
+				h.sessionStore.GetByConversationID, h.sessionStore.Get); sess != nil && sess.ID != "" {
+				return sess.ID
+			}
+		}
+		if reqSessionID != "" {
+			if sess := session.ResolveThreadConversationID(reqSessionID,
+				h.sessionStore.GetByConversationID, h.sessionStore.Get); sess != nil && sess.ID != "" {
+				return sess.ID
+			}
+		}
+	}
+	if conversationID != "" {
+		return conversationID
+	}
+	return reqSessionID
+}
+
+// beginCompactionLeaseForTick acquires the kind=compaction lease for the
+// loop's session around one progressive compaction tick. When the session
+// store carries no lease capability, legacy behavior runs (nil release,
+// allowed=true). When a different holder runs a turn, compaction is refused
+// for this tick (allowed=false).
+func (l *AgentLoop) beginCompactionLeaseForTick(ctx context.Context) (func(), bool) {
+	if l == nil || l.sessionStore == nil {
+		return nil, true
+	}
+	cl, ok := l.sessionStore.(compactionLeaseStore)
+	if !ok {
+		return nil, true
+	}
+	sessionID := l.SessionID()
+	if sessionID == "" {
+		return nil, true
+	}
+	// Canonicalize to the session row's primary id, matching the handler's
+	// turn-lease key (loops are keyed by conversation id in the manager).
+	if l.sessionStore != nil {
+		if sess := l.sessionStore.GetByConversationID(sessionID); sess != nil && sess.ID != "" {
+			sessionID = sess.ID
+		} else if sess := l.sessionStore.Get(sessionID); sess != nil && sess.ID != "" {
+			sessionID = sess.ID
+		}
+	}
+	rel, err := cl.AcquireCompactionLease(ctx, sessionID, session.ProcessLeaseHolder(), session.DefaultLeaseTTL)
+	if err != nil {
+		if l.logger != nil {
+			l.logger.Debug("progressive compaction skipped: compaction lease refused",
+				"session_id", sessionID, "error", err)
+		}
+		return nil, false
+	}
+	return rel, true
+}
+
+// progressiveTickWithLease wraps progressiveTick in the kind=compaction
+// lease when the progressive lane is armed. Flag-off / nil-lane is
+// byte-identical to calling progressiveTick directly (which returns
+// immediately). A refused compaction lease skips this tick's compaction.
+func (l *AgentLoop) progressiveTickWithLease(ctx context.Context, conv *Conversation, sessionID string) {
+	l.mu.RLock()
+	enabled := l.config.Compaction.Progressive.Enabled && l.progressiveCompactor != nil
+	l.mu.RUnlock()
+	if !enabled {
+		return
+	}
+	rel, allowed := l.beginCompactionLeaseForTick(ctx)
+	if !allowed {
+		return
+	}
+	if rel != nil {
+		defer rel()
+	}
+	l.progressiveTick(ctx, conv, sessionID)
+}
+
 // SessionMessageSaver persists chat messages to the session store.
 // Wired by the daemon to bridge ChatHandler → session.Store.SaveMessages.
 type SessionMessageSaver interface {
@@ -895,8 +1067,10 @@ func (h *ChatHandler) Stop(ctx context.Context) error {
 	// (mutex scope rule: Close waits on goroutines). Runs after the wg
 	// wait so in-flight turns release their loops first.
 	h.scopedLoopsMu.Lock()
+	loopIDs := make([]string, 0, len(h.scopedLoops))
 	loops := make([]*AgentLoop, 0, len(h.scopedLoops))
 	for id, loop := range h.scopedLoops {
+		loopIDs = append(loopIDs, id)
 		if loop != nil {
 			loops = append(loops, loop)
 		}
@@ -905,6 +1079,11 @@ func (h *ChatHandler) Stop(ctx context.Context) error {
 	h.scopedLoopsMu.Unlock()
 	for _, loop := range loops {
 		loop.Close()
+	}
+	// C-G1 agent_close writer: the agent loop teardown closes each cached
+	// session (best-effort; preserves any earlier reason).
+	for _, conversationID := range loopIDs {
+		h.markSessionEndReason(ctx, conversationID, "", session.EndReasonAgentClose)
 	}
 
 	return waitErr
@@ -1244,6 +1423,82 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 			return
 		}
 		h.turnRegistry.AttachTrace(req.TurnID, traceID, turnSpanID)
+	}
+
+	// C-G2 durable turn lease (session-fidelity leaf 07/02): only one holder
+	// may run a turn for a session at a time across processes. The lease is
+	// keyed by the canonical session row id, held for the turn's duration
+	// (defer release), renewed per reasoning iteration via the turn context,
+	// and a second holder fails fast with a clean "session busy" error. The
+	// kind=compaction lease is also checked so a turn cannot race an
+	// out-of-band compaction; stores without the lease capability (memory
+	// store, narrow test doubles) keep the legacy behavior.
+	if leaseStore, ok := h.sessionStore.(sessionLeaseStore); ok && h.sessionStore != nil {
+		leaseID := h.leaseSessionID(conversationID, req.SessionID)
+		if leaseID != "" {
+			holder := session.ProcessLeaseHolder()
+			busyMsg := ""
+			busyHolder := ""
+			var busyExpires time.Time
+			if compHolder, compExpires, compHeld, lerr := leaseStore.LeaseHeldBy(ctx, leaseID, session.LeaseKindCompaction); lerr == nil && compHeld {
+				busyHolder, busyExpires = compHolder, compExpires
+				busyMsg = fmt.Sprintf("session busy: a compaction is running for this session (started by %s, lock expires %s); try again when it finishes",
+					busyHolder, busyExpires.UTC().Format(time.RFC3339))
+			} else {
+				rel, leaseErr := leaseStore.AcquireLease(ctx, leaseID, session.LeaseKindTurn, holder, session.DefaultLeaseTTL)
+				if leaseErr != nil {
+					var held *session.ErrLeaseHeld
+					if errors.As(leaseErr, &held) {
+						busyHolder, busyExpires = held.Holder, held.ExpiresAt
+						busyMsg = fmt.Sprintf("session busy: another turn is already running for this session (held by %s until %s); try again when it finishes",
+							busyHolder, busyExpires.UTC().Format(time.RFC3339))
+					} else {
+						h.logger.Warn("turn lease acquire failed; continuing without a lease",
+							"session_id", leaseID, "error", leaseErr)
+					}
+				} else {
+					defer rel()
+					ctx = withTurnLeaseRenewer(ctx, &turnLeaseRenewer{
+						store:     leaseStore,
+						sessionID: leaseID,
+						holder:    holder,
+						ttl:       session.DefaultLeaseTTL,
+					})
+					h.logger.Debug("turn lease acquired", "session_id", leaseID, "holder", holder)
+				}
+			}
+			if busyMsg != "" {
+				h.logger.Info("chat turn refused: session busy",
+					"session_id", leaseID,
+					"holder", busyHolder,
+					"expires_at", busyExpires,
+				)
+				response := ChatResponse{
+					Reply:          busyMsg,
+					Error:          busyMsg,
+					ConversationID: conversationID,
+					SessionID:      persistSessionID(req.SessionID, conversationID),
+				}
+				h.sendResponse(msg.ID, response)
+				h.publishTurnTerminal(TurnTerminalEvent{
+					ConversationID: conversationID,
+					SessionID:      req.SessionID,
+					TurnID:         turnID,
+					HandlerCase:    "session_busy",
+					Status:         "failed",
+					Reply:          busyMsg,
+					DurationMS:     time.Since(start).Milliseconds(),
+					Error:          busyMsg,
+					TraceID:        traceID,
+					TurnSpanID:     turnSpanID,
+				})
+				if req.TurnID != "" {
+					h.completeTurn(req.TurnID)
+				}
+				turnCompleted = true
+				return
+			}
+		}
 	}
 
 	// Broadcast chat.message.received for bilateral visibility.
@@ -1932,6 +2187,12 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 		// state; clients skip it and keep waiting for the
 		// task_completed_relay event, which now carries this turn's id.
 		turnStatus = "parked"
+	}
+	if turnStatus == "failed" {
+		// C-G1 error termination writer: a session whose turn ended in a
+		// terminal error records end_reason=error (best-effort, preserves an
+		// existing reason).
+		h.markSessionEndReason(ctx, conversationID, req.SessionID, session.EndReasonError)
 	}
 	h.publishTurnTerminal(TurnTerminalEvent{
 		ConversationID: conversationID,

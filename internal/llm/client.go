@@ -1401,7 +1401,10 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 				continue
 			default:
 				// FailureFatal and anything unclassifiable: return
-				// immediately (existing behavior).
+				// immediately (existing behavior). Still ledger one
+				// failure-shaped row (C-D3: error => unknown/none) so the
+				// burn is visible and provenance stays honest.
+				c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, TokenUsage{}, true, err.Error(), time.Since(start).Milliseconds(), chatOpts, nil)
 				return nil, err
 			}
 		}
@@ -1410,8 +1413,7 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 		// budget/cache/metrics rows below record); zero when prices are
 		// unconfigured. Stamped on EVERY success so the response carries
 		// its cost even when no budget or metrics store is wired.
-		resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-			float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+		stampResponseCost(resp, cfg)
 
 		// AKV usage-echo classification (branch 06 leaf 03, C10): a probe
 		// attempt's response decides capable vs lenient-silent.
@@ -1643,8 +1645,7 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 				if err == nil {
 					if resp != nil {
 						c.classifyAKVResponse(resp, chatOpts)
-						resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-							float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+						stampResponseCost(resp, cfg)
 					}
 					reportProgress(ProgressStageDone, "")
 					return resp, nil
@@ -1746,7 +1747,9 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 				continue
 			default:
 				// FailureFatal and anything unclassifiable: return
-				// immediately (existing behavior).
+				// immediately (existing behavior). Still ledger one
+				// failure-shaped row (C-D3: error => unknown/none).
+				c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, TokenUsage{}, true, err.Error(), time.Since(start).Milliseconds(), chatOpts, nil)
 				reportProgress(ProgressStageDone, fmt.Sprintf("Error: %v", err))
 				return nil, err
 			}
@@ -1755,8 +1758,7 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 		// Dollars charged for THIS response (same per-million prices the
 		// budget/cache/metrics rows below record); zero when prices are
 		// unconfigured. Stamped on EVERY success.
-		resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-			float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+		stampResponseCost(resp, cfg)
 
 		// Streaming stage - response received
 		reportProgress(ProgressStageStreaming, "Receiving response...")
@@ -2946,8 +2948,7 @@ func (c *Client) doRequest(ctx context.Context, payload map[string]any, cfg *Mod
 		// budget/metrics rows below record); zero when prices are
 		// unconfigured. Stamped on EVERY success so the response carries
 		// its cost even when no budget or metrics store is wired.
-		parsedResp.CostUSD = float64(chatResp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-			float64(chatResp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+		stampResponseCost(parsedResp, cfg)
 	}
 
 	// Tool-call validation (Contract C9, sovereign-router-parity leaf 03,
@@ -3157,6 +3158,10 @@ func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string
 	recordedToolsetHash, recordedToolsetCount, recordedToolsetJSON := toolsetProvenanceOf(chatOpts)
 	ctxScopeSession := callScopeSessionFromChatOpts(chatOpts)
 	recordedGoalID := goalIDFromChatOpts(chatOpts)
+	// Cost provenance (session-fidelity C-D3): list-price estimate on a
+	// priced success, unpriced/none on a no-price model, unknown/none on
+	// errors and unknown models.
+	recordedCostStatus, recordedCostSource := costProvenanceForRecord(isErr, modelID, resp, recordedCostUSD)
 	//nolint:gosec // goroutine outlives request context
 	go func() {
 		defer done()
@@ -3196,6 +3201,8 @@ func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string
 			GoalID:      recordedGoalID,
 			ToolsetHash: recordedToolsetHash,
 			ToolCount:   recordedToolsetCount,
+			CostStatus:  recordedCostStatus,
+			CostSource:  recordedCostSource,
 		}
 		if c.usageStore != nil {
 			persistToolsetBlob(c.usageStore, c.logger, recordedToolsetHash, recordedToolsetJSON, recordedToolsetCount)
@@ -3639,8 +3646,7 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 			// prices the budget/cache/metrics rows below record); zero when
 			// prices are unconfigured. Stamped on EVERY success.
 			if resp != nil {
-				resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-					float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+				stampResponseCost(resp, cfg)
 			}
 
 			// Record usage with scope
@@ -3764,8 +3770,7 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 			if err == nil {
 				if resp != nil {
 					c.classifyAKVResponse(resp, chatOpts)
-					resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-						float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+					stampResponseCost(resp, cfg)
 					c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, resp.Usage, false, "", time.Since(start).Milliseconds(), chatOpts, resp)
 				}
 				return resp, nil

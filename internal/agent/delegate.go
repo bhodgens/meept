@@ -366,23 +366,24 @@ func (m *DelegateManager) SetAbortReasonReader(f func(workerID string) (string, 
 }
 
 // ensureChildSessionRow backs a dedicated delegate child conversation with
-// a sessions row stamped OriginAgent (owner decision 2026-12-08). The
-// child's turn path never writes the store for its delegate-* conversation,
-// so without this the row would never exist and the agent origin filter
-// (origin_any=["agent"]) would return nothing. Mint-branch only, mirroring
-// the employee standing-session seam (internal/daemon
+// a sessions row stamped OriginAgent (owner decision 2026-12-08) and the
+// delegate lineage link (parentSessionID, kind delegate, session-fidelity
+// C-E1). The child's turn path never writes the store for its delegate-*
+// conversation, so without this the row would never exist and the agent
+// origin filter (origin_any=["agent"]) would return nothing. Mint-branch
+// only, mirroring the employee standing-session seam (internal/daemon
 // ensureEmployeeChatSession): an existing row — matched by id or
 // conversation id — is returned untouched and never re-stamped. Best-effort:
 // nil store or an error is logged and never fails the spawn.
-func (m *DelegateManager) ensureChildSessionRow(conversationID, agentID string) {
+func (m *DelegateManager) ensureChildSessionRow(conversationID, agentID string) bool {
 	if m.store == nil || conversationID == "" {
-		return
+		return false
 	}
 	if existing := m.store.Get(conversationID); existing != nil {
-		return
+		return false
 	}
 	if existing := m.store.GetByConversationID(conversationID); existing != nil {
-		return
+		return false
 	}
 	// Atomic C-A2 create (2026-12-28): Name and OriginAgent land in ONE
 	// INSERT (no Ensure + SetOrigin second write), with conversation_id
@@ -395,6 +396,29 @@ func (m *DelegateManager) ensureChildSessionRow(conversationID, agentID string) 
 	}); err != nil {
 		m.log().Debug("delegate: child session row create failed",
 			"conversation_id", conversationID, "agent_id", agentID, "error", err)
+		return false
+	}
+	return true
+}
+
+// stampChildSessionParent stamps the delegate lineage link on a freshly
+// minted child session row (parentSessionID, kind "delegate", 0). Best-effort
+// and mint-only, matching ensureChildSessionRow's posture; both production
+// stores implement SetParent, and an older fake store without it simply keeps
+// the origin-only behavior.
+func (m *DelegateManager) stampChildSessionParent(conversationID, parentSessionID string) {
+	if m.store == nil || conversationID == "" || parentSessionID == "" {
+		return
+	}
+	setter, ok := m.store.(interface {
+		SetParent(ctx context.Context, sessionID, parentID, kind string, parentMessageID int64) error
+	})
+	if !ok {
+		return
+	}
+	if err := setter.SetParent(context.Background(), conversationID, parentSessionID, session.ParentKindDelegate, 0); err != nil {
+		m.log().Debug("delegate: child session lineage stamp failed",
+			"conversation_id", conversationID, "parent_session_id", parentSessionID, "error", err)
 	}
 }
 
@@ -656,8 +680,8 @@ func (m *DelegateManager) Spawn(ctx context.Context, req DelegateRequest, parent
 	// Best-effort, mint-branch only: an existing row keeps its own origin,
 	// and a store failure never fails the spawn. acp children run through
 	// the persona manager's own session and mint nothing.
-	if mode != "acp" {
-		m.ensureChildSessionRow(conversationID, req.AgentID)
+	if mode != "acp" && m.ensureChildSessionRow(conversationID, req.AgentID) {
+		m.stampChildSessionParent(conversationID, parentSessionID)
 	}
 
 	rec := ChildRecord{
@@ -1187,10 +1211,39 @@ func (m *DelegateManager) publishResult(rec ChildRecord) {
 // (root AGENTS.md invariants).
 func (m *DelegateManager) persistRecord(rec ChildRecord) {
 	if m.store != nil {
-		_ = m.saveDescriptorToStore(rec)
+		if err := m.saveDescriptorToStoreWithSession(rec); err != nil {
+			m.log().Debug("delegate: persist child descriptor failed",
+				"child_id", rec.ChildID, "error", err)
+		}
 	}
 	if m.persist == nil {
 		return
 	}
 	_ = m.persist(rec)
+}
+
+// saveDescriptorToStoreWithSession persists a child's descriptor into the
+// durable store WITH the joinable child session id (child_descriptors
+// session_id, session-fidelity C-E1). It mirrors saveDescriptorToStore so
+// the spawn/settle path owns the lineage stamp without changing descriptor
+// semantics; a validation/store error is returned best-effort and never
+// fails the child turn.
+func (m *DelegateManager) saveDescriptorToStoreWithSession(rec ChildRecord) error {
+	if m.store == nil {
+		return nil
+	}
+	d := descriptorFromRecord(rec)
+	raw, err := MarshalChildDescriptor(d)
+	if err != nil {
+		return fmt.Errorf("persist child %s descriptor: %w", rec.ChildID, err)
+	}
+	return m.store.SaveChildDescriptor(context.Background(), session.ChildDescriptorRecord{
+		ChildID:         rec.ChildID,
+		ParentSessionID: rec.ParentSessionID,
+		SessionID:       rec.ConversationID,
+		AgentID:         rec.AgentID,
+		State:           string(rec.State),
+		DescriptorJSON:  raw,
+		CreatedAt:       rec.CreatedAt,
+	})
 }

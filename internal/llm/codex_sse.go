@@ -362,6 +362,12 @@ func (c *CodexClient) ChatWithDeltaCallback(ctx context.Context, messages []Chat
 		return nil, err
 	}
 
+	// Dollars charged for THIS response (same per-million prices the
+	// budget row below records); zero when prices are unconfigured.
+	// Stamped on EVERY success so the response carries its cost even when
+	// no budget is wired.
+	stampResponseCost(resp, effCfg)
+
 	// Mirror Chat's budget accounting (mutex-free; Budget locks internally).
 	if c.budget != nil {
 		c.budget.RecordUsageWithScope(resp.Usage, chatOpts.taskID, chatOpts.sessionID)

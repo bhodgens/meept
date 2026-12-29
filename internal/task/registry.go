@@ -690,6 +690,36 @@ func (r *Registry) GetTasksForSession(ctx context.Context, sessionID string) ([]
 	return r.store.GetTasksForSession(sessionID)
 }
 
+// GetTasksForSessions returns the deduped union of tasks linked to any of
+// sessionIDs (order: sessionIDs order, then each session's store order;
+// first occurrence wins). Used by include_lineage task listings
+// (session-fidelity C-E2).
+func (r *Registry) GetTasksForSessions(ctx context.Context, sessionIDs []string) ([]*Task, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	out := make([]*Task, 0)
+	seen := make(map[string]bool)
+	for _, sessionID := range sessionIDs {
+		if sessionID == "" || seen["sid:"+sessionID] {
+			continue
+		}
+		seen["sid:"+sessionID] = true
+		tasks, err := r.store.GetTasksForSession(sessionID)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range tasks {
+			if t == nil || seen["task:"+t.ID] {
+				continue
+			}
+			seen["task:"+t.ID] = true
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
 // IncrementJobCount increments the total job count for a task.
 //
 // Read-modify-write under a single write lock to prevent lost updates from
@@ -1005,6 +1035,23 @@ type Handler struct {
 	// callback over its plan store. Nil (tests / plan system disabled)
 	// leaves plan_id/plan_name empty on every row.
 	planLister PlanLister
+	// lineageResolver expands a session id to itself + its ancestors for
+	// task.list include_lineage (session-fidelity C-E2). The task package
+	// stays free of an internal/session import: the daemon wires a callback
+	// over its session store. Nil leaves include_lineage equivalent to false.
+	lineageResolver SessionLineageResolver
+}
+
+// SessionLineageResolver returns sessionID plus its ancestor session ids
+// (nearest parent first). Wired by the daemon over the session store.
+type SessionLineageResolver func(ctx context.Context, sessionID string) ([]string, error)
+
+// SetLineageResolver wires the session-lineage expansion seam for task.list
+// include_lineage. Nil is ignored.
+func (h *Handler) SetLineageResolver(resolver SessionLineageResolver) {
+	if resolver != nil {
+		h.lineageResolver = resolver
+	}
 }
 
 // PlanSummary is the minimal plan projection the task.list_extended join
@@ -1235,11 +1282,31 @@ func (h *Handler) handleGet(ctx context.Context, msg *models.BusMessage) (any, e
 
 func (h *Handler) handleList(ctx context.Context, msg *models.BusMessage) (any, error) {
 	var params struct {
-		State string `json:"state,omitempty"`
-		Limit int    `json:"limit,omitempty"`
+		State          string `json:"state,omitempty"`
+		Limit          int    `json:"limit,omitempty"`
+		SessionID      string `json:"session_id,omitempty"`
+		IncludeLineage bool   `json:"include_lineage,omitempty"`
 	}
 	if err := json.Unmarshal(msg.Payload, &params); err != nil {
 		return nil, err
+	}
+
+	if params.SessionID != "" {
+		ids := []string{params.SessionID}
+		if params.IncludeLineage && h.lineageResolver != nil {
+			resolved, rerr := h.lineageResolver(ctx, params.SessionID)
+			if rerr != nil {
+				return nil, rerr
+			}
+			if len(resolved) > 0 {
+				ids = resolved
+			}
+		}
+		tasks, err := h.registry.GetTasksForSessions(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"tasks": tasks}, nil
 	}
 
 	var state *TaskState

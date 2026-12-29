@@ -516,6 +516,11 @@ type Dispatcher struct {
 	// sessionStore looks up session project paths for loopManager.
 	sessionStore SessionStoreReader
 
+	// conversationResolver resolves a conversation id to its canonical
+	// session id before a task link is persisted (leaf 05/03, C-E3). Wired
+	// via SetConversationResolver; nil stores ids as given.
+	conversationResolver conversationResolver
+
 	// defaultWorkingDir is the configured last resort
 	// (daemon.default_working_dir), consulted only after every session-bound
 	// source has come up empty. There is NO global active-project fallback:
@@ -3022,9 +3027,14 @@ func (d *Dispatcher) createTask(ctx context.Context, input string, intent *Inten
 		summary = truncateString(input, 100)
 	}
 
+	// Canonical session_tasks link (session-fidelity leaf 05/03, C-E3): the
+	// chat path passes a conversation id; resolve it to the canonical
+	// session id before linking. Unresolved ids are stored as given.
+	linkSessionID := d.canonicalSessionLinkID(ctx, sessionID)
+
 	t := task.NewTask(summary, input)
 	t.WithAssignedAgent(agentID)
-	t.LinkSession(sessionID)
+	t.LinkSession(linkSessionID)
 	// Issue #172: a resume seam (planApproveResumer) mints its task with
 	// the ORIGINAL chat.submit turn id on the intent — stamp it so the
 	// task→turn registry edge (WaitTurnTask at dispatch) exists when the
@@ -3049,7 +3059,7 @@ func (d *Dispatcher) createTask(ctx context.Context, input string, intent *Inten
 			return nil
 		}
 		// Persist the session-task link to the DB
-		if err := d.taskStore.LinkSession(t.ID, sessionID); err != nil {
+		if err := d.taskStore.LinkSession(t.ID, linkSessionID); err != nil {
 			d.logger.Warn("Failed to link session", "error", err)
 		}
 	}

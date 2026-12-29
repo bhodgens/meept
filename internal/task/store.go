@@ -440,14 +440,7 @@ func (s *Store) RecountJobs(taskID string) (total, completed, failed int, err er
 // AddTokenUsage atomically adds delta to token_usage for the given task.
 func (s *Store) AddTokenUsage(taskID string, delta int) error {
 	now := time.Now().UTC().Format(time.RFC3339)
-	_, err := s.db.Exec(
-		`UPDATE tasks SET token_usage = token_usage + ?, updated_at = ? WHERE id = ?`,
-		delta, now, taskID,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to add token_usage: %w", err)
-	}
-	return nil
+	return addTaskTokenUsageExec(context.Background(), s.db, taskID, int64(delta), now)
 }
 
 // Delete removes a task by ID.

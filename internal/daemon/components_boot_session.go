@@ -173,6 +173,8 @@ func stageS12SessionStore(c *Components, cfg *config.Config, logger *slog.Logger
 		// dormant (leaf 05 wiring note).
 		idleReaper := session.NewIdleReaper(activityTracker, storeHook, logger.With("component", "idle-reaper"))
 		idleReaper.SetIdleRelease(cfg.LLM.SessionAffinity.IdleRelease)
+		// C-G1 end_reason writer: idle_reap recorded on sessions newly idle.
+		idleReaper.SetEndReasonStore(c.SessionStore)
 		idleReaper.Start()
 		c.TeardownIdleReaper = idleReaper
 		// Feed: PM success seam (leaf 04's reportSessionEndpoint) →

@@ -718,3 +718,37 @@ type ThreadListChangedMsg struct {
 	Threads  []Thread
 	ActiveID string
 }
+
+// UsageTotals is the C-D4 per-session usage totals block returned by the
+// usage.session RPC (session-fidelity branch 04).
+type UsageTotals struct {
+	Calls            int64   `json:"calls"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	CachedTokens     int64   `json:"cached_tokens"`
+	ReasoningTokens  int64   `json:"reasoning_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+	Estimated        float64 `json:"estimated"`
+	ProviderReported float64 `json:"provider_reported"`
+	Unpriced         float64 `json:"unpriced"`
+}
+
+// UsageModel is one C-D4 by_model row (model/provider/cost_status bucket).
+type UsageModel struct {
+	ModelID         string  `json:"model_id"`
+	Provider        string  `json:"provider"`
+	Calls           int64   `json:"calls"`
+	InputTokens     int64   `json:"input_tokens"`
+	OutputTokens    int64   `json:"output_tokens"`
+	CachedTokens    int64   `json:"cached_tokens"`
+	ReasoningTokens int64   `json:"reasoning_tokens"`
+	CostUSD         float64 `json:"cost_usd"`
+	CostStatus      string  `json:"cost_status"`
+}
+
+// UsageSessionResponse is the C-D4 usage.session RPC response.
+type UsageSessionResponse struct {
+	SessionID string       `json:"session_id"`
+	Totals    UsageTotals  `json:"totals"`
+	ByModel   []UsageModel `json:"by_model"`
+}

@@ -1080,6 +1080,8 @@ class ModelUsage {
   final int tokensIn;
   final int tokensOut;
   final double avgLatencyMs;
+  final double costUsd;
+  final String costStatus;
 
   const ModelUsage({
     required this.id,
@@ -1087,6 +1089,8 @@ class ModelUsage {
     this.tokensIn = 0,
     this.tokensOut = 0,
     this.avgLatencyMs = 0,
+    this.costUsd = 0,
+    this.costStatus = '',
   });
 
   factory ModelUsage.fromJson(Map<String, dynamic> json) => ModelUsage(
@@ -1095,6 +1099,8 @@ class ModelUsage {
     tokensIn: _metricIntOrZero(json['tokens_in']),
     tokensOut: _metricIntOrZero(json['tokens_out']),
     avgLatencyMs: _metricDoubleOrZero(json['avg_latency_ms']),
+    costUsd: _metricDoubleOrZero(json['cost_usd']),
+    costStatus: _metricStringOrEmpty(json['cost_status']),
   );
 
   /// Parse the `models` array.

@@ -305,7 +305,9 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     task_id         TEXT NOT NULL DEFAULT '',
     goal_id         TEXT NOT NULL DEFAULT '',
     toolset_hash    TEXT NOT NULL DEFAULT '',
-    tool_count      INTEGER NOT NULL DEFAULT 0
+    tool_count      INTEGER NOT NULL DEFAULT 0,
+    cost_status     TEXT NOT NULL DEFAULT 'unknown',
+    cost_source     TEXT NOT NULL DEFAULT ''
 );
 
 -- Content-addressed tool-declaration payloads offered to the model
@@ -689,6 +691,18 @@ ALTER TABLE llm_calls ADD COLUMN tool_count INTEGER NOT NULL DEFAULT 0;`,
 				return !exists, err
 			},
 		},
+		{
+			// Session-fidelity C-D3: per-call cost provenance columns on
+			// llm_calls. Existing rows get the NOT NULL DEFAULTs
+			// ('unknown' / '' = provenance unknown, matching the schema
+			// default contract); fresh databases get the columns inline
+			// in the CREATE script, making the guard a no-op there.
+			Version: 16,
+			Name:    "llm_calls cost_status/cost_source",
+			SQL: `ALTER TABLE llm_calls ADD COLUMN cost_status TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE llm_calls ADD COLUMN cost_source TEXT NOT NULL DEFAULT '';`,
+			Guard: migrate.ColumnsMissingGuard("llm_calls", "cost_status", "cost_source"),
+		},
 	})
 	if err != nil {
 		panic(fmt.Sprintf("metrics store migration registry invalid: %v", err))
@@ -1015,6 +1029,13 @@ type LLMCallRecord struct {
 	ToolsetHash string
 	// ToolCount is the number of tool declarations offered; 0 = none.
 	ToolCount int
+	// CostStatus labels how CostUSD was produced (session-fidelity C-D3):
+	// estimated | provider_reported | unpriced | unknown. Empty is
+	// normalized to unknown on write.
+	CostStatus string `json:"cost_status"`
+	// CostSource names the price source: models_json5 | provider | none.
+	// Empty is normalized to none on write.
+	CostSource string `json:"cost_source"`
 }
 
 // ToolSchemaBlob is one content-addressed tool-declaration payload stored
@@ -1119,6 +1140,15 @@ func (s *Store) RecordLLMCall(record LLMCallRecord) {
 		record.LLMTierDepth = -1
 		record.LLMTierDegraded = false
 	}
+	// Cost provenance normalization (C-D3): the columns are NOT NULL with
+	// the contract defaults, so zero-valued callers (hand-built records,
+	// legacy writers) persist unknown/none instead of empty strings.
+	if record.CostStatus == "" {
+		record.CostStatus = CostStatusUnknown
+	}
+	if record.CostSource == "" {
+		record.CostSource = CostSourceNone
+	}
 	_, err := s.db.Exec(
 		`INSERT INTO llm_calls
 			(timestamp, provider, model_id, agent_id, session_id, tokens_sent,
@@ -1126,8 +1156,9 @@ func (s *Store) RecordLLMCall(record LLMCallRecord) {
 			 error, error_message, latency_ms, ttft_ms,
 			 llm_tier, llm_tier_degraded, llm_tier_depth,
 			 duration, trace_id, span_id,
-			 cost_usd, task_id, goal_id, toolset_hash, tool_count)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 cost_usd, task_id, goal_id, toolset_hash, tool_count,
+			 cost_status, cost_source)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ts.UTC().Format(time.RFC3339), record.Provider, record.ModelID, record.AgentID,
 		record.SessionID, record.TokensSent, record.TokensRecv, record.TokensCached,
 		record.ReasoningTokens, record.CacheCreationTokens, isErr,
@@ -1137,6 +1168,7 @@ func (s *Store) RecordLLMCall(record LLMCallRecord) {
 		record.TraceID, record.SpanID,
 		record.CostUSD, record.TaskID, record.GoalID,
 		record.ToolsetHash, record.ToolCount,
+		record.CostStatus, record.CostSource,
 	)
 	if err != nil {
 		llmCallInsertFailures.Add(1)

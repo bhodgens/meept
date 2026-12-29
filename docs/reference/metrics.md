@@ -43,7 +43,7 @@ Key tables in `metrics.db` (created by `internal/metrics/store.go`):
 - `metrics_live` - Batched metric name/value/tags rows
 - `metrics_hourly` - Hourly rollups of `metrics_live`
 - `events` - Discrete event log (severity + JSON context)
-- `llm_calls` - Per-call LLM usage, latency, tier, cost, tool provenance (`toolset_hash`, `tool_count`)
+- `llm_calls` - Per-call LLM usage, latency, tier, cost, cost provenance (`cost_status`: `estimated|provider_reported|unpriced|unknown`; `cost_source`: `models_json5|provider|none`), tool provenance (`toolset_hash`, `tool_count`)
 - `tool_schema_blobs` - Content-addressed tool-declaration payloads (`hash` PK = sha256 hex of the exact `[]llm.ToolDefinition` JSON offered to the model, `json`, `tool_count`, `created_at`); `INSERT OR IGNORE` dedups repeated sends. Read via RPC `metrics.toolset.get` or `GET /api/v1/metrics/toolsets/{hash}`
 - `error_records` - Retry/error tracking
 - `model_performance` - Per-model performance rollups

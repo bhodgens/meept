@@ -692,6 +692,38 @@ func (p *AgentJobProcessor) persistFailedStepToolCalls(stepID, conversationID st
 	}
 }
 
+// stepJobTokenUsage projects the executing loop's accumulated turn usage
+// into the C-D2 structured token_usage envelope object
+// {input_tokens,output_tokens,cached_tokens,reasoning_tokens,cost_usd}
+// (the exact shape agent.stepEnvelopeTokenUsage decodes and
+// task.TokenUsage marshals). The loop exposes the turn's accumulated
+// provider total (LastTurnTokens: sum of every response's TotalTokens) and
+// accumulated dollar cost (LastTurnCostUSD); it does not retain a
+// per-turn prompt/completion/cached/reasoning breakdown, so the accumulated
+// total is carried as input_tokens (keeping task.TokenUsage.Total() =
+// input+output equal to the true turn total persisted into
+// task_steps.token_usage / tasks.token_usage) and the unmeasured breakdown
+// fields stay zero. ok=false when the turn reported no usage at all: the
+// envelope then omits token_usage entirely (legacy behavior — the tactical
+// completion path falls back to the step's own llm_calls ledger rows).
+func stepJobTokenUsage(loop *agent.AgentLoop) (map[string]any, bool) {
+	if loop == nil {
+		return nil, false
+	}
+	tokens := loop.LastTurnTokens()
+	costUSD := loop.LastTurnCostUSD()
+	if tokens <= 0 && costUSD <= 0 {
+		return nil, false
+	}
+	return map[string]any{
+		"input_tokens":     tokens,
+		"output_tokens":    0,
+		"cached_tokens":    0,
+		"reasoning_tokens": 0,
+		"cost_usd":         costUSD,
+	}, true
+}
+
 // Process executes a job using the appropriate agent loop.
 // If the job has an AgentID and a registry is configured, it dispatches to
 // the agent-specific loop. Otherwise it falls back to the main loop.
@@ -1209,6 +1241,14 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 	if isStepJob {
 		result["step_id"] = stepPayload.StepID
 		result["task_id"] = stepPayload.TaskID
+		// Token usage producer (C-D2 / F75): the completion envelope carries
+		// the structured token_usage object from the turn's accumulated usage
+		// so tactical.OnJobCompleted can feed task_steps/tasks token_usage.
+		// Unknown usage omits the key (legacy behavior). Stamped BEFORE the
+		// journal write so a journal-restored envelope carries it too.
+		if usage, ok := stepJobTokenUsage(agentLoop); ok {
+			result["token_usage"] = usage
+		}
 		// Journal the step's completed boundary with the serialized
 		// envelope (research F3: the memoized replay value). Per-step
 		// replay rows stay HERE and stay load-bearing for PlanResume --

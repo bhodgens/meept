@@ -195,6 +195,13 @@ type Response struct {
 	// Zero when prices are unconfigured (e.g. local runtimes) or the call
 	// failed; the budget lane converts it to cents for spend accounting.
 	CostUSD float64 `json:"cost_usd,omitempty"`
+	// costStatus/costSource carry the list-price provenance stamped by
+	// stampResponseCost (session-fidelity C-D3); costProvenanceSet
+	// distinguishes a stamped unpriced response from an unstamped test
+	// response (zero value).
+	costStatus        string
+	costSource        string
+	costProvenanceSet bool
 	// Reasoning holds the assistant's chain-of-thought text when the
 	// vendor exposes it as a separate channel (Anthropic thinking,
 	// OpenAI o1-style reasoning, DeepSeek reasons). Empty when not

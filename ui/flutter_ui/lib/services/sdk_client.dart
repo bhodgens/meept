@@ -1230,6 +1230,22 @@ class SdkApiClient {
     return raw;
   }
 
+  /// GET /api/v1/usage/session/{id}?days= — the C-D4 per-session usage
+  /// shape: `{session_id, totals{calls,input_tokens,output_tokens,
+  /// cached_tokens,reasoning_tokens,cost_usd,estimated,provider_reported,
+  /// unpriced}, by_model[...]}`. Unknown sessions answer 200 with zero
+  /// totals and an empty by_model array.
+  Future<Map<String, dynamic>> getUsageSession(String sessionId) async {
+    try {
+      return await _get(
+        '/api/v1/usage/session/$sessionId',
+        query: {'days': 30},
+      );
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
   /// GET /api/v1/metrics/reviews — per-group review-verdict grades.
   ///
   /// [window] is one of `24h` | `7d` | `30d` | `all`; [groupBy] one of

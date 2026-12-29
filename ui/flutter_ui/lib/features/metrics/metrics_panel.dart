@@ -411,6 +411,7 @@ class _MetricsContent extends StatelessWidget {
               'tokens in',
               'tokens out',
               'avg latency',
+              'cost',
             ],
             rows: [
               // Preserve daemon order - do not re-sort.
@@ -421,6 +422,7 @@ class _MetricsContent extends StatelessWidget {
                   _formatCount(m.tokensIn),
                   _formatCount(m.tokensOut),
                   _formatLatency(m.avgLatencyMs),
+                  _formatCostCell(m),
                 ],
             ],
           ),
@@ -774,6 +776,21 @@ String _formatCount(int value) {
 String _formatLatency(double ms) {
   if (ms <= 0) return '-';
   return '${ms.toStringAsFixed(1)}ms';
+}
+
+/// Cost in USD; sub-cent values keep four decimals so tiny spend is not
+/// rounded away, everything else renders to cents.
+String _formatCost(double usd) {
+  final decimals = usd != 0 && usd.abs() < 0.01 ? 4 : 2;
+  return '\$${usd.toStringAsFixed(decimals)}';
+}
+
+/// Cost cell for the model-usage table: amount plus its C-D3 provenance
+/// label (estimated | provider_reported | unpriced | unknown) when reported.
+String _formatCostCell(ModelUsage usage) {
+  final cost = _formatCost(usage.costUsd);
+  if (usage.costStatus.isEmpty) return cost;
+  return '$cost ${usage.costStatus}';
 }
 
 /// Review pass rate as a lowercase percentage; '-' when no verdicts fed
