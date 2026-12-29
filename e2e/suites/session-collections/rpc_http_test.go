@@ -258,6 +258,12 @@ func TestCollectionSurfaces(t *testing.T) {
 		t.Errorf("session.collection.get(coll-missing) error = %v, want message mentioning not found", missing["error"])
 	}
 
+	// gh#539: pre-existing session.* proxies promote the session handler's
+	// {"error": ...} envelope to a JSON-RPC error like session.collection.*.
+	if pre := rpc.CallError("session.get", map[string]any{"session_id": "session-nope"}); pre["error"] == nil {
+		t.Errorf("gh#539: session.get(unknown) returned no JSON-RPC error: %v", pre)
+	}
+
 	// update
 	updRes := rpc.CallResult("session.collection.update", map[string]any{
 		"collection_id": collectionID,

@@ -213,40 +213,40 @@ func (p *ProxyHandler) RegisterProxyMethods(server *Server) {
 	// Agent/Worker methods
 	server.RegisterHandler("agent.workers.list", p.makeProxy("agent.workers.list", "agent.workers.result", 10*time.Second))
 
-	// Session methods
-	server.RegisterHandler("session.create", p.makeProxy("session.create", "session.result", 10*time.Second))
-	server.RegisterHandler("session.list", p.makeProxy("session.list", "session.result", 10*time.Second))
-	server.RegisterHandler("session.get", p.makeProxy("session.get", "session.result", 10*time.Second))
-	server.RegisterHandler("session.attach", p.makeProxy("session.attach", "session.result", 10*time.Second))
-	server.RegisterHandler("session.detach", p.makeProxy("session.detach", "session.result", 10*time.Second))
-	server.RegisterHandler("session.delete", p.makeProxy("session.delete", "session.result", 10*time.Second))
-	server.RegisterHandler("session.messages.save", p.makeProxy("session.messages.save", "session.result", 10*time.Second))
-	server.RegisterHandler("session.messages.get", p.makeProxy("session.messages.get", "session.result", 10*time.Second))
-	server.RegisterHandler("session.update_description", p.makeProxy("session.update_description", "session.result", 10*time.Second))
-	server.RegisterHandler("session.generate_description", p.makeProxy("session.generate_description", "session.result", 20*time.Second))
-	server.RegisterHandler("sessions.designated", p.makeProxy("sessions.designated", "session.result", 10*time.Second))
-	server.RegisterHandler("session.get_most_recent", p.makeProxy("session.get_most_recent", "session.result", 10*time.Second))
-	server.RegisterHandler("session.stop", p.makeProxy("session.stop", "session.result", 10*time.Second))
-	server.RegisterHandler("session.refresh_title", p.makeProxy("session.refresh_title", "session.result", 60*time.Second))
-	server.RegisterHandler("session.set_nofence", p.makeProxy("session.set_nofence", "session.result", 10*time.Second))
-	server.RegisterHandler("session.set_foreground", p.makeProxy("session.set_foreground", "session.result", 10*time.Second))
-	server.RegisterHandler("session.set_last_user_message", p.makeProxy("session.set_last_user_message", "session.result", 10*time.Second))
-	server.RegisterHandler("session.set_end_reason", p.makeProxy("session.set_end_reason", "session.result", 10*time.Second))
-	server.RegisterHandler("session.get_child_tasks", p.makeProxy("session.get_child_tasks", "session.result", 10*time.Second))
-	server.RegisterHandler("session.lineage", p.makeProxy("session.lineage", "session.result", 10*time.Second))
-	server.RegisterHandler("session.export", p.makeProxy("session.export", "session.result", 30*time.Second))
-	server.RegisterHandler("session.import", p.makeProxy("session.import", "session.result", 30*time.Second))
-	server.RegisterHandler("session.verify", p.makeProxy("session.verify", "session.result", 10*time.Second))
-	server.RegisterHandler("session.branch.navigate", p.makeProxy("session.branch.navigate", "session.result", 10*time.Second))
-	server.RegisterHandler("session.branches.list", p.makeProxy("session.branches.list", "session.result", 10*time.Second))
-	server.RegisterHandler("session.fork", p.makeProxy("session.fork", "session.result", 20*time.Second))
-	server.RegisterHandler("session.tree.get", p.makeProxy("session.tree.get", "session.result", 10*time.Second))
-	// Session collections (session-collections C4): the session handler
-	// subscribes these topics and answers on session.result like every other
-	// session.* proxy. The session handler marshals failures as an
-	// {"error": "..."} payload on session.result, so these use
-	// sessionErrorProxy to promote that envelope to a Go error and give RPC
-	// callers a real JSON-RPC error response.
+	// Session methods: the session handler answers on session.result and
+	// marshals failures as an {"error": "..."} payload, so EVERY session.*
+	// proxy uses sessionErrorProxy to promote that envelope to a Go error and
+	// give RPC callers a real JSON-RPC error response (gh#539). sessions.designated
+	// shares the same handler/response topic and gets the same treatment.
+	server.RegisterHandler("session.create", p.sessionErrorProxy("session.create", "session.result", 10*time.Second))
+	server.RegisterHandler("session.list", p.sessionErrorProxy("session.list", "session.result", 10*time.Second))
+	server.RegisterHandler("session.get", p.sessionErrorProxy("session.get", "session.result", 10*time.Second))
+	server.RegisterHandler("session.attach", p.sessionErrorProxy("session.attach", "session.result", 10*time.Second))
+	server.RegisterHandler("session.detach", p.sessionErrorProxy("session.detach", "session.result", 10*time.Second))
+	server.RegisterHandler("session.delete", p.sessionErrorProxy("session.delete", "session.result", 10*time.Second))
+	server.RegisterHandler("session.messages.save", p.sessionErrorProxy("session.messages.save", "session.result", 10*time.Second))
+	server.RegisterHandler("session.messages.get", p.sessionErrorProxy("session.messages.get", "session.result", 10*time.Second))
+	server.RegisterHandler("session.update_description", p.sessionErrorProxy("session.update_description", "session.result", 10*time.Second))
+	server.RegisterHandler("session.generate_description", p.sessionErrorProxy("session.generate_description", "session.result", 20*time.Second))
+	server.RegisterHandler("sessions.designated", p.sessionErrorProxy("sessions.designated", "session.result", 10*time.Second))
+	server.RegisterHandler("session.get_most_recent", p.sessionErrorProxy("session.get_most_recent", "session.result", 10*time.Second))
+	server.RegisterHandler("session.stop", p.sessionErrorProxy("session.stop", "session.result", 10*time.Second))
+	server.RegisterHandler("session.refresh_title", p.sessionErrorProxy("session.refresh_title", "session.result", 60*time.Second))
+	server.RegisterHandler("session.set_nofence", p.sessionErrorProxy("session.set_nofence", "session.result", 10*time.Second))
+	server.RegisterHandler("session.set_foreground", p.sessionErrorProxy("session.set_foreground", "session.result", 10*time.Second))
+	server.RegisterHandler("session.set_last_user_message", p.sessionErrorProxy("session.set_last_user_message", "session.result", 10*time.Second))
+	server.RegisterHandler("session.set_end_reason", p.sessionErrorProxy("session.set_end_reason", "session.result", 10*time.Second))
+	server.RegisterHandler("session.get_child_tasks", p.sessionErrorProxy("session.get_child_tasks", "session.result", 10*time.Second))
+	server.RegisterHandler("session.lineage", p.sessionErrorProxy("session.lineage", "session.result", 10*time.Second))
+	server.RegisterHandler("session.export", p.sessionErrorProxy("session.export", "session.result", 30*time.Second))
+	server.RegisterHandler("session.import", p.sessionErrorProxy("session.import", "session.result", 30*time.Second))
+	server.RegisterHandler("session.verify", p.sessionErrorProxy("session.verify", "session.result", 10*time.Second))
+	server.RegisterHandler("session.branch.navigate", p.sessionErrorProxy("session.branch.navigate", "session.result", 10*time.Second))
+	server.RegisterHandler("session.branches.list", p.sessionErrorProxy("session.branches.list", "session.result", 10*time.Second))
+	server.RegisterHandler("session.fork", p.sessionErrorProxy("session.fork", "session.result", 20*time.Second))
+	server.RegisterHandler("session.tree.get", p.sessionErrorProxy("session.tree.get", "session.result", 10*time.Second))
+	// Session collections (session-collections C4; promoted like every other
+	// session.* proxy above).
 	server.RegisterHandler("session.collection.list", p.sessionErrorProxy("session.collection.list", "session.result", 10*time.Second))
 	server.RegisterHandler("session.collection.get", p.sessionErrorProxy("session.collection.get", "session.result", 10*time.Second))
 	server.RegisterHandler("session.collection.create", p.sessionErrorProxy("session.collection.create", "session.result", 10*time.Second))

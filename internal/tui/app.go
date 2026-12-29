@@ -1326,6 +1326,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Global escape handler
 		if msg.String() == KeyEsc {
+			// Sessions view: an open new-collection dialog claims esc before
+			// the non-chat escape handler leaves the view (gh#540).
+			if a.currentView == ViewSessions && a.sessions != nil && a.sessions.NewCollectionDialogOpen() {
+				return a, a.sessions.Update(msg)
+			}
 			// If sidebar is focused, unfocus and return to chat
 			if a.appFocus == FocusSidebar {
 				a.appFocus = FocusChat

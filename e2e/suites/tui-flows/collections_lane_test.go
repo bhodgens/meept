@@ -120,4 +120,18 @@ func TestCollectionsLane(t *testing.T) {
 			t.Errorf("C5: `+` in the collections lane opened no `new collection` dialog:\n%s", view)
 		}
 	})
+
+	// gh#540: esc cancels the open dialog before the app shell's global
+	// non-chat esc handler leaves the sessions view. The dialog's unique
+	// marker is its search field placeholder "(filter sessions)".
+	t.Run("esc closes the new-collection dialog", func(t *testing.T) {
+		view := openSessionsViewWithKeys(t, stack, "c", "+", "esc").View().Content
+		lower := strings.ToLower(view)
+		if strings.Contains(lower, "(filter sessions)") {
+			t.Errorf("gh#540: esc left the new-collection dialog open:\n%s", view)
+		}
+		if !strings.Contains(lower, "collections") {
+			t.Errorf("gh#540: esc left the sessions/collections view:\n%s", view)
+		}
+	})
 }

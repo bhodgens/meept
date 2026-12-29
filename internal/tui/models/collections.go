@@ -288,6 +288,13 @@ func (m *SessionsModel) collectionChipsFor(sessionID string) []string {
 	return names
 }
 
+// NewCollectionDialogOpen reports whether the new-collection dialog is open.
+// The app shell consults this before its global non-chat escape handler so
+// esc cancels the dialog instead of leaving the sessions view (gh#540).
+func (m *SessionsModel) NewCollectionDialogOpen() bool {
+	return m.newCollection.active
+}
+
 // ActiveCollectionFilterName returns the lowercase name of the picked
 // collection filtering the session feed, or "" when the feed is unfiltered.
 func (m *SessionsModel) ActiveCollectionFilterName() string {
