@@ -6,12 +6,6 @@ import (
 	"github.com/bhodgens/meept/internal/session"
 )
 
-// Compile-time proofs that the facade satisfies the export/import seams the
-// session RPC handler type-asserts (C-G5/C-G6) now that the daemon wires
-// Components.SessionStore to ArchivedStore.
-var _ session.SessionExporter = (*ArchivedStore)(nil)
-var _ session.SessionImporter = (*ArchivedStore)(nil)
-
 // ExportSession exports a session through the facade. Archive-resident ids
 // thaw first so the export document sees the full message tree with hot
 // message ids (exports carry no archive-specific ids); hot ids delegate

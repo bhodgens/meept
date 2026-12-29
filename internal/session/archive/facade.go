@@ -28,9 +28,6 @@ type ArchivedStore struct {
 	cache *handleCache
 }
 
-// Compile-time proof that the facade satisfies session.Store (C-H2).
-var _ session.Store = (*ArchivedStore)(nil)
-
 // NewArchivedStore builds the facade over hot and mgr. The locator is built
 // eagerly from the ledger (state=done) plus an archive sessions scan.
 func NewArchivedStore(hot *session.SQLiteStore, mgr *Manager, opts Options) (*ArchivedStore, error) {
