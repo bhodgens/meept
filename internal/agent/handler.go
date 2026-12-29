@@ -1595,6 +1595,13 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 			"holder", lease.busyHolder,
 			"expires_at", lease.busyExpires,
 		)
+		// B-10: persist the refused exchange (the user message AND the
+		// refusal) before returning. The old path published the terminal and
+		// returned without a write, so a later restore of the session dropped
+		// a message the client already shows. Best-effort (persistExchange
+		// logs and never fails the turn); the refusal still reports failed.
+		h.persistExchangeWithTurn(persistSessionID(req.SessionID, conversationID),
+			req.Message, req.Parts, lease.busyMsg, "", turnID)
 		response := ChatResponse{
 			Reply:          lease.busyMsg,
 			Error:          lease.busyMsg,

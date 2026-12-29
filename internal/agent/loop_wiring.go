@@ -3,6 +3,7 @@ package agent
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/llm"
@@ -291,8 +292,20 @@ func (l *AgentLoop) buildConversationRestoreFn() func(id string) ([]llm.ChatMess
 				Role:    llm.Role(k.row.Role),
 				Content: k.row.Content,
 			}
+			var toolMsgs []llm.ChatMessage
 			if k.want && callsByID != nil {
 				for _, tc := range callsByID[k.row.ID] {
+					// B-06: only re-attach a call whose tool RESULT was
+					// persisted, and rebuild the matching tool message beside
+					// it. C-C2 persists the result on the tool-call row but
+					// never a tool-role message row, so replaying a call that
+					// carries no result produced an assistant tool_call with
+					// no tool message — a dangling pair the model (and a
+					// strict provider) can reject. An orphan call is dropped
+					// instead.
+					if strings.TrimSpace(tc.Result) == "" {
+						continue
+					}
 					msg.ToolCalls = append(msg.ToolCalls, llm.ToolCall{
 						ID:   tc.ToolCallID,
 						Type: "function",
@@ -301,9 +314,22 @@ func (l *AgentLoop) buildConversationRestoreFn() func(id string) ([]llm.ChatMess
 							Arguments: tc.Arguments,
 						},
 					})
+					toolMsgs = append(toolMsgs, llm.ChatMessage{
+						Role:       llm.RoleTool,
+						Content:    tc.Result,
+						ToolCallID: tc.ToolCallID,
+					})
 				}
 			}
+			// An iteration row whose body and calls are both gone would replay
+			// as an empty assistant message; drop it rather than ship a blank
+			// turn artifact.
+			if k.row.EntryType == entryTypeToolIteration &&
+				strings.TrimSpace(msg.Content) == "" && len(msg.ToolCalls) == 0 {
+				continue
+			}
 			out = append(out, msg)
+			out = append(out, toolMsgs...)
 		}
 		// GetMessages returns ascending (SQLite ORDER BY id; memory store
 		// is append-ordered). Rows were appended in store order, which the
@@ -313,6 +339,14 @@ func (l *AgentLoop) buildConversationRestoreFn() func(id string) ([]llm.ChatMess
 		// END of the ascending list.)
 		if limit > 0 && len(out) > limit {
 			out = out[len(out)-limit:]
+		}
+		// B-06 (reverse direction): the tail cap can slice a rebuilt
+		// (assistant tool_call, tool result) pair in half, leaving a leading
+		// tool-role message whose originating call is outside the retained
+		// window — an orphan result, the mirror of an orphan call. Drop the
+		// leading results so the restored history always starts on a call.
+		for len(out) > 0 && out[0].Role == llm.RoleTool {
+			out = out[1:]
 		}
 		return out, nil
 	}

@@ -82,8 +82,12 @@ func TestTacticalScheduler_StructuredTokenUsageJSONPersisted(t *testing.T) {
 		}
 	}
 
-	// Retried completion with a different payload must not change either row.
-	if err := ts.stepStore.SetState(step1.ID, task.StepScheduled); err != nil {
+	// Retried completion with a different payload: the C-05 attempt reset
+	// clears only the timestamps, so the step still carries attempt 1's
+	// usage. B-03: attempt 2's spend must be ACCRUED (not silently dropped by
+	// the old "already recorded" no-op) — step and task totals become the sum
+	// of both attempts, and the JSON breakdown merges field-wise.
+	if err := ts.stepStore.SetState(step1.ID, task.StepPending); err != nil {
 		t.Fatalf("reset step for retry: %v", err)
 	}
 	payload2, err := json.Marshal(map[string]any{
@@ -111,13 +115,27 @@ func TestTacticalScheduler_StructuredTokenUsageJSONPersisted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get task after retry: %v", err)
 	}
-	if afterStep.TokenUsage != 1500 || afterTask.TokenUsage != 1500 {
-		t.Errorf("integer token_usage after retry step=%d task=%d, want 1500/1500", afterStep.TokenUsage, afterTask.TokenUsage)
+	// attempt 1: 1200+300 = 1500; attempt 2: 9999+1111 = 11110; total 12610.
+	if afterStep.TokenUsage != 12610 || afterTask.TokenUsage != 12610 {
+		t.Errorf("integer token_usage after retry step=%d task=%d, want 12610/12610 (attempt 2 accrued, B-03)",
+			afterStep.TokenUsage, afterTask.TokenUsage)
 	}
-	if afterStep.TokenUsageJSON != gotStep.TokenUsageJSON {
-		t.Errorf("step token_usage_json changed on retry: %q -> %q", gotStep.TokenUsageJSON, afterStep.TokenUsageJSON)
+	wantMerged := task.TokenUsage{
+		InputTokens:     1200 + 9999,
+		OutputTokens:    300 + 1111,
+		CachedTokens:    40 + 222,
+		ReasoningTokens: 25 + 333,
+		CostUSD:         0.0123 + 9.5,
 	}
-	if afterTask.TokenUsageJSON != gotTask.TokenUsageJSON {
-		t.Errorf("task token_usage_json changed on retry: %q -> %q", gotTask.TokenUsageJSON, afterTask.TokenUsageJSON)
+	for name, raw := range map[string]string{"step": afterStep.TokenUsageJSON, "task": afterTask.TokenUsageJSON} {
+		got, err := task.ParseTokenUsageJSON(raw)
+		if err != nil {
+			t.Fatalf("parse %s token_usage_json after retry: %v", name, err)
+		}
+		if got.InputTokens != wantMerged.InputTokens || got.OutputTokens != wantMerged.OutputTokens ||
+			got.CachedTokens != wantMerged.CachedTokens || got.ReasoningTokens != wantMerged.ReasoningTokens ||
+			math.Abs(got.CostUSD-wantMerged.CostUSD) > 1e-9 {
+			t.Errorf("%s token_usage_json after retry = %+v, want %+v", name, got, wantMerged)
+		}
 	}
 }

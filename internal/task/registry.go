@@ -1279,6 +1279,23 @@ func (h *Handler) handleUpdate(ctx context.Context, msg *models.BusMessage) (any
 type TaskGetResponse struct {
 	*Task
 	Steps []*TaskStep `json:"steps,omitempty"`
+	// StepsError reports that the step listing failed while the task row
+	// itself loaded. Without it a degraded read is indistinguishable on the
+	// wire from a task with zero steps (B-09: a client rendering an evidence
+	// surface showed "no evidence" for a DB error). Empty on a clean read.
+	StepsError string `json:"steps_error,omitempty"`
+}
+
+// setSteps folds the step listing into the response. A listing error rides
+// the explicit steps_error field (never a silent empty list) so a client can
+// tell "no steps" from "read failed"; a clean read populates Steps and
+// leaves StepsError empty.
+func (r *TaskGetResponse) setSteps(steps []*TaskStep, err error) {
+	if err != nil {
+		r.StepsError = err.Error()
+		return
+	}
+	r.Steps = steps
 }
 
 func (h *Handler) handleGet(ctx context.Context, msg *models.BusMessage) (any, error) {
@@ -1300,9 +1317,10 @@ func (h *Handler) handleGet(ctx context.Context, msg *models.BusMessage) (any, e
 		if serr != nil {
 			h.logger.Warn("task.get: step listing failed; returning task without steps",
 				KeyTaskID, t.ID, "error", serr)
-		} else {
-			resp.Steps = steps
 		}
+		// B-09: surface the failure as steps_error instead of a silent empty
+		// list, so the client can distinguish "no steps" from "read failed".
+		resp.setSteps(steps, serr)
 	}
 	return resp, nil
 }

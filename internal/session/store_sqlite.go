@@ -68,6 +68,12 @@ type SQLiteStore struct {
 	// import path refuses every non-empty binding field rather than
 	// persisting it verbatim (default deny - find A-1).
 	importBindings ImportBindings
+
+	// leaseRefs ref-counts the in-process holders of each
+	// (session,kind,holder) lease group so a same-holder re-entry shares the
+	// one durable row and the row is dropped only when the LAST holder
+	// releases (B-05). Guarded by mu (lease acquire/release already hold it).
+	leaseRefs map[string]*leaseRef
 }
 
 // Option configures a SQLiteStore at construction time.

@@ -120,12 +120,14 @@ func (s *SQLiteStore) ensureLeasesSchema() error {
 }
 
 // acquireLeaseRowTx performs the atomic check + conditional upsert for one
-// (session_id, kind) lease row inside tx. An unexpired existing row returns
-// *ErrLeaseHeld; an expired row is replaced (reclaimed=true). The returned
-// acquiredAt is the release token stamped into the row; it is forced strictly
-// greater than any previous row's acquired_at so a stale release closure from
-// the same holder can never match a later acquisition.
-func acquireLeaseRowTx(ctx context.Context, tx *sql.Tx, sessionID, kind, holder string, nowMs, expiresMs int64) (int64, bool, error) {
+// (session_id, kind) lease row inside tx. An unexpired existing row held by a
+// DIFFERENT holder returns *ErrLeaseHeld; the SAME holder re-entering returns
+// sameHolder=true (it already owns the row, so a second in-process turn must
+// not be refused — B-05); an expired row is replaced (reclaimed=true). The
+// returned acquiredAt is the release token stamped into the row; it is forced
+// strictly greater than any previous row's acquired_at so a stale release
+// closure from the same holder can never match a later acquisition.
+func acquireLeaseRowTx(ctx context.Context, tx *sql.Tx, sessionID, kind, holder string, nowMs, expiresMs int64) (int64, bool, bool, error) {
 	var existingHolder string
 	var existingAcquired, existingExpires int64
 	err := tx.QueryRowContext(ctx,
@@ -136,10 +138,16 @@ func acquireLeaseRowTx(ctx context.Context, tx *sql.Tx, sessionID, kind, holder 
 	if errors.Is(err, sql.ErrNoRows) {
 		existed = false
 	} else if err != nil {
-		return 0, false, fmt.Errorf("select existing lease: %w", err)
+		return 0, false, false, fmt.Errorf("select existing lease: %w", err)
 	}
 	if existed && existingExpires > nowMs {
-		return 0, false, &ErrLeaseHeld{Holder: existingHolder, ExpiresAt: time.UnixMilli(existingExpires)}
+		if existingHolder == holder {
+			// Same holder re-entry: the caller already owns the lease, so
+			// hand back the existing token (the release is ref-counted and
+			// the expiry is extended by the caller).
+			return existingAcquired, false, true, nil
+		}
+		return 0, false, false, &ErrLeaseHeld{Holder: existingHolder, ExpiresAt: time.UnixMilli(existingExpires)}
 	}
 	acquiredAt := nowMs
 	if existed && existingAcquired >= acquiredAt {
@@ -156,11 +164,11 @@ func acquireLeaseRowTx(ctx context.Context, tx *sql.Tx, sessionID, kind, holder 
 		sessionID, kind, holder, acquiredAt, expiresMs, nowMs,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
-		return 0, false, fmt.Errorf("upsert lease: %w", err)
+		return 0, false, false, fmt.Errorf("upsert lease: %w", err)
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return 0, false, fmt.Errorf("lease rows affected: %w", err)
+		return 0, false, false, fmt.Errorf("lease rows affected: %w", err)
 	}
 	if rows == 0 {
 		// Lost an acquisition race: a concurrent holder acquired unexpired.
@@ -171,11 +179,47 @@ func acquireLeaseRowTx(ctx context.Context, tx *sql.Tx, sessionID, kind, holder 
 			sessionID, kind,
 		).Scan(&raceHolder, &raceExpires) //nolint:mutexio // mutex serializes sqlite connection access
 		if qerr == nil {
-			return 0, false, &ErrLeaseHeld{Holder: raceHolder, ExpiresAt: time.UnixMilli(raceExpires)}
+			return 0, false, false, &ErrLeaseHeld{Holder: raceHolder, ExpiresAt: time.UnixMilli(raceExpires)}
 		}
-		return 0, false, fmt.Errorf("lease acquisition lost race and holder is unreadable: %w", qerr)
+		return 0, false, false, fmt.Errorf("lease acquisition lost race and holder is unreadable: %w", qerr)
 	}
-	return acquiredAt, existed && existingExpires <= nowMs, nil
+	return acquiredAt, existed && existingExpires <= nowMs, false, nil
+}
+
+// leaseRef tracks the in-process holders of one (session, kind, holder) lease
+// group. Same-holder re-entry shares the ONE durable row, so the row is
+// deleted only when the LAST in-process holder releases (B-05) — otherwise
+// the first turn to finish would drop the lease out from under a sibling and
+// trip its heartbeat into a "turn lease lost" abort.
+type leaseRef struct {
+	count      int
+	acquiredAt int64
+}
+
+// leaseRefKey scopes an in-process lease reference group.
+func leaseRefKey(sessionID, kind, holder string) string {
+	return sessionID + "\x00" + kind + "\x00" + holder
+}
+
+// registerLeaseRef records an in-process holder for the group. Called with
+// s.mu held.
+func (s *SQLiteStore) registerLeaseRef(sessionID, kind, holder string, acquiredAt int64, shared bool) {
+	if s.leaseRefs == nil {
+		s.leaseRefs = make(map[string]*leaseRef)
+	}
+	key := leaseRefKey(sessionID, kind, holder)
+	if shared {
+		if ref := s.leaseRefs[key]; ref != nil {
+			ref.count++
+			return
+		}
+		// The row exists but its group bookkeeping does not (a release path
+		// that never ran): assume the creating holder is still live so the
+		// row survives this turn's release and lapses on its TTL instead.
+		s.leaseRefs[key] = &leaseRef{count: 2, acquiredAt: acquiredAt}
+		return
+	}
+	s.leaseRefs[key] = &leaseRef{count: 1, acquiredAt: acquiredAt}
 }
 
 // role of end_reason case: preserve an existing non-empty reason.
@@ -201,6 +245,19 @@ func leaseReleaseFunc(s *SQLiteStore, sessionID, kind, holder string, acquiredAt
 			if s.db == nil {
 				return
 			}
+			// Ref-counted release (B-05): a same-holder group shares one row,
+			// so only the LAST in-process holder deletes it. Dropping the row
+			// on the first release would strip the lease from a still-running
+			// sibling turn and make its heartbeat abort with "turn lease lost".
+			key := leaseRefKey(sessionID, kind, holder)
+			if ref := s.leaseRefs[key]; ref != nil {
+				ref.count--
+				if ref.count > 0 {
+					return
+				}
+				acquiredAt = ref.acquiredAt
+				delete(s.leaseRefs, key)
+			}
 			// Token = holder + acquired_at (immutable across renewals; the
 			// acquisition path forces a strictly increasing acquired_at).
 			_, err := s.db.ExecContext(context.Background(),
@@ -217,10 +274,15 @@ func leaseReleaseFunc(s *SQLiteStore, sessionID, kind, holder string, acquiredAt
 }
 
 // AcquireLease acquires a durable lease for (sessionID, kind) held by
-// holder for ttl. When an unexpired lease is held it fails fast with
-// *ErrLeaseHeld{Holder, ExpiresAt}. An expired lease is reclaimed atomically;
-// reclaiming an expired kind=turn lease also records end_reason=lease_expired
-// on the session (preserving an existing reason).
+// holder for ttl. When an unexpired lease is held by a DIFFERENT holder it
+// fails fast with *ErrLeaseHeld{Holder, ExpiresAt}. The SAME holder
+// re-entering (a second turn from this process — scheduler/voice/employee/MCP
+// lanes share ProcessLeaseHolder) succeeds: it already owns the lease, so the
+// acquisition extends the expiry and the shared row is released only when the
+// last in-process holder releases (B-05; cross-process exclusivity is
+// unchanged). An expired lease is reclaimed atomically; reclaiming an expired
+// kind=turn lease also records end_reason=lease_expired on the session
+// (preserving an existing reason).
 func (s *SQLiteStore) AcquireLease(ctx context.Context, sessionID, kind, holder string, ttl time.Duration) (ReleaseFunc, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("acquire lease: session store unavailable")
@@ -247,10 +309,24 @@ func (s *SQLiteStore) AcquireLease(ctx context.Context, sessionID, kind, holder 
 		}
 	}
 
-	acquiredAt, reclaimed, err := acquireLeaseRowTx(ctx, tx, sessionID, kind, holder, nowMs, expiresMs)
+	acquiredAt, reclaimed, sameHolder, err := acquireLeaseRowTx(ctx, tx, sessionID, kind, holder, nowMs, expiresMs)
 	if err != nil {
 		rollback()
 		return nil, err
+	}
+	if sameHolder {
+		// Same holder (same process) re-entry: the lease is already ours, so
+		// do not refuse (B-05). Extend the expiry so the row outlives
+		// whichever turn finishes last; the release is ref-counted so neither
+		// turn can drop the lease out from under the other.
+		if _, uerr := tx.ExecContext(ctx,
+			`UPDATE session_turn_leases SET expires_at = ?
+			 WHERE session_id = ? AND kind = ? AND holder = ?`,
+			expiresMs, sessionID, kind, holder,
+		); uerr != nil { //nolint:mutexio // mutex serializes sqlite connection access
+			rollback()
+			return nil, fmt.Errorf("acquire lease: extend same-holder expiry: %w", uerr)
+		}
 	}
 	if reclaimed && kind == LeaseKindTurn {
 		if err := markLeaseExpiredTx(ctx, tx, sessionID); err != nil {
@@ -261,6 +337,7 @@ func (s *SQLiteStore) AcquireLease(ctx context.Context, sessionID, kind, holder 
 	if err := tx.Commit(); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
 		return nil, fmt.Errorf("acquire lease: commit: %w", err)
 	}
+	s.registerLeaseRef(sessionID, kind, holder, acquiredAt, sameHolder)
 	return leaseReleaseFunc(s, sessionID, kind, holder, acquiredAt), nil
 }
 
@@ -323,14 +400,25 @@ func (s *SQLiteStore) AcquireCompactionLease(ctx context.Context, sessionID, hol
 		return nil, fmt.Errorf("acquire compaction lease: read turn lease: %w", qerr)
 	}
 
-	acquiredAt, _, err := acquireLeaseRowTx(ctx, tx, sessionID, LeaseKindCompaction, holder, nowMs, expiresMs)
+	acquiredAt, _, sameHolder, err := acquireLeaseRowTx(ctx, tx, sessionID, LeaseKindCompaction, holder, nowMs, expiresMs)
 	if err != nil {
 		rollback()
 		return nil, err
 	}
+	if sameHolder {
+		if _, uerr := tx.ExecContext(ctx,
+			`UPDATE session_turn_leases SET expires_at = ?
+			 WHERE session_id = ? AND kind = ? AND holder = ?`,
+			expiresMs, sessionID, LeaseKindCompaction, holder,
+		); uerr != nil { //nolint:mutexio // mutex serializes sqlite connection access
+			rollback()
+			return nil, fmt.Errorf("acquire compaction lease: extend same-holder expiry: %w", uerr)
+		}
+	}
 	if err := tx.Commit(); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
 		return nil, fmt.Errorf("acquire compaction lease: commit: %w", err)
 	}
+	s.registerLeaseRef(sessionID, LeaseKindCompaction, holder, acquiredAt, sameHolder)
 	return leaseReleaseFunc(s, sessionID, LeaseKindCompaction, holder, acquiredAt), nil
 }
 

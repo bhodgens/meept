@@ -1011,9 +1011,29 @@ func (d *Dispatcher) recordParkedTurnStamps(planID string, s turnLoopStamps) {
 	d.parkedTurnStamps[planID] = parkedTurnStamp{stamps: s, parkedAt: time.Now()}
 }
 
+// peekParkedTurnStamps returns the stamp block recorded for a parked plan
+// row WITHOUT consuming it. The approve resume reads through this so a
+// publish failure after the read leaves the block in place for the next
+// attempt (B-04: the old delete-on-read popped the block before the
+// publish, so a marshal/registry/bus failure permanently destroyed the
+// recorded posture/model/difficulty). Callers drop the record with
+// takeParkedTurnStamps only once the re-publish has actually gone out.
+func (d *Dispatcher) peekParkedTurnStamps(planID string) (turnLoopStamps, bool) {
+	d.parkedTurnStampsMu.Lock()
+	defer d.parkedTurnStampsMu.Unlock()
+	rec, ok := d.parkedTurnStamps[planID]
+	if !ok {
+		return turnLoopStamps{}, false
+	}
+	return rec.stamps, true
+}
+
 // takeParkedTurnStamps pops the stamp block recorded for a parked plan
 // row (delete-on-read: a re-drive after the resume must not re-apply a
 // stale block, and rows never taken are bounded by maxParkedTurnStamps).
+// The approve resume takes ONLY after a successful publish (B-04); the
+// value it returns is discarded there — the read came from
+// peekParkedTurnStamps.
 func (d *Dispatcher) takeParkedTurnStamps(planID string) (turnLoopStamps, bool) {
 	d.parkedTurnStampsMu.Lock()
 	defer d.parkedTurnStampsMu.Unlock()

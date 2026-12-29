@@ -44,6 +44,30 @@ func (u TokenUsage) add(other TokenUsage) TokenUsage {
 	}
 }
 
+// Subtract returns u - other field-wise, clamping every field at zero: a
+// metric sum that is smaller than the recorded envelope (the two sources need
+// not agree) must never subtract below zero. Used to derive a retried
+// attempt's incremental spend from an accumulated usage record (B-03).
+func (u TokenUsage) Subtract(other TokenUsage) TokenUsage {
+	clamp := func(a, b int64) int64 {
+		if a < b {
+			return 0
+		}
+		return a - b
+	}
+	cost := u.CostUSD - other.CostUSD
+	if cost < 0 {
+		cost = 0
+	}
+	return TokenUsage{
+		InputTokens:     clamp(u.InputTokens, other.InputTokens),
+		OutputTokens:    clamp(u.OutputTokens, other.OutputTokens),
+		CachedTokens:    clamp(u.CachedTokens, other.CachedTokens),
+		ReasoningTokens: clamp(u.ReasoningTokens, other.ReasoningTokens),
+		CostUSD:         cost,
+	}
+}
+
 // ParseTokenUsageJSON decodes a persisted structured usage JSON string.
 // Empty/blank input means "no recorded breakdown" and returns the zero
 // usage with no error; malformed JSON is an error so corruption is visible
@@ -177,4 +201,104 @@ func (s *Store) ApplyStepTokenUsage(stepID string, usage TokenUsage) error {
 	}
 	committed = true
 	return nil
+}
+
+// ApplyStepTokenUsageDelta accrues an ADDITIONAL usage record onto a step that
+// already carries usage — a retried attempt — and its parent task in one
+// transaction, returning the step's new integer total and JSON breakdown.
+//
+// ApplyStepTokenUsage's idempotency ("already recorded" => no-op) is correct
+// for a duplicate completion of the SAME attempt, but it also silently dropped
+// a retried attempt's spend: the C-05 attempt reset clears only the timestamps,
+// so token_usage/token_usage_json survive the reset to pending and the next
+// completion hit the no-op (B-03). This path adds the delta instead.
+//
+// It is deliberately NOT idempotent: the caller guarantees one call per
+// attempt, and the tactical completion guard drops a stale/duplicate
+// completion event for a superseded attempt before it reaches the accounting.
+func (s *Store) ApplyStepTokenUsageDelta(stepID string, delta TokenUsage) (int64, string, error) {
+	if stepID == "" {
+		return 0, "", fmt.Errorf("ApplyStepTokenUsageDelta: empty step id")
+	}
+	if delta.IsZero() {
+		return 0, "", nil
+	}
+	ctx := context.Background()
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{})
+	if err != nil {
+		return 0, "", fmt.Errorf("failed to begin transaction for step token usage delta %s: %w", stepID, err)
+	}
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		if rerr := tx.Rollback(); rerr != nil && !errors.Is(rerr, sql.ErrTxDone) {
+			s.logger.Warn("task store: rollback failed after step token usage delta error",
+				"step_id", stepID, "error", rerr)
+		}
+	}()
+
+	var (
+		taskID      string
+		current     int64
+		currentJSON string
+	)
+	err = tx.QueryRowContext(ctx,
+		`SELECT task_id, COALESCE(token_usage, 0), COALESCE(token_usage_json, '') FROM task_steps WHERE id = ?`, stepID,
+	).Scan(&taskID, &current, &currentJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", fmt.Errorf("%w: %s", ErrStepNotFound, stepID)
+	}
+	if err != nil {
+		return 0, "", fmt.Errorf("failed to read step %s for token usage delta: %w", stepID, err)
+	}
+
+	priorStep, err := ParseTokenUsageJSON(currentJSON)
+	if err != nil {
+		return 0, "", fmt.Errorf("failed to decode step %s token usage json: %w", stepID, err)
+	}
+	mergedStep := priorStep.add(delta)
+	mergedStepJSON, err := json.Marshal(mergedStep)
+	if err != nil {
+		return 0, "", fmt.Errorf("failed to marshal step %s token usage delta: %w", stepID, err)
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE task_steps SET token_usage = token_usage + ?, token_usage_json = ?, updated_at = ? WHERE id = ?`,
+		delta.Total(), string(mergedStepJSON), now, stepID,
+	); err != nil {
+		return 0, "", fmt.Errorf("failed to add step %s token_usage delta: %w", stepID, err)
+	}
+
+	var taskJSON string
+	err = tx.QueryRowContext(ctx,
+		`SELECT COALESCE(token_usage_json, '') FROM tasks WHERE id = ?`, taskID,
+	).Scan(&taskJSON)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, "", fmt.Errorf("failed to read task %s token usage json: %w", taskID, err)
+	}
+	priorTask, err := ParseTokenUsageJSON(taskJSON)
+	if err != nil {
+		return 0, "", fmt.Errorf("failed to decode task %s token usage json: %w", taskID, err)
+	}
+	mergedTaskJSON, err := json.Marshal(priorTask.add(delta))
+	if err != nil {
+		return 0, "", fmt.Errorf("failed to marshal task %s token usage json: %w", taskID, err)
+	}
+	if err := addTaskTokenUsageExec(ctx, tx, taskID, delta.Total(), now); err != nil {
+		return 0, "", err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE tasks SET token_usage_json = ?, updated_at = ? WHERE id = ?`,
+		string(mergedTaskJSON), now, taskID,
+	); err != nil {
+		return 0, "", fmt.Errorf("failed to set task %s token usage json: %w", taskID, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, "", fmt.Errorf("failed to commit step token usage delta %s: %w", stepID, err)
+	}
+	committed = true
+	return current + delta.Total(), string(mergedStepJSON), nil
 }
