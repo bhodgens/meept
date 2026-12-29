@@ -136,7 +136,7 @@ func (d *Dispatcher) findParkedDraftTask(sessionID, conversationID string) *task
 			continue
 		}
 		seen[key] = true
-		tasks, err := d.taskStore.GetTasksForSession(key)
+		tasks, err := d.tasksForSession(key)
 		if err != nil {
 			d.logger.Debug("draft continuation: session task lookup failed", "key", key, "error", err)
 			continue

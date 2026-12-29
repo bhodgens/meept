@@ -41,7 +41,7 @@ func (d *Dispatcher) sessionEvidence(ctx context.Context, sessionID string) (boo
 		}
 	}
 	if d.taskStore != nil {
-		tasks, err := d.taskStore.GetTasksForSession(sessionID)
+		tasks, err := d.tasksForSession(sessionID)
 		if err != nil {
 			d.logger.Debug("session evidence task read failed", "error", err, "session", sessionID)
 			return false, ""

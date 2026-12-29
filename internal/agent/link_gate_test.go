@@ -115,3 +115,40 @@ func TestGateLinkDispatcherUnresolvedStoresAsGiven(t *testing.T) {
 		t.Errorf("unresolved link = %v, want the given id [conv-unknown-2] (never drop the link)", links)
 	}
 }
+
+// TestGateLinkDispatcherConvReadFindsCanonicalTask pins the read side of C-E3:
+// after a conversation-id createTask links under the canonical session id,
+// dispatcher reads that still pass the conversation id (session digest, recall
+// task-set, evidence) must still find the task instead of reporting no prior
+// work.
+func TestGateLinkDispatcherConvReadFindsCanonicalTask(t *testing.T) {
+	ctx := context.Background()
+	d, reg := sfLinkDispatcher(t)
+
+	created := d.createTask(ctx, "create hello.txt", &Intent{
+		Type:    string(IntentCode),
+		Summary: "create hello.txt",
+	}, "conv-chat-1", "coder")
+	if created == nil {
+		t.Fatal("createTask returned nil")
+	}
+	links, err := reg.Store().GetLinkedSessions(created.ID)
+	if err != nil {
+		t.Fatalf("GetLinkedSessions: %v", err)
+	}
+	if len(links) != 1 || links[0] != "session-canon-1" {
+		t.Fatalf("session_tasks links = %v, want [session-canon-1]", links)
+	}
+
+	digest := d.buildSessionContextDigestExcluding("conv-chat-1", "")
+	if digest == nil || digest.LastTaskID != created.ID {
+		t.Fatalf("digest for conversation id = %+v, want LastTaskID %q", digest, created.ID)
+	}
+	tasks, err := d.tasksForSession("conv-chat-1")
+	if err != nil {
+		t.Fatalf("tasksForSession(conv): %v", err)
+	}
+	if len(tasks) != 1 || tasks[0].ID != created.ID {
+		t.Errorf("tasksForSession(conv) = %d tasks (%v), want [%s]", len(tasks), tasks, created.ID)
+	}
+}

@@ -135,7 +135,7 @@ func (d *Dispatcher) renderRecallTaskSet(sessionID, excludeTaskID, lastTaskID st
 	if d.taskStore == nil {
 		return ""
 	}
-	tasks, err := d.taskStore.GetTasksForSession(sessionID)
+	tasks, err := d.tasksForSession(sessionID)
 	if err != nil {
 		d.logger.Debug("Failed to get tasks for recall task set",
 			"session_id", sessionID,

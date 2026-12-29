@@ -1,6 +1,11 @@
 package agent
 
-import "context"
+import (
+	"context"
+	"sort"
+
+	"github.com/bhodgens/meept/internal/task"
+)
 
 // conversationResolver maps a conversation-scoped identifier to its canonical
 // session id (session-fidelity leaf 05/03, C-E3). The daemon wires an adapter
@@ -38,4 +43,54 @@ func (d *Dispatcher) canonicalSessionLinkID(ctx context.Context, id string) stri
 		return id
 	}
 	return resolved
+}
+
+// tasksForSession returns the tasks linked to sessionID. C-E3 persists new
+// session_tasks links under the canonical session row id, while dispatcher
+// callers still pass the session conversation id. Resolve through the wired
+// conversation resolver before the lookup, and merge legacy conversation-keyed
+// rows for stores that have not run the boot migration yet. Rows are returned
+// newest-updated first, matching task.Store.GetTasksForSession.
+func (d *Dispatcher) tasksForSession(sessionID string) ([]*task.Task, error) {
+	if d == nil || d.taskStore == nil || sessionID == "" {
+		return nil, nil
+	}
+	key := d.canonicalSessionLinkID(context.Background(), sessionID)
+	tasks, err := d.taskStore.GetTasksForSession(key)
+	if err != nil {
+		return nil, err
+	}
+	if key == sessionID {
+		return tasks, nil
+	}
+	legacy, legacyErr := d.taskStore.GetTasksForSession(sessionID)
+	if legacyErr != nil || len(legacy) == 0 {
+		return tasks, nil
+	}
+	seen := make(map[string]struct{}, len(tasks))
+	for _, t := range tasks {
+		if t != nil {
+			seen[t.ID] = struct{}{}
+		}
+	}
+	merged := false
+	for _, t := range legacy {
+		if t == nil {
+			continue
+		}
+		if _, ok := seen[t.ID]; ok {
+			continue
+		}
+		tasks = append(tasks, t)
+		merged = true
+	}
+	if merged {
+		sort.SliceStable(tasks, func(i, j int) bool {
+			if tasks[i] == nil || tasks[j] == nil {
+				return tasks[i] != nil
+			}
+			return tasks[i].UpdatedAt.After(tasks[j].UpdatedAt)
+		})
+	}
+	return tasks, nil
 }

@@ -96,7 +96,7 @@ func (d *Dispatcher) buildSessionContextDigestExcluding(sessionID, excludeTaskID
 	}
 
 	if d.taskStore != nil {
-		tasks, err := d.taskStore.GetTasksForSession(sessionID)
+		tasks, err := d.tasksForSession(sessionID)
 		if err != nil {
 			d.logger.Debug("Failed to get tasks for session digest",
 				"session_id", sessionID,
@@ -280,7 +280,7 @@ func (d *Dispatcher) buildSessionExecutionContext(ctx context.Context, sessionID
 
 	// Open tracked tasks: non-terminal tasks linked to this session.
 	if d.taskStore != nil {
-		tasks, err := d.taskStore.GetTasksForSession(sessionID)
+		tasks, err := d.tasksForSession(sessionID)
 		if err != nil {
 			d.logger.Debug("quickplan session context: task lookup failed",
 				"session_id", sessionID,
