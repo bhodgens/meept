@@ -900,6 +900,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(p \*RuntimeProcess\) AlreadyRunning\(\) bool](<#RuntimeProcess.AlreadyRunning>)
   - [func \(p \*RuntimeProcess\) IsRunning\(\) bool](<#RuntimeProcess.IsRunning>)
   - [func \(p \*RuntimeProcess\) PID\(\) int](<#RuntimeProcess.PID>)
+  - [func \(p \*RuntimeProcess\) Snapshot\(\) \(pid int, running bool\)](<#RuntimeProcess.Snapshot>)
   - [func \(p \*RuntimeProcess\) Start\(ctx context.Context, stdout, stderr io.Writer\) error](<#RuntimeProcess.Start>)
   - [func \(p \*RuntimeProcess\) Stop\(ctx context.Context\) error](<#RuntimeProcess.Stop>)
   - [func \(p \*RuntimeProcess\) StopAsOperator\(ctx context.Context\) error](<#RuntimeProcess.StopAsOperator>)
@@ -9568,6 +9569,15 @@ IsRunning checks if the process is still alive.
 	func (p *RuntimeProcess) PID() int
 
 PID returns the process ID.
+
+<a name="RuntimeProcess.Snapshot"></a>
+### func \(\*RuntimeProcess\) Snapshot
+
+	func (p *RuntimeProcess) Snapshot() (pid int, running bool)
+
+Snapshot returns the process id and its liveness as ONE consistent observation: the pid is taken under the lock and the liveness probe is run against THAT pid, so a caller can never pair a "running" verdict with a pid from a different instant. The pid is zeroed by the exit path \(the wait goroutine\), so two independent reads — IsRunning\(\) then PID\(\) — can report running=true with pid=0 when the child dies between them: a status surface then advertises a live runtime with no pid to stop. Deriving both fields from one snapshot makes "running" imply a usable, non\-zero pid.
+
+The probe runs OUTSIDE p.mu \(it shells out to the process table\), mirroring IsRunning.
 
 <a name="RuntimeProcess.Start"></a>
 ### func \(\*RuntimeProcess\) Start
