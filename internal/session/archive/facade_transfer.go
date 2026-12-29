@@ -11,6 +11,18 @@ import (
 // Components.SessionStore to ArchivedStore.
 var _ session.SessionExporter = (*ArchivedStore)(nil)
 var _ session.SessionImporter = (*ArchivedStore)(nil)
+var _ session.ImportBindingWriter = (*ArchivedStore)(nil)
+
+// SetImportBindings forwards the project-store surface session.import
+// validates binding fields against to the hot store: imported sessions are
+// always hot-resident, so the hot store is the one that must hold it. A nil
+// facade or a nil hot store leaves the default-deny posture untouched.
+func (s *ArchivedStore) SetImportBindings(b session.ImportBindings) {
+	if s == nil || s.hot == nil {
+		return
+	}
+	s.hot.SetImportBindings(b)
+}
 
 // ExportSession exports a session through the facade. Archive-resident ids
 // thaw first so the export document sees the full message tree with hot

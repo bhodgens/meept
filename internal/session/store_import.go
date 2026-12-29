@@ -16,6 +16,17 @@ package session
 //
 // Lineage parent_session_id/parent_kind/parent_message_id are preserved
 // verbatim; lineage.children_ids is derived and ignored.
+//
+// UNTRUSTED BINDING FIELDS (finding A-1): an import document is untrusted
+// input, so the session's binding fields are NOT persisted verbatim.
+// project_id must name a project that EXISTS in the project store;
+// project_path/worktree_path must be absolute, must not be a filesystem
+// root, and must lie inside the referenced project's roots (or, when the
+// document carries no project_id, inside SOME registered project's roots).
+// no_fence is refused outright: the format carries no operator-consent
+// marker, so an imported file can never disable path fencing. An importer
+// with no project-store access appears as unwired bindings and therefore
+// refuses every non-empty binding field rather than guessing.
 
 import (
 	"bytes"
@@ -25,6 +36,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
+	"strings"
 	"time"
 
 	sid "github.com/bhodgens/meept/pkg/id"
@@ -103,6 +116,14 @@ func (s *SQLiteStore) ImportSession(ctx context.Context, data []byte, policy str
 		return ImportResult{}, err
 	}
 	sourceID := doc.Session.ID
+
+	// Binding fields are untrusted (finding A-1): resolve them against the
+	// project store BEFORE the transaction opens, outside the store lock
+	// (the project store is a separate database and must never be queried
+	// while this store's mutex is held).
+	if err := validateImportBindings(ctx, doc.Session, s.importBindings); err != nil {
+		return ImportResult{}, err
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -606,6 +627,8 @@ func validateImportTree(msgs []ExportMessage, seenIDs map[int64]int) error {
 }
 
 // validateImportSession checks the session-row fields needed before write.
+// The project-store-backed binding checks live in validateImportBindings
+// (this parser has no store access).
 func validateImportSession(sess *Session) error {
 	if err := validateCreateOrigin(sess.Origin); err != nil {
 		return importValidationError("session.origin: %w", err)
@@ -624,7 +647,188 @@ func validateImportSession(sess *Session) error {
 	if sess.ParentSessionID != "" && sess.ParentSessionID == sess.ID {
 		return importValidationError("session.parent_session_id: session %q cannot be its own parent", sess.ID)
 	}
+	// no_fence disables the write fence for every later turn, and the
+	// meept-session-v1 format carries no operator-consent marker, so an
+	// imported document may never set it (finding A-1). Refusal is the
+	// default; the operator can enable it deliberately on the imported
+	// session afterwards.
+	if sess.NoFence {
+		return importValidationError("session.no_fence: import documents may not enable no_fence (the %s format carries no operator-consent marker); drop the field and enable it deliberately after import with `meept chat --nofence` or the session.set_nofence RPC", ExportFormat)
+	}
+	if err := validateImportBindingPath("session.project_path", sess.ProjectPath); err != nil {
+		return err
+	}
+	if err := validateImportBindingPath("session.worktree_path", sess.WorktreePath); err != nil {
+		return err
+	}
 	return nil
+}
+
+// ImportBindings is the narrow project-store surface session import needs to
+// validate a document's binding fields. Package session must not import
+// package project (dependency direction: daemon -> {session, project}), so
+// the daemon adapts *project.ProjectManager onto this interface and wires it
+// with SetImportBindings.
+type ImportBindings interface {
+	// ProjectExists reports whether id names a project registered in the
+	// project store.
+	ProjectExists(ctx context.Context, id string) (bool, error)
+	// BindRoots returns the absolute directories a session carrying
+	// projectID may point project_path/worktree_path inside: the named
+	// project's local path and git root plus its worktree directory, or -
+	// when projectID is empty - every registered project's roots plus each
+	// project's worktree directory. An empty slice means no root can
+	// contain a binding, which the importer treats as a rejection.
+	BindRoots(ctx context.Context, projectID string) ([]string, error)
+}
+
+// ImportBindingWriter is the optional store capability that wires the
+// project-store surface import validation needs (*SQLiteStore implements
+// it). Callers holding a Store can type-assert. Unwired is the default-deny
+// posture: every non-empty binding field is then rejected.
+type ImportBindingWriter interface {
+	SetImportBindings(b ImportBindings)
+}
+
+// SetImportBindings wires the project-store surface session import resolves
+// binding fields against. Nil clears it (the default-deny posture), which
+// also keeps a typed-nil concrete pointer from arming a nil receiver.
+func (s *SQLiteStore) SetImportBindings(b ImportBindings) {
+	if s == nil {
+		return
+	}
+	s.importBindings = b
+}
+
+// validateImportBindingPath rejects the path SHAPES an import must never
+// carry: a relative path (it would resolve against whatever CWD the daemon
+// happens to have) and a filesystem root (it would bind the session to the
+// whole disk).
+func validateImportBindingPath(field, path string) error {
+	if path == "" {
+		return nil
+	}
+	if !filepath.IsAbs(path) {
+		return importValidationError("%s: %q must be an absolute path", field, path)
+	}
+	clean := filepath.Clean(path)
+	if filepath.Dir(clean) == clean {
+		return importValidationError("%s: %q is a filesystem root; refusing to bind an imported session to a root directory", field, path)
+	}
+	return nil
+}
+
+// validateImportBindings checks the untrusted binding fields of an import
+// document against the project store: project_id must name a REGISTERED
+// project, and project_path/worktree_path must lie inside that project's
+// roots (or, with no project_id, inside some registered project's roots).
+// unwired (nil) bindings mean the importer has no project-store access, so
+// every non-empty binding field is refused rather than trusted.
+func validateImportBindings(ctx context.Context, sess *Session, bindings ImportBindings) error {
+	if sess == nil {
+		return nil
+	}
+	needsProject := sess.ProjectID != ""
+	needsRoots := sess.ProjectPath != "" || sess.WorktreePath != ""
+	if !needsProject && !needsRoots {
+		return nil
+	}
+	if bindings == nil {
+		return importValidationError("%s: this importer has no project-store access, so the document's project binding cannot be validated; clear project_id/project_path/worktree_path (or import on a daemon with projects enabled)", importBindingField(sess))
+	}
+	if needsProject {
+		exists, err := bindings.ProjectExists(ctx, sess.ProjectID)
+		if err != nil {
+			return fmt.Errorf("import session: resolve project %q: %w", sess.ProjectID, err)
+		}
+		if !exists {
+			return importValidationError("session.project_id: project %q does not exist in the project store", sess.ProjectID)
+		}
+	}
+	if !needsRoots {
+		return nil
+	}
+	roots, err := bindings.BindRoots(ctx, sess.ProjectID)
+	if err != nil {
+		return fmt.Errorf("import session: resolve project roots for %q: %w", sess.ProjectID, err)
+	}
+	if len(roots) == 0 {
+		return importValidationError("%s: no registered project root can contain it; register the project (or drop the field) before importing", importBindingField(sess))
+	}
+	if err := validateImportPathWithinRoots("session.project_path", sess.ProjectPath, roots); err != nil {
+		return err
+	}
+	return validateImportPathWithinRoots("session.worktree_path", sess.WorktreePath, roots)
+}
+
+// importBindingField names the first binding field an error should report,
+// so a rejection always points at the field the operator must fix.
+func importBindingField(sess *Session) string {
+	switch {
+	case sess.ProjectID != "":
+		return "session.project_id"
+	case sess.ProjectPath != "":
+		return "session.project_path"
+	default:
+		return "session.worktree_path"
+	}
+}
+
+// validateImportPathWithinRoots requires path (when non-empty) to lie inside
+// at least one registered root. Traversal is resolved lexically before the
+// comparison, so "/root/../etc" is judged as "/etc" and rejected.
+func validateImportPathWithinRoots(field, path string, roots []string) error {
+	if path == "" {
+		return nil
+	}
+	resolved := resolveImportPath(path)
+	for _, root := range roots {
+		if root == "" {
+			continue
+		}
+		if importPathInside(resolveImportPath(root), resolved) {
+			return nil
+		}
+	}
+	return importValidationError("%s: %q is outside every registered project root; an imported session may only bind inside a project it references", field, path)
+}
+
+// importPathInside reports whether the (already resolved, absolute) path is
+// root itself or lies beneath it.
+func importPathInside(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// resolveImportPath resolves symlinks on the deepest EXISTING ancestor of p
+// and re-appends the unresolved tail. A binding path is allowed to be
+// missing (a cleaned worktree, a not-yet-created subdirectory), but it must
+// still compare correctly against a root recorded under its resolved form
+// (macOS /var -> /private/var, or a symlinked project dir).
+func resolveImportPath(p string) string {
+	clean := filepath.Clean(p)
+	tail := ""
+	cur := clean
+	for {
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			if tail == "" {
+				return filepath.Clean(resolved)
+			}
+			return filepath.Join(filepath.Clean(resolved), tail)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return clean
+		}
+		tail = filepath.Join(filepath.Base(cur), tail)
+		cur = parent
+	}
 }
 
 // validateImportLineage checks the lineage block; children_ids is ignored

@@ -61,6 +61,13 @@ type SQLiteStore struct {
 	// storage.record.changed strictly AFTER durable commit (contract S4,
 	// leaf 03/04). Best-effort: a publish never fails a save/delete.
 	storageEvents *storage.ChangeEmitter
+
+	// importBindings, when set, is the project-store surface session import
+	// validates a document's binding fields (project_id / project_path /
+	// worktree_path) against. Wired ONCE at daemon boot; nil means the
+	// import path refuses every non-empty binding field rather than
+	// persisting it verbatim (default deny - find A-1).
+	importBindings ImportBindings
 }
 
 // Option configures a SQLiteStore at construction time.

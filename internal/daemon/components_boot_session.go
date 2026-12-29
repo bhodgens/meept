@@ -634,6 +634,12 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 			if c.SessionHandler != nil {
 				c.SessionHandler.SetProjectResolver(sessionProjectResolver{pm: pm})
 			}
+			// Finding A-1: session.import resolves an untrusted document's
+			// binding fields (project_id/project_path/worktree_path) against
+			// the project store instead of persisting them verbatim. Unwired
+			// stores refuse every non-empty binding field, so this wiring is
+			// what makes a legitimate import possible.
+			wireSessionImportBindings(c.SessionStore, pm)
 			// Wire session store into project manager for bulk path updates on rename.
 			if c.SessionStore != nil {
 				pm.SetSessionStore(c.SessionStore)

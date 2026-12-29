@@ -144,3 +144,30 @@ applies the same user-description substitution to its event payload.
 Clients additionally re-check for an intervening rename before painting
 an async auto-name result (TUI generation counter + placeholder guard,
 GUI description-baseline guard).
+
+## Imported session bindings are validated, never trusted (finding A-1)
+
+A `meept-session-v1` document is untrusted input, so `session.import` runs the
+document's binding fields through validation instead of writing them straight
+into the sessions row (`store_import.go`):
+
+- `validateImportSession` (pure, no store) refuses `no_fence: true` outright -
+  the format carries no operator-consent marker, so an imported file can never
+  disable the write fence - and rejects a `project_path`/`worktree_path` that is
+  relative or a filesystem root.
+- `validateImportBindings` (store-backed, runs BEFORE the import transaction and
+  outside the store mutex) requires `project_id` to name a registered project
+  and requires each path to lie inside the referenced project's roots, or -
+  with no `project_id` - inside some registered project's roots. Traversal is
+  cleaned first, symlinks of the deepest existing ancestor are resolved, and a
+  not-yet-existing path under a valid root is still accepted.
+- The project store reaches the package through the narrow `ImportBindings`
+  seam (`ProjectExists` / `BindRoots`), wired ONCE at daemon boot by
+  `wireSessionImportBindings` onto `SetImportBindings` (the archive facade
+  forwards it to the hot store). Package session must not import package
+  project, so the adapter lives in `internal/daemon/components_surfaces.go`.
+
+UNWIRED IS DEFAULT-DENY: a store with no `ImportBindings` (a memory store, or a
+daemon booted with projects disabled) rejects every non-empty binding field
+rather than persisting it unvalidated. Never "fix" that by loosening the check.
+Pins live in `import_binding_test.go`.

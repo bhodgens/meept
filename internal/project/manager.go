@@ -70,6 +70,16 @@ func (pm *ProjectManager) SetWorktreeRoot(root string) {
 	}
 }
 
+// WorktreeRoot returns the daemon-level worktrees dir (empty when worktrees
+// live under <project>/.git-worktrees). Read by the import binding validator,
+// which must allow a worktree path under <root>/<projectID>.
+func (pm *ProjectManager) WorktreeRoot() string {
+	if pm == nil {
+		return ""
+	}
+	return pm.cfg.WorktreeRoot
+}
+
 // validateShortName rejects shorthand project names that contain path
 // separators or '..' to prevent directory traversal outside base_dir.
 // This mirrors the guard in RegisterGit.
