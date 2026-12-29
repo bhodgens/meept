@@ -572,6 +572,26 @@ func interpretExitCode(command string, exitCode int) (success bool, message stri
 	return false, fmt.Sprintf("exit code %d", exitCode)
 }
 
+// effectiveTimeout resolves the per-call shell timeout: the tool default, then
+// an explicit args["timeout"] override, then the lease-bound cap when the turn
+// holds a durable lease. Extracted so the cap is pinned directly and applied
+// identically by both execute paths (Execute and ExecuteStreaming).
+//
+// C-G2 (B-01): a turn holding a durable turn lease must not start a shell call
+// that outlives the lease (see tools.LeaseShellTimeoutMargin). Turns carrying
+// no lease stamp no cap on the context, so this returns the legacy value
+// byte-identically for every non-chat lane.
+func (t *ShellExecuteTool) effectiveTimeout(ctx context.Context, args map[string]any) time.Duration {
+	timeout := t.defaultTimeout
+	if timeoutSec, ok := args["timeout"].(float64); ok && timeoutSec > 0 {
+		timeout = time.Duration(timeoutSec) * time.Second
+	}
+	if leaseCap := tools.LeaseTimeoutCapFromContext(ctx); leaseCap > 0 && timeout > leaseCap {
+		timeout = leaseCap
+	}
+	return timeout
+}
+
 func (t *ShellExecuteTool) Execute(ctx context.Context, args map[string]any) (any, error) {
 	command, _ := args["command"].(string)
 	if strings.TrimSpace(command) == "" {
@@ -579,10 +599,7 @@ func (t *ShellExecuteTool) Execute(ctx context.Context, args map[string]any) (an
 	}
 
 	// Parse timeout
-	timeout := t.defaultTimeout
-	if timeoutSec, ok := args["timeout"].(float64); ok && timeoutSec > 0 {
-		timeout = time.Duration(timeoutSec) * time.Second
-	}
+	timeout := t.effectiveTimeout(ctx, args)
 
 	// Command-only security guards run BEFORE working-directory resolution
 	// (order contract of 86e4fc05, restored after the #136 reorder): a
@@ -833,10 +850,7 @@ func (t *ShellExecuteTool) ExecuteStreaming(ctx context.Context, args map[string
 	}
 
 	// Parse timeout
-	timeout := t.defaultTimeout
-	if timeoutSec, ok := args["timeout"].(float64); ok && timeoutSec > 0 {
-		timeout = time.Duration(timeoutSec) * time.Second
-	}
+	timeout := t.effectiveTimeout(ctx, args)
 
 	// Command-only security guards run BEFORE working-directory resolution
 	// (order contract of 86e4fc05, restored after the #136 reorder; same
