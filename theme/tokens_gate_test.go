@@ -158,123 +158,88 @@ func gateContrast(t *testing.T, a, b string) float64 {
 	return (hi + 0.05) / (lo + 0.05)
 }
 
-// TestContrastWCAG pins F2: every registry variant must clear the AA
-// floors against its own background:
-//   - textPrimary vs background  >= 4.5:1
-//   - textMuted   vs background  >= 3.0:1
-//   - primary     vs background  >= 3.0:1
+// TestContrastWCAG pins F2 + palette option 1 (2026-12-29): every registry
+// variant must clear the AA floors against ALL three beds text renders on
+// (background, surface, surfaceAlt):
+//   - textPrimary, textMuted, error, secondary, warning, primary >= 4.5:1
+//   - accent, success, info (UI-only status marks)               >= 3.0:1
 //
 // The ratios are computed from the token data, not asserted as constants:
-// a hex edit that drops a variant below AA fails here. (Master ruling (d):
-// midnight textMuted #565F89 measured 2.76:1 and is nudged to #767FA8 by
-// leaf 01; sociopath is light, so the same formula must hold without any
-// brighter/darker assumption.)
+// a hex edit that drops a variant below AA fails here. There is no
+// allow-list: every built-in variant passes every floor on every bed.
 func TestContrastWCAG(t *testing.T) {
 	tokens, err := Parse(TokensJSON5)
 	if err != nil {
 		t.Fatalf("Parse(TokensJSON5): %v", err)
 	}
-	floors := []struct {
-		fg    string
-		min   float64
-		label string
-	}{
-		{"textPrimary", 4.5, "AA normal text"},
-		{"textMuted", 3.0, "AA large/UI text"},
-		{"primary", 3.0, "UI component contrast"},
+	floors := map[string]float64{
+		"textPrimary": 4.5,
+		"textMuted":   4.5,
+		"error":       4.5,
+		"secondary":   4.5,
+		"warning":     4.5,
+		"primary":     4.5,
+		"accent":      3.0,
+		"success":     3.0,
+		"info":        3.0,
 	}
+	beds := []string{"background", "surface", "surfaceAlt"}
 	for _, v := range wantVariants {
 		roles, ok := tokens[v]
 		if !ok {
 			t.Errorf("contrast: variant %q absent from tokens", v)
 			continue
 		}
-		bg := roles["background"]
-		for _, f := range floors {
-			fg := roles[f.fg]
-			if fg == "" || bg == "" {
-				t.Errorf("contrast: variant %q role %q/background empty", v, f.fg)
+		for fg, min := range floors {
+			hex := roles[fg]
+			if hex == "" {
+				t.Errorf("contrast: variant %q role %q empty", v, fg)
 				continue
 			}
-			ratio := gateContrast(t, fg, bg)
-			if ratio < f.min {
-				t.Errorf("contrast: variant %s %s(%s) vs background(%s) = %.2f:1, want >= %.1f:1 (%s)",
-					v, f.fg, fg, bg, ratio, f.min, f.label)
+			for _, bed := range beds {
+				bedHex := roles[bed]
+				if bedHex == "" {
+					t.Errorf("contrast: variant %q bed %q empty", v, bed)
+					continue
+				}
+				ratio := gateContrast(t, hex, bedHex)
+				if ratio < min {
+					t.Errorf("contrast: variant %s %s(%s) vs %s(%s) = %.2f:1, want >= %.1f:1",
+						v, fg, hex, bed, bedHex, ratio, min)
+				}
 			}
 		}
 	}
 }
 
-// mutedSurfaceKnownFail enumerates — variant by variant, with the measured
-// ratio — the textMuted colours that are BELOW the 4.5:1 AA floor against
-// their OWN surface. Muted text renders on cards/panels (surface), not on
-// the page background, so the surface ratio is the honest AA question; the
-// background-only 3.0 floor above cannot see these.
-//
-// Shape chosen for the gate (bughunt 2026-12-27 scope F, F-3): a
-// table-driven known-fail list with both directions pinned — a listed
-// variant that now CLEARS 4.5 fails (the list must be shrunk), a listed
-// variant whose measured ratio drifts past 0.01 fails (the recorded
-// evidence must stay true), and any UNLISTED variant below 4.5 fails the
-// strict branch. The palette itself is frozen (owner decision), so the
-// list is what keeps the tree green while making the gap visible.
-//
-// OWNER-DECISION (open): raise textMuted to 4.5:1 on surface for the three
-// variants below, or accept 3.0 as the UI-text floor for muted. Measured
-// 2026-12-27 at HEAD (WCAG sRGB):
-//
-//	midnight   #767FA8 on #24283B = 3.73:1   (background #1A1B26 = 4.37:1)
-//	nord       #94A4B8 on #3B4252 = 3.96:1   (background #2E3440 = 4.91:1)
-//	solarized  #657B83 on #073642 = 2.92:1   (background #002B36 = 3.37:1)
-var mutedSurfaceKnownFail = map[string]float64{
-	"midnight":  3.73,
-	"nord":      3.96,
-	"solarized": 2.92,
-}
-
-// TestContrastMutedOnSurface pins textMuted against the surface it actually
-// renders on (see mutedSurfaceKnownFail for the known-fail shape and the
-// open owner decision). surfaceAlt is measured and logged for the decision
-// but not asserted: it is the raised-tile role, not the muted-text bed.
+// TestContrastMutedOnSurface keeps the muted-text gate explicit on the beds
+// muted copy actually renders on (cards/panels and raised tiles) with no
+// known-fail ledger: palette option 1 (2026-12-29) fixed every built-in
+// variant to >= 4.5:1, so a regression fails here directly.
 func TestContrastMutedOnSurface(t *testing.T) {
 	const floor = 4.5
 	tokens, err := Parse(TokensJSON5)
 	if err != nil {
 		t.Fatalf("Parse(TokensJSON5): %v", err)
 	}
-	seen := make(map[string]bool, len(mutedSurfaceKnownFail))
 	for _, v := range wantVariants {
 		roles, ok := tokens[v]
 		if !ok {
 			t.Errorf("contrast: variant %q absent from tokens", v)
 			continue
 		}
-		fg, surface, alt := roles["textMuted"], roles["surface"], roles["surfaceAlt"]
-		if fg == "" || surface == "" {
-			t.Errorf("contrast: variant %q role textMuted/surface empty", v)
-			continue
-		}
-		ratio := gateContrast(t, fg, surface)
-		want, listed := mutedSurfaceKnownFail[v]
-		if listed {
-			seen[v] = true
-		}
-		switch {
-		case listed && ratio >= floor:
-			t.Errorf("contrast: variant %s textMuted(%s) vs surface(%s) = %.2f:1 now clears %.1f:1 — remove it from mutedSurfaceKnownFail", v, fg, surface, ratio, floor)
-		case listed && math.Abs(ratio-want) > 0.01:
-			t.Errorf("contrast: variant %s textMuted(%s) vs surface(%s) = %.2f:1, recorded known-fail ratio %.2f — re-measure and update the OWNER-DECISION list", v, fg, surface, ratio, want)
-		case !listed && ratio < floor:
-			t.Errorf("contrast: variant %s textMuted(%s) vs surface(%s) = %.2f:1, want >= %.1f:1 (AA normal text on the muted-text bed)", v, fg, surface, ratio, floor)
-		}
-		if alt != "" {
-			t.Logf("muted-on-surface: %-10s %s on surface %s = %.2f:1 (known-fail=%v); on surfaceAlt %s = %.2f:1; on background %s = %.2f:1",
-				v, fg, surface, ratio, listed, alt, gateContrast(t, fg, alt), roles["background"], gateContrast(t, fg, roles["background"]))
-		}
-	}
-	for v := range mutedSurfaceKnownFail {
-		if !seen[v] {
-			t.Errorf("mutedSurfaceKnownFail entry %q is not a wantVariants member — the OWNER-DECISION list rotted", v)
+		fg := roles["textMuted"]
+		for _, bed := range []string{"surface", "surfaceAlt"} {
+			if fg == "" || roles[bed] == "" {
+				t.Errorf("contrast: variant %q role textMuted/%s empty", v, bed)
+				continue
+			}
+			ratio := gateContrast(t, fg, roles[bed])
+			if ratio < floor {
+				t.Errorf("contrast: variant %s textMuted(%s) vs %s(%s) = %.2f:1, want >= %.1f:1 (AA normal text)",
+					v, fg, bed, roles[bed], ratio, floor)
+			}
+			t.Logf("muted-on-%s: %-10s %s on %s = %.2f:1", bed, v, fg, roles[bed], ratio)
 		}
 	}
 }

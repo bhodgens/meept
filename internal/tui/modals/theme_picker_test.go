@@ -1,6 +1,10 @@
 package modals
 
 import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -184,5 +188,94 @@ func TestThemePickerAnnouncesHiddenVariants(t *testing.T) {
 	}
 	if got, want := len(strings.Split(bottom, "\n")), len(strings.Split(top, "\n")); got != want {
 		t.Errorf("picker body height changed while scrolling: %d lines at the bottom, %d at the top", got, want)
+	}
+}
+
+// TestThemePickerReachesMergedRegistryWithUserVariant pins the full-registry
+// contract at the picker surface: rows come from the merged registry (all
+// built-ins plus a valid user variant read by theme.LoadUser from
+// theme.json5), never FrozenVariants/PaletteNames (3). Every row — including
+// the last user variant past the fixed 9-row body — must render, hold the
+// cursor, and be enter-selectable.
+func TestThemePickerReachesMergedRegistryWithUserVariant(t *testing.T) {
+	builtins, err := theme.Parse(theme.TokensJSON5)
+	if err != nil {
+		t.Fatalf("parse embedded tokens: %v", err)
+	}
+	if len(builtins) <= themePickerRows {
+		t.Fatalf("built-in registry has %d variants, want more than the %d-row picker body", len(builtins), themePickerRows)
+	}
+
+	roles := make(map[string]string, len(theme.FrozenRoles))
+	for i, r := range theme.FrozenRoles {
+		roles[r] = fmt.Sprintf("#%02X%02X%02X", (0x10+i*7)&0xFF, (0x20+i*5)&0xFF, (0x30+i*3)&0xFF)
+	}
+	const userVariant = "my-user-theme"
+	data, err := json.Marshal(map[string]map[string]string{userVariant: roles})
+	if err != nil {
+		t.Fatalf("marshal user theme: %v", err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "theme.json5"), data, 0o600); err != nil {
+		t.Fatalf("write user theme.json5: %v", err)
+	}
+	user, err := theme.LoadUser(dir)
+	if err != nil {
+		t.Fatalf("theme.LoadUser: %v", err)
+	}
+	if _, ok := user[userVariant]; !ok {
+		t.Fatalf("LoadUser dropped valid user variant %q: %v", userVariant, user)
+	}
+
+	merged := make(theme.Tokens, len(builtins)+len(user))
+	for name, r := range builtins {
+		merged[name] = r
+	}
+	for name, r := range user {
+		merged[name] = r
+	}
+	names := merged.Names()
+	if got, want := len(names), len(builtins)+1; got != want {
+		t.Fatalf("merged registry has %d names, want %d (built-ins + user): %v", got, want, names)
+	}
+	for _, builtin := range builtins.Names() {
+		found := false
+		for _, n := range names {
+			if n == builtin {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("merged registry lost built-in variant %q: %v", builtin, names)
+		}
+	}
+
+	for i, want := range names {
+		m := NewThemePickerModal(names, names[0])
+		for step := 0; step < i; step++ {
+			m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+		view := m.View().Content
+		if !strings.Contains(view, want) {
+			t.Fatalf("merged registry row %d (%q) is not rendered after scrolling:\n%s", i, want, view)
+		}
+		cursorRow := ""
+		for _, line := range strings.Split(view, "\n") {
+			if strings.Contains(line, ">") {
+				cursorRow = line
+			}
+		}
+		if !strings.Contains(cursorRow, want) {
+			t.Fatalf("cursor row = %q, want it on merged row %d (%q)", cursorRow, i, want)
+		}
+		_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if cmd == nil {
+			t.Fatalf("enter on merged row %d (%q) produced no command", i, want)
+		}
+		picked, ok := cmd().(ThemePickedMsg)
+		if !ok || picked.Name != want {
+			t.Fatalf("enter on merged row %d selected %#v, want %q", i, cmd(), want)
+		}
 	}
 }

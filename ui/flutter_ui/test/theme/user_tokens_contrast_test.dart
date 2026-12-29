@@ -51,7 +51,12 @@ void main() {
     'textPrimary': '#E0E0E0',
     'textMuted': '#8A93A3',
     'error': '#FFB3BC',
+    'secondary': '#00FFAA',
+    'warning': '#FFCC00',
     'primary': '#FF6600',
+    'accent': '#FFAA33',
+    'success': '#00FFAA',
+    'info': '#66B3FF',
   };
 
   group('contrast math (lib/theme/contrast.dart)', () {
@@ -75,13 +80,10 @@ void main() {
       expect(v.first.toString(), contains('textPrimary/background'));
     });
 
-    test('house variant meept flags exactly error on surfaceAlt (4.04:1)', () {
-      final v = contrastViolations(kTokensData['meept']!);
-      expect(v.map((x) => x.ledgerKey('meept')).toList(), [
-        'meept|error|surfaceAlt',
-      ]);
-      expect(v.single.ratio, closeTo(4.04, 0.01));
-      expect(v.single.floor, kAaTextFloor);
+    test('house variant meept has no contrast violations', () {
+      // Palette option 1 (2026-12-29): every built-in variant, including the
+      // house meept palette, clears every floor on every bed.
+      expect(contrastViolations(kTokensData['meept']!), isEmpty);
     });
   });
 

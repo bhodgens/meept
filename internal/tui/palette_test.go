@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/bhodgens/meept/theme"
 )
 
 // hexOf renders a color.Color back to its #RRGGBB form so tests can compare
@@ -14,6 +16,12 @@ func hexOf(t *testing.T, c interface{ RGBA() (r, g, b, a uint32) }) string {
 	return fmt.Sprintf("#%02X%02X%02X", r>>8&0xff, g>>8&0xff, b>>8&0xff)
 }
 
+// TestPaletteNamesListsFrozenVariants pins the FROZEN BASELINE helper, not
+// the surface picker list: PaletteNames() intentionally stays at the three
+// required variants, while /theme and the picker use registryThemeNames()
+// (theme.Registry(): all 10 built-ins plus user variants). The full-registry
+// surface is pinned by TestRegistryNamesCoversAllBuiltins and the picker /
+// command tests.
 func TestPaletteNamesListsFrozenVariants(t *testing.T) {
 	names := PaletteNames()
 	want := []string{"cyberpunk", "midnight", "solarized"}
@@ -99,5 +107,56 @@ func TestSetPaletteMidnightChangesPrimaryAndVars(t *testing.T) {
 	if !strings.Contains(title, wantANSI) {
 		t.Errorf("Title render missing midnight primary sequence %q; got %q",
 			wantANSI, title)
+	}
+}
+
+// shippedThemeVariantNames is the 10-variant built-in registry set. Guards
+// here name the full set explicitly so a regression back to "only 3
+// variants" (FrozenVariants) is caught at the palette surface.
+func shippedThemeVariantNames() []string {
+	return []string{
+		"cyberpunk", "meept", "midnight", "solarized", "nord",
+		"gruvbox", "dracula", "acid", "ember", "sociopath",
+	}
+}
+
+// TestRegistryNamesCoversAllBuiltins pins that validation/error text uses
+// the full registry (10 built-ins incl. meept and sociopath), not the frozen
+// three.
+func TestRegistryNamesCoversAllBuiltins(t *testing.T) {
+	tokens, err := theme.Parse(theme.TokensJSON5)
+	if err != nil {
+		t.Fatalf("parse embedded tokens: %v", err)
+	}
+	names := registryNames(tokens)
+	if len(names) <= len(theme.FrozenVariants) {
+		t.Fatalf("registryNames() = %v, still only the %d frozen baselines", names, len(theme.FrozenVariants))
+	}
+	for _, want := range shippedThemeVariantNames() {
+		found := false
+		for _, got := range names {
+			if got == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("registryNames() missing built-in variant %q: %v", want, names)
+		}
+	}
+}
+
+// TestSetPaletteUnknownErrorListsAllBuiltins pins that a bad /theme name
+// reports every registry variant (all 10 built-ins), so the error surface
+// does not hide seven of them behind the frozen-three list.
+func TestSetPaletteUnknownErrorListsAllBuiltins(t *testing.T) {
+	err := SetPalette("no-such-theme")
+	if err == nil {
+		t.Fatal("expected error for unknown theme name")
+	}
+	for _, want := range shippedThemeVariantNames() {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("unknown-theme error %q does not list built-in variant %q", err.Error(), want)
+		}
 	}
 }

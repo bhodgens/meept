@@ -84,7 +84,7 @@ func TestCyberpunkMatchesTodayGUI(t *testing.T) {
 		"surface":     "#1A1A1A",
 		"surfaceAlt":  "#2A2A2A",
 		"border":      "#333333",
-		"error":       "#FF3366", // redAlert
+		"error":       "#FF4F7B", // redAlert, lifted 2026-12-29 from #FF3366 for 4.5:1 on surfaceAlt
 		"warning":     "#FFCC00", // yellowWarning
 		"info":        "#3399FF", // blueInfo
 		"secondary":   "#00FFAA", // greenSuccess

@@ -15,6 +15,7 @@
 // settings_client_sections.dart.
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +27,8 @@ import 'package:meept_ui/features/settings/settings_row.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/theme/app_palette.dart';
+import 'package:meept_ui/theme/tokens_data.dart';
+import 'package:meept_ui/theme/user_tokens.dart';
 
 /// Stub client copied from test/features/settings/client_prefs_editor_test.dart:
 /// serves a JSON5 client config, records every PATCH and applies the
@@ -160,6 +163,10 @@ Finder _dropdownWithValue(String value) => find.byWidgetPredicate(
 );
 
 void main() {
+  // Every test starts from the built-in mirror; user-theme tests opt in via
+  // loadUserTokens and tear down back to built-ins.
+  setUp(resetUserTokens);
+
   testWidgets('clientConfigProvider loads the config and reads dotted keys', (
     tester,
   ) async {
@@ -334,6 +341,28 @@ void main() {
     await _pumpClientHub(tester, client);
     await _selectSection(tester, 'appearance');
 
+    // Ordering + completeness: registry names come from the same merged
+    // mirror the palettes are built from, in tokens-file order. The built-in
+    // set is all 10 (including sociopath, the light variant and meept).
+    expect(paletteVariantNames, kTokensData.keys.toList());
+    expect(paletteVariantNames, hasLength(10));
+    expect(
+      paletteVariantNames.toSet(),
+      {
+        'meept',
+        'cyberpunk',
+        'midnight',
+        'solarized',
+        'nord',
+        'gruvbox',
+        'dracula',
+        'acid',
+        'ember',
+        'sociopath',
+      },
+      reason: 'the dropdown registry must contain every shipped variant',
+    );
+
     final paletteDropdown = find.descendant(
       of: _rowFor('palette'),
       matching: find.byType(DropdownButton<String>),
@@ -349,9 +378,89 @@ void main() {
 
     await tester.tap(paletteDropdown);
     await tester.pumpAndSettle();
-    // A variant the old list dropped is actually reachable...
-    expect(find.text('sociopath'), findsWidgets);
+    // Every registry variant is actually present in the open control,
+    // including sociopath (last, light) — not just the first three rows.
+    for (final name in paletteVariantNames) {
+      expect(
+        find.text(name),
+        findsWidgets,
+        reason: 'open palette dropdown is missing registry variant "$name"',
+      );
+    }
     // ...and the phantom option that rewrote the stored pref is not offered.
     expect(find.text('paper'), findsNothing);
+
+    // The last variant (sociopath) is selectable and PATCHes the pref.
+    await tester.tap(find.text('sociopath').last);
+    await tester.pumpAndSettle();
+    expect(client.patches, hasLength(1));
+    expect(client.patches.single, {
+      'rendering': {'ui_theme': 'sociopath'},
+    });
+  });
+
+  // C6 surface parity: a valid user variant from ~/.meept/theme.json5 joins
+  // the GUI palette dropdown on top of the 10 built-ins, in file order, and
+  // is selectable through the real settings control.
+  testWidgets('palette row merges user theme variants from theme.json5', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('meept_theme_settings_');
+    addTearDown(() {
+      resetUserTokens();
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {
+        // best-effort cleanup; temp dir
+      }
+    });
+    final roles = Map<String, String>.of(kTokensData['meept']!);
+    roles['primary'] = '#123456';
+    File(
+      '${dir.path}${Platform.pathSeparator}theme.json5',
+    ).writeAsStringSync(jsonEncode({'paper-lantern': roles}));
+    await tester.runAsync(() => loadUserTokens(dir.path));
+
+    expect(paletteVariantNames, hasLength(11));
+    expect(
+      paletteVariantNames.last,
+      'paper-lantern',
+      reason: 'user variants append after the built-ins in file order',
+    );
+    expect(
+      paletteVariantNames.take(10).toList(),
+      kTokensData.keys.toList(),
+      reason: 'built-in order is preserved ahead of the user variant',
+    );
+
+    final client = _StubConfigClient();
+    await _pumpClientHub(tester, client);
+    await _selectSection(tester, 'appearance');
+
+    final paletteDropdown = find.descendant(
+      of: _rowFor('palette'),
+      matching: find.byType(DropdownButton<String>),
+    );
+    final dropdown = tester.widget<DropdownButton<String>>(paletteDropdown);
+    expect(
+      dropdown.items!.map((item) => item.value).toList(),
+      paletteVariantNames,
+    );
+
+    await tester.tap(paletteDropdown);
+    await tester.pumpAndSettle();
+    for (final name in paletteVariantNames) {
+      expect(
+        find.text(name),
+        findsWidgets,
+        reason: 'open dropdown missing "$name" (user variant must merge)',
+      );
+    }
+    await tester.tap(find.text('paper-lantern').last);
+    await tester.pumpAndSettle();
+    expect(client.patches, hasLength(1));
+    expect(client.patches.single, {
+      'rendering': {'ui_theme': 'paper-lantern'},
+    });
   });
 }

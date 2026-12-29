@@ -16,13 +16,28 @@ const double kAaUiFloor = 3.0;
 /// The three beds text actually renders on: the page, a panel, a raised tile.
 const List<String> kContrastBeds = ['background', 'surface', 'surfaceAlt'];
 
-/// Foreground roles that carry text (or UI marks) and the floor each must
-/// clear against every bed in [kContrastBeds].
+/// Foreground roles and the floor each must clear against every bed in
+/// [kContrastBeds].
+///
+/// Text-carrying roles (`textPrimary`, `textMuted`, `error`, `secondary`,
+/// `warning`, `primary`) hold the AA normal-text floor 4.5:1. `primary` is
+/// included as link/body ink, and `secondary`/`warning` render status copy
+/// (not just marks) on every bed.
+///
+/// UI-only roles (`accent`, `success`, `info`) are status marks/chips and
+/// non-body accents: they hold the AA non-text floor 3.0:1. Body copy never
+/// uses them; if a role starts carrying body text, move it to the 4.5:1
+/// group here.
 const Map<String, double> kTextRoleFloors = {
   'textPrimary': kAaTextFloor,
   'textMuted': kAaTextFloor,
   'error': kAaTextFloor,
-  'primary': kAaUiFloor,
+  'secondary': kAaTextFloor,
+  'warning': kAaTextFloor,
+  'primary': kAaTextFloor,
+  'accent': kAaUiFloor,
+  'success': kAaUiFloor,
+  'info': kAaUiFloor,
 };
 
 /// WCAG relative luminance (0.0 black .. 1.0 white) of a `#RRGGBB` hex string.
@@ -64,7 +79,7 @@ class ContrastViolation {
     required this.floor,
   });
 
-  /// Stable ledger key shape used by the frozen-palette gate:
+  /// Stable violation key shape used by gates/diagnostics:
   /// `<variant>|<foreground>|<bed>`.
   String ledgerKey(String variant) => '$variant|$foreground|$bed';
 

@@ -1651,7 +1651,7 @@ Three media specialists sit beside that roster: `image-gen` and `video-gen` each
 | **Desktop Notifications** | macOS native notifications via platform event emitter, WebSocket, and UNUserNotificationCenter |
 | **Analytics System** | Agent performance analytics, response quality analysis, benchmark framework, and CLI analytics commands. The `model_performance` aggregation table tracks per-model metrics (requests, errors, latency, tokens) with period-based aggregation. The `error_records` table tracks individual errors with `limit_type`, `retry_attempts`, and `final_outcome` for retry analysis. |
 | **Unified HTTP Server** | Single HTTP server serving REST API, WebSocket, and MCP over HTTP+SSE with functional options |
-| **Unified Theming** | Shared color tokens (`theme/tokens.json5`, 18 frozen roles) drive both TUI and GUI. Variants: cyberpunk (default), midnight, solarized. Select via `rendering.ui_theme` in client config or the GUI settings dropdown (live swap). TUI restart-applied; GUI live. See [Theming](configuration/theming.md). |
+| **Unified Theming** | Shared color tokens (`theme/tokens.json5`, 19 frozen roles — including `backgroundTint`) drive both TUI and GUI. 10 built-in variants: meept (default), cyberpunk, midnight, solarized, nord, gruvbox, dracula, acid, ember, sociopath (light); user variants from `~/.meept/theme.json5` merge into the same registry. Both the TUI `/theme` picker and the GUI settings palette dropdown list the full registry (never a hard-coded list). Select via `rendering.ui_theme` in client config or `/theme <name>` (applies live and persists). See [Theming](configuration/theming.md). |
 | **Speech-to-Text / TTS** | STT via native capture and Parakeet models; TTS with voice management and playback commands (`meept tts`). Wired into chat input/output. See [STT](workflows/speech-to-text.md) and [TTS](workflows/tts.md). |
 | **Voice Sidecar** | Phone channel + local leg: `meept-voice` child binary (jargo STT/TTS, secrets stay in child memory) spawned by the daemon's voice supervisor — C1 text frames + C2 per-call audio sockets, splice with barge-in, one live call per employee, local leg (phone + local concurrently, RMS-VAD barge-in, no telnyx/effects/audit). Surfaces: TUI `/voice`, GUI `/tools/voice`, CLI `meept voice local` / `meept voice status`, each streaming live per-call telemetry (heard / thinking / replied / barge-in / ended) off the per-call event ring over `voice.local.events` (GUI/CLI parity). See [Voice](workflows/voice.md), [Voice Sidecar](workflows/voice-sidecar.md), [Voicechild](workflows/voicechild.md). |
 | **Browser Automation** | Opt-in headless Chrome tool family (`browser_navigate`/`click`/`type`/`read_text`/`screenshot`/`close`) behind the shared SSRF guard. `[browser] enabled` defaults false. See [Browser Automation](workflows/browser-automation.md). |
@@ -1875,8 +1875,8 @@ retention = 30
 # Speech
 ./bin/meept tts voices             # List available TTS voices
 
-# Theming — rendering.ui_theme: cyberpunk | midnight | solarized
-# TUI restart-applied; GUI dropdown applies live. See docs/configuration/theming.md
+# Theming — rendering.ui_theme: 10 built-in variants (meept default) + ~/.meept/theme.json5 user variants
+# TUI /theme picker and GUI palette dropdown list the full registry; both apply live. See docs/configuration/theming.md
 ```
 
 ---

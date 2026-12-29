@@ -18,11 +18,41 @@ the repo root is the single source of truth.
 | ember      | hot orange/amber on near-black brown |
 | sociopath  | LIGHT variant — blood red on off-white |
 
-`meept` copies `cyberpunk` role for role and changes exactly two: `info`
-(`#3399FF` blue → `#FFAA33`, cyberpunk's own `primaryGlow`) and `textMuted`
-(`#6B7280` → `#8A93A3`). It is the shipped default for the TUI, the Flutter
-GUI, and `config/client.json5`; `cyberpunk` stays available untouched, so
-anyone on it sees no change.
+`meept` copies `cyberpunk` role for role except `info` (`#3399FF` blue →
+`#FFAA33`, cyberpunk's own `primaryGlow`); both carry `textMuted` `#8A93A3`
+(6.78:1 on black, 5.62:1 on surface, 4.64:1 on surfaceAlt) and the same
+lifted `error` `#FF4F7B`. It is the shipped default for the TUI, the Flutter
+GUI, and `config/client.json5`.
+
+## Contrast floors
+
+Every built-in variant clears WCAG 2.x AA on all three beds (`background`,
+`surface`, `surfaceAlt`) — there is no allow-list:
+
+- **4.5:1** (AA normal text): `textPrimary`, `textMuted`, `error`,
+  `secondary`, `warning`, `primary`.
+- **3.0:1** (AA non-text UI marks/status chips): `accent`, `success`, `info`.
+
+`ui/flutter_ui/lib/theme/contrast.dart` holds the floor map; the Go gate
+(`theme/tokens_gate_test.go`) and Dart gate
+(`ui/flutter_ui/test/theme/variants_gate_test.dart`) enforce it on every
+built-in variant, and the same floors are reported as an advisory warning
+for user-file variants.
+
+Palette option 1 (2026-12-29) lifted these hue-preserving values to clear
+the floors on every bed:
+
+| Variant | Lifted roles (old → new) |
+|---------|---------------------------|
+| cyberpunk, meept | `error` `#FF3366` → `#FF4F7B` |
+| midnight | `textMuted` `#767FA8` → `#979CB2` |
+| solarized | `primary`/`warning` `#B58900` → `#D3A001`, `secondary`/`success` `#859900` → `#9CB302`, `error` `#DC322F` → `#FF8482`, `info` `#268BD2` → `#268ED7`, `textPrimary` `#93A1A1` → `#9BABAB`, `textMuted` `#657B83` → `#8FADB7` |
+| nord | `primary` `#88C0D0` → `#8BC5D5`, `secondary`/`success` `#A3BE8C` → `#A6C68B`, `error` `#BF616A` → `#F3A8AF`, `textMuted` `#94A4B8` → `#B3BDC9` |
+| gruvbox | `primary` `#FE8019` → `#FFA55C`, `secondary` `#8EC07C` → `#92C87E`, `error` `#FB4934` → `#FFA196`, `textMuted` `#BDAE96` → `#C9B89C` |
+| dracula | `primary` `#BD93F9` → `#CAA6FF`, `error` `#FF5555` → `#FF9C9C` |
+| acid | `textMuted` `#77907A` → `#79937C` |
+| ember | `error` `#FF2D55` → `#FF3D62` |
+| sociopath | `error` `#D92D20` → `#C9261A`, `warning` `#B54708` → `#B24608`, `textMuted` `#6A6A64` → `#686864` |
 
 ## Roles
 

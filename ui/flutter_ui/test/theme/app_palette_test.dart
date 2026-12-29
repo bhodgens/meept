@@ -23,9 +23,9 @@ void main() {
       expect(p.surfaceAlt, const Color(0xFF2F334D));
       expect(p.border, const Color(0xFF414868));
       expect(p.textPrimary, const Color(0xFFC0CAF5));
-      // Owner ruling (d) 2026-12-19: textMuted nudged #565F89 -> #767FA8 for
-      // the 3.0:1 muted-text contrast floor vs #1A1B26 (theme-variants leaf 01).
-      expect(p.textMuted, const Color(0xFF767FA8));
+      // Owner ruling (d) 2026-12-19: textMuted #565F89 -> #767FA8; palette
+      // option 1 (2026-12-29): #767FA8 -> #979CB2 for 4.5:1 on every bed.
+      expect(p.textMuted, const Color(0xFF979CB2));
       expect(p.terminalGreen, const Color(0xFF73DACA));
       expect(p.terminalAmber, const Color(0xFFE0AF68));
     });

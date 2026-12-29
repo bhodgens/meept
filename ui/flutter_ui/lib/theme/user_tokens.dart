@@ -168,8 +168,9 @@ Future<void> loadUserTokens(String dir) async {
       continue;
     }
     // UX-3 (2026-12-28): contrast is validated against the same AA floors the
-    // built-in gate uses (textPrimary/textMuted/error 4.5:1, primary 3.0:1 on
-    // background/surface/surfaceAlt). Policy: ADVISORY — a low-contrast user
+    // built-in gate uses (lib/theme/contrast.dart): textPrimary/textMuted/
+    // error/secondary/warning/primary 4.5:1 and accent/success/info 3.0:1 on
+    // background/surface/surfaceAlt. Policy: ADVISORY — a low-contrast user
     // variant is still merged (C6 keeps user-file-wins merge semantics and
     // the pinned user-theme gate), but every shortfall is logged loudly so
     // an unreadable theme.json5 entry is visible instead of silent.
