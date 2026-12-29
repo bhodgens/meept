@@ -39,8 +39,10 @@ MAPPED transition — `kanbanFromState` — so reconcile and the projector
 resolve one column per item), arms the five machine publishers
 (`SetKanbanEventPublishing(true)` + bus installs), registers the
 thirteen C4 methods plus the C7 pairing `kanban.pair.mint`/
-`kanban.pair.exchange` owner-socket helpers, binds the kanban_* tool
-provider via `builtin.SetKanbanProvider` before `toolprov.RegisterAll`,
+`kanban.pair.exchange` owner-socket helpers and the S-04 board-token
+`kanban.token.mint` (authenticated daemon clients only), binds the
+kanban_* tool provider via `builtin.SetKanbanProvider` before
+`toolprov.RegisterAll`,
 and schedules the C9 `reconcile_interval` ticker on the run context.
 Shutdown stops the projector (unsubscribe + drain + join, counters
 logged) after the sidecar child goes down, unbinds the reconciler, and
@@ -125,23 +127,59 @@ holds all three. Consumers: the sidecar gateway
 mutate AND takeover) and the `kanban.*` RPC handlers (committed leaf
 05/01, live registration at 07/01).
 
-### Dev-key token seed (default-on GUI access)
+### Board-token mint (default-on GUI access, S-04 closed)
 
 With the sidecar default-on, a default GUI install must reach the board
-without a pairing code. Before the child spawns, the daemon seeds the
-existing per-installation `$MEEPT_HOME/dev_key` into the sidecar token
-store at `$MEEPT_HOME/kanban/tokens.json`, granting it all three board
-grants (`board.read`, `board.mutate`, `board.takeover`) via
-`internal/daemon/kanban_devkey.go` (`seedKanbanDevKeyToken`, called from
-`StartKanbanSidecar` only when `enabled && sidecar_enabled`). The seed is
-idempotent (`TokenStore.Grant` replaces that token's grant set) and never
-revokes other tokens. It is the SAME credential the GUI already sends as
-its bearer token to port 8790 — no anonymous/default token is introduced,
-the seed runs only from the daemon (a directly launched `meept-kanban`
-still keeps its documented 401-everything posture until an operator
-pairs), and the key value is never logged. The token file stays 0600 (the
-sidecar still refuses group/other-readable stores). Remote GUI access
-still requires the TLS proxy + `[kanban].allowed_origins` documented below.
+without a pairing code — but it must NOT present the installation
+`$MEEPT_HOME/dev_key` (full daemon REST + board authority) over the
+cleartext-loopback sidecar lane. S-04 (#510) closed that: the GUI now
+mints a **short-lived, board-only bearer token** from the daemon and
+presents only that token to port 8790.
+
+- **Daemon mint (`kanban.token.mint`).** Registered next to the C7
+  pairing RPCs in `registerKanbanRPC`
+  (`internal/daemon/kanban_wiring.go`). The handler requires the
+  daemon's HTTP auth marker on the request context — the legacy API-key
+  middleware or a store-validated multi-user identity
+  (`commhttp.APIKeyFromContext` / `IdentityFromContext`); a bare
+  Unix-socket call carries neither and is refused. The GUI reaches it
+  through `POST /api/v1/bus/call` over the daemon's authenticated,
+  cert-pinned HTTPS channel (`SdkApiClient`), which is why this route is
+  never on the sidecar. Grants default to all three C5 board grants;
+  anything outside the board contract is rejected. Reply:
+  `{"token", "grants", "expires_at"}` (RFC 3339). TTL is
+  `kanbanBoardTokenTTL` (1h). The token value is never logged.
+- **Shared store + expiry.** `TokenStore.MintToken`
+  (`internal/kanbansvc/pairing.go`) writes the token into the same
+  `$MEEPT_HOME/kanban/tokens.json` the sidecar loads, with an explicit
+  `expires_at`. Token-store schema v2 (`tokens[token] = {grants,
+  expires_at?}`) still loads v1 flat files (their tokens are
+  non-expiring); expired entries are treated as unknown (401) and pruned
+  on the next persist. The sidecar reloads on file change, so a freshly
+  minted token works without a restart.
+- **GUI fetch/cache/refresh.** `kanbanServiceProvider`
+  (`ui/flutter_ui/lib/features/kanban/kanban_provider.dart`) builds
+  `KanbanService` with a `tokenMinter` that posts `kanban.token.mint`
+  through `SdkApiClient`; it never passes `storage.getApiKey()` to the
+  bridge. `KanbanService` caches the minted token, re-mints 60s before
+  `expires_at`, retries once on a 401 with a fresh token, sends it in
+  `Authorization` / the `bearer.<token>` WS subprotocol, and re-mints on
+  WS reconnect. Credential rotation still rebuilds the service (SEC-3).
+- **No dev key at the sidecar.** `revokeKanbanDevKeyToken`
+  (`internal/daemon/kanban_devkey.go`, called from `StartKanbanSidecar`
+  before the child spawns) removes any legacy dev-key grant an older
+  build seeded in `tokens.json`; other tokens survive. A directly
+  launched `meept-kanban` still keeps its 401-everything posture until an
+  operator pairs.
+- **Browser pairing unchanged.** `POST /kanban/pair/exchange` (daemon)
+  and `POST /api/v1/pair/exchange` (sidecar) still mint long-lived
+  paired tokens from single-use console codes; those are board-scoped
+  (never the dev key). Remote GUI access still requires the TLS proxy +
+  `[kanban].allowed_origins` documented below.
+
+The sidecar's own binary still serves cleartext HTTP/WS only: what rides
+the loopback lane is now a board-scoped credential with an expiry, not
+the installation key.
 
 ## Config: enabling the feature
 
@@ -312,9 +350,10 @@ give-up (the gateway stays down until the next daemon start).
 5s HTTP drain, `cmd/meept-kanban/main.go:116`, then SIGKILL) BEFORE the
 RPC socket closes. With option B the sidecar is ENABLED by default (just
 as `[kanban].enabled`): a default daemon resolves the binary, spawns the
-child, writes its pid/spawn record, and seeds the dev-key token before
-spawn. An explicit `sidecar_enabled=false` restores the old opt-in
-posture — no resolve, no process, no pid file, no token seed. A spawn
+child, writes its pid/spawn record, and revokes any legacy dev-key
+grant from the shared token store before spawn (S-04). An explicit
+`sidecar_enabled=false` restores the old opt-in posture — no resolve, no
+process, no pid file, no token-store touch. A spawn
 failure is non-fatal: the board gateway degrades, never the daemon.
 
 ## Exposing the sidecar: TLS-termination proxy

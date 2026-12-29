@@ -74,6 +74,7 @@ import (
 	"time"
 
 	"github.com/bhodgens/meept/internal/bus"
+	commhttp "github.com/bhodgens/meept/internal/comm/http"
 	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/employee"
 	"github.com/bhodgens/meept/internal/kanban"
@@ -108,6 +109,14 @@ const (
 	// Items past the bound are simply not enumerated — a documented
 	// coverage ceiling, not silent corruption.
 	listScanLimit = 1000
+
+	// kanbanBoardTokenTTL is the lifetime of a daemon-minted board-only
+	// token (S-04). The GUI mints one over the daemon's pinned HTTPS
+	// channel and presents it to the cleartext-loopback sidecar; the short
+	// TTL bounds the exposure of any captured token (and the GUI refreshes
+	// it transparently on expiry/401). One hour balances refresh churn
+	// against exposure.
+	kanbanBoardTokenTTL = time.Hour
 )
 
 // kanbanStorePath is the board DB location: $MEEPT_HOME/kanban/board.db,
@@ -312,7 +321,64 @@ func registerKanbanRPC(svc *kanbanServices, server *rpc.Server, logger *slog.Log
 		}
 		return map[string]any{"token": token, "grants": grants}, nil
 	})
-	logger.Info("kanban RPC registered", "methods", 15, "board", svc.boardID)
+
+	// S-04: daemon-minted short-lived board-only token. The GUI obtains this
+	// over the daemon's authenticated, cert-pinned HTTPS channel (POST
+	// /api/v1/bus/call -> kanban.token.mint, bearer = the GUI's daemon API
+	// key / identity) and presents ONLY this token to the cleartext loopback
+	// kanban sidecar. The installation dev key is never sent to the sidecar
+	// and is not a valid sidecar credential (see revokeKanbanDevKeyToken).
+	//
+	// Auth gate: the handler refuses any call whose context carries neither
+	// the legacy API-key marker nor a store-validated identity. Over HTTP the
+	// daemon's auth middleware attaches one of those to the request context
+	// (APIKeyAuth / StoreAuth); a bare Unix-socket/owner RPC call carries no
+	// marker and is refused — the sidecar forwards only fixed kanban.* routes
+	// and never needs to mint.
+	server.RegisterHandler("kanban.token.mint", func(ctx context.Context, params json.RawMessage) (any, error) {
+		if svc.pairing == nil {
+			return nil, errors.New("kanban.token.mint: token store unavailable")
+		}
+		if !kanbanMintAuthenticated(ctx) {
+			return nil, errors.New("kanban.token.mint: authenticated daemon client required")
+		}
+		var req struct {
+			Grants []string `json:"grants"`
+		}
+		if len(params) > 0 {
+			if err := json.Unmarshal(params, &req); err != nil {
+				return nil, fmt.Errorf("kanban.token.mint: decode params: %w", err)
+			}
+		}
+		token, grants, expiresAt, err := svc.pairing.MintBoardToken(req.Grants)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"token":      token,
+			"grants":     grants,
+			"expires_at": expiresAt.Format(time.RFC3339),
+		}, nil
+	})
+	logger.Info("kanban RPC registered", "methods", 16, "board", svc.boardID)
+}
+
+// kanbanMintAuthenticated reports whether ctx carries proof that the daemon's
+// HTTP auth middleware authenticated the caller: the legacy API-key marker
+// (APIKeyAuth) or a store-validated identity (StoreAuth). A bare context
+// (direct Unix-socket dispatch with no auth layer) is NOT authenticated and
+// must not mint board tokens.
+func kanbanMintAuthenticated(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	if key, ok := commhttp.APIKeyFromContext(ctx); ok && key != "" {
+		return true
+	}
+	if idn, ok := commhttp.IdentityFromContext(ctx); ok && idn != nil {
+		return true
+	}
+	return false
 }
 
 // registerKanbanTools arms the tool-provider seam and registers the
@@ -1423,6 +1489,28 @@ func (p *kanbanPairing) Exchange(code string) (string, []string, error) {
 		return "", nil, fmt.Errorf("kanban pair exchange: invalid or already-used code")
 	}
 	return token, grants, nil
+}
+
+// MintBoardToken mints a short-lived board-only bearer token directly into
+// the shared token store (no pairing code). grants defaults to all three C5
+// board grants; TokenStore.MintToken rejects anything outside the board
+// grant contract. The token value NEVER reaches the structured logger.
+func (p *kanbanPairing) MintBoardToken(grants []string) (string, []string, time.Time, error) {
+	if p == nil || p.store == nil {
+		return "", nil, time.Time{}, errors.New("kanban pairing store unavailable")
+	}
+	if len(grants) == 0 {
+		grants = []string{kanban.GrantBoardRead, kanban.GrantBoardMutate, kanban.GrantBoardTakeover}
+	}
+	token, granted, expiresAt, err := p.store.MintToken(grants, kanbanBoardTokenTTL)
+	if err != nil {
+		return "", nil, time.Time{}, fmt.Errorf("kanban board token mint: %w", err)
+	}
+	p.logger.Info("kanban board token minted",
+		"grants", strings.Join(granted, ","),
+		"ttl", kanbanBoardTokenTTL.String(),
+		"expires_at", expiresAt.Format(time.RFC3339))
+	return token, granted, expiresAt, nil
 }
 
 // formatKanbanPairingCode groups a raw code 4-4 for typing (the same

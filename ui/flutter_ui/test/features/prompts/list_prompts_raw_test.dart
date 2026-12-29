@@ -116,7 +116,10 @@ void main() {
     client.dispose();
   });
 
-  test('503 surfaces as SdkApiException carrying the daemon text', () async {
+  // Rate-limit retry contract (2026-12-29): a 503 is retried in place and,
+  // after the retry budget, surfaces with the calm "daemon is busy" wording
+  // instead of echoing the daemon's raw 503 body.
+  test('503 surfaces as SdkApiException with the calm busy text', () async {
     final client = _clientWith(
       503,
       jsonEncode({'error': 'prompt service not available'}),
@@ -127,11 +130,7 @@ void main() {
       throwsA(
         isA<SdkApiException>()
             .having((e) => e.statusCode, 'statusCode', 503)
-            .having(
-              (e) => e.message,
-              'message',
-              contains('prompt service not available'),
-            ),
+            .having((e) => e.message, 'message', contains('daemon is busy')),
       ),
     );
     client.dispose();

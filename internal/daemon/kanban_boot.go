@@ -38,8 +38,9 @@
 // The sidecar is a PROCESS: the daemon passes it its arguments only (daemon
 // unix socket + configured bind + webdir), and this supervisor file carries
 // no board logic. The package does import internal/kanbansvc from
-// kanban_devkey.go, which only writes the dev-key token store before spawn;
-// no store handle or board logic is linked into the sidecar child (C7).
+// kanban_devkey.go, which only revokes any legacy dev-key grant from the
+// shared token store before spawn (S-04); no store handle or board logic is
+// linked into the sidecar child (C7).
 
 package daemon
 
@@ -261,14 +262,15 @@ func (d *Daemon) StartKanbanSidecar(ctx context.Context) error {
 	if cfg := d.fullConfig.Kanban; cfg.SidecarBind != "" {
 		bind = cfg.SidecarBind
 	}
-	// Seed the dev key into the shared token store BEFORE the child spawns,
-	// so a GUI holding $MEEPT_HOME/dev_key can open the board without a
-	// pairing handshake. No-op when the sidecar is disabled (the early
-	// gates above returned). A seed failure fails the spawn: the gateway
-	// would be unreachable to a default GUI, so degrade loudly rather than
-	// boot a sidecar that 401s its own client. Never logs the key value.
-	if err := seedKanbanDevKeyToken(d.logger); err != nil {
-		return fmt.Errorf("kanban sidecar: seed dev-key token: %w", err)
+	// S-04: the installation dev key must NOT be a sidecar credential. The
+	// GUI now mints a short-lived board-only token over the daemon's
+	// authenticated HTTPS channel (kanban.token.mint) and presents only that
+	// to the sidecar. Earlier builds seeded the dev key into the shared
+	// token store; revoke it here BEFORE the child spawns so an upgraded
+	// install stops accepting the full-authority key on the cleartext
+	// loopback lane. No-op when nothing was seeded; never logs the value.
+	if err := revokeKanbanDevKeyToken(d.logger); err != nil {
+		return fmt.Errorf("kanban sidecar: revoke legacy dev-key token: %w", err)
 	}
 
 	if bin := kanbanBinaryResolver(""); bin == "" {

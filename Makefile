@@ -1480,29 +1480,44 @@ else
 endif
 
 # check-gui-install-hygiene: guard the SEC-4 contract (UAC 2026-12-28).
-# Static half: no `$(MAKE) build ... build-gui` (dev-key embedding) line may
-# remain in the Makefile's install/package recipes — they must use
-# build-gui-dist (empty MEEPT_DEV_API_KEY). Artifact half: when a built GUI
-# app bundle and the dev key both exist, the key bytes must not appear in the
-# bundle. Runs without building anything.
+# Static half: no install/package build line may invoke the key-embedding
+# build-gui (it must use build-gui-dist, empty MEEPT_DEV_API_KEY). Artifact
+# half: when a built GUI app bundle, installed bundle, or web build and the
+# dev key both exist, the key bytes must not appear in any of them. Runs
+# without building anything.
 .PHONY: check-gui-install-hygiene
 check-gui-install-hygiene:
 	@mk="$(lastword $(MAKEFILE_LIST))"; \
-	if grep -nE '^[[:space:]]*@?\$$\(MAKE\)[[:space:]]+build[[:space:]].*build-gui([^-A-Za-z0-9_]|$$)' "$$mk" | grep -q .; then \
+	if grep -nE '^[[:space:]]*@?\$$\(MAKE\)[[:space:]]+.*build-gui([^-A-Za-z0-9_]|$$)' "$$mk" | grep -q .; then \
 		echo "FAIL: install/package build line uses key-embedding build-gui (must be build-gui-dist)"; \
-		grep -nE '^[[:space:]]*@?\$$\(MAKE\)[[:space:]]+build[[:space:]].*build-gui([^-A-Za-z0-9_]|$$)' "$$mk"; \
+		grep -nE '^[[:space:]]*@?\$$\(MAKE\)[[:space:]]+.*build-gui([^-A-Za-z0-9_]|$$)' "$$mk"; \
 		exit 1; \
 	fi; \
 	echo "  PASS: install/package build lines use key-free build-gui-dist"; \
-	if [ -d "$(BIN_DIR)/meept_gui.app" ] && [ -r "$(MEEPT_HOME)/dev_key" ]; then \
-		key=$$(tr -d '[:space:]' < "$(MEEPT_HOME)/dev_key"); \
-		if [ -n "$$key" ] && LC_ALL=C grep -rqF -- "$$key" "$(BIN_DIR)/meept_gui.app" 2>/dev/null; then \
-			echo "FAIL: $(BIN_DIR)/meept_gui.app embeds the installation dev key"; \
-			exit 1; \
+	if [ ! -r "$(MEEPT_HOME)/dev_key" ]; then \
+		echo "  SKIP artifact scan: unreadable $(MEEPT_HOME)/dev_key"; \
+		exit 0; \
+	fi; \
+	key=$$(tr -d '[:space:]' < "$(MEEPT_HOME)/dev_key"); \
+	if [ -z "$$key" ]; then \
+		echo "  SKIP artifact scan: empty $(MEEPT_HOME)/dev_key"; \
+		exit 0; \
+	fi; \
+	scanned=0; failed=0; \
+	for p in "$(BIN_DIR)/meept_gui.app" "$(DESTDIR)$(APPSDIR)/Meept Client GUI.app" "$(FLUTTER_UI_DIR)/build/web"; do \
+		if [ -d "$$p" ]; then \
+			scanned=$$((scanned + 1)); \
+			if LC_ALL=C grep -rqF -- "$$key" "$$p" 2>/dev/null; then \
+				echo "FAIL: $$p embeds the installation dev key"; \
+				failed=1; \
+			else \
+				echo "  PASS: $$p carries no embedded dev key"; \
+			fi; \
 		fi; \
-		echo "  PASS: $(BIN_DIR)/meept_gui.app carries no embedded dev key"; \
-	else \
-		echo "  SKIP artifact scan: no $(BIN_DIR)/meept_gui.app or unreadable $(MEEPT_HOME)/dev_key"; \
+	done; \
+	if [ "$$failed" -ne 0 ]; then exit 1; fi; \
+	if [ "$$scanned" -eq 0 ]; then \
+		echo "  SKIP artifact scan: no GUI app bundle or web build present"; \
 	fi
 
 # =============================================================================

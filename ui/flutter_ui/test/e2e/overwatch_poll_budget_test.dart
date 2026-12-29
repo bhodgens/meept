@@ -89,6 +89,10 @@ SdkApiClient _clientWith(HttpClientAdapter adapter) {
     host: '127.0.0.1',
     port: 65432,
     apiKey: 'test-key',
+    // The retry interceptor now absorbs 429/503 with backoff; this test pins
+    // the overwatch cadence, so collapse the retry wait to keep the 1.6s
+    // timer window deterministic.
+    retrySleep: (_) async {},
   );
   client.dio.httpClientAdapter = adapter;
   return client;

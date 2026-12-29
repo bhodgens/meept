@@ -92,7 +92,17 @@ const (
 
 // tokenFileSchemaVersion is the on-disk format tag; unknown versions refuse
 // to load rather than silently misreading grants.
-const tokenFileSchemaVersion = 1
+//
+// v1: tokens is map[token][]grant (non-expiring only).
+// v2: tokens is map[token]tokenEntry ({grants, expires_at?}). v1 files still
+// load (their tokens are non-expiring); the next persist writes v2.
+// Existing readers that expect the flat v1 grant list are the reason v1
+// stays readable across an upgrade — never silently drop a paired token.
+const (
+	tokenFileSchemaVersion = 2
+	// tokenFileSchemaVersionLegacy is the flat grant-array shape.
+	tokenFileSchemaVersionLegacy = 1
+)
 
 // ErrInvalidPairCode is returned when an exchange presents a code that was
 // never minted, already used, or is empty. Wrong, consumed, and missing share
@@ -100,10 +110,26 @@ const tokenFileSchemaVersion = 1
 // daemon pairing handler).
 var ErrInvalidPairCode = errors.New("kanbansvc: invalid or already-used pairing code")
 
-// tokenFileRecord is the on-disk JSON shape.
+// tokenEntry is one bearer token's authorization record: its C5 grant set and
+// an optional expiry (nil = non-expiring, the pairing-code lane). A daemon-
+// minted board token ALWAYS carries an expiry (S-04: short-lived board-only
+// credential so cleartext loopback traffic never exposes the installation
+// dev key).
+type tokenEntry struct {
+	Grants    []string   `json:"grants"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+// expired reports whether the entry is past its expiry at now. A nil expiry
+// never expires.
+func (e tokenEntry) expired(now time.Time) bool {
+	return e.ExpiresAt != nil && !now.Before(*e.ExpiresAt)
+}
+
+// tokenFileRecord is the on-disk JSON shape (v2).
 type tokenFileRecord struct {
-	Version int                 `json:"version"`
-	Tokens  map[string][]string `json:"tokens"`
+	Version int                   `json:"version"`
+	Tokens  map[string]tokenEntry `json:"tokens"`
 }
 
 // pairCodeRecord is the in-memory shape of an outstanding pairing code:
@@ -130,7 +156,7 @@ type TokenStore struct {
 	// path; when the backing file's signature changes it upgrades to the
 	// write lock and reloads (disk I/O still happens OUTSIDE the lock).
 	grantsMu sync.RWMutex
-	tokens   map[string][]string
+	tokens   map[string]tokenEntry
 	// tokenSig is the (mtime, size) of the last loaded/persisted file. It
 	// lets a long-running sidecar pick up tokens minted by the daemon's
 	// /kanban/pair/exchange without a restart. Guarded by grantsMu.
@@ -159,7 +185,7 @@ func NewTokenStore(path string) (*TokenStore, error) {
 	s := &TokenStore{
 		path:   path,
 		codes:  make(map[string]pairCodeRecord),
-		tokens: make(map[string][]string),
+		tokens: make(map[string]tokenEntry),
 	}
 	if err := s.load(); err != nil {
 		return nil, err
@@ -194,11 +220,16 @@ func (s *TokenStore) Grants(token string) ([]string, bool) {
 	s.maybeReload()
 	s.grantsMu.RLock()
 	defer s.grantsMu.RUnlock()
-	grants, ok := s.tokens[token]
+	entry, ok := s.tokens[token]
 	if !ok {
 		return nil, false
 	}
-	return append([]string(nil), grants...), true
+	// An expired token is unknown: same 401 as a never-issued token, so a
+	// captured short-lived board token stops working at its deadline.
+	if entry.expired(time.Now()) {
+		return nil, false
+	}
+	return append([]string(nil), entry.Grants...), true
 }
 
 // maybeReload refreshes the in-memory token map when the backing file's
@@ -222,31 +253,14 @@ func (s *TokenStore) maybeReload() {
 		return
 	}
 
-	// Read and parse OUTSIDE the lock. loadLocked-style parsing is done via
-	// a fresh map so a bad file cannot partially clobber the live grants.
+	// Read and parse OUTSIDE the lock. Parsing is done via a fresh map so a
+	// bad file cannot partially clobber the live grants.
 	data, err := os.ReadFile(s.path)
 	if err != nil {
 		return
 	}
-	var rec tokenFileRecord
-	if err := json.Unmarshal(data, &rec); err != nil || rec.Version != tokenFileSchemaVersion {
-		return
-	}
-	fresh := make(map[string][]string, len(rec.Tokens))
-	bad := false
-	for tok, grants := range rec.Tokens {
-		if tok == "" || len(grants) == 0 {
-			bad = true
-			break
-		}
-		clean, err := normalizeGrants(grants)
-		if err != nil {
-			bad = true
-			break
-		}
-		fresh[tok] = clean
-	}
-	if bad {
+	fresh, err := parseTokenFile(data)
+	if err != nil {
 		return
 	}
 	s.grantsMu.Lock()
@@ -271,9 +285,42 @@ func (s *TokenStore) Grant(token string, grants ...string) error {
 		return err
 	}
 	s.grantsMu.Lock()
-	s.tokens[token] = clean
+	s.tokens[token] = tokenEntry{Grants: clean}
 	s.grantsMu.Unlock()
 	return s.persist()
+}
+
+// MintToken mints a fresh 256-bit bearer token carrying only the given C5
+// board grants and an explicit expiry (ttl > 0), persists it to the shared
+// store and returns the token, its normalized grants, and the expiry instant.
+// This is the daemon-minted board-only credential the GUI presents to the
+// kanban sidecar (S-04): unlike a paired token it is SHORT-LIVED, so cleartext
+// loopback traffic never yields a long-lived credential, and it can never
+// carry a non-board grant (normalizeGrants rejects anything outside the C5
+// contract).
+func (s *TokenStore) MintToken(grants []string, ttl time.Duration) (string, []string, time.Time, error) {
+	if s == nil {
+		return "", nil, time.Time{}, errors.New("kanbansvc: token store is nil")
+	}
+	if ttl <= 0 {
+		return "", nil, time.Time{}, errors.New("kanbansvc: mint token requires a positive ttl")
+	}
+	clean, err := normalizeGrants(grants)
+	if err != nil {
+		return "", nil, time.Time{}, err
+	}
+	token, err := randomBearerToken()
+	if err != nil {
+		return "", nil, time.Time{}, err
+	}
+	expiresAt := time.Now().Add(ttl).UTC()
+	s.grantsMu.Lock()
+	s.tokens[token] = tokenEntry{Grants: clean, ExpiresAt: &expiresAt}
+	s.grantsMu.Unlock()
+	if err := s.persist(); err != nil {
+		return "", nil, time.Time{}, fmt.Errorf("mint token: %w", err)
+	}
+	return token, clean, expiresAt, nil
 }
 
 // Revoke drops a token entirely and persists the store. Revoking an unknown
@@ -395,25 +442,63 @@ func (s *TokenStore) load() error {
 	if err != nil {
 		return fmt.Errorf("kanbansvc: read token store: %w", err)
 	}
-	var rec tokenFileRecord
-	if err := json.Unmarshal(data, &rec); err != nil {
-		return fmt.Errorf("kanbansvc: decode token store %s: %w", s.path, err)
+	tokens, err := parseTokenFile(data)
+	if err != nil {
+		return fmt.Errorf("kanbansvc: token store %s: %w", s.path, err)
 	}
-	if rec.Version != tokenFileSchemaVersion {
-		return fmt.Errorf("kanbansvc: token store %s has unknown schema version %d (want %d)",
-			s.path, rec.Version, tokenFileSchemaVersion)
-	}
-	for token, grants := range rec.Tokens {
-		if token == "" || len(grants) == 0 {
-			return fmt.Errorf("kanbansvc: token store %s contains an empty entry", s.path)
-		}
-		clean, err := normalizeGrants(grants)
-		if err != nil {
-			return fmt.Errorf("kanbansvc: token store %s: %w", s.path, err)
-		}
-		s.tokens[token] = clean
-	}
+	s.tokens = tokens
 	return nil
+}
+
+// parseTokenFile decodes a v1 or v2 token-store body into the in-memory map.
+// Unknown versions, unknown grants, empty tokens/grants and (for v2) an
+// entry with an expiry but no grants are all refused — a store that cannot
+// be trusted is never loaded.
+func parseTokenFile(data []byte) (map[string]tokenEntry, error) {
+	var header struct {
+		Version int             `json:"version"`
+		Tokens  json.RawMessage `json:"tokens"`
+	}
+	if err := json.Unmarshal(data, &header); err != nil {
+		return nil, fmt.Errorf("decode token store: %w", err)
+	}
+	out := make(map[string]tokenEntry)
+	switch header.Version {
+	case tokenFileSchemaVersionLegacy:
+		var legacy map[string][]string
+		if err := json.Unmarshal(header.Tokens, &legacy); err != nil {
+			return nil, fmt.Errorf("decode v1 tokens: %w", err)
+		}
+		for token, grants := range legacy {
+			if token == "" || len(grants) == 0 {
+				return nil, errors.New("token store contains an empty entry")
+			}
+			clean, err := normalizeGrants(grants)
+			if err != nil {
+				return nil, err
+			}
+			out[token] = tokenEntry{Grants: clean}
+		}
+	case tokenFileSchemaVersion:
+		var rec map[string]tokenEntry
+		if err := json.Unmarshal(header.Tokens, &rec); err != nil {
+			return nil, fmt.Errorf("decode v2 tokens: %w", err)
+		}
+		for token, entry := range rec {
+			if token == "" || len(entry.Grants) == 0 {
+				return nil, errors.New("token store contains an empty entry")
+			}
+			clean, err := normalizeGrants(entry.Grants)
+			if err != nil {
+				return nil, err
+			}
+			out[token] = tokenEntry{Grants: clean, ExpiresAt: entry.ExpiresAt}
+		}
+	default:
+		return nil, fmt.Errorf("unknown schema version %d (want %d or %d)",
+			header.Version, tokenFileSchemaVersionLegacy, tokenFileSchemaVersion)
+	}
+	return out, nil
 }
 
 // persist atomically rewrites the token file: snapshot under the lock, then
@@ -424,9 +509,18 @@ func (s *TokenStore) persist() error {
 		return errors.New("kanbansvc: token store has no backing path")
 	}
 	s.grantsMu.RLock()
-	snapshot := make(map[string][]string, len(s.tokens))
-	for token, grants := range s.tokens {
-		snapshot[token] = append([]string(nil), grants...)
+	now := time.Now()
+	snapshot := make(map[string]tokenEntry, len(s.tokens))
+	for token, entry := range s.tokens {
+		// Expired tokens are dropped on every write so short-lived board
+		// tokens cannot accumulate in the shared file forever.
+		if entry.expired(now) {
+			continue
+		}
+		snapshot[token] = tokenEntry{
+			Grants:    append([]string(nil), entry.Grants...),
+			ExpiresAt: entry.ExpiresAt,
+		}
 	}
 	s.grantsMu.RUnlock()
 

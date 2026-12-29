@@ -70,12 +70,13 @@
 //	kanban-08  (g) live wiring pins: a DEFAULT boot (no [kanban] block)
 //	           answers kanban.board.list with the seeded default board
 //	           over the Unix socket (both [kanban].enabled and
-//	           [kanban].sidecar_enabled default true, option B) AND seeds
-//	           $MEEPT_HOME/dev_key into the shared sidecar token store
-//	           with all three board grants before spawn; an EXPLICIT
-//	           disabled boot still answers method-not-found (-32601) for
-//	           two C4 names while the same socket serves queue.* — the
-//	           opt-out posture survives the default flip.
+//	           [kanban].sidecar_enabled default true, option B) AND does
+//	           NOT grant $MEEPT_HOME/dev_key in the shared sidecar token
+//	           store (S-04: GUI board access uses a daemon-minted
+//	           board-only token); an EXPLICIT disabled boot still answers
+//	           method-not-found (-32601) for two C4 names while the same
+//	           socket serves queue.* — the opt-out posture survives the
+//	           default flip.
 //
 // Hermetic: 127.0.0.1 + unix sockets only; no LLM turn is ever driven.
 // The lease cases use the daemon's REAL queue machinery over its own RPC
@@ -596,26 +597,16 @@ func TestKanbanDefaultBoardListed(t *testing.T) {
 	rpcResult(t, s, "queue.stats", nil)
 }
 
-// TestKanbanDefaultSeedsDevKeyToken pins the dev-key token seed that must
-// land with the default-on flip. Before spawning the sidecar, the daemon
-// seeds $MEEPT_HOME/dev_key into the shared token store at
-// $MEEPT_HOME/kanban/tokens.json with board.read + board.mutate +
-// board.takeover, so a GUI holding the dev key can drive the board without a
-// separate pairing handshake. The KEY VALUE IS NEVER READ OR LOGGED: only its
-// presence as a map key in tokens.json is asserted. Against current code
-// (no seed, store file absent) this is RED.
-func TestKanbanDefaultSeedsDevKeyToken(t *testing.T) {
+// TestKanbanDefaultDoesNotSeedDevKeyToken pins the S-04 contract: a default
+// boot must NOT grant the installation dev key in the shared sidecar token
+// store. The GUI obtains a short-lived board-only token from the daemon over
+// the pinned HTTPS channel instead, and any legacy dev-key grant is revoked
+// before the sidecar spawns. The KEY VALUE IS NEVER READ OR LOGGED: only its
+// absence as a map key in tokens.json is asserted. Fresh boots may leave the
+// store absent entirely (revoke is a no-op when there is nothing to remove).
+func TestKanbanDefaultDoesNotSeedDevKeyToken(t *testing.T) {
 	s := harness.Start(t) // default boot
 
-	// The dev-key file must exist on a default boot (the daemon generates
-	// it first-boot). Read it only to confirm presence/length; never print
-	// or log the contents. Poll like the token-store check below: the seed
-	// rides StartKanbanSidecar, which boots LATE in Run (after the
-	// classifier boot gate), while harness.Start returns as soon as the
-	// RPC socket answers -- on a slow boot the first-boot write can land
-	// after socket readiness, and the flake rate showed it routinely does
-	// (2/4 isolated runs). A regression that removes provisioning still
-	// fails at the deadline.
 	keyData, err := waitForFile(t, filepath.Join(s.MeeptHome, "dev_key"), 15*time.Second)
 	if err != nil {
 		t.Fatalf("default boot did not provision $MEEPT_HOME/dev_key: %v", err)
@@ -625,42 +616,31 @@ func TestKanbanDefaultSeedsDevKeyToken(t *testing.T) {
 		t.Fatal("default boot provisioned an empty dev_key")
 	}
 
-	// The shared token store is written before the sidecar spawns. Poll
-	// briefly to absorb the spawn ordering (the seed is a boot-time write,
-	// normally already present by the time the RPC socket answers).
+	// The shared token store may not exist on a fresh boot (legacy revoke is
+	// a no-op). Poll briefly for the late sidecar boot; if a store does
+	// exist, decode the envelope (v1 or v2) and require the dev key absent.
 	tokensPath := filepath.Join(s.MeeptHome, "kanban", "tokens.json")
-	var rec struct {
-		Version int                 `json:"version"`
-		Tokens  map[string][]string `json:"tokens"`
-	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		data, err := os.ReadFile(tokensPath)
 		if err == nil {
+			var rec struct {
+				Version int                        `json:"version"`
+				Tokens  map[string]json.RawMessage `json:"tokens"`
+			}
 			if jerr := json.Unmarshal(data, &rec); jerr != nil {
 				t.Fatalf("decode %s: %v", tokensPath, jerr)
 			}
 			if _, ok := rec.Tokens[devKey]; ok {
-				break
+				t.Fatalf("default boot granted the installation dev key in %s (S-04 requires a minted board-only token)", tokensPath)
 			}
+		} else if !os.IsNotExist(err) {
+			t.Fatalf("read %s: %v", tokensPath, err)
 		}
 		if time.Now().After(deadline) {
-			if err != nil {
-				t.Fatalf("default boot did not seed the sidecar token store at %s: %v", tokensPath, err)
-			}
-			t.Fatalf("default boot did not seed the dev key into %s (token count %d)", tokensPath, len(rec.Tokens))
+			break
 		}
 		time.Sleep(50 * time.Millisecond)
-	}
-
-	// The dev key must carry ALL three C5 board grants (order-independent).
-	grants := rec.Tokens[devKey]
-	want := map[string]bool{"board.read": true, "board.mutate": true, "board.takeover": true}
-	for _, g := range grants {
-		delete(want, g)
-	}
-	if len(want) != 0 {
-		t.Fatalf("dev-key token grants missing %v (got %v)", want, grants)
 	}
 }
 

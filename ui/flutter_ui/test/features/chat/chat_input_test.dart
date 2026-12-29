@@ -42,6 +42,24 @@ class _FailingUploadSdkClient extends _StubSdkClient {
   }
 }
 
+/// UX-11 (#524): upload stub that accepts the image so the composer renders a
+/// real attachment chip, which is the affordance whose remove control is
+/// under test (semantics + keyboard + tap).
+class _SucceedingUploadSdkClient extends _StubSdkClient {
+  @override
+  Future<Map<String, dynamic>> uploadFile(
+    Uint8List bytes,
+    String filename,
+    String mimeType,
+  ) async {
+    return <String, dynamic>{
+      'uploads': [
+        {'id': 'upload-1', 'mime_type': mimeType, 'size_bytes': bytes.length},
+      ],
+    };
+  }
+}
+
 /// D-08 (bughunt 2026-12-27, scope D): the skill index fails once at mount and
 /// recovers later. The old flag latched for the composer's whole life, so the
 /// popup kept saying "skills unavailable" with no retry.
@@ -1534,6 +1552,109 @@ void main() {
       await pumpBounded(tester);
       expect(fakeStt.state, SttState.recording);
       expect(find.byIcon(Icons.mic), findsOneWidget);
+    });
+  });
+
+  // UX-11 (#524): the attachment-remove affordance has Semantics + keyboard
+  // source wiring but no widget test. These pin the real chip after a real
+  // upload: button semantics with a remove label, keyboard focus + Enter/Space
+  // removal, and pointer-tap removal.
+  group('ChatInput - UX-11 attachment remove affordance (#524)', () {
+    /// Pumps ChatInput with a succeeding upload stub, pastes a real temp PNG
+    /// path so the composer uploads it and renders `[tiny.png]`.
+    Future<void> pumpWithAttachment(WidgetTester tester) async {
+      final dir = Directory.systemTemp.createTempSync('meept-attach-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final image = File('${dir.path}/tiny.png')
+        ..writeAsBytesSync(<int>[137, 80, 78, 71, 13, 10, 26, 10]);
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          child: const ChatInput(sessionId: 'test-session'),
+          agents: testAgents,
+          sdkClient: _SucceedingUploadSdkClient(),
+        ),
+      );
+      await pumpBounded(tester);
+
+      // The detector only reacts to a multi-line paste (3+ lines).
+      await tester.enterText(
+        find.byType(TextField),
+        'look at this\n\n\n${image.path}\n',
+      );
+      // Let the fire-and-forget upload walk its real file IO
+      // (exists -> readAsBytes -> upload -> setState).
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await pumpBounded(tester, frames: 2);
+      }
+      expect(find.text('[tiny.png]'), findsOneWidget);
+    }
+
+    Finder chipFinder() =>
+        find.byKey(const ValueKey('composer-attachment-tiny.png'));
+
+    testWidgets('remove control has button semantics with a remove label', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpWithAttachment(tester);
+
+      final chip = chipFinder();
+      expect(chip, findsOneWidget);
+      final node = tester.getSemantics(chip);
+      expect(node.label, contains('remove tiny.png'));
+      expect(node.flagsCollection.isButton, isTrue);
+      expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      handle.dispose();
+    });
+
+    testWidgets('tapping the attachment chip removes it', (tester) async {
+      await pumpWithAttachment(tester);
+
+      await tester.tap(chipFinder());
+      await pumpBounded(tester);
+
+      expect(find.text('[tiny.png]'), findsNothing);
+      expect(chipFinder(), findsNothing);
+    });
+
+    testWidgets('remove control is keyboard-focusable and Enter removes it', (
+      tester,
+    ) async {
+      await pumpWithAttachment(tester);
+
+      // The InkWell's focus node is the nearest Focus ancestor of its label.
+      Focus.of(tester.element(find.text('[tiny.png]'))).requestFocus();
+      await tester.pump();
+      expect(
+        Focus.of(tester.element(find.text('[tiny.png]'))).hasFocus,
+        isTrue,
+        reason: 'the attachment remove control must be keyboard-focusable',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await pumpBounded(tester);
+
+      expect(find.text('[tiny.png]'), findsNothing);
+      expect(chipFinder(), findsNothing);
+    });
+
+    testWidgets('Space on the focused remove control removes the attachment', (
+      tester,
+    ) async {
+      await pumpWithAttachment(tester);
+
+      Focus.of(tester.element(find.text('[tiny.png]'))).requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await pumpBounded(tester);
+
+      expect(find.text('[tiny.png]'), findsNothing);
+      expect(chipFinder(), findsNothing);
     });
   });
 

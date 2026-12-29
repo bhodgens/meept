@@ -50,7 +50,10 @@ row carries the same rule).
 - **No provider/daemon secrets.** The sidecar holds no LLM keys and no
   dev key; its only credential is the bearer token the CLIENT presents,
   resolved through the `GrantChecker` seam without ever logging it
-  (pairing.go header: code and minted token are "never logged").
+  (pairing.go header: code and minted token are "never logged"). The
+  installation dev key is NOT a sidecar credential: the daemon revokes any
+  legacy dev-key grant at boot, and the GUI presents a daemon-minted,
+  short-lived, board-only token instead (S-04, `kanban.token.mint`).
 - **Loopback default + bind guard.** Default bind `127.0.0.1:8790`
   (`cmd/meept-kanban/main.go:34`). `guardBind` (`main.go:128-140`)
   REFUSES a non-loopback bind without the explicit `-allow-lan` flag and
@@ -102,6 +105,15 @@ the frozen refusal text riding the body (`gateway.go:370-376`).
   deliberate; "a board reachable without auth is an outage waiting to
   happen" (`cmd/meept-kanban/main.go:71-79`). Do not add a default/
   anonymous token.
+- **Short-lived board tokens (S-04).** Token records carry an optional
+  `expires_at` (schema v2; v1 flat files still load, non-expiring).
+  `TokenStore.MintToken(grants, ttl)` mints a 256-bit token with an
+  expiry; expired tokens are unknown (401) and pruned on persist. The
+  daemon exposes `kanban.token.mint` (auth-gated: requires the HTTP
+  API-key marker or a validated identity on ctx; TTL 1h; board grants
+  only) so the GUI never sends the installation dev key over the
+  cleartext loopback lane. Boot calls `revokeKanbanDevKeyToken` to remove
+  any legacy dev-key grant.
 
 ## WS relay: subprotocol echo is load-bearing
 

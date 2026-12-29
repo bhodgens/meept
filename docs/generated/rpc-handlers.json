@@ -591,19 +591,25 @@
     "topic": "kanban.pair.exchange",
     "handler": "func(_ context.Context, params json.RawMessage",
     "file": "internal/daemon/kanban_wiring.go",
-    "line": 297
+    "line": 306
   },
   {
     "topic": "kanban.pair.mint",
     "handler": "func(_ context.Context, params json.RawMessage",
     "file": "internal/daemon/kanban_wiring.go",
-    "line": 279
+    "line": 288
   },
   {
     "topic": "kanban.reconcile.now",
     "handler": "h.handleReconcileNow",
     "file": "internal/rpc/kanban.go",
     "line": 152
+  },
+  {
+    "topic": "kanban.token.mint",
+    "handler": "func(ctx context.Context, params json.RawMessage",
+    "file": "internal/daemon/kanban_wiring.go",
+    "line": 338
   },
   {
     "topic": "ledger.query",

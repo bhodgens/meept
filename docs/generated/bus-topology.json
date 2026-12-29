@@ -230,7 +230,7 @@
       },
       {
         "file": "internal/daemon/components_surfaces.go",
-        "line": 1439,
+        "line": 1450,
         "payload_keys": []
       }
     ],
@@ -1337,7 +1337,7 @@
     "queue.job.deferred_quota": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 3182,
+        "line": 3188,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1369,7 +1369,7 @@
     "queue.job.retry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 3246,
+        "line": 3252,
         "payload_keys": [],
         "via_helper": true
       },
@@ -1500,7 +1500,7 @@
     "routing.telemetry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2110,
+        "line": 2116,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1514,7 +1514,7 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3467,
+        "line": 3473,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1992,17 +1992,17 @@
     "session.store": [
       {
         "file": "internal/session/store_sqlite.go",
-        "line": 1306,
+        "line": 1346,
         "payload_keys": []
       },
       {
         "file": "internal/session/store_sqlite.go",
-        "line": 1553,
+        "line": 1593,
         "payload_keys": []
       },
       {
         "file": "internal/session/store_sqlite.go",
-        "line": 1922,
+        "line": 1984,
         "payload_keys": []
       }
     ],
@@ -2136,7 +2136,7 @@
     "step.review_requested": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2554,
+        "line": 2560,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2253,7 +2253,7 @@
     "task.completed": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2910,
+        "line": 2916,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2311,7 +2311,7 @@
     "task.error": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 3204,
+        "line": 3210,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2357,13 +2357,13 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3115,
+        "line": 3121,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3396,
+        "line": 3402,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2371,7 +2371,7 @@
     "task.filter_retry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2267,
+        "line": 2273,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2394,7 +2394,7 @@
     "task.handoff_created": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 4509,
+        "line": 4515,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2467,7 +2467,7 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3776,
+        "line": 3782,
         "payload_keys": [
           "reason"
         ],
@@ -2503,19 +2503,19 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 2945,
+        "line": 2951,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3432,
+        "line": 3438,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3564,
+        "line": 3570,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2546,7 +2546,7 @@
     "task.review_requested": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2563,
+        "line": 2569,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2560,7 +2560,7 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 2514,
+        "line": 2520,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2574,7 +2574,7 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 2533,
+        "line": 2539,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2633,7 +2633,7 @@
     "task.validation_retry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2411,
+        "line": 2417,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2877,7 +2877,7 @@
     "*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 3653,
+        "line": 3656,
         "subscriber_id": "session.sessionID"
       }
     ],

@@ -50,6 +50,21 @@ tokens through single-use pairing codes. `StaticGrantStore` remains the
 in-process helper (tests, embedding hosts). With no token exchanged yet
 the sidecar authorizes nothing an operator has not granted explicitly.
 
+### Token expiry + board-only mint (S-04)
+
+Token records carry an optional `expires_at` (store schema v2; v1 flat
+files still load and stay non-expiring). An expired token is treated as
+unknown — 401, same as never-issued — and dropped on the next persist.
+`TokenStore.MintToken(grants, ttl)` is the daemon-side entry point used by
+the `kanban.token.mint` RPC (`internal/daemon/kanban_wiring.go`): the
+daemon mints a short-lived (1h `kanbanBoardTokenTTL`), board-only token
+over its authenticated HTTPS channel, the GUI fetches it there, and the
+sidecar only ever sees that token. The installation dev key is NOT a
+sidecar credential: boot revokes any legacy dev-key grant an older build
+seeded (`internal/daemon/kanban_devkey.go`), and the Flutter bridge
+(`ui/flutter_ui/lib/features/kanban/`) never sends it. Loopback traffic is
+still cleartext, but what rides it is board-scoped and expires.
+
 ## Pairing (`POST /api/v1/pair/exchange`)
 
 The sidecar boots with pairing wired: `meept-kanban` loads the
@@ -78,12 +93,18 @@ code comparison; none is invented at the gateway layer.
 
 ## Token transport
 
-`bearerToken()` reads the `Authorization: Bearer <t>` header first, then
+`bearerToken()` reads the `Authorization` header (Bearer scheme) first, then
 the WebSocket subprotocol lane (`bearer.<token>`). The subprotocol lane
 exists because browsers cannot set headers on a WS upgrade. The gateway
-**echoes the offered subprotocol back** in the upgrade response —
-without the echo the browser aborts the connection after accept
+**echoes the offered subprotocol back** in the upgrade response — without
+the echo the browser aborts the connection after accept
 (`TestGateway_WS` pins this with a real gorilla dialer).
+
+The bearer value the gateway accepts from the GUI is a daemon-minted,
+short-lived, board-only token (S-04). The installation dev key is never
+sent on this lane and, after the boot-time revoke, is not a valid sidecar
+token at all. Paired browser tokens (from a single-use code) remain
+long-lived and board-scoped.
 
 ## Event relay
 

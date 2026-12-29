@@ -158,7 +158,7 @@ func TestTokenStore_RoundTripThroughDisk(t *testing.T) {
 func TestTokenStore_RefusesGroupReadableFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, tokenFileName)
-	body, err := json.Marshal(tokenFileRecord{Version: tokenFileSchemaVersion, Tokens: map[string][]string{"tok": {GrantRead}}})
+	body, err := json.Marshal(tokenFileRecord{Version: tokenFileSchemaVersion, Tokens: map[string]tokenEntry{"tok": {Grants: []string{GrantRead}}}})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -401,5 +401,133 @@ func TestTokenStore_PairCodeTTL_DeletedAfterExpiry(t *testing.T) {
 	store.mu.Unlock()
 	if known {
 		t.Fatal("expired code still present after exchange")
+	}
+}
+
+// TestTokenStore_MintTokenGrantsAndExpiry pins the S-04 board-token
+// contract: MintToken issues a fresh 256-bit token carrying exactly the
+// requested board grants, persisting an expiry; after the TTL elapses
+// Grants() treats it as unknown (same 401 as never-issued) and the next
+// persist drops it.
+func TestTokenStore_MintTokenGrantsAndExpiry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kanban", tokenFileName)
+	store, err := NewTokenStore(path)
+	if err != nil {
+		t.Fatalf("NewTokenStore: %v", err)
+	}
+	token, grants, expiresAt, err := store.MintToken([]string{GrantRead, GrantMutate}, 120*time.Millisecond)
+	if err != nil {
+		t.Fatalf("MintToken: %v", err)
+	}
+	if len(token) != tokenBytes*2 {
+		t.Fatalf("token length %d, want %d hex chars", len(token), tokenBytes*2)
+	}
+	if strings.Join(grants, ",") != GrantRead+","+GrantMutate {
+		t.Fatalf("grants = %v", grants)
+	}
+	if !expiresAt.After(time.Now()) || expiresAt.After(time.Now().Add(2*time.Second)) {
+		t.Fatalf("expiresAt = %v, want ~120ms in the future", expiresAt)
+	}
+	got, ok := store.Grants(token)
+	if !ok || strings.Join(got, ",") != GrantRead+","+GrantMutate {
+		t.Fatalf("Grants(minted) = %v,%v", got, ok)
+	}
+
+	// A fresh store sees the persisted entry + expiry (v2 schema).
+	reloaded, err := NewTokenStore(path)
+	if err != nil {
+		t.Fatalf("reload NewTokenStore: %v", err)
+	}
+	if got, ok := reloaded.Grants(token); !ok || len(got) != 2 {
+		t.Fatalf("reloaded Grants(minted) = %v,%v", got, ok)
+	}
+	assertFilePerm(t, path)
+
+	// Wait out the TTL: the token is no longer known.
+	time.Sleep(200 * time.Millisecond)
+	if _, ok := store.Grants(token); ok {
+		t.Fatal("expired minted token still authorized")
+	}
+	// Any write prunes the expired entry from disk.
+	other, _, _, err := store.MintToken([]string{GrantRead}, time.Hour)
+	if err != nil {
+		t.Fatalf("MintToken(other): %v", err)
+	}
+	final, err := NewTokenStore(path)
+	if err != nil {
+		t.Fatalf("final NewTokenStore: %v", err)
+	}
+	if _, ok := final.Grants(token); ok {
+		t.Fatal("expired token survived persist prune on disk")
+	}
+	if _, ok := final.Grants(other); !ok {
+		t.Fatal("fresh minted token missing after prune")
+	}
+
+	// Validation: non-board grants and non-positive TTLs are refused.
+	if _, _, _, err := store.MintToken([]string{"daemon.admin"}, time.Hour); err == nil {
+		t.Fatal("MintToken with non-board grant: expected error")
+	}
+	if _, _, _, err := store.MintToken([]string{GrantRead}, 0); err == nil {
+		t.Fatal("MintToken with zero ttl: expected error")
+	}
+	if _, _, _, err := store.MintToken(nil, time.Hour); err == nil {
+		t.Fatal("MintToken with no grants: expected error")
+	}
+}
+
+// TestTokenStore_MintedTokenVisibleAcrossStores pins the shared-file reload
+// path for short-lived board tokens: the daemon mints directly (no pairing
+// code) and a long-running sidecar sees the token on its next auth check.
+func TestTokenStore_MintedTokenVisibleAcrossStores(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kanban", tokenFileName)
+	sidecar, err := NewTokenStore(path)
+	if err != nil {
+		t.Fatalf("NewTokenStore(sidecar): %v", err)
+	}
+	daemon, err := NewTokenStore(path)
+	if err != nil {
+		t.Fatalf("NewTokenStore(daemon): %v", err)
+	}
+	token, _, _, err := daemon.MintToken([]string{GrantRead, GrantMutate, GrantTakeover}, time.Hour)
+	if err != nil {
+		t.Fatalf("MintToken: %v", err)
+	}
+	grants, ok := sidecar.Grants(token)
+	if !ok || len(grants) != 3 {
+		t.Fatalf("sidecar Grants(minted) = %v,%v", grants, ok)
+	}
+}
+
+// TestTokenStore_LoadsLegacyV1File pins upgrade compatibility: a tokens.json
+// written by the previous build (v1, flat grant arrays) still loads, with
+// its tokens treated as non-expiring.
+func TestTokenStore_LoadsLegacyV1File(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kanban", tokenFileName)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	legacy := `{"version":1,"tokens":{"legacy-paired-token":["board.read","board.mutate"]}}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatalf("write legacy v1 store: %v", err)
+	}
+	store, err := NewTokenStore(path)
+	if err != nil {
+		t.Fatalf("NewTokenStore(v1): %v", err)
+	}
+	grants, ok := store.Grants("legacy-paired-token")
+	if !ok || strings.Join(grants, ",") != GrantRead+","+GrantMutate {
+		t.Fatalf("v1 Grants = %v,%v", grants, ok)
+	}
+	// A write upgrades the file to v2 and keeps the legacy token.
+	if _, _, _, err := store.MintToken([]string{GrantRead}, time.Hour); err != nil {
+		t.Fatalf("MintToken after v1 load: %v", err)
+	}
+	reloaded, err := NewTokenStore(path)
+	if err != nil {
+		t.Fatalf("NewTokenStore(upgraded): %v", err)
+	}
+	if _, ok := reloaded.Grants("legacy-paired-token"); !ok {
+		t.Fatal("v1 token lost on v2 upgrade write")
 	}
 }

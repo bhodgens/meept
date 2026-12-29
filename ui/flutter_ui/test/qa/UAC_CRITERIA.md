@@ -36,8 +36,8 @@ below names its issues and test anchor.
 | S-01 | Injected LLM/tool content never reaches an active render sink: no Html/WebView/url_launcher/Image.network/NetworkImage/Image.file, and every MarkdownBody carries an inert imageBuilder. | COVERED (regression guard; `test/qa/uac_static_criteria_test.dart`) |
 | S-02 | Changing or clearing the API key clears per-session persisted state (input history, chat scroll offset) and live clients present only the new key or none. | COVERED (SEC-3 #512; `test/qa/uac_storage_criteria_test.dart`, `test/features/settings/storage_identity_scoping_test.dart`, `provider_key_rotation_test.dart`) |
 | S-03 | Daemon certificate pinning has unit and pairing-client tests: matching fingerprint accepts, mismatch rejects, non-localhost always rejects, and missing fingerprint fails closed. | COVERED (SEC-2 #511; `test/services/daemon_cert_pinner_test.dart`, `test/services/pairing_http_native_test.dart`) |
-| S-04 | Kanban sidecar transport refuses non-loopback hosts and never offers the dev key outside loopback. | PARTIAL (SEC-1 #510; `test/kanban/kanban_service_test.dart`). Loopback traffic remains cleartext under the sidecar HTTP contract; daemon-minted board token/TLS is the remaining residual. |
-| S-05 | Distribution builds contain no embedded dev key; `make install` uses the clean distribution build. | PARTIAL (SEC-4 #513; `Makefile`, `make check-gui-install-hygiene`). Static guard passes; the local pre-existing `bin/meept_gui.app` still fails the artifact scan until the owner rebuilds with `make build-gui-dist` or removes it. |
+| S-04 | Kanban transport never sends the installation dev key over cleartext; GUI uses a daemon-minted short-lived board-only token obtained over the pinned HTTPS daemon channel (or TLS). | COVERED (SEC-1 #510; `kanban.token.mint` RPC + `TokenStore` v2 expiry/grants, dev-key grant revoked, Flutter minter/cache/refresh; tests in `internal/kanbansvc/`, `internal/daemon/kanban_*`, `test/kanban/kanban_transport_token_test.dart`, `e2e/suites/kanban/kanban_test.go`) |
+| S-05 | Distribution builds contain no embedded dev key; `make install` uses the clean distribution build; the hygiene guard scans `bin`, installed app, and `build/web`. | COVERED (SEC-4 #513; `Makefile` `build-gui-dist` + hardened `check-gui-install-hygiene`; local `build/web` rebuilt clean; installed app carries no dev key) |
 | S-06 | Authenticated error logs never include the bearer token or Authorization header; settings token fields never echo/log the value. | COVERED (T5/T9; `test/features/settings/storage_identity_scoping_test.dart`) |
 | S-07 | Multiuser identity switching yields a fresh client state (no cross-key history/scroll/draft residue). | COVERED (T3/T10; `test/features/settings/storage_identity_scoping_test.dart`, `test/qa/uac_storage_criteria_test.dart`) |
 
@@ -47,12 +47,12 @@ below names its issues and test anchor.
 |---|---|---|
 | U-01 | Every mouse affordance has a keyboard path and a Semantics role/tap action; no hover-only controls (session detail `i`). | COVERED (UX-1 #514; `test/features/home/session_column_wave_a_test.dart`, `session_detail_dialog_test.dart`) |
 | U-02 | Theme law across all of `lib/` (minus `lib/theme/`): no raw Material `Colors.<name>` or `Color.fromARGB/RGBO` values. | COVERED (UX-2 #515; `test/qa/uac_static_criteria_test.dart`, `test/e2e/overwatch_no_hex_test.dart`, `test/theme/typography_theme_test.dart`) |
-| U-03 | Contrast floors are measured on the surface the text sits on (background, surface, surfaceAlt) for built-in and user theme variants. | PARTIAL (UX-3 #516; `test/theme/variants_gate_test.dart`, `test/theme/user_tokens_contrast_test.dart`, `lib/theme/contrast.dart`). Gate and user-token warning policy landed; built-in token hexes stay parity-pinned to Go and the 28 shortfalls are a pinned ledger pending owner decision. |
+| U-03 | Contrast floors are measured on the surface the text sits on (background, surface, surfaceAlt) for built-in and user theme variants. | COVERED (UX-3 #516; option 1 applied: 4.5:1 for textPrimary/textMuted/error/secondary/warning/primary and 3.0:1 UI marks accent/success/info across all three beds; all 10 built-in variants pass with no ledger, 41 failing pairs -> 0; Go/Dart token parity and `test/theme/` gates) |
 | U-04 | Interactive hit targets meet the documented minimum floor, including dialog controls, row info buttons, toggle, and composer chips. | COVERED (UX-4 #517; `session_column_wave_a_test.dart`, `session_detail_dialog_test.dart`, `drawer_tasks_tree_test.dart`, `chat_input_test.dart`, `find_bar_test.dart`, `chat_misc_fixes_test.dart`, `thread_selector_theme_test.dart`) |
 | U-05 | Boolean choices use Switch or a documented control rule; `include lineage` is not a hand-rolled checkbox. | COVERED (UX-5 #518, FQ-15 #508; `test/features/home/lineage_gate_test.dart`, `drawer_tasks_tree_test.dart`) |
 | U-06 | User-authored titles and paths render verbatim, preserving case. | COVERED (UX-6 #519; `test/features/home/session_detail_dialog_test.dart`) |
 | U-07 | Copy gate: lowercase UI strings, hyphens not em-dashes; help-dialog keys all dispatch. | COVERED (UX-9 #522, UX-10 #523; whole-lib copy gate in `test/qa/uac_chat_misc_fixes_test.dart`, `test/qa/shell_navigation_qa_test.dart`) |
-| U-08 | Bare GestureDetector affordances carry Semantics and keyboard handlers; icon-only controls have labels. | COVERED (UX-11 #524, UX-14 #527; `test/qa/uac_chat_misc_fixes_test.dart`, `drawer_tasks_tree_test.dart`; dead ClientPrefsEditor removed under FQ-9) |
+| U-08 | Bare GestureDetector affordances carry Semantics and keyboard handlers; icon-only controls have labels. | COVERED (UX-11 #524, UX-14 #527; `test/qa/uac_chat_misc_fixes_test.dart`, `drawer_tasks_tree_test.dart`, attachment-remove semantics/keyboard tests in `test/features/chat/chat_input_test.dart`; dead ClientPrefsEditor removed under FQ-9) |
 | U-09 | Task/step status is included in semantics labels; typography and borders meet readability floors. | COVERED (UX-12 #525, UX-15 #528; `drawer_tasks_tree_test.dart`, `session_column_wave_a_test.dart`, `session_detail_dialog_test.dart`) |
 | U-10 | Dialog tab roles are valid (no Semantics header around tabs). | COVERED (UX-13 #526; `test/features/home/session_detail_dialog_test.dart`) |
 
@@ -88,5 +88,16 @@ below names its issues and test anchor.
 - `test/e2e/search_flow_test.dart` - search end-to-end flow.
 - Existing pins updated without weakening: `test/features/home/session_column_wave_a_test.dart`, `lineage_gate_test.dart`, `drawer_tasks_tree_test.dart`, `variants_gate_test.dart`, `overwatch_no_hex_test.dart`, `gui_legacy_removal_test.dart`, `tools_*_test.dart`, `shell_navigation_qa_test.dart`.
 
-Remaining owner/residual notes: S-04 loopback cleartext and S-05 stale local app bundle. U-03
-built-in token contrast ledger is pinned pending an owner design decision.
+## Theme surface parity (2026-12-29 review)
+
+GUI and TUI both expose all 10 built-in variants plus valid `~/.meept/theme.json5`
+user variants: GUI settings palette dropdown reads `paletteVariantNames` in
+tokens-file order (widget test opens the menu and selects `sociopath` and a
+user variant); TUI `/theme` picker reads `theme.Registry()` names with scrolling
+reachability. Stale `build/web` (pre-registry fix, offering 3 valid + phantom
+`paper`) was rebuilt with `make gui-web`; stale docs listing 3 variants/18 roles
+were corrected. Installed app carries all 10 themes (no dev key bytes) but
+predates later commits; an owner reinstall is a separate action.
+
+Remaining owner notes: installed macOS app is older than HEAD (reinstall when
+ready). No UAC code/test residuals remain open; #516 closed with option 1.

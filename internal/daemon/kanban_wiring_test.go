@@ -17,17 +17,24 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/bhodgens/meept/internal/bus"
+	commhttp "github.com/bhodgens/meept/internal/comm/http"
 	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/kanban"
+	"github.com/bhodgens/meept/internal/kanbansvc"
 	"github.com/bhodgens/meept/internal/rpc"
+	"github.com/bhodgens/meept/pkg/constants"
 )
 
 // newKanbanWiringHarness builds the minimal Components the wiring reads
@@ -76,6 +83,9 @@ func TestKanbanWiring_DisabledConstructsNothing(t *testing.T) {
 	}
 	if _, callErr := server.CallMethod(context.Background(), "kanban.pair.mint", nil); callErr == nil {
 		t.Fatal("disabled boot must not answer kanban.pair.mint")
+	}
+	if _, callErr := server.CallMethod(context.Background(), "kanban.token.mint", nil); callErr == nil {
+		t.Fatal("disabled boot must not answer kanban.token.mint")
 	}
 }
 
@@ -384,4 +394,113 @@ func TestKanbanWiring_StopDrainsAndClosesStore(t *testing.T) {
 	}
 	// Idempotent: a second stop (nil bundle) is a no-op, not a panic.
 	d.stopKanban()
+}
+
+// TestKanbanWiring_MintBoardTokenRequiresAuthAndIsBoardOnly pins the S-04
+// daemon-side contract for the GUI board token:
+//   - minting is refused without the daemon's HTTP auth marker (bare socket/
+//     background context is NOT an authenticated channel);
+//   - minted through the legacy API-key middleware it returns a fresh token
+//     with exactly the three C5 board grants and a future RFC3339 expiry
+//     within kanbanBoardTokenTTL;
+//   - the token is valid in the shared token store the sidecar reads;
+//   - the installation dev key is not the token and is NOT granted;
+//   - a non-board grant request is rejected (board-only is enforced).
+func TestKanbanWiring_MintBoardTokenRequiresAuthAndIsBoardOnly(t *testing.T) {
+	c, b := newKanbanWiringHarness(t, true)
+	svc, err := wireKanbanServices(c, nil, b, nil)
+	if err != nil {
+		t.Fatalf("enabled wiring: %v", err)
+	}
+	if svc == nil || svc.pairing == nil {
+		t.Fatal("enabled wiring must build the pairing bundle")
+	}
+	kanban.RegisterDefaultReconciler(svc.store, svc.reconciler)
+	t.Cleanup(func() {
+		svc.projector.Stop()
+		kanban.UnregisterDefaultReconciler(svc.store)
+	})
+
+	server := rpc.New(&rpc.Config{SocketPath: filepath.Join(t.TempDir(), "x.sock")}, b, nil)
+	registerKanbanRPC(svc, server, nil)
+
+	// 1. Bare context (no HTTP auth marker): refused.
+	if _, err := server.CallMethod(context.Background(), "kanban.token.mint", nil); err == nil ||
+		!strings.Contains(err.Error(), "authenticated daemon client required") {
+		t.Fatalf("unauthenticated mint err = %v, want authenticated daemon client required", err)
+	}
+
+	// 2. Authenticated through the daemon's HTTP middleware chain.
+	auth := commhttp.NewAPIKeyAuth([]string{"daemon-key"})
+	callThroughAuth := func(params json.RawMessage) (any, error) {
+		var out any
+		var callErr error
+		h := auth.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			out, callErr = server.CallMethod(r.Context(), "kanban.token.mint", params)
+		}))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/bus/call", nil)
+		req.Header.Set("Authorization", "Bearer daemon-key")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		return out, callErr
+	}
+
+	before := time.Now()
+	out, err := callThroughAuth(nil)
+	if err != nil {
+		t.Fatalf("authenticated mint: %v", err)
+	}
+	reply, ok := out.(map[string]any)
+	if !ok {
+		t.Fatalf("mint reply shape = %T, want map", out)
+	}
+	token, _ := reply["token"].(string)
+	if token == "" || len(token) != 64 {
+		t.Fatalf("minted token length = %d, want 64 hex chars", len(token))
+	}
+	gotGrants, _ := reply["grants"].([]string)
+	want := map[string]bool{
+		kanban.GrantBoardRead:     true,
+		kanban.GrantBoardMutate:   true,
+		kanban.GrantBoardTakeover: true,
+	}
+	for _, g := range gotGrants {
+		delete(want, g)
+	}
+	if len(want) != 0 {
+		t.Fatalf("minted grants missing %v (got %v)", want, gotGrants)
+	}
+	expRaw, _ := reply["expires_at"].(string)
+	expiresAt, err := time.Parse(time.RFC3339, expRaw)
+	if err != nil {
+		t.Fatalf("expires_at %q: %v", expRaw, err)
+	}
+	if !expiresAt.After(before) || expiresAt.After(time.Now().Add(kanbanBoardTokenTTL+time.Minute)) {
+		t.Fatalf("expires_at %v outside (now, now+TTL]", expiresAt)
+	}
+
+	// 3. Shared store (the sidecar's view) authorizes the minted token; the
+	// dev key is neither the token nor a granted credential.
+	store, err := kanbansvc.NewTokenStore("")
+	if err != nil {
+		t.Fatalf("open shared token store: %v", err)
+	}
+	held, known := store.Grants(token)
+	if !known || len(held) != 3 {
+		t.Fatalf("shared store Grants(minted) = %v,%v", held, known)
+	}
+	devKey := constants.DevAPIKey()
+	if devKey != "" && token == devKey {
+		t.Fatal("minted board token must not be the installation dev key")
+	}
+	if devKey != "" {
+		if _, devKnown := store.Grants(devKey); devKnown {
+			t.Fatal("installation dev key must not be a valid sidecar credential")
+		}
+	}
+
+	// 4. Non-board grants are refused (board-only contract).
+	if _, err := callThroughAuth(json.RawMessage(`{"grants":["board.read","daemon.admin"]}`)); err == nil ||
+		!strings.Contains(err.Error(), "unknown grant") {
+		t.Fatalf("mint with non-board grant err = %v, want unknown grant", err)
+	}
 }

@@ -57,11 +57,12 @@ boots the board projection (store `$MEEPT_HOME/kanban/board.db`), the `kanban.*`
 RPC, the `kanban_*` tools, and a loopback `meept-kanban` sidecar on
 `127.0.0.1:8790` with no opt-in: the GUI reaches the board through that sidecar,
 so flipping only `enabled` would leave the GUI board unreachable. Before spawn
-the daemon seeds the existing per-installation `$MEEPT_HOME/dev_key` into the
-sidecar token store at `$MEEPT_HOME/kanban/tokens.json` with all three grants
-(`board.read`, `board.mutate`, `board.takeover`), so a default GUI install needs
-no pairing code. No anonymous/default token is introduced and the key is never
-logged.
+the daemon revokes any legacy `$MEEPT_HOME/dev_key` grant from the sidecar token
+store at `$MEEPT_HOME/kanban/tokens.json` (fresh installs have nothing to
+revoke); the GUI mints a short-lived board-only token through the pinned HTTPS
+daemon RPC `kanban.token.mint` and presents only that token to the sidecar, so
+a default GUI install needs no pairing code. No anonymous/default token is
+introduced and auth values are never logged.
 
 These are OPT-OUT knobs: an explicit `enabled=false` (no store, projector, RPC,
 or publishers) and/or `sidecar_enabled=false` (no child process) restores the

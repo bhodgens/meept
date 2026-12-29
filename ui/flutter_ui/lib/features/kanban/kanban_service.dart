@@ -5,7 +5,8 @@
 //   * Paths/verbs/param shapes: internal/kanbansvc/gateway.go `restRoutes`
 //     (C4 map) — reads take query-string params, mutations take a JSON body
 //     (`buildParams`, gateway.go:183).
-//   * Grants/auth: C5 — Authorization: Bearer <token>; the WS lane uses the
+//   * Grants/auth: C5 — Authorization header (Bearer scheme); the WS lane
+//     uses the
 //     Sec-WebSocket-Protocol "bearer.<token>" subprotocol because browsers
 //     cannot set WS headers (gateway.go `wsBearer`/`pickSubprotocol`).
 //   * Error bodies: {"error": msg} for gateway answers and {"rpc", "error"}
@@ -23,19 +24,23 @@
 // No dart:io anywhere (web + desktop shared code). WebSocket transport is
 // injected via [KanbanEventConnector] so tests never touch a real socket.
 //
-// Transport security contract (UAC 2026-12-28 SEC-1):
+// Transport security contract (UAC 2026-12-28 SEC-1, S-04 #510 closed):
 //   * The sidecar gateway has NO TLS (`internal/kanbansvc/AGENTS.md` — TLS
 //     terminates at an operator proxy for remote deployments) and this
-//     bridge cannot pin certs in shared web/desktop code. The bearer token
-//     this service sends IS the installation dev key (full daemon REST +
-//     board authority), so the bridge is restricted to LOOPBACK hosts:
-//     `localhost`, `127.0.0.1`, `::1` (plain http/ws on loopback only).
-//   * A non-loopback host is refused before any request is dialed — REST
-//     calls throw [KanbanConnectionException] and the event stream emits a
-//     linkError without opening a socket. Residual: loopback traffic is
-//     cleartext, so a different OS principal that wins the loopback bind
-//     race could still observe the token; fixing that needs a daemon-minted
-//     board-only token or sidecar TLS (daemon-side work).
+//     bridge cannot pin certs in shared web/desktop code. It sends ONLY a
+//     daemon-minted, short-lived, board-only bearer token — never the
+//     installation dev key (full daemon REST + board authority). The
+//     provider obtains that token from the daemon over the authenticated,
+//     cert-pinned HTTPS channel (`kanban.token.mint`) and this service
+//     caches it, asks for a fresh one before expiry, and retries once on a
+//     401; WebSocket (re)connects re-mint when a previous attempt dropped.
+//   * The bridge is still restricted to LOOPBACK hosts: `localhost`,
+//     `127.0.0.1`, `::1` (plain http/ws on loopback only). A non-loopback
+//     host is refused before any request is dialed — REST calls throw
+//     [KanbanConnectionException] and the event stream emits a linkError
+//     without opening a socket.
+//   * Residual: loopback traffic is cleartext, but the credential on it is
+//     now board-scoped and expires (the dev key never appears on this lane).
 
 import 'dart:async';
 import 'dart:convert';
@@ -100,27 +105,62 @@ Future<KanbanEventSocket> _defaultConnect(
 }
 
 // ---------------------------------------------------------------------------
+// Board-token seam (S-04): daemon-minted, short-lived, board-only credential
+// ---------------------------------------------------------------------------
+
+/// A short-lived bearer token scoped to the three C5 board grants, minted by
+/// the daemon over its authenticated HTTPS channel (`kanban.token.mint`).
+class KanbanBoardToken {
+  const KanbanBoardToken({required this.token, required this.expiresAt});
+
+  final String token;
+  final DateTime expiresAt;
+
+  /// True when the token is within [skew] of expiry (or already expired):
+  /// the bridge mints a fresh one before using it.
+  bool needsRefresh({
+    DateTime? now,
+    Duration skew = const Duration(seconds: 60),
+  }) {
+    final current = now ?? DateTime.now();
+    return !current.isBefore(expiresAt.subtract(skew));
+  }
+}
+
+/// Mints one fresh board-only token over the daemon's pinned channel.
+typedef KanbanBoardTokenMinter = Future<KanbanBoardToken> Function();
+
+// ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
 
 /// REST/WS bridge to the kanban sidecar. One instance per connect config;
-/// the bearer token is injected (pairing/dev-key plumbing lives elsewhere —
-/// this service NEVER guesses credentials). Loopback hosts only: see the
-/// file-header transport contract.
+/// credentials are either a static paired/test [bearerToken] or a
+/// [tokenMinter] (the production path: daemon-minted board-only tokens —
+/// the installation dev key is NEVER passed to this service). Loopback hosts
+/// only: see the file-header transport contract.
 class KanbanService {
   KanbanService({
     required String host,
     int? port,
     String? bearerToken,
+    KanbanBoardTokenMinter? tokenMinter,
+    DateTime Function()? clock,
     String scheme = 'http',
     Dio? dio,
     KanbanEventConnector? eventConnector,
-  }) : baseUri = Uri(
+  }) : assert(
+         tokenMinter == null || bearerToken == null || bearerToken.isEmpty,
+         'pass either a static bearerToken or a tokenMinter, not both',
+       ),
+       baseUri = Uri(
          scheme: scheme,
          host: host,
          port: port ?? defaultSidecarPort,
        ),
        _token = bearerToken,
+       _tokenMinter = tokenMinter,
+       _clock = clock ?? DateTime.now,
        _transportRefusal = _refusalForHost(host),
        _dio =
            dio ??
@@ -167,6 +207,11 @@ class KanbanService {
   final Uri baseUri;
   final Dio _dio;
   final String? _token;
+  final KanbanBoardTokenMinter? _tokenMinter;
+  final DateTime Function() _clock;
+
+  KanbanBoardToken? _mintedToken;
+  Future<KanbanBoardToken>? _mintInFlight;
 
   /// Set when the configured host is not loopback; every transport entry
   /// point checks this before attaching the bearer token or dialing.
@@ -354,7 +399,13 @@ class KanbanService {
   }
 
   void _openEventSocket(StreamController<KanbanBoardEvent> out) {
-    if (_eventsDisposed) return;
+    unawaited(_openEventSocketAsync(out));
+  }
+
+  Future<void> _openEventSocketAsync(
+    StreamController<KanbanBoardEvent> out,
+  ) async {
+    if (_eventsDisposed || out.isClosed) return;
     final refusal = _transportRefusal;
     if (refusal != null) {
       // Never dial a non-loopback host, and never offer the bearer
@@ -362,6 +413,18 @@ class KanbanService {
       out.add(KanbanBoardEvent(const {}, linkError: refusal));
       return;
     }
+    // A reconnect after a drop forces a fresh mint: the previous socket may
+    // have failed because the short-lived board token expired or rotated.
+    String? token;
+    try {
+      token = await _currentToken(forceRefresh: _reconnectAttempts > 0);
+    } catch (e) {
+      if (!_eventsDisposed && !out.isClosed) {
+        _handleEventDrop(out, e);
+      }
+      return;
+    }
+    if (_eventsDisposed || out.isClosed) return;
     final uri = baseUri.replace(
       scheme: baseUri.scheme == 'https' ? 'wss' : 'ws',
       path: eventsPath,
@@ -369,7 +432,7 @@ class KanbanService {
     // C5/C7: token rides the subprotocol lane; the gateway echoes it back
     // (pickSubprotocol) or the browser aborts the upgrade.
     final protocols = <String>[
-      if (_token != null && _token.isNotEmpty) 'bearer.$_token',
+      if (token != null && token.isNotEmpty) 'bearer.$token',
     ];
     unawaited(
       _eventConnector(uri, protocols)
@@ -425,6 +488,9 @@ class KanbanService {
     if (_eventsDisposed || out.isClosed) return;
     unawaited(_eventSocket?.close());
     _eventSocket = null;
+    // Drop the cached board token so the next connect re-mints (covers
+    // rotation and expiry observed as a server-side close).
+    _mintedToken = null;
     final message = error is _SocketClosed ? 'event socket closed' : '$error';
     if (_reconnectAttempts >= _maxReconnectAttempts) {
       out.add(
@@ -453,6 +519,8 @@ class KanbanService {
   Future<void> dispose() async {
     if (_eventsDisposed) return;
     _eventsDisposed = true;
+    _mintedToken = null;
+    _mintInFlight = null;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     final controller = _eventsController;
@@ -473,32 +541,75 @@ class KanbanService {
   // HTTP plumbing + error mapping
   // ------------------------------------------------------------------
 
-  Future<Map<String, dynamic>> _get(
-    String path,
-    Map<String, String> query,
-  ) async {
+  Future<Map<String, dynamic>> _get(String path, Map<String, String> query) =>
+      _send(path, query: query);
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, Object?> body) =>
+      _send(path, body: body);
+
+  /// One authenticated request. When the service was built with a
+  /// [KanbanBoardTokenMinter] the bearer attached here is ALWAYS the freshly
+  /// minted board-only token (never the installation dev key); a 401 on the
+  /// minted lane expires the cache and retries exactly once with a re-mint.
+  Future<Map<String, dynamic>> _send(
+    String path, {
+    Map<String, String>? query,
+    Map<String, Object?>? body,
+  }) async {
     _ensureTransportAllowed();
-    Response<dynamic> resp;
-    try {
-      resp = await _dio.get<dynamic>(path, queryParameters: query);
-    } on DioException catch (e) {
-      throw mapDioError(e);
+    final canRefresh =
+        _tokenMinter != null && (_token == null || _token.isEmpty);
+    for (var attempt = 0; ; attempt++) {
+      final token = await _currentToken(forceRefresh: attempt > 0);
+      final options = (token == null || token.isEmpty)
+          ? null
+          : Options(headers: {'Authorization': 'Bearer $token'});
+      Response<dynamic> resp;
+      try {
+        resp = body != null
+            ? await _dio.post<dynamic>(path, data: body, options: options)
+            : await _dio.get<dynamic>(
+                path,
+                queryParameters: query,
+                options: options,
+              );
+      } on DioException catch (e) {
+        throw mapDioError(e);
+      }
+      final status = resp.statusCode ?? 0;
+      if (status == 401 && attempt == 0 && canRefresh) {
+        _mintedToken = null;
+        continue;
+      }
+      return _checkedBody(resp, path);
     }
-    return _checkedBody(resp, path);
   }
 
-  Future<Map<String, dynamic>> _post(
-    String path,
-    Map<String, Object?> body,
-  ) async {
-    _ensureTransportAllowed();
-    Response<dynamic> resp;
-    try {
-      resp = await _dio.post<dynamic>(path, data: body);
-    } on DioException catch (e) {
-      throw mapDioError(e);
+  /// Current bearer for the sidecar lane: the static token when configured
+  /// (paired browser/test), else the cached daemon-minted board token, minting
+  /// on first use, before expiry, or when [forceRefresh] is set.
+  Future<String?> _currentToken({bool forceRefresh = false}) async {
+    final staticToken = _token;
+    if (staticToken != null && staticToken.isNotEmpty) return staticToken;
+    final minter = _tokenMinter;
+    if (minter == null) return null;
+    if (!forceRefresh) {
+      final cached = _mintedToken;
+      if (cached != null && !cached.needsRefresh(now: _clock())) {
+        return cached.token;
+      }
+      final inflight = _mintInFlight;
+      if (inflight != null) return (await inflight).token;
     }
-    return _checkedBody(resp, path);
+    final future = minter();
+    _mintInFlight = future;
+    try {
+      final fresh = await future;
+      _mintedToken = fresh;
+      return fresh.token;
+    } finally {
+      if (identical(_mintInFlight, future)) _mintInFlight = null;
+    }
   }
 
   /// Loopback-only transport gate: throws before any request is made when
