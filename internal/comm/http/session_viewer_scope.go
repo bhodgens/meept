@@ -11,6 +11,13 @@ package http
 // caller. They now consult this guard first and keep their own
 // missing-session response shape on refusal, so an invisible session stays
 // indistinguishable from an absent one on every route (no existence oracle).
+//
+// The pre-existing session-id reads took the same gap and are filtered the
+// same way (C-03 follow-up): /messages, /tree and /branches answer their
+// route's own missing-session shape (a 200 with an empty payload, because the
+// store answers empty for an unknown id), and PATCH /sessions/{id} (archive /
+// rename) answers its route's 404 through the identical shared call, so the
+// two refusals are one body.
 
 import (
 	"context"

@@ -1030,6 +1030,20 @@ func (s *Server) handleSessionArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Ownership filter (C-03 follow-up): the archive/rename lane reads and
+	// writes a session by id, so it takes the SAME shared
+	// GetSessionViewable call that sessionReadableByViewer and the sibling
+	// GET /sessions/{id} use. The error is taken verbatim rather than
+	// re-worded: this route's missing-session shape is the wrapped
+	// ErrNotFound 404, and a viewer-refused session must produce the
+	// byte-identical body (no existence oracle). A nil viewer (legacy
+	// unauthenticated caller) stays unfiltered, as everywhere else.
+	if _, verr := s.services.Session.GetSessionViewable(r.Context(),
+		services.GetSessionRequest{ID: id}, viewerFromContext(r.Context())); verr != nil {
+		s.handleServiceError(w, verr)
+		return
+	}
+
 	// Strict decoding: reject any field that isn't "archived" or
 	// "description". Both are optional; at least one must be present.
 	var body struct {
@@ -1085,6 +1099,21 @@ func (s *Server) handleSessionMessages(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
+		return
+	}
+	// Ownership filter (C-03 follow-up): the sibling GET /sessions/{id}
+	// resolves through GetSessionViewable, so another owner's messages must
+	// not be readable here. This route's missing-session shape is a 200 with
+	// an empty page (the store answers empty for an unknown id), so the
+	// refusal answers that identical body — an invisible session stays
+	// indistinguishable from an absent one (no existence oracle). Checked
+	// before the query-param parse so a bad `limit` cannot become the oracle
+	// instead.
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeJSON(w, http.StatusOK, map[string]any{
+			"messages": []session.Message{},
+			"total":    0,
+		})
 		return
 	}
 
@@ -2335,6 +2364,16 @@ func (s *Server) handleSessionBranches(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
 		return
 	}
+	// Ownership filter (C-03 follow-up): same viewer filter as the sibling
+	// GET /sessions/{id}. An unknown id answers 200 with an empty branch
+	// list, so the refusal answers that same body (no existence oracle).
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeJSON(w, http.StatusOK, map[string]any{
+			"branches": []session.Branch{},
+			KeyCount:   0,
+		})
+		return
+	}
 
 	branches, err := s.services.Session.ListBranches(r.Context(), services.ListBranchesRequest{
 		ID: id,
@@ -2396,6 +2435,16 @@ func (s *Server) handleSessionTree(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
+		return
+	}
+	// Ownership filter (C-03 follow-up): same viewer filter as the sibling
+	// GET /sessions/{id}. An unknown id answers 200 with an empty node list,
+	// so the refusal answers that same body (no existence oracle).
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeJSON(w, http.StatusOK, map[string]any{
+			"nodes":  []session.TreeNode{},
+			KeyCount: 0,
+		})
 		return
 	}
 

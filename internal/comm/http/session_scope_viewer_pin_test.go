@@ -68,6 +68,20 @@ func scopePinHarness(t *testing.T) (mux *http.ServeMux, ownedID string, exportCa
 		t.Fatalf("CreateForOwner: %v", err)
 	}
 
+	// One message on the owned session gives the /messages, /tree and
+	// /branches pins a real positive control (one message = one tree node =
+	// one "main" branch) instead of an empty body that a blanket deny would
+	// also produce.
+	if err := sessStore.SaveMessages(owned.ID, []session.Message{{
+		Role:      "user",
+		Content:   "owner-only question",
+		EntryType: "message",
+		BranchID:  "main",
+		Timestamp: time.Now().UTC(),
+	}}); err != nil {
+		t.Fatalf("SaveMessages: %v", err)
+	}
+
 	taskReg, err := task.NewRegistry(filepath.Join(dir, "tasks.db"), nil, quiet)
 	if err != nil {
 		t.Fatalf("task registry: %v", err)
