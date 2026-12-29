@@ -111,7 +111,7 @@ func TestRuntimeManager_StartStop_ShortLivedProcess(t *testing.T) {
 		t.Fatalf("RegisterConfig returned error: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 
 	err = mgr.StartAll(ctx)
@@ -264,7 +264,7 @@ func TestRuntimeManager_StopAll_RespectsAutoStop(t *testing.T) {
 		t.Fatalf("fixture error: providers share endpoint %q (issue #213 adoption path)", s1.ProcessGroup)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 
 	if err := mgr.StartAll(ctx); err != nil {
@@ -493,7 +493,7 @@ func TestRuntimeManager_SharedProcess_Merge(t *testing.T) {
 		t.Fatalf("RegisterConfig provider-b: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 
 	if err := mgr.StartAll(ctx); err != nil {
@@ -612,7 +612,7 @@ func TestRuntimeManager_InUseGate_IncludesModel(t *testing.T) {
 
 	mgr.SetModelsInUse(map[string]struct{}{"included-provider/alpha": {}})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 	if err := mgr.StartAll(ctx); err != nil {
 		t.Fatalf("StartAll: %v", err)
@@ -830,7 +830,7 @@ func TestRuntimeManager_StopAll_OneSIGTERMPerEndpoint(t *testing.T) {
 		t.Fatalf("RegisterConfig b: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 	if err := mgr.StartAll(ctx); err != nil {
 		t.Fatalf("StartAll: %v", err)

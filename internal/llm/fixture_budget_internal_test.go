@@ -13,3 +13,8 @@ import "time"
 // Every StartAll call site in this package expects SUCCESS against a healthy
 // endpoint, so a larger budget can never flip an assertion.
 const fixtureSpawnTimeout = 10 * time.Second
+
+// fixtureStartCtx bounds the ctx a fixture hands StartAll/StartProvider; it
+// must exceed fixtureSpawnTimeout so the fixture's declared health budget (not
+// an accidental 5s ctx) decides when a start gives up.
+const fixtureStartCtx = 30 * time.Second

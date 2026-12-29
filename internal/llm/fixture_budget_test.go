@@ -21,3 +21,11 @@ import "time"
 // endpoint, so a larger budget can never flip an assertion — it only stops a
 // slow slice from being reported as a product failure.
 const fixtureSpawnTimeout = 10 * time.Second
+
+// fixtureStartCtx bounds the ctx a fixture hands StartAll/StartProvider. It
+// must EXCEED fixtureSpawnTimeout, otherwise the ctx — not the fixture's
+// declared health budget — decides when the start gives up, and the failure
+// surfaces as "context deadline exceeded" after 5s of a host-wide stall
+// instead of the budget's own verdict. Stop/cleanup contexts stay short: the
+// only thing they bound is a SIGTERM.
+const fixtureStartCtx = 30 * time.Second

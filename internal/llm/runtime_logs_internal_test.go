@@ -674,7 +674,7 @@ func TestRuntimeManager_SharedSpawn_PerModelFanOut(t *testing.T) {
 		t.Fatalf("RegisterConfig b: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 	if err := mgr.StartAll(ctx); err != nil {
 		t.Fatalf("StartAll: %v", err)
