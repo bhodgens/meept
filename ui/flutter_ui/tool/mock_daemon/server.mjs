@@ -378,6 +378,207 @@ function mapJournalEntry(j) {
   };
 }
 
+// Search wire helpers: mirror internal/services/search_service.go. Results
+// carry `type` (not `kind`), relevance, and session_id on message rows; the
+// keyword envelope is {results, count} (KeyCount = "count"), the semantic
+// envelope {results, mode, err}. Scope and mode ("" = word index,
+// "substring" = FTS5 trigram message index) are honored like the daemon.
+function searchTruncate(text) {
+  const s = String(text ?? '');
+  return s.length > 200 ? `${s.slice(0, 200)}...` : s;
+}
+
+function searchClampRelevance(r) {
+  const n = Number(r);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return n > 1 ? 1 : n;
+}
+
+function searchKeywordRelevance(query, title, desc) {
+  const q = String(query ?? '').toLowerCase();
+  if (!q) return 0;
+  const lowerTitle = String(title ?? '').toLowerCase();
+  const lowerDesc = String(desc ?? '').toLowerCase();
+  if (!lowerTitle && !lowerDesc) return 0;
+  let score = 0;
+  if (lowerTitle.includes(q)) {
+    score += 0.8;
+    if (lowerTitle === q) score += 0.2;
+    if (` ${lowerTitle} `.includes(` ${q} `)) score += 0.1;
+  }
+  if (lowerDesc.includes(q)) score += 0.4;
+  return score;
+}
+
+function searchMessageMatches(query, content, substringMode) {
+  const q = String(query ?? '').toLowerCase().trim();
+  if (!q) return false;
+  const lower = String(content ?? '').toLowerCase();
+  if (substringMode) return lower.includes(q);
+  const tokens = lower.split(/[^a-z0-9]+/i).filter(Boolean);
+  const qTokens = q.split(/[^a-z0-9]+/i).filter(Boolean);
+  return qTokens.length > 0 && qTokens.every((t) => tokens.includes(t));
+}
+
+function searchSessions(query) {
+  const out = [];
+  for (const s of state.dataset.sessions || []) {
+    const score = searchKeywordRelevance(query, s.name, s.description);
+    if (score <= 0) continue;
+    const snippet = s.description || s.name || '';
+    out.push({
+      type: 'session',
+      id: s.id,
+      title: s.name || s.id,
+      snippet: searchTruncate(snippet),
+      relevance: score,
+    });
+  }
+  return out;
+}
+
+function searchTasks(query) {
+  const out = [];
+  for (const t of state.dataset.tasks || []) {
+    const score = searchKeywordRelevance(query, t.name, t.description);
+    if (score <= 0) continue;
+    const snippet = t.description || t.name || '';
+    out.push({
+      type: 'task',
+      id: t.id,
+      title: t.name || t.id,
+      snippet: searchTruncate(snippet),
+      relevance: score,
+    });
+  }
+  return out;
+}
+
+function searchMemories(query) {
+  const out = [];
+  for (const m of state.dataset.memory || []) {
+    const title = m.category || m.type || m.kind || 'memory';
+    const content = m.content || '';
+    const score = searchKeywordRelevance(query, title, content);
+    if (score <= 0) continue;
+    out.push({
+      type: 'memory',
+      id: m.id,
+      title,
+      snippet: searchTruncate(content),
+      relevance: searchClampRelevance(m.relevance_score ?? m.score ?? score),
+    });
+  }
+  return out;
+}
+
+function searchPlans(query) {
+  const out = [];
+  for (const p of state.dataset.plans || []) {
+    const score = searchKeywordRelevance(query, p.title, p.description);
+    if (score <= 0) continue;
+    const snippet = p.description || p.title || '';
+    out.push({
+      type: 'plan',
+      id: p.id,
+      title: p.title || p.id,
+      snippet: searchTruncate(snippet),
+      relevance: score,
+    });
+  }
+  return out;
+}
+
+function searchMessageLane(query, substringMode, limit) {
+  const out = [];
+  for (const s of state.sessions || []) {
+    for (const m of messagesFor(s.id)) {
+      if (!searchMessageMatches(query, m.content, substringMode)) continue;
+      out.push({
+        type: 'message',
+        id: `${s.id}:${m.id}`,
+        title: m.role || 'message',
+        snippet: searchTruncate(m.content || ''),
+        relevance: substringMode ? 0.6 : 0.5,
+        session_id: s.id,
+      });
+      if (limit > 0 && out.length >= limit) break;
+    }
+    if (limit > 0 && out.length >= limit) break;
+  }
+  return out;
+}
+
+function finalizeSearchResults(results, limit) {
+  const byKey = new Map();
+  for (const r of results) {
+    const key = `${r.type}:${r.id}`;
+    const existing = byKey.get(key);
+    if (!existing || r.relevance > existing.relevance) byKey.set(key, r);
+  }
+  const out = [...byKey.values()].sort((a, b) => {
+    if (a.relevance !== b.relevance) return b.relevance - a.relevance;
+    return a.type < b.type ? -1 : a.type > b.type ? 1 : 0;
+  });
+  return limit > 0 && out.length > limit ? out.slice(0, limit) : out;
+}
+
+function searchLimit(body) {
+  const n = Number(body.limit);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 20;
+}
+
+function searchKeyword(body) {
+  const query = String(body.query ?? body.q ?? '');
+  const scope = String(body.scope ?? '') || 'all';
+  const limit = searchLimit(body);
+  const substringMode = body.mode === 'substring';
+  const results = [];
+  if (scope === 'all' || scope === 'sessions') {
+    results.push(...searchSessions(query));
+  }
+  // Substring mode adds the message lane; the default word search stays
+  // metadata-only, mirroring SearchService.Search.
+  if (
+    substringMode &&
+    scope !== 'tasks' &&
+    scope !== 'memories' &&
+    scope !== 'plans'
+  ) {
+    results.push(...searchMessageLane(query, true, limit));
+  }
+  if (scope === 'all' || scope === 'tasks') results.push(...searchTasks(query));
+  if (scope === 'all' || scope === 'memories') results.push(...searchMemories(query));
+  if (scope === 'all' || scope === 'plans') results.push(...searchPlans(query));
+  return finalizeSearchResults(results, limit);
+}
+
+function searchSemanticResponse(body) {
+  const query = String(body.query ?? body.q ?? '');
+  const origScope = String(body.scope ?? '') || 'all';
+  // "sessions" and "messages" both map to the session message store
+  // (search_service.go SearchSemantic); keep origScope for the metadata lane.
+  const scope = origScope === 'sessions' ? 'messages' : origScope;
+  const limit = searchLimit(body);
+  const substringMode = body.mode === 'substring';
+  // The mock has no embedding provider, so the honest daemon-equivalent
+  // response mode is the keyword fallback (or substring when asked).
+  const mode = substringMode ? 'substring' : 'keyword';
+  const results = [];
+  if (scope === 'all' || scope === 'messages') {
+    results.push(...searchMessageLane(query, substringMode, limit));
+    if (origScope === 'all' || origScope === 'sessions') {
+      results.push(...searchSessions(query));
+    }
+  }
+  if (scope === 'all' || scope === 'memories') {
+    results.push(...searchMemories(query));
+  }
+  if (scope === 'all' || scope === 'tasks') results.push(...searchTasks(query));
+  if (scope === 'all' || scope === 'plans') results.push(...searchPlans(query));
+  return { results: finalizeSearchResults(results, limit), mode, err: '' };
+}
+
 function canonicalActivityRecords() {
   return (state.dataset.activity?.recent || []).map(mapActivityRecord);
 }
@@ -928,14 +1129,21 @@ async function route(req, res) {
   }
   if (m === 'POST' && p === '/api/v1/search') {
     const body = await readBody(req);
-    const q = String(body.query || body.q || '');
-    const results = (state.dataset.sessions || [])
-      .filter((s) => q === '' || JSON.stringify(s).toLowerCase().includes(q.toLowerCase()))
-      .map((s) => ({ kind: 'session', id: s.id, title: s.description || s.name, snippet: s.description || '' }));
-    return writeJson(res, 200, { results, total: results.length }, req);
+    const query = String(body.query ?? body.q ?? '');
+    if (!query) {
+      return writeJson(res, 400, { error: 'invalid input: query is required' }, req);
+    }
+    const results = searchKeyword(body);
+    return writeJson(res, 200, { results, count: results.length }, req);
   }
   if (m === 'POST' && p === '/api/v1/search/semantic') {
-    return writeJson(res, 200, { results: [], total: 0 }, req);
+    const body = await readBody(req);
+    const query = String(body.query ?? body.q ?? '');
+    if (!query) {
+      return writeJson(res, 400, { error: 'invalid input: query is required' }, req);
+    }
+    const resp = searchSemanticResponse(body);
+    return writeJson(res, 200, { results: resp.results, mode: resp.mode, err: resp.err }, req);
   }
   if (m === 'GET' && p === '/api/v1/executions') {
     return writeJson(res, 200, { runs: [], total: 0 }, req);

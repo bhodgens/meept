@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/queue/queue_detail.dart';
 import 'package:meept_ui/features/queue/queue_list.dart';
 import 'package:meept_ui/features/queue/queue_tab.dart';
+import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/services/websocket_service.dart';
 
 // ===== SdkApiClient stubs =====
 
@@ -64,10 +68,43 @@ class _FailingQueueSdkClient extends SdkApiClient {
   }
 }
 
-Widget _wrap(List<Override> overrides) {
+/// Minimal SDK stub for the jobProvider fallback poll wired by QueueTab.
+class _StubJobSdk extends SdkApiClient {
+  _StubJobSdk() : super(host: 'localhost', port: 65452);
+
+  int listJobsCalls = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> listJobs({String? agentId}) async {
+    listJobsCalls++;
+    return const [];
+  }
+
+  @override
+  Future<Map<String, dynamic>> getQueueStats() async => {'queue_depth': 0};
+}
+
+/// Disconnected WebSocket stub so JobNotifier arms its 15s fallback poll
+/// without opening a real socket.
+class _SilentWebSocket extends WebSocketService {
+  _SilentWebSocket() : super(host: 'localhost', port: 65452);
+
+  @override
+  bool get isConnected => false;
+
+  @override
+  Stream<Map<String, dynamic>> subscribeToJobs() =>
+      const Stream<Map<String, dynamic>>.empty();
+}
+
+Widget _wrap(List<Override> overrides, {Widget child = const QueueTab()}) {
   return ProviderScope(
-    overrides: overrides,
-    child: const MaterialApp(home: Scaffold(body: QueueTab())),
+    overrides: [
+      sdkClientProvider.overrideWith((_) => _StubJobSdk()),
+      websocketProvider.overrideWith((_) => _SilentWebSocket()),
+      ...overrides,
+    ],
+    child: MaterialApp(home: Scaffold(body: child)),
   );
 }
 
@@ -191,6 +228,109 @@ void main() {
 
       expect(find.text('job-f'), findsOneWidget);
       expect(find.text('job-p'), findsNothing);
+    });
+  });
+
+  group('QueueTab job polling lifecycle (FQ-12)', () {
+    testWidgets('mount activates the jobProvider poll and dispose pauses it', (
+      tester,
+    ) async {
+      final sdk = _StubJobSdk();
+      late JobNotifier notifier;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sdkClientProvider.overrideWith((_) => sdk),
+            websocketProvider.overrideWith((_) => _SilentWebSocket()),
+            jobProvider.overrideWith((_) {
+              notifier = JobNotifier(
+                sdkClient: sdk,
+                websocket: _SilentWebSocket(),
+              );
+              return notifier;
+            }),
+            queueViewProvider.overrideWith(
+              (ref) => QueueViewController(_QueueSdkClient([])),
+            ),
+          ],
+          child: const MaterialApp(home: Scaffold(body: QueueTab())),
+        ),
+      );
+      await tester.pump();
+      expect(notifier.isPollingActive, isTrue);
+      expect(sdk.listJobsCalls, 1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(notifier.isPollingActive, isFalse);
+
+      await tester.pump(const Duration(seconds: 45));
+      expect(
+        sdk.listJobsCalls,
+        1,
+        reason: 'a disposed host must not tick the 15s fallback poll',
+      );
+    });
+
+    testWidgets('hidden Visibility host stays paused; reveal resumes polling', (
+      tester,
+    ) async {
+      final sdk = _StubJobSdk();
+      late JobNotifier notifier;
+      final visible = ValueNotifier<bool>(false);
+      addTearDown(visible.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sdkClientProvider.overrideWith((_) => sdk),
+            websocketProvider.overrideWith((_) => _SilentWebSocket()),
+            jobProvider.overrideWith((_) {
+              notifier = JobNotifier(
+                sdkClient: sdk,
+                websocket: _SilentWebSocket(),
+              );
+              return notifier;
+            }),
+            queueViewProvider.overrideWith(
+              (ref) => QueueViewController(_QueueSdkClient([])),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: visible,
+                builder: (_, value, __) => Visibility(
+                  visible: value,
+                  maintainState: true,
+                  child: const QueueTab(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(notifier.isPollingActive, isFalse);
+      final callsWhileHidden = sdk.listJobsCalls;
+      expect(callsWhileHidden, 1, reason: 'only the construction load ran');
+
+      await tester.pump(const Duration(seconds: 45));
+      expect(
+        sdk.listJobsCalls,
+        callsWhileHidden,
+        reason: 'hidden host must not tick the 15s fallback poll',
+      );
+
+      visible.value = true;
+      await tester.pump();
+      await tester.pump();
+      expect(notifier.isPollingActive, isTrue);
+      expect(sdk.listJobsCalls, greaterThan(callsWhileHidden));
+      final callsOnReveal = sdk.listJobsCalls;
+
+      await tester.pump(const Duration(seconds: 15));
+      expect(sdk.listJobsCalls, callsOnReveal + 1);
     });
   });
 

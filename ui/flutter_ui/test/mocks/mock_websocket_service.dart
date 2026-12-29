@@ -22,21 +22,22 @@ class MockWebSocketService extends WebSocketService {
 
   @override
   Stream<Map<String, dynamic>> subscribeToChat(String sessionId) =>
-      Stream.empty();
+      const Stream.empty();
 
   @override
-  Stream<Map<String, dynamic>> subscribeToJobs() => Stream.empty();
+  Stream<Map<String, dynamic>> subscribeToJobs() => const Stream.empty();
 
   @override
-  Stream<Map<String, dynamic>> subscribeToMetrics() => Stream.empty();
+  Stream<Map<String, dynamic>> subscribeToMetrics() => const Stream.empty();
 
   @override
-  Stream<Map<String, dynamic>> subscribeToPlans() => Stream.empty();
+  Stream<Map<String, dynamic>> subscribeToPlans() => const Stream.empty();
 
   @override
   Stream<Map<String, dynamic>> subscribeToAgentProgress(String sessionId) =>
-      Stream.empty();
+      const Stream.empty();
 
   @override
-  Stream<Map<String, dynamic>> subscribeToSessionTitles() => Stream.empty();
+  Stream<Map<String, dynamic>> subscribeToSessionTitles() =>
+      const Stream.empty();
 }

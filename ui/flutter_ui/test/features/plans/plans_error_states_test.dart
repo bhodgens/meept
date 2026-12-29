@@ -266,6 +266,29 @@ void main() {
     });
   });
 
+  group('UX-4 plans topbar/retry hit targets', () {
+    testWidgets('retry button and topbar dropdowns are >= 44px tall', (
+      tester,
+    ) async {
+      final client = _PlansStubClient(failPlanCalls: 1);
+      await _pump(tester, client);
+
+      for (final key in [
+        'plans-totals-retry',
+        'plans-project-dropdown',
+        'plans-state-filter',
+      ]) {
+        final finder = find.byKey(ValueKey(key));
+        expect(finder, findsOneWidget, reason: key);
+        expect(
+          tester.getSize(finder).height,
+          greaterThanOrEqualTo(44),
+          reason: '$key must meet the 44px hit-target floor',
+        );
+      }
+    });
+  });
+
   group('E-5: the closed project dropdown renders the project NAME', () {
     testWidgets('a UUID project id never appears in the closed button', (
       tester,

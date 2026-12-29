@@ -9,22 +9,15 @@ import '../../providers/tool_exit_guard.dart';
 /// every menu pick is what makes the shared tool-panel back control (and
 /// esc) always return to chat: the panel replaces `/`, so `exitToolPanel`
 /// can go straight back.
-const Map<String, String> toolRoutePaths = {
-  'search': '/tools/search',
-  'branches': '/tools/branches',
-  'skills': '/tools/skills',
-  'memory': '/tools/memory',
-  'memory-review': '/tools/memory-review',
-  'reflection': '/tools/reflection',
-  'changes': '/tools/changes',
-  'prompts': '/tools/prompts',
+///
+/// 2026-12-28 (issue #498 / FQ-5): DERIVED from [kToolEntries] so a directory
+/// tool's id and route have ONE definition (previously `memory-review` and
+/// `users` were duplicated by hand and drifted). Only `settings` (rail-only,
+/// deliberately not a directory entry) is added here; kanban is a distinct
+/// `/kanban` route carried by its directory entry and [routeOnlyTools].
+final Map<String, String> toolRoutePaths = {
+  for (final entry in kToolEntries) entry.id: entry.route,
   'settings': '/settings',
-  'calendar': '/tools/calendar',
-  'metrics': '/tools/metrics',
-  'voice': '/tools/voice',
-  // Kanban is a distinct /kanban route, not a /tools/* panel. It is offered
-  // by the menu through routeOnlyTools and routed by openToolFromMenu.
-  'kanban': '/kanban',
 };
 
 /// Route path for [toolName], or null when the tool has no route.
@@ -91,10 +84,15 @@ class ToolEntry {
 /// The tool directory groups in mockup display order.
 const List<String> kToolGroupOrder = ['recall', 'work', 'observe', 'board'];
 
-/// The 11 tools in the directory, in mockup display order.
+/// The tools in the directory, in mockup display order.
 ///
-/// Settings stays on the rail only and is deliberately absent. Every route
-/// resolves through [toolRouteFor] (the single route resolver).
+/// AMENDED 2026-12-28 (issue #498 / FQ-5): `users` added to the observe group
+/// (it was palette-route-only, missing from every tool map). The count is
+/// pinned by test/features/home/tools_directory_test.dart; it is deliberately
+/// not written here so a future append cannot leave a stale number behind
+/// (issue #509 / FQ-16). Settings stays on the rail only and is deliberately
+/// absent. Every route resolves through [toolRouteFor] (the single route
+/// resolver).
 const List<ToolEntry> kToolEntries = [
   ToolEntry(
     id: 'memory',
@@ -187,6 +185,17 @@ const List<ToolEntry> kToolEntries = [
     icon: Icons.graphic_eq,
     route: '/tools/voice',
   ),
+  // Issue #498 (FQ-5): users awareness was reachable only from the palette's
+  // `u` row; it is a directory tool, a route-resolver entry and a toolPanelFor
+  // panel like memory-review.
+  ToolEntry(
+    id: 'users',
+    label: 'users',
+    description: 'multi-user awareness and status',
+    group: 'observe',
+    icon: Icons.people_alt_outlined,
+    route: '/tools/users',
+  ),
   ToolEntry(
     id: 'kanban',
     label: 'kanban',
@@ -205,40 +214,21 @@ ToolEntry? toolEntryFor(String toolId) {
   return null;
 }
 
-/// Tool panels that have implementations, in menu display order.
-///
-/// Every entry here renders the shared tool-panel chrome. Full-screen routes
-/// that are not /tools/* panels belong in [routeOnlyTools] so this contract
-/// stays unchanged.
-const Map<String, IconData> knownTools = {
-  'memory': Icons.memory,
-  // Issue #355 (QA-33): memory review is a tool panel again - it has a
-  // registered route (/tools/memory-review), shared ToolPanelShell chrome,
-  // and the palette's `v` row navigates to it instead of a raw page push.
-  'memory-review': Icons.fact_check_outlined,
-  'changes': Icons.compare_arrows,
-  'skills': Icons.auto_awesome,
-  'reflection': Icons.self_improvement,
-  'calendar': Icons.calendar_today,
-  'metrics': Icons.insights,
-  'prompts': Icons.edit_note,
-  'voice': Icons.graphic_eq,
-  'settings': Icons.settings,
-};
-
-/// Tool names offered by the menu, in display order.
-///
-/// Pins exactly the tool panels that render the shared back control. Entries
-/// that are full-screen routes (rather than tool panels) belong in
-/// [routeOnlyTools] so this contract stays unchanged.
-List<String> get knownToolNames => knownTools.keys.toList();
+// 2026-12-28 (issue #503 / FQ-10): the `knownTools`/`knownToolNames` map was
+// deleted. It documented itself as "tool panels that have implementations" but
+// omitted `search` and `branches`, and had no production consumer: every
+// reader was a test pinning a list nothing rendered. The live sources of truth
+// are now [kToolEntries] (directory + icon + order), [toolRoutePaths] (route
+// resolver) and `toolPanelFor` (tools_hub.dart). See
+// test/features/home/tools_directory_test.dart for the completeness assertion
+// that replaced the pinned map.
 
 /// Menu entries that are distinct routes, not /tools/* panels.
 ///
 /// Kanban is a standalone /kanban board (TUI parity: key `b`) and does not
-/// render the shared tool-panel chrome, so it must not be counted as a
-/// known tool. It still opens through the same resolver ([openToolFromMenu])
-/// as every other entry.
+/// render the shared tool-panel chrome, so it is excluded from the tool-panel
+/// chrome assertion. It still opens through the same resolver
+/// ([openToolFromMenu]) as every other entry and has a directory entry.
 const Map<String, IconData> routeOnlyTools = {'kanban': Icons.view_kanban};
 
 /// Route-only menu entry names, in display order (for tests and callers).

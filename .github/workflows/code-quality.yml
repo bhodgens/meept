@@ -338,6 +338,11 @@ jobs:
         with:
           channel: stable
 
+      # Analyzer gate (#529 / #538): warnings AND infos are failures, so a
+      # lint regression cannot ride along with a green Dart test run.
+      - name: Run flutter analyze
+        run: make flutter-analyze
+
       - name: Run the gui-flows e2e suite
         run: make e2e-affected-area AREA=gui-flows
 

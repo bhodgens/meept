@@ -2,9 +2,6 @@
 //
 // 2026-12-27 fixwave 22 (settings lane). Each group names the issue it pins:
 //   #341 tui-only client config keys marked disabled with a hint,
-//   #342 legacy SettingsPanel raw meept.json5 save refreshes sibling editors,
-//   #343 legacy panel dead STT fields removed, token storage calls guarded,
-//        client_prefs_editor rolls choice values back on a failed save,
 //   #344 background rows use the hub dirty model with save-bar retry/discard,
 //   #345 connection rows carry dirty state and guard exit/section switches,
 //   #346 a partial orchestrator payload hydrates daemon defaults, clean,
@@ -13,17 +10,13 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_form_builder/flutter_form_builder.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/core/client_config_parse.dart';
-import 'package:meept_ui/features/settings/main_config_editor.dart';
-import 'package:meept_ui/features/settings/orchestrator_config_editor.dart';
 import 'package:meept_ui/features/settings/settings_client_sections.dart';
 import 'package:meept_ui/features/settings/settings_daemon_sections.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/features/settings/settings_model.dart';
-import 'package:meept_ui/features/settings/settings_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/tool_exit_guard.dart';
 import 'package:meept_ui/services/sdk_client.dart';
@@ -296,10 +289,6 @@ Future<void> _enterVisible(
   await tester.pumpAndSettle();
 }
 
-Finder _orchField(String label) => find.byWidgetPredicate(
-  (w) => w is TextField && w.decoration?.labelText == label,
-);
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -451,114 +440,6 @@ void main() {
         }
       }
       expect(client.patches, isEmpty);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // #342 - legacy panel main-config save refreshes sibling editors
-  // -------------------------------------------------------------------------
-  group('#342 legacy panel sibling refresh', () {
-    testWidgets('saving meept.json5 updates the mounted orchestrator and users '
-        'editors', (tester) async {
-      tester.view.physicalSize = const Size(1200, 5000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-      final client = _FixClient();
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [sdkClientProvider.overrideWithValue(client)],
-          child: const MaterialApp(
-            home: Scaffold(body: SizedBox(width: 1100, child: SettingsPanel())),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byType(OrchestratorConfigEditor), findsOneWidget);
-      final orchStateBefore = tester.state(
-        find.byType(OrchestratorConfigEditor),
-      );
-      expect(
-        tester.widget<TextField>(_orchField('max plan steps')).controller?.text,
-        '12',
-      );
-      expect(find.text('multi-user: off'), findsOneWidget);
-
-      // Switch the panel to the raw meept.json5 editor and save a file that
-      // changes both the orchestrator block and multiuser.enabled.
-      await tester.tap(find.text('meept.json5'));
-      await tester.pumpAndSettle();
-      final next = jsonEncode(<String, dynamic>{
-        'log_level': 'debug',
-        'multiuser': {'enabled': true},
-        'orchestrator': {'max_plan_steps': 25},
-      });
-      await tester.enterText(find.byKey(mainConfigTextKey), next);
-      await tester.pump();
-      await tester.tap(find.byKey(mainConfigSaveKey));
-      await tester.pumpAndSettle();
-
-      // Same mounted editor state: the refresh is a reload, not a remount.
-      expect(
-        identical(
-          tester.state(find.byType(OrchestratorConfigEditor)),
-          orchStateBefore,
-        ),
-        isTrue,
-      );
-      expect(
-        tester.widget<TextField>(_orchField('max plan steps')).controller?.text,
-        '25',
-      );
-      expect(find.text('multi-user: on'), findsOneWidget);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // #343 - legacy remnants
-  // -------------------------------------------------------------------------
-  group('#343 legacy panel remnants', () {
-    testWidgets('dead speech-to-text controls are gone and token storage '
-        'failures are guarded', (tester) async {
-      tester.view.physicalSize = const Size(1200, 5000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-      final client = _FixClient();
-
-      // A throwing keychain read must not crash the panel (issue #343).
-      _throwOnSecureRead = true;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [sdkClientProvider.overrideWithValue(client)],
-          child: const MaterialApp(
-            home: Scaffold(body: SizedBox(width: 1100, child: SettingsPanel())),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('connection'), findsOneWidget);
-      // Dead STT fields from the retired form section are gone.
-      expect(find.text('speech-to-text'), findsNothing);
-      expect(find.text('auto-send'), findsNothing);
-      expect(find.text('stt_enabled'), findsNothing);
-      _throwOnSecureRead = false;
-
-      // A throwing keychain write shows a snackbar instead of throwing.
-      _failSecureWrites = true;
-      final tokenField = find.byWidgetPredicate(
-        (w) => w is FormBuilderTextField && w.name == SettingsFields.apiKey,
-      );
-      await tester.ensureVisible(tokenField);
-      await tester.pumpAndSettle();
-      await tester.enterText(tokenField, 'valid-token-1234');
-      await tester.pump();
-      final saveToken = find.widgetWithText(ElevatedButton, 'save token');
-      await tester.ensureVisible(saveToken);
-      await tester.pumpAndSettle();
-      await tester.tap(saveToken);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('could not save token:'), findsOneWidget);
-      _failSecureWrites = false;
     });
   });
 

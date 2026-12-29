@@ -51,10 +51,13 @@ abstract class CyberpunkTypography {
     fontSize: 13,
   );
 
+  // No hard-coded colour: bodySmall used to carry `Colors.grey` (#9E9E9E),
+  // which measured ~2.5:1 on the light `sociopath` variant and overrode the
+  // widget theme's text colour. Leaving `color` null lets the Material text
+  // theme merge its brightness-appropriate / palette text colour in (UX-2).
   static const TextStyle bodySmall = TextStyle(
     fontFamily: primaryFont,
     fontSize: 11,
-    color: Colors.grey,
   );
 
   static const TextStyle label = TextStyle(

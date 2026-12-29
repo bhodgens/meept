@@ -3,53 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/chat/chat_message_list.dart';
 import 'package:meept_ui/providers/chat_provider.dart';
-import 'package:meept_ui/providers/tts_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 import '../../mocks/mock_websocket_service.dart';
+import '../../mocks/fake_tts_notifier.dart';
 
 class _StubSdkClient extends SdkApiClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 }
 
 class _StubWebSocket extends MockWebSocketService {}
-
-class _StubTtsNotifier extends StateNotifier<TtsState> implements TtsNotifier {
-  _StubTtsNotifier() : super(TtsState.idle);
-  @override
-  Future<bool> initialize() async => true;
-  @override
-  Future<void> speak(String text) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setVolume(double volume) async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<void> setPitch(double pitch) async {}
-  @override
-  Future<void> setVoice(String voiceName) async {}
-  @override
-  Future<List<Map<String, dynamic>>> getVoices() async => [];
-  @override
-  Future<void> setEnabled(bool value) async {}
-  @override
-  Future<void> setBehaviorSettings({
-    required bool interrupt,
-    required bool queue,
-    int? maxQueueSize,
-  }) async {}
-  @override
-  Future<void> toggleTts() async {}
-  @override
-  bool get enabled => false;
-  @override
-  bool get isAvailable => false;
-  @override
-  bool get isSpeaking => false;
-  double get volume => 1.0;
-}
 
 class _TestChatNotifier extends ChatNotifier {
   _TestChatNotifier({
@@ -70,7 +33,7 @@ Widget _buildTestApp({required Widget child}) {
         (ref) => _TestChatNotifier(
           sdkClient: _StubSdkClient(),
           websocket: _StubWebSocket(),
-          ttsNotifier: _StubTtsNotifier(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 'test-session',
         ),
       ),
@@ -100,7 +63,7 @@ void main() {
             final notifier = _TestChatNotifier(
               sdkClient: _StubSdkClient(),
               websocket: _StubWebSocket(),
-              ttsNotifier: _StubTtsNotifier(),
+              ttsNotifier: FakeTtsNotifier(),
               sessionId: 'test-session',
             );
             return notifier;
@@ -156,7 +119,7 @@ void main() {
           startedAt: DateTime.now(),
           lastProgressAt: DateTime.now(),
           status: PendingTurnStatus.stalled,
-          progressText: 'no progress for 120s — task may still be running',
+          progressText: 'no progress for 120s - task may still be running',
         ),
         'turn-p': PendingTurn(
           turnId: 'turn-p',
@@ -166,7 +129,7 @@ void main() {
           lastProgressAt: DateTime.now(),
           status: PendingTurnStatus.parked,
           progressText:
-              'waiting for provider quota — will resume automatically',
+              'waiting for provider quota - will resume automatically',
         ),
       },
       isAgentProcessing: true,
@@ -176,11 +139,11 @@ void main() {
 
     expect(find.byType(PendingTurnIndicator), findsNWidgets(2));
     expect(
-      find.text('no progress for 120s — task may still be running'),
+      find.text('no progress for 120s - task may still be running'),
       findsOneWidget,
     );
     expect(
-      find.text('waiting for provider quota — will resume automatically'),
+      find.text('waiting for provider quota - will resume automatically'),
       findsOneWidget,
     );
   });

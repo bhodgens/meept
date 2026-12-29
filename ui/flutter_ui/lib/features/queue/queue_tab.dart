@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/providers.dart' show sdkClientProvider;
+import '../../providers/job_provider.dart';
 import '../../services/sdk_client.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
@@ -230,12 +231,55 @@ class QueueTab extends ConsumerStatefulWidget {
 }
 
 class _QueueTabState extends ConsumerState<QueueTab> {
+  /// Held notifier instance (not `ref` in dispose — flutter_riverpod 2.x
+  /// asserts not-disposed inside every ref member during teardown).
+  JobNotifier? _jobNotifier;
+  bool? _jobActive;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       ref.read(queueViewProvider.notifier).load();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncJobPolling();
+  }
+
+  /// FQ-12 (#505): the shared jobProvider is not autoDispose, so the queue
+  /// tab gates its 15s fallback poll on real visibility + mount lifetime
+  /// (same Visibility.of pattern as agents_list_tab / metrics_panel). Hosts
+  /// that keep the tab alive while hidden (IndexedStack) report hidden via
+  /// Visibility.of; the main window unmounts inactive sections and dispose
+  /// pauses the poll. With no Visibility ancestor (bare widget tests)
+  /// Visibility.of returns true, so a direct mount polls as before.
+  void _syncJobPolling() {
+    if (!mounted) return;
+    final visible = Visibility.of(context);
+    if (visible == _jobActive) return;
+    _jobActive = visible;
+    // Deferred past the frame: activating the job provider runs its fetch
+    // and timer setup, which must not touch provider state during build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final notifier = ref.read(jobProvider.notifier);
+      _jobNotifier = notifier;
+      notifier.setActive(visible);
+    });
+  }
+
+  @override
+  void dispose() {
+    // Pause, don't kill: the notifier may outlive this widget (other hosts),
+    // and re-entry should show cached jobs instantly.
+    _jobNotifier?.setActive(false);
+    _jobNotifier = null;
+    super.dispose();
   }
 
   @override

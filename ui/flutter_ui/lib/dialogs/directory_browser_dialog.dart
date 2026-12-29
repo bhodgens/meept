@@ -123,7 +123,7 @@ class _DirectoryBrowserDialogState
           tooltip: 'parent directory',
           iconSize: 16,
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
         ),
         const SizedBox(width: 8),
         // Current path
@@ -154,7 +154,7 @@ class _DirectoryBrowserDialogState
           tooltip: 'refresh',
           iconSize: 16,
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
         ),
       ],
     );

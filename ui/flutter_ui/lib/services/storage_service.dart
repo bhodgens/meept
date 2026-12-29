@@ -23,6 +23,61 @@ class StorageService {
   FlutterSecureStorage? _secureStorage;
   String? _cachedApiKey;
 
+  /// Revision bumped whenever the active credential changes (set/clear).
+  ///
+  /// Identity-scoped local state (per-session input history, scroll offsets)
+  /// is cleared on every bump; in-memory caches (SessionHistoryStore) and
+  /// provider-held clients compare this counter to know they are stale
+  /// (SEC-3).
+  int _identityRevision = 0;
+
+  /// Monotonic credential revision; see [_identityRevision].
+  int get identityRevision => _identityRevision;
+
+  final List<void Function()> _identityListeners = [];
+
+  /// Register a callback fired after the credential revision bumps.
+  void addIdentityListener(void Function() listener) {
+    _identityListeners.add(listener);
+  }
+
+  /// Unregister a callback added with [addIdentityListener].
+  void removeIdentityListener(void Function() listener) {
+    _identityListeners.remove(listener);
+  }
+
+  void _notifyIdentityChanged() {
+    _identityRevision++;
+    for (final listener in List<void Function()>.of(_identityListeners)) {
+      try {
+        listener();
+      } catch (e) {
+        debugPrint('[warn] identity listener failed: $e');
+      }
+    }
+  }
+
+  /// Drop every per-session piece of local state (typed input history and
+  /// remembered scroll offsets) so a new identity on the same install cannot
+  /// recall the previous identity's prompts (SEC-3).
+  Future<void> _clearIdentityScopedState() async {
+    final prefs = _prefs;
+    if (prefs != null) {
+      final doomed = prefs
+          .getKeys()
+          .where(
+            (k) =>
+                k.startsWith(_inputHistoryPrefix) ||
+                k.startsWith(_chatScrollPrefPrefix),
+          )
+          .toList();
+      for (final key in doomed) {
+        await prefs.remove(key);
+      }
+    }
+    _notifyIdentityChanged();
+  }
+
   /// Whether [init] has been called and [_prefs] is populated.
   bool get isInitialized => _prefs != null;
 
@@ -142,6 +197,8 @@ class StorageService {
   /// so platforms/browsers without a keychain keep the token and the caller
   /// still reports the degraded write.
   Future<void> setApiKey(String key) async {
+    final previous =
+        _prefs?.getString(AppConstants.apiKeyPref) ?? _cachedApiKey;
     _cachedApiKey = key;
     Object? secureError;
     try {
@@ -151,10 +208,14 @@ class StorageService {
       secureError = e;
     }
     await _prefs?.setString(AppConstants.apiKeyPref, key);
+    if (previous != key) {
+      await _clearIdentityScopedState();
+    }
     if (secureError != null) throw secureError;
   }
 
-  /// Remove API key from both storage backends.
+  /// Remove API key from both storage backends and clear per-session local
+  /// state tied to the previous identity (SEC-3).
   Future<void> clearApiKey() async {
     _cachedApiKey = null;
     try {
@@ -163,6 +224,7 @@ class StorageService {
       debugPrint('[warn] secure storage delete failed: $e');
     }
     await _prefs?.remove(AppConstants.apiKeyPref);
+    await _clearIdentityScopedState();
   }
 
   // ------ Theme ------
@@ -373,8 +435,11 @@ class StorageService {
   }
 
   Future<bool> clearAll() async {
+    _cachedApiKey = null;
     await _secureStorage?.deleteAll();
-    return await _prefs?.clear() ?? false;
+    final cleared = await _prefs?.clear() ?? false;
+    _notifyIdentityChanged();
+    return cleared;
   }
 
   bool containsKey(String key) => _prefs?.containsKey(key) ?? false;

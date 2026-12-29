@@ -21,6 +21,9 @@ import 'new_employee_dialog.dart';
 /// seam so widget tests never hit the network.
 final voiceServiceProvider = Provider<VoiceServiceContract>((ref) {
   final storage = ref.watch(storageProvider);
+  // SEC-3 (#512): rebuild the client when the API key rotates or clears so a
+  // captured bearer token never outlives the credential it came from.
+  ref.watch(storageIdentityRevisionProvider);
   final service = VoiceService.fromDefaults(storage: storage);
   ref.onDispose(service.dispose);
   return service;
@@ -30,18 +33,28 @@ final voiceServiceProvider = Provider<VoiceServiceContract>((ref) {
 /// (overview | calls | sessions | goals) on the right, plus the
 /// '+ new employee' modal launcher.
 class AgentsListTab extends ConsumerStatefulWidget {
-  const AgentsListTab({super.key});
+  const AgentsListTab({super.key, this.debugOnBuild});
+
+  /// Test seam (FQ-14): called on every build of the tab so widget tests can
+  /// pin that an unchanged voice poll does not schedule a rebuild.
+  @visibleForTesting
+  final VoidCallback? debugOnBuild;
 
   @override
   ConsumerState<AgentsListTab> createState() => _AgentsListTabState();
 }
 
 class _AgentsListTabState extends ConsumerState<AgentsListTab> {
+  static const Duration _voicePollInterval = Duration(seconds: 2);
+
   String? _selectedId;
   String _dashTab = 'overview';
 
   Timer? _voiceTimer;
+  bool _voicePollingActive = false;
+  bool _voiceRefreshInFlight = false;
   List<VoiceSessionRow> _liveCalls = const [];
+  String? _voiceCallsError;
 
   List<EmployeeGoal> _goals = const [];
   bool _goalsLoading = false;
@@ -54,34 +67,96 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(agentProvider.notifier).loadAgents();
-      _refreshLiveCalls();
     });
-    _voiceTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      _refreshLiveCalls();
-    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncVoicePolling();
   }
 
   @override
   void dispose() {
     _voiceTimer?.cancel();
     _voiceTimer = null;
+    _voicePollingActive = false;
     super.dispose();
   }
 
-  Future<void> _refreshLiveCalls() async {
-    final service = ref.read(voiceServiceProvider);
-    List<VoiceSessionRow> rows;
-    try {
-      rows = await service.status();
-    } catch (_) {
-      return;
-    }
+  /// Drives the 2s live-call poll from this tab's real visibility (FQ-3).
+  /// Hosts that keep the tab alive while hidden (IndexedStack) wrap the
+  /// child in Visibility, so `Visibility.of` reports the hidden state and
+  /// the timer + requests stay cold until the tab is actually shown. With
+  /// no Visibility ancestor (bare-mounted widget tests) it returns true.
+  void _syncVoicePolling() {
     if (!mounted) return;
-    setState(() {
-      _liveCalls = rows
+    final visible = Visibility.of(context);
+    if (visible == _voicePollingActive) return;
+    _voicePollingActive = visible;
+    _voiceTimer?.cancel();
+    _voiceTimer = null;
+    if (!visible) return;
+    _refreshLiveCalls();
+    _voiceTimer = Timer.periodic(_voicePollInterval, (_) {
+      _refreshLiveCalls();
+    });
+  }
+
+  /// Fetches live voice calls once. Single-flight (a tick that lands while
+  /// the previous `status()` is still open is dropped) and change-gated
+  /// (identical rows or an unchanged error never schedule a rebuild). A
+  /// failed fetch flips to an explicit unavailable state instead of leaving
+  /// `_liveCalls` empty, which the calls tab used to render as "no calls".
+  Future<void> _refreshLiveCalls() async {
+    if (_voiceRefreshInFlight || !mounted) return;
+    _voiceRefreshInFlight = true;
+    try {
+      final rows = await ref.read(voiceServiceProvider).status();
+      if (!mounted) return;
+      final next = rows
           .where((r) => r.employeeId.isNotEmpty)
           .toList(growable: false);
-    });
+      if (_voiceCallsError == null && _sameVoiceRows(_liveCalls, next)) {
+        return;
+      }
+      setState(() {
+        _liveCalls = next;
+        _voiceCallsError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final message = e.toString();
+      if (_voiceCallsError == message && _liveCalls.isEmpty) return;
+      setState(() {
+        _liveCalls = const [];
+        _voiceCallsError = message;
+      });
+    } finally {
+      _voiceRefreshInFlight = false;
+    }
+  }
+
+  /// Field-wise comparison of two live-call snapshots. [VoiceSessionRow] has
+  /// no value equality, so every 2s poll would otherwise hand setState a
+  /// fresh list instance and rebuild the whole roster + dashboard.
+  static bool _sameVoiceRows(List<VoiceSessionRow> a, List<VoiceSessionRow> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i];
+      final y = b[i];
+      if (x.callId != y.callId ||
+          x.employeeId != y.employeeId ||
+          x.targetName != y.targetName ||
+          x.targetDisplay != y.targetDisplay ||
+          x.target != y.target ||
+          x.sinceRfc3339 != y.sinceRfc3339 ||
+          x.leg != y.leg) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<void> _loadGoals(String employeeId) async {
@@ -100,6 +175,7 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
       setState(() {
         _goals = goals;
         _goalsLoading = false;
+        _goalsError = null;
       });
     } catch (e) {
       if (!mounted || _goalsForId != employeeId) return;
@@ -154,6 +230,7 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
 
   @override
   Widget build(BuildContext context) {
+    widget.debugOnBuild?.call();
     final palette = CyberpunkColors.active;
     final agentState = ref.watch(agentProvider);
     final sessions = ref.watch(sessionProvider).sessions;
@@ -305,7 +382,6 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
       default:
         content = _buildOverviewTab(palette, agent, sessions, liveCalls);
     }
-
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -413,7 +489,8 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
   ) {
     final cost = '\$${(agent.dailyCostCents / 100).toStringAsFixed(2)}';
     final goalsReady = _goalsForId == agent.id && !_goalsLoading;
-    final goalsHealthy = goalsReady
+    final goalsFailed = goalsReady && _goalsError != null;
+    final goalsHealthy = goalsReady && !goalsFailed
         ? _goals.where((g) => g.health == 'healthy').length
         : 0;
     final recent = _sessionsIncludingVoiceFor(
@@ -432,7 +509,12 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
                 key: const ValueKey('agent-overview-now'),
                 palette: palette,
                 heading: 'now',
-                child: _nowContent(palette, agent, liveCalls),
+                child: _nowContent(
+                  palette,
+                  agent,
+                  liveCalls,
+                  voiceUnavailable: _voiceCallsError != null,
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -453,10 +535,16 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      goalsReady
+                      goalsFailed
+                          ? 'goals unavailable'
+                          : goalsReady
                           ? '$goalsHealthy goals healthy'
                           : 'loading goals…',
-                      style: TextStyle(fontSize: 10, color: palette.textMuted),
+                      key: const ValueKey('agent-overview-goals-status'),
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: goalsFailed ? palette.error : palette.textMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -553,8 +641,16 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
   Widget _nowContent(
     AppPalette palette,
     Agent agent,
-    List<VoiceSessionRow> liveCalls,
-  ) {
+    List<VoiceSessionRow> liveCalls, {
+    bool voiceUnavailable = false,
+  }) {
+    if (voiceUnavailable) {
+      return Text(
+        'voice status unavailable',
+        key: const ValueKey('agent-now-unavailable'),
+        style: TextStyle(fontSize: 12, color: palette.error),
+      );
+    }
     if (liveCalls.isNotEmpty) {
       final row = liveCalls.first;
       return Column(
@@ -603,25 +699,43 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
     List<VoiceSessionRow> liveCalls,
     List<Session> voiceSessions,
   ) {
-    final remaining = List<Session>.from(voiceSessions);
+    // FQ-3: a failed status fetch is an explicit unavailable state, never
+    // the old catch-and-return that rendered the empty "no calls" branch.
+    if (_voiceCallsError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'voice status unavailable',
+            key: const ValueKey('agent-calls-unavailable'),
+            style: TextStyle(fontSize: 11, color: palette.error),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _voiceCallsError!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 10, color: palette.textMuted),
+          ),
+        ],
+      );
+    }
     final cards = <Widget>[];
+    // FQ-14: a live VoiceSessionRow carries no session id, so there is no
+    // proven association between a live call and an ended voice session.
+    // The old positional pairing (i-th live call -> i-th session) could
+    // open an unrelated session; live cards no longer offer "open call".
     for (final row in liveCalls) {
-      Session? session;
-      if (remaining.isNotEmpty) {
-        session = remaining.removeAt(0);
-      }
       cards.add(
         _LiveCallCard(
           key: ValueKey('agent-call-card-live-${row.callId}'),
           palette: palette,
           row: row,
-          session: session,
-          onOpen: session == null ? null : () => _openSession(session!),
           onHangUp: () => _hangUp(row.callId),
         ),
       );
     }
-    for (final session in remaining) {
+    for (final session in voiceSessions) {
       cards.add(
         _EndedCallCard(
           key: ValueKey('agent-call-card-session-${session.id}'),
@@ -700,9 +814,22 @@ class _AgentsListTabState extends ConsumerState<AgentsListTab> {
       );
     }
     if (_goalsError != null) {
-      return Text(
-        _goalsError!,
-        style: CyberpunkTypography.bodySmall.copyWith(color: palette.error),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'goals unavailable',
+            key: const ValueKey('agent-goals-unavailable'),
+            style: CyberpunkTypography.bodySmall.copyWith(color: palette.error),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _goalsError!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 10, color: palette.textMuted),
+          ),
+        ],
       );
     }
     if (_goals.isEmpty) {
@@ -1148,23 +1275,17 @@ class _LiveCallCard extends StatelessWidget {
     super.key,
     required this.palette,
     required this.row,
-    required this.session,
-    required this.onOpen,
     required this.onHangUp,
   });
 
   final AppPalette palette;
   final VoiceSessionRow row;
-  final Session? session;
-  final VoidCallback? onOpen;
   final VoidCallback onHangUp;
 
   @override
   Widget build(BuildContext context) {
-    final title = (session != null && session!.title.isNotEmpty)
-        ? session!.title
-        : '${row.leg.isEmpty ? 'voice' : row.leg} call · ${row.displayTarget}';
-    final meta = session == null ? 'live now' : _sessionMeta(session!);
+    final title =
+        '${row.leg.isEmpty ? 'voice' : row.leg} call · ${row.displayTarget}';
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
@@ -1194,7 +1315,7 @@ class _LiveCallCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                meta,
+                'live now',
                 style: TextStyle(fontSize: 10, color: palette.textMuted),
               ),
             ],
@@ -1211,14 +1332,6 @@ class _LiveCallCard extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              if (onOpen != null)
-                _MiniButton(
-                  key: ValueKey('agent-call-open-${row.callId}'),
-                  label: 'open call',
-                  palette: palette,
-                  onTap: onOpen,
-                ),
-              if (onOpen != null) const SizedBox(width: 6),
               _MiniButton(
                 key: ValueKey('agent-call-hangup-${row.callId}'),
                 label: 'hang up',

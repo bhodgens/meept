@@ -17,10 +17,10 @@ import 'package:meept_ui/features/chat/chat_message_list.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/models/ws_events.dart';
 import 'package:meept_ui/providers/chat_provider.dart';
-import 'package:meept_ui/providers/tts_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 import '../mocks/mock_websocket_service.dart';
+import '../mocks/fake_tts_notifier.dart';
 
 /// Gate on a single page request; complete with true to throw.
 class _Gate {
@@ -170,43 +170,6 @@ class _ScriptedWebSocket extends MockWebSocketService {
   }
 }
 
-class _NoopTts extends StateNotifier<TtsState> implements TtsNotifier {
-  _NoopTts() : super(TtsState.idle);
-  @override
-  Future<bool> initialize() async => true;
-  @override
-  Future<void> speak(String text) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setVolume(double volume) async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<void> setPitch(double pitch) async {}
-  @override
-  Future<void> setVoice(String voiceName) async {}
-  @override
-  Future<List<Map<String, dynamic>>> getVoices() async => [];
-  @override
-  Future<void> setEnabled(bool value) async {}
-  @override
-  Future<void> setBehaviorSettings({
-    required bool interrupt,
-    required bool queue,
-    int? maxQueueSize,
-  }) async {}
-  @override
-  Future<void> toggleTts() async {}
-  @override
-  bool get enabled => false;
-  @override
-  bool get isAvailable => false;
-  @override
-  bool get isSpeaking => false;
-  double get volume => 1.0;
-}
-
 /// ChatNotifier with a no-op loadMessages so widget tests drive state.
 class _StaticChatNotifier extends ChatNotifier {
   _StaticChatNotifier({
@@ -242,7 +205,7 @@ void main() {
         final notifier = ChatNotifier(
           sdkClient: client,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 's1',
         );
         await _settle();
@@ -272,7 +235,7 @@ void main() {
       final notifier = ChatNotifier(
         sdkClient: client,
         websocket: ws,
-        ttsNotifier: _NoopTts(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 's1',
       );
       await _settle();
@@ -312,7 +275,7 @@ void main() {
       final notifier = ChatNotifier(
         sdkClient: client,
         websocket: ws,
-        ttsNotifier: _NoopTts(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 's1',
       );
       await _settle();
@@ -349,7 +312,7 @@ void main() {
         final notifier = ChatNotifier(
           sdkClient: client,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 's1',
         );
         await _settle();
@@ -372,7 +335,7 @@ void main() {
       final notifier = ChatNotifier(
         sdkClient: client,
         websocket: ws,
-        ttsNotifier: _NoopTts(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 's1',
       );
       await _settle();
@@ -402,7 +365,7 @@ void main() {
         final notifier = ChatNotifier(
           sdkClient: client,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 's1',
         );
         await _settle();
@@ -436,7 +399,7 @@ void main() {
       final notifier = ChatNotifier(
         sdkClient: client,
         websocket: ws,
-        ttsNotifier: _NoopTts(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 's1',
       );
       await _flush();
@@ -474,7 +437,7 @@ void main() {
         final notifier = ChatNotifier(
           sdkClient: client,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 's1',
         );
         await _flush();
@@ -509,7 +472,7 @@ void main() {
         final notifier = ChatNotifier(
           sdkClient: client,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 's1',
         );
         await _flush();
@@ -538,7 +501,7 @@ void main() {
       final notifier = ChatNotifier(
         sdkClient: client,
         websocket: ws,
-        ttsNotifier: _NoopTts(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 's1',
       );
       await _flush();
@@ -633,7 +596,7 @@ void main() {
         final notifier = ChatNotifier(
           sdkClient: client,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 's1',
         );
         gate.completer.complete(true);
@@ -661,7 +624,7 @@ void main() {
       final notifier = ChatNotifier(
         sdkClient: client,
         websocket: ws,
-        ttsNotifier: _NoopTts(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 's1',
       );
       await _flush();
@@ -714,7 +677,7 @@ void main() {
         final notifier = ChatNotifier(
           sdkClient: client,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 's1',
         );
         await _flush();
@@ -764,7 +727,7 @@ void main() {
         final notifier = ChatNotifier(
           sdkClient: client,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 's1',
         );
         await _flush();
@@ -825,7 +788,7 @@ void main() {
         final notifier = ChatNotifier(
           sdkClient: client,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 's1',
         );
         await _flush();
@@ -871,7 +834,7 @@ void main() {
         final notifier = ChatNotifier(
           sdkClient: client,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 's1',
         );
         await _flush();
@@ -926,7 +889,7 @@ void main() {
               (ref) => _StaticChatNotifier(
                 sdkClient: _ScriptedSdkClient(),
                 websocket: _ScriptedWebSocket(),
-                ttsNotifier: _NoopTts(),
+                ttsNotifier: FakeTtsNotifier(),
                 sessionId: 'session-a',
               ),
             ),
@@ -934,7 +897,7 @@ void main() {
               (ref) => _StaticChatNotifier(
                 sdkClient: _ScriptedSdkClient(),
                 websocket: _ScriptedWebSocket(),
-                ttsNotifier: _NoopTts(),
+                ttsNotifier: FakeTtsNotifier(),
                 sessionId: 'session-b',
               ),
             ),
@@ -1019,7 +982,7 @@ void main() {
       final notifier = ChatNotifier(
         sdkClient: client,
         websocket: ws,
-        ttsNotifier: _NoopTts(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 's1',
       );
       await _flush();

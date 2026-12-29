@@ -1,4 +1,7 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meept_ui/models/session.dart';
@@ -237,4 +240,35 @@ void main() {
     expect(findSpanText('pending changes'), findsNothing);
     expect(findSpanText('claims to review'), findsNothing);
   });
+
+  testWidgets(
+    'connection indicator is a button with a keyboard path to the dialog',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(_wrapNoSession(tab: 0));
+      await tester.pump();
+
+      final connection = find.byKey(const ValueKey('status-bar-connection'));
+      expect(connection, findsOneWidget);
+      final node = tester.getSemantics(connection);
+      final data = node.getSemanticsData();
+      expect(data.label, contains('connection status'));
+      expect(node.flagsCollection.isButton, isTrue);
+      expect(data.hasAction(SemanticsAction.tap), isTrue);
+      handle.dispose();
+
+      Focus.of(
+        tester.element(
+          find.descendant(of: connection, matching: find.byType(Text)).first,
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('connection'), findsOneWidget);
+    },
+  );
 }

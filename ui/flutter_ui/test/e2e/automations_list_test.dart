@@ -579,7 +579,7 @@ void main() {
       final adapter = _SchedulerAdapter(jobs: []);
       await _pumpTab(tester, adapter);
       expect(
-        find.text('no automations yet — create one via the scheduler'),
+        find.text('no automations yet - create one via the scheduler'),
         findsOneWidget,
       );
     });

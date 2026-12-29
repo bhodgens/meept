@@ -1,0 +1,624 @@
+// UAC 2026-12-28 FQ-3 / FQ-4 / FQ-14 regression pins for AgentsListTab.
+//
+// FQ-3  live voice status poll: visibility-gated, single-flight,
+//       change-gated, and a failed fetch renders an explicit unavailable
+//       state instead of the "no calls" empty branch.
+// FQ-4  a failed employee-goals fetch must not render "0 goals healthy"
+//       on the overview, and the error clears once a fetch succeeds.
+// FQ-14 live calls carry no session id on the wire, so the calls tab must
+//       not pair them to ended voice sessions by list index; identical
+//       poll rows must not schedule a rebuild.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:meept_ui/features/agents/agents_list_tab.dart';
+import 'package:meept_ui/models/api_models.dart';
+import 'package:meept_ui/providers/providers.dart';
+import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/services/session_notifier.dart';
+import 'package:meept_ui/services/voice_service.dart';
+
+import '../../mocks/mock_websocket_service.dart';
+
+class _FakeSdkClient implements SdkApiClient {
+  _FakeSdkClient({required this.roster, this.goals = const {}});
+
+  List<Map<String, dynamic>> roster;
+  final Map<String, List<Map<String, dynamic>>> goals;
+
+  /// Employee ids whose goals fetch fails with a 500.
+  final Set<String> failingGoalIds = {};
+  int rosterFetches = 0;
+
+  @override
+  Future<Map<String, dynamic>> getAgentsRoster() async {
+    rosterFetches++;
+    return <String, dynamic>{'agents': roster};
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> listAgents() async => roster;
+
+  @override
+  Future<List<Map<String, dynamic>>> listEmployeeGoals(
+    String employeeId,
+  ) async {
+    if (failingGoalIds.contains(employeeId)) {
+      throw SdkApiException(message: 'goals fetch failed', statusCode: 500);
+    }
+    return goals[employeeId] ?? const [];
+  }
+
+  @override
+  Future<Map<String, dynamic>> getExecutionRuns({
+    String? agentId,
+    int? limit,
+    String? since,
+  }) async => <String, dynamic>{'runs': const [], 'total': 0};
+
+  @override
+  Future<Map<String, dynamic>> getExecutionHistogram(String agentId) async =>
+      <String, dynamic>{'cells': const []};
+
+  @override
+  Future<Map<String, dynamic>> createEmployee(Map<String, dynamic> body) async {
+    return <String, dynamic>{'id': body['id'], 'status': 'hired'};
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeVoiceService implements VoiceServiceContract {
+  _FakeVoiceService({List<VoiceSessionRow>? rows}) : rows = rows ?? const [];
+
+  List<VoiceSessionRow> rows;
+  Object? statusError;
+
+  /// When true, every `status()` call returns a fresh pending [Completer]
+  /// that the test resolves by hand (single-flight / change-gate pins).
+  bool holdStatus = false;
+  int statusCalls = 0;
+  final List<Completer<List<VoiceSessionRow>>> held = [];
+  final List<String> endedCalls = [];
+
+  @override
+  Future<List<VoiceSessionRow>> status() {
+    statusCalls++;
+    if (holdStatus) {
+      final completer = Completer<List<VoiceSessionRow>>();
+      held.add(completer);
+      return completer.future;
+    }
+    final error = statusError;
+    if (error != null) {
+      return Future<List<VoiceSessionRow>>.error(error);
+    }
+    return Future<List<VoiceSessionRow>>.value(rows);
+  }
+
+  @override
+  Future<bool> end(String callId) async {
+    endedCalls.add(callId);
+    rows = rows.where((r) => r.callId != callId).toList(growable: false);
+    return true;
+  }
+
+  @override
+  Future<VoiceLocalOpenResult> open(String employeeId, String label) =>
+      throw UnimplementedError();
+
+  @override
+  Future<VoiceLocalEventsResult> events(String callId, {int? limit}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<String> mainConfigRaw() async => '';
+}
+
+VoiceSessionRow _voiceRow(
+  String callId, {
+  String employeeId = 'eve',
+  String? display,
+}) {
+  final target = display ?? 'local:$employeeId';
+  return VoiceSessionRow(
+    callId: callId,
+    employeeId: employeeId,
+    target: target,
+    targetDisplay: target,
+    sinceRfc3339: '2026-12-28T10:00:00Z',
+    leg: 'local',
+  );
+}
+
+Map<String, dynamic> _rosterRow({
+  required String id,
+  required String name,
+  required String type,
+  String status = 'idle',
+  int activeCount = 0,
+  int dailyCostCents = 0,
+  String role = '',
+  String description = '',
+}) {
+  return <String, dynamic>{
+    'id': id,
+    'name': name,
+    'type': type,
+    'status': status,
+    'active_count': activeCount,
+    'daily_cost_cents': dailyCostCents,
+    'role': role,
+    'description': description,
+  };
+}
+
+final _roster = <Map<String, dynamic>>[
+  _rosterRow(
+    id: 'eve',
+    name: 'Eve',
+    type: 'employee',
+    status: 'running',
+    activeCount: 1,
+    dailyCostCents: 42,
+    role: 'Secretary',
+    description: 'keeps the owner day on track',
+  ),
+  _rosterRow(
+    id: 'rex',
+    name: 'Rex',
+    type: 'employee',
+    status: 'idle',
+    dailyCostCents: 10,
+    role: 'Researcher',
+    description: 'reads the web',
+  ),
+];
+
+List<Session> _sessions() {
+  final now = DateTime.now();
+  return [
+    Session(
+      id: 's-voice',
+      title: 'inbound call · +1 605 555 0100',
+      createdAt: now.subtract(const Duration(minutes: 10)),
+      lastActivity: now.subtract(const Duration(minutes: 5)),
+      origin: 'voice',
+      employeeId: 'eve',
+      messageCount: 4,
+    ),
+    Session(
+      id: 's-voice-old',
+      title: 'outbound call · +1 605 555 0199',
+      createdAt: now.subtract(const Duration(minutes: 50)),
+      lastActivity: now.subtract(const Duration(minutes: 45)),
+      origin: 'voice',
+      employeeId: 'eve',
+      messageCount: 2,
+    ),
+    Session(
+      id: 's-voice-rex',
+      title: 'outbound call · +1 605 555 0123',
+      createdAt: now.subtract(const Duration(minutes: 40)),
+      lastActivity: now.subtract(const Duration(minutes: 35)),
+      origin: 'voice',
+      employeeId: 'rex',
+      messageCount: 6,
+    ),
+    Session(
+      id: 's-chat',
+      title: 'standing chat',
+      createdAt: now.subtract(const Duration(minutes: 30)),
+      lastActivity: now.subtract(const Duration(minutes: 25)),
+      origin: 'employee',
+      employeeId: 'eve',
+      messageCount: 2,
+    ),
+  ];
+}
+
+Map<String, List<Map<String, dynamic>>> _goals() => {
+  'eve': [
+    {
+      'id': 'goal-1',
+      'title': 'keep the owner day on track',
+      'health': 'healthy',
+      'active_plan_id': 'plan-1',
+      'gate': {'command': 'make test'},
+    },
+  ],
+  'rex': [
+    {
+      'id': 'goal-2',
+      'title': 'ship the weekly report',
+      'health': 'healthy',
+      'active_plan_id': 'plan-2',
+    },
+  ],
+};
+
+class _Harness {
+  _Harness({
+    required this.client,
+    required this.voice,
+    required this.container,
+  });
+
+  final _FakeSdkClient client;
+  final _FakeVoiceService voice;
+  final ProviderContainer container;
+}
+
+ProviderContainer _containerFor(
+  _FakeSdkClient client,
+  _FakeVoiceService voice,
+) {
+  final container = ProviderContainer(
+    overrides: [
+      sdkClientProvider.overrideWithValue(client),
+      voiceServiceProvider.overrideWithValue(voice),
+      websocketProvider.overrideWithValue(MockWebSocketService()),
+      sessionProvider.overrideWith(
+        (ref) => SessionNotifier(
+          sdkClient: client,
+          websocket: MockWebSocketService(),
+        ),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  container.read(sessionProvider.notifier).updateSessions(_sessions());
+  return container;
+}
+
+Future<_Harness> _pumpTab(
+  WidgetTester tester, {
+  _FakeSdkClient? client,
+  _FakeVoiceService? voice,
+  VoidCallback? onBuild,
+}) async {
+  tester.view.physicalSize = const Size(1400, 1000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  final fakeClient = client ?? _FakeSdkClient(roster: _roster, goals: _goals());
+  final fakeVoice = voice ?? _FakeVoiceService();
+  final container = _containerFor(fakeClient, fakeVoice);
+
+  final router = GoRouter(
+    initialLocation: '/agents',
+    routes: [
+      GoRoute(
+        path: '/agents',
+        builder: (context, state) =>
+            Scaffold(body: AgentsListTab(debugOnBuild: onBuild)),
+      ),
+      GoRoute(
+        path: '/',
+        builder: (context, state) => const Scaffold(body: Text('chat home')),
+      ),
+    ],
+  );
+
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(routerConfig: router),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 50));
+  return _Harness(client: fakeClient, voice: fakeVoice, container: container);
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 50));
+}
+
+Future<void> _unmount(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('FQ-3 voice status poll', () {
+    testWidgets('voice status failure renders an explicit unavailable state', (
+      tester,
+    ) async {
+      final voice = _FakeVoiceService()
+        ..statusError = const VoiceServiceException(
+          message: 'voice: local leg is disabled',
+          statusCode: 503,
+        );
+      await _pumpTab(tester, voice: voice);
+      await _settle(tester);
+
+      // Overview "now" card: unavailable, not idle/running.
+      expect(
+        find.byKey(const ValueKey('agent-now-unavailable')),
+        findsOneWidget,
+      );
+      expect(find.text('voice status unavailable'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('agent-dash-tab-calls')));
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('agent-calls-unavailable')),
+        findsOneWidget,
+      );
+      expect(find.text('voice status unavailable'), findsOneWidget);
+      expect(find.text('voice: local leg is disabled'), findsOneWidget);
+      expect(find.text('no calls'), findsNothing);
+
+      // Recovery: a later successful poll clears the unavailable state and
+      // renders the live call card.
+      voice.statusError = null;
+      voice.rows = [_voiceRow('call-1')];
+      await tester.pump(const Duration(seconds: 2));
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('agent-calls-unavailable')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('agent-call-card-live-call-1')),
+        findsOneWidget,
+      );
+
+      await _unmount(tester);
+    });
+
+    testWidgets('voice poll is single-flight', (tester) async {
+      final voice = _FakeVoiceService()..holdStatus = true;
+      await _pumpTab(tester, voice: voice);
+      await _settle(tester);
+
+      // The initial refresh is open on a Completer.
+      expect(voice.statusCalls, 1);
+      expect(voice.held, hasLength(1));
+
+      // Three timer ticks land while it is still open: all are dropped.
+      await tester.pump(const Duration(seconds: 6));
+      expect(voice.statusCalls, 1);
+      expect(voice.held, hasLength(1));
+      expect(find.byKey(const ValueKey('agent-live-badge')), findsNothing);
+
+      // Completing the open request applies its rows and lets the next tick
+      // through.
+      voice.held.single.complete([_voiceRow('call-1')]);
+      await _settle(tester);
+      expect(voice.statusCalls, 1);
+      expect(find.byKey(const ValueKey('agent-live-badge')), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 2));
+      expect(voice.statusCalls, 2);
+      expect(voice.held, hasLength(2));
+
+      // Leave no held request or timer behind at teardown.
+      voice.holdStatus = false;
+      for (final pending in voice.held) {
+        if (!pending.isCompleted) pending.complete(voice.rows);
+      }
+      await _unmount(tester);
+    });
+
+    testWidgets('voice poll pauses while hidden and resumes when shown', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final client = _FakeSdkClient(roster: _roster, goals: _goals());
+      final voice = _FakeVoiceService(rows: [_voiceRow('call-1')]);
+      final container = _containerFor(client, voice);
+
+      Future<void> host({required int index, required bool includeTab}) async {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: IndexedStack(
+                  index: index,
+                  children: [
+                    const SizedBox(key: Key('host-first')),
+                    if (includeTab) const AgentsListTab() else const SizedBox(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      // Mounted but hidden: the poll never starts.
+      await host(index: 0, includeTab: true);
+      await tester.pump(const Duration(seconds: 5));
+      expect(voice.statusCalls, 0);
+
+      // Shown: one immediate refresh, then the 2s cadence.
+      await host(index: 1, includeTab: true);
+      expect(voice.statusCalls, 1);
+      await tester.pump(const Duration(seconds: 2));
+      expect(voice.statusCalls, 2);
+
+      // Hidden again: the timer is cancelled and the count freezes.
+      await host(index: 0, includeTab: true);
+      final frozen = voice.statusCalls;
+      await tester.pump(const Duration(seconds: 6));
+      expect(voice.statusCalls, frozen);
+
+      // Re-shown: an immediate refresh resumes the cadence.
+      await host(index: 1, includeTab: true);
+      expect(voice.statusCalls, frozen + 1);
+
+      // Unmounted while active: dispose cancels the timer.
+      await host(index: 0, includeTab: false);
+      final afterUnmount = voice.statusCalls;
+      await tester.pump(const Duration(seconds: 6));
+      expect(voice.statusCalls, afterUnmount);
+    });
+  });
+
+  group('FQ-4 goals error state', () {
+    testWidgets('overview renders goals unavailable on a failed goals fetch', (
+      tester,
+    ) async {
+      final client = _FakeSdkClient(roster: _roster, goals: _goals())
+        ..failingGoalIds.add('eve');
+      await _pumpTab(tester, client: client);
+      await _settle(tester);
+
+      expect(
+        find.byKey(const ValueKey('agent-overview-goals-status')),
+        findsOneWidget,
+      );
+      expect(find.text('goals unavailable'), findsOneWidget);
+      expect(find.text('0 goals healthy'), findsNothing);
+      expect(find.text('loading goals…'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('agent-dash-tab-goals')));
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('agent-goals-unavailable')),
+        findsOneWidget,
+      );
+      expect(find.text('goals unavailable'), findsOneWidget);
+      expect(find.textContaining('goals fetch failed'), findsOneWidget);
+      expect(find.text('no goals'), findsNothing);
+
+      await _unmount(tester);
+    });
+
+    testWidgets('overview clears a previous goals error after a success', (
+      tester,
+    ) async {
+      final client = _FakeSdkClient(roster: _roster, goals: _goals())
+        ..failingGoalIds.add('eve');
+      await _pumpTab(tester, client: client);
+      await _settle(tester);
+      expect(find.text('goals unavailable'), findsOneWidget);
+
+      // rex's goals fetch succeeds: the error is replaced by real data.
+      await tester.tap(find.byKey(const ValueKey('agent-roster-row-rex')));
+      await _settle(tester);
+      expect(find.text('goals unavailable'), findsNothing);
+      expect(find.text('1 goals healthy'), findsOneWidget);
+
+      // eve's fetch now succeeds too: the stale error does not reappear.
+      client.failingGoalIds.remove('eve');
+      await tester.tap(find.byKey(const ValueKey('agent-roster-row-eve')));
+      await _settle(tester);
+      expect(find.text('goals unavailable'), findsNothing);
+      expect(find.text('1 goals healthy'), findsOneWidget);
+
+      // The goals tab renders the goals, not the old error.
+      await tester.tap(find.byKey(const ValueKey('agent-dash-tab-goals')));
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('agent-goal-card-goal-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('agent-goals-unavailable')),
+        findsNothing,
+      );
+
+      await _unmount(tester);
+    });
+  });
+
+  group('FQ-14 live call pairing and rebuild gate', () {
+    testWidgets('calls tab live cards never pair to a voice session by index', (
+      tester,
+    ) async {
+      final voice = _FakeVoiceService(
+        rows: [_voiceRow('call-1'), _voiceRow('call-2')],
+      );
+      final h = await _pumpTab(tester, voice: voice);
+
+      await tester.tap(find.byKey(const ValueKey('agent-dash-tab-calls')));
+      await _settle(tester);
+
+      expect(
+        find.byKey(const ValueKey('agent-call-card-live-call-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('agent-call-card-live-call-2')),
+        findsOneWidget,
+      );
+      // Two ended eve voice sessions exist; the old positional pairing
+      // attached them to the live cards in list order.
+      expect(
+        find.byKey(const ValueKey('agent-call-card-session-s-voice')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('agent-call-card-session-s-voice-old')),
+        findsOneWidget,
+      );
+      // No live card offers "open call": a live status row carries no
+      // session id on the wire, so any pairing would be a positional guess.
+      expect(
+        find.byKey(const ValueKey('agent-call-open-call-1')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('agent-call-open-call-2')),
+        findsNothing,
+      );
+
+      // Ended cards open their own session.
+      await tester.tap(
+        find.byKey(const ValueKey('agent-call-open-s-voice-old')),
+      );
+      await _settle(tester);
+      expect(h.container.read(activeSessionProvider)?.id, 's-voice-old');
+      expect(find.text('chat home'), findsOneWidget);
+    });
+
+    testWidgets('voice poll with identical rows triggers no rebuild', (
+      tester,
+    ) async {
+      final voice = _FakeVoiceService(rows: [_voiceRow('call-1')]);
+      var builds = 0;
+      await _pumpTab(tester, voice: voice, onBuild: () => builds++);
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('agent-live-badge')), findsOneWidget);
+      expect(find.text('call · local:eve'), findsOneWidget);
+
+      // From here only the poll can rebuild the tab.
+      builds = 0;
+      voice.holdStatus = true;
+      await tester.pump(const Duration(seconds: 2));
+      expect(voice.held, hasLength(1));
+
+      // Fresh VoiceSessionRow instances with identical field values: no
+      // setState, so no build.
+      voice.held.single.complete([_voiceRow('call-1')]);
+      await _settle(tester);
+      expect(builds, 0);
+
+      // A changed row does rebuild and reaches the overview card.
+      voice.holdStatus = false;
+      voice.rows = [_voiceRow('call-2', display: 'local:call-2')];
+      await tester.pump(const Duration(seconds: 2));
+      await _settle(tester);
+      expect(builds, greaterThan(0));
+      expect(find.text('call · local:call-2'), findsOneWidget);
+
+      await _unmount(tester);
+    });
+  });
+}

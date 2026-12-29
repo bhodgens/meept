@@ -122,7 +122,7 @@ Future<void> _pumpAgentsTab(WidgetTester tester, _FakeSdkClient client) async {
         agentProvider.overrideWith(
           (ref) =>
               AgentNotifier(sdkClient: client)
-                ..state = AgentState(agents: agents),
+                ..state = const AgentState(agents: agents),
         ),
       ],
       child: const MaterialApp(home: Scaffold(body: AgentsTab())),

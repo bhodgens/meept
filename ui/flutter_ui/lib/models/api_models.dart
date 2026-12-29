@@ -1431,8 +1431,8 @@ class SearchResultItem with _$SearchResultItem {
     @Default('') String snippet,
     @Default(0.0) double relevance,
     // Set for message results: the containing session, so the UI can
-    // navigate to it directly.
-    @Default('') String sessionId,
+    // navigate to it directly. The wire key is the daemon's `session_id`.
+    @JsonKey(name: 'session_id') @Default('') String sessionId,
   }) = _SearchResultItem;
 
   factory SearchResultItem.fromJson(Map<String, dynamic> json) =>

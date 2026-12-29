@@ -18,7 +18,6 @@ import 'package:meept_ui/features/tasks/tasks_detail.dart';
 import 'package:meept_ui/features/tasks/tasks_tab.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/providers/task_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 /// SDK stub serving one task with two steps. Records getTask calls so

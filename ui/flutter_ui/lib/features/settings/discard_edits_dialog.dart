@@ -3,15 +3,10 @@ import 'package:flutter/material.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 
-/// Shared "you have unsaved edits" confirmation for the settings panel.
-///
-/// Three call-sites drop edited config text if the user proceeds, so all
-/// three go through this one dialog - wording and button labels cannot drift
-/// apart the way three hand-written copies would:
-///   - [MainConfigEditor]'s reload control,
-///   - [SettingsPanel]'s config-file chip switch,
-///   - [SettingsPanel]'s exit guard, which the shared back control and the
-///     esc key consult before leaving the panel.
+/// Shared "you have unsaved edits" confirmation for settings surfaces.
+/// Callers that would drop edited config text go through this one dialog -
+/// wording and button labels cannot drift apart the way hand-written copies
+/// would.
 ///
 /// Returns `true` only when the user picks the confirm button. Every other
 /// dismissal (cancel, barrier tap, esc) resolves `false`, so callers treat

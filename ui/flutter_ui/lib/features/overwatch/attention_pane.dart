@@ -129,7 +129,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
   Widget _staleBanner(OverwatchState state) {
     final from = _lastGoodAt == null
         ? ''
-        : ' — showing data from ${_clock.format(_lastGoodAt!)}';
+        : ' - showing data from ${_clock.format(_lastGoodAt!)}';
     return Container(
       key: const ValueKey('overwatch-attention-stale'),
       color: OverwatchColors.staleBanner,
@@ -425,7 +425,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     final tooltip = live
         ? 'resolve via ${resolve.rpc}'
         : item.resolve.rpc.isEmpty
-        ? 'read-only item — the feed named no resolve rpc'
+        ? 'read-only item - the feed named no resolve rpc'
         : 'paired action has no backend rpc (item resolve is frozen to '
               '${item.resolve.rpc})';
     return Tooltip(
@@ -713,12 +713,23 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
                 if (i > 0) const TextSpan(text: ' · '),
                 WidgetSpan(
                   alignment: PlaceholderAlignment.middle,
-                  child: GestureDetector(
-                    key: ValueKey('overwatch-evidence-${item.id}-$i'),
+                  child: Semantics(
+                    button: true,
+                    label: '${item.evidence[i].kind} ${item.evidence[i].ref}',
                     onTap: () => _jumpToEvidence(item, item.evidence[i]),
-                    child: Text(
-                      '${item.evidence[i].kind} ${item.evidence[i].ref}',
-                      style: TextStyle(color: OverwatchColors.info),
+                    child: ExcludeSemantics(
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: InkWell(
+                          key: ValueKey('overwatch-evidence-${item.id}-$i'),
+                          onTap: () => _jumpToEvidence(item, item.evidence[i]),
+                          excludeFromSemantics: true,
+                          child: Text(
+                            '${item.evidence[i].kind} ${item.evidence[i].ref}',
+                            style: TextStyle(color: OverwatchColors.info),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),

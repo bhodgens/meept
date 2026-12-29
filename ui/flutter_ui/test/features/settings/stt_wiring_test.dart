@@ -13,11 +13,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/chat/chat_input.dart';
-import 'package:meept_ui/providers/client_config_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/providers/stt_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../mocks/fake_tts_notifier.dart';
 
 class _StubConfigClient extends SdkApiClient {
   _StubConfigClient(this.configText) : super(host: 'localhost', port: 8081);
@@ -43,43 +42,6 @@ class _StubWebSocket extends WebSocketService {
   void disconnect() {}
   @override
   void send(Map<String, dynamic> message) {}
-}
-
-class _StubTtsNotifier extends StateNotifier<TtsState> implements TtsNotifier {
-  _StubTtsNotifier() : super(TtsState.idle);
-  @override
-  Future<bool> initialize() async => true;
-  @override
-  Future<void> speak(String text) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setVolume(double volume) async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<void> setPitch(double pitch) async {}
-  @override
-  Future<void> setVoice(String voiceName) async {}
-  @override
-  Future<List<Map<String, dynamic>>> getVoices() async => [];
-  @override
-  Future<void> setEnabled(bool value) async {}
-  @override
-  Future<void> setBehaviorSettings({
-    required bool interrupt,
-    required bool queue,
-    int? maxQueueSize,
-  }) async {}
-  @override
-  Future<void> toggleTts() async {}
-  @override
-  bool get enabled => false;
-  @override
-  bool get isAvailable => false;
-  @override
-  bool get isSpeaking => false;
-  double get volume => 1.0;
 }
 
 String _config({required bool enabled}) =>
@@ -116,7 +78,7 @@ Future<ProviderContainer> _pumpComposer(
         (ref) => ChatNotifier(
           sdkClient: client,
           websocket: _StubWebSocket(),
-          ttsNotifier: _StubTtsNotifier(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 'test-session',
         ),
       ),

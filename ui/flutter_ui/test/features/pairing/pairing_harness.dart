@@ -37,7 +37,24 @@ import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart' show fail;
+
+/// SHA-256 fingerprint (hex) of the committed throwaway fixture cert
+/// (`fixtures/pairing_test_cert.pem`). Tests seed [DaemonCertPinner] with this
+/// so the real TLS handshake against [PairingStubDaemon] exercises the
+/// fingerprint-pinned trust decision (no fingerprint => fail closed).
+String pairingFixtureCertFingerprint() {
+  final pem = File(
+    'test/features/pairing/fixtures/pairing_test_cert.pem',
+  ).readAsStringSync();
+  final b64 = pem
+      .split('\n')
+      .where((line) => !line.startsWith('-----'))
+      .join()
+      .trim();
+  return sha256.convert(base64.decode(b64)).toString();
+}
 
 /// The recording spy client installed by [installPairingHttpSpy] (re-export
 /// under a public name for test assertions).

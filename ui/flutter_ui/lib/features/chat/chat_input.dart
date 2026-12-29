@@ -1532,7 +1532,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       }
       final buf = StringBuffer();
       buf.writeln(
-        'pending changes (${pending.length}) — review in /tools/changes:',
+        'pending changes (${pending.length}) - review in /tools/changes:',
       );
       for (final change in pending) {
         buf.writeln();
@@ -2116,6 +2116,12 @@ class _ChatInputState extends ConsumerState<ChatInput>
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent) {
       if (event.logicalKey == LogicalKeyboardKey.enter) {
+        // Focused child controls (mode chips, mic, send, expand caret) own
+        // Enter through their own ink/focus wrappers; only route Enter to
+        // the send path while the entry field itself holds focus.
+        if (!_focusNode.hasFocus) {
+          return KeyEventResult.ignored;
+        }
         // Guard: ignore Enter while LLM is responding (bug F6).
         if (ref.read(chatProvider(widget.sessionId)).isLoading) {
           return KeyEventResult.ignored;
@@ -2436,13 +2442,42 @@ class _ChatInputState extends ConsumerState<ChatInput>
                       for (final a in _attachments)
                         Padding(
                           padding: const EdgeInsets.only(right: 4),
-                          child: GestureDetector(
+                          child: Semantics(
+                            button: true,
+                            label: 'remove ${a.filename}',
                             onTap: () => _removeAttachment(a),
-                            child: Text(
-                              '[${a.filename}]',
-                              style: CyberpunkTypography.bodySmall.copyWith(
-                                color: CyberpunkColors.greenSuccess,
-                                fontSize: 11,
+                            child: ExcludeSemantics(
+                              child: Material(
+                                type: MaterialType.transparency,
+                                child: InkWell(
+                                  key: ValueKey(
+                                    'composer-attachment-${a.filename}',
+                                  ),
+                                  onTap: () => _removeAttachment(a),
+                                  excludeFromSemantics: true,
+                                  borderRadius: BorderRadius.circular(4),
+                                  focusColor: roles.primary.withValues(
+                                    alpha: 0.15,
+                                  ),
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    child: Center(
+                                      widthFactor: 1,
+                                      child: Text(
+                                        '[${a.filename}]',
+                                        style: CyberpunkTypography.bodySmall
+                                            .copyWith(
+                                              color:
+                                                  CyberpunkColors.greenSuccess,
+                                              fontSize: 11,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -2715,33 +2750,45 @@ class _MicButton extends StatelessWidget {
     final label = recording ? 'stop dictation' : 'start dictation';
     return Tooltip(
       message: label,
+      excludeFromSemantics: true,
       child: Semantics(
         button: true,
         enabled: true,
         label: label,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Container(
-            key: const ValueKey('composer-mic'),
-            width: _kSendSize,
-            height: _kSendSize,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: recording
-                  ? roles.secondary.withValues(alpha: 0.15)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(
-                color: recording ? roles.secondary : roles.border,
-                width: 1,
+        onTap: onTap,
+        child: ExcludeSemantics(
+          child: Tooltip(
+            message: label,
+            excludeFromSemantics: true,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: onTap,
+                excludeFromSemantics: true,
+                borderRadius: BorderRadius.circular(4),
+                focusColor: roles.primary.withValues(alpha: 0.15),
+                child: Container(
+                  key: const ValueKey('composer-mic'),
+                  width: _kSendSize,
+                  height: _kSendSize,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: recording
+                        ? roles.secondary.withValues(alpha: 0.15)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: recording ? roles.secondary : roles.border,
+                      width: 1,
+                    ),
+                  ),
+                  child: Icon(
+                    recording ? Icons.mic : Icons.mic_none,
+                    size: 20,
+                    color: recording ? roles.secondary : roles.textMuted,
+                  ),
+                ),
               ),
-            ),
-            child: Icon(
-              recording ? Icons.mic : Icons.mic_none,
-              size: 20,
-              color: recording ? roles.secondary : roles.textMuted,
-              semanticLabel: label,
             ),
           ),
         ),
@@ -2781,29 +2828,51 @@ class _ComposerChip extends StatelessWidget {
       button: true,
       enabled: true,
       toggled: on,
+      label: label,
       onTap: onTap,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Container(
-            height: _kChipHeight,
-            padding: const EdgeInsets.symmetric(horizontal: _kChipPadH),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: on ? accent.withValues(alpha: 0.10) : Colors.transparent,
-              border: Border.all(color: on ? accent : roles.border, width: 1),
-              borderRadius: BorderRadius.circular(_kChipRadius),
-            ),
-            child: Text(
-              label,
-              maxLines: 1,
-              softWrap: false,
-              style: TextStyle(
-                fontFamily: 'SourceCodePro',
-                fontSize: 11,
-                color: on ? accent : roles.textMuted,
+      child: ExcludeSemantics(
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            excludeFromSemantics: true,
+            mouseCursor: SystemMouseCursors.click,
+            borderRadius: BorderRadius.circular(_kChipRadius),
+            focusColor: accent.withValues(alpha: 0.15),
+            hoverColor: roles.surfaceAlt.withValues(alpha: 0.4),
+            // UX-4: the tap target is a 44px-tall box; the pill keeps its
+            // 26px visual height, centred inside it (chip row geometry).
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Container(
+                  height: _kChipHeight,
+                  padding: const EdgeInsets.symmetric(horizontal: _kChipPadH),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: on
+                        ? accent.withValues(alpha: 0.10)
+                        : Colors.transparent,
+                    border: Border.all(
+                      color: on ? accent : roles.border,
+                      width: 1,
+                    ),
+                    borderRadius: BorderRadius.circular(_kChipRadius),
+                  ),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontFamily: 'SourceCodePro',
+                      fontSize: 11,
+                      color: on ? accent : roles.textMuted,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -2922,6 +2991,7 @@ class _EntryFieldState extends State<_EntryField> {
                 label: widget.expanded
                     ? 'collapse message entry'
                     : 'expand message entry',
+                onTap: widget.onToggleExpand,
                 child: Focus(
                   focusNode: _caretFocus,
                   onKeyEvent: (node, event) {
@@ -2941,6 +3011,11 @@ class _EntryFieldState extends State<_EntryField> {
                     onTap: widget.onToggleExpand,
                     child: Container(
                       key: const ValueKey('composer-expand-caret'),
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      alignment: Alignment.centerLeft,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 1,

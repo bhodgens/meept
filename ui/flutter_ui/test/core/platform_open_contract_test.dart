@@ -18,7 +18,7 @@ void main() {
     test('openhelpers.openExternal exists and returns a Future<bool>', () {
       // Compile-time pin: the conditional export must expose exactly
       // `openExternal` (the name platform_service.dart invokes).
-      final Future<bool> Function(String) fn = openhelpers.openExternal;
+      const Future<bool> Function(String) fn = openhelpers.openExternal;
       expect(fn, isNotNull);
     });
 

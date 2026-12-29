@@ -44,6 +44,11 @@ class WebSocketService {
   /// Optional storage reference for lazy API key reads.
   final StorageService? _storage;
 
+  /// Embedded fallback credential captured by [WebSocketService.fromStorage]
+  /// (the compiled-in dev key). Explicit constructors leave this null, so a
+  /// storage clear drops the in-memory credential to null (SEC-3).
+  final String? _embeddedFallbackApiKey;
+
   // rxdart subjects replace manual StreamControllers
   final PublishSubject<Map<String, dynamic>> _messageSubject =
       PublishSubject<Map<String, dynamic>>();
@@ -149,17 +154,43 @@ class WebSocketService {
     return '$s s';
   }
 
+  /// Re-read the bearer key from [StorageService] (SEC-3).
+  ///
+  /// Called on every connection attempt and exposed as a test seam so a key
+  /// rotation or clear takes effect on the live service. A non-empty stored
+  /// key always wins; when storage has no key, a dev/fromStorage build keeps
+  /// its embedded fallback key, while an explicit constructor with no fallback
+  /// clears the in-memory credential to null (SEC-3).
+  @visibleForTesting
+  void refreshApiKeyFromStorage() {
+    final storage = _storage;
+    if (storage == null) return;
+    final stored = storage.getApiKey();
+    if (stored != null && stored.isNotEmpty) {
+      _apiKey = stored;
+      return;
+    }
+    final fallback = _embeddedFallbackApiKey;
+    _apiKey = (fallback != null && fallback.isNotEmpty) ? fallback : null;
+  }
+
+  /// Current in-memory bearer key (test pin for SEC-3 rotation/clear).
+  @visibleForTesting
+  String? get apiKeyForTesting => _apiKey;
+
   WebSocketService({
     String? host,
     int? port,
     String? apiKey,
     StorageService? storage,
     String scheme = 'wss',
+    String? embeddedFallbackApiKey,
   }) : _host = host ?? AppConstants.defaultApiHost,
        _port = port ?? AppConstants.defaultApiPort,
        _scheme = scheme,
        _apiKey = apiKey,
-       _storage = storage;
+       _storage = storage,
+       _embeddedFallbackApiKey = embeddedFallbackApiKey;
 
   /// URL scheme for the upgrade request: 'wss' (production default) or
   /// 'ws' (test-only; the e2e stub serves plain HTTP/WS on loopback).
@@ -178,9 +209,8 @@ class WebSocketService {
     //  - In release builds, allow null/empty API key — the app will start
     //    and show a "configure API key" prompt in the UI. Connection attempts
     //    will fail gracefully until a real key is configured.
-    final apiKey = (stored != null && stored.isNotEmpty)
-        ? stored
-        : AppConstants.defaultApiKey;
+    const fallback = AppConstants.defaultApiKey;
+    final apiKey = (stored != null && stored.isNotEmpty) ? stored : fallback;
     if (apiKey.isEmpty) {
       // Do not throw — allow the app to start. Connection will fail later,
       // and the UI can show a "configure API key" prompt.
@@ -198,6 +228,7 @@ class WebSocketService {
       port: storage.getApiPort(),
       apiKey: apiKey.isEmpty ? null : apiKey,
       storage: storage,
+      embeddedFallbackApiKey: fallback.isEmpty ? null : fallback,
     );
   }
 
@@ -413,13 +444,10 @@ class WebSocketService {
 
     // Refresh API key from storage on every connection attempt. This fixes
     // the race where the keychain read hadn't completed when the service was
-    // constructed, leaving _apiKey null for all subsequent retries.
-    if (_storage != null) {
-      final stored = _storage.getApiKey();
-      if (stored != null && stored.isNotEmpty) {
-        _apiKey = stored;
-      }
-    }
+    // constructed, leaving _apiKey null for all subsequent retries. The stored
+    // value is applied unconditionally: a cleared key (null/empty) must drop
+    // the in-memory credential too, not keep presenting the old one (SEC-3).
+    refreshApiKeyFromStorage();
 
     try {
       final uri = Uri.parse('$_scheme://$_host:$_port$wsPath');
@@ -1013,13 +1041,13 @@ class WebSocketService {
       await response.drain<void>();
       switch (status) {
         case 401:
-          return 'auth: no API key configured — add one in Settings';
+          return 'auth: no API key configured - add one in settings';
         case 418:
-          return 'auth: daemon rejected this API key (HTTP 418) — it does not '
+          return 'auth: daemon rejected this API key (HTTP 418) - it does not '
               'match ~/.meept/dev_key; rebuild with `make build-gui` or paste '
-              'the key in Settings';
+              'the key in settings';
         case 404:
-          return 'http: REST API disabled — set transport.http.rest=true in '
+          return 'http: REST API disabled - set transport.http.rest=true in '
               '~/.meept/meept.json5';
       }
       return null;
@@ -1027,8 +1055,8 @@ class WebSocketService {
       return 'tls: certificate rejected (does not match ~/.meept/tls/cert.pem)';
     } on io.SocketException catch (e) {
       return 'net: no daemon listening at $_host:$_port '
-          '(${e.osError?.message ?? e.message}) — check transport.http.enabled '
-          'in ~/.meept/meept.json5';
+          '(${e.osError?.message ?? e.message}) - check '
+          'transport.http.enabled in ~/.meept/meept.json5';
     } catch (_) {
       return null;
     } finally {

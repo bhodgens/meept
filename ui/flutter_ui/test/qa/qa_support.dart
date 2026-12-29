@@ -986,6 +986,7 @@ class SurfaceSdkClient extends SdkApiClient {
   Future<SearchResults> searchWithScope({
     required String query,
     SearchScope scope = SearchScope.all,
+    String? mode,
   }) async {
     _hit('searchWithScope');
     searchedQueries.add('keyword:$query');
@@ -1001,6 +1002,7 @@ class SurfaceSdkClient extends SdkApiClient {
     required String query,
     SearchScope scope = SearchScope.all,
     int limit = 20,
+    String? mode,
   }) async {
     _hit('searchSemantic');
     searchedQueries.add('semantic:$query');

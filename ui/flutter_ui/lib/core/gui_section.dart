@@ -44,11 +44,11 @@ const Map<GuiSection, String> kSectionRoutes = {
 /// becomes the session home. The section key stays `chat` (enum member), the
 /// keybind stays 'c' and the route stays '/' (all frozen) — only the DISPLAY
 /// label changed. Side effect to keep in mind: the command palette derives
-/// its rows from this map, so the row label is 'sessions' too; the two
-/// sections are told apart by their keybinding letters (c vs s).
+/// its rows from this map, so the row label is 'sessions' too.
 ///
 /// Stages 6-8 (2026-12-27): the duplicate sessions SECTION is gone entirely —
-/// one 'sessions' rail entry (the chat section) remains.
+/// one 'sessions' rail entry (the chat section) remains; the old 's' key was
+/// retired with it (see [kSectionKeys]).
 const Map<GuiSection, String> kSectionLabels = {
   GuiSection.chat: 'sessions',
   GuiSection.plans: 'plans',
@@ -66,16 +66,17 @@ const Map<GuiSection, String> kSectionLabels = {
 /// projects in the TUI, which is why plans took `l`.
 ///
 /// F-03 (2026-12-25): `automations`'s entry 'a' remains GUI-only — the TUI
-/// binds activity to 'a' and has no automation view (TUI-C2 stays
-/// c s l t e o q). The RAIL renders no letter hint for automations anymore
-/// (`gui_rail.dart` omits it); the letter still dispatches GUI-side via
-/// still dispatches GUI-side via `gui_shell._dispatchSingleKey`, and
-/// gui_key_dispatch_test still pins it.
+/// binds activity to 'a' and has no automation view (the TUI's rail letters
+/// are c l t e o q, unchanged by the sessions retirement). The RAIL renders
+/// no letter hint for automations anymore (`gui_rail.dart` omits it); the
+/// letter still dispatches GUI-side via
+/// `gui_shell._dispatchSingleKey`, and gui_key_dispatch_test still pins it.
 ///
 /// Stages 6-8 (2026-12-27): the old sessions-section key 's' was retired with
 /// the section. The letter is deliberately UNBOUND now (not re-bound to chat —
 /// chat keeps its frozen 'c'); the palette's 's' row is gone and the shell's
-/// single-key dispatch no longer matches 's' anywhere.
+/// single-key dispatch no longer matches 's' anywhere. Do not write the
+/// retired letter back into the TUI letter list or the shortcut help.
 const Map<GuiSection, String> kSectionKeys = {
   GuiSection.chat: 'c',
   GuiSection.plans: 'l',

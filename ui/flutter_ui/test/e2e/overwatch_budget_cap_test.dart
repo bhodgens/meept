@@ -163,7 +163,7 @@ void main() {
       final capText = tester.widget<Text>(
         find.byKey(const ValueKey('overwatch-cost-cap')),
       );
-      expect(capText.data, 'cap \$20.00 — spent over cap');
+      expect(capText.data, 'cap \$20.00 - spent over cap');
       expect(capText.style?.color, OverwatchColors.error);
       // The spent/cap bar renders with the human spent label.
       expect(

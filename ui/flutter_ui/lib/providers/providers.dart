@@ -33,20 +33,55 @@ final storageProvider = Provider<StorageService>(
   (ref) => StorageService.instance,
 );
 
+/// Credential revision (SEC-3): mirrors [StorageService.identityRevision]
+/// into Riverpod. Bumped whenever the API key is set or cleared, so clients
+/// that captured the old key at construction are rebuilt instead of keeping
+/// to present it.
+class StorageIdentityRevisionNotifier extends StateNotifier<int> {
+  StorageIdentityRevisionNotifier(StorageService storage)
+    : _storage = storage,
+      super(storage.identityRevision) {
+    _storage.addIdentityListener(_onChanged);
+  }
+
+  final StorageService _storage;
+
+  void _onChanged() {
+    if (mounted) state = _storage.identityRevision;
+  }
+
+  @override
+  void dispose() {
+    _storage.removeIdentityListener(_onChanged);
+    super.dispose();
+  }
+}
+
+final storageIdentityRevisionProvider =
+    StateNotifierProvider<StorageIdentityRevisionNotifier, int>((ref) {
+      return StorageIdentityRevisionNotifier(ref.watch(storageProvider));
+    });
+
 // SDK Client provider — wraps the OpenAPI-generated Dart SDK.
 //
 // Loads persisted host/port/API key from storage. All feature panels and
-// provider classes route through this provider.
+// provider classes route through this provider. Watches the credential
+// revision so an API-key rotation/clear rebuilds the REST client with the new
+// key instead of sending the old one until restart (SEC-3).
 final sdkClientProvider = Provider<SdkApiClient>((ref) {
   final storage = ref.watch(storageProvider);
+  ref.watch(storageIdentityRevisionProvider);
   final client = SdkApiClient.storage(storage: storage);
   ref.onDispose(() => client.dispose());
   return client;
 });
 
-// WebSocket Service provider — reads persisted settings from storage
+// WebSocket Service provider — reads persisted settings from storage.
+// Rebuilt on credential changes so a rotation/clear immediately reconnects
+// with the current key (SEC-3).
 final websocketProvider = Provider<WebSocketService>((ref) {
   final storage = ref.watch(storageProvider);
+  ref.watch(storageIdentityRevisionProvider);
   final ws = WebSocketService.fromStorage(storage);
   ref.onDispose(() => ws.disconnect());
   return ws;

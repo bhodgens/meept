@@ -8,7 +8,7 @@ import '../services/sdk_client.dart';
 ///
 /// Loaded once at startup from GET /api/v1/config/client (best-effort;
 /// failures keep the defaults) and mutated live by the settings panel's
-/// [ClientPrefsEditor]. Widgets watch individual fields so a settings
+/// [RenderingPrefsNotifier]. Widgets watch individual fields so a settings
 /// change re-renders the affected UI immediately.
 class RenderingPrefs {
   const RenderingPrefs({
@@ -85,8 +85,9 @@ class RenderingPrefsNotifier extends StateNotifier<RenderingPrefs> {
 }
 
 /// Lenient parse of the client config text: strips JSON5 comments and
-/// trailing commas before decoding. Mirrors parseClientConfig in
-/// client_prefs_editor.dart but kept local to avoid feature→feature imports.
+/// trailing commas before decoding. Mirrors parseClientConfig in the removed
+/// legacy client_prefs_editor.dart, kept local to avoid feature-to-feature
+/// imports.
 Map<String, dynamic> _parseConfig(String raw) {
   var cleaned = raw
       .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '')

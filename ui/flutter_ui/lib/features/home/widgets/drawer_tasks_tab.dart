@@ -130,7 +130,7 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   /// session-linked rows. Generation-guarded (C-3): a session switch or
   /// dispose discards the late answer. Runs only after the 1s activation
   /// timer (POL-05), so mount stays HTTP-free.
-  Future<void> _loadSessionTasks() async {
+  Future<void> _loadSessionTasks({bool? revertOnFailureTo}) async {
     final session = ref.read(activeSessionProvider);
     final sessionId = session?.id ?? '';
     if (session == null || sessionId.isEmpty) {
@@ -147,14 +147,17 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
       if (conversationId.isNotEmpty) conversationId,
     };
     final gen = ++_sessionTasksGen;
+    final requestedLineage = _includeLineage;
     final client = ref.read(sdkClientProvider);
     final merged = <String, Task>{};
+    var anyOk = false;
     for (final id in ids) {
       try {
         final raw = await client.listTasks(
           sessionId: id,
-          includeLineage: _includeLineage,
+          includeLineage: requestedLineage,
         );
+        anyOk = true;
         for (final m in raw) {
           final t = Task.fromJson(m);
           merged.putIfAbsent(t.id, () => t);
@@ -163,30 +166,53 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
         // Best-effort: the provider's session-linked rows still render.
       }
     }
-    final nextList = merged.values.toList(growable: false);
     if (!mounted || gen != _sessionTasksGen) return;
+    if (!anyOk) {
+      // FQ-1: every session-task fetch failed. Keep the last good rows and
+      // revert a toggle that asked for this fetch, so the control can never
+      // stay checked over rows the lineage fetch failed to load.
+      if (revertOnFailureTo != null && _includeLineage != revertOnFailureTo) {
+        setState(() {
+          _includeLineage = revertOnFailureTo;
+        });
+      }
+      return;
+    }
+    final nextList = merged.values.toList(growable: false);
     // Rebuild only when the fetched rows change what the pane shows: an
     // identical answer must not trigger a frame (a TickerMode-disabled pane
     // stays byte-identical while it waits; the duration-ticker pause test
-    // pins this).
+    // pins this). FQ-1: compare the full displayed set both ways, so a
+    // removal (toggling include lineage OFF returns a strict subset) triggers
+    // a rebuild just like an addition or a status/title delta.
+    final providerTasks = ref.read(taskProvider).tasks;
+    final activeSession = ref.read(activeSessionProvider);
     final before = _displayTasks(
-      ref.read(taskProvider).tasks,
+      providerTasks,
       _sessionTasks,
-      ref.read(activeSessionProvider),
+      activeSession,
+      includeLineage: _includeLineage,
+    );
+    final after = _displayTasks(
+      providerTasks,
+      nextList,
+      activeSession,
+      includeLineage: _includeLineage,
     );
     final beforeById = {for (final t in before) t.id: t};
-    var adds = false;
-    var changed = false;
-    for (final t in nextList) {
-      final prev = beforeById[t.id];
-      if (prev == null) {
-        adds = true;
-        changed = true;
-        break;
-      }
-      if (prev.status != t.status || prev.title != t.title) {
-        changed = true;
-        break;
+    final adds = after.any((t) => !beforeById.containsKey(t.id));
+    var changed = before.length != after.length;
+    if (!changed) {
+      for (final t in after) {
+        final prev = beforeById[t.id];
+        if (prev == null) {
+          changed = true;
+          break;
+        }
+        if (prev.status != t.status || prev.title != t.title) {
+          changed = true;
+          break;
+        }
       }
     }
     _sessionTasks = nextList;
@@ -270,7 +296,12 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     // Owner scope: ONLY the tasks associated with the active session (the
     // `linked_sessions` wire link, matched on session id + conversation id).
     // No project-wide or goal-join widening.
-    final tasks = _displayTasks(taskState.tasks, _sessionTasks, session);
+    final tasks = _displayTasks(
+      taskState.tasks,
+      _sessionTasks,
+      session,
+      includeLineage: _includeLineage,
+    );
 
     // Drill-down levels replace the pane content (breadcrumb back, not a
     // modal), matching the drawer idiom.
@@ -368,53 +399,78 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     );
   }
 
-  /// "include lineage" checkbox row: toggling flips the flag and refetches
-  /// the session-scoped task list with `include_lineage=true`.
+  /// "include lineage" preference row (UX-5/FQ-15): a real Material [Switch]
+  /// (toggle semantics role + Enter/Space keyboard path via its internal
+  /// FocusableActionDetector), not a hand-rolled checkbox InkWell. The label
+  /// merges into the switch's semantics node so assistive tech announces one
+  /// "include lineage, switch, on/off" control. Toggling flips the flag and
+  /// refetches the session-scoped task list with `include_lineage=true`; a
+  /// failed fetch reverts the switch (FQ-1) so it never reads checked over
+  /// rows it failed to load.
+  ///
+  /// UX-5 (#518): the label text is part of the toggle's hit target too —
+  /// tapping it flips the switch, so the whole row is clickable again after
+  /// the hand-rolled checkbox became a [Switch]. The label uses a sibling
+  /// GestureDetector (never an InkWell wrapping the Switch, so the control
+  /// stays a plain Material Switch with its own key, toggle semantics,
+  /// 48px hit target and keyboard focus path).
   Widget _includeLineageToggle() {
     final palette = CyberpunkColors.active;
-    return Semantics(
-      button: true,
-      toggled: _includeLineage,
-      label: 'include lineage',
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          key: const ValueKey('drawer-tasks-include-lineage'),
-          onTap: () {
-            setState(() {
-              _includeLineage = !_includeLineage;
-            });
-            unawaited(_loadSessionTasks());
-          },
-          borderRadius: BorderRadius.circular(4),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  _includeLineage
-                      ? Icons.check_box
-                      : Icons.check_box_outline_blank,
-                  size: 14,
-                  color: _includeLineage ? palette.primary : palette.textMuted,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'include lineage',
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: _includeLineage
-                        ? palette.primary
-                        : palette.textMuted,
-                    fontSize: 11,
+    return MergeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Switch(
+            key: const ValueKey('drawer-tasks-include-lineage'),
+            value: _includeLineage,
+            onChanged: _onIncludeLineageChanged,
+            activeTrackColor: palette.primary.withValues(alpha: 0.35),
+            activeThumbColor: palette.primary,
+            inactiveThumbColor: palette.textMuted,
+            inactiveTrackColor: palette.surfaceAlt,
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                key: const ValueKey('drawer-tasks-include-lineage-label'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _onIncludeLineageChanged(!_includeLineage),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'include lineage',
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: _includeLineage
+                            ? palette.primary
+                            : palette.textMuted,
+                        fontSize: 11,
+                      ),
+                    ),
                   ),
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
+  }
+
+  /// Shared flip path for both the [Switch] and the tappable label: flips
+  /// the flag, paints the new state immediately (OFF hides lineage rows on
+  /// the same frame — FQ-1 #494), then refetches the session-scoped rows;
+  /// a failed fetch reverts to [previous].
+  void _onIncludeLineageChanged(bool value) {
+    if (value == _includeLineage) return;
+    final previous = _includeLineage;
+    setState(() {
+      _includeLineage = value;
+    });
+    unawaited(_loadSessionTasks(revertOnFailureTo: previous));
   }
 
   /// The id of the task inspector currently on top of the nav stack (null
@@ -543,7 +599,12 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   /// fetch).
   List<Task> _currentScopedTasks() {
     final session = ref.read(activeSessionProvider);
-    return _displayTasks(ref.read(taskProvider).tasks, _sessionTasks, session);
+    return _displayTasks(
+      ref.read(taskProvider).tasks,
+      _sessionTasks,
+      session,
+      includeLineage: _includeLineage,
+    );
   }
 
   /// Bounded, generation-guarded phase prefetch for the tree's phase
@@ -686,11 +747,20 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   /// every row the server linked to this session) unioned with the provider
   /// rows that carry the session link, deduped by task id. Empty when no
   /// session is active. A task linked to another session never appears.
+  ///
+  /// [includeLineage] false (the default, and the OFF state of the toggle):
+  /// session-scoped rows are filtered to the CURRENT session link
+  /// ([Task.isLinkedToSession] on the session id + conversation id), so an
+  /// ancestor row left over from a lineage-inclusive fetch disappears on the
+  /// OFF frame itself instead of waiting for the refetch to answer (FQ-1,
+  /// #494). True: the session-scoped rows are unioned unfiltered so lineage
+  /// rows linked to ancestor sessions stay visible.
   static List<Task> _displayTasks(
     List<Task> providerTasks,
     List<Task>? sessionTasks,
-    Session? session,
-  ) {
+    Session? session, {
+    bool includeLineage = false,
+  }) {
     final sessionId = session?.id;
     if (session == null || sessionId == null || sessionId.isEmpty) {
       return const [];
@@ -698,7 +768,10 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     final conversationId = session.conversationId ?? '';
     final byId = <String, Task>{};
     for (final t in sessionTasks ?? const <Task>[]) {
-      byId.putIfAbsent(t.id, () => t);
+      if (includeLineage ||
+          t.isLinkedToSession(sessionId, conversationId: conversationId)) {
+        byId.putIfAbsent(t.id, () => t);
+      }
     }
     for (final t in providerTasks) {
       if (t.isLinkedToSession(sessionId, conversationId: conversationId)) {
@@ -1053,7 +1126,7 @@ class _PlanGroup extends StatelessWidget {
                 '$done/$total done',
                 style: CyberpunkTypography.bodySmall.copyWith(
                   color: palette.textMuted,
-                  fontSize: 10,
+                  fontSize: 11,
                   fontFamily: 'monospace',
                 ),
               ),
@@ -1068,7 +1141,7 @@ class _PlanGroup extends StatelessWidget {
                 'none in this filter',
                 style: CyberpunkTypography.bodySmall.copyWith(
                   color: palette.textMuted,
-                  fontSize: 10,
+                  fontSize: 11,
                 ),
               ),
             )
@@ -1154,7 +1227,7 @@ class _PhaseHead extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: CyberpunkTypography.bodySmall.copyWith(
                   color: palette.primary,
-                  fontSize: 10,
+                  fontSize: 11,
                   fontFamily: 'monospace',
                 ),
               ),
@@ -1186,12 +1259,21 @@ class _TaskRow extends StatelessWidget {
   /// True when the row is nested under a phase sub-group head.
   final bool nested;
 
+  /// Row semantics label (UX-15): includes the state word so a screen reader
+  /// hears "task fix the build, executing", not just the title.
+  static String _taskSemanticsLabel(Task task) {
+    final title = task.title;
+    final status = task.status.trim().toLowerCase();
+    if (status.isEmpty) return 'task $title';
+    return 'task $title, $status';
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
     return Semantics(
       button: true,
-      label: 'task ${task.title}',
+      label: _taskSemanticsLabel(task),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
@@ -1233,7 +1315,7 @@ class _TaskRow extends StatelessWidget {
                       color: (task.failedJobs ?? 0) > 0
                           ? palette.error
                           : palette.textMuted,
-                      fontSize: 10,
+                      fontSize: 11,
                       fontFamily: 'monospace',
                     ),
                   ),
@@ -1267,7 +1349,12 @@ class _StatusGlyph extends StatelessWidget {
     final Color color;
     if (s == 'completed' || s == 'approved') {
       color = palette.secondary;
-      icon = Icon(Icons.check_box_outlined, size: 13, color: color);
+      icon = Icon(
+        Icons.check_box_outlined,
+        size: 13,
+        color: color,
+        semanticLabel: s,
+      );
     } else if (s == 'executing' ||
         s == 'testing' ||
         s == 'running' ||
@@ -1276,20 +1363,30 @@ class _StatusGlyph extends StatelessWidget {
       // task rows at once and a perpetual animation keeps every
       // pumpAndSettle-based widget test (and the compositor) busy.
       color = palette.warning;
-      icon = Icon(Icons.autorenew, size: 13, color: color);
+      icon = Icon(Icons.autorenew, size: 13, color: color, semanticLabel: s);
     } else if (s == 'awaiting_approval' || s == 'reviewing') {
       color = palette.primary;
-      icon = Icon(Icons.lock_outline, size: 12, color: color);
+      icon = Icon(Icons.lock_outline, size: 12, color: color, semanticLabel: s);
     } else if (s == 'failed' || s == 'rejected' || s == 'cancelled') {
       color = palette.error;
-      icon = Icon(Icons.close, size: 13, color: color);
+      icon = Icon(Icons.close, size: 13, color: color, semanticLabel: s);
     } else if (s == 'blocked' || s == 'needs_info') {
       color = palette.error;
-      icon = Icon(Icons.do_not_disturb_on_outlined, size: 13, color: color);
+      icon = Icon(
+        Icons.do_not_disturb_on_outlined,
+        size: 13,
+        color: color,
+        semanticLabel: s,
+      );
     } else {
       // pending | ready | planning | draft | queued | legacy
       color = palette.textMuted;
-      icon = Icon(Icons.radio_button_unchecked, size: 11, color: color);
+      icon = Icon(
+        Icons.radio_button_unchecked,
+        size: 11,
+        color: color,
+        semanticLabel: s,
+      );
     }
     return SizedBox(width: 14, height: 14, child: Center(child: icon));
   }
@@ -1327,7 +1424,7 @@ class _StateChip extends StatelessWidget {
         s,
         style: CyberpunkTypography.bodySmall.copyWith(
           color: color,
-          fontSize: 10,
+          fontSize: 11,
         ),
       ),
     );
@@ -1372,7 +1469,7 @@ class _FilterChip extends StatelessWidget {
               label,
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: active ? palette.primary : palette.textMuted,
-                fontSize: 10,
+                fontSize: 11,
               ),
             ),
           ),
@@ -1483,7 +1580,7 @@ class _TaskInspectorPane extends StatelessWidget {
           'steps',
           style: CyberpunkTypography.label.copyWith(
             color: palette.primary,
-            fontSize: 10,
+            fontSize: 11,
             letterSpacing: 0.8,
           ),
         ),
@@ -1563,13 +1660,21 @@ class _InspectorStepRow extends StatelessWidget {
   final TaskStepDetail step;
   final VoidCallback onTap;
 
+  /// Step row semantics label (UX-15): includes the state word so a screen
+  /// reader hears "step 3 run tests, running".
+  static String _stepSemanticsLabel(TaskStepDetail step) {
+    final status = step.status.trim().toLowerCase();
+    if (status.isEmpty) return 'step ${step.sequence} ${step.description}';
+    return 'step ${step.sequence} ${step.description}, $status';
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
     final verdict = step.reviewVerdict;
     return Semantics(
       button: true,
-      label: 'step ${step.sequence} ${step.description}',
+      label: _stepSemanticsLabel(step),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
@@ -1585,7 +1690,7 @@ class _InspectorStepRow extends StatelessWidget {
                     '#${step.sequence.toString().padLeft(2, '0')}',
                     style: CyberpunkTypography.bodySmall.copyWith(
                       color: palette.textMuted,
-                      fontSize: 10,
+                      fontSize: 11,
                       fontFamily: 'monospace',
                     ),
                   ),
@@ -1614,7 +1719,7 @@ class _InspectorStepRow extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: CyberpunkTypography.bodySmall.copyWith(
                             color: palette.textMuted,
-                            fontSize: 9,
+                            fontSize: 11,
                             fontFamily: 'monospace',
                           ),
                         ),
@@ -1630,7 +1735,7 @@ class _InspectorStepRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: CyberpunkTypography.bodySmall.copyWith(
                         color: palette.textMuted,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontFamily: 'monospace',
                       ),
                     ),
@@ -1646,7 +1751,7 @@ class _InspectorStepRow extends StatelessWidget {
                   step: step,
                   style: CyberpunkTypography.bodySmall.copyWith(
                     color: palette.textMuted,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontFamily: 'monospace',
                   ),
                 ),
@@ -1815,7 +1920,7 @@ class _VerdictChip extends StatelessWidget {
         verdict.toLowerCase(),
         style: CyberpunkTypography.bodySmall.copyWith(
           color: color,
-          fontSize: 10,
+          fontSize: 11,
         ),
       ),
     );
@@ -1986,6 +2091,9 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
             Expanded(
               child: Text(
                 'step ${step.sequence} - ${step.description.toLowerCase()}',
+                semanticsLabel:
+                    'step ${step.sequence} ${step.description.toLowerCase()}, '
+                    '${step.status.toLowerCase()}',
                 style: CyberpunkTypography.bodySmall.copyWith(
                   color: palette.textPrimary,
                   fontSize: 12,
@@ -2013,7 +2121,7 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
             'review',
             style: CyberpunkTypography.label.copyWith(
               color: palette.primary,
-              fontSize: 10,
+              fontSize: 11,
               letterSpacing: 0.8,
             ),
           ),
@@ -2041,7 +2149,7 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
             'claims',
             style: CyberpunkTypography.label.copyWith(
               color: palette.primary,
-              fontSize: 10,
+              fontSize: 11,
               letterSpacing: 0.8,
             ),
           ),
@@ -2078,7 +2186,7 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
           'evidence (${step.evidence.length})',
           style: CyberpunkTypography.label.copyWith(
             color: palette.primary,
-            fontSize: 10,
+            fontSize: 11,
             letterSpacing: 0.8,
           ),
         ),
@@ -2104,7 +2212,7 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
           'tool calls',
           style: CyberpunkTypography.label.copyWith(
             color: palette.primary,
-            fontSize: 10,
+            fontSize: 11,
             letterSpacing: 0.8,
           ),
         ),
@@ -2223,7 +2331,7 @@ class _ToolCallRow extends StatelessWidget {
                       't${(index + 1).toString().padLeft(2, '0')}',
                       style: CyberpunkTypography.bodySmall.copyWith(
                         color: palette.textMuted,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontFamily: 'monospace',
                       ),
                     ),
@@ -2263,7 +2371,7 @@ class _ToolCallRow extends StatelessWidget {
                     meta,
                     style: CyberpunkTypography.bodySmall.copyWith(
                       color: err ? palette.error : palette.textMuted,
-                      fontSize: 10,
+                      fontSize: 11,
                       fontFamily: 'monospace',
                     ),
                   ),
@@ -2290,6 +2398,15 @@ class _EvidenceRow extends StatefulWidget {
 
 class _EvidenceRowState extends State<_EvidenceRow> {
   bool _expanded = false;
+  final FocusNode _valueFocusNode = FocusNode(
+    debugLabel: 'drawer-evidence-value',
+  );
+
+  @override
+  void dispose() {
+    _valueFocusNode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2297,6 +2414,12 @@ class _EvidenceRowState extends State<_EvidenceRow> {
     final e = widget.e;
     final value = e.value;
     final long = value.length > 48;
+    final shown = _expanded || !long ? value : '${value.substring(0, 45)}…';
+    final valueStyle = CyberpunkTypography.bodySmall.copyWith(
+      color: palette.textMuted,
+      fontSize: 11,
+      fontFamily: 'monospace',
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Column(
@@ -2316,7 +2439,7 @@ class _EvidenceRowState extends State<_EvidenceRow> {
                   e.type,
                   style: CyberpunkTypography.bodySmall.copyWith(
                     color: palette.secondary,
-                    fontSize: 9,
+                    fontSize: 11,
                     fontFamily: 'monospace',
                   ),
                 ),
@@ -2329,7 +2452,7 @@ class _EvidenceRowState extends State<_EvidenceRow> {
                   overflow: TextOverflow.ellipsis,
                   style: CyberpunkTypography.bodySmall.copyWith(
                     color: palette.textPrimary,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontFamily: 'monospace',
                   ),
                 ),
@@ -2337,23 +2460,36 @@ class _EvidenceRowState extends State<_EvidenceRow> {
             ],
           ),
           if (value.isNotEmpty)
-            GestureDetector(
-              onTap: long ? () => setState(() => _expanded = !_expanded) : null,
-              child: Text(
-                _expanded || !long ? value : '${value.substring(0, 45)}…',
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: palette.textMuted,
-                  fontSize: 10,
-                  fontFamily: 'monospace',
+            if (long)
+              // UX-11: truncated-value expand/collapse is an interactive
+              // affordance: real button semantics + focusable InkWell with
+              // the Enter/Space ActivateIntent keyboard path.
+              Semantics(
+                button: true,
+                label:
+                    '${_expanded ? 'collapse' : 'expand'} evidence value '
+                    '${e.source} ${e.subject}',
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    key: ValueKey(
+                      'drawer-evidence-toggle-${e.source}-${e.type}',
+                    ),
+                    focusNode: _valueFocusNode,
+                    onTap: () => setState(() => _expanded = !_expanded),
+                    borderRadius: BorderRadius.circular(3),
+                    child: Text(shown, style: valueStyle),
+                  ),
                 ),
-              ),
-            ),
+              )
+            else
+              Text(shown, style: valueStyle),
           if (e.timestamp.isNotEmpty)
             Text(
               e.timestamp,
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: palette.textMuted,
-                fontSize: 9,
+                fontSize: 11,
                 fontFamily: 'monospace',
               ),
             ),
@@ -2388,7 +2524,7 @@ class _KV extends StatelessWidget {
                     row.$1,
                     style: CyberpunkTypography.bodySmall.copyWith(
                       color: palette.textMuted,
-                      fontSize: 10,
+                      fontSize: 11,
                     ),
                   ),
                 ),

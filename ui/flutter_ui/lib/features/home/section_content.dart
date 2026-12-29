@@ -121,34 +121,47 @@ class _NoSessionPlaceholderState extends ConsumerState<_NoSessionPlaceholder> {
           Semantics(
             button: true,
             label: _creating ? 'creating a session' : 'tap to create one',
-            child: GestureDetector(
-              onTap: _creating ? null : _createSession,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_creating)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            palette.primary,
+            onTap: _creating ? null : _createSession,
+            child: ExcludeSemantics(
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  key: const ValueKey('section-no-session-create'),
+                  onTap: _creating ? null : _createSession,
+                  excludeFromSemantics: true,
+                  borderRadius: BorderRadius.circular(4),
+                  focusColor: palette.primary.withValues(alpha: 0.12),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_creating)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  palette.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        Text(
+                          _creating ? 'creating...' : 'tap to create one',
+                          style: CyberpunkTypography.bodyMedium.copyWith(
+                            color: palette.primary,
+                            decoration: TextDecoration.underline,
+                            decorationColor: palette.primary,
                           ),
                         ),
-                      ),
-                    ),
-                  Text(
-                    _creating ? 'creating...' : 'tap to create one',
-                    style: CyberpunkTypography.bodyMedium.copyWith(
-                      color: palette.primary,
-                      decoration: TextDecoration.underline,
-                      decorationColor: palette.primary,
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),

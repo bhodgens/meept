@@ -13,7 +13,7 @@ void main() {
         overrides: [
           sdkClientProvider.overrideWith((ref) {
             return MockSdkApiClient(
-              findingsResult: ActivityFindingsResult(
+              findingsResult: const ActivityFindingsResult(
                 findings: [
                   AuditFinding(
                     id: 'f-1',
@@ -36,7 +36,7 @@ void main() {
             overrides: [
               sdkClientProvider.overrideWith((ref) {
                 return MockSdkApiClient(
-                  findingsResult: ActivityFindingsResult(
+                  findingsResult: const ActivityFindingsResult(
                     findings: [
                       AuditFinding(
                         id: 'f-1',

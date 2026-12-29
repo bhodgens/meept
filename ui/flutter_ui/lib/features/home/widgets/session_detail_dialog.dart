@@ -62,7 +62,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
   // the same defer sessions_detail.dart uses to avoid Riverpod's
   // "tried to modify a provider while the widget tree was building".
   bool _tasksLoading = false;
-  String? _tasksError;
+  bool _tasksFailed = false;
 
   // Session usage (C-D4, GET /api/v1/usage/session/{id}): fetched once on
   // dialog open alongside tasks; failures degrade to a note, never an error.
@@ -117,17 +117,19 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
   Future<void> _fetchTasks() async {
     setState(() {
       _tasksLoading = true;
-      _tasksError = null;
+      _tasksFailed = false;
     });
     try {
       await ref.read(taskProvider.notifier).loadTasks();
       if (!mounted) return;
       setState(() => _tasksLoading = false);
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _tasksLoading = false;
-        _tasksError = e.toString();
+        // UX-7: never render the raw exception string; the failure is shown
+        // with the same fixed user copy as the trace tab.
+        _tasksFailed = true;
       });
     }
   }
@@ -199,9 +201,54 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
   /// Switch the active session to a lineage ref (parent/child click-through)
   /// and close the dialog, mirroring the session row tap path
   /// (`activeSessionProvider`).
-  void _openLineageRef(Map<String, dynamic> refData) {
+  ///
+  /// FQ-6: a lineage [SessionRef] cannot carry `conversation_id`, `origin`,
+  /// `project_id`, message count or agents. Resolve the REAL session instead
+  /// of fabricating one: prefer the already-loaded session list, then fetch
+  /// `/api/v1/sessions/{id}` and seed the list with the resolved row. Only if
+  /// both fail does the click-through fall back to the ref payload.
+  Future<void> _openLineageRef(Map<String, dynamic> refData) async {
     final id = (refData['id'] as String?) ?? '';
     if (id.isEmpty) return;
+
+    Session? resolved;
+    final seeded = ref.read(sessionProvider).sessions;
+    for (final s in seeded) {
+      if (s.id == id) {
+        resolved = s;
+        break;
+      }
+    }
+    if (resolved == null) {
+      try {
+        final raw = await ref.read(sdkClientProvider).getSession(id);
+        if (!mounted) return;
+        resolved = Session.fromJson({
+          ...raw,
+          'id': raw['id'] is String && (raw['id'] as String).isNotEmpty
+              ? raw['id']
+              : id,
+        });
+        final current = ref.read(sessionProvider).sessions;
+        if (!current.any((s) => s.id == id)) {
+          ref.read(sessionProvider.notifier).updateSessions([
+            ...current,
+            resolved,
+          ]);
+        }
+      } catch (_) {
+        if (!mounted) return;
+        resolved = _syntheticSessionFromRef(id, refData);
+      }
+    }
+    if (!mounted) return;
+    ref.read(activeSessionProvider.notifier).state = resolved;
+    Navigator.of(context).pop();
+  }
+
+  /// Fallback when the real session cannot be loaded: carry everything the
+  /// lineage ref payload does have (id/name/description/origin/times/kind).
+  Session _syntheticSessionFromRef(String id, Map<String, dynamic> refData) {
     final now = DateTime.now().toUtc();
     DateTime parse(Object? raw) {
       if (raw is String && raw.isNotEmpty) {
@@ -212,18 +259,17 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
 
     final name = (refData['name'] as String?) ?? '';
     final desc = (refData['description'] as String?) ?? '';
-    final session = Session(
+    return Session(
       id: id,
       title: desc.isNotEmpty ? desc : (name.isNotEmpty ? name : id),
       description: desc,
+      origin: (refData['origin'] as String?) ?? '',
       createdAt: parse(refData['created_at']),
       lastActivity: refData['last_activity'] == null
           ? null
           : parse(refData['last_activity']),
       parentKind: (refData['parent_kind'] as String?) ?? '',
     );
-    ref.read(activeSessionProvider.notifier).state = session;
-    Navigator.of(context).pop();
   }
 
   /// One dispatch-trace fetch for this session: the same C5 route the chat
@@ -271,9 +317,8 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
     // The wire carries the link as `linked_sessions` (Task.isLinkedToSession
     // matches it on the session id and conversation id) — `session_id` is
     // never sent by the daemon.
-    final tasks = ref
-        .watch(taskProvider)
-        .tasks
+    final taskState = ref.watch(taskProvider);
+    final tasks = taskState.tasks
         .where(
           (t) => t.isLinkedToSession(
             session.id,
@@ -323,16 +368,19 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                       key: const ValueKey('session-detail-close'),
                       autofocus: true,
                       onTap: () => Navigator.of(context).pop(),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
+                      // UX-4: 44x44 minimum hit target around the ✕ glyph.
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
                         ),
-                        child: Text(
-                          '✕',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: palette.textMuted,
+                        child: Center(
+                          child: Text(
+                            '✕',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: palette.textMuted,
+                            ),
                           ),
                         ),
                       ),
@@ -354,28 +402,13 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                 unselectedLabelStyle: const TextStyle(fontSize: 11),
                 dividerColor: palette.border,
                 indicatorColor: palette.primary,
-                tabs: [
-                  Semantics(
-                    header: true,
-                    child: const Tab(
-                      key: ValueKey('session-detail-tab-overview'),
-                      text: 'overview',
-                    ),
+                tabs: const [
+                  Tab(
+                    key: ValueKey('session-detail-tab-overview'),
+                    text: 'overview',
                   ),
-                  Semantics(
-                    header: true,
-                    child: const Tab(
-                      key: ValueKey('session-detail-tab-tasks'),
-                      text: 'tasks',
-                    ),
-                  ),
-                  Semantics(
-                    header: true,
-                    child: const Tab(
-                      key: ValueKey('session-detail-tab-trace'),
-                      text: 'trace',
-                    ),
-                  ),
+                  Tab(key: ValueKey('session-detail-tab-tasks'), text: 'tasks'),
+                  Tab(key: ValueKey('session-detail-tab-trace'), text: 'trace'),
                 ],
               ),
               const SizedBox(height: 8),
@@ -385,7 +418,14 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                   controller: _tabs,
                   children: [
                     _overview(palette, session),
-                    _tasksTab(palette, tasks),
+                    // UX-7: TaskNotifier.loadTasks records failures in
+                    // taskProvider.error instead of throwing; treat that as
+                    // the tasks-unavailable state too.
+                    _tasksTab(
+                      palette,
+                      tasks,
+                      failed: _tasksFailed || taskState.error != null,
+                    ),
                     _traceTab(palette),
                   ],
                 ),
@@ -471,7 +511,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                 Expanded(
                   child: Text(
                     'plans live in the projects overview',
-                    style: TextStyle(fontSize: 10, color: palette.textMuted),
+                    style: TextStyle(fontSize: 11, color: palette.textMuted),
                   ),
                 ),
                 Semantics(
@@ -483,14 +523,23 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                       Navigator.of(context).pop();
                       context.goPlans();
                     },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
+                    // UX-4: 44x44 minimum hit target around the link.
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
                       ),
-                      child: Text(
-                        'open projects overview',
-                        style: TextStyle(fontSize: 10, color: palette.primary),
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            'open projects overview',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: palette.primary,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -539,14 +588,18 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
         label: label,
         child: InkWell(
           key: key,
-          onTap: () => _openLineageRef(refData),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Text(
-              text.toLowerCase(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10.5, color: palette.primary),
+          onTap: () => unawaited(_openLineageRef(refData)),
+          // UX-4: 44x44 minimum hit target on the clickable ref row.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: palette.primary),
+              ),
             ),
           ),
         ),
@@ -563,7 +616,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
           Text(
             'lineage',
             style: TextStyle(
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.6,
               color: palette.textMuted,
@@ -574,14 +627,14 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
             Text(
               'loading lineage...',
               key: const ValueKey('session-detail-lineage-loading'),
-              style: TextStyle(fontSize: 10, color: palette.textMuted),
+              style: TextStyle(fontSize: 11, color: palette.textMuted),
             )
           else if (_lineageError != null)
             Text(
-              'lineage unavailable',
+              'lineage unavailable: $_lineageError',
               key: const ValueKey('session-detail-lineage-error'),
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 fontStyle: FontStyle.italic,
                 color: palette.textMuted,
               ),
@@ -592,10 +645,10 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(
-                    width: 44,
+                    width: 48,
                     child: Text(
                       'parent',
-                      style: TextStyle(fontSize: 10, color: palette.textMuted),
+                      style: TextStyle(fontSize: 11, color: palette.textMuted),
                     ),
                   ),
                   Expanded(
@@ -620,10 +673,10 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(
-                  width: 44,
+                  width: 48,
                   child: Text(
                     'children',
-                    style: TextStyle(fontSize: 10, color: palette.textMuted),
+                    style: TextStyle(fontSize: 11, color: palette.textMuted),
                   ),
                 ),
                 Expanded(
@@ -634,7 +687,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                             'session-detail-lineage-children-none',
                           ),
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 11,
                             color: palette.textMuted,
                           ),
                         )
@@ -660,7 +713,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                                   'session-detail-lineage-more',
                                 ),
                                 style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   color: palette.textMuted,
                                 ),
                               ),
@@ -692,7 +745,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
       return _row(
         palette,
         'cost / tokens',
-        'usage unavailable',
+        'usage unavailable: $_usageError',
         valueKey: const ValueKey('session-detail-usage-error'),
       );
     }
@@ -707,7 +760,10 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
       );
     }
     final cost = totals['cost_usd'];
-    final costText = cost is num ? '\$${cost.toStringAsFixed(2)}' : '\$0.00';
+    // FQ-7: an absent cost field is "not reported", never a fake $0.00.
+    final costText = cost is num
+        ? '\$${cost.toStringAsFixed(2)}'
+        : 'not reported';
     String count(String key) => '${totals[key] ?? 0}';
     return Column(
       key: const ValueKey('session-detail-usage'),
@@ -742,18 +798,27 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
   // Tasks tab: session-scoped, from taskProvider filtered by sessionId.
   // ---------------------------------------------------------------------
 
-  Widget _tasksTab(AppPalette palette, List<Task> tasks) {
+  Widget _tasksTab(
+    AppPalette palette,
+    List<Task> tasks, {
+    required bool failed,
+  }) {
     if (_tasksLoading) {
       return const LoadingNote(
         'loading tasks',
         key: ValueKey('session-detail-tasks-loading'),
       );
     }
-    if (_tasksError != null) {
+    if (failed) {
+      // UX-7: fixed user copy, never the raw exception/stack/URL.
       return Text(
-        'error: ${_shortError(_tasksError!)}',
+        'tasks unavailable',
         key: const ValueKey('session-detail-tasks-error'),
-        style: TextStyle(fontSize: 10, color: palette.error),
+        style: TextStyle(
+          fontSize: 11,
+          fontStyle: FontStyle.italic,
+          color: palette.textMuted,
+        ),
       );
     }
     if (tasks.isEmpty) {
@@ -761,7 +826,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
         'no tasks',
         key: const ValueKey('session-detail-tasks-empty'),
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11,
           fontStyle: FontStyle.italic,
           color: palette.textMuted,
         ),
@@ -781,11 +846,11 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      task.title.toLowerCase(),
+                      task.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         color: palette.textPrimary,
                       ),
                     ),
@@ -794,7 +859,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                       (task.totalJobs ?? 0) > 0)
                     Text(
                       '${task.completedJobs}/${task.totalJobs}',
-                      style: TextStyle(fontSize: 9, color: palette.textMuted),
+                      style: TextStyle(fontSize: 11, color: palette.textMuted),
                     ),
                 ],
               ),
@@ -813,7 +878,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
       return Text(
         'loading dispatch trace...',
         key: const ValueKey('session-detail-trace-loading'),
-        style: TextStyle(fontSize: 10, color: palette.textMuted),
+        style: TextStyle(fontSize: 11, color: palette.textMuted),
       );
     }
     if (_traceError != null) {
@@ -821,7 +886,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
         'dispatch trace unavailable',
         key: const ValueKey('session-detail-trace-error'),
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11,
           fontStyle: FontStyle.italic,
           color: palette.textMuted,
         ),
@@ -832,7 +897,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
       return Text(
         'trace not fetched yet',
         key: const ValueKey('session-detail-trace-idle'),
-        style: TextStyle(fontSize: 10, color: palette.textMuted),
+        style: TextStyle(fontSize: 11, color: palette.textMuted),
       );
     }
     if (rows.isEmpty) {
@@ -840,7 +905,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
         'no dispatch evidence recorded',
         key: const ValueKey('session-detail-trace-empty'),
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11,
           fontStyle: FontStyle.italic,
           color: palette.textMuted,
         ),
@@ -865,7 +930,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                     Text(
                       rows[i]['input_summary'] as String,
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         color: palette.textPrimary,
                       ),
                     ),
@@ -874,7 +939,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                     'method: ${rows[i]['classifier_method'] ?? ''}  '
                     'confidence: ${rows[i]['confidence'] ?? ''}',
                     style: TextStyle(
-                      fontSize: 9.5,
+                      fontSize: 11,
                       color: palette.secondary,
                       fontFamily: 'SourceCodePro',
                     ),
@@ -884,7 +949,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
                     'task: ${rows[i]['task_id'] ?? ''}  '
                     'turn: ${rows[i]['turn_id'] ?? ''}',
                     style: TextStyle(
-                      fontSize: 9.5,
+                      fontSize: 11,
                       color: palette.textMuted,
                       fontFamily: 'SourceCodePro',
                     ),
@@ -904,17 +969,19 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 90,
+            width: 96,
             child: Text(
               label,
-              style: TextStyle(fontSize: 10, color: palette.textMuted),
+              style: TextStyle(fontSize: 11, color: palette.textMuted),
             ),
           ),
           Expanded(
             child: Text(
-              value.toLowerCase(),
+              // UX-6: user-authored data (titles, project paths) renders
+              // verbatim; the lowercase convention applies to chrome only.
+              value,
               key: valueKey,
-              style: TextStyle(fontSize: 10.5, color: palette.textPrimary),
+              style: TextStyle(fontSize: 11, color: palette.textPrimary),
             ),
           ),
         ],

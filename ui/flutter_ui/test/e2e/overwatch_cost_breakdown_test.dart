@@ -13,7 +13,7 @@ import 'package:meept_ui/features/overwatch/mission_panes.dart';
 import 'package:meept_ui/features/overwatch/overwatch_models.dart';
 
 ProjectMission _mission({MissionRollup? rollup}) => ProjectMission(
-  goal: MissionGoal(
+  goal: const MissionGoal(
     id: 'g-291',
     employeeId: 'forge',
     state: 'active',

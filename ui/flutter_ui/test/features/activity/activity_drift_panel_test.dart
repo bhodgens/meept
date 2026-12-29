@@ -15,7 +15,7 @@ void main() {
             return MockSdkApiClient(
               overviewResult: ActivityOverviewResult(
                 byAgent: [
-                  AgentOverview(
+                  const AgentOverview(
                     agentId: 'agent-1',
                     driftScore: 0.4,
                     activeTasks: 0,
@@ -37,7 +37,7 @@ void main() {
                 return MockSdkApiClient(
                   overviewResult: ActivityOverviewResult(
                     byAgent: [
-                      AgentOverview(
+                      const AgentOverview(
                         agentId: 'agent-1',
                         driftScore: 0.4,
                         activeTasks: 0,

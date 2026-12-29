@@ -11,16 +11,14 @@
 // progress subscription; tests drive the notifier through the same
 // public seam the subscription uses.
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/chat_provider.dart';
-import 'package:meept_ui/providers/tts_provider.dart';
 import 'package:meept_ui/providers/verbosity_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 
 import '../mocks/mock_websocket_service.dart';
+import '../mocks/fake_tts_notifier.dart';
 
 class _StubSdk extends SdkApiClient {
   _StubSdk() : super(host: 'localhost', port: 8081);
@@ -58,44 +56,6 @@ class _RealFilterWebSocket extends WebSocketService {
   Future<void> disconnect() async {}
 }
 
-class _NoopTts extends StateNotifier<TtsState> implements TtsNotifier {
-  _NoopTts() : super(TtsState.idle);
-  @override
-  Future<bool> initialize() async => true;
-  @override
-  Future<void> speak(String text) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setVolume(double volume) async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<void> setPitch(double pitch) async {}
-  @override
-  Future<void> setVoice(String voiceName) async {}
-  @override
-  Future<List<Map<String, dynamic>>> getVoices() async => [];
-  @override
-  Future<void> setEnabled(bool value) async {}
-  @override
-  Future<void> setBehaviorSettings({
-    required bool interrupt,
-    required bool queue,
-    int? maxQueueSize,
-  }) async {}
-  @override
-  Future<void> toggleTts() async {}
-  @override
-  bool get enabled => false;
-  @override
-  bool get isAvailable => false;
-  @override
-  bool get isSpeaking => false;
-  @override
-  double get volume => 1.0;
-}
-
 /// ChatNotifier with a no-op loadMessages (clean state, no HTTP).
 class _L08ChatNotifier extends ChatNotifier {
   _L08ChatNotifier({
@@ -113,7 +73,7 @@ _L08ChatNotifier _notifier(_StubSdk sdk) {
   return _L08ChatNotifier(
     sdkClient: sdk,
     websocket: _ConnectedWebSocket(),
-    ttsNotifier: _NoopTts(),
+    ttsNotifier: FakeTtsNotifier(),
     sessionId: 'test-session',
   );
 }
@@ -385,7 +345,7 @@ void main() {
         final n = ChatNotifier(
           sdkClient: sdk,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 'test-session',
         );
         await pumpEventQueue(times: 20);
@@ -422,7 +382,7 @@ void main() {
         final n = ChatNotifier(
           sdkClient: sdk,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 'test-session',
         );
         await pumpEventQueue(times: 20);
@@ -460,7 +420,7 @@ void main() {
         final n = ChatNotifier(
           sdkClient: sdk,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 'test-session',
         );
         await pumpEventQueue(times: 20);
@@ -485,7 +445,7 @@ void main() {
       final n = ChatNotifier(
         sdkClient: sdk,
         websocket: ws,
-        ttsNotifier: _NoopTts(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 'test-session',
       );
       await pumpEventQueue(times: 20);
@@ -514,7 +474,7 @@ void main() {
         final n = ChatNotifier(
           sdkClient: sdk,
           websocket: ws,
-          ttsNotifier: _NoopTts(),
+          ttsNotifier: FakeTtsNotifier(),
           sessionId: 'test-session',
         );
         await pumpEventQueue(times: 20);

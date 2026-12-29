@@ -1,17 +1,19 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show SemanticsAction;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meept_ui/features/chat/chat_input.dart';
 import 'package:meept_ui/features/chat/chat_message_list.dart';
-import 'package:meept_ui/features/chat/find_state.dart';
 import 'package:meept_ui/features/chat/slash_autocomplete.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/services/stt_service.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../mocks/fake_tts_notifier.dart';
 
 // ===== Mock / Stub Classes =====
 
@@ -198,41 +200,24 @@ class _StubWebSocket extends WebSocketService {
   void send(Map<String, dynamic> message) {}
 }
 
-class _StubTtsNotifier extends StateNotifier<TtsState> implements TtsNotifier {
-  _StubTtsNotifier() : super(TtsState.idle);
+class _FakeSttNotifier extends SttNotifier {
+  _FakeSttNotifier()
+    : super(SttService(), prefs: const SttPrefs(enabled: true));
+
   @override
-  Future<bool> initialize() async => true;
+  Future<void> startRecording({
+    String? language,
+    required Function(String) onResult,
+    Function(String)? onError,
+  }) async {
+    state = SttState.recording;
+  }
+
   @override
-  Future<void> speak(String text) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setVolume(double volume) async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<void> setPitch(double pitch) async {}
-  @override
-  Future<void> setVoice(String voiceName) async {}
-  @override
-  Future<List<Map<String, dynamic>>> getVoices() async => [];
-  @override
-  Future<void> setEnabled(bool value) async {}
-  @override
-  Future<void> setBehaviorSettings({
-    required bool interrupt,
-    required bool queue,
-    int? maxQueueSize,
-  }) async {}
-  @override
-  Future<void> toggleTts() async {}
-  @override
-  bool get enabled => false;
-  @override
-  bool get isAvailable => false;
-  @override
-  bool get isSpeaking => false;
-  double get volume => 1.0;
+  Future<String> stopRecording() async {
+    state = SttState.idle;
+    return '';
+  }
 }
 
 /// Sets up a full ProviderScope with mocked providers so ChatInput can
@@ -244,15 +229,16 @@ Widget _buildTestApp({
   String? agentsError,
   Agent? activeAgent,
   SdkApiClient? sdkClient,
+  List<Override> overrides = const [],
 }) {
   return ProviderScope(
     overrides: [
-      chatProvider("test-session").overrideWith(
+      chatProvider('test-session').overrideWith(
         (ref) => ChatNotifier(
           sdkClient: _StubSdkClient(),
           websocket: _StubWebSocket(),
-          ttsNotifier: _StubTtsNotifier(),
-          sessionId: "test-session",
+          ttsNotifier: FakeTtsNotifier(),
+          sessionId: 'test-session',
         ),
       ),
       agentProvider.overrideWith(
@@ -265,6 +251,7 @@ Widget _buildTestApp({
       ),
       activeAgentProvider.overrideWith((_) => activeAgent),
       sdkClientProvider.overrideWith((_) => sdkClient ?? _StubSdkClient()),
+      ...overrides,
     ],
     child: MaterialApp(
       theme: ThemeData.dark(),
@@ -816,14 +803,14 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            chatProvider("test-session").overrideWith(
+            chatProvider('test-session').overrideWith(
               // No-load notifier: the real one auto-fetches messages on
               // construction, clobbering the seeded loading state.
               (ref) => _TestChatNotifier(
                 sdkClient: _StubSdkClient(),
                 websocket: _StubWebSocket(),
-                ttsNotifier: _StubTtsNotifier(),
-                sessionId: "test-session",
+                ttsNotifier: FakeTtsNotifier(),
+                sessionId: 'test-session',
               )..state = const ChatState(isLoading: true),
             ),
             agentProvider.overrideWith(
@@ -930,7 +917,7 @@ void main() {
       final chat = _RecordingChatNotifier(
         sdkClient: sdk,
         websocket: _StubWebSocket(),
-        ttsNotifier: _StubTtsNotifier(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 'test-session',
       );
       await tester.pumpWidget(
@@ -975,7 +962,7 @@ void main() {
       final chat = _RecordingChatNotifier(
         sdkClient: sdk,
         websocket: _StubWebSocket(),
-        ttsNotifier: _StubTtsNotifier(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 'test-session',
       );
       await tester.pumpWidget(
@@ -1031,7 +1018,7 @@ void main() {
       final chat = _RecordingChatNotifier(
         sdkClient: sdk,
         websocket: _StubWebSocket(),
-        ttsNotifier: _StubTtsNotifier(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 'test-session',
       );
       await tester.pumpWidget(
@@ -1112,7 +1099,7 @@ void main() {
             (ref) => _NoSendChatNotifier(
               sdkClient: sdk,
               websocket: ws,
-              ttsNotifier: _StubTtsNotifier(),
+              ttsNotifier: FakeTtsNotifier(),
               sessionId: 'race-session',
             ),
           ),
@@ -1225,7 +1212,7 @@ void main() {
             (ref) => _TestChatNotifier(
               sdkClient: sdk,
               websocket: ws,
-              ttsNotifier: _StubTtsNotifier(),
+              ttsNotifier: FakeTtsNotifier(),
               sessionId: sessionId,
             ),
           ),
@@ -1477,6 +1464,76 @@ void main() {
       expect(find.text('[huge.png upload failed]'), findsOneWidget);
       // ...and the pending chip is gone, so nothing looks like it will attach.
       expect(find.text('[huge.png...]'), findsNothing);
+    });
+  });
+
+  group('ChatInput - UX-4 / UX-11 composer affordances', () {
+    testWidgets('mode chips are 44px hit targets and keyboard activatable', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _buildTestApp(
+          child: const ChatInput(sessionId: 'test-session'),
+          agents: testAgents,
+        ),
+      );
+      await pumpBounded(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ChatInput)),
+      );
+      final notifier = container.read(chatProvider('test-session').notifier);
+
+      for (final label in ['steer', 'verbose:normal', 'tts']) {
+        final chip = find
+            .ancestor(of: find.text(label), matching: find.byType(InkWell))
+            .first;
+        final size = tester.getSize(chip);
+        expect(size.height, greaterThanOrEqualTo(44), reason: '$label height');
+        expect(size.width, greaterThanOrEqualTo(44), reason: '$label width');
+      }
+
+      Focus.of(tester.element(find.text('steer'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await pumpBounded(tester);
+      expect(notifier.steerModeArmed, isTrue);
+      // Let the 2.5s status-message auto-clear timer expire inside the test.
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('mic button is 44px, has button semantics and activates with '
+        'Enter', (tester) async {
+      final handle = tester.ensureSemantics();
+      final fakeStt = _FakeSttNotifier();
+      await tester.pumpWidget(
+        _buildTestApp(
+          child: const ChatInput(sessionId: 'test-session'),
+          agents: testAgents,
+          overrides: [
+            sttPrefsProvider.overrideWithValue(const SttPrefs(enabled: true)),
+            sttProvider.overrideWith((ref) => fakeStt),
+          ],
+        ),
+      );
+      await pumpBounded(tester);
+
+      final mic = find.byKey(const ValueKey('composer-mic'));
+      expect(mic, findsOneWidget);
+      final size = tester.getSize(mic);
+      expect(size.width, greaterThanOrEqualTo(44));
+      expect(size.height, greaterThanOrEqualTo(44));
+      final micNode = tester.getSemantics(mic);
+      expect(micNode.label, contains('start dictation'));
+      expect(micNode.flagsCollection.isButton, isTrue);
+      expect(micNode.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      handle.dispose();
+
+      Focus.of(tester.element(find.byIcon(Icons.mic_none))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await pumpBounded(tester);
+      expect(fakeStt.state, SttState.recording);
+      expect(find.byIcon(Icons.mic), findsOneWidget);
     });
   });
 

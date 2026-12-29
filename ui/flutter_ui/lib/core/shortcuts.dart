@@ -242,7 +242,7 @@ class LeaderKeyController extends ChangeNotifier {
 
   /// The seven number-row keys, in [GuiSection.values] order.
   ///
-  /// The rail's letters (`c/s/l/t/e/o/q`) are the TUI bindings; the digits are
+  /// The rail's letters (`c/l/t/e/o/q`) are the TUI bindings; the digits are
   /// the shell's own order-stable chords, so adding a section at the end of
   /// the enum extends the range without renumbering anything.
   static const List<LogicalKeyboardKey> sectionDigitKeys = [

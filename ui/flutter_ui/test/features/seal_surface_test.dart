@@ -28,9 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/plans/plans_tab.dart';
 import 'package:meept_ui/models/api_models.dart';
-import 'package:meept_ui/providers/plan_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/providers/task_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 import '../mocks/mock_websocket_service.dart';

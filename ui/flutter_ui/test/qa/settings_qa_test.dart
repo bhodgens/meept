@@ -204,7 +204,6 @@ class _RecordingTtsNotifier extends StateNotifier<TtsState>
   bool get isAvailable => false;
   @override
   bool get isSpeaking => false;
-  double get volume => 1.0;
 
   @override
   Future<bool> initialize() async => true;

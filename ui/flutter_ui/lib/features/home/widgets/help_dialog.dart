@@ -5,10 +5,50 @@
 // [showShortcutHelp] and the private row builder. Rows mirror the bindings the
 // shell actually dispatches (core/shortcuts.dart + gui_shell.dart), so the
 // reference cannot advertise a chord the app does not have.
+//
+// AMENDED 2026-12-28 (issue #523 / UX-10): the section row advertised the
+// retired 's' key (sessions section retired 2026-12-27; kSectionKeys has no
+// 's'). The rows were extracted to [kHelpRows] so a test can pin them against
+// kSectionKeys / CommandPalette.keyIndex instead of only checking the title.
 import 'package:flutter/material.dart';
 
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
+
+/// Key/description rows rendered by the shortcut reference, in display order.
+///
+/// Every key here must be a live binding: a row is either a kSectionKeys
+/// letter, a CommandPalette.keyIndex letter, a shortcut in core/shortcuts.dart
+/// + gui_shell.dart, or the shell's `?` help trigger. The section letters are
+/// `c l t e o q` (the TUI letters; the retired 's' is deliberately absent).
+const List<({String keys, String description})> kHelpRows = [
+  (keys: 'ctrl+x', description: 'command palette'),
+  // The rail letters are real bindings (leaf 01-04 single-key dispatch),
+  // not decoration: one key switches sections. 's' was retired with the
+  // sessions section; automations' rail-only 'a' has its own row below.
+  (keys: 'c l t e o q', description: 'switch section'),
+  (keys: 'a', description: 'automations (gui only)'),
+  (keys: 'ctrl+1..7', description: 'switch section by rail order'),
+  (keys: 'p / w', description: 'projects / voice'),
+  (keys: '/', description: 'search'),
+  (keys: 'f', description: 'global search (sessions home)'),
+  (
+    keys: 'b i m u v n r',
+    description:
+        'kanban, intake, memory, users, memory review, '
+        'new session, edit description',
+  ),
+  (keys: 'ctrl+v', description: 'cycle verbosity'),
+  (keys: 'ctrl+k', description: 'focus input (/)'),
+  (keys: 'ctrl+f', description: 'find in session'),
+  (keys: 'ctrl+p', description: 'fuzzy finder (search)'),
+  (keys: 'ctrl+s', description: 'steer mode / sessions'),
+  (keys: 'ctrl+t', description: 'toggle tts'),
+  (keys: 'ctrl+c', description: 'stop active turn'),
+  (keys: 'ctrl+\\', description: 'toggle context drawer'),
+  (keys: '?', description: 'this shortcut reference'),
+  (keys: 'esc', description: 'stop turn (composer) / close / dismiss'),
+];
 
 /// Open the keyboard shortcut reference dialog.
 void showShortcutHelp(BuildContext context) {
@@ -27,30 +67,8 @@ void showShortcutHelp(BuildContext context) {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildHelpRow('ctrl+x', 'command palette'),
-            // The rail letters are real bindings (leaf 01-04 single-key
-            // dispatch), not decoration: one key switches sections.
-            _buildHelpRow('c s l t e o q', 'switch section'),
-            _buildHelpRow('a', 'automations (gui only)'),
-            _buildHelpRow('ctrl+1..7', 'switch section by rail order'),
-            _buildHelpRow('p / w', 'projects / voice'),
-            _buildHelpRow('/', 'search'),
-            _buildHelpRow('f', 'global search (sessions home)'),
-            _buildHelpRow(
-              'b i m u v n r',
-              'kanban, intake, memory, users, memory review, '
-                  'new session, edit description',
-            ),
-            _buildHelpRow('ctrl+v', 'cycle verbosity'),
-            _buildHelpRow('ctrl+k', 'focus input (/)'),
-            _buildHelpRow('ctrl+f', 'find in session'),
-            _buildHelpRow('ctrl+p', 'fuzzy finder (search)'),
-            _buildHelpRow('ctrl+s', 'steer mode / sessions'),
-            _buildHelpRow('ctrl+t', 'toggle tts'),
-            _buildHelpRow('ctrl+c', 'stop active turn'),
-            _buildHelpRow('ctrl+\\', 'toggle context drawer'),
-            _buildHelpRow('?', 'this shortcut reference'),
-            _buildHelpRow('esc', 'stop turn (composer) / close / dismiss'),
+            for (final row in kHelpRows)
+              _buildHelpRow(row.keys, row.description),
             const SizedBox(height: 8),
             Text(
               'ctrl is used on every platform (tui parity). '

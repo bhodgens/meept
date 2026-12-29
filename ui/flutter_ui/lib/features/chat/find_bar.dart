@@ -135,6 +135,7 @@ class _FindBarState extends ConsumerState<FindBar> {
               ),
             ),
             _toggleButton(
+              toggleKey: const ValueKey('find-toggle-case'),
               label: 'Aa',
               active: caseSensitive,
               tooltip: 'case sensitive (alt+c)',
@@ -144,6 +145,7 @@ class _FindBarState extends ConsumerState<FindBar> {
               },
             ),
             _toggleButton(
+              toggleKey: const ValueKey('find-toggle-regex'),
               label: '.*',
               active: regex,
               tooltip: 'regex mode (alt+r)',
@@ -152,9 +154,10 @@ class _FindBarState extends ConsumerState<FindBar> {
               },
             ),
             IconButton(
+              key: const ValueKey('find-close'),
               icon: const Icon(Icons.close, size: 16),
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               color: CyberpunkColors.lightGray,
               tooltip: 'close (esc)',
               onPressed: () => _close(sessionId),
@@ -176,35 +179,64 @@ class _FindBarState extends ConsumerState<FindBar> {
   }
 
   Widget _toggleButton({
+    Key? toggleKey,
     required String label,
     required bool active,
     required String tooltip,
     required VoidCallback onTap,
   }) {
-    return Tooltip(
-      message: tooltip,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          margin: const EdgeInsets.symmetric(horizontal: 2),
-          decoration: BoxDecoration(
-            color: active
-                ? CyberpunkColors.orangePrimary
-                : CyberpunkColors.blackTransparent(0.0),
-            border: Border.all(
-              color: active
-                  ? CyberpunkColors.orangePrimary
-                  : CyberpunkColors.midGray,
-            ),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Text(
-            label,
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: active ? CyberpunkColors.black : CyberpunkColors.lightGray,
-              fontWeight: FontWeight.bold,
-              fontFamily: 'SourceCodePro',
+    return Semantics(
+      button: true,
+      toggled: active,
+      label: tooltip,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: Tooltip(
+          message: tooltip,
+          excludeFromSemantics: true,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: toggleKey,
+              onTap: onTap,
+              excludeFromSemantics: true,
+              borderRadius: BorderRadius.circular(4),
+              focusColor: CyberpunkColors.orangePrimary.withValues(alpha: 0.18),
+              // UX-4: 44px hit target; the bordered box keeps its compact
+              // visual size centred inside it.
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    decoration: BoxDecoration(
+                      color: active
+                          ? CyberpunkColors.orangePrimary
+                          : CyberpunkColors.blackTransparent(0.0),
+                      border: Border.all(
+                        color: active
+                            ? CyberpunkColors.orangePrimary
+                            : CyberpunkColors.midGray,
+                      ),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      label,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: active
+                            ? CyberpunkColors.black
+                            : CyberpunkColors.lightGray,
+                        fontWeight: FontWeight.bold,
+                        fontFamily: 'SourceCodePro',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),

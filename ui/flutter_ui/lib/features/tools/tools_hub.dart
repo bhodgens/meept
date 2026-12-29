@@ -19,6 +19,7 @@ import '../projects/branches_panel.dart';
 import '../prompts/prompt_panel.dart';
 import '../reflection/reflection_panel.dart';
 import '../search/search_panel.dart';
+import '../settings/users_panel.dart';
 import '../skills/skill_panel.dart';
 import '../voice/voice_page.dart';
 
@@ -50,6 +51,15 @@ Widget toolPanelFor(String toolId) {
       return const MetricsPanel();
     case 'voice':
       return const VoicePage();
+    // Issue #498 (FQ-5): users awareness is a tool panel too - the same
+    // shared chrome the /tools/users route mounts (router.dart
+    // _UsersToolPanel), so the hub and the direct route render identically.
+    case 'users':
+      return const ToolPanelShell(
+        title: 'users',
+        icon: Icons.people_alt_outlined,
+        child: SingleChildScrollView(child: UsersPanel()),
+      );
     case 'kanban':
       return const KanbanTab();
   }

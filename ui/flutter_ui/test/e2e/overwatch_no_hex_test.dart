@@ -141,4 +141,90 @@ void main() {
           'scanned $scanned of ${files.length} files',
     );
   });
+
+  // UX-2 (2026-12-28): the `Color(0x` literal scan above could not see raw
+  // Material `Colors.<Name>` constants or `Color.fromARGB/fromRGBO(` calls;
+  // only a partial feature-dir guard caught some `Colors.*`, leaving
+  // lib/widgets, lib/core, lib/features/{chat,home,settings,tools} and the
+  // rest unguarded (a live `Colors.redAccent` shipped in thread_selector).
+  // This second whole-tree scan mirrors the UAC static pin
+  // (test/qa/uac_static_criteria_test.dart, OPEN UX-2) exactly:
+  //   * regex: `\bColors\.(?!transparent\b)[A-Za-z0-9_]+|Color\.from(?:ARGB|RGBO)\(`
+  //   * `Colors.transparent` is allowed (render-sink sentinel, e.g. chat_input)
+  //   * comment lines (`//` or `*`) are skipped, as in the pin
+  //   * walk is all of lib/ minus lib/theme/ (palette token files live there
+  //     and are covered by the theme tests instead)
+  // The same >=100 file floor keeps a broken walk from passing vacuously.
+  test('no raw Material Colors.* (except transparent) or Color.fromARGB/RGBO '
+      'anywhere in lib/ except lib/theme/ (UX-2)', () {
+    var pkg = Directory.current;
+    for (var i = 0; i < 6; i++) {
+      if (Directory('${pkg.path}${Platform.pathSeparator}lib').existsSync()) {
+        break;
+      }
+      pkg = pkg.parent;
+    }
+
+    final libDir = Directory('${pkg.path}${Platform.pathSeparator}lib');
+    expect(
+      libDir.existsSync(),
+      isTrue,
+      reason: 'UX-2: lib/ must exist for the whole-tree scan',
+    );
+
+    final files = libDir
+        .listSync(recursive: true, followLinks: false)
+        .whereType<File>()
+        .where(
+          (f) =>
+              f.path.endsWith('.dart') &&
+              !f.path.contains(
+                '${Platform.pathSeparator}lib'
+                '${Platform.pathSeparator}theme'
+                '${Platform.pathSeparator}',
+              ),
+        )
+        .toList();
+
+    expect(
+      files.length,
+      greaterThanOrEqualTo(100),
+      reason:
+          'UX-2 scan must cover all of lib/ minus lib/theme/: '
+          '${files.length} files found — far fewer means the walk failed',
+    );
+
+    final raw = RegExp(
+      r'\bColors\.(?!transparent\b)[A-Za-z0-9_]+|'
+      r'Color\.from(?:ARGB|RGBO)\(',
+    );
+    bool isCommentLine(String line) {
+      final trimmed = line.trimLeft();
+      return trimmed.startsWith('//') || trimmed.startsWith('*');
+    }
+
+    final offenders = <String>[];
+    var scanned = 0;
+    for (final file in files) {
+      if (!file.existsSync()) continue;
+      scanned++;
+      final lines = file.readAsLinesSync();
+      for (var i = 0; i < lines.length; i++) {
+        if (isCommentLine(lines[i])) continue;
+        if (raw.hasMatch(lines[i])) {
+          offenders.add('${file.path}:${i + 1}: ${lines[i].trim()}');
+        }
+      }
+    }
+    expect(
+      offenders,
+      isEmpty,
+      reason:
+          'UX-2 theme law for ALL of lib/ minus lib/theme/ — raw Material '
+          'Colors.* / Color.fromARGB / Color.fromRGBO found (use AppPalette '
+          'roles or CyberpunkColors getters; Colors.transparent is allowed); '
+          'scanned $scanned of ${files.length} files:\n'
+          '${offenders.join('\n')}',
+    );
+  });
 }

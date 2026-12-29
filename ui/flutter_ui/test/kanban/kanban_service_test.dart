@@ -459,7 +459,8 @@ void main() {
   });
 
   group('boardEvents (C8 interim progress-class placeholder)', () {
-    test('connects the relay with the bearer subprotocol lane', () async {
+    test('connects the loopback relay with the bearer subprotocol lane '
+        '(plaintext ws only on loopback; SEC-1)', () async {
       final sockets = <_FakeSocket>[];
       final svc = KanbanService(
         host: '127.0.0.1',
@@ -560,6 +561,123 @@ void main() {
         expect(board.boardId, 'b2');
         expect(board.cardId, 'c7');
         expect(board.sourceTopic, 'kanban.card.moved');
+      },
+    );
+  });
+
+  group('SEC-1 loopback-only sidecar transport (no cleartext key off-host)', () {
+    test('isLoopbackHost accepts only localhost / 127.0.0.1 / ::1', () {
+      for (final h in <String>[
+        'localhost',
+        'LOCALHOST',
+        '127.0.0.1',
+        '::1',
+        '[::1]',
+      ]) {
+        expect(KanbanService.isLoopbackHost(h), isTrue, reason: h);
+      }
+      for (final h in <String>[
+        '192.168.1.20',
+        '10.0.0.5',
+        'example.com',
+        'board.example.com',
+        '0.0.0.0',
+        '127.0.0.2',
+        'localhost.evil.com',
+        '',
+      ]) {
+        expect(KanbanService.isLoopbackHost(h), isFalse, reason: h);
+      }
+    });
+
+    test(
+      'non-loopback host: REST refuses before sending the bearer token',
+      () async {
+        final lan = KanbanService(
+          host: '192.168.1.20',
+          port: 8790,
+          bearerToken: 'dev-key-secret',
+          dio: (Dio(BaseOptions(baseUrl: 'http://192.168.1.20:8790'))
+            ..httpClientAdapter = adapter),
+        );
+        expect(lan.transportRefusal, isNotNull);
+        expect(lan.transportRefusal, contains('loopback-only'));
+
+        final calls = <Future<Object?> Function()>[
+          lan.listBoards,
+          () => lan.createBoard('ops'),
+          () => lan.reconcileNow(),
+        ];
+        for (final call in calls) {
+          await expectLater(
+            call(),
+            throwsA(
+              isA<KanbanConnectionException>().having(
+                (e) => e.message,
+                'message',
+                contains('loopback-only'),
+              ),
+            ),
+          );
+        }
+        expect(
+          adapter.captured,
+          isEmpty,
+          reason:
+              'no HTTP request (and no Authorization header) may leave for a '
+              'non-loopback sidecar host',
+        );
+      },
+    );
+
+    test(
+      'non-loopback host: event stream reports linkError without dialing',
+      () async {
+        var connectorCalls = 0;
+        final lan = KanbanService(
+          host: 'board.example.com',
+          port: 8790,
+          bearerToken: 'dev-key-secret',
+          dio: (Dio(BaseOptions(baseUrl: 'http://board.example.com:8790'))
+            ..httpClientAdapter = adapter),
+          eventConnector: (uri, protocols) async {
+            connectorCalls += 1;
+            throw StateError('must not dial $uri with $protocols');
+          },
+        );
+        final events = <KanbanBoardEvent>[];
+        final sub = lan.boardEvents().listen(events.add);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(
+          connectorCalls,
+          0,
+          reason: 'the bearer subprotocol must never be offered off-loopback',
+        );
+        expect(events, hasLength(1));
+        expect(events.single.linkError, contains('loopback-only'));
+
+        await sub.cancel();
+        await lan.dispose();
+      },
+    );
+
+    test(
+      'loopback hosts stay allowed (localhost, 127.0.0.1, ::1) with no refusal',
+      () {
+        for (final h in <String>['localhost', '127.0.0.1', '::1']) {
+          final svc = KanbanService(
+            host: h,
+            port: 8790,
+            bearerToken: 'tok',
+            dio: (Dio(
+              BaseOptions(
+                baseUrl: Uri(scheme: 'http', host: h, port: 8790).toString(),
+              ),
+            )..httpClientAdapter = adapter),
+          );
+          expect(svc.transportRefusal, isNull, reason: h);
+        }
       },
     );
   });

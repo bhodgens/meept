@@ -13,9 +13,11 @@
 // futures. New file (leaf-07 authored) — the frozen gate files stay intact.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show Tristate;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -322,6 +324,37 @@ void main() {
         find.byKey(const ValueKey('overwatch-verdict-row-s-a1')),
         findsOneWidget,
       );
+    });
+
+    testWidgets('pane tabs expose button/selected semantics and activate with '
+        'Enter', (tester) async {
+      final handle = tester.ensureSemantics();
+      final adapter = _OwAdapter();
+      await _pumpTab(tester, adapter);
+      await tester.tap(
+        find.byKey(const ValueKey('overwatch-mission-card-g-a1')),
+      );
+      await tester.pump();
+
+      final graphTab = find.byKey(const ValueKey('overwatch-pane-tab-graph'));
+      final costTab = find.byKey(const ValueKey('overwatch-pane-tab-cost'));
+      final graphNode = tester.getSemantics(graphTab);
+      expect(graphNode.label, contains('graph'));
+      expect(graphNode.flagsCollection.isButton, isTrue);
+      expect(graphNode.flagsCollection.isSelected, Tristate.isTrue);
+      handle.dispose();
+
+      Focus.of(
+        tester.element(
+          find.descendant(of: costTab, matching: find.byType(Text)).first,
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey('overwatch-cost-body')), findsOneWidget);
+      expect(find.byKey(const ValueKey('overwatch-graph-body')), findsNothing);
     });
 
     testWidgets('option A dispatches item task.approve; option B dispatches '

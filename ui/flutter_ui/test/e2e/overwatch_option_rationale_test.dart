@@ -25,9 +25,7 @@ import 'package:meept_ui/providers/providers.dart' show sdkClientProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 
 class _RationaleAdapter implements HttpClientAdapter {
-  _RationaleAdapter({this.attentionItems});
-
-  final List<Map<String, dynamic>>? attentionItems;
+  _RationaleAdapter();
 
   static final Map<String, List<String>> _jsonHeaders = {
     Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -74,43 +72,41 @@ class _RationaleAdapter implements HttpClientAdapter {
         };
       case '/api/v1/attention':
         return {
-          'items':
-              attentionItems ??
-              [
-                // Option A carries the #288 rationale; option B is the
-                // legacy label-only shape (no rationale key at all).
+          'items': [
+            // Option A carries the #288 rationale; option B is the
+            // legacy label-only shape (no rationale key at all).
+            {
+              'id': 'att:task_approval:r1',
+              'kind': 'task_approval',
+              'project_id': 'alpha',
+              'goal_id': 'g-r1',
+              'plan_id': 'p-r1',
+              'task_id': 't-r1',
+              'step_id': '',
+              'question': 'approve the plan for task r1?',
+              'why': 'task t-r1 is parked in state awaiting_approval.',
+              'options': [
                 {
-                  'id': 'att:task_approval:r1',
-                  'kind': 'task_approval',
-                  'project_id': 'alpha',
-                  'goal_id': 'g-r1',
-                  'plan_id': 'p-r1',
-                  'task_id': 't-r1',
-                  'step_id': '',
-                  'question': 'approve the plan for task r1?',
-                  'why': 'task t-r1 is parked in state awaiting_approval.',
-                  'options': [
-                    {
-                      'key': 'A',
-                      'label': 'approve',
-                      'rationale':
-                          'plan matches the goal scope; executing now keeps the mission on schedule',
-                    },
-                    {'key': 'B', 'label': 'reject'},
-                  ],
-                  'recommendation': {
-                    'key': 'A',
-                    'rationale': 'plan matches the goal scope',
-                  },
-                  'evidence': const <Map<String, dynamic>>[],
-                  'created_at': '2026-12-18T00:00:00Z',
-                  'age_secs': 120,
-                  'resolve': {
-                    'rpc': 'task.approve',
-                    'params': {'task_id': 't-r1'},
-                  },
+                  'key': 'A',
+                  'label': 'approve',
+                  'rationale':
+                      'plan matches the goal scope; executing now keeps the mission on schedule',
                 },
+                {'key': 'B', 'label': 'reject'},
               ],
+              'recommendation': {
+                'key': 'A',
+                'rationale': 'plan matches the goal scope',
+              },
+              'evidence': const <Map<String, dynamic>>[],
+              'created_at': '2026-12-18T00:00:00Z',
+              'age_secs': 120,
+              'resolve': {
+                'rpc': 'task.approve',
+                'params': {'task_id': 't-r1'},
+              },
+            },
+          ],
         };
       default:
         return null;
@@ -172,12 +168,16 @@ void main() {
     });
 
     test('toJson omits the rationale when empty, carries it when set', () {
-      expect(AttentionOption(key: 'B', label: 'reject').toJson(), {
+      expect(const AttentionOption(key: 'B', label: 'reject').toJson(), {
         'key': 'B',
         'label': 'reject',
       });
       expect(
-        AttentionOption(key: 'A', label: 'approve', rationale: 'why').toJson(),
+        const AttentionOption(
+          key: 'A',
+          label: 'approve',
+          rationale: 'why',
+        ).toJson(),
         {'key': 'A', 'label': 'approve', 'rationale': 'why'},
       );
     });
@@ -188,7 +188,7 @@ void main() {
       'rationale-bearing option renders the muted pro/con line under the label',
       (tester) async {
         final adapter = _RationaleAdapter();
-        final container = await _pumpPane(tester, adapter);
+        await _pumpPane(tester, adapter);
 
         // The rationale text renders (muted second line, keyed row).
         expect(
@@ -212,7 +212,7 @@ void main() {
       'rationale-less option keeps the label-only row (no invented line)',
       (tester) async {
         final adapter = _RationaleAdapter();
-        final container = await _pumpPane(tester, adapter);
+        await _pumpPane(tester, adapter);
 
         expect(
           find.byKey(

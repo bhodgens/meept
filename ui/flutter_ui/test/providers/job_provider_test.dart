@@ -1,7 +1,25 @@
 import 'dart:async';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/providers/job_provider.dart';
+import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
+/// Stub SDK client counting the queue fallback poll's REST calls.
+class _StubJobsSdk extends SdkApiClient {
+  _StubJobsSdk() : super(host: 'localhost', port: 8081);
+
+  int listJobsCalls = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> listJobs({String? agentId}) async {
+    listJobsCalls++;
+    return const [];
+  }
+
+  @override
+  Future<Map<String, dynamic>> getQueueStats() async => {'queue_depth': 0};
+}
 
 class _TestWebSocket extends WebSocketService {
   _TestWebSocket()
@@ -126,6 +144,62 @@ void main() {
 
       sub.cancel();
     });
+
+    test('fallback poll pauses when the host surface is hidden (FQ-12)', () {
+      fakeAsync((async) {
+        final client = _StubJobsSdk();
+        final ws = _TestWebSocket(); // disconnected -> fallback poll armed
+        final notifier = JobNotifier(sdkClient: client, websocket: ws);
+        async.flushMicrotasks();
+        expect(client.listJobsCalls, 1, reason: 'initial load runs once');
+        expect(notifier.isPollingActive, isTrue);
+
+        notifier.setActive(false);
+        expect(notifier.isPollingActive, isFalse);
+        async.elapse(const Duration(seconds: 60));
+        async.flushMicrotasks();
+        expect(
+          client.listJobsCalls,
+          1,
+          reason: 'hidden surface must not tick the 15s fallback poll',
+        );
+
+        notifier.dispose();
+      });
+    });
+
+    test(
+      're-entry refreshes immediately and resumes the 15s cadence (FQ-12)',
+      () {
+        fakeAsync((async) {
+          final client = _StubJobsSdk();
+          final ws = _TestWebSocket();
+          final notifier = JobNotifier(sdkClient: client, websocket: ws);
+          async.flushMicrotasks();
+          expect(client.listJobsCalls, 1);
+
+          notifier.setActive(false);
+          async.elapse(const Duration(seconds: 45));
+          async.flushMicrotasks();
+          expect(client.listJobsCalls, 1);
+
+          notifier.setActive(true);
+          async.flushMicrotasks();
+          expect(
+            client.listJobsCalls,
+            2,
+            reason: 'activation refreshes immediately',
+          );
+          expect(notifier.isPollingActive, isTrue);
+
+          async.elapse(const Duration(seconds: 15));
+          async.flushMicrotasks();
+          expect(client.listJobsCalls, 3, reason: 'poll cadence resumes');
+
+          notifier.dispose();
+        });
+      },
+    );
 
     test('messages without job_update type are filtered out', () {
       final ws = _TestWebSocket();

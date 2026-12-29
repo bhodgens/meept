@@ -27,6 +27,7 @@ import 'dart:io' show Directory, File, Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 
+import 'contrast.dart';
 import 'tokens_data.dart';
 
 /// C6 variant-name rule (same regex as theme/user.go on the Go side).
@@ -165,6 +166,20 @@ Future<void> loadUserTokens(String dir) async {
         'not a #RRGGBB hex',
       );
       continue;
+    }
+    // UX-3 (2026-12-28): contrast is validated against the same AA floors the
+    // built-in gate uses (textPrimary/textMuted/error 4.5:1, primary 3.0:1 on
+    // background/surface/surfaceAlt). Policy: ADVISORY — a low-contrast user
+    // variant is still merged (C6 keeps user-file-wins merge semantics and
+    // the pinned user-theme gate), but every shortfall is logged loudly so
+    // an unreadable theme.json5 entry is visible instead of silent.
+    final issues = contrastViolations(hexes);
+    if (issues.isNotEmpty) {
+      debugPrint(
+        '[theme] user variant "$name" has low-contrast pairs (merged '
+        'anyway per C6; contrast is advisory): '
+        '${issues.map((v) => v.toString()).join(', ')}',
+      );
     }
     if (kTokensData.containsKey(name)) {
       // C6: collision with a built-in name — the user file wins, logged.

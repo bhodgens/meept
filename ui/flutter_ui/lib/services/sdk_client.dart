@@ -200,7 +200,7 @@ class SdkApiClient {
       case DioExceptionType.connectionError:
         if (kIsWeb) {
           message =
-              'Cannot connect to daemon at $baseUrl — '
+              'cannot connect to daemon at $baseUrl - '
               'the browser may be rejecting the self-signed TLS certificate. '
               'Visit $baseUrl in a browser tab and accept the certificate, '
               'then retry.';
@@ -1886,6 +1886,12 @@ class SdkApiClient {
   /// Convenience overload accepting the local [SearchScope] enum and
   /// returning a typed [SearchResults] for panels that prefer the local
   /// model. [mode] may be `substring` to select the FTS5 trigram index.
+  ///
+  /// Contract (2026-12-28, #530): the search panel intentionally omits
+  /// `mode`; GUI search maps its semantic/keyword switch to the two routes
+  /// (`/search/semantic` vs `/search`) and keeps the daemon default word
+  /// index. A widget test pins that omission; if a substring control is
+  /// added, update that test and forward `mode: 'substring'` here.
   Future<SearchResults> searchWithScope({
     required String query,
     SearchScope scope = SearchScope.all,

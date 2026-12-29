@@ -1069,7 +1069,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       final parked = turn.copyWith(
         status: PendingTurnStatus.parked,
         progressText: quotaPark
-            ? 'waiting for provider quota — will resume automatically'
+            ? 'waiting for provider quota - will resume automatically'
             : 'turn already submitted; result arrives via turn.terminal',
       );
       turns[event.turnId] = parked;
@@ -1325,7 +1325,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
     if (!websocket.isConnected) {
       state = state.copyWith(
-        error: 'not connected to daemon — check that meept-daemon is running',
+        error: 'not connected to daemon - check that meept-daemon is running',
       );
       return const ChatSubmitAck(
         turnId: '',
@@ -1438,7 +1438,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final turns = Map<String, PendingTurn>.from(state.pendingTurns);
     turns[turnId] = turn.copyWith(
       status: PendingTurnStatus.stalled,
-      progressText: 'no progress for ${seconds}s — task may still be running',
+      progressText: 'no progress for ${seconds}s - task may still be running',
     );
     state = state.copyWith(pendingTurns: turns);
   }
@@ -1576,7 +1576,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         messages: state.messages,
         error: websocket.isConnected
             ? state.error
-            : 'not connected to daemon — check that meept-daemon is running',
+            : 'not connected to daemon - check that meept-daemon is running',
       );
       return false;
     }
@@ -1655,7 +1655,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       state = state.copyWith(
         messages: state.messages,
         isLoading: false,
-        error: 'not connected to daemon — check that meept-daemon is running',
+        error: 'not connected to daemon - check that meept-daemon is running',
       );
       return;
     }
@@ -1944,7 +1944,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
             ? data['content'] as String
             : (data['message'] is String
                   ? data['message'] as String
-                  : 'System notification');
+                  : 'system notification');
         final systemMessage = ChatMessage(
           id: 'system_${DateTime.now().millisecondsSinceEpoch}',
           role: 'system',
@@ -2062,7 +2062,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       final errorMessage = ChatMessage(
         id: 'error_${DateTime.now().millisecondsSinceEpoch}',
         role: 'system',
-        content: 'Failed to process message: $e',
+        content: 'failed to process message: $e',
         timestamp: DateTime.now(),
       );
       _cancelProcessingFallback();

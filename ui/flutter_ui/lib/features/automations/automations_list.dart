@@ -234,7 +234,7 @@ class _AutomationsListState extends ConsumerState<AutomationsList> {
       body = Center(
         child: Text(
           state.jobs.isEmpty
-              ? 'no automations yet — create one via the scheduler'
+              ? 'no automations yet - create one via the scheduler'
               : 'nothing matches this filter',
           style: CyberpunkTypography.bodySmall.copyWith(
             color: CyberpunkColors.midGray,

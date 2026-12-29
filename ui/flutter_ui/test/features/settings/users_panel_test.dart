@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +28,33 @@ class _StubUsersClient extends SdkApiClient {
       path: '/Users/u/.meept/meept.json5',
       content: content,
       writable: true,
+    );
+  }
+}
+
+/// Blocking client: each getMainConfig() waits on its own completer so tests
+/// can hold a load in flight and complete it out of order.
+class _BlockingUsersClient extends SdkApiClient {
+  _BlockingUsersClient() : super(host: 'localhost', port: 8081);
+
+  int mainConfigCalls = 0;
+  final List<Completer<MainConfigFile>> pending = [];
+
+  @override
+  Future<MainConfigFile> getMainConfig() {
+    mainConfigCalls++;
+    final completer = Completer<MainConfigFile>();
+    pending.add(completer);
+    return completer.future;
+  }
+
+  void complete(int index, String content) {
+    pending[index].complete(
+      MainConfigFile(
+        path: '/Users/u/.meept/meept.json5',
+        content: content,
+        writable: true,
+      ),
     );
   }
 }
@@ -86,5 +115,99 @@ void main() {
 
     expect(find.text('multi-user: unknown'), findsOneWidget);
     expect(find.textContaining('could not load daemon config'), findsOneWidget);
+  });
+
+  testWidgets('users poll is single-flight (FQ-13)', (tester) async {
+    final client = _BlockingUsersClient();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sdkClientProvider.overrideWithValue(client)],
+        child: const MaterialApp(
+          home: Scaffold(body: SizedBox(width: 900, child: UsersPanel())),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(client.mainConfigCalls, 1);
+
+    // Two 30s ticks fire while the first request is still in flight.
+    await tester.pump(const Duration(seconds: 65));
+    expect(
+      client.mainConfigCalls,
+      1,
+      reason: 'poll tick must skip while a load is in flight (FQ-13)',
+    );
+
+    client.complete(0, _mainConfig(enabled: true));
+    await tester.pump();
+    expect(find.text('multi-user: on'), findsOneWidget);
+
+    // After completion the next tick is allowed again.
+    await tester.pump(const Duration(seconds: 30));
+    expect(client.mainConfigCalls, 2);
+
+    client.complete(1, _mainConfig(enabled: true));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a stale load completion does not overwrite a newer result '
+      '(FQ-13)', (tester) async {
+    final client = _BlockingUsersClient();
+    final token = ValueNotifier<int>(0);
+    addTearDown(token.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sdkClientProvider.overrideWithValue(client)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder<int>(
+              valueListenable: token,
+              builder: (_, t, __) =>
+                  SizedBox(width: 900, child: UsersPanel(reloadToken: t)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(client.mainConfigCalls, 1);
+
+    // Explicit reload supersedes the in-flight first load.
+    token.value = 1;
+    await tester.pump();
+    expect(client.mainConfigCalls, 2);
+
+    // Newer load completes first with 'on'.
+    client.complete(1, _mainConfig(enabled: true));
+    await tester.pump();
+    expect(find.text('multi-user: on'), findsOneWidget);
+
+    // Older stale load completes afterwards with 'off'; must be discarded.
+    client.complete(0, _mainConfig(enabled: false));
+    await tester.pump();
+    expect(find.text('multi-user: on'), findsOneWidget);
+    expect(find.text('multi-user: off'), findsNothing);
+
+    // A stale failure must not paint over the newer success either.
+    token.value = 2;
+    await tester.pump();
+    expect(client.mainConfigCalls, 3);
+    token.value = 3;
+    await tester.pump();
+    expect(client.mainConfigCalls, 4);
+    client.complete(3, _mainConfig(enabled: false));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('multi-user: off'), findsOneWidget);
+    client.pending[2].completeError(
+      SdkApiException(message: 'stale boom', statusCode: 500),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('multi-user: off'), findsOneWidget);
+    expect(find.text('multi-user: unknown'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

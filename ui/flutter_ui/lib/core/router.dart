@@ -47,9 +47,9 @@ import '../services/route_restore.dart' show gRestoredRoute;
 ///
 /// Route map:
 ///   /              -> section shell, chat
-///   /sessions      -> shell, sessions
+///   /sessions      -> shell, chat shell with session column forced open
 ///   /tasks         -> shell, tasks
-///   /settings      -> SettingsPanel (full-screen)
+///   /settings      -> SettingsPage (modal over the shell)
 ///   /tools/search   -> SearchPanel
 ///   /tools/branches -> BranchesPanel
 ///   /tools/skills   -> SkillPanel

@@ -668,6 +668,22 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
   /// Cursor into the visible-row list ([_visibleRows]) — M14.
   int _selectedIndex = 0;
 
+  /// Active-session id the cursor was last synchronized to (FQ-2). Whenever
+  /// the active session changes (tap, keyboard enter, provider restore or
+  /// create) the cursor moves onto that session's row so there is ONE
+  /// selection highlight; arrow keys move the cursor freely afterwards.
+  String? _cursorActiveId;
+
+  int _indexOfSessionRow(
+    List<({SessionProjectGroup? group, Session? session})> rows,
+    String sessionId,
+  ) {
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].session?.id == sessionId) return i;
+    }
+    return -1;
+  }
+
   @override
   void dispose() {
     _focusNode.dispose();
@@ -887,6 +903,18 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         setState(() {});
       }
       return KeyEventResult.handled;
+    }
+    // UX-1: keyboard path to the per-session detail dialog — `i` on the
+    // cursor row mirrors the TUI session-detail key (sessions.go `case "i"`).
+    if (event.logicalKey == LogicalKeyboardKey.keyI &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isMetaPressed) {
+      final session = rows[index].session;
+      if (session != null) {
+        unawaited(showSessionDetailDialog(context, session));
+        return KeyEventResult.handled;
+      }
     }
     // AX-1 (qa-theme-ux-findings.md): keyboard path to the session context
     // menu — the context-menu key or Ctrl+M on the cursor row opens the
@@ -1322,7 +1350,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
             ),
             child: Text(
               '$count',
-              style: TextStyle(fontSize: 9, color: palette.textMuted),
+              style: TextStyle(fontSize: 11, color: palette.textMuted),
             ),
           ),
           const Spacer(),
@@ -1334,7 +1362,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
             tooltip: 'search sessions',
             icon: const Icon(Icons.search, size: 18),
             color: palette.primary,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             padding: EdgeInsets.zero,
             onPressed: () => context.goToolSearchScoped(SearchScope.sessions),
           ),
@@ -1436,7 +1464,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                       child: Text(
                         'origin: $mode',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           color: mode == originFilter
                               ? palette.primary
                               : palette.textPrimary,
@@ -1463,7 +1491,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                       Text(
                         'origin: $originFilter',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           color: originFilter == 'all'
                               ? palette.primary
                               : palette.textMuted,
@@ -1501,7 +1529,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           children: [
             Text(
               'grouping',
-              style: TextStyle(fontSize: 10, color: palette.textMuted),
+              style: TextStyle(fontSize: 11, color: palette.textMuted),
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -1530,7 +1558,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                       child: Text(
                         sessionColumnModeLabel(m),
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           color: m == mode
                               ? palette.primary
                               : palette.textPrimary,
@@ -1550,11 +1578,15 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        sessionColumnModeLabel(mode),
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: palette.textMuted,
+                      Flexible(
+                        child: Text(
+                          sessionColumnModeLabel(mode),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: palette.textMuted,
+                          ),
                         ),
                       ),
                       Icon(
@@ -1600,7 +1632,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                       child: Text(
                         entry.$2,
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           color: lane == entry.$1
                               ? palette.primary
                               : palette.textMuted,
@@ -1624,7 +1656,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           Text(
             'automations',
             style: TextStyle(
-              fontSize: 10,
+              fontSize: 11,
               color: palette.textMuted,
               letterSpacing: 0.5,
             ),
@@ -1634,7 +1666,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           const SizedBox(width: 6),
           Text(
             '$count',
-            style: TextStyle(fontSize: 9, color: palette.textMuted),
+            style: TextStyle(fontSize: 11, color: palette.textMuted),
           ),
         ],
       ),
@@ -1710,6 +1742,16 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     if (_selectedIndex >= visibleRows.length) {
       _selectedIndex = visibleRows.isEmpty ? 0 : visibleRows.length - 1;
     }
+    // FQ-2: single selection source of truth. A change of the active session
+    // (row tap, keyboard enter, provider restore/create) moves the keyboard
+    // cursor onto that session's row; arrow navigation leaves it free.
+    if (_cursorActiveId != activeId) {
+      _cursorActiveId = activeId;
+      if (activeId.isNotEmpty && visibleRows.isNotEmpty) {
+        final activeIndex = _indexOfSessionRow(visibleRows, activeId);
+        if (activeIndex >= 0) _selectedIndex = activeIndex;
+      }
+    }
     final keyboardRowId =
         (visibleRows.isNotEmpty &&
             _selectedIndex >= 0 &&
@@ -1754,8 +1796,18 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
               session: session,
               selected: session.id == activeId,
               keyboardSelected: session.id == keyboardRowId,
-              onTap: () =>
-                  ref.read(activeSessionProvider.notifier).state = session,
+              onTap: () {
+                ref.read(activeSessionProvider.notifier).state = session;
+                // FQ-2: sync the keyboard cursor immediately so the tap
+                // never leaves a second highlighted row behind.
+                final next = _indexOfSessionRow(visibleRows, session.id);
+                if (next >= 0) {
+                  setState(() {
+                    _selectedIndex = next;
+                    _cursorActiveId = session.id;
+                  });
+                }
+              },
               onLongPress: () =>
                   _showContextMenu(context, ref, palette, session),
               onSecondaryTapUp: (details) => _showContextMenu(
@@ -1869,14 +1921,17 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                 map[group.projectKey] = !collapsed;
                 ref.read(sessionGroupCollapseProvider.notifier).state = map;
               },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
-                child: Text(
-                  collapsed ? '+' : '–',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: palette.textMuted,
+              // UX-4: 44x44 minimum hit target around the +/- glyph.
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                child: Center(
+                  child: Text(
+                    collapsed ? '+' : '–',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textMuted,
+                    ),
                   ),
                 ),
               ),
@@ -1889,7 +1944,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 letterSpacing: 0.6,
                 color: palette.textMuted,
               ),
@@ -1909,7 +1964,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                 child: Text(
                   badge,
                   style: TextStyle(
-                    fontSize: 8.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: palette.textMuted,
                   ),
@@ -1919,7 +1974,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           const SizedBox(width: 2),
           Text(
             '${group.sessions.length}',
-            style: TextStyle(fontSize: 9, color: palette.textMuted),
+            style: TextStyle(fontSize: 11, color: palette.textMuted),
           ),
           const SizedBox(width: 2),
           // `i` — project info dialog (path/id/count/last activity).
@@ -1937,14 +1992,17 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                   sessions: group.sessions,
                 ),
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
-                child: Text(
-                  'i',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontStyle: FontStyle.italic,
-                    color: palette.textMuted,
+              // UX-4: 44x44 minimum hit target around the `i` glyph.
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                child: Center(
+                  child: Text(
+                    'i',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontStyle: FontStyle.italic,
+                      color: palette.textMuted,
+                    ),
                   ),
                 ),
               ),
@@ -1992,7 +2050,7 @@ class _FilterPill extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 10,
+              fontSize: 11,
               color: selected ? palette.primary : palette.textMuted,
             ),
           ),
@@ -2026,7 +2084,7 @@ class _NewSessionButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Text(
             '+ new',
-            style: TextStyle(fontSize: 10, color: palette.primary),
+            style: TextStyle(fontSize: 11, color: palette.primary),
           ),
         ),
       ),
@@ -2039,8 +2097,10 @@ class _NewSessionButton extends StatelessWidget {
 ///
 /// Selected rows take the `surfaceAlt` wash plus a 3px `primary` left rule,
 /// and expose `Semantics(selected: true)` (the web `aria-current` equivalent).
-/// The M14 keyboard cursor ([keyboardSelected]) takes the same wash without
-/// the rule, mirroring the tab's header-cursor treatment.
+/// The M14 keyboard cursor ([keyboardSelected]) is the ONLY row that paints
+/// the wash (FQ-2: the column keeps one selection highlight; a selection
+/// change moves the cursor onto the active row). The 3px `primary` left rule
+/// stays on the selected row.
 ///
 /// Wave A (2026-12-26): long-press (touch), right-click (desktop, AX-1) and
 /// the keyboard context-menu key (handled in the column's Focus) all open the
@@ -2132,7 +2192,7 @@ class _SessionRowState extends ConsumerState<_SessionRow> {
           child: Container(
             height: kSessionRowHeight,
             decoration: BoxDecoration(
-              color: selected || keyboardSelected ? palette.surfaceAlt : null,
+              color: keyboardSelected ? palette.surfaceAlt : null,
               border: Border(
                 left: BorderSide(
                   color: selected
@@ -2145,8 +2205,8 @@ class _SessionRowState extends ConsumerState<_SessionRow> {
             padding: const EdgeInsets.only(
               left: 9,
               right: 4,
-              top: 7,
-              bottom: 7,
+              top: 1,
+              bottom: 1,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -2183,7 +2243,7 @@ class _SessionRowState extends ConsumerState<_SessionRow> {
                                 'session-row-archived-${session.id}',
                               ),
                               style: TextStyle(
-                                fontSize: 9,
+                                fontSize: 11,
                                 fontStyle: FontStyle.italic,
                                 color: palette.textMuted,
                               ),
@@ -2211,7 +2271,7 @@ class _SessionRowState extends ConsumerState<_SessionRow> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 9,
+                                  fontSize: 11,
                                   color: palette.textMuted,
                                 ),
                               ),
@@ -2234,7 +2294,7 @@ class _SessionRowState extends ConsumerState<_SessionRow> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           color: palette.textMuted,
                         ),
                       ),
@@ -2248,6 +2308,7 @@ class _SessionRowState extends ConsumerState<_SessionRow> {
                 _RowInfoButton(
                   palette: palette,
                   rowHovering: _hovering,
+                  rowSelected: keyboardSelected,
                   onInfo: onInfo,
                 ),
               ],
@@ -2284,6 +2345,7 @@ class _RowInfoButton extends StatefulWidget {
   const _RowInfoButton({
     required this.palette,
     required this.rowHovering,
+    required this.rowSelected,
     required this.onInfo,
   });
 
@@ -2292,6 +2354,10 @@ class _RowInfoButton extends StatefulWidget {
   /// Whether the enclosing row currently has pointer hover. The row's
   /// MouseRegion owns this so the `i` reveals from anywhere on the row.
   final bool rowHovering;
+
+  /// Whether the M14 keyboard cursor sits on this row (UX-1: the affordance
+  /// is revealed at rest for keyboard users, not hover-only).
+  final bool rowSelected;
   final VoidCallback onInfo;
 
   @override
@@ -2300,31 +2366,50 @@ class _RowInfoButton extends StatefulWidget {
 
 class _RowInfoButtonState extends State<_RowInfoButton> {
   bool _hovering = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final palette = widget.palette;
-    final visible = widget.rowHovering || _hovering;
+    // UX-1: visible on pointer hover, on the keyboard-cursor row, or when
+    // the button itself holds focus; the tap action is ALWAYS live so the
+    // semantics node exposes a real tap action at rest (never a no-op).
+    final visible =
+        widget.rowHovering || widget.rowSelected || _hovering || _focused;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
-      child: AnimatedOpacity(
-        opacity: visible ? 1.0 : 0.0,
-        duration: const Duration(milliseconds: 120),
-        child: Semantics(
-          button: true,
-          label: 'session details',
-          child: InkWell(
-            key: const ValueKey('session-row-info'),
-            onTap: visible ? widget.onInfo : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              child: Text(
-                'i',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontStyle: FontStyle.italic,
-                  color: palette.textMuted,
+      // UX-1: the semantics node wraps the fade, not the reverse — an
+      // opacity-0 subtree is excluded from the semantics tree, which left
+      // screen readers with no activatable `session details` button at rest.
+      child: Semantics(
+        container: true,
+        button: true,
+        label: 'session details',
+        onTap: widget.onInfo,
+        child: AnimatedOpacity(
+          opacity: visible ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 120),
+          child: Focus(
+            onFocusChange: (focused) {
+              if (_focused != focused) setState(() => _focused = focused);
+            },
+            child: InkWell(
+              key: const ValueKey('session-row-info'),
+              onTap: widget.onInfo,
+              excludeFromSemantics: true,
+              // UX-4: 44x44 minimum hit target around the `i` glyph.
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                child: Center(
+                  child: Text(
+                    'i',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontStyle: FontStyle.italic,
+                      color: palette.textMuted,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -2354,7 +2439,7 @@ class _OriginBadge extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 8.5,
+          fontSize: 11,
           fontWeight: FontWeight.w600,
           color: color,
         ),
@@ -2439,7 +2524,7 @@ class _AutomationRow extends ConsumerWidget {
                     '$next · $last · ${job.runCount} runs',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10, color: palette.textMuted),
+                    style: TextStyle(fontSize: 11, color: palette.textMuted),
                   ),
                 ],
               ),

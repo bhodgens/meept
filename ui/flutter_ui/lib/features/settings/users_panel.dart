@@ -50,6 +50,14 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
   // multiuser.enabled from the live daemon config.
   bool? _multiUserEnabled;
 
+  /// Single-flight guard (FQ-13): the 30s poll skips a tick while a load is
+  /// still in flight instead of stacking concurrent config GETs.
+  bool _loadInFlight = false;
+
+  /// Generation guard (FQ-13): a forced reload (reloadToken bump) starts a
+  /// newer generation; a stale completion never overwrites the newer result.
+  int _loadGeneration = 0;
+
   // ERR-18 (qa-theme-ux-findings.md LOW group): the failed load must say WHY.
   // SdkApiException already carries the daemon's error message for 409/400
   // responses; strip that prefix like changes_panel's _friendlyError so the
@@ -80,31 +88,39 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
   void didUpdateWidget(covariant UsersPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.reloadToken != oldWidget.reloadToken) {
-      _load();
+      // An explicit reload wins over an in-flight load: start a new
+      // generation so the older completion is discarded when it lands.
+      _load(force: true);
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool force = false}) async {
+    if (_loadInFlight && !force) return;
+    _loadInFlight = true;
+    final gen = ++_loadGeneration;
     try {
       // One endpoint for the daemon's main config: GET /api/v1/config/main
       // (path + content + writable). The older duplicate memory-config route
       // is retired; this panel only needs the raw JSON5 text, which is
       // [MainConfigFile.content].
       final file = await _client.getMainConfig();
-      if (!mounted) return;
+      if (!mounted || gen != _loadGeneration) return;
       final cfg = decodeJson5Object(file.content);
       final mu = cfg['multiuser'];
       setState(() {
         _isLoading = false;
         _multiUserEnabled = mu is Map && mu['enabled'] == true;
+        _loadFailureReason = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGeneration) return;
       setState(() {
         _isLoading = false;
         _multiUserEnabled = null;
         _loadFailureReason = _friendlyError(e);
       });
+    } finally {
+      if (gen == _loadGeneration) _loadInFlight = false;
     }
   }
 

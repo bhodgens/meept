@@ -4,9 +4,11 @@
 // drill detail and task cards read); an unknown id stays inert and
 // surfaces a status message instead of a wrong jump.
 import 'dart:convert';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -232,5 +234,35 @@ void main() {
           .data,
       contains('not on this board'),
     );
+  });
+
+  testWidgets('evidence ref is a button with a keyboard activation path', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final container = await _pump(tester);
+
+    final ref = find.byKey(
+      const ValueKey('overwatch-evidence-att:blocked:ev1-0'),
+    );
+    expect(ref, findsOneWidget);
+    final node = tester.getSemantics(ref);
+    final data = node.getSemanticsData();
+    expect(data.label, contains('verdict s-ev'));
+    expect(node.flagsCollection.isButton, isTrue);
+    expect(data.hasAction(SemanticsAction.tap), isTrue);
+    handle.dispose();
+
+    Focus.of(
+      tester.element(
+        find.descendant(of: ref, matching: find.byType(Text)).first,
+      ),
+    ).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+
+    expect(container.read(selectedProjectProvider), 'alpha');
+    expect(container.read(selectedMissionProvider)?.goal.id, 'g-ev');
   });
 }

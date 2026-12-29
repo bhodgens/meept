@@ -32,6 +32,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/core/constants.dart';
 import 'package:meept_ui/features/pairing/pairing_gate.dart';
+import 'package:meept_ui/services/daemon_cert_pinner.dart';
 import 'package:meept_ui/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -151,6 +152,10 @@ void main() {
   _installSecureStorageStub();
 
   setUpAll(() async {
+    // The pairing client pins to the daemon cert fingerprint and fails closed
+    // without one (SEC-2). Seed the pinner with the stub daemon's fixture
+    // cert fingerprint so the real loopback TLS handshake is trusted.
+    DaemonCertPinner.setFingerprintForTesting(pairingFixtureCertFingerprint());
     // Storage must be initialized BEFORE the gate mounts: _tryAutoPair
     // bails out on an uninitialized singleton (web/failed-storage
     // posture) and never reaches the dev-key file read.
@@ -160,6 +165,8 @@ void main() {
       createFile: _devKeyAwareCreateFile,
     );
   });
+
+  tearDownAll(DaemonCertPinner.invalidate);
 
   tearDown(() async {
     _keychain.clear();

@@ -55,15 +55,37 @@ class ConnectionDetailsDialog extends ConsumerWidget {
                     ),
                   ),
                   Expanded(
-                    child: GestureDetector(
-                      onLongPress: () {
+                    child: Semantics(
+                      button: true,
+                      label: 'copy ${row.label}',
+                      value: value,
+                      onTap: () {
                         Clipboard.setData(ClipboardData(text: value));
                       },
-                      child: Text(
-                        value,
-                        style: CyberpunkTypography.bodySmall.copyWith(
-                          color: CyberpunkColors.lightGray,
-                          fontFamily: 'SourceCodePro',
+                      child: ExcludeSemantics(
+                        child: FocusableActionDetector(
+                          mouseCursor: SystemMouseCursors.click,
+                          actions: <Type, Action<Intent>>{
+                            ActivateIntent: CallbackAction<ActivateIntent>(
+                              onInvoke: (_) {
+                                Clipboard.setData(ClipboardData(text: value));
+                                return null;
+                              },
+                            ),
+                          },
+                          child: GestureDetector(
+                            key: ValueKey('connection-value-${row.label}'),
+                            onLongPress: () {
+                              Clipboard.setData(ClipboardData(text: value));
+                            },
+                            child: Text(
+                              value,
+                              style: CyberpunkTypography.bodySmall.copyWith(
+                                color: CyberpunkColors.lightGray,
+                                fontFamily: 'SourceCodePro',
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

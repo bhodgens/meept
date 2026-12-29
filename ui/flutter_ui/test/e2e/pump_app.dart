@@ -15,53 +15,16 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meept_ui/providers/chat_provider.dart';
 import 'package:meept_ui/providers/providers.dart' as app;
-import 'package:meept_ui/providers/tts_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 
 import 'stub_daemon.dart';
+import '../mocks/fake_tts_notifier.dart';
 
 /// No-op TTS: TtsNotifier is constructed with a real TtsService whose
 /// Flutter terminal/TTS channel does not exist under the test binding.
 /// Swallowing every method keeps the terminal path real-but-silent
 /// (the same idiom the mock suite uses in test/providers/).
-class _NoopTtsNotifier extends StateNotifier<TtsState> implements TtsNotifier {
-  _NoopTtsNotifier() : super(TtsState.idle);
-  @override
-  Future<bool> initialize() async => true;
-  @override
-  Future<void> speak(String text) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setVolume(double volume) async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<void> setPitch(double pitch) async {}
-  @override
-  Future<void> setVoice(String voiceName) async {}
-  @override
-  Future<List<Map<String, dynamic>>> getVoices() async => [];
-  @override
-  Future<void> setEnabled(bool value) async {}
-  @override
-  Future<void> setBehaviorSettings({
-    required bool interrupt,
-    required bool queue,
-    int? maxQueueSize,
-  }) async {}
-  @override
-  Future<void> toggleTts() async {}
-  @override
-  bool get enabled => false;
-  @override
-  bool get isAvailable => false;
-  @override
-  bool get isSpeaking => false;
-  double get volume => 1.0;
-}
-
 /// Overrides for the app provider graph that re-point every real client at
 /// the stub daemon's http://127.0.0.1:<port> base URL.
 List<Override> stubOverrides(StubDaemon daemon) {
@@ -92,7 +55,7 @@ List<Override> stubOverrides(StubDaemon daemon) {
         scheme: 'ws',
       ),
     ),
-    app.ttsProvider.overrideWith((ref) => _NoopTtsNotifier()),
+    app.ttsProvider.overrideWith((ref) => FakeTtsNotifier()),
   ];
 }
 

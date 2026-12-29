@@ -13,7 +13,7 @@ void main() {
         overrides: [
           sdkClientProvider.overrideWith((ref) {
             return MockSdkApiClient(
-              recentResult: ActivityRecentResult(
+              recentResult: const ActivityRecentResult(
                 records: [],
                 dropped: 5,
                 total: 0,
@@ -29,7 +29,7 @@ void main() {
             overrides: [
               sdkClientProvider.overrideWith((ref) {
                 return MockSdkApiClient(
-                  recentResult: ActivityRecentResult(
+                  recentResult: const ActivityRecentResult(
                     records: [],
                     dropped: 5,
                     total: 0,

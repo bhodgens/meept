@@ -214,16 +214,19 @@ class _PlansTopbar extends ConsumerWidget {
                         ),
                       ),
                   ],
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    child: Text(
-                      label,
-                      overflow: TextOverflow.ellipsis,
-                      style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.orangePrimary,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        label,
+                        overflow: TextOverflow.ellipsis,
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: CyberpunkColors.orangePrimary,
+                        ),
                       ),
                     ),
                   ),
@@ -260,12 +263,15 @@ class _PlansTopbar extends ConsumerWidget {
                   ),
                 ),
             ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Text(
-                filter.label,
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.orangePrimary,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text(
+                  filter.label,
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: CyberpunkColors.orangePrimary,
+                  ),
                 ),
               ),
             ),
@@ -455,7 +461,7 @@ class _TotalsStrip extends ConsumerWidget {
             tooltip: 'retry plans',
             icon: const Icon(Icons.refresh, size: 14),
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             onPressed: () {
               ref.invalidate(plansForProjectProvider);
               ref.invalidate(planUsageRollupProvider);

@@ -1,4 +1,7 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meept_ui/features/chat/find_bar.dart';
@@ -120,6 +123,64 @@ void main() {
     expect(container.read(findBarVisibleProvider(sessionId)), isFalse);
     expect(container.read(findQueryProvider(sessionId)), '');
     expect(container.read(findCursorProvider(sessionId)), 0);
+  });
+
+  group('UX-4 / UX-11 find-bar affordances', () {
+    Future<ProviderContainer> pumpFindBar(WidgetTester tester) async {
+      final container = makeContainer();
+      const sessionId = 'ux-find';
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(body: FindBar(sessionId: sessionId, matchCount: 0)),
+          ),
+        ),
+      );
+      await tester.pump();
+      return container;
+    }
+
+    testWidgets('toggles and close button have >= 44px hit targets', (
+      tester,
+    ) async {
+      await pumpFindBar(tester);
+      for (final key in [
+        'find-toggle-case',
+        'find-toggle-regex',
+        'find-close',
+      ]) {
+        final size = tester.getSize(find.byKey(ValueKey(key)));
+        expect(size.width, greaterThanOrEqualTo(44), reason: '$key width');
+        expect(size.height, greaterThanOrEqualTo(44), reason: '$key height');
+      }
+    });
+
+    testWidgets('toggle buttons expose button/toggled semantics and activate '
+        'with Enter/Space', (tester) async {
+      final handle = tester.ensureSemantics();
+      final container = await pumpFindBar(tester);
+      const sessionId = 'ux-find';
+
+      final caseToggle = find.byKey(const ValueKey('find-toggle-case'));
+      final caseNode = tester.getSemantics(caseToggle);
+      expect(caseNode.label, contains('case sensitive'));
+      expect(caseNode.flagsCollection.isButton, isTrue);
+      expect(caseNode.flagsCollection.isToggled, Tristate.isFalse);
+      handle.dispose();
+
+      Focus.of(tester.element(find.text('Aa'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(container.read(findCaseSensitiveProvider(sessionId)), isTrue);
+
+      Focus.of(tester.element(find.text('.*'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(container.read(findRegexProvider(sessionId)), isTrue);
+    });
   });
 
   group('computeFindMatches', () {

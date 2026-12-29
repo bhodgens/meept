@@ -19,9 +19,7 @@ import 'package:go_router/go_router.dart';
 import 'package:meept_ui/core/gui_section.dart' show GuiSection;
 import 'package:meept_ui/features/home/gui_shell.dart' show GuiShell;
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/providers/rendering_prefs_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
-import 'package:meept_ui/services/websocket_service.dart';
 
 import '../mocks/mock_websocket_service.dart';
 

@@ -27,8 +27,6 @@ import 'package:meept_ui/features/settings/background_picker.dart';
 import 'package:meept_ui/features/settings/settings_client_sections.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/features/settings/settings_row.dart';
-import 'package:meept_ui/providers/background_prefs_provider.dart';
-import 'package:meept_ui/providers/client_config_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/widgets/background_image.dart';
@@ -189,10 +187,10 @@ void main() {
       ProviderScope(
         overrides: [
           backgroundPrefsProvider.overrideWithValue(
-            BackgroundPrefs(show: false, file: ''),
+            const BackgroundPrefs(show: false, file: ''),
           ),
         ],
-        child: MaterialApp(
+        child: const MaterialApp(
           home: Scaffold(body: BackgroundImage(child: Text('content marker'))),
         ),
       ),
@@ -213,10 +211,10 @@ void main() {
       ProviderScope(
         overrides: [
           backgroundPrefsProvider.overrideWithValue(
-            BackgroundPrefs(show: true, file: ''),
+            const BackgroundPrefs(show: true, file: ''),
           ),
         ],
-        child: MaterialApp(
+        child: const MaterialApp(
           home: Scaffold(body: BackgroundImage(child: Text('content marker'))),
         ),
       ),

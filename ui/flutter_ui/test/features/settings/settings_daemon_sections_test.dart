@@ -21,7 +21,6 @@ import 'package:meept_ui/features/settings/settings_daemon_sections.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/features/settings/settings_model.dart';
 import 'package:meept_ui/features/settings/settings_row.dart';
-import 'package:meept_ui/providers/client_config_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
@@ -70,7 +69,7 @@ class _StubDaemonClient extends SdkApiClient {
       '{\n  // $_rawMarker\n  "items": []\n}';
 
   @override
-  Future<MainConfigFile> getMainConfig() async => MainConfigFile(
+  Future<MainConfigFile> getMainConfig() async => const MainConfigFile(
     path: '/tmp/meept.json5',
     content:
         '// $_rawMarker\n{\n  "multiuser": { "enabled": false },\n  "orchestrator": { "max_plan_steps": 20 }\n}',

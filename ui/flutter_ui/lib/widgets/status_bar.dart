@@ -362,16 +362,27 @@ class _ConnectionToggle extends ConsumerWidget {
 
     final dot = connected ? '●' : '○';
 
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      label: '$statusText connection status',
       onTap: () => _showConnectionDialog(context, ref),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: Text(
-          '$dot $statusText',
-          style: CyberpunkTypography.bodySmall.copyWith(
-            color: color,
-            fontFamily: 'SourceCodePro',
-            fontSize: 12,
+      child: ExcludeSemantics(
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: const ValueKey('status-bar-connection'),
+            onTap: () => _showConnectionDialog(context, ref),
+            excludeFromSemantics: true,
+            borderRadius: BorderRadius.circular(4),
+            focusColor: CyberpunkColors.orangePrimary.withValues(alpha: 0.18),
+            child: Text(
+              '$dot $statusText',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: color,
+                fontFamily: 'SourceCodePro',
+                fontSize: 12,
+              ),
+            ),
           ),
         ),
       ),

@@ -36,7 +36,20 @@ class SessionHistoryStore {
   final Map<String, _SessionHistory> _histories = {};
   final StorageService _storage = StorageService.instance;
 
+  /// Last credential revision seen; a bump (API key set/clear) drops the
+  /// in-memory cache so the previous identity's prompts cannot be recalled
+  /// from memory either (SEC-3).
+  int _seenIdentityRevision = -1;
+
+  void _syncIdentity() {
+    final rev = _storage.identityRevision;
+    if (rev == _seenIdentityRevision) return;
+    _seenIdentityRevision = rev;
+    _histories.clear();
+  }
+
   _SessionHistory _for(String sessionId) {
+    _syncIdentity();
     return _histories.putIfAbsent(sessionId, () {
       // Load persisted history on first access.
       final entries = _storage.getInputHistory(sessionId);
@@ -108,6 +121,7 @@ class SessionHistoryStore {
   /// Reset the navigation cursor for a session (e.g. on session switch or
   /// after Escape). Does not clear the stored entries.
   void resetCursor(String sessionId) {
+    _syncIdentity();
     final h = _histories[sessionId];
     if (h != null) {
       h.cursor = -1;
@@ -119,6 +133,7 @@ class SessionHistoryStore {
   /// persistent storage. Intended for tests that verify the reload path; not
   /// needed in normal operation (the cache lives for the process lifetime).
   void evict(String sessionId) {
+    _syncIdentity();
     _histories.remove(sessionId);
   }
 }

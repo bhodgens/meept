@@ -696,29 +696,41 @@ class _TabBar extends StatelessWidget {
 
   Widget _tabButton(String label, _PaneTab tab) {
     final sel = tab == selected;
-    return GestureDetector(
-      key: ValueKey('overwatch-pane-tab-$label'),
+    return Semantics(
+      button: true,
+      selected: sel,
+      label: label,
       onTap: () => onSelect(tab),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: sel
-                  ? OverwatchColors.info
-                  : CyberpunkColors.blackTransparent(0.0),
-              width: 2,
+      child: ExcludeSemantics(
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: ValueKey('overwatch-pane-tab-$label'),
+            onTap: () => onSelect(tab),
+            excludeFromSemantics: true,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: sel
+                        ? OverwatchColors.info
+                        : CyberpunkColors.blackTransparent(0.0),
+                    width: 2,
+                  ),
+                ),
+              ),
+              child: Text(
+                label.toUpperCase(),
+                style: CyberpunkTypography.label.copyWith(
+                  fontSize: 11,
+                  letterSpacing: 1.8,
+                  color: sel
+                      ? OverwatchColors.info
+                      : OverwatchColors.textMuted.withValues(alpha: 0.7),
+                ),
+              ),
             ),
-          ),
-        ),
-        child: Text(
-          label.toUpperCase(),
-          style: CyberpunkTypography.label.copyWith(
-            fontSize: 11,
-            letterSpacing: 1.8,
-            color: sel
-                ? OverwatchColors.info
-                : OverwatchColors.textMuted.withValues(alpha: 0.7),
           ),
         ),
       ),
@@ -1010,7 +1022,7 @@ class _CostTab extends StatelessWidget {
                   if (cap != null && cap > 0)
                     Text(
                       'cap \$${cap.toStringAsFixed(2)}'
-                      '${overCap ? ' — spent over cap' : ''}',
+                      '${overCap ? ' - spent over cap' : ''}',
                       key: const ValueKey('overwatch-cost-cap'),
                       style: CyberpunkTypography.bodySmall.copyWith(
                         fontSize: 11,
@@ -1260,7 +1272,7 @@ class _VerdictsTab extends StatelessWidget {
               borderRadius: BorderRadius.circular(3),
             ),
             child: Text(
-              'verdicts block not in payload — rows derived from step '
+              'verdicts block not in payload - rows derived from step '
               'states; judge model unavailable',
               style: CyberpunkTypography.bodySmall.copyWith(
                 fontSize: 10,

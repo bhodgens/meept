@@ -3,6 +3,10 @@
 // through shared panel chrome), #355 (memory review has a registered route
 // and menu/palette entry).
 //
+// AMENDED 2026-12-28 (issues #503 / FQ-10, #498 / FQ-5): knownToolNames was
+// deleted with the stale knownTools map; the tests read the live kToolEntries
+// registry. users joined the directory/route/panel maps too.
+//
 // Uses the real app router against the in-process StubDaemon (no shared mock
 // server, no external network).
 import 'package:flutter/material.dart';
@@ -14,7 +18,7 @@ import 'package:go_router/go_router.dart';
 import 'package:meept_ui/core/router.dart' show buildRouter;
 import 'package:meept_ui/features/home/gui_shell.dart' show GuiShell;
 import 'package:meept_ui/features/home/tools_dropdown.dart'
-    show knownToolNames, toolRouteFor;
+    show kToolEntries, toolRouteFor;
 import 'package:meept_ui/features/home/widgets/palette_dialog.dart'
     show palettePageRoutes, paletteRouteFor;
 import 'package:meept_ui/features/memory/memory_review_panel.dart';
@@ -229,6 +233,11 @@ void main() {
         expect(item.page, isNotNull);
         expect(paletteRouteFor(item), entry.value);
       }
+      // 2026-12-28 (issue #498 / FQ-5): palette page targets are directory
+      // tools now, resolvable through the same route map.
+      expect(toolRouteFor('users'), '/tools/users');
+      expect(toolRouteFor('memory-review'), '/tools/memory-review');
+      expect(kToolEntries.map((e) => e.id), contains('users'));
     });
 
     testWidgets('palette memory review opens the registered route with the '
@@ -312,7 +321,9 @@ void main() {
           .toSet();
 
       expect(toolRouteFor('memory-review'), '/tools/memory-review');
-      expect(knownToolNames, contains('memory-review'));
+      // 2026-12-28 (issue #503 / FQ-10): knownToolNames deleted; the live
+      // directory entry is the completeness contract.
+      expect(kToolEntries.any((e) => e.id == 'memory-review'), isTrue);
       expect(paths, contains('/tools/memory-review'));
       final item = CommandPalette.defaultItems.firstWhere(
         (i) => i.label == 'memory review',

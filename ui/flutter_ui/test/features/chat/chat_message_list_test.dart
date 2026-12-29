@@ -8,9 +8,9 @@ import 'package:meept_ui/features/chat/chat_message_bubble.dart';
 import 'package:meept_ui/features/chat/scroll_state.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/chat_provider.dart';
-import 'package:meept_ui/providers/tts_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../mocks/fake_tts_notifier.dart';
 
 // ===== Mock / Stub Classes =====
 
@@ -73,43 +73,6 @@ class _StubWebSocket extends WebSocketService {
   bool get isConnected => true;
 }
 
-class _StubTtsNotifier extends StateNotifier<TtsState> implements TtsNotifier {
-  _StubTtsNotifier() : super(TtsState.idle);
-  @override
-  Future<bool> initialize() async => true;
-  @override
-  Future<void> speak(String text) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setVolume(double volume) async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<void> setPitch(double pitch) async {}
-  @override
-  Future<void> setVoice(String voiceName) async {}
-  @override
-  Future<List<Map<String, dynamic>>> getVoices() async => [];
-  @override
-  Future<void> setEnabled(bool value) async {}
-  @override
-  Future<void> setBehaviorSettings({
-    required bool interrupt,
-    required bool queue,
-    int? maxQueueSize,
-  }) async {}
-  @override
-  Future<void> toggleTts() async {}
-  @override
-  bool get enabled => false;
-  @override
-  bool get isAvailable => false;
-  @override
-  bool get isSpeaking => false;
-  double get volume => 1.0;
-}
-
 class _TestChatNotifier extends ChatNotifier {
   _TestChatNotifier({
     required super.sdkClient,
@@ -143,7 +106,7 @@ class _InitialChatStateState extends ConsumerState<_InitialChatState> {
     // Set initial state immediately (before first frame)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(chatProvider("test-session").notifier).state =
+        ref.read(chatProvider('test-session').notifier).state =
             widget.initialState;
       }
     });
@@ -161,12 +124,12 @@ Widget _buildTestApp({
 }) {
   return ProviderScope(
     overrides: [
-      chatProvider("test-session").overrideWith(
+      chatProvider('test-session').overrideWith(
         (ref) => _TestChatNotifier(
           sdkClient: _StubSdkClient(),
           websocket: _StubWebSocket(),
-          ttsNotifier: _StubTtsNotifier(),
-          sessionId: "test-session",
+          ttsNotifier: FakeTtsNotifier(),
+          sessionId: 'test-session',
         ),
       ),
     ],
@@ -340,12 +303,12 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            chatProvider("test-session").overrideWith(
+            chatProvider('test-session').overrideWith(
               (ref) => _TestChatNotifier(
                 sdkClient: _StubSdkClient(),
                 websocket: _StubWebSocket(),
-                ttsNotifier: _StubTtsNotifier(),
-                sessionId: "test-session",
+                ttsNotifier: FakeTtsNotifier(),
+                sessionId: 'test-session',
               ),
             ),
           ],
@@ -435,7 +398,7 @@ void main() {
               (ref) => _TestChatNotifier(
                 sdkClient: _StubSdkClient(),
                 websocket: _StubWebSocket(),
-                ttsNotifier: _StubTtsNotifier(),
+                ttsNotifier: FakeTtsNotifier(),
                 sessionId: 'test-session',
               ),
             ),
@@ -507,7 +470,7 @@ void main() {
               (ref) => _TestChatNotifier(
                 sdkClient: _StubSdkClient(),
                 websocket: _StubWebSocket(),
-                ttsNotifier: _StubTtsNotifier(),
+                ttsNotifier: FakeTtsNotifier(),
                 sessionId: 'test-session',
               ),
             ),
@@ -575,7 +538,7 @@ void main() {
             (ref) => _TestChatNotifier(
               sdkClient: _StubSdkClient(),
               websocket: _StubWebSocket(),
-              ttsNotifier: _StubTtsNotifier(),
+              ttsNotifier: FakeTtsNotifier(),
               sessionId: 'session-a',
             ),
           ),
@@ -583,7 +546,7 @@ void main() {
             (ref) => _TestChatNotifier(
               sdkClient: _StubSdkClient(),
               websocket: _StubWebSocket(),
-              ttsNotifier: _StubTtsNotifier(),
+              ttsNotifier: FakeTtsNotifier(),
               sessionId: 'session-b',
             ),
           ),

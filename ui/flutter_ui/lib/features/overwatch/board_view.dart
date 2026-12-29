@@ -194,7 +194,7 @@ class _BoardViewState extends ConsumerState<BoardView> {
   Widget _staleBanner(OverwatchState state) {
     final from = _lastGoodAt == null
         ? ''
-        : ' — showing data from ${_clock.format(_lastGoodAt!)}';
+        : ' - showing data from ${_clock.format(_lastGoodAt!)}';
     return Container(
       key: const ValueKey('overwatch-board-stale'),
       color: OverwatchColors.staleBanner,

@@ -16,6 +16,7 @@ import 'package:go_router/go_router.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
 import '../../../widgets/command_palette.dart';
+import '../tools_dropdown.dart';
 
 /// Apply one palette selection.
 ///
@@ -54,9 +55,13 @@ void applyPaletteItem(
 /// (unique across `CommandPalette.defaultItems`). Both targets mount the
 /// shared [ToolPanelShell] chrome so back/esc and route pop behave like every
 /// other tool panel.
-const Map<String, String> palettePageRoutes = {
-  'memory review': '/tools/memory-review',
-  'users': '/tools/users',
+///
+/// 2026-12-28 (issue #498 / FQ-5): the route strings are resolved through
+/// [toolRoutePaths] (the single route resolver) instead of being re-typed
+/// here; a tool route rename now touches one map, not two.
+final Map<String, String> palettePageRoutes = {
+  'memory review': toolRoutePaths['memory-review']!,
+  'users': toolRoutePaths['users']!,
 };
 
 /// Resolve the route a palette item should navigate to, or null when the item

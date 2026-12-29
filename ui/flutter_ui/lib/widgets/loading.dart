@@ -8,10 +8,14 @@
 //   * [LoadBar]        — thin indeterminate linear bar; the top edge of a
 //                        surface that is refreshing IN PLACE (content stays).
 //   * [InlineSpinner]  — small spinner for tight areas (drawer notes, rows).
-//   * [LoadingOrContent] — the three-state wrapper: first load (bar + centred
-//                        spinner), refresh-in-place (content + top bar), and
-//                        error (ErrorText + retry). `hasContent: true` means
-//                        stale data is on screen, which flips load to overlay.
+//   * [LoadingNote]    — one-line spinner + label for narrow columns.
+//   * [TransientStatusLine] — the visible transient status message channel.
+//
+// AMENDED 2026-12-28 (issue #501 / FQ-8): the `LoadingOrContent` three-state
+// wrapper was DELETED — it had zero production callers (every hit under lib/
+// was its own declaration; only test/widgets/loading_test.dart exercised it).
+// The gate in test/e2e/gui_legacy_removal_test.dart now requires every class
+// exported here to have a real call site under lib/features/.
 //
 // Theme: palette roles only through the CyberpunkColors forwarding layer —
 // zero literal hex (GUI-C3, pinned by test/e2e/gui_accent_law_test.dart).
@@ -21,7 +25,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/status_message_provider.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
-import 'error_banner.dart' show ErrorText;
 
 /// Thin indeterminate load bar for a surface that is refreshing in place.
 ///
@@ -50,8 +53,8 @@ class LoadBar extends StatelessWidget {
 
 /// Small spinner for tight inline areas (drawer tabs, list rows, buttons).
 ///
-/// The centre-pane first-load spinner is [LoadingOrContent]'s job; this is
-/// the 12-14px companion that fits a text line.
+/// The 12-14px companion that fits a text line; [LoadingNote] pairs it with
+/// a label.
 class InlineSpinner extends StatelessWidget {
   const InlineSpinner({super.key, this.size = 12, this.color});
 
@@ -72,117 +75,6 @@ class InlineSpinner extends StatelessWidget {
         color: color ?? CyberpunkColors.orangePrimary,
       ),
     );
-  }
-}
-
-/// The three-state fetch surface: first load, refresh-in-place, error.
-///
-/// Contract (the reason this widget exists — owner ask 2026-12-25):
-///   * NO data yet + in flight  → top [LoadBar] + centred [InlineSpinner]
-///     (optionally labelled). The surface never renders blank while it works.
-///   * Stale data + in flight   → the CONTENT STAYS and a top [LoadBar]
-///     overlays it (refresh-in-place — a poll never blanks the pane).
-///   * Error + no data          → [ErrorText] with an optional retry control.
-///     Never a bare exception string alone, never a frozen pane.
-///   * Error + stale data       → the content stays; callers that surface
-///     staleness (the overwatch board's stale banner) render their own marker.
-class LoadingOrContent extends StatelessWidget {
-  const LoadingOrContent({
-    super.key,
-    required this.isLoading,
-    required this.content,
-    this.error,
-    this.hasContent = false,
-    this.onRetry,
-    this.loadingLabel,
-  });
-
-  /// True while a fetch is in flight.
-  final bool isLoading;
-
-  /// The data surface. Rendered whenever [hasContent] is true or nothing is
-  /// in flight.
-  final Widget content;
-
-  /// Last error message, or null when the last fetch succeeded.
-  final String? error;
-
-  /// True when [content] holds renderable (possibly stale) data. Drives the
-  /// first-load vs refresh-in-place split.
-  final bool hasContent;
-
-  /// Retry callback rendered under the error state.
-  final VoidCallback? onRetry;
-
-  /// Optional lowercase label under the first-load spinner.
-  final String? loadingLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    if (isLoading && !hasContent) {
-      return Column(
-        key: const ValueKey('loading-or-content-loading'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const LoadBar(),
-          Expanded(
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const InlineSpinner(size: 22),
-                  if (loadingLabel != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      loadingLabel!,
-                      style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.midGray,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (error != null && !hasContent) {
-      return Column(
-        key: const ValueKey('loading-or-content-error'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(child: ErrorText(message: error!)),
-          if (onRetry != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Center(
-                child: FilledButton.tonal(
-                  onPressed: onRetry,
-                  child: const Text(
-                    'retry',
-                    style: CyberpunkTypography.bodySmall,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      );
-    }
-
-    if (isLoading && hasContent) {
-      // Refresh-in-place: keep every pixel of the stale pane, mark the top.
-      return Stack(
-        key: const ValueKey('loading-or-content-refresh'),
-        children: [
-          content,
-          const Positioned(top: 0, left: 0, right: 0, child: LoadBar()),
-        ],
-      );
-    }
-
-    return content;
   }
 }
 

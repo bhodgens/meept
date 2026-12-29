@@ -92,6 +92,21 @@ abstract class AppConstants {
   static const String defaultCliGuidance =
       'meept users add <name> · '
       'meept users keys add <user-id> · meept users keys revoke <key-id>';
+
+  /// Whether [host] names the local loopback interface (the only host the
+  /// daemon transport and the kanban sidecar bridge will ever talk to).
+  ///
+  /// Accepts `localhost`, `127.0.0.1` and `::1` (with optional `[` `]`
+  /// brackets, case-insensitive). Everything else - LAN IPs, hostnames,
+  /// `0.0.0.0`, the empty string - is NOT loopback and must be refused
+  /// before a credential is attached to a request.
+  static bool isLoopbackHost(String host) {
+    var h = host.trim().toLowerCase();
+    if (h.startsWith('[') && h.endsWith(']')) {
+      h = h.substring(1, h.length - 1);
+    }
+    return h == 'localhost' || h == '127.0.0.1' || h == '::1';
+  }
 }
 
 /// Returns the appropriate Material icon for a given agent ID.

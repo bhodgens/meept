@@ -68,7 +68,9 @@ class PairingService {
     if (body == null) {
       return const PairingResult(
         success: false,
-        error: 'cannot reach the daemon — is it running on this machine?',
+        error:
+            'cannot reach the daemon - is it running on this machine, and is '
+            'its certificate readable?',
       );
     }
 
@@ -82,7 +84,7 @@ class PairingService {
     if (apiKey == null || apiKey.isEmpty) {
       return const PairingResult(
         success: false,
-        error: 'daemon returned no key — restart the daemon and retry',
+        error: 'daemon returned no key - restart the daemon and retry',
       );
     }
 

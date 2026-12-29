@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/providers.dart';
 import '../services/thread_service.dart';
+import '../theme/palette_provider.dart';
 
 /// Provider for the [ThreadService]. Derives the [SdkApiClient] from the
 /// app-wide [sdkClientProvider] so no ProviderScope override is needed.
@@ -157,6 +158,7 @@ class _ThreadSelectorState extends ConsumerState<ThreadSelector> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(threadSelectorProvider(widget.sessionId));
+    final palette = ref.watch(paletteProvider);
 
     if (state.isLoading) {
       return const SizedBox(
@@ -169,6 +171,8 @@ class _ThreadSelectorState extends ConsumerState<ThreadSelector> {
     if (state.loadFailed) {
       // ERR-08 (2026-12-25): a failed load must not render the create
       // affordance — the user would read it as "no threads exist".
+      // UX-2 (2026-12-28): error text uses the palette `error` role, not raw
+      // Material `Colors.redAccent` (off-palette, ~2.6:1 on light variants).
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -176,7 +180,7 @@ class _ThreadSelectorState extends ConsumerState<ThreadSelector> {
             'threads unavailable',
             style: Theme.of(
               context,
-            ).textTheme.labelSmall?.copyWith(color: Colors.redAccent),
+            ).textTheme.labelSmall?.copyWith(color: palette.error),
           ),
           const SizedBox(width: 4),
           IconButton(
@@ -186,7 +190,8 @@ class _ThreadSelectorState extends ConsumerState<ThreadSelector> {
             icon: const Icon(Icons.refresh, size: 16),
             tooltip: 'retry',
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+            // UX-4 #517: retry was a 24x24 hit target; pin the 44px floor.
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           ),
         ],
       );

@@ -1,11 +1,9 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/providers/chat_provider.dart';
-import 'package:meept_ui/providers/tts_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
-import 'package:meept_ui/services/websocket_service.dart';
 
 import '../mocks/mock_websocket_service.dart';
+import '../mocks/fake_tts_notifier.dart';
 
 /// SDK stub serving 450 total messages in pages of `limit`, oldest first.
 class _PagedSdkClient extends SdkApiClient {
@@ -51,43 +49,6 @@ class _ConnectedWebSocket extends MockWebSocketService {
   bool get isConnected => true;
 }
 
-class _NoopTts extends StateNotifier<TtsState> implements TtsNotifier {
-  _NoopTts() : super(TtsState.idle);
-  @override
-  Future<bool> initialize() async => true;
-  @override
-  Future<void> speak(String text) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setVolume(double volume) async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<void> setPitch(double pitch) async {}
-  @override
-  Future<void> setVoice(String voiceName) async {}
-  @override
-  Future<List<Map<String, dynamic>>> getVoices() async => [];
-  @override
-  Future<void> setEnabled(bool value) async {}
-  @override
-  Future<void> setBehaviorSettings({
-    required bool interrupt,
-    required bool queue,
-    int? maxQueueSize,
-  }) async {}
-  @override
-  Future<void> toggleTts() async {}
-  @override
-  bool get enabled => false;
-  @override
-  bool get isAvailable => false;
-  @override
-  bool get isSpeaking => false;
-  double get volume => 1.0;
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -98,7 +59,7 @@ void main() {
       final notifier = ChatNotifier(
         sdkClient: client,
         websocket: _ConnectedWebSocket(),
-        ttsNotifier: _NoopTts(),
+        ttsNotifier: FakeTtsNotifier(),
         sessionId: 's1',
       );
 
@@ -139,7 +100,7 @@ void main() {
     final notifier = ChatNotifier(
       sdkClient: small,
       websocket: _ConnectedWebSocket(),
-      ttsNotifier: _NoopTts(),
+      ttsNotifier: FakeTtsNotifier(),
       sessionId: 's2',
     );
     await Future<void>.delayed(Duration.zero);

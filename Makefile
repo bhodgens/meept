@@ -17,6 +17,7 @@ help:
 	@echo "  build-gendoc     Build only the documentation generator"
 	@echo "  build-gui        Build Flutter GUI (macOS/linux/windows)"
 	@echo "  build-gui-dist   Build Flutter GUI with NO embedded dev key (distribution; first-run pairing)"
+	@echo "  check-gui-install-hygiene  Guard that install/package paths never embed the dev key"
 	@echo "  build-release    Build with version info from git"
 	@echo "  menubar          Build macOS menubar app (Swift, binary)"
 	@echo "  menubar-xcode    Build macOS menubar app (Xcode, .app bundle)"
@@ -68,6 +69,7 @@ help:
 	@echo "  gui-dev-server   Run Flutter web dev server (web-server backend)"
 	@echo "  fmt-gui          Format the Flutter/Dart tree (dart format)"
 	@echo "  fmt-check-gui    Verify the Flutter/Dart tree is formatted (CI + pre-commit)"
+	@echo "  flutter-analyze  Run flutter analyze --no-pub (CI gate: warnings/infos fail)"
 	@echo "  localcert        Generate trusted SSL cert for localhost (requires mkcert)"
 	@echo "  localcert-install Install mkcert and local CA (one-time setup)"
 	@echo ""
@@ -507,9 +509,15 @@ build-release: build-all
 
 # `install-install-order` forces strict sequencing under parallel make: the
 # llama floor check and the GUI connect setup (which provisions dev_key)
-# MUST complete before any build embeds the key (see the FLUTTER_DART_DEFINES
-# block near the top of this file). Recipe steps within one target always
-# run in order, even under -j; plain prerequisite lists do not.
+# MUST complete before any build that consumes them. Recipe steps within one
+# target always run in order, even under -j; plain prerequisite lists do not
+#
+# SEC-4 (UAC 2026-12-28): install/package paths build the GUI with
+# `build-gui-dist` (empty MEEPT_DEV_API_KEY) — the installation bundle never
+# embeds the per-installation dev key. On first run the distribution GUI
+# pairs via the daemon handshake or auto-pairs from the local
+# `$MEEPT_HOME/dev_key` file. `build-gui` (dev-key embedding) stays the
+# explicit dev command. Guard: `make check-gui-install-hygiene`.
 #
 # `deps-llama-check` gates the whole install (LFM2.5 tool-call floor): an
 # install must not quietly land a llama.cpp whose generic JSON grammar lets a
@@ -524,7 +532,7 @@ install-install-order:
 	@$(MAKE) gui-connect-setup
 	@$(MAKE) build-lite
 	@$(MAKE) build-voice
-	@$(MAKE) build menubar-app build-gui
+	@$(MAKE) build menubar-app build-gui-dist
 
 # -----------------------------------------------------------------------------
 # Component install targets. Each copies an already-built component to its
@@ -610,7 +618,7 @@ install-gui:
 		rm -rf $(BIN_DIR)/meept_gui.app; \
 		echo "Installed: $(DESTDIR)$(APPSDIR)/Meept Client GUI.app"; \
 	else \
-		echo "Skipping GUI app (not built — run 'make build-gui' first)"; \
+		echo "Skipping GUI app (not built — run 'make build-gui-dist' first)"; \
 	fi
 
 .PHONY: install-menubar
@@ -647,7 +655,7 @@ install-web:
 .PHONY: install-package
 install-package:
 	@$(MAKE) build-lite
-	@$(MAKE) build menubar-app build-gui gui-web
+	@$(MAKE) build menubar-app build-gui-dist gui-web
 	@$(MAKE) install-bin install-web DESTDIR=$(DESTDIR)
 
 install-cli: install-bin install-config
@@ -660,7 +668,7 @@ install: install-install-order
 	@echo ""
 	@echo "Install complete. Config: $(MEEPT_HOME)/meept.json5"
 	@echo "  GUI endpoint: https://$$(MEEPT_HOME=$(MEEPT_HOME) python3 scripts/gui-daemon-connect.py endpoint) (TLS, self-signed cert)"
-	@echo "  GUI key:      embedded from $(MEEPT_HOME)/dev_key at build time"
+	@echo "  GUI key:      none embedded (distribution build; first-run pairing / local dev_key auto-pair)"
 	@echo "  NOTE: the endpoint is HTTPS — a plain http:// URL will not connect."
 	@echo "  Restart the daemon to load the transport settings, then launch the GUI."
 	@echo "  Verify a running daemon:  make gui-connect-probe"
@@ -1444,7 +1452,7 @@ endif
 # The dev build-gui target above keeps the dart-define path for dev
 # workflows — it is NOT the distribution path.
 .PHONY: build-gui-dist
-build-gui-dist:
+build-gui-dist: gui-deps
 	@mkdir -p $(BIN_DIR)
 	@echo "Building meept-gui (distribution, no embedded key) for $(GUI_PLATFORM)..."
 	cd $(FLUTTER_UI_DIR) && flutter build $(GUI_PLATFORM) --release $(FLUTTER_DART_DEFINES_DIST)
@@ -1452,9 +1460,9 @@ ifeq ($(GUI_PLATFORM),macos)
 	@plutil -replace CFBundleName -string "Meept Client GUI" \
 	    "$(FLUTTER_UI_DIR)/build/macos/Build/Products/Release/Meept GUI Client.app/Contents/Info.plist"
 	@plutil -replace CFBundleDisplayName -string "Meept Client GUI" \
-	    "$(FLUTTER_UI_DIR)/build/macos/Build/Products/Release/Meept Client GUI.app/Contents/Info.plist"
+	    "$(FLUTTER_UI_DIR)/build/macos/Build/Products/Release/Meept GUI Client.app/Contents/Info.plist"
 	@plutil -replace CFBundleShortVersionString -string "$(VERSION)" \
-	    "$(FLUTTER_UI_DIR)/build/macos/Build/Products/Release/Meept Client GUI.app/Contents/Info.plist"
+	    "$(FLUTTER_UI_DIR)/build/macos/Build/Products/Release/Meept GUI Client.app/Contents/Info.plist"
 	@mv "$(FLUTTER_UI_DIR)/build/macos/Build/Products/Release/Meept GUI Client.app" \
 	    "$(FLUTTER_UI_DIR)/build/macos/Build/Products/Release/Meept Client GUI.app"
 	@codesign --force --deep --sign - \
@@ -1470,6 +1478,32 @@ else
 	cp $(FLUTTER_UI_DIR)/build/windows/x64/runner/Release/meept_ui.exe $(BIN_DIR)/meept_gui-dist.exe
 	@echo "Built $(BIN_DIR)/meept_gui-dist.exe (distribution, no embedded key)"
 endif
+
+# check-gui-install-hygiene: guard the SEC-4 contract (UAC 2026-12-28).
+# Static half: no `$(MAKE) build ... build-gui` (dev-key embedding) line may
+# remain in the Makefile's install/package recipes — they must use
+# build-gui-dist (empty MEEPT_DEV_API_KEY). Artifact half: when a built GUI
+# app bundle and the dev key both exist, the key bytes must not appear in the
+# bundle. Runs without building anything.
+.PHONY: check-gui-install-hygiene
+check-gui-install-hygiene:
+	@mk="$(lastword $(MAKEFILE_LIST))"; \
+	if grep -nE '^[[:space:]]*@?\$$\(MAKE\)[[:space:]]+build[[:space:]].*build-gui([^-A-Za-z0-9_]|$$)' "$$mk" | grep -q .; then \
+		echo "FAIL: install/package build line uses key-embedding build-gui (must be build-gui-dist)"; \
+		grep -nE '^[[:space:]]*@?\$$\(MAKE\)[[:space:]]+build[[:space:]].*build-gui([^-A-Za-z0-9_]|$$)' "$$mk"; \
+		exit 1; \
+	fi; \
+	echo "  PASS: install/package build lines use key-free build-gui-dist"; \
+	if [ -d "$(BIN_DIR)/meept_gui.app" ] && [ -r "$(MEEPT_HOME)/dev_key" ]; then \
+		key=$$(tr -d '[:space:]' < "$(MEEPT_HOME)/dev_key"); \
+		if [ -n "$$key" ] && LC_ALL=C grep -rqF -- "$$key" "$(BIN_DIR)/meept_gui.app" 2>/dev/null; then \
+			echo "FAIL: $(BIN_DIR)/meept_gui.app embeds the installation dev key"; \
+			exit 1; \
+		fi; \
+		echo "  PASS: $(BIN_DIR)/meept_gui.app carries no embedded dev key"; \
+	else \
+		echo "  SKIP artifact scan: no $(BIN_DIR)/meept_gui.app or unreadable $(MEEPT_HOME)/dev_key"; \
+	fi
 
 # =============================================================================
 # meept-lite (minimalistic TUI client)
@@ -1871,16 +1905,23 @@ e2e-affected-area:
 # Flutter feature/widget unit tests (the non-e2e Dart tier). The gui-flows
 # suite above runs only test/e2e, so test/features/** gated nothing in CI
 # (audit G-1: 1,174 pin lines from 7f04797bf + b5b68e76c). This target is
-# what the CI e2e-gui job runs to make them live. `pairing` and `settings`
-# are deliberately excluded: both are red at this HEAD (pumpAndSettle
-# timeouts in settings_modal_test / order-dependent pairing_gate_test) for
-# causes outside the pin files, and including them would red the job for an
-# unrelated reason. Everything else, including
-# test/features/home/drawer_tasks_tree_test.dart, is green here.
+# what the CI e2e-gui job runs to make them live (its last step in
+# .github/workflows/code-quality.yml). `pairing` and `settings` stay outside
+# this directory list — widening it is a coverage change owned by those
+# suites, not this target (both dirs are green locally: 68 tests). Every
+# listed directory, including test/features/home/drawer_tasks_tree_test.dart,
+# is green here.
 FLUTTER_FEATURE_DIRS := activity agents calendar changes chat home intake \
 	memory metrics plans prompts queue reflection search skills tasks tools voice
 test-flutter-features:
 	cd ui/flutter_ui && flutter test $(addprefix test/features/,$(FLUTTER_FEATURE_DIRS))
+
+# Flutter static analysis gate (#529 / #538): `flutter analyze --no-pub`
+# exits non-zero on analyzer errors, warnings AND infos, so a warning/info
+# cannot land silently. Wired into the CI e2e-gui job before the Dart tests.
+.PHONY: flutter-analyze
+flutter-analyze:
+	cd $(FLUTTER_UI_DIR) && flutter analyze --no-pub
 
 # Golden fixture regeneration (investigate-then-regenerate; docs/plans/
 # 20261031-trajectory-golden-ci). The helper runs the owning

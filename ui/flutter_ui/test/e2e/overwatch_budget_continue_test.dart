@@ -12,7 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meept_ui/features/overwatch/attention_pane.dart';
 import 'package:meept_ui/features/overwatch/mission_panes.dart';
-import 'package:meept_ui/features/overwatch/overwatch_models.dart';
 import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
 import 'package:meept_ui/providers/providers.dart' show sdkClientProvider;
 import 'package:meept_ui/services/sdk_client.dart';
@@ -253,7 +252,7 @@ void main() {
       'blocked goal renders the button; tap posts the cap-raise rpc',
       (tester) async {
         final adapter = _ContinueAdapter();
-        final container = await _pump(tester, adapter);
+        await _pump(tester, adapter);
 
         await _press(tester, const ValueKey('overwatch-budget-continue'));
 
@@ -272,7 +271,7 @@ void main() {
       tester,
     ) async {
       final adapter = _ContinueAdapter(failContinue: true);
-      final container = await _pump(tester, adapter);
+      await _pump(tester, adapter);
 
       await _press(tester, const ValueKey('overwatch-budget-continue'));
 

@@ -23,9 +23,7 @@ import 'package:meept_ui/core/client_config_parse.dart';
 import 'package:meept_ui/features/settings/settings_client_sections.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/features/settings/settings_row.dart';
-import 'package:meept_ui/providers/client_config_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/providers/rendering_prefs_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/theme/app_palette.dart';
 

@@ -5,6 +5,11 @@
 //
 // REG-02 (2026-12-26): the menu now lists `skills` and `reflection`, so
 // /tools/skills and /tools/reflection are reachable like every other tool.
+//
+// AMENDED 2026-12-28 (issue #503 / FQ-10 + #498 / FQ-5): knownTools/
+// knownToolNames were deleted (stale test-only contract). This file now pins
+// the LIVE maps: kToolEntries (directory ids, incl. users), routeOnlyTools
+// (kanban), and toolRouteFor/toolPanelFor completeness.
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -23,8 +28,9 @@ import 'package:meept_ui/features/projects/branches_panel.dart';
 import 'package:meept_ui/features/prompts/prompt_panel.dart';
 import 'package:meept_ui/features/reflection/reflection_panel.dart';
 import 'package:meept_ui/features/search/search_panel.dart';
-import 'package:meept_ui/features/settings/settings_panel.dart';
+import 'package:meept_ui/features/settings/settings_page.dart';
 import 'package:meept_ui/features/skills/skill_panel.dart';
+import 'package:meept_ui/features/tools/tools_hub.dart' show toolPanelFor;
 import 'package:meept_ui/features/voice/voice_page.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/tool_exit_guard.dart';
@@ -102,6 +108,15 @@ class _StubSdkClient extends SdkApiClient {
     int limit = 50,
     int offset = 0,
   }) async => {'auto_claims': const [], 'total': 0};
+
+  // 2026-12-28 (issue #498 / FQ-5): the users panel is a tool-panel sweep
+  // entry too; resolve its config read locally so no HTTP/Dio timer starts.
+  @override
+  Future<MainConfigFile> getMainConfig() async => const MainConfigFile(
+    path: '/tmp/meept.json5',
+    content: '{\n  multiuser: { enabled: false },\n}',
+    writable: false,
+  );
 }
 
 /// Reports a live connection so the metrics notifier subscribes to WS
@@ -165,13 +180,30 @@ final Map<String, Widget Function()> _panelBuilders = {
   'calendar': () => const CalendarPanel(),
   'metrics': () => const MetricsPanel(),
   'prompts': () => const PromptPanel(),
-  'settings': () => const SettingsPanel(),
+  'settings': () => const SettingsPage(),
   'skills': () => const SkillPanel(),
   'branches': () => const BranchesPanel(),
   'search': () => const SearchPanel(),
   'reflection': () => const ReflectionPanel(),
   'voice': () => const VoicePage(),
+  // 2026-12-28 (issue #498 / FQ-5): users awareness renders the same shared
+  // ToolPanelShell chrome through toolPanelFor('users').
+  'users': () => toolPanelFor('users'),
 };
+
+/// Every /tools/* panel id: the directory entries that are not route-only
+/// destinations, plus rail-only settings. 2026-12-28 (issue #503 / FQ-10):
+/// replaces the deleted knownToolNames pin; derived from kToolEntries so a
+/// new directory tool cannot be omitted from the chrome sweep.
+List<String> _panelIds() => [
+  for (final entry in kToolEntries)
+    if (!routeOnlyTools.containsKey(entry.id)) entry.id,
+  'settings',
+];
+
+/// Every menu-routable tool id: directory entries (incl. route-only kanban)
+/// plus rail-only settings.
+List<String> _menuIds() => [...kToolEntries.map((e) => e.id), 'settings'];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -191,40 +223,48 @@ void main() {
   }
 
   group('tool menu', () {
-    testWidgets('lists exactly the tools that have panels', (tester) async {
-      // Exact menu contents: this pins the whole GUI tool surface, so a
-      // removed tool (the terminal panel, the files panel) cannot creep
-      // back in without failing here. Route-only destinations (kanban) are
-      // pinned separately below so they stay reachable without being
-      // mistaken for /tools/* panels.
+    testWidgets('lists exactly the directory tools (single live source)', (
+      tester,
+    ) async {
+      // AMENDED 2026-12-28 (issues #503 / FQ-10, #498 / FQ-5): the test-only
+      // knownToolNames map was deleted. The pin is now the live directory
+      // list kToolEntries (13 entries, users added in observe), so a removed
+      // tool (terminal, files) still cannot creep back in and a directory
+      // entry cannot silently diverge from the menu resolver.
       expect(
-        knownToolNames,
+        kToolEntries.map((e) => e.id).toList(),
         orderedEquals([
           'memory',
-          // 2026-12-27 (fixwave 22 / issue #355): memory review has a
-          // registered route (/tools/memory-review) and shared panel chrome.
           'memory-review',
-          'changes',
-          'skills',
+          'search',
           'reflection',
-          'calendar',
-          'metrics',
           'prompts',
+          'calendar',
+          'changes',
+          'branches',
+          'skills',
+          'metrics',
           'voice',
-          'settings',
+          'users',
+          'kanban',
         ]),
       );
       expect(routeOnlyToolNames, orderedEquals(['kanban']));
       // Kanban is a distinct /kanban route, offered through the same menu
       // row and resolver as the tool panels.
       expect(toolRouteFor('kanban'), '/kanban');
+      // toolRoutePaths covers every directory id plus rail-only settings.
+      for (final entry in kToolEntries) {
+        expect(toolRouteFor(entry.id), entry.route);
+      }
+      expect(toolRouteFor('settings'), '/settings');
     });
 
     testWidgets('every menu entry has a panel with the shared back control', (
       tester,
     ) async {
       useRoomyViewport(tester);
-      for (final tool in knownToolNames) {
+      for (final tool in _panelIds()) {
         final builder = _panelBuilders[tool];
         expect(builder, isNotNull, reason: '$tool has no panel in this test');
         await tester.pumpWidget(_hostedPanel(builder!()));
@@ -235,6 +275,9 @@ void main() {
           reason: '$tool panel is missing the shared back control',
         );
       }
+      // Unmount the last panel so UsersPanel's 30s refresh timer is disposed
+      // before flutter_test's pending-timer check.
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets(
@@ -329,7 +372,7 @@ void main() {
           .map((route) => route.path)
           .toSet();
 
-      for (final tool in knownToolNames) {
+      for (final tool in _menuIds()) {
         final path = toolRouteFor(tool);
         expect(path, isNotNull, reason: '$tool has no route');
         expect(

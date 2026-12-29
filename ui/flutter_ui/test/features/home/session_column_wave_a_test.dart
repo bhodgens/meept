@@ -20,6 +20,7 @@
 //   * SEARCH HAND-OFF — the header search icon navigates to /tools/search
 //     with SearchScope.sessions as `extra`.
 import 'dart:async';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/material.dart';
@@ -35,6 +36,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/status_message_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/session_notifier.dart' show SessionNotifier;
+import 'package:meept_ui/theme/palette_provider.dart';
 import '../../mocks/mock_websocket_service.dart';
 
 class _StubClient extends SdkApiClient {
@@ -95,16 +97,73 @@ class _StubClient extends SdkApiClient {
   }
 }
 
-Session _session(String id, {String title = 'target', bool archived = false}) =>
-    Session(
-      id: id,
-      title: title,
-      createdAt: DateTime(2026, 12, 20, 10),
-      lastActivity: DateTime(2026, 12, 20, 11),
-      projectId: 'proj-alpha',
-      projectPath: '/repo/alpha',
-      archived: archived,
+Session _session(
+  String id, {
+  String title = 'target',
+  bool archived = false,
+  String origin = '',
+  DateTime? lastActivity,
+}) => Session(
+  id: id,
+  title: title,
+  createdAt: DateTime(2026, 12, 20, 10),
+  lastActivity: lastActivity ?? DateTime(2026, 12, 20, 11),
+  projectId: 'proj-alpha',
+  projectPath: '/repo/alpha',
+  archived: archived,
+  origin: origin,
+);
+
+/// Row ids whose row container paints the `surfaceAlt` selection wash.
+Set<String> _washedRowIds(
+  WidgetTester tester,
+  ProviderContainer container,
+  List<String> ids,
+) {
+  final palette = container.read(paletteProvider);
+  final washed = <String>{};
+  for (final id in ids) {
+    final row = find.byKey(ValueKey('session-row-$id'));
+    if (row.evaluate().isEmpty) continue;
+    final containers = tester.widgetList<Container>(
+      find.descendant(of: row, matching: find.byType(Container)),
     );
+    final hit = containers.any((c) {
+      final decoration = c.decoration;
+      return decoration is BoxDecoration &&
+          decoration.color == palette.surfaceAlt;
+    });
+    if (hit) washed.add(id);
+  }
+  return washed;
+}
+
+void expectMinTapTarget(WidgetTester tester, Finder finder, {String? reason}) {
+  final size = tester.getSize(finder);
+  expect(
+    size.width,
+    greaterThanOrEqualTo(44.0),
+    reason: '${reason ?? finder}: width ${size.width} < 44',
+  );
+  expect(
+    size.height,
+    greaterThanOrEqualTo(44.0),
+    reason: '${reason ?? finder}: height ${size.height} < 44',
+  );
+}
+
+void expectMinFontSize(WidgetTester tester, double floor) {
+  for (final text in tester.widgetList<Text>(find.byType(Text))) {
+    final size = text.style?.fontSize;
+    if (size == null) continue;
+    final label = text.data ?? text.textSpan?.toPlainText() ?? '';
+    expect(
+      size,
+      greaterThanOrEqualTo(floor),
+      reason: 'text "$label" renders at ${size}px (< ${floor}px)',
+    );
+  }
+}
 
 Future<ProviderContainer> _pumpColumn(
   WidgetTester tester, {
@@ -815,6 +874,258 @@ void main() {
       expect(find.byType(SearchPanel), findsOneWidget);
       final panel = tester.widget<SearchPanel>(find.byType(SearchPanel));
       expect(panel.initialScope, SearchScope.sessions);
+    });
+  });
+
+  group('UAC 2026-12-28 gap pins', () {
+    testWidgets(
+      'session details affordance is operable without hover (OPEN UX-1)',
+      (tester) async {
+        tester.view.physicalSize = const Size(480, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await _pumpColumn(tester, sessions: [_session('s1')]);
+
+        final infoFinder = find.byKey(const ValueKey('session-row-info'));
+        expect(infoFinder, findsOneWidget);
+        final ink = tester.widget<InkWell>(infoFinder);
+        expect(
+          ink.onTap,
+          isNotNull,
+          reason:
+              'OPEN UX-1: the session details affordance is hover-only and '
+              'has no keyboard/semantics action at rest',
+        );
+      },
+    );
+
+    testWidgets('session column tap moves the only selection wash (FQ-2)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(480, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final s1 = _session(
+        's1',
+        title: 'one',
+        lastActivity: DateTime(2026, 12, 24, 11),
+      );
+      final s2 = _session(
+        's2',
+        title: 'two',
+        lastActivity: DateTime(2026, 12, 23, 11),
+      );
+      final s3 = _session(
+        's3',
+        title: 'three',
+        lastActivity: DateTime(2026, 12, 22, 11),
+      );
+      final s4 = _session(
+        's4',
+        title: 'four',
+        lastActivity: DateTime(2026, 12, 21, 11),
+      );
+      final container = await _pumpColumn(tester, sessions: [s1, s2, s3, s4]);
+
+      // Rows render newest-first: [header, s1, s2, s3, s4].
+      container.read(activeSessionProvider.notifier).state = s1;
+      await tester.pump();
+      expect(_washedRowIds(tester, container, ['s1', 's2', 's3', 's4']), {
+        's1',
+      });
+
+      // Tap row 3 (s3): the wash moves there and ONLY there.
+      await tester.tap(find.byKey(const ValueKey('session-row-s3')));
+      await tester.pumpAndSettle();
+      expect(container.read(activeSessionProvider)?.id, 's3');
+      expect(_washedRowIds(tester, container, ['s1', 's2', 's3', 's4']), {
+        's3',
+      });
+
+      // ArrowDown moves relative to the active session (s3 -> s4), not
+      // from the stale cursor index (which would land on s2).
+      final focus = tester.widget<Focus>(
+        find.byKey(const ValueKey('session-column-focus')),
+      );
+      focus.focusNode!.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(_washedRowIds(tester, container, ['s1', 's2', 's3', 's4']), {
+        's4',
+      });
+      expect(
+        container.read(activeSessionProvider)?.id,
+        's3',
+        reason: 'moving the cursor alone does not change the selection',
+      );
+
+      // Enter activates the cursor row and keeps a single wash.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(container.read(activeSessionProvider)?.id, 's4');
+      expect(_washedRowIds(tester, container, ['s1', 's2', 's3', 's4']), {
+        's4',
+      });
+    });
+
+    testWidgets(
+      'provider-restored active session moves the keyboard cursor (FQ-2)',
+      (tester) async {
+        tester.view.physicalSize = const Size(480, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final s1 = _session('s1', lastActivity: DateTime(2026, 12, 24, 11));
+        final s2 = _session('s2', lastActivity: DateTime(2026, 12, 23, 11));
+        final container = await _pumpColumn(tester, sessions: [s1, s2]);
+        expect(_washedRowIds(tester, container, ['s1', 's2']), isEmpty);
+
+        // Restore/create path: provider write without a tap.
+        container.read(activeSessionProvider.notifier).state = s2;
+        await tester.pump();
+        expect(_washedRowIds(tester, container, ['s1', 's2']), {'s2'});
+      },
+    );
+
+    testWidgets(
+      'keyboard `i` opens the session detail dialog and the cursor row '
+      'reveals the affordance (UX-1)',
+      (tester) async {
+        tester.view.physicalSize = const Size(480, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await _pumpColumn(tester, sessions: [_session('s1')]);
+        final infoFinder = find.byKey(const ValueKey('session-row-info'));
+
+        final focus = tester.widget<Focus>(
+          find.byKey(const ValueKey('session-column-focus')),
+        );
+        focus.focusNode!.requestFocus();
+        await tester.pump();
+
+        // Rows: [0]=alpha header, [1]=s1. ArrowDown puts the cursor on s1.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+
+        expect(
+          tester
+              .widget<AnimatedOpacity>(
+                find.ancestor(
+                  of: infoFinder.first,
+                  matching: find.byType(AnimatedOpacity),
+                ),
+              )
+              .opacity,
+          1.0,
+          reason: 'the keyboard-cursor row reveals the details affordance',
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('session-detail-dialog')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('session-detail-name')))
+              .data,
+          'target',
+        );
+
+        await tester.tap(find.byKey(const ValueKey('session-detail-close')));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'session details semantics node exposes a tap action at rest and '
+      'activates without hover (UX-1)',
+      (tester) async {
+        tester.view.physicalSize = const Size(480, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        final handle = tester.ensureSemantics();
+
+        await _pumpColumn(tester, sessions: [_session('s1')]);
+
+        final infoFinder = find.byKey(const ValueKey('session-row-info'));
+        final node = tester.getSemantics(infoFinder);
+        expect(node.flagsCollection.isButton, isTrue);
+        expect(
+          node.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+          reason: 'the session details button must be activatable at rest',
+        );
+
+        node.owner!.performAction(node.id, SemanticsAction.tap);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('session-detail-dialog')),
+          findsOneWidget,
+        );
+        handle.dispose();
+      },
+    );
+
+    testWidgets('session column controls have >=44px hit targets (UX-4)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(480, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await _pumpColumn(tester, sessions: [_session('s1', origin: 'agent')]);
+
+      expectMinTapTarget(
+        tester,
+        find.byKey(const ValueKey('session-row-info')),
+        reason: 'row info',
+      );
+      expectMinTapTarget(
+        tester,
+        find.byKey(const ValueKey('session-group-alpha-collapse')),
+        reason: 'group collapse',
+      );
+      expectMinTapTarget(
+        tester,
+        find.byKey(const ValueKey('session-group-alpha-info')),
+        reason: 'group info',
+      );
+      expectMinTapTarget(
+        tester,
+        find.byKey(const ValueKey('session-search')),
+        reason: 'header search',
+      );
+    });
+
+    testWidgets('session column renders no explicit type below 11px (UX-12)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(480, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final container = await _pumpColumn(
+        tester,
+        sessions: [_session('s1', origin: 'agent', archived: true)],
+      );
+      expectMinFontSize(tester, 11);
+
+      // Collapsed header collects the badge/count language too.
+      container.read(sessionGroupCollapseProvider.notifier).state = {
+        'proj-alpha': true,
+      };
+      await tester.pump();
+      expectMinFontSize(tester, 11);
+      // The staggered pending-changes provider may arm debounce timers.
+      await tester.pump(const Duration(seconds: 5));
     });
   });
 }

@@ -992,7 +992,7 @@ void main() {
       // carrying turn_id + handler_case) resolves the pending turn —
       // THIS is where the timer stops.
       daemon.broadcastWsEvent(
-        StubSseEvent('agent_progress', {
+        const StubSseEvent('agent_progress', {
           // isTurnTerminalPayload identifies a terminal by turn_id AND
           // handler_case — broadcastWsEvent does not inject turn_id the
           // way the scripted-turn path does, so carry it explicitly.

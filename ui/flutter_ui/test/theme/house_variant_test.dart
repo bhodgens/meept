@@ -9,7 +9,7 @@
 // Contract values are quoted from GUI-C6, not recomputed:
 //   info:      #FFAA33   (was #3399FF blueInfo; #FFAA33 is cyberpunk's
 //                          orangeGlow)
-//   textMuted: #8A93A3   (was #6B7280; 4.34:1 on black, 3.60:1 on surface)
+//   textMuted: #8A93A3   (was #6B7280; 6.78:1 on black, 5.62:1 on surface)
 // Everything else must equal `cyberpunk`, because GUI-C6 states the pre-theme
 // CyberpunkColors constants are byte-identical to today's cyberpunk variant.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -135,7 +135,7 @@ void main() {
     expect(
       meept['textMuted'],
       '#8A93A3',
-      reason: 'GUI-C6: textMuted clears 4.34:1 on black / 3.60:1 on surface',
+      reason: 'GUI-C6: textMuted clears 6.78:1 on black / 5.62:1 on surface',
     );
   });
 

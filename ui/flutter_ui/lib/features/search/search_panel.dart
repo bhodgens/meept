@@ -92,6 +92,11 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
       List<SearchResultItem> parsed;
       String mode = _semanticEnabled ? 'semantic' : 'keyword';
 
+      // Contract (2026-12-28, #530): the panel intentionally does NOT send
+      // the daemon `mode` parameter (`substring` selects the FTS5 trigram
+      // message index). The mode switch here selects semantic vs keyword
+      // *routes* only; keyword stays on the daemon default word index.
+      // Pinned by search_panel_test.dart and the e2e search flow.
       if (_semanticEnabled) {
         final semantic = await _sdkClient.searchSemantic(
           query: query,

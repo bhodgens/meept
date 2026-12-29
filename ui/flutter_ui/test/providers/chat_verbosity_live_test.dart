@@ -17,6 +17,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 import '../mocks/mock_websocket_service.dart';
+import '../mocks/fake_tts_notifier.dart';
 
 /// SDK stub: no config persistence needed here; verbosity is driven by the
 /// provider (the same object the Ctrl+V handler cycles). getMessagesPage is
@@ -45,43 +46,6 @@ class _ConnectedWebSocket extends MockWebSocketService {
   bool get isConnected => true;
 }
 
-class _NoopTts extends StateNotifier<TtsState> implements TtsNotifier {
-  _NoopTts() : super(TtsState.idle);
-  @override
-  Future<bool> initialize() async => true;
-  @override
-  Future<void> speak(String text) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setVolume(double volume) async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<void> setPitch(double pitch) async {}
-  @override
-  Future<void> setVoice(String voiceName) async {}
-  @override
-  Future<List<Map<String, dynamic>>> getVoices() async => [];
-  @override
-  Future<void> setEnabled(bool value) async {}
-  @override
-  Future<void> setBehaviorSettings({
-    required bool interrupt,
-    required bool queue,
-    int? maxQueueSize,
-  }) async {}
-  @override
-  Future<void> toggleTts() async {}
-  @override
-  bool get enabled => false;
-  @override
-  bool get isAvailable => false;
-  @override
-  bool get isSpeaking => false;
-  double get volume => 1.0;
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -93,7 +57,7 @@ void main() {
         overrides: [
           sdkClientProvider.overrideWith((ref) => _VerbosityStubSdk()),
           websocketProvider.overrideWith((ref) => _ConnectedWebSocket()),
-          ttsProvider.overrideWith((ref) => _NoopTts()),
+          ttsProvider.overrideWith((ref) => FakeTtsNotifier()),
         ],
       );
       addTearDown(container.dispose);

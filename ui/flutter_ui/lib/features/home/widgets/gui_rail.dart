@@ -195,7 +195,7 @@ class _RailEntryState extends State<_RailEntry> {
     final palette = CyberpunkColors.active;
     final foreground = widget.active ? palette.primary : palette.textMuted;
     // The key letter rides in the tooltip, never as a digit: the TUI binds
-    // c/s/l/t/e/o/q and the rail must not contradict it. A GUI-only key
+    // c/l/t/e/o/q and the rail must not contradict it. A GUI-only key
     // (automations 'a', no TUI binding — F-03) shows no letter at all.
     final tooltip = widget.keyHint == null
         ? widget.label

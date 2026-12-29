@@ -78,10 +78,10 @@ void main() {
   testWidgets('renders a trailing text field', (tester) async {
     await tester.pumpWidget(
       _host(
-        SettingsRow(
+        const SettingsRow(
           label: 'default session name',
           help: 'the name given to new sessions when you open one',
-          trailing: const TextField(),
+          trailing: TextField(),
         ),
       ),
     );
@@ -104,10 +104,10 @@ void main() {
               help: _markdownHelp,
               trailing: Switch(value: true, onChanged: (_) {}),
             ),
-            SettingsRow(
+            const SettingsRow(
               label: 'escape behavior',
               help: _escapeHelp,
-              trailing: const TextField(),
+              trailing: TextField(),
             ),
           ],
         ),
@@ -136,7 +136,7 @@ void main() {
 
   testWidgets('InfoTip shows its tooltip text on hover', (tester) async {
     await tester.pumpWidget(
-      _host(Center(child: InfoTip(message: _markdownHelp))),
+      _host(const Center(child: InfoTip(message: _markdownHelp))),
     );
     await tester.pump();
 
@@ -162,7 +162,7 @@ void main() {
   testWidgets('InfoTip carries a Semantics label or tooltip', (tester) async {
     final handle = tester.ensureSemantics();
     await tester.pumpWidget(
-      _host(Center(child: InfoTip(message: _markdownHelp))),
+      _host(const Center(child: InfoTip(message: _markdownHelp))),
     );
     await tester.pump();
 

@@ -21,16 +21,19 @@ import 'package:meept_ui/services/sdk_client.dart';
 class _StubSearchClient extends SdkApiClient {
   _StubSearchClient() : super(host: 'localhost', port: 8081);
 
-  final List<({String query, SearchScope scope})> semanticCalls = [];
-  final List<({String query, SearchScope scope})> keywordCalls = [];
+  final List<({String query, SearchScope scope, String? mode})> semanticCalls =
+      [];
+  final List<({String query, SearchScope scope, String? mode})> keywordCalls =
+      [];
 
   @override
   Future<SemanticSearchResults> searchSemantic({
     required String query,
     SearchScope scope = SearchScope.all,
     int limit = 20,
+    String? mode,
   }) async {
-    semanticCalls.add((query: query, scope: scope));
+    semanticCalls.add((query: query, scope: scope, mode: mode));
     return const SemanticSearchResults(results: [], mode: 'semantic', err: '');
   }
 
@@ -38,8 +41,9 @@ class _StubSearchClient extends SdkApiClient {
   Future<SearchResults> searchWithScope({
     required String query,
     SearchScope scope = SearchScope.all,
+    String? mode,
   }) async {
-    keywordCalls.add((query: query, scope: scope));
+    keywordCalls.add((query: query, scope: scope, mode: mode));
     return const SearchResults(results: []);
   }
 }
@@ -142,5 +146,35 @@ void main() {
     );
     expect(client.keywordCalls.last.query, 'hello');
     expect(client.semanticCalls, isEmpty);
+  });
+
+  // #530 contract pin (2026-12-28): GUI search intentionally omits the
+  // daemon `mode` parameter (`substring` FTS5 trigram index); the toggle
+  // switches routes, not the index mode. Update this test if a substring
+  // control is ever added.
+  testWidgets('semantic and keyword searches intentionally omit mode', (
+    tester,
+  ) async {
+    final client = _StubSearchClient();
+    await _pumpSearch(tester, client);
+
+    await tester.enterText(find.byType(TextField).first, 'hello');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(client.semanticCalls, hasLength(1));
+    expect(
+      client.semanticCalls.single.mode,
+      isNull,
+      reason: 'the search panel must not send mode to /search/semantic',
+    );
+
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    expect(client.keywordCalls, hasLength(1));
+    expect(
+      client.keywordCalls.single.mode,
+      isNull,
+      reason: 'the search panel must not send mode to /search',
+    );
   });
 }

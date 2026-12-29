@@ -32,14 +32,14 @@ class _ProjectPromptDialogState extends State<ProjectPromptDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('No project bound'),
+      title: const Text('no project bound'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('This session has no project bound.'),
+          const Text('this session has no project bound.'),
           const SizedBox(height: 16),
-          const Text('Use current directory for agent execution?'),
+          const Text('use current directory for agent execution?'),
           const SizedBox(height: 8),
           Text(
             widget.defaultPath,
@@ -55,16 +55,16 @@ class _ProjectPromptDialogState extends State<ProjectPromptDialog> {
         TextButton(
           onPressed: () =>
               Navigator.of(context).pop(ProjectPromptResult.decline),
-          child: const Text('No'),
+          child: const Text('no'),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(ProjectPromptResult.pick),
-          child: const Text('Pick Project'),
+          child: const Text('pick project'),
         ),
         ElevatedButton(
           onPressed: () =>
               Navigator.of(context).pop(ProjectPromptResult.accept),
-          child: const Text('Yes'),
+          child: const Text('yes'),
         ),
       ],
     );

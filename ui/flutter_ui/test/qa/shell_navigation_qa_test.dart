@@ -5,6 +5,8 @@
 // (in-process via qa_helpers.dart) plus the existing in-process StubDaemon
 // for the real-router/socket flows. Hermetic: no shared servers.
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +23,7 @@ import 'package:meept_ui/features/home/widgets/gui_rail.dart'
     show kRailContainerKey, kRailWidthCompact, kRailWidthExpanded;
 import 'package:meept_ui/features/home/widgets/gui_topbar.dart'
     show kBreadcrumbSessionMaxChars;
+import 'package:meept_ui/features/home/widgets/help_dialog.dart' show kHelpRows;
 import 'package:meept_ui/features/overwatch/overwatch_models.dart';
 import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
 import 'package:meept_ui/features/settings/settings_page.dart';
@@ -30,6 +33,7 @@ import 'package:meept_ui/providers/status_message_provider.dart';
 import 'package:meept_ui/providers/tool_exit_guard.dart';
 import 'package:meept_ui/services/route_restore.dart' show gRestoredRoute;
 import 'package:meept_ui/widgets/background_image.dart' show BackgroundImage;
+import 'package:meept_ui/widgets/command_palette.dart' show CommandPalette;
 import 'package:meept_ui/widgets/destructive_confirmation_dialog.dart';
 import 'package:meept_ui/widgets/tool_panel_shell.dart' show ToolPanelShell;
 
@@ -943,7 +947,7 @@ void main() {
       expect(router.state.uri.path, '/');
     });
 
-    testWidgets('hub lists the 11 tools grouped, filters, switches panel and '
+    testWidgets('hub lists the 13 tools grouped, filters, switches panel and '
         'the back control leaves the hub', (tester) async {
       final router = await pumpReal(tester, '/');
 
@@ -1185,6 +1189,10 @@ void main() {
       expect(find.text('ctrl+1..7'), findsOneWidget);
       expect(find.text('ctrl+\\'), findsOneWidget);
       expect(find.text('ctrl+s'), findsOneWidget);
+      // UX-10 (2026-12-28): the section row lists only live section keys;
+      // the retired 's' key is gone.
+      expect(find.text('c l t e o q'), findsOneWidget);
+      expect(find.text('c s l t e o q'), findsNothing);
       expect(find.text('?'), findsWidgets);
       expect(find.textContaining('cmd+x'), findsNothing);
       await tester.tap(find.text('close'));
@@ -1238,6 +1246,8 @@ void main() {
           '/tools/branches',
           '/tools/skills',
           '/tools/memory',
+          '/tools/memory-review',
+          '/tools/users',
           '/tools/reflection',
           '/tools/changes',
           '/tools/prompts',
@@ -1625,7 +1635,158 @@ void main() {
       expect(find.textContaining('—'), findsNothing);
     });
   });
+
+  // -------------------------------------------------------------------------
+  // UX-10 help dialog rows vs live bindings
+  // -------------------------------------------------------------------------
+  test('help rows advertise only live bindings (UX-10)', () {
+    final allKeys = <String>{
+      ...kSectionKeys.values,
+      ...CommandPalette.keyIndex.keys,
+    };
+    // '?' is the shell's help trigger, not a palette/section binding.
+    const special = {'?'};
+    final advertisedSingleKeys = <String>{};
+
+    for (final row in kHelpRows) {
+      final tokens = row.keys.split(RegExp(r'\s*/\s*|\s+'));
+      for (final token in tokens) {
+        if (token.isEmpty) continue;
+        if (token.length == 1) {
+          expect(
+            allKeys.contains(token) || special.contains(token),
+            isTrue,
+            reason:
+                'help row "${row.description}" advertises dead key "$token"',
+          );
+          if (!special.contains(token)) advertisedSingleKeys.add(token);
+        }
+      }
+    }
+
+    // The section row lists exactly the rail section keys minus the
+    // GUI-only automations 'a' (which has its own row), and never 's'.
+    final sectionRow = kHelpRows.firstWhere(
+      (row) => row.description == 'switch section' && row.keys.contains('l'),
+    );
+    final sectionKeys = sectionRow.keys.split(' ').toSet();
+    final expectedSectionKeys = kSectionKeys.values.toSet()..remove('a');
+    expect(sectionKeys, equals(expectedSectionKeys));
+    expect(sectionKeys, isNot(contains('s')));
+    expect(advertisedSingleKeys, isNot(contains('s')));
+    // The retired letter is not bound anywhere: no palette row, no section.
+    expect(CommandPalette.keyIndex.containsKey('s'), isFalse);
+    expect(kSectionKeys.values, isNot(contains('s')));
+  });
+
+  // -------------------------------------------------------------------------
+  // UX-8 GUI/TUI parity manifest vs CommandPalette.defaultItems
+  // -------------------------------------------------------------------------
+  test('gui_inventory.json palette rows match CommandPalette (UX-8)', () {
+    final inv = _guiInventory();
+    final rows = (inv['palette_commands'] as List).cast<Map<String, dynamic>>();
+    final deviations = (inv['deviations'] as Map).cast<String, dynamic>();
+    final guiByLabel = {
+      for (final item in CommandPalette.defaultItems)
+        _normalisePaletteLabel(item.label): item,
+    };
+    final manifestLabels = {
+      for (final row in rows) _normalisePaletteLabel(row['label'] as String),
+    };
+
+    for (final row in rows.where((r) => r['gui'] == true)) {
+      final label = row['label'] as String;
+      final item = guiByLabel[_normalisePaletteLabel(label)];
+      final dev = deviations['palette:$label'] as String?;
+      if (item == null) {
+        // queue: the GUI palette deliberately omits the row (rail/single-key
+        // only) and the deviation records that.
+        expect(
+          dev,
+          isNotNull,
+          reason:
+              'gui:true manifest row "$label" has no GUI palette item and '
+              'no deviations entry',
+        );
+        continue;
+      }
+      if (row['key'] != item.keybinding) {
+        expect(
+          dev,
+          isNotNull,
+          reason:
+              'palette "$label" key ${row['key']} != GUI '
+              '"${item.keybinding}"; document it in deviations',
+        );
+        expect(
+          dev,
+          contains("keybinding '${item.keybinding}'"),
+          reason: 'deviation must record the GUI keybinding delta for "$label"',
+        );
+      }
+      if (row['description'] != item.description) {
+        expect(
+          dev,
+          isNotNull,
+          reason:
+              'palette "$label" description drifted from the GUI; update the '
+              'row or document the delta in deviations',
+        );
+        expect(dev, contains(item.description));
+      }
+      if (label != item.label) {
+        expect(
+          dev,
+          isNotNull,
+          reason:
+              'palette label "$label" differs from GUI "${item.label}"; '
+              'document the glyph delta in deviations',
+        );
+        expect(dev, contains(item.label));
+      }
+    }
+
+    // Every GUI-only palette label must carry a deviations entry.
+    for (final item in CommandPalette.defaultItems) {
+      if (manifestLabels.contains(_normalisePaletteLabel(item.label))) {
+        continue;
+      }
+      final dev = deviations['palette:${item.label}'] as String?;
+      expect(
+        dev,
+        isNotNull,
+        reason:
+            'GUI-only palette label "${item.label}" needs a '
+            '"palette:${item.label}" deviations entry',
+      );
+      expect(dev!.trim(), isNotEmpty);
+    }
+  });
 }
+
+/// Load the checked-in TUI/GUI parity manifest, walking up from the package
+/// CWD (same idiom as test/e2e/overwatch_no_hex_test.dart).
+Map<String, dynamic> _guiInventory() {
+  var dir = Directory.current;
+  for (var i = 0; i < 8; i++) {
+    final manifest = File(
+      '${dir.path}${Platform.pathSeparator}internal'
+      '${Platform.pathSeparator}tui${Platform.pathSeparator}testdata'
+      '${Platform.pathSeparator}gui_inventory.json',
+    );
+    if (manifest.existsSync()) {
+      return jsonDecode(manifest.readAsStringSync()) as Map<String, dynamic>;
+    }
+    dir = dir.parent;
+  }
+  throw StateError(
+    'gui_inventory.json not found from ${Directory.current.path}',
+  );
+}
+
+/// Normalise the ellipsis glyph so the GUI's `find…` (U+2026) compares to the
+/// manifest/TUI ASCII `find...` (documented as a glyph delta in deviations).
+String _normalisePaletteLabel(String label) => label.replaceAll('…', '...');
 
 void _noopTab(ContextTab _) {}
 void _noopClose() {}

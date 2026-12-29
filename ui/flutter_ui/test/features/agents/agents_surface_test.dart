@@ -379,7 +379,7 @@ void main() {
     },
   );
 
-  testWidgets('open call selects the session and navigates to the chat route', (
+  testWidgets('calls tab live cards are never paired to a voice session', (
     tester,
   ) async {
     final voice = _FakeVoiceService(
@@ -391,15 +391,40 @@ void main() {
           sinceRfc3339: DateTime.now().toIso8601String(),
           leg: 'local',
         ),
+        VoiceSessionRow(
+          callId: 'call-2',
+          employeeId: 'eve',
+          target: 'local:eve',
+          sinceRfc3339: DateTime.now().toIso8601String(),
+          leg: 'local',
+        ),
       ],
     );
     final h = await _pumpSurface(tester, voice: voice);
 
     await tester.tap(find.byKey(const ValueKey('agent-dash-tab-calls')));
     await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey('agent-call-open-call-1')));
-    await _settle(tester);
 
+    expect(
+      find.byKey(const ValueKey('agent-call-card-live-call-1')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('agent-call-card-live-call-2')),
+      findsOneWidget,
+    );
+    // FQ-14: the live status row carries no session id, so no live card
+    // offers a positional "open call" guess.
+    expect(find.byKey(const ValueKey('agent-call-open-call-1')), findsNothing);
+    expect(find.byKey(const ValueKey('agent-call-open-call-2')), findsNothing);
+
+    // The ended voice session keeps its own open action.
+    expect(
+      find.byKey(const ValueKey('agent-call-card-session-s-voice')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('agent-call-open-s-voice')));
+    await _settle(tester);
     expect(h.container.read(activeSessionProvider)?.id, 's-voice');
     expect(find.text('chat home'), findsOneWidget);
   });

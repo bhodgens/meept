@@ -12,11 +12,24 @@
 // the directory total grows from 11 to 12. This is a recorded contract delta
 // after QA-33 found the panel had no route or directory/menu entry.
 //
-// RED until leaf 06 adds ToolEntry and kToolEntries.
+// AMENDED 2026-12-28 (issue #498 / FQ-5): users added to the observe group and
+// the directory total grows from 12 to 13 (it was palette-route-only). The
+// same wave deleted the test-only knownTools contract (issue #503 / FQ-10) and
+// replaced it with live-map completeness assertions over kToolEntries /
+// toolRoutePaths / toolPanelFor, plus the palette-target resolver test and the
+// gui_inventory.json tools:directory cross-check (issue #504 / FQ-11).
+
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/tools_dropdown.dart';
+import 'package:meept_ui/features/home/widgets/palette_dialog.dart'
+    show palettePageRoutes;
+import 'package:meept_ui/features/tools/tools_hub.dart'
+    show ToolUnavailablePanel, toolPanelFor;
+import 'package:meept_ui/widgets/command_palette.dart' show CommandPalette;
 
 const List<String> _expectedIds = [
   'memory',
@@ -30,19 +43,36 @@ const List<String> _expectedIds = [
   'skills',
   'metrics',
   'voice',
+  'users',
   'kanban',
 ];
 
 const Map<String, List<String>> _expectedGroups = {
   'recall': ['memory', 'memory-review', 'search', 'reflection'],
   'work': ['prompts', 'calendar', 'changes', 'branches', 'skills'],
-  'observe': ['metrics', 'voice'],
+  'observe': ['metrics', 'voice', 'users'],
   'board': ['kanban'],
 };
 
+/// Repo root, resolved by walking up from the package CWD until the parity
+/// manifest is found (same idiom as test/e2e/overwatch_no_hex_test.dart).
+Directory _repoRoot() {
+  var dir = Directory.current;
+  for (var i = 0; i < 8; i++) {
+    final manifest = File(
+      '${dir.path}${Platform.pathSeparator}internal'
+      '${Platform.pathSeparator}tui${Platform.pathSeparator}testdata'
+      '${Platform.pathSeparator}gui_inventory.json',
+    );
+    if (manifest.existsSync()) return dir;
+    dir = dir.parent;
+  }
+  throw StateError('repo root (gui_inventory.json) not found');
+}
+
 void main() {
-  test('kToolEntries has the 12 tools in mockup display order', () {
-    expect(kToolEntries, hasLength(12));
+  test('kToolEntries has the 13 tools in mockup display order', () {
+    expect(kToolEntries, hasLength(13));
     expect(kToolEntries.map((e) => e.id).toList(), orderedEquals(_expectedIds));
   });
 
@@ -119,5 +149,89 @@ void main() {
   test('every entry route is distinct', () {
     final routes = kToolEntries.map((e) => e.route).toList();
     expect(routes.toSet(), hasLength(kToolEntries.length));
+  });
+
+  test('every directory id has a toolRoutePaths entry and a real toolPanelFor '
+      'case (FQ-10 single-source completeness)', () {
+    for (final entry in kToolEntries) {
+      expect(
+        toolRoutePaths[entry.id],
+        entry.route,
+        reason: '${entry.id} missing from the derived route resolver',
+      );
+      expect(
+        toolPanelFor(entry.id),
+        isNot(isA<ToolUnavailablePanel>()),
+        reason: '${entry.id} has no toolPanelFor case',
+      );
+    }
+    // Rail-only settings stays resolvable even though it is no directory
+    // entry (deliberately absent above).
+    expect(toolRoutePaths['settings'], '/settings');
+  });
+
+  test('every palette tool target resolves in toolRoutePaths, kToolEntries and '
+      'toolPanelFor (FQ-5)', () {
+    // FQ-5 missing test: iterate palettePageRoutes targets plus every
+    // defaultItems tool route (top-level views like /activity and /intake
+    // are not tools; kanban is a route-only tool and must resolve too).
+    final targets = <String>{
+      ...palettePageRoutes.values,
+      for (final item in CommandPalette.defaultItems)
+        if (item.route != null &&
+            (item.route!.startsWith('/tools/') || item.route == '/kanban'))
+          item.route!,
+    };
+    expect(targets, isNotEmpty);
+    expect(
+      targets,
+      containsAll(<String>['/tools/memory-review', '/tools/users']),
+    );
+    for (final path in targets) {
+      final ids = toolRoutePaths.entries
+          .where((e) => e.value == path)
+          .map((e) => e.key)
+          .toList();
+      expect(ids, isNotEmpty, reason: '$path is not a value in toolRoutePaths');
+      for (final id in ids) {
+        expect(toolRoutePaths.containsKey(id), isTrue);
+        expect(
+          kToolEntries.any((e) => e.id == id && e.route == path),
+          isTrue,
+          reason: '$id ($path) is missing from kToolEntries',
+        );
+        expect(
+          toolPanelFor(id),
+          isNot(isA<ToolUnavailablePanel>()),
+          reason: '$id has no toolPanelFor case',
+        );
+      }
+    }
+  });
+
+  test('gui_inventory.json tools:directory deviation matches kToolEntries '
+      '(FQ-11)', () {
+    final manifest = File(
+      '${_repoRoot().path}${Platform.pathSeparator}internal'
+      '${Platform.pathSeparator}tui${Platform.pathSeparator}testdata'
+      '${Platform.pathSeparator}gui_inventory.json',
+    );
+    final json =
+        jsonDecode(manifest.readAsStringSync()) as Map<String, dynamic>;
+    final deviations = json['deviations'] as Map<String, dynamic>;
+    final text = deviations['tools:directory'] as String;
+    expect(text, isNotNull);
+    expect(
+      text,
+      contains('${kToolEntries.length} tools'),
+      reason: 'deviation must name the live directory count',
+    );
+    for (final entry in kToolEntries) {
+      expect(
+        RegExp('\\b${RegExp.escape(entry.id)}\\b').hasMatch(text),
+        isTrue,
+        reason: 'tools:directory deviation omits ${entry.id}',
+      );
+    }
   });
 }

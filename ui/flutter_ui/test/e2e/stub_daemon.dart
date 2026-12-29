@@ -9,6 +9,15 @@
 //                                 accepted, note.
 //   GET  /api/v1/sessions      -> {"sessions": [...], "count": N}
 //                                 (handleSessionList; KeyCount = "count")
+//   GET  /api/v1/sessions/{id} -> raw session row from the scripted list
+//                                 (handleSessionGet shape; 404 when absent)
+//   POST /api/v1/search        -> {"results": [...], "count": N}
+//                                 (handleSearch / SearchService.Search;
+//                                 items carry type/id/title/snippet/
+//                                 relevance and session_id on message rows)
+//   POST /api/v1/search/semantic -> {"results": [...], "mode": "...",
+//                                 "err": "..."} (handleSearchSemantic /
+//                                 SemanticSearchResponse)
 //   GET  /api/v1/sessions/{id}/messages -> {"messages": [], "total": N}
 //                                 (handleSessionMessages; total = session
 //                                 full count, not page length)
@@ -181,6 +190,23 @@ class StubDaemon {
   /// ({messages: [], total: 0}) pinned in stub_daemon_test.dart.
   final Map<String, ({List<Map<String, dynamic>> messages, int total})>
   _sessionMessages = {};
+
+  /// Scripted rows served by POST /api/v1/search and
+  /// POST /api/v1/search/semantic (SearchResult wire shapes from
+  /// internal/services/search_service.go: type, id, title, snippet,
+  /// relevance, optional session_id). Default empty.
+  List<Map<String, dynamic>> _searchResults = const [];
+
+  /// Mode reported by POST /api/v1/search/semantic when the request does not
+  /// ask for `mode: "substring"` (the daemon falls back to `keyword` when no
+  /// embedder is configured; tests may script `semantic` instead).
+  String _semanticMode = 'keyword';
+
+  /// Raw parsed bodies received on POST /api/v1/search, in call order.
+  final List<Map<String, dynamic>> _searchKeywordBodies = [];
+
+  /// Raw parsed bodies received on POST /api/v1/search/semantic, in order.
+  final List<Map<String, dynamic>> _searchSemanticBodies = [];
   int _submitCount = 0;
 
   /// Scripted OW-C2 attention items served by GET /api/v1/attention
@@ -331,6 +357,25 @@ class StubDaemon {
   void enqueueSessionList(List<Map<String, dynamic>> sessions) {
     _sessions = List.of(sessions);
   }
+
+  /// Script the rows served by both search routes. Each row must already be
+  /// in the Go SearchResult wire shape (`type`, `id`, `title`, `snippet`,
+  /// `relevance`, and `session_id` on message rows).
+  void enqueueSearchResults(
+    List<Map<String, dynamic>> results, {
+    String semanticMode = 'keyword',
+  }) {
+    _searchResults = List.of(results);
+    _semanticMode = semanticMode;
+  }
+
+  /// Parsed bodies received on POST /api/v1/search, in call order.
+  List<Map<String, dynamic>> get searchKeywordBodies =>
+      List.unmodifiable(_searchKeywordBodies);
+
+  /// Parsed bodies received on POST /api/v1/search/semantic, in call order.
+  List<Map<String, dynamic>> get searchSemanticBodies =>
+      List.unmodifiable(_searchSemanticBodies);
 
   /// Script the GET /api/v1/sessions/{id}/messages body for one session.
   ///
@@ -483,6 +528,26 @@ class StubDaemon {
           'sessions': _sessions,
           'count': _sessions.length, // KeyCount
         });
+      }
+      if (req.method == 'POST' && path == '/api/v1/search/semantic') {
+        return await _handleSearch(req, semantic: true);
+      }
+      if (req.method == 'POST' && path == '/api/v1/search') {
+        return await _handleSearch(req, semantic: false);
+      }
+      final sessionMatch = RegExp(
+        r'^/api/v1/sessions/([^/]+)$',
+      ).firstMatch(path);
+      if (req.method == 'GET' && sessionMatch != null) {
+        final id = sessionMatch.group(1)!;
+        final row = _sessions
+            .where((s) => s['id'] == id)
+            .cast<Map<String, dynamic>?>()
+            .firstWhere((s) => true, orElse: () => null);
+        if (row == null) {
+          return _writeJson(req, 404, {'error': 'session not found: $id'});
+        }
+        return _writeJson(req, 200, row);
       }
       if (req.method == 'POST' && path == '/api/v1/chat/submit') {
         return await _handleChatSubmit(req);
@@ -680,6 +745,62 @@ class StubDaemon {
     req.response.headers.contentType = ContentType.json;
     req.response.write(jsonEncode(body));
     req.response.close();
+  }
+
+  // ------------------------------------------------------------------
+  // POST /api/v1/search and /api/v1/search/semantic — SearchService wire
+  // ------------------------------------------------------------------
+
+  Future<void> _handleSearch(HttpRequest req, {required bool semantic}) async {
+    final raw = await utf8.decoder.bind(req).join();
+    Map<String, dynamic> body = {};
+    if (raw.isNotEmpty) {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        body = decoded.map((k, v) => MapEntry('$k', v));
+      }
+    }
+    if (semantic) {
+      _searchSemanticBodies.add(body);
+    } else {
+      _searchKeywordBodies.add(body);
+    }
+
+    final query = (body['query'] as String?) ?? '';
+    if (query.isEmpty) {
+      return _writeJson(req, 400, {
+        'error': 'invalid input: query is required',
+      });
+    }
+
+    final scope = (body['scope'] as String?) ?? '';
+    String? typeForScope(String s) => switch (s) {
+      '' || 'all' => null,
+      'sessions' => 'session',
+      'messages' => 'message',
+      'tasks' => 'task',
+      'memories' => 'memory',
+      'plans' => 'plan',
+      _ => '\u0000', // unknown scope: match nothing
+    };
+    final wantedType = typeForScope(scope);
+    final results = wantedType == null
+        ? List<Map<String, dynamic>>.of(_searchResults)
+        : _searchResults
+              .where((r) => r['type'] == wantedType)
+              .map((r) => Map<String, dynamic>.from(r))
+              .toList();
+
+    if (semantic) {
+      final requestedMode = body['mode'];
+      final mode = requestedMode == 'substring' ? 'substring' : _semanticMode;
+      return _writeJson(req, 200, {
+        'results': results,
+        'mode': mode,
+        'err': '',
+      });
+    }
+    return _writeJson(req, 200, {'results': results, 'count': results.length});
   }
 
   // ------------------------------------------------------------------

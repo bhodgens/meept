@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/api_models.dart';
 import '../services/sdk_client.dart';
@@ -86,6 +87,35 @@ class JobNotifier extends StateNotifier<JobState> {
   int _fetchGeneration = 0;
   bool _disposed = false;
 
+  /// Visibility gate (FQ-12): starts true so existing direct readers keep the
+  /// eager behaviour; a host surface calls [setActive] from its lifecycle so a
+  /// hidden queue stops the 15s fallback poll.
+  bool _active = true;
+
+  /// True while the 15s HTTP fallback poll timer is armed (test pin).
+  @visibleForTesting
+  bool get isPollingActive => _pollTimer != null;
+
+  /// Pause/resume the 15s fallback poll (FQ-12). Deactivation cancels the
+  /// timer but keeps the WS subscription and cached state; activation
+  /// refreshes immediately and re-arms the fallback cadence when disconnected.
+  /// Idempotent.
+  void setActive(bool active) {
+    if (_disposed || _active == active) return;
+    _active = active;
+    if (!active) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      return;
+    }
+    _fetchJobs();
+    if (websocket.isConnected) {
+      _subscribeToJobs();
+    } else {
+      _startPolling();
+    }
+  }
+
   void _init() {
     _fetchJobs();
 
@@ -103,7 +133,7 @@ class JobNotifier extends StateNotifier<JobState> {
       } else {
         _jobsSubscription?.cancel();
         _jobsSubscription = null;
-        _startPolling();
+        if (_active) _startPolling();
       }
     });
   }
@@ -186,7 +216,10 @@ class JobNotifier extends StateNotifier<JobState> {
 
   void _startPolling() {
     _pollTimer?.cancel();
+    _pollTimer = null;
+    if (_disposed || !_active) return;
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!_active) return;
       _fetchJobs();
     });
   }

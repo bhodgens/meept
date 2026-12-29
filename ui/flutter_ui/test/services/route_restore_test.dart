@@ -22,7 +22,6 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:go_router/go_router.dart';
 import 'package:meept_ui/services/route_restore.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
@@ -250,7 +249,7 @@ void main() {
     test('no restore state: initial location is "/" (today behavior)', () {
       final r = buildRouter();
       addTearDown(r.dispose);
-      expect(r.routeInformationProvider.value.location, '/');
+      expect(r.routeInformationProvider.value.uri.toString(), '/');
     });
 
     test('gRestoredRoute set: router starts at the restored route', () {
@@ -258,7 +257,7 @@ void main() {
       final r = buildRouter();
       addTearDown(r.dispose);
       expect(
-        r.routeInformationProvider.value.location,
+        r.routeInformationProvider.value.uri.toString(),
         '/sessions',
         reason:
             'main must be able to seed the restored route via '
@@ -270,7 +269,7 @@ void main() {
       gRestoredRoute = '/sessions';
       final r = buildRouter(initialLocation: '/tools/metrics');
       addTearDown(r.dispose);
-      expect(r.routeInformationProvider.value.location, '/tools/metrics');
+      expect(r.routeInformationProvider.value.uri.toString(), '/tools/metrics');
     });
   });
 
@@ -375,7 +374,7 @@ void main() {
       final r = buildRouter();
       addTearDown(r.dispose);
       expect(
-        r.routeInformationProvider.value.location,
+        r.routeInformationProvider.value.uri.toString(),
         '/sessions',
         reason: 'precondition: router restored to /sessions',
       );
@@ -389,7 +388,7 @@ void main() {
       r.go('/tools/prompts');
       await tester.pump(const Duration(milliseconds: 700));
 
-      expect(r.routeInformationProvider.value.location, '/tools/prompts');
+      expect(r.routeInformationProvider.value.uri.toString(), '/tools/prompts');
       final bodies = _putBodies(adapter);
       expect(bodies, isNotEmpty);
       final lastView = bodies.last['last_view'] as Map;

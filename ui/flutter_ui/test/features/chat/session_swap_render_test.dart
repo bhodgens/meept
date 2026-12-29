@@ -9,6 +9,7 @@ import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../mocks/fake_tts_notifier.dart';
 
 // ===== Mocks (adapted from chat_message_list_test.dart) =====
 
@@ -71,43 +72,6 @@ class _StubWebSocket extends WebSocketService {
   void unsubscribeFromChat(String sessionId) {}
 }
 
-class _StubTtsNotifier extends StateNotifier<TtsState> implements TtsNotifier {
-  _StubTtsNotifier() : super(TtsState.idle);
-  @override
-  Future<bool> initialize() async => true;
-  @override
-  Future<void> speak(String text) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setVolume(double volume) async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<void> setPitch(double pitch) async {}
-  @override
-  Future<void> setVoice(String voiceName) async {}
-  @override
-  Future<List<Map<String, dynamic>>> getVoices() async => [];
-  @override
-  Future<void> setEnabled(bool value) async {}
-  @override
-  Future<void> setBehaviorSettings({
-    required bool interrupt,
-    required bool queue,
-    int? maxQueueSize,
-  }) async {}
-  @override
-  Future<void> toggleTts() async {}
-  @override
-  bool get enabled => false;
-  @override
-  bool get isAvailable => false;
-  @override
-  bool get isSpeaking => false;
-  double get volume => 1.0;
-}
-
 /// A [ChatNotifier] whose [loadMessages] is a no-op.  Tests drive state
 /// directly by setting `notifier.state` from a post-frame callback.
 class _TestChatNotifier extends ChatNotifier {
@@ -142,7 +106,7 @@ class _InitialChatStateState extends ConsumerState<_InitialChatState> {
     super.didChangeDependencies();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(chatProvider("test-session").notifier).state =
+        ref.read(chatProvider('test-session').notifier).state =
             widget.initialState;
       }
     });
@@ -158,12 +122,12 @@ Widget _buildTestApp({
 }) {
   return ProviderScope(
     overrides: [
-      chatProvider("test-session").overrideWith(
+      chatProvider('test-session').overrideWith(
         (ref) => _TestChatNotifier(
           sdkClient: _StubSdkClient(),
           websocket: _StubWebSocket(),
-          ttsNotifier: _StubTtsNotifier(),
-          sessionId: "test-session",
+          ttsNotifier: FakeTtsNotifier(),
+          sessionId: 'test-session',
         ),
       ),
     ],

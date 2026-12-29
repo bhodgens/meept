@@ -22,6 +22,20 @@
 //
 // No dart:io anywhere (web + desktop shared code). WebSocket transport is
 // injected via [KanbanEventConnector] so tests never touch a real socket.
+//
+// Transport security contract (UAC 2026-12-28 SEC-1):
+//   * The sidecar gateway has NO TLS (`internal/kanbansvc/AGENTS.md` — TLS
+//     terminates at an operator proxy for remote deployments) and this
+//     bridge cannot pin certs in shared web/desktop code. The bearer token
+//     this service sends IS the installation dev key (full daemon REST +
+//     board authority), so the bridge is restricted to LOOPBACK hosts:
+//     `localhost`, `127.0.0.1`, `::1` (plain http/ws on loopback only).
+//   * A non-loopback host is refused before any request is dialed — REST
+//     calls throw [KanbanConnectionException] and the event stream emits a
+//     linkError without opening a socket. Residual: loopback traffic is
+//     cleartext, so a different OS principal that wins the loopback bind
+//     race could still observe the token; fixing that needs a daemon-minted
+//     board-only token or sidecar TLS (daemon-side work).
 
 import 'dart:async';
 import 'dart:convert';
@@ -91,7 +105,8 @@ Future<KanbanEventSocket> _defaultConnect(
 
 /// REST/WS bridge to the kanban sidecar. One instance per connect config;
 /// the bearer token is injected (pairing/dev-key plumbing lives elsewhere —
-/// this service NEVER guesses credentials).
+/// this service NEVER guesses credentials). Loopback hosts only: see the
+/// file-header transport contract.
 class KanbanService {
   KanbanService({
     required String host,
@@ -106,6 +121,7 @@ class KanbanService {
          port: port ?? defaultSidecarPort,
        ),
        _token = bearerToken,
+       _transportRefusal = _refusalForHost(host),
        _dio =
            dio ??
            Dio(
@@ -137,9 +153,29 @@ class KanbanService {
   /// WS relay path on the sidecar (gateway.go ServeHTTP: /api/v1/events).
   static const String eventsPath = '/api/v1/events';
 
+  /// Whether [host] is an allowed loopback sidecar host.
+  static bool isLoopbackHost(String host) => AppConstants.isLoopbackHost(host);
+
+  /// Non-null when [host] is refused: the message explains why and is
+  /// surfaced as the connection error / event linkError.
+  static String? _refusalForHost(String host) {
+    if (isLoopbackHost(host)) return null;
+    return 'kanban sidecar bridge is loopback-only: refusing to send the '
+        'bearer token to non-loopback host $host (the sidecar has no TLS)';
+  }
+
   final Uri baseUri;
   final Dio _dio;
   final String? _token;
+
+  /// Set when the configured host is not loopback; every transport entry
+  /// point checks this before attaching the bearer token or dialing.
+  final String? _transportRefusal;
+
+  /// Public read of the loopback refusal (null when loopback); useful for
+  /// callers/tests that want to surface the reason without dialing.
+  String? get transportRefusal => _transportRefusal;
+
   late final KanbanEventConnector _eventConnector;
 
   bool _eventsDisposed = false;
@@ -319,6 +355,13 @@ class KanbanService {
 
   void _openEventSocket(StreamController<KanbanBoardEvent> out) {
     if (_eventsDisposed) return;
+    final refusal = _transportRefusal;
+    if (refusal != null) {
+      // Never dial a non-loopback host, and never offer the bearer
+      // subprotocol to it. Surface the reason as a terminal linkError.
+      out.add(KanbanBoardEvent(const {}, linkError: refusal));
+      return;
+    }
     final uri = baseUri.replace(
       scheme: baseUri.scheme == 'https' ? 'wss' : 'ws',
       path: eventsPath,
@@ -434,6 +477,7 @@ class KanbanService {
     String path,
     Map<String, String> query,
   ) async {
+    _ensureTransportAllowed();
     Response<dynamic> resp;
     try {
       resp = await _dio.get<dynamic>(path, queryParameters: query);
@@ -447,6 +491,7 @@ class KanbanService {
     String path,
     Map<String, Object?> body,
   ) async {
+    _ensureTransportAllowed();
     Response<dynamic> resp;
     try {
       resp = await _dio.post<dynamic>(path, data: body);
@@ -454,6 +499,13 @@ class KanbanService {
       throw mapDioError(e);
     }
     return _checkedBody(resp, path);
+  }
+
+  /// Loopback-only transport gate: throws before any request is made when
+  /// the configured sidecar host is not loopback (SEC-1).
+  void _ensureTransportAllowed() {
+    final refusal = _transportRefusal;
+    if (refusal != null) throw KanbanConnectionException(refusal);
   }
 
   Map<String, dynamic> _checkedBody(Response<dynamic> resp, String path) {

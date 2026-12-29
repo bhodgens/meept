@@ -1,11 +1,17 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/widgets/context_drawer.dart';
+import 'package:meept_ui/features/home/widgets/drawer_tasks_tab.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/models/task_step_detail.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/services/session_notifier.dart' show SessionNotifier;
+import '../../mocks/mock_websocket_service.dart';
 
 /// 302-tree-outline drawer tasks pane tests (owner pick 2026-12-27).
 ///
@@ -1441,9 +1447,12 @@ void main() {
 
     final callsBeforeRetry = client.getStepToolCallsCalls;
     client.toolCallsFailure = null;
-    await tester.tap(
-      find.byKey(const ValueKey('drawer-step-tool-calls-retry')),
-    );
+    // The >=11px type ramp makes the step-detail pane taller than the default
+    // 800x600 test viewport; scroll the retry action into view before tapping.
+    final retry = find.byKey(const ValueKey('drawer-step-tool-calls-retry'));
+    await tester.ensureVisible(retry);
+    await tester.pump();
+    await tester.tap(retry);
     await tester.pump();
     await tester.pump();
 
@@ -1860,7 +1869,8 @@ void main() {
     expect(find.text('task t1'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
-        (w) => w is Semantics && w.properties.label == 'task task t1',
+        (w) =>
+            w is Semantics && w.properties.label == 'task task t1, executing',
       ),
       findsOneWidget,
     );
@@ -2393,11 +2403,75 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'conversation-id-linked task is listed after switching to a resolved '
+    'session (FQ-6 #499)',
+    (tester) async {
+      final client = _ConversationLinkedTasksClient();
+      final container = ProviderContainer(
+        overrides: [
+          sdkClientProvider.overrideWith((ref) => client),
+          sessionProvider.overrideWith(
+            (ref) => SessionNotifier(
+              sdkClient: client,
+              websocket: MockWebSocketService(),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Real Session resolution: the wire row carries conversation_id and
+      // SessionNotifier.loadSessions parses it via Session.fromJson. The
+      // drawer can only match chat-created tasks when that field survives.
+      expect(container.read(sessionProvider).sessions, isEmpty);
+      await container.read(sessionProvider.notifier).loadSessions();
+      final resolved = container.read(sessionProvider).sessions.single;
+      expect(resolved.id, 's-chat01');
+      expect(
+        resolved.conversationId,
+        'conv-chat01',
+        reason: 'real Session resolution must preserve conversation_id',
+      );
+
+      // The global provider list carries the conversation-linked row; with
+      // no active session the drawer scopes to nothing.
+      await container.read(taskProvider.notifier).loadTasks();
+      await _pumpTasksDrawer(tester, container);
+      expect(find.byKey(const ValueKey('drawer-tasks-empty')), findsOneWidget);
+      expect(find.text('task t-prov'), findsNothing);
+      expect(find.text('task t-conv'), findsNothing);
+
+      // Switch to the resolved session's tasks view. The provider row whose
+      // linked_sessions holds the conversation id (never the session id) is
+      // listed at once; the session-scoped fetch must query the conversation
+      // id and surface the server-joined row.
+      container.read(activeSessionProvider.notifier).state = resolved;
+      await tester.pump();
+      expect(find.text('task t-prov'), findsOneWidget);
+      expect(find.text('task t-conv'), findsNothing);
+
+      await tester.pump(const Duration(seconds: 1)); // activation timer
+      await tester.pump();
+      await tester.pump();
+
+      expect(client.sessionQueries, contains('conv-chat01'));
+      expect(client.sessionQueries, contains('s-chat01'));
+      expect(find.text('task t-conv'), findsOneWidget);
+      expect(find.byKey(const ValueKey('drawer-tasks-empty')), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+
   testWidgets('session-scoped fetch adds tasks absent from the provider list', (
     tester,
   ) async {
     final client = _SessionTasksClient({
-      's-302': [_task('t-fetched', sessionId: null).toJson()],
+      's-302': [
+        _task('t-fetched', sessionId: null, linkedSessions: ['s-302']).toJson(),
+      ],
     });
     final container = ProviderContainer(
       overrides: [
@@ -2420,6 +2494,392 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  // -----------------------------------------------------------------------
+  // Fix-wave coverage: FQ-15/UX-5, UX-4, UX-11, UX-12, UX-15, UX-9.
+  // -----------------------------------------------------------------------
+
+  testWidgets(
+    'include lineage toggle is a Switch with toggle semantics, keyboard '
+    'operable and >=44px hit target (FQ-15/UX-5/UX-4)',
+    (tester) async {
+      final seeded = _SeededTreeClient(
+        tasks: [_task('t1', goalId: 'g1')],
+        plans: [_plan('p1', goalId: 'g1')],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          activeSessionProvider.overrideWith((ref) => _session('s-302')),
+          sdkClientProvider.overrideWith((ref) => seeded),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(taskProvider.notifier).loadTasks();
+      await container.read(planProvider.notifier).loadPlans();
+      await _pumpTasksDrawer(tester, container);
+      final semantics = tester.ensureSemantics();
+
+      final toggle = find.byKey(const ValueKey('drawer-tasks-include-lineage'));
+      expect(toggle, findsOneWidget);
+      expect(find.byType(Switch), findsOneWidget);
+      expect(tester.widget(toggle), isA<Switch>());
+      // No hand-rolled checkbox InkWell wraps the control any more.
+      expect(
+        find.ancestor(of: toggle, matching: find.byType(InkWell)),
+        findsNothing,
+      );
+      expect(
+        tester.getSemantics(toggle),
+        isSemantics(
+          label: 'include lineage',
+          isToggled: false,
+          hasToggledState: true,
+          isButton: false,
+        ),
+      );
+
+      // UX-4: the switch carries a >= 44px hit target.
+      final size = tester.getSize(toggle);
+      expect(size.width, greaterThanOrEqualTo(44), reason: 'UX-4 hit width');
+      expect(size.height, greaterThanOrEqualTo(44), reason: 'UX-4 hit height');
+
+      // Keyboard path: Tab to the switch, Space flips it.
+      var focused = false;
+      for (var i = 0; i < 40 && !focused; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final ctx = FocusManager.instance.primaryFocus?.context;
+        focused =
+            ctx != null && ctx.findAncestorWidgetOfExactType<Switch>() != null;
+      }
+      expect(
+        focused,
+        isTrue,
+        reason: 'Tab must reach the include lineage switch',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(toggle).value, isTrue);
+      expect(
+        seeded.taskCalls.any((c) => c['include_lineage'] == true),
+        isTrue,
+        reason: 'keyboard toggle must refetch with include_lineage=true',
+      );
+      semantics.dispose();
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+
+  testWidgets(
+    'tapping the include lineage label toggles the switch (UX-5 #518)',
+    (tester) async {
+      final seeded = _SeededTreeClient(
+        tasks: [_task('t1', goalId: 'g1')],
+        plans: [_plan('p1', goalId: 'g1')],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          activeSessionProvider.overrideWith((ref) => _session('s-302')),
+          sdkClientProvider.overrideWith((ref) => seeded),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(taskProvider.notifier).loadTasks();
+      await container.read(planProvider.notifier).loadPlans();
+      await _pumpTasksDrawer(tester, container);
+
+      final toggle = find.byKey(const ValueKey('drawer-tasks-include-lineage'));
+      expect(tester.widget(toggle), isA<Switch>());
+      expect(tester.widget<Switch>(toggle).value, isFalse);
+      // The label is a surface for the toggle's tap target too.
+      expect(
+        find.byKey(const ValueKey('drawer-tasks-include-lineage-label')),
+        findsOneWidget,
+      );
+
+      // Tap the TEXT label (not the switch): the row toggles.
+      await tester.tap(find.text('include lineage'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(toggle).value, isTrue);
+      expect(
+        seeded.taskCalls.any((c) => c['include_lineage'] == true),
+        isTrue,
+        reason: 'label tap must refetch with include_lineage=true',
+      );
+
+      // Tapping the label again flips it back off.
+      await tester.tap(find.text('include lineage'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(toggle).value, isFalse);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+
+  testWidgets(
+    'task and step semantics labels and glyphs carry status (UX-15)',
+    (tester) async {
+      final client = _StubClient();
+      final seeded = _SeededTreeClient(
+        tasks: [_task('t1', status: 'executing', goalId: 'g1')],
+        plans: [_plan('p1', goalId: 'g1')],
+        stepDelegate: client,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          activeSessionProvider.overrideWith((ref) => _session('s-302')),
+          sdkClientProvider.overrideWith((ref) => seeded),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(taskProvider.notifier).loadTasks();
+      await container.read(planProvider.notifier).loadPlans();
+      await _pumpTasksDrawer(tester, container);
+      final semantics = tester.ensureSemantics();
+
+      final row = find.byKey(const ValueKey('drawer-task-row-t1'));
+      expect(row, findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics && w.properties.label == 'task task t1, executing',
+        ),
+        findsOneWidget,
+        reason: 'task row label must include the state word',
+      );
+      expect(tester.getSemantics(row).label, contains('executing'));
+      expect(
+        tester
+            .widgetList<Icon>(
+              find.descendant(of: row, matching: find.byType(Icon)),
+            )
+            .any((i) => i.semanticLabel == 'executing'),
+        isTrue,
+        reason: 'status glyph must expose a semantic label',
+      );
+
+      await tester.tap(find.text('task t1'));
+      await tester.pump();
+      await tester.pump();
+      final runningStep = find.byKey(
+        const ValueKey('drawer-step-row-step-t1-1'),
+      );
+      expect(runningStep, findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.label == 'step 1 port filter predicate, running',
+        ),
+        findsOneWidget,
+        reason: 'step row label must include the state word',
+      );
+      expect(tester.getSemantics(runningStep).label, contains('running'));
+      expect(
+        tester
+            .widgetList<Icon>(
+              find.descendant(of: runningStep, matching: find.byType(Icon)),
+            )
+            .any((i) => i.semanticLabel == 'running'),
+        isTrue,
+        reason: 'step glyph must expose a semantic label',
+      );
+
+      // Step detail header also announces the state word.
+      await tester.tap(find.text('port filter predicate'));
+      await tester.pump();
+      await tester.pump();
+      final header = find.text('step 1 - port filter predicate');
+      expect(header, findsOneWidget);
+      expect(tester.getSemantics(header).label, contains('running'));
+      semantics.dispose();
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+
+  testWidgets(
+    'truncated evidence value is a labelled button operable by keyboard '
+    '(UX-11)',
+    (tester) async {
+      final client = _StubClient();
+      final seeded = _SeededTreeClient(
+        tasks: [_task('t1', status: 'executing', goalId: 'g1')],
+        plans: [_plan('p1', goalId: 'g1')],
+        stepDelegate: client,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          activeSessionProvider.overrideWith((ref) => _session('s-302')),
+          sdkClientProvider.overrideWith((ref) => seeded),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(taskProvider.notifier).loadTasks();
+      await container.read(planProvider.notifier).loadPlans();
+      await _pumpTasksDrawer(tester, container);
+      final semantics = tester.ensureSemantics();
+
+      await tester.tap(find.text('task t1'));
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text('enumerate call sites'));
+      await tester.pump();
+      await tester.pump();
+
+      final toggle = find.byKey(
+        const ValueKey('drawer-evidence-toggle-fs.hash-file_hash'),
+      );
+      expect(toggle, findsOneWidget);
+      expect(tester.widget(toggle), isA<InkWell>());
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.button == true &&
+              (w.properties.label ?? '').startsWith('expand evidence value'),
+        ),
+        findsOneWidget,
+        reason: 'evidence value toggle must expose button semantics',
+      );
+      expect(find.textContaining('c5d6e7f8091a2'), findsNothing);
+
+      final focusFinder = find.descendant(
+        of: toggle,
+        matching: find.byType(Focus),
+      );
+      expect(focusFinder, findsOneWidget);
+      final focusNode = tester.widget<Focus>(focusFinder).focusNode;
+      expect(focusNode, isNotNull);
+      focusNode!.requestFocus();
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(
+        find.textContaining('c5d6e7f8091a2'),
+        findsOneWidget,
+        reason: 'Enter on the focused value toggle must expand it',
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.button == true &&
+              (w.properties.label ?? '').startsWith('collapse evidence value'),
+        ),
+        findsOneWidget,
+      );
+      semantics.dispose();
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+
+  testWidgets('drawer tasks pane never renders text below 11px (UX-12)', (
+    tester,
+  ) async {
+    final client = _StubClient();
+    final seeded = _SeededTreeClient(
+      tasks: [_task('t1', goalId: 'g1')],
+      plans: [_plan('p1', goalId: 'g1')],
+      stepDelegate: client,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        activeSessionProvider.overrideWith((ref) => _session('s-302')),
+        sdkClientProvider.overrideWith((ref) => seeded),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(taskProvider.notifier).loadTasks();
+    await container.read(planProvider.notifier).loadPlans();
+    await _pumpTasksDrawer(tester, container);
+
+    void expectMinFont({required String where}) {
+      final elements = find
+          .descendant(
+            of: find.byType(DrawerTasksTabBody),
+            matching: find.byType(RichText),
+          )
+          .evaluate();
+      var checked = 0;
+      for (final element in elements) {
+        // Icon glyphs are RichText too; they are sized by the icon box, not
+        // by the type ramp.
+        if (element.findAncestorWidgetOfExactType<Icon>() != null) continue;
+        final rich = element.widget as RichText;
+        final size = rich.text.style?.fontSize;
+        checked++;
+        expect(size, isNotNull, reason: 'unset font size in $where');
+        expect(
+          size!,
+          greaterThanOrEqualTo(11.0),
+          reason: 'UX-12: ${size}px "${rich.text.toPlainText()}" in $where',
+        );
+      }
+      expect(checked, greaterThan(0), reason: 'no text rendered in $where');
+    }
+
+    expectMinFont(where: 'tree');
+    await tester.tap(find.text('task t1'));
+    await tester.pump();
+    await tester.pump();
+    expectMinFont(where: 'inspector');
+    await tester.tap(find.text('enumerate call sites'));
+    await tester.pump();
+    await tester.pump();
+    expectMinFont(where: 'step detail');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  test('drawer tasks source keeps >=11px text and clean copy (UX-12/UX-9)', () {
+    final source = File(
+      'lib/features/home/widgets/drawer_tasks_tab.dart',
+    ).readAsStringSync();
+    final sizes = RegExp(
+      r'fontSize:\s*([0-9.]+)',
+    ).allMatches(source).map((m) => double.parse(m.group(1)!)).toList();
+    expect(sizes, isNotEmpty);
+    expect(
+      sizes.where((s) => s < 11),
+      isEmpty,
+      reason: 'UX-12: drawer tasks text style below 11px: $sizes',
+    );
+
+    final emDashLines = <int>[];
+    final titleCase = <String>[];
+    final lines = source.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      final code = lines[i].replaceAll(RegExp(r'//.*$'), '');
+      if (code.contains('\u2014')) emDashLines.add(i + 1);
+      for (final m in RegExp(r"'((?:[^'\\]|\\.)*)'").allMatches(code)) {
+        final literal = m.group(1)!;
+        if (RegExp(r'^[A-Z][a-z]').hasMatch(literal)) {
+          titleCase.add(literal);
+        }
+      }
+    }
+    expect(
+      emDashLines,
+      isEmpty,
+      reason: 'UX-9: em-dash in drawer tasks user copy at lines $emDashLines',
+    );
+    expect(
+      titleCase,
+      isEmpty,
+      reason: 'UX-9: Title-case drawer tasks copy: $titleCase',
+    );
+  });
 }
 
 /// Stub client whose task list answers per `session_id` query (the daemon's
@@ -2440,6 +2900,58 @@ class _SessionTasksClient extends _StubClient {
   }
 }
 
+/// Stub client for the FQ-6 drawer integration pin (#499): the real session
+/// list answers a wire row carrying `conversation_id`, and the task lookup
+/// serves a conversation-id-linked task (`linked_sessions: ['conv-chat01']`,
+/// never the session id) only for the conversation-id query (the daemon's
+/// `session_tasks` join matched on the conversation id).
+class _ConversationLinkedTasksClient extends _StubClient {
+  /// Every `sessionId` argument the task list was queried with, in order.
+  final List<String?> sessionQueries = [];
+
+  static const Map<String, dynamic> _wireSession = {
+    'id': 's-chat01',
+    'name': 'chat session',
+    'description': 'chat session',
+    'conversation_id': 'conv-chat01',
+    'origin': 'gui',
+    'created_at': '2026-12-27T00:00:00Z',
+    'last_activity': '2026-12-27T00:01:00Z',
+  };
+
+  static Map<String, dynamic> _taskJson(String id, String title) => {
+    'id': id,
+    'name': title,
+    'description': '',
+    'state': 'executing',
+    'created_at': '2026-12-27T00:00:00Z',
+    'linked_sessions': ['conv-chat01'],
+  };
+
+  @override
+  Future<List<Map<String, dynamic>>> listSessions({
+    int? limit,
+    List<String>? origin,
+  }) async => [_wireSession];
+
+  @override
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async {
+    sessionQueries.add(sessionId);
+    if (sessionId == null) {
+      // Global provider list: the conversation-linked provider row.
+      return [_taskJson('t-prov', 'task t-prov')];
+    }
+    if (sessionId == 'conv-chat01') {
+      // Server-joined row answered only for the conversation-id query.
+      return [_taskJson('t-conv', 'task t-conv')];
+    }
+    return const <Map<String, dynamic>>[];
+  }
+}
+
 /// Stub client seeding taskProvider/planProvider with fixture trees and
 /// delegating the steps fetch (so failure injection stays on one object).
 class _SeededTreeClient extends SdkApiClient {
@@ -2453,6 +2965,9 @@ class _SeededTreeClient extends SdkApiClient {
   final List<Plan> plans;
   final _StubClient? stepDelegate;
 
+  /// Recorded session-scoped listTasks calls (include_lineage per call).
+  final List<Map<String, dynamic>> taskCalls = [];
+
   /// Same session filter the daemon applies on `GET /api/v1/tasks?
   /// session_id=` (session_tasks join): only rows linked to the queried
   /// session come back, so the drawer's session-scoped fetch cannot leak
@@ -2461,10 +2976,13 @@ class _SeededTreeClient extends SdkApiClient {
   Future<List<Map<String, dynamic>>> listTasks({
     String? sessionId,
     bool includeLineage = false,
-  }) async => [
-    for (final t in tasks)
-      if (sessionId == null || t.isLinkedToSession(sessionId)) t.toJson(),
-  ];
+  }) async {
+    taskCalls.add({'session_id': sessionId, 'include_lineage': includeLineage});
+    return [
+      for (final t in tasks)
+        if (sessionId == null || t.isLinkedToSession(sessionId)) t.toJson(),
+    ];
+  }
 
   @override
   Future<List<Map<String, dynamic>>> listPlansBySession(

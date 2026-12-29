@@ -71,9 +71,9 @@ class _PendingSurfaces extends ConsumerWidget {
 /// harness's own short timers (frames, debounces) while keeping every dio
 /// request timeout, whose durations are 30 s (connect) and 5 min (receive).
 class _DioTimerLedger {
-  _DioTimerLedger({this.floor = const Duration(seconds: 30)});
+  _DioTimerLedger();
 
-  final Duration floor;
+  static const Duration floor = Duration(seconds: 30);
   final Map<Timer, Duration> _live = <Timer, Duration>{};
   bool _recording = false;
 

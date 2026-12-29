@@ -59,11 +59,11 @@ void main() {
     await tester.tap(find.text('activate'));
     await tester.pumpAndSettle();
 
-    // Project prompt appears; choose "Pick Project".
+    // Project prompt appears; choose "pick project".
     // The prompt dialog's directory browser then opens; cancel it to
     // verify the null path aborts activation.
     expect(find.byType(AlertDialog), findsWidgets);
-    await tester.tap(find.text('Pick Project'));
+    await tester.tap(find.text('pick project'));
     await tester.pumpAndSettle();
 
     // Directory browser opened — dismiss it without picking.
@@ -72,6 +72,9 @@ void main() {
 
     // No binding happened; user declined the browser.
     expect(boundPath, isNull);
+    // Cancelling the browser aborts activation without firing onSkip (the
+    // session is not activated at all), so the skip callback must stay cold.
+    expect(skipped, isFalse);
   });
 
   testWidgets('needsProjectPrompt respects each binding signal', (

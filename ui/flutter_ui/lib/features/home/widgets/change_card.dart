@@ -635,7 +635,7 @@ class _BulkButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(4),
           focusColor: palette.primary.withValues(alpha: 0.12),
           child: Container(
-            constraints: const BoxConstraints(minHeight: 28),
+            constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
               border: Border.all(color: palette.border),

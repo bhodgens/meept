@@ -77,7 +77,10 @@ class _MenuHost extends ConsumerStatefulWidget {
 class _MenuHostState extends ConsumerState<_MenuHost> {
   @override
   Widget build(BuildContext context) {
-    final names = [...knownToolNames, ...routeOnlyToolNames];
+    // 2026-12-28 (issue #503 / FQ-10): knownToolNames was deleted; the menu
+    // harness derives its picks from the live directory + rail-only settings,
+    // matching toolRouteFor's resolve surface.
+    final names = [...kToolEntries.map((e) => e.id), 'settings'];
     return Scaffold(
       body: Column(
         children: [
