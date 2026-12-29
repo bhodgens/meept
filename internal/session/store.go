@@ -3,10 +3,149 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/bhodgens/meept/internal/llm"
 )
+
+// CreateParams is the complete creation-time input for the atomic
+// session-create contract (C-A2 / GC2). Every field is written by ONE
+// INSERT in CreateSession — no follow-up UPDATE for origin, description,
+// detection context, project or goal.
+type CreateParams struct {
+	// ID is the caller-chosen session id; empty mints session-<16hex>.
+	ID string
+	// Name is the stable machine label (slug). Empty becomes "default".
+	Name string
+	// Description is the displayed title. Auto-namers write Description only
+	// and never Name; DescriptionUserSet protects a user-authored title.
+	Description        string
+	DescriptionUserSet bool
+	// Origin is the creation surface (one of the Origin* constants or ""
+	// for the legacy/unstamped bucket); unknown values are rejected.
+	Origin string
+	// CreatedAt is the creation instant; zero means now. Stored fixed-width
+	// UTC (migrate.IsoTime) and mirrored into last_activity.
+	CreatedAt        time.Time
+	ProjectID        string
+	ProjectPath      string
+	DetectionContext DetectionContext
+	GoalID           string
+	// CreateConversationID requests a freshly minted conv-<16hex>
+	// conversation id (the normal client-facing create). When false and ID
+	// is non-empty, conversation_id reuses ID so Ensure-style callers keep
+	// one identity across both lookup keys.
+	CreateConversationID bool
+}
+
+// isZero reports whether dc carries no client detection context at all.
+// The git identity fields count: a detection context carrying ONLY
+// GitRepoRoot/GitBranch (no CWD) still has to be persisted, not dropped as
+// zero (C-B2).
+func (dc DetectionContext) isZero() bool {
+	return dc.CWD == "" && dc.DetectedProjectID == "" && len(dc.CLIArgs) == 0 &&
+		dc.GitRepoRoot == "" && dc.GitBranch == ""
+}
+
+// SessionCreator is the atomic create capability (C-A2), implemented by
+// *SQLiteStore and *MemoryStore. Callers holding a Store can use the
+// CreateSession package helper below to route through it.
+type SessionCreator interface {
+	CreateSession(ctx context.Context, p CreateParams) (Session, error)
+}
+
+// validateCreateOrigin rejects origin values outside the C1 enum. The empty
+// string is the documented legacy/unstamped bucket and remains valid.
+func validateCreateOrigin(origin string) error {
+	if !validOrigins[origin] {
+		return fmt.Errorf("invalid origin %q: valid origins are %s or empty", origin, ValidOriginsList)
+	}
+	return nil
+}
+
+// CreateSession creates a session through the store's atomic creator when the
+// store implements SessionCreator (SQLiteStore and MemoryStore do). It is the
+// surface-facing entry point for C-A2: one INSERT carries id, conversation
+// id, name, description, description_user_set, origin, fixed-width UTC
+// created_at/last_activity, project fields, detection context and goal.
+// A third-party Store without the capability falls back to the legacy
+// Create + setters sequence with the same field semantics.
+func CreateSession(ctx context.Context, st Store, p CreateParams) (*Session, error) {
+	if st == nil {
+		return nil, fmt.Errorf("create session: nil store")
+	}
+	if err := validateCreateOrigin(p.Origin); err != nil {
+		return nil, fmt.Errorf("create session: %w", err)
+	}
+	if ms, ok := st.(*MemoryStore); ok {
+		// MemoryStore returns the shared *Session stored in its map (the
+		// same pointer Get hands back); preserve that pointer identity for
+		// callers that mutate the returned session.
+		sess, err := ms.createSession(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		return sess, nil
+	}
+	if ac, ok := st.(SessionCreator); ok {
+		sess, err := ac.CreateSession(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		return &sess, nil
+	}
+	name := p.Name
+	if name == "" {
+		name = "default"
+	}
+	sess, err := st.Create(name)
+	if err != nil {
+		return nil, err
+	}
+	if !p.CreatedAt.IsZero() {
+		sess.CreatedAt = p.CreatedAt.UTC()
+		sess.LastActivity = p.CreatedAt.UTC()
+	}
+	if p.Description != "" {
+		if p.DescriptionUserSet {
+			if err := st.UpdateDescription(sess.ID, p.Description); err != nil {
+				return nil, err
+			}
+		} else if _, err := st.UpdateDescriptionAuto(sess.ID, p.Description); err != nil {
+			return nil, err
+		}
+		sess.Description = p.Description
+		sess.DescriptionUserSet = p.DescriptionUserSet
+	}
+	if p.Origin != "" {
+		if err := st.SetOrigin(sess.ID, p.Origin); err != nil {
+			return nil, err
+		}
+		sess.Origin = p.Origin
+	}
+	if p.ProjectID != "" || p.ProjectPath != "" {
+		if err := st.SetProject(sess.ID, p.ProjectID, p.ProjectPath); err != nil {
+			return nil, err
+		}
+		sess.ProjectID = p.ProjectID
+		sess.ProjectPath = p.ProjectPath
+	}
+	if !p.DetectionContext.isZero() {
+		dc := p.DetectionContext
+		if err := st.SetDetectionContext(sess.ID, &dc); err != nil {
+			return nil, err
+		}
+		sess.DetectionContext = &dc
+	}
+	if p.GoalID != "" {
+		if err := st.SetGoalID(sess.ID, p.GoalID); err != nil {
+			return nil, err
+		}
+		sess.GoalID = p.GoalID
+	}
+	return sess, nil
+}
 
 // Message represents a chat message persisted in a session.
 type Message struct {
@@ -35,6 +174,12 @@ type Message struct {
 	// omitempty keeps legacy rows and responses byte-identical; persisted
 	// to the session_messages metadata column (JSON object of strings).
 	Metadata map[string]string `json:"metadata,omitempty"`
+	// Reasoning is the model's reasoning text persisted for assistant rows
+	// (C-C1, session_messages.reasoning TEXT NOT NULL DEFAULT ''). It is
+	// retained for training/audit exports and NEVER re-sent to providers
+	// (llm.StripThinking / conversation history stay stripped). Empty +
+	// omitempty keeps legacy rows and responses byte-identical.
+	Reasoning string `json:"reasoning,omitempty"`
 }
 
 // MessageToolCall is the C4 wire shape for a persisted tool call joined
@@ -215,6 +360,11 @@ type Store interface {
 	// session after Create/Ensure. It never bumps last_activity — origin
 	// is a creation-time fact, not an activity. Errors on a missing row.
 	SetOrigin(sessionID, origin string) error
+	// SetEndReason persists the session close-path reason (session-fidelity
+	// C-G1 / master GC9): reason must be one of the EndReason* enum values
+	// (exact match; unknown values are a validation error and never mutate
+	// the row). It never bumps last_activity. Errors on a missing row.
+	SetEndReason(ctx context.Context, sessionID, reason string) error
 	// SetPlanMode persists the per-session plan-mode collaboration flag
 	// (dsh DSH-9c) so the toggle survives a daemon restart. It backs the
 	// PlanModeController's PlanModePersistence seam; the durable read side
@@ -248,6 +398,10 @@ type Store interface {
 	// Search operations
 	// SearchMessages performs FTS5 keyword search over session_messages.
 	SearchMessages(ctx context.Context, query string, limit int) ([]MessageSearchResult, error)
+	// SearchMessagesSubstring performs FTS5 trigram substring search over
+	// session_messages (mid-word identifiers, paths, CJK), optionally scoped
+	// to sessionID when non-empty.
+	SearchMessagesSubstring(ctx context.Context, query string, limit int, sessionID string) ([]MessageSearchResult, error)
 	// SearchMessagesSemantic performs vector similarity search over message embeddings.
 	// Returns ErrSemanticUnavailable if no embedding index is available.
 	SearchMessagesSemantic(ctx context.Context, embedding []float32, limit int) ([]MessageSearchResult, error)
@@ -290,9 +444,13 @@ type Store interface {
 type ChildDescriptorRecord struct {
 	ChildID         string
 	ParentSessionID string
-	AgentID         string
-	State           string
-	DescriptorJSON  []byte
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// SessionID is the child's sessions row id (additive lineage column,
+	// session-fidelity C-E1): it makes the durable child descriptor joinable
+	// to the child session row and its parent lineage.
+	SessionID      string
+	AgentID        string
+	State          string
+	DescriptorJSON []byte
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }

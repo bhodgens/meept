@@ -253,11 +253,15 @@ func (l *AgentLoop) buildConversationRestoreFn() func(id string) ([]llm.ChatMess
 		keptRows := make([]kept, 0, len(rows))
 		var assistantIDs []int64
 		for _, row := range rows {
-			// Filter to user/assistant "message" entries - session_messages
-			// also carries system/anchor/summary/compaction rows that must
-			// not leak into model-visible history (leaf Notes).
-			if row.EntryType != "message" ||
-				(row.Role != string(llm.RoleUser) && row.Role != string(llm.RoleAssistant)) {
+			// User/assistant "message" rows plus C-C2 per-iteration assistant
+			// rows (entry_type "tool_iteration") rebuild model-visible
+			// history; system/anchor/summary/compaction rows must not leak
+			// (leaf Notes). Stored reasoning never enters history - the
+			// restored ChatMessage carries role/content/tool calls only.
+			if row.EntryType != "message" && row.EntryType != entryTypeToolIteration {
+				continue
+			}
+			if row.Role != string(llm.RoleUser) && row.Role != string(llm.RoleAssistant) {
 				continue
 			}
 			isAssistant := row.Role == string(llm.RoleAssistant)

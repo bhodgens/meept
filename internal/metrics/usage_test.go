@@ -2,7 +2,9 @@ package metrics
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -67,6 +69,51 @@ func TestModelUsageSince_AggregatesWindowAndOrders(t *testing.T) {
 	}
 	if rows == nil || len(rows) != 0 {
 		t.Fatalf("empty store: got %v (nil=%v), want non-nil empty slice", rows, rows == nil)
+	}
+}
+
+// TestModelUsageSince_CostFields proves the mock/cost columns of ModelUsage
+// (session-fidelity C-D3): cost_usd is the window sum and cost_status is the
+// deterministic dominant provenance (provider_reported > estimated > unpriced
+// > unknown), emitted additively alongside the legacy keys.
+func TestModelUsageSince_CostFields(t *testing.T) {
+	s := newTestStore(t)
+	now := time.Now()
+
+	// prov-a/m1: estimated + unknown rows -> dominant estimated, cost 0.75.
+	s.RecordLLMCall(LLMCallRecord{Timestamp: now, Provider: "prov-a", ModelID: "m1",
+		CostUSD: 0.50, CostStatus: CostStatusEstimated, CostSource: CostSourceModelsJSON5})
+	s.RecordLLMCall(LLMCallRecord{Timestamp: now, Provider: "prov-a", ModelID: "m1",
+		CostUSD: 0.25, CostStatus: CostStatusUnknown, CostSource: CostSourceNone})
+	// prov-b/m2: unpriced + provider_reported -> dominant provider_reported.
+	s.RecordLLMCall(LLMCallRecord{Timestamp: now, Provider: "prov-b", ModelID: "m2",
+		CostStatus: CostStatusUnpriced, CostSource: CostSourceNone})
+	s.RecordLLMCall(LLMCallRecord{Timestamp: now, Provider: "prov-b", ModelID: "m2",
+		CostUSD: 1.25, CostStatus: CostStatusProviderReported, CostSource: CostSourceProvider})
+
+	rows, err := s.ModelUsageSince(context.Background(), now.Add(-24*time.Hour))
+	if err != nil {
+		t.Fatalf("ModelUsageSince: %v", err)
+	}
+	byID := map[string]ModelUsage{}
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	if got := byID["prov-a/m1"]; got.CostUSD != 0.75 || got.CostStatus != CostStatusEstimated {
+		t.Errorf("prov-a/m1 = %+v, want cost_usd=0.75 cost_status=estimated", got)
+	}
+	if got := byID["prov-b/m2"]; got.CostUSD != 1.25 || got.CostStatus != CostStatusProviderReported {
+		t.Errorf("prov-b/m2 = %+v, want cost_usd=1.25 cost_status=provider_reported", got)
+	}
+
+	raw, err := json.Marshal(rows[0])
+	if err != nil {
+		t.Fatalf("marshal ModelUsage: %v", err)
+	}
+	for _, key := range []string{`"id"`, `"calls"`, `"tokens_in"`, `"tokens_out"`, `"avg_latency_ms"`, `"cost_usd"`, `"cost_status"`} {
+		if !strings.Contains(string(raw), key) {
+			t.Errorf("ModelUsage JSON missing %s: %s", key, raw)
+		}
 	}
 }
 

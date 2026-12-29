@@ -2,12 +2,17 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/bhodgens/meept/internal/project"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/session/archive"
 )
 
 // SessionService handles session operations.
@@ -44,6 +49,14 @@ func (s *SessionService) ownerStore() session.OwnerStore {
 	return os
 }
 
+// sessionLeaseStore is the optional C-G2 durable-lease capability the
+// configured session store may carry (*session.SQLiteStore satisfies it; the
+// memory store does not, keeping its legacy behavior).
+type sessionLeaseStore interface {
+	AcquireLease(ctx context.Context, sessionID, kind, holder string, ttl time.Duration) (session.ReleaseFunc, error)
+	LeaseHeldBy(ctx context.Context, sessionID, kind string) (holder string, expiresAt time.Time, ok bool, err error)
+}
+
 // SetProjectManager wires the project manager for default project resolution
 // on session creation.
 func (s *SessionService) SetProjectManager(pm ProjectResolver) {
@@ -73,106 +86,107 @@ func (s *SessionService) CreateSession(ctx context.Context, req CreateSessionReq
 	if name == "" {
 		name = "default"
 	}
-	var sess *session.Session
-	var err error
-	switch ownerStore := s.ownerStore(); {
-	case req.OwnerID != "" && ownerStore != nil:
-		sess, err = ownerStore.CreateForOwner(ctx, session.CreateForOwnerRequest{Name: name, OwnerID: req.OwnerID, Origin: req.Origin})
-	case req.OwnerID != "":
-		// Ownership requested but the store predates OwnerStore: fall back
-		// to a plain create and stamp in memory so visibility rules still
-		// apply for this process lifetime.
-		sess, err = s.store.Create(name)
-		if err == nil && sess != nil {
-			sess.OwnerID = req.OwnerID
-		}
-	default:
-		sess, err = s.store.Create(name)
-	}
-	if err == nil && sess != nil && req.Origin != "" && sess.Origin == "" {
-		// Plain-Create paths (no OwnerStore / no owner): stamp the origin
-		// durably right after insert. The CreateForOwner path already
-		// carried it at INSERT, so this never double-writes.
-		if stampErr := s.store.SetOrigin(sess.ID, req.Origin); stampErr != nil {
-			s.logger.Warn("SetOrigin failed during session creation",
-				"session_id", sess.ID,
-				"origin", req.Origin,
-				"error", stampErr,
-			)
-		} else {
-			sess.Origin = req.Origin
-		}
-	}
-	if err != nil {
-		return nil, wrapError("session", "CreateSession", err)
-	}
 
-	// Store the client-provided detection context (cwd, etc.) on the
-	// session so downstream components can resolve the working directory,
-	// and PERSIST it so the directory survives a store round-trip (daemon
-	// restart): the working-directory chain reads DetectionContext.CWD back
-	// from the store.
-	if req.DetectionContext != nil {
-		sess.DetectionContext = req.DetectionContext
-		if err := s.store.SetDetectionContext(sess.ID, req.DetectionContext); err != nil {
-			s.logger.Warn("SetDetectionContext failed during session creation",
-				"session_id", sess.ID,
-				"error", err,
-			)
-		}
-	}
-
-	// Project resolution priority (PER-SESSION, no global fallback):
+	// Project resolution priority (PER-SESSION, no global fallback), run
+	// BEFORE the insert so project_id/project_path land in the same atomic
+	// C-A2 create:
 	//   1. Explicit project_id from the client (GUI project selection)
 	//   2. CWD from detection context (binds to user's actual repo)
 	//   3. UNBOUND — never the global active project, never EnsureDefault
+	var p *project.Project
 	if s.pm != nil {
-		var p *project.Project
 		if req.ProjectID != "" {
-			p, err = s.pm.Get(ctx, req.ProjectID)
-			if err != nil {
+			var perr error
+			p, perr = s.pm.Get(ctx, req.ProjectID)
+			if perr != nil {
 				s.logger.Warn("explicit project lookup failed; session stays unbound or falls back to the client CWD",
-					"session_id", sess.ID,
 					"project_id", req.ProjectID,
-					"error", err,
+					"error", perr,
 				)
 				p = nil
 			}
 		}
 		if p == nil && req.DetectionContext != nil && req.DetectionContext.CWD != "" {
-			p, err = s.pm.CreateOrResolve(ctx, req.DetectionContext.CWD)
-			if err != nil {
+			var perr error
+			p, perr = s.pm.CreateOrResolve(ctx, req.DetectionContext.CWD)
+			if perr != nil {
 				s.logger.Warn("CWD-based project resolution failed; session stays bound to its detection CWD only",
-					"session_id", sess.ID,
 					"cwd", req.DetectionContext.CWD,
-					"error", err,
+					"error", perr,
 				)
 				p = nil
 			}
 		}
+	}
+
+	// Session git context (C-B2): record the git repo root + current branch
+	// in the detection context. Bound sessions take identity from the
+	// resolved project (with a live probe so a detached HEAD yields an
+	// empty branch); unbound sessions are probed live from the client CWD.
+	// A non-git CWD leaves both fields empty. Never fails creation.
+	dc := session.DetectionContext{}
+	hasDC := false
+	if req.DetectionContext != nil {
+		dc = *req.DetectionContext
+		hasDC = true
+	}
+	gitRoot, gitBranch := resolveCreateGitContext(ctx, p, dc.CWD)
+
+	cp := session.CreateParams{
+		Name:                 name,
+		Origin:               req.Origin,
+		CreateConversationID: true,
+	}
+	if gitRoot != "" || gitBranch != "" {
+		dc.GitRepoRoot = gitRoot
+		dc.GitBranch = gitBranch
+		hasDC = true
+	}
+	if hasDC {
+		cp.DetectionContext = dc
+	}
+	if p != nil {
+		cp.ProjectID = p.ID
+		cp.ProjectPath = p.LocalPath
+	}
+
+	var sess *session.Session
+	var err error
+	switch ownerStore := s.ownerStore(); {
+	case req.OwnerID != "" && ownerStore != nil:
+		sess, err = ownerStore.CreateForOwner(ctx, session.CreateForOwnerRequest{
+			Name:             name,
+			OwnerID:          req.OwnerID,
+			Origin:           req.Origin,
+			ProjectID:        cp.ProjectID,
+			ProjectPath:      cp.ProjectPath,
+			DetectionContext: cp.DetectionContext,
+		})
+	case req.OwnerID != "":
+		// Ownership requested but the store predates OwnerStore: fall back
+		// to an atomic plain create and stamp in memory so visibility rules
+		// still apply for this process lifetime.
+		sess, err = session.CreateSession(ctx, s.store, cp)
+		if err == nil && sess != nil {
+			sess.OwnerID = req.OwnerID
+		}
+	default:
+		sess, err = session.CreateSession(ctx, s.store, cp)
+	}
+	if err != nil {
+		return nil, wrapError("session", "CreateSession", err)
+	}
+
+	if s.pm != nil && p == nil {
 		// No project could be resolved from the request or the client CWD.
 		// Do NOT fall back to the global active project (projects are scoped
 		// per session) and do NOT call EnsureDefault (a synthetic empty git
 		// repo gives the agent a workingDir with no code, no CLAUDE.md, and
 		// no git history). Also never the daemon's own CWD. Leave the session
 		// unbound; the caller (or a later BindProject call) is responsible.
-		if p == nil {
-			s.logger.Debug("no project bound to session",
-				"session_id", sess.ID,
-			)
-		}
-		if p != nil {
-			if err := s.store.SetProject(sess.ID, p.ID, p.LocalPath); err != nil {
-				s.logger.Warn("SetProject failed during session creation",
-					"session_id", sess.ID,
-					"project_id", p.ID,
-					"error", err,
-				)
-			} else {
-				sess.ProjectID = p.ID
-				sess.ProjectPath = p.LocalPath
-			}
-		}
+		s.logger.Debug("no project bound to session",
+			"session_id", sess.ID,
+		)
 	}
 
 	// Working-directory binding (always-have-a-working-dir, 2026-09-13):
@@ -202,6 +216,196 @@ func (s *SessionService) CreateSession(ctx context.Context, req CreateSessionReq
 	return sess, nil
 }
 
+// resolveCreateGitContext determines the git repo root + current branch for
+// a newly created session. Bound sessions take root/branch from the resolved
+// project, refined by a live probe of the client CWD (or the project root)
+// so a detached HEAD records an empty branch instead of the project default.
+// Unbound sessions are probed live from the client CWD. Any git failure or
+// non-git directory degrades to empty fields; creation never fails on git.
+func resolveCreateGitContext(ctx context.Context, p *project.Project, cwd string) (repoRoot, branch string) {
+	if p != nil {
+		repoRoot = p.GitRoot
+		if repoRoot == "" {
+			repoRoot = p.LocalPath
+		}
+		branch = p.Branch
+		probeDir := repoRoot
+		if cwd != "" {
+			probeDir = cwd
+		}
+		// Only accept a live probe whose repo root IS this project's root:
+		// the client CWD may belong to an unrelated repository, and mixing a
+		// foreign branch with the project root (or vice versa) mislabels the
+		// session's git context. On mismatch keep the project's own
+		// root+branch pair untouched.
+		if probedRoot, probedBranch, ok := probeGitContext(ctx, probeDir); ok && projectOwnsGitRoot(p, repoRoot, probedRoot) {
+			if repoRoot == "" {
+				repoRoot = probedRoot
+			}
+			branch = probedBranch
+		}
+		return repoRoot, branch
+	}
+	if cwd != "" {
+		if probedRoot, probedBranch, ok := probeGitContext(ctx, cwd); ok {
+			return probedRoot, probedBranch
+		}
+	}
+	return "", ""
+}
+
+// projectOwnsGitRoot reports whether a probed git root belongs to the
+// project: it must equal the project's GitRoot or LocalPath (symlink-resolved
+// and cleaned). A project with neither path recorded accepts the probe.
+func projectOwnsGitRoot(p *project.Project, repoRoot, probedRoot string) bool {
+	if p == nil {
+		return false
+	}
+	if p.GitRoot == "" && p.LocalPath == "" && repoRoot == "" {
+		return true
+	}
+	for _, candidate := range []string{p.GitRoot, p.LocalPath, repoRoot} {
+		if candidate != "" && sameGitPath(candidate, probedRoot) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameGitPath compares two paths after resolving symlinks (macOS temp dirs
+// live under /var -> /private/var while git prints the resolved path).
+func sameGitPath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ra, erra := filepath.EvalSymlinks(a)
+	if erra != nil {
+		ra = a
+	}
+	rb, errb := filepath.EvalSymlinks(b)
+	if errb != nil {
+		rb = b
+	}
+	return filepath.Clean(ra) == filepath.Clean(rb)
+}
+
+// probeGitContext walks up from dir looking for a .git entry (directory or
+// worktree file), then asks git for the repo root (`rev-parse --show-toplevel`)
+// and the current branch (`symbolic-ref --short HEAD`; detached HEAD -> "").
+// Mirrors the project package's walk-up resolver without importing its
+// unexported helpers; any failure degrades to ok=false.
+func probeGitContext(ctx context.Context, dir string) (root, branch string, ok bool) {
+	if dir == "" {
+		return "", "", false
+	}
+	clean := filepath.Clean(dir)
+	fi, err := os.Stat(clean)
+	if err != nil || !fi.IsDir() {
+		return "", "", false
+	}
+	found := ""
+	for cur := clean; ; {
+		if _, statErr := os.Stat(filepath.Join(cur, ".git")); statErr == nil {
+			found = cur
+			break
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	if found == "" {
+		return "", "", false
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	out, err := runGitProbe(cctx, found, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", "", false
+	}
+	root = filepath.Clean(strings.TrimSpace(string(out)))
+	if root == "" || root == "." {
+		return "", "", false
+	}
+	// Git resolves symlinked paths (macOS /var -> /private/var); keep the
+	// caller's lexical root when the walked-up dir IS the repo root.
+	if resolved, rerr := filepath.EvalSymlinks(found); rerr == nil && resolved == root {
+		root = found
+	}
+	branchOut, branchErr := runGitProbe(cctx, root, "symbolic-ref", "--short", "HEAD")
+	if branchErr != nil {
+		// Detached HEAD (or a git failure): branch stays empty.
+		return root, "", true
+	}
+	return root, strings.TrimSpace(string(branchOut)), true
+}
+
+// runGitProbe runs one git command in dir with the probe context, returning
+// stdout. Errors are returned to the caller (which degrades to empty git
+// context).
+func runGitProbe(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	return cmd.Output()
+}
+
+// BackfillSessionGitContext fills git_repo_root / git_branch into the
+// detection context of legacy sessions bound to a project. Only sessions
+// with project_id set AND both git fields empty are touched; each one copies
+// the project's GitRoot + Branch. Idempotent: a second run returns 0. A
+// missing project, a project without a git root, or an unbound session is
+// skipped. Called from daemon boot after stores open.
+func (s *SessionService) BackfillSessionGitContext(ctx context.Context) (int, error) {
+	if s == nil || s.store == nil || s.pm == nil {
+		return 0, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sessions, err := s.store.List()
+	if err != nil {
+		return 0, fmt.Errorf("backfill session git context: list sessions: %w", err)
+	}
+	updated := 0
+	for _, sess := range sessions {
+		if sess == nil || sess.ProjectID == "" {
+			continue
+		}
+		if sess.DetectionContext != nil &&
+			(sess.DetectionContext.GitRepoRoot != "" || sess.DetectionContext.GitBranch != "") {
+			continue // already populated (or a detached-HEAD record) — never overwrite
+		}
+		p, perr := s.pm.Get(ctx, sess.ProjectID)
+		if perr != nil || p == nil || p.GitRoot == "" {
+			continue // dangling project ref or a non-git local project
+		}
+		dc := session.DetectionContext{}
+		if sess.DetectionContext != nil {
+			dc = *sess.DetectionContext
+		}
+		dc.GitRepoRoot = p.GitRoot
+		dc.GitBranch = p.Branch
+		var werr error
+		if w, ok := s.store.(session.SessionGitContextWriter); ok {
+			werr = w.UpdateSessionGitContext(ctx, sess.ID, &dc)
+		} else {
+			werr = s.store.SetDetectionContext(sess.ID, &dc)
+		}
+		if werr != nil {
+			return updated, fmt.Errorf("backfill session git context: session %s: %w", sess.ID, werr)
+		}
+		updated++
+	}
+	return updated, nil
+}
+
 // GetSessionRequest contains get parameters.
 type GetSessionRequest struct {
 	ID string `json:"id"`
@@ -224,11 +428,35 @@ func (s *SessionService) GetSession(ctx context.Context, req GetSessionRequest) 
 	return sess, nil
 }
 
+// GetLineage returns the parent (ancestors) and children SessionRefs for a
+// session (session-fidelity C-E2). Unknown session ids map to ErrNotFound.
+func (s *SessionService) GetLineage(ctx context.Context, sessionID string) (*session.Lineage, error) {
+	if sessionID == "" {
+		return nil, wrapError("session", "GetLineage", ErrInvalidInput)
+	}
+	if s.store == nil {
+		return nil, wrapError("session", "GetLineage", ErrUnavailable)
+	}
+	if sess := s.store.Get(sessionID); sess == nil {
+		return nil, wrapError("session", "GetLineage", ErrNotFound)
+	}
+	lin, err := session.GetLineage(ctx, s.store, sessionID)
+	if err != nil {
+		return nil, wrapError("session", "GetLineage", err)
+	}
+	return lin, nil
+}
+
 // GetMessagesRequest contains get-messages parameters.
 type GetMessagesRequest struct {
 	ID     string `json:"id"`
 	Offset int    `json:"offset,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
+	// IncludeArchives is accepted for surface parity with the archive-aware
+	// list/search endpoints (session-fidelity C-H3). Message reads on
+	// archive-resident sessions are governed by session.aging.auto_thaw in
+	// the ArchivedStore facade (default true => transparent thaw).
+	IncludeArchives *bool `json:"include_archives,omitempty"`
 }
 
 // GetMessages retrieves messages for a session with pagination.
@@ -365,9 +593,17 @@ type ListSessionsRequest struct {
 	// exact legacy listing. Composes with Designation/Viewer via AND;
 	// never overrides them.
 	OriginAny []string `json:"origin_any,omitempty"`
+	// EndReason restricts results to sessions whose durable end_reason
+	// matches exactly (C-G1 list filter, consistent with RPC session.list).
+	// Empty = unfiltered; unknown enum values are rejected.
+	EndReason string `json:"end_reason,omitempty"`
 	// Viewer restricts results to sessions owned by this multi-user viewer.
 	// nil = unfiltered (legacy single-user behavior).
 	Viewer *session.Viewer `json:"-"`
+	// IncludeArchives opts the listing into the archive-resident session
+	// union via the facade's ListWithArchives capability (session-fidelity
+	// C-H3). Nil/false keeps the hot-only listing.
+	IncludeArchives *bool `json:"include_archives,omitempty"`
 }
 
 // migrateSessionDetectionContext backfills DetectionContext from ProjectPath
@@ -415,6 +651,11 @@ func (s *SessionService) List(ctx context.Context, req ListSessionsRequest) ([]*
 	if s.store == nil {
 		return nil, wrapError("session", "List", ErrUnavailable)
 	}
+	if req.EndReason != "" {
+		if err := session.ValidateEndReason(req.EndReason); err != nil {
+			return nil, wrapError("session", "List", err)
+		}
+	}
 	var (
 		sessions []*session.Session
 		err      error
@@ -426,11 +667,33 @@ func (s *SessionService) List(ctx context.Context, req ListSessionsRequest) ([]*
 		if err == nil && len(req.OriginAny) > 0 {
 			sessions = filterByOrigin(sessions, req.OriginAny)
 		}
+	} else if req.IncludeArchives != nil && *req.IncludeArchives {
+		if lister, ok := s.store.(archiveSessionLister); ok {
+			if rows, lerr := lister.ListWithArchives(ctx, archive.SessionFilter{OriginAny: req.OriginAny}); lerr == nil {
+				sessions = make([]*session.Session, 0, len(rows))
+				for i := range rows {
+					sessions = append(sessions, &rows[i])
+				}
+			} else {
+				err = lerr
+			}
+		} else {
+			sessions, err = s.store.ListFiltered(req.OriginAny)
+		}
 	} else {
 		sessions, err = s.store.ListFiltered(req.OriginAny)
 	}
 	if err != nil {
 		return nil, wrapError("session", "List", err)
+	}
+
+	// Optional end_reason filter (C-G1): absent lists everything; a set
+	// value narrows to an exact stored end_reason match, consistent with
+	// the RPC session.list handler. Applied in-process on both paths so it
+	// ANDs with origin/viewer scoping (store ListFiltered carries no
+	// end_reason argument).
+	if req.EndReason != "" {
+		sessions = filterByEndReason(sessions, req.EndReason)
 	}
 
 	// Migration: backfill DetectionContext from ProjectPath for legacy sessions
@@ -471,6 +734,18 @@ func (s *SessionService) listForViewer(ctx context.Context, viewer *session.View
 		return os.ListForViewer(ctx, viewer)
 	}
 	return session.OwnedListFallback(ctx, s.store, viewer)
+}
+
+// filterByEndReason keeps rows whose stored EndReason equals reason exactly
+// (C-G1 list filter semantics, matching RPC session.list), preserving order.
+func filterByEndReason(sessions []*session.Session, reason string) []*session.Session {
+	filtered := make([]*session.Session, 0, len(sessions))
+	for _, sess := range sessions {
+		if sess != nil && sess.EndReason == reason {
+			filtered = append(filtered, sess)
+		}
+	}
+	return filtered
 }
 
 // filterByOrigin keeps rows whose Origin is in originAny (session-origin-views
@@ -581,6 +856,22 @@ func (s *SessionService) ForkSession(ctx context.Context, req ForkSessionRequest
 	newSession, err := s.store.ForkSession(req.SessionID, req.FromMessageID, req.Name)
 	if err != nil {
 		return nil, wrapError("session", "ForkSession", err)
+	}
+	// Lineage propagation (session-fidelity C-E1): production stores stamp
+	// the fork themselves; a store that predates lineage columns but still
+	// implements SetParent gets the parent stamped here so the RPC path never
+	// returns an unlinked fork.
+	if newSession != nil && (newSession.ParentSessionID == "" || newSession.ParentKind == "") {
+		if setter, ok := s.store.(interface {
+			SetParent(ctx context.Context, sessionID, parentID, kind string, parentMessageID int64) error
+		}); ok {
+			if err := setter.SetParent(ctx, newSession.ID, req.SessionID, session.ParentKindFork, req.FromMessageID); err != nil {
+				return nil, wrapError("session", "ForkSession", err)
+			}
+			newSession.ParentSessionID = req.SessionID
+			newSession.ParentKind = session.ParentKindFork
+			newSession.ParentMessageID = req.FromMessageID
+		}
 	}
 	return newSession, nil
 }
@@ -751,6 +1042,27 @@ func (s *SessionService) CompactSession(ctx context.Context, req CompactSessionR
 	sess := s.store.Get(req.ID)
 	if sess == nil {
 		return nil, wrapError("session", "CompactSession", ErrNotFound)
+	}
+
+	// C-G2 compaction lock (session-fidelity leaf 07/02): compaction
+	// acquires kind=compaction for the session and refuses while a turn
+	// lease is active (a live turn must never race an out-of-band
+	// compaction). Stores without the lease capability keep the legacy
+	// unguarded path.
+	if leaseStore, ok := s.store.(sessionLeaseStore); ok {
+		if holder, expiresAt, held, lerr := leaseStore.LeaseHeldBy(ctx, sess.ID, session.LeaseKindTurn); lerr != nil {
+			return nil, wrapError("session", "CompactSession", lerr)
+		} else if held {
+			return nil, wrapError("session", "CompactSession", &session.ErrLeaseHeld{
+				Holder:    holder,
+				ExpiresAt: expiresAt,
+			})
+		}
+		rel, lerr := leaseStore.AcquireLease(ctx, sess.ID, session.LeaseKindCompaction, session.ProcessLeaseHolder(), session.DefaultLeaseTTL)
+		if lerr != nil {
+			return nil, wrapError("session", "CompactSession", lerr)
+		}
+		defer rel()
 	}
 
 	// Get current leaf and message count

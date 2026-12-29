@@ -275,6 +275,13 @@ type Server struct {
 	// with empty rows.
 	reviewVerdicts ReviewVerdictProvider
 
+	// toolSchemas supplies content-addressed tool-schema blobs for
+	// GET /api/v1/metrics/toolsets/{hash} (set via WithToolSchemaProvider,
+	// session-fidelity C-C3). When nil the provider falls back to
+	// MetricsService, then the read-only metrics.db handle; unknown hashes
+	// answer 404.
+	toolSchemas ToolSchemaProvider
+
 	// pairing is the optional first-run pairing handshake (WithPairing).
 	// When nil the /api/v1/pair/* routes do not exist and the middleware
 	// chain is byte-identical to the pre-pairing behavior.
@@ -1737,6 +1744,7 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/metrics/live", s.handleLiveMetrics)
 	mux.HandleFunc("GET /api/v1/metrics/historical", s.handleHistoricalMetrics)
 	mux.HandleFunc("GET /api/v1/metrics/reviews", s.handleReviewsMetrics)
+	mux.HandleFunc("GET /api/v1/metrics/toolsets/{hash}", s.handleToolsetGet)
 	mux.HandleFunc("GET /api/v1/metrics/stream", s.handleMetricsStream)
 	mux.HandleFunc("GET /api/v1/metrics/rate-limits", s.handleRateLimitSummary)
 	mux.HandleFunc("GET /api/v1/cluster/metrics", s.handleClusterMetrics)
@@ -1848,6 +1856,8 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/sessions/{id}/branches", s.handleSessionBranches)
 	mux.HandleFunc("POST /api/v1/sessions/{id}/fork", s.handleSessionFork)
 	mux.HandleFunc("GET /api/v1/sessions/{id}/tree", s.handleSessionTree)
+	mux.HandleFunc("GET /api/v1/sessions/{id}/lineage", s.handleSessionLineage)
+	mux.HandleFunc("GET /api/v1/sessions/{id}/export", s.handleSessionExport)
 	mux.HandleFunc("GET /api/v1/sessions/{id}/messages", s.handleSessionMessages)
 	mux.HandleFunc("POST /api/v1/sessions/{id}/compact", s.handleSessionCompact)
 	mux.HandleFunc("GET /api/v1/sessions/{id}/designation", s.handleSessionDesignationGet)
@@ -2006,6 +2016,7 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	// Plan endpoints
 	mux.HandleFunc("GET /api/v1/plans", s.handlePlanList)
 	mux.HandleFunc("GET /api/v1/usage/rollup", s.handleUsageRollup)
+	mux.HandleFunc("GET /api/v1/usage/session/{id}", s.handleUsageSession)
 	mux.HandleFunc("POST /api/v1/plans", s.handlePlanCreate)
 	mux.HandleFunc("GET /api/v1/plans/{id}", s.handlePlanGet)
 	mux.HandleFunc("GET /api/v1/plans/{id}/phases", s.handlePlanPhases)
@@ -3732,15 +3743,15 @@ func (s *Server) mcpToolSessions(args map[string]any) (any, error) {
 		if name == "" {
 			name = "mcp-session"
 		}
-		sess, err := s.mcpServices.SessionStore.Create(name)
+		// C-A2 create surface: one atomic INSERT carries the mcp origin and
+		// the stable name label.
+		sess, err := sessionpkg.CreateSession(context.Background(), s.mcpServices.SessionStore, sessionpkg.CreateParams{
+			Name:                 name,
+			Origin:               sessionpkg.OriginMCP,
+			CreateConversationID: true,
+		})
 		if err != nil {
 			return nil, err
-		}
-		// Creation stamp (session-origin-views leaf 02, C1): rows minted
-		// through the MCP transport carry origin "mcp". Best-effort — a
-		// stamp failure never fails the create the caller asked for.
-		if err := s.mcpServices.SessionStore.SetOrigin(sess.ID, sessionpkg.OriginMCP); err != nil {
-			s.logger.Warn("mcp sessions: origin stamp failed", "session_id", sess.ID, "error", err)
 		}
 		return sess, nil
 	case "attach":

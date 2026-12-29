@@ -64,12 +64,26 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
   bool _tasksLoading = false;
   String? _tasksError;
 
+  // Session usage (C-D4, GET /api/v1/usage/session/{id}): fetched once on
+  // dialog open alongside tasks; failures degrade to a note, never an error.
+  bool _usageLoading = false;
+  String? _usageError;
+  Map<String, dynamic>? _usage;
+
   // C5 dispatch trace (09-cli-affordances D-2 pattern): lazily hydrated on
   // FIRST activation of the trace tab, never eagerly — the dialog must not
   // issue an RPC while the user is only reading the overview.
   bool _traceLoading = false;
   String? _traceError;
   List<Map<String, dynamic>>? _traceRows;
+
+  // Lineage (session-fidelity C-E4): GET /api/v1/sessions/{id}/lineage.
+  // Fetched once on dialog open alongside usage; failures degrade to a
+  // muted note, never an error banner.
+  bool _lineageLoading = false;
+  String? _lineageError;
+  List<Map<String, dynamic>> _lineageAncestors = const [];
+  List<Map<String, dynamic>> _lineageChildren = const [];
 
   @override
   void initState() {
@@ -87,6 +101,8 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_fetchTasks());
+      if (mounted) unawaited(_fetchUsage());
+      if (mounted) unawaited(_fetchLineage());
     });
   }
 
@@ -114,6 +130,100 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
         _tasksError = e.toString();
       });
     }
+  }
+
+  /// Session usage fetch for the overview cost/tokens section (C-D4,
+  /// GET /api/v1/usage/session/{id}). Failures and unknown sessions render
+  /// a note rather than failing the dialog.
+  Future<void> _fetchUsage() async {
+    final sessionId = _sessionId;
+    setState(() {
+      _usageLoading = true;
+      _usageError = null;
+    });
+    final client = ref.read(sdkClientProvider);
+    try {
+      final raw = await client.getUsageSession(sessionId);
+      if (!mounted || sessionId != _sessionId) return;
+      setState(() {
+        _usageLoading = false;
+        _usage = Map<String, dynamic>.from(raw);
+      });
+    } catch (e) {
+      if (!mounted || sessionId != _sessionId) return;
+      setState(() {
+        _usageLoading = false;
+        _usageError = _shortError(e.toString());
+      });
+    }
+  }
+
+  /// Session lineage fetch for the overview Lineage section (C-E4,
+  /// GET /api/v1/sessions/{id}/lineage). Failures degrade to a note.
+  /// C-3 guard: the session id is captured at await entry; late answers
+  /// for a switched session are discarded.
+  Future<void> _fetchLineage() async {
+    final sessionId = _sessionId;
+    setState(() {
+      _lineageLoading = true;
+      _lineageError = null;
+    });
+    final client = ref.read(sdkClientProvider);
+    try {
+      final raw = await client.getSessionLineage(sessionId);
+      List<Map<String, dynamic>> refs(Object? value) {
+        if (value is! List) return const [];
+        return value
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList(growable: false);
+      }
+
+      final ancestors = refs(raw['ancestors']);
+      final children = refs(raw['children']);
+      if (!mounted || sessionId != _sessionId) return;
+      setState(() {
+        _lineageLoading = false;
+        _lineageAncestors = ancestors;
+        _lineageChildren = children;
+      });
+    } catch (e) {
+      if (!mounted || sessionId != _sessionId) return;
+      setState(() {
+        _lineageLoading = false;
+        _lineageError = _shortError(e.toString());
+      });
+    }
+  }
+
+  /// Switch the active session to a lineage ref (parent/child click-through)
+  /// and close the dialog, mirroring the session row tap path
+  /// (`activeSessionProvider`).
+  void _openLineageRef(Map<String, dynamic> refData) {
+    final id = (refData['id'] as String?) ?? '';
+    if (id.isEmpty) return;
+    final now = DateTime.now().toUtc();
+    DateTime parse(Object? raw) {
+      if (raw is String && raw.isNotEmpty) {
+        return DateTime.tryParse(raw)?.toUtc() ?? now;
+      }
+      return now;
+    }
+
+    final name = (refData['name'] as String?) ?? '';
+    final desc = (refData['description'] as String?) ?? '';
+    final session = Session(
+      id: id,
+      title: desc.isNotEmpty ? desc : (name.isNotEmpty ? name : id),
+      description: desc,
+      createdAt: parse(refData['created_at']),
+      lastActivity: refData['last_activity'] == null
+          ? null
+          : parse(refData['last_activity']),
+      parentKind: (refData['parent_kind'] as String?) ?? '',
+    );
+    ref.read(activeSessionProvider.notifier).state = session;
+    Navigator.of(context).pop();
   }
 
   /// One dispatch-trace fetch for this session: the same C5 route the chat
@@ -343,6 +453,10 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
               valueKey: const ValueKey('session-detail-project'),
             ),
           const SizedBox(height: 10),
+          _lineageSection(palette, session),
+          const SizedBox(height: 10),
+          _usageSection(palette),
+          const SizedBox(height: 10),
           // PLANS ARE NOT RE-EMBEDDED (485c9d122 made the plans tab the
           // projects overview): a reference line + an open link, nothing
           // more.
@@ -386,6 +500,241 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
           ),
         ],
       ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Lineage section (session-fidelity C-E4): parent row + children list,
+  // both clickable (switch the active session and close the dialog).
+  // ---------------------------------------------------------------------
+
+  Widget _lineageSection(AppPalette palette, Session session) {
+    Map<String, dynamic>? parentRef;
+    if (_lineageAncestors.isNotEmpty) {
+      parentRef = _lineageAncestors.first;
+    }
+    final parentId = (parentRef?['id'] as String?) ?? session.parentSessionId;
+    final parentName =
+        (parentRef?['name'] as String?) ??
+        (parentRef?['description'] as String?) ??
+        '';
+    final parentKind = session.parentKind.isNotEmpty
+        ? session.parentKind
+        : ((parentRef?['parent_kind'] as String?) ?? '');
+    final hasParent = parentId.isNotEmpty || parentRef != null;
+
+    final children = _lineageChildren;
+    const maxChildren = 6;
+    final shown = children.take(maxChildren).toList(growable: false);
+    final more = children.length - shown.length;
+
+    Widget refRow({
+      required Key key,
+      required String label,
+      required String text,
+      required Map<String, dynamic> refData,
+    }) {
+      return Semantics(
+        button: true,
+        label: label,
+        child: InkWell(
+          key: key,
+          onTap: () => _openLineageRef(refData),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Text(
+              text.toLowerCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10.5, color: palette.primary),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const ValueKey('session-detail-lineage'),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(border: Border.all(color: palette.border)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'lineage',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.6,
+              color: palette.textMuted,
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (_lineageLoading)
+            Text(
+              'loading lineage...',
+              key: const ValueKey('session-detail-lineage-loading'),
+              style: TextStyle(fontSize: 10, color: palette.textMuted),
+            )
+          else if (_lineageError != null)
+            Text(
+              'lineage unavailable',
+              key: const ValueKey('session-detail-lineage-error'),
+              style: TextStyle(
+                fontSize: 10,
+                fontStyle: FontStyle.italic,
+                color: palette.textMuted,
+              ),
+            )
+          else ...[
+            if (hasParent) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 44,
+                    child: Text(
+                      'parent',
+                      style: TextStyle(fontSize: 10, color: palette.textMuted),
+                    ),
+                  ),
+                  Expanded(
+                    child: refRow(
+                      key: const ValueKey('session-detail-lineage-parent'),
+                      label: 'open parent session',
+                      text:
+                          '${parentName.isEmpty ? '' : '$parentName '}'
+                          '$parentId${parentKind.isEmpty ? '' : ' ($parentKind)'}',
+                      refData:
+                          parentRef ??
+                          <String, dynamic>{
+                            'id': parentId,
+                            'parent_kind': parentKind,
+                          },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 44,
+                  child: Text(
+                    'children',
+                    style: TextStyle(fontSize: 10, color: palette.textMuted),
+                  ),
+                ),
+                Expanded(
+                  child: children.isEmpty
+                      ? Text(
+                          'none',
+                          key: const ValueKey(
+                            'session-detail-lineage-children-none',
+                          ),
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: palette.textMuted,
+                          ),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final child in shown)
+                              if ((child['id'] as String? ?? '').isNotEmpty)
+                                refRow(
+                                  key: ValueKey(
+                                    'session-detail-lineage-child-${child['id']}',
+                                  ),
+                                  label: 'open child session',
+                                  text:
+                                      '${((child['name'] as String?) ?? (child['description'] as String?) ?? (child['id'] as String? ?? '')).trim()} '
+                                      '${child['id']}',
+                                  refData: child,
+                                ),
+                            if (more > 0)
+                              Text(
+                                '+$more more',
+                                key: const ValueKey(
+                                  'session-detail-lineage-more',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: palette.textMuted,
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Cost/tokens section: C-D4 GET /api/v1/usage/session/{id} totals.
+  // ---------------------------------------------------------------------
+
+  Widget _usageSection(AppPalette palette) {
+    if (_usageLoading) {
+      return _row(
+        palette,
+        'cost / tokens',
+        'fetching usage...',
+        valueKey: const ValueKey('session-detail-usage-loading'),
+      );
+    }
+    if (_usageError != null) {
+      return _row(
+        palette,
+        'cost / tokens',
+        'usage unavailable',
+        valueKey: const ValueKey('session-detail-usage-error'),
+      );
+    }
+    final usage = _usage;
+    final totals = usage?['totals'];
+    if (totals is! Map) {
+      return _row(
+        palette,
+        'cost / tokens',
+        'not reported',
+        valueKey: const ValueKey('session-detail-usage-empty'),
+      );
+    }
+    final cost = totals['cost_usd'];
+    final costText = cost is num ? '\$${cost.toStringAsFixed(2)}' : '\$0.00';
+    String count(String key) => '${totals[key] ?? 0}';
+    return Column(
+      key: const ValueKey('session-detail-usage'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _row(
+          palette,
+          'cost / tokens',
+          costText,
+          valueKey: const ValueKey('session-detail-usage-cost'),
+        ),
+        _row(
+          palette,
+          'tokens in',
+          count('input_tokens'),
+          valueKey: const ValueKey('session-detail-usage-input'),
+        ),
+        _row(
+          palette,
+          'tokens out',
+          count('output_tokens'),
+          valueKey: const ValueKey('session-detail-usage-output'),
+        ),
+        _row(palette, 'cached tokens', count('cached_tokens')),
+        _row(palette, 'reasoning tokens', count('reasoning_tokens')),
+        _row(palette, 'calls', count('calls')),
+      ],
     );
   }
 

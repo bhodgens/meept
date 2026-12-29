@@ -25,11 +25,10 @@ func (pm *ProjectManager) ListBranches(ctx context.Context, id string) ([]*Branc
 	}
 
 	// Get current branch
-	currentBranch, _ := pm.gitOutput(ctx, p.LocalPath, "rev-parse", "--abbrev-ref", "HEAD")
-	currentBranch = strings.TrimSpace(currentBranch)
+	currentBranch := pm.currentBranch(ctx, p.LocalPath)
 
-	// Check for detached HEAD
-	isDetached := currentBranch == "HEAD"
+	// Check for detached HEAD (symbolic-ref --short HEAD fails -> "")
+	isDetached := currentBranch == ""
 
 	// Get all branches (local and remote-tracking)
 	output, err := pm.gitOutput(ctx, p.LocalPath, "branch", "-a")
@@ -95,8 +94,11 @@ func (pm *ProjectManager) CheckoutBranch(ctx context.Context, id, branch string)
 		return fmt.Errorf("git checkout: %w", err)
 	}
 
-	// Update project branch
+	// Update project branch (and fill git_root for legacy rows).
 	p.Branch = branch
+	if p.GitRoot == "" {
+		p.GitRoot = p.LocalPath
+	}
 	p.UpdatedAt = pm.now()
 	return pm.store.UpdateProject(ctx, p)
 }

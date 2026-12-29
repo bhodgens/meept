@@ -98,18 +98,17 @@ func (h *AgentHandler) getOrCreateSession(chatID int64) string {
 		return sid
 	}
 
-	// Create a new session via the store
-	sess, err := h.sessionMgr.Create(fmt.Sprintf("telegram-%d", chatID))
+	// Create a new session via the atomic C-A2 path (single INSERT with the
+	// telegram origin and the stable name label).
+	sess, err := session.CreateSession(context.Background(), h.sessionMgr, session.CreateParams{
+		Name:                 fmt.Sprintf("telegram-%d", chatID),
+		Origin:               session.OriginTelegram,
+		CreateConversationID: true,
+	})
 	if err != nil {
 		h.mu.Unlock()
 		h.logger.Error("failed to create session", "error", err, "chat_id", chatID)
 		return ""
-	}
-	// Creation stamp (session-origin-views leaf 02, C1): minted here,
-	// so no existing row's origin is ever overwritten. Best-effort — a
-	// stamp failure never drops the telegram session.
-	if err := h.sessionMgr.SetOrigin(sess.ID, session.OriginTelegram); err != nil {
-		h.logger.Warn("failed to stamp telegram session origin", "session_id", sess.ID, "error", err)
 	}
 
 	h.sessions[chatID] = sess.ConversationID

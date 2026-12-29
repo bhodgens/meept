@@ -248,6 +248,24 @@ func (a sessionStoreAdapter) Create(name string) (voice.SessionHandle, error) {
 	return voice.SessionHandle{ID: sess.ID, ConversationID: sess.ConversationID}, nil
 }
 
+// CreateSession implements the voice atomic-create capability (C-A2): the
+// final session Name and creation Origin land in ONE session.CreateParams
+// INSERT, so the binding never renames or stamps after the fact.
+func (a sessionStoreAdapter) CreateSession(name, origin string) (voice.SessionHandle, error) {
+	sess, err := session.CreateSession(context.Background(), a.store, session.CreateParams{
+		Name:                 name,
+		Origin:               origin,
+		CreateConversationID: true,
+	})
+	if err != nil {
+		return voice.SessionHandle{}, err
+	}
+	if sess == nil {
+		return voice.SessionHandle{}, fmt.Errorf("voice session adapter: create %q returned nil session", name)
+	}
+	return voice.SessionHandle{ID: sess.ID, ConversationID: sess.ConversationID}, nil
+}
+
 // List implements voice.SessionStore.
 func (a sessionStoreAdapter) List() ([]voice.NamedSession, error) {
 	sessions, err := a.store.List()
@@ -942,6 +960,9 @@ func (r *loopTurnRunner) Run(ctx context.Context, sess voice.SessionHandle, prom
 	// spoken text's reasoning is what gets retained).
 	sink := &agent.ReasoningSink{}
 	turnCtx := agent.WithReasoningSink(agent.WithVoiceClockStamp(ctx, stamp), sink)
+	// Call attribution (session-fidelity C-D1): the voice turn's LLM calls
+	// carry the bound session's canonical id and employee agent id.
+	turnCtx = withVoiceCallScope(turnCtx, sess.ID, sess.ConversationID, employeeID)
 	// LLM->TTS sentence streaming (branch 02, CT5/CT6): when stream_reply
 	// resolves on for this call, arm a FRESH per-turn StreamSink on the
 	// per-session clone BEFORE RunOnce and clear it AFTER (deferred, even on

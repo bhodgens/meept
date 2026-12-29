@@ -98,6 +98,11 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
   List<Task>? _sessionTasks;
   int _sessionTasksGen = 0;
 
+  /// "include lineage" toggle (session-fidelity C-E4): when true the
+  /// session-scoped task fetches send `include_lineage=true`, widening the
+  /// task list to tasks linked to any ancestor session.
+  bool _includeLineage = false;
+
   @override
   void initState() {
     super.initState();
@@ -146,7 +151,10 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     final merged = <String, Task>{};
     for (final id in ids) {
       try {
-        final raw = await client.listTasks(sessionId: id);
+        final raw = await client.listTasks(
+          sessionId: id,
+          includeLineage: _includeLineage,
+        );
         for (final m in raw) {
           final t = Task.fromJson(m);
           merged.putIfAbsent(t.id, () => t);
@@ -313,34 +321,99 @@ class _DrawerTasksTabBodyState extends ConsumerState<DrawerTasksTabBody> {
     // Tree pane: no open task pane to refresh (cancels any live poll).
     _stopLiveRefresh();
 
+    final lineageToggle = _includeLineageToggle();
+
     if (tasks.isEmpty) {
-      return Text(
-        sessionId == null || sessionId.isEmpty
-            ? 'no active session'
-            : 'no tasks on this session',
-        key: const ValueKey('drawer-tasks-empty'),
-        style: CyberpunkTypography.bodySmall.copyWith(
-          color: palette.textMuted,
-          fontSize: 11,
-        ),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          lineageToggle,
+          const SizedBox(height: 6),
+          Text(
+            sessionId == null || sessionId.isEmpty
+                ? 'no active session'
+                : 'no tasks on this session',
+            key: const ValueKey('drawer-tasks-empty'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: palette.textMuted,
+              fontSize: 11,
+            ),
+          ),
+        ],
       );
     }
 
-    return _TreePane(
-      key: const ValueKey('drawer-tasks-body'),
-      tasks: tasks,
-      plans: plans,
-      stepsByTask: _phaseStepsCache,
-      selectedTaskId: _selectedTaskId,
-      rowFocusNodes: _taskRowFocusNodes,
-      onOpenTask: (task) {
-        setState(() {
-          _nav.add('task:${task.id}');
-        });
-        // Opening a task always fetches fresh steps (deduped in-flight) so a
-        // prefetched or earlier snapshot can never freeze a running step.
-        unawaited(_loadSteps(task.id, force: true));
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        lineageToggle,
+        const SizedBox(height: 6),
+        _TreePane(
+          key: const ValueKey('drawer-tasks-body'),
+          tasks: tasks,
+          plans: plans,
+          stepsByTask: _phaseStepsCache,
+          selectedTaskId: _selectedTaskId,
+          rowFocusNodes: _taskRowFocusNodes,
+          onOpenTask: (task) {
+            setState(() {
+              _nav.add('task:${task.id}');
+            });
+            // Opening a task always fetches fresh steps (deduped in-flight) so a
+            // prefetched or earlier snapshot can never freeze a running step.
+            unawaited(_loadSteps(task.id, force: true));
+          },
+        ),
+      ],
+    );
+  }
+
+  /// "include lineage" checkbox row: toggling flips the flag and refetches
+  /// the session-scoped task list with `include_lineage=true`.
+  Widget _includeLineageToggle() {
+    final palette = CyberpunkColors.active;
+    return Semantics(
+      button: true,
+      toggled: _includeLineage,
+      label: 'include lineage',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: const ValueKey('drawer-tasks-include-lineage'),
+          onTap: () {
+            setState(() {
+              _includeLineage = !_includeLineage;
+            });
+            unawaited(_loadSessionTasks());
+          },
+          borderRadius: BorderRadius.circular(4),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  _includeLineage
+                      ? Icons.check_box
+                      : Icons.check_box_outline_blank,
+                  size: 14,
+                  color: _includeLineage ? palette.primary : palette.textMuted,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'include lineage',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: _includeLineage
+                        ? palette.primary
+                        : palette.textMuted,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1199,12 +1272,11 @@ class _StatusGlyph extends StatelessWidget {
         s == 'testing' ||
         s == 'running' ||
         s == 'scheduled') {
+      // Static glyph (not an indeterminate spinner): the drawer renders many
+      // task rows at once and a perpetual animation keeps every
+      // pumpAndSettle-based widget test (and the compositor) busy.
       color = palette.warning;
-      icon = SizedBox(
-        width: 11,
-        height: 11,
-        child: CircularProgressIndicator(strokeWidth: 1.6, color: color),
-      );
+      icon = Icon(Icons.autorenew, size: 13, color: color);
     } else if (s == 'awaiting_approval' || s == 'reviewing') {
       color = palette.primary;
       icon = Icon(Icons.lock_outline, size: 12, color: color);
@@ -1521,14 +1593,32 @@ class _InspectorStepRow extends StatelessWidget {
                 _StatusGlyph(state: step.status),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text(
-                    step.description.toLowerCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: palette.textPrimary,
-                      fontSize: 11,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        step.description.toLowerCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          color: palette.textPrimary,
+                          fontSize: 11,
+                        ),
+                      ),
+                      if (_stepProvenance(step).isNotEmpty)
+                        Text(
+                          _stepProvenance(step),
+                          key: ValueKey('drawer-step-provenance-${step.id}'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: CyberpunkTypography.bodySmall.copyWith(
+                            color: palette.textMuted,
+                            fontSize: 9,
+                            fontFamily: 'monospace',
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 if ((step.agentId ?? '').isNotEmpty) ...[
@@ -1566,6 +1656,17 @@ class _InspectorStepRow extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// Compact step provenance (session-fidelity C-E2/C-E4): the step's
+  /// owning session id and conversation id, when present on the wire.
+  static String _stepProvenance(TaskStepDetail step) {
+    final parts = <String>[
+      if ((step.sessionId ?? '').isNotEmpty) 'session ${step.sessionId}',
+      if ((step.conversationId ?? '').isNotEmpty)
+        'conversation ${step.conversationId}',
+    ];
+    return parts.join(' · ');
   }
 }
 
@@ -1901,6 +2002,8 @@ class _StepDetailPaneState extends ConsumerState<_StepDetailPane> {
             ('state', step.status),
             ('tokens', '${step.tokenUsage}'),
             ('duration', durationLabel),
+            ('session', step.sessionId ?? '-'),
+            ('conversation', step.conversationId ?? '-'),
           ],
         ),
         // review verdict + reason

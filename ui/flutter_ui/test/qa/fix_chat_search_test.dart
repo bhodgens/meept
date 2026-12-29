@@ -287,8 +287,10 @@ class _SearchRouteSdkClient extends SdkApiClient {
       SemanticSearchResults(results: results, mode: 'semantic', err: '');
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async =>
-      tasks;
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async => tasks;
 
   @override
   Future<Map<String, dynamic>> getTask(String id) async =>

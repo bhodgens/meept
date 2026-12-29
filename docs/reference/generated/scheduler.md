@@ -143,6 +143,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func \(j \*SecurityJob\) Execute\(ctx context.Context\) error](<#SecurityJob.Execute>)
 - [type SecurityJobConfig](<#SecurityJobConfig>)
 - [type SecurityScanner](<#SecurityScanner>)
+- [type SessionCompleter](<#SessionCompleter>)
 - [type SessionMinter](<#SessionMinter>)
 - [type ShellCommandGuard](<#ShellCommandGuard>)
 - [type ShellJob](<#ShellJob>)
@@ -1583,6 +1584,15 @@ SecurityScanner is the interface for security scanning operations.
 
 	type SecurityScanner interface {
 	    ScanAll(ctx context.Context) ([]SecurityIssue, error)
+	}
+
+<a name="SessionCompleter"></a>
+## type SessionCompleter
+
+SessionCompleter is the optional C\-G1 capability a minter may implement: close a per\-run minted session with end\_reason=cron\_complete once its scheduled delivery has completed. Minters without it keep the prior bookkeeping\-only behavior \(type assertion at the call site\).
+
+	type SessionCompleter interface {
+	    CompleteSession(ctx context.Context, sessionID string) error
 	}
 
 <a name="SessionMinter"></a>

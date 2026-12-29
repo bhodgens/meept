@@ -231,9 +231,10 @@ class _SeededClient extends SdkApiClient {
   void seed(List<Task> tasks) => _tasks = tasks;
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async => [
-    for (final t in _tasks) t.toJson(),
-  ];
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async => [for (final t in _tasks) t.toJson()];
 
   @override
   Future<Map<String, dynamic>> getDispatchTrace(String sessionId) async => {

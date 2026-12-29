@@ -2236,6 +2236,40 @@ func TestChatModel_TaskGateResolvedRemovesCard(t *testing.T) {
 	}
 }
 
+// TestChatModel_SessionLoadFiltersToolIterations pins the C-C2 display
+// rule on the TUI chat surface: tool_iteration rows (and non-message rows /
+// non-bubble roles) loaded from session.messages.get never become bubbles,
+// while user and final assistant "message" rows render in order. Trace/tasks
+// read the full row set from the server, not through this loader.
+func TestChatModel_SessionLoadFiltersToolIterations(t *testing.T) {
+	m := newTestChatModel()
+	m.sessionID = "sess-1"
+	m.sessionMessages["sess-1"] = []ChatMessage{}
+
+	m.Update(SessionMessagesLoadedMsg{
+		SessionID: "sess-1",
+		Messages: []types.SessionMessage{
+			{ID: 1, Role: RoleUser, Content: "clean the tmp dir", EntryType: "message"},
+			{ID: 2, Role: RoleAssistant, Content: "first check", EntryType: "tool_iteration"},
+			{ID: 3, Role: RoleAssistant, Content: "second check", EntryType: "tool_iteration"},
+			{ID: 4, Role: RoleAssistant, Content: "done, cleaned /tmp/x", EntryType: "message"},
+			{ID: 5, Role: RoleSystem, Content: "system notice", EntryType: "message"},
+			{ID: 6, Role: RoleAssistant, Content: `{"summary":"s"}`, EntryType: "compaction"},
+		},
+	})
+
+	msgs := m.sessionMessages["sess-1"]
+	if len(msgs) != 2 {
+		t.Fatalf("chat surface loaded %d bubbles, want 2 (user + final assistant); got %+v", len(msgs), msgs)
+	}
+	if msgs[0].Role != RoleUser || msgs[0].Content != "clean the tmp dir" {
+		t.Errorf("bubble[0] = %+v, want user question", msgs[0])
+	}
+	if msgs[1].Role != RoleAssistant || msgs[1].Content != "done, cleaned /tmp/x" {
+		t.Errorf("bubble[1] = %+v, want final assistant reply", msgs[1])
+	}
+}
+
 // TestChatModel_TaskGateResolvedForeignCardUntouched: a resolution for a
 // different task must leave this card pending.
 func TestChatModel_TaskGateResolvedForeignCardUntouched(t *testing.T) {

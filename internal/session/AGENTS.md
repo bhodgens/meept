@@ -132,10 +132,13 @@ the marker. `Store.UpdateDescriptionAuto` is the AUTO-NAMER lane
 guard is ONE statement (`WHERE description_user_set = 0`), so a rename
 landing between an auto-namer's read and write can never be clobbered;
 it returns `(false, nil)` when the rename is preserved and still errors
-on a missing session. Auto namers keep updating `Name` on renamed
-sessions, and when the description write is skipped they report/publish
-the USER's description (never the generated text) so live title events
-and RPC responses cannot visually revert a rename. The agent loop's
+on a missing session. Auto namers write `Description` ONLY: they NEVER write `Name` (contract C-A2
+supersedes the prior "auto namers keep updating Name on renamed sessions"
+behavior; dated contract-delta note added 2026-12-28). `Name` is a stable
+label/slug set at create or by internal labels (voice:/delegate:/fork of).
+When the description write is skipped they report/publish the USER's
+description (never the generated text) so live title events and RPC
+responses cannot visually revert a rename. The agent loop's
 periodic `triggerTitleRefresh` publishes only (no store write) and
 applies the same user-description substitution to its event payload.
 Clients additionally re-check for an intervening rename before painting

@@ -208,6 +208,10 @@ func finalizeLoadedConfig(cfg *Config) (*Config, error) {
 	if err := ValidateSessionsAutoProject(&cfg.Session); err != nil {
 		return nil, err
 	}
+	NormalizeSessionAgingDefaults(&cfg.Session.Aging)
+	if err := ValidateSessionAging(&cfg.Session); err != nil {
+		return nil, err
+	}
 
 	// Normalize the decision-log knob (agent-groups branch-01 leaf 02:
 	// empty or invalid security.groups.decision_log_level -> "deny-warn").
@@ -393,6 +397,18 @@ func LoadJSON5Config(path string) (*Config, error) {
 	// ~ expansion, relative rejection) at the load boundary so every
 	// consumer sees an absolute path (evolver plan-sink leaf 01).
 	if err := NormalizeEvolverDefaults(&cfg.Skills.Evolver); err != nil {
+		return nil, err
+	}
+
+	// [session.aging] load-boundary normalization + validation
+	// (session-fidelity C-H3): zero knobs take documented defaults, negatives
+	// and grace_days >= cold_grace_days error the load.
+	NormalizeSessionsAutoProject(&cfg.Session)
+	if err := ValidateSessionsAutoProject(&cfg.Session); err != nil {
+		return nil, err
+	}
+	NormalizeSessionAgingDefaults(&cfg.Session.Aging)
+	if err := ValidateSessionAging(&cfg.Session); err != nil {
 		return nil, err
 	}
 
@@ -597,6 +613,7 @@ func expandConfigPaths(cfg *Config) {
 	cfg.Daemon.SocketPath = expandPath(cfg.Daemon.SocketPath)
 	cfg.Daemon.PIDFile = expandPath(cfg.Daemon.PIDFile)
 	cfg.Daemon.DataDir = expandPath(cfg.Daemon.DataDir)
+	cfg.Session.Aging.ArchiveDir = expandPath(cfg.Session.Aging.ArchiveDir)
 	cfg.Memory.DataDir = expandPath(cfg.Memory.DataDir)
 	cfg.Memory.Knowledge.IngestDir = expandPath(cfg.Memory.Knowledge.IngestDir)
 	// CodeDirs is a slice; expand each entry like the other path slices below.

@@ -128,7 +128,10 @@ class _PlansStubClient extends SdkApiClient {
   };
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async {
     tasksCalls++;
     return tasks;
   }
@@ -174,7 +177,10 @@ class _TwoProjectClient extends _PlansStubClient {
 /// awaiting_approval gate.
 class _RetryTasksClient extends _PlansStubClient {
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async {
     tasksCalls++;
     if (tasksCalls == 1) throw _verboseFailure();
     return [

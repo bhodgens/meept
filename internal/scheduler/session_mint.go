@@ -26,3 +26,11 @@ type MintOptions struct {
 type SessionMinter interface {
 	MintSession(ctx context.Context, opts MintOptions) (sessionID string, err error)
 }
+
+// SessionCompleter is the optional C-G1 capability a minter may implement:
+// close a per-run minted session with end_reason=cron_complete once its
+// scheduled delivery has completed. Minters without it keep the prior
+// bookkeeping-only behavior (type assertion at the call site).
+type SessionCompleter interface {
+	CompleteSession(ctx context.Context, sessionID string) error
+}

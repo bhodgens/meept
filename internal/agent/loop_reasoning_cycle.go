@@ -8,6 +8,7 @@ import (
 
 	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/shadow"
 )
 
 // reasoningCycle runs the main reasoning loop with tool execution.
@@ -79,6 +80,19 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 	l.mu.RUnlock()
 
 	for iteration := 1; iteration <= l.config.MaxIterations; iteration++ {
+		// C-G2 turn lease heartbeat: renew the ctx-carried durable turn
+		// lease once per iteration. No lease in ctx (non-chat turns,
+		// lease-less stores) returns nil immediately. A renewal failure
+		// means the lease was lost to expiry + takeover; abort rather
+		// than keep running against a holder that may have taken over.
+		if err := renewTurnLeaseFromContext(ctx); err != nil {
+			l.logger.Warn("turn lease renewal failed; aborting turn",
+				"iteration", iteration,
+				"conversation", conversationID,
+				"error", err,
+			)
+			return "", fmt.Errorf("turn lease lost: %w", err)
+		}
 		// Reset per-iteration tracking
 		hadToolCalls = false
 		toolCallCount = 0
@@ -197,6 +211,15 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			tools = conv.StabilizeToolPrefix(tools)
 			if conv.PrefixChanged() {
 				l.logger.Debug("prefix cache invalidated", "hash", conv.GetCachePrefixHash())
+			}
+		}
+
+		// Toolset provenance for shadow-training capture (C-C4): the exact
+		// sha256 hash the call records for the toolset this iteration offers.
+		iterationToolsetHash := ""
+		if !inWarningZone && len(tools) > 0 {
+			if h, n := llm.EffectiveToolsetProvenance([]llm.ChatOption{llm.WithTools(tools)}); n > 0 {
+				iterationToolsetHash = h
 			}
 		}
 
@@ -322,7 +345,7 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		// intentionally forces one prefix break at the NEXT iteration
 		// (blocks append; tail shrinks from the front). Flag-off /
 		// nil-lane: returns immediately, byte-identical.
-		l.progressiveTick(ctx, conv, l.SessionID())
+		l.progressiveTickWithLease(ctx, conv, l.SessionID())
 
 		// Prefill retry (2026-09-24 8B prose-answer investigation): the
 		// unbacked-claims nudge stashes a prefill when the model declines
@@ -610,9 +633,13 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		if frozenMode {
 			chatOpts = append(chatOpts, llm.WithFrozenPrompt(true))
 		}
-		// In warning zone, don't send tools so the LLM produces a final text response
-		if len(tools) > 0 && !inWarningZone {
-			chatOpts = append(chatOpts, llm.WithTools(tools))
+		// In warning zone, don't send tools so the LLM produces a final text response.
+		// toolsetChatOptions is the single send point for tool declarations: it
+		// attaches WithTools (stamping the toolset provenance hash/count for
+		// session-fidelity C-C3) only when tools are actually offered, so a
+		// warning-zone/empty turn records hash "" / count 0 and stores no blob.
+		if opts := l.toolsetChatOptions(tools, inWarningZone); len(opts) > 0 {
+			chatOpts = append(chatOpts, opts...)
 			// Executor turns must ACT, not narrate. With tools present and the
 			// endpoint opted in (models.json5 tool_choice: "required"), ask for
 			// a tool call instead of letting the model answer in prose.
@@ -1092,6 +1119,17 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			sink.Capture(response.Reasoning)
 		}
 
+		// Per-iteration persistence seam (session-fidelity C-C2): remember
+		// this response's separate-channel reasoning + response clock for the
+		// assistant message about to be appended, so turn persistence can
+		// stamp the iteration/final row. Tool-call responses record at the
+		// AddAssistantMessageWithToolCalls site (after duplicate-search
+		// rollback can pop earlier messages and shift the ordinal); non-tool
+		// responses record here, where the single assistant append follows.
+		if !response.HasToolCalls() {
+			recordAssistantTurnMeta(conv, response)
+		}
+
 		// Case 1: LLM returned tool calls
 		if response.HasToolCalls() {
 			// Voice final-reply gate (V1): this iteration produced tool
@@ -1152,6 +1190,7 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			}
 
 			// Add assistant message with tool calls
+			recordAssistantTurnMeta(conv, response)
 			conv.AddAssistantMessageWithToolCalls(response.Content, response.ToolCalls)
 
 			// Publish agent action event
@@ -1165,7 +1204,7 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 				}
 				routingPath := l.deriveRoutingPath()
 				l.wg.Add(1)
-				go func(convID string, msgs []llm.ChatMessage, resp *llm.Response, mid, route string) { //nolint:gosec // G118: goroutine intentionally outlives request context — background shadow-training capture after the turn's ctx is cancelled
+				go func(convID string, msgs []llm.ChatMessage, resp *llm.Response, mid, route, toolsetHash string) { //nolint:gosec // G118: goroutine intentionally outlives request context — background shadow-training capture after the turn's ctx is cancelled
 					defer l.wg.Done()
 					defer func() {
 						if r := recover(); r != nil {
@@ -1179,8 +1218,9 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 						resp,
 						mid,
 						route,
+						shadow.WithCaptureToolsetHash(toolsetHash),
 					)
-				}(conversationID, messages, response, modelID, routingPath)
+				}(conversationID, messages, response, modelID, routingPath, iterationToolsetHash)
 			}
 
 			// Build tool names for progress
@@ -1927,7 +1967,7 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 			// when the loop returns, but shadow capture is best-effort and
 			// should outlive the request (S1-9).
 			l.wg.Add(1)
-			go func(convID string, msgs []llm.ChatMessage, resp *llm.Response, mid, route string) { //nolint:gosec // G118: goroutine intentionally outlives request context — background shadow-training capture after the turn's ctx is cancelled
+			go func(convID string, msgs []llm.ChatMessage, resp *llm.Response, mid, route, toolsetHash string) { //nolint:gosec // G118: goroutine intentionally outlives request context — background shadow-training capture after the turn's ctx is cancelled
 				defer l.wg.Done()
 				defer func() {
 					if r := recover(); r != nil {
@@ -1940,8 +1980,9 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 					resp,
 					mid,
 					route,
+					shadow.WithCaptureToolsetHash(toolsetHash),
 				)
-			}(conversationID, messages, response, modelID, routingPath)
+			}(conversationID, messages, response, modelID, routingPath, iterationToolsetHash)
 		}
 
 		l.safeTransition(StateGeneratingResponse, "generating_response", map[string]any{"iteration": iteration})

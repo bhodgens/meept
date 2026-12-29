@@ -124,10 +124,10 @@ In-session review; stage exact files; commit; branch Integration Test Plan; docs
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-verify-tests.md | PENDING | 0 | |
-| 01-session-verify-core.md | PENDING | 0 | |
-| 02-verify-cli-rpc.md | PENDING | 0 | |
-| 03-task-evidence-surface.md | PENDING | 0 | |
+| 00T-verify-tests.md | COMPLETE | 1 | landed on plan/session-fidelity |
+| 01-session-verify-core.md | COMPLETE | 1 | landed on plan/session-fidelity |
+| 02-verify-cli-rpc.md | COMPLETE | 1 | landed on plan/session-fidelity |
+| 03-task-evidence-surface.md | COMPLETE | 1 | landed on plan/session-fidelity |
 
 ## Execution Budgets
 
@@ -155,9 +155,9 @@ Test leaf: 00T-verify-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F7a | VerifyStore detects all 17 finding codes | C-F1 | TestVerifyEachCode (table-driven) | n/a | PENDING |
-| F7b | CLI verify + --json + exit codes + --fix safe set; RPC session.verify | C-F2 | CLI tests, RPC test | e2e verify suite | PENDING |
-| F7c | task get evidence/verdict/block reason display | C-F3 | CLI test + wire test | n/a | PENDING |
+| F7a | VerifyStore detects all 17 finding codes | C-F1 | TestVerifyEachCode (table-driven) | n/a | VALIDATED |
+| F7b | CLI verify + --json + exit codes + --fix safe set; RPC session.verify | C-F2 | CLI tests, RPC test | e2e verify suite | VALIDATED |
+| F7c | task get evidence/verdict/block reason display | C-F3 | CLI test + wire test | n/a | VALIDATED |
 
 Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty at authoring).
 

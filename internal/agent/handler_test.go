@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -2035,4 +2037,54 @@ func isWorkersMuCall(n ast.Node, method string) bool {
 	}
 	inner, ok := sel.X.(*ast.SelectorExpr)
 	return ok && inner.Sel.Name == "workersMu"
+}
+
+// leaseRenewFake satisfies the optional C-G2 sessionLeaseStore capability and
+// records RenewLease calls for the per-iteration renewal pin.
+type leaseRenewFake struct {
+	calls []string
+	err   error
+}
+
+func (f *leaseRenewFake) AcquireLease(context.Context, string, string, string, time.Duration) (session.ReleaseFunc, error) {
+	return func() {}, nil
+}
+
+func (f *leaseRenewFake) LeaseHeldBy(context.Context, string, string) (string, time.Time, bool, error) {
+	return "", time.Time{}, false, nil
+}
+
+func (f *leaseRenewFake) RenewLease(_ context.Context, sessionID, kind, holder string, _ time.Duration) error {
+	f.calls = append(f.calls, sessionID+"|"+kind+"|"+holder)
+	return f.err
+}
+
+func TestLeaseTurnRenewFromContext(t *testing.T) {
+	if err := renewTurnLeaseFromContext(context.Background()); err != nil {
+		t.Fatalf("renew without renewer = %v, want nil", err)
+	}
+
+	fake := &leaseRenewFake{}
+	ctx := withTurnLeaseRenewer(context.Background(), &turnLeaseRenewer{
+		store:     fake,
+		sessionID: "session-lease-1",
+		holder:    "4321:inst-x",
+		ttl:       session.DefaultLeaseTTL,
+	})
+	if err := renewTurnLeaseFromContext(ctx); err != nil {
+		t.Fatalf("renew with renewer = %v", err)
+	}
+	if len(fake.calls) != 1 || fake.calls[0] != "session-lease-1|turn|4321:inst-x" {
+		t.Fatalf("RenewLease calls = %v, want one turn renewal for session-lease-1", fake.calls)
+	}
+
+	fake.err = session.ErrLeaseNotHeld
+	if err := renewTurnLeaseFromContext(ctx); !errors.Is(err, session.ErrLeaseNotHeld) {
+		t.Fatalf("renew error = %v, want ErrLeaseNotHeld propagated", err)
+	}
+
+	holder := session.ProcessLeaseHolder()
+	if !strings.Contains(holder, ":") || !strings.Contains(holder, strconv.Itoa(os.Getpid())) {
+		t.Errorf("ProcessLeaseHolder() = %q, want <pid>:<instance>", holder)
+	}
 }

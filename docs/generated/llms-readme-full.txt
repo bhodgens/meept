@@ -74,6 +74,7 @@ Source: https://github.com/bhodgens/meept
   - Agent Groups: Policy Binding Layer
   - Agent Lateral Interrogation Howto
   - Multi-Agent Orchestration
+  - Session Archive
   - Auditlog
   - OAuth Device-Code Providers
   - backfill-evolver-plans
@@ -1681,7 +1682,7 @@ Meept continuously improves its own model quality and skill coverage through fou
 
 #### Shadow Training (Model Improvement)
 
-Production LLM traffic is shadowed against a teacher model (typically a stronger cloud model). Preference pairs are captured and exported as training data for an external fine-tuning sidecar — the platform itself never trains. Trained adapters can be activated through an eval gate (minimum score and record count) and, when hot-swap is enabled, swapped into the serving loop by explicit operator action; there is no in-platform training loop and no automatic retrain-serve cycle.
+Production LLM traffic is shadowed against a teacher model (typically a stronger cloud model). Preference pairs are captured and exported as training data for an external fine-tuning sidecar — the platform itself never trains. Captured records carry the full trajectory in schema v2 (message reasoning, structured tool calls with per-call id/name/arguments/result/seq, and the toolset hash linking to the captured tool schema), and all export formats (`jsonl`, `dpo`, `openai`, `alpaca`) preserve those fields; legacy v1 rows still export. Trained adapters can be activated through an eval gate (minimum score and record count) and, when hot-swap is enabled, swapped into the serving loop by explicit operator action; there is no in-platform training loop and no automatic retrain-serve cycle.
 
 **Location:** `internal/shadow/`
 **Config:** `[shadow]` block in `meept.json5`
@@ -19432,6 +19433,162 @@ workdir for inspection.
 
 ---
 
+## Session Archive
+
+> Source: `workflows/archive.md`
+
+## Overview
+
+Monthly time-series aging of `sessions.db` (`internal/session/archive/`,
+session-fidelity C-H1 / master GC10). Hot `sessions.db` keeps recent
+sessions; older whole-session aggregates move into monthly archive files
+`sessions-YYYYMM.db` under the archive directory (default
+`<data_dir>/archive`, overridable later by `session.aging.archive_dir`).
+
+The bucket is the UTC month of the session's `last_activity`. Archive files
+are immutable except during rollover copy, thaw move-back, and crash
+recovery; readers open them read-only.
+
+## Archive format
+
+- Created by `session.MigrateDB(db, embeddingDim)` so the schema is identical
+  to the hot store (`internal/session/store_sqlite.go` migrate DDL), including
+  FTS5 (`session_messages_fts`, `session_messages_fts_trigram`), vec0
+  (`session_message_vectors`), threads, designation history, projection
+  cache, message edges, child descriptors, and turn leases.
+- `archive_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)` carries
+  `embedding_dim`, `format_version`, `created_at`, and `source`. Opening an
+  existing archive asserts `embedding_dim` equals the hot store's dimension
+  and `format_version` is supported; schema parity with hot is checked and an
+  older archive is brought forward with the additive migrate DDL first.
+- `internal/session/archive/archive_file.go` owns archive open/create,
+  metadata stamping/validation, and the schema parity guard.
+
+## Ledger and crash safety
+
+The hot store carries `session_rollover_ledger`:
+
+```sql
+CREATE TABLE session_rollover_ledger (
+  session_id TEXT PRIMARY KEY,
+  archive_file TEXT NOT NULL,
+  state TEXT NOT NULL,               -- committing | done | thawing
+  message_id_map_json TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+```
+
+States: `committing` (archive copy committed, hot rows pending delete),
+`done` (hot deleted; session archive-resident), `thawing` (hot copy
+committed, archive rows pending delete; the ledger row is deleted when the
+thaw completes). Timestamps use the fixed-width `migrate.IsoTime` vocabulary.
+A ledger row exists only for archive-resident sessions except during an
+in-flight transition.
+
+## Eligibility
+
+`Manager.Eligible(ctx, RolloverOptions{SessionIDs})` selects:
+
+```
+(archived = 1 AND last_activity < now - grace_days)   -- default 45 days
+OR (last_activity < now - cold_grace_days)           -- default 365 days
+```
+
+Excluded: sessions whose `last_activity` falls in the current UTC month
+bucket, sessions with attached clients (`attached_clients != '[]'`), the
+foreground session, sessions with a live turn/compaction lease
+(`session_turn_leases`, or the `Options.LeaseActive` callback), sessions with
+a parked turn (the `Options.ParkedTurns` callback over parks.db), and
+sessions referenced by `child_descriptors` rows (parent or session id).
+Non-empty `SessionIDs` narrows the scan to the named candidates while still
+applying every rule.
+
+## Rollover
+
+`RolloverOptions{DryRun, SessionIDs}`; empty `SessionIDs` scans all eligible
+sessions. `RolloverReport{Rolled, Skipped, Archives, Bytes}` (JSON keys
+`rolled`, `skipped`, `archives`, `bytes_archived`).
+
+Per session, in order:
+
+1. Insert the ledger row with state `committing` (claim; an existing row
+   claims the session and skips the duplicate).
+2. One archive transaction copies the aggregate with explicit,
+   schema-intersected column lists (`PRAGMA table_info` intersection, never
+   `SELECT *`): `sessions`, `session_messages`, `session_tool_calls`,
+   `session_messages_fts`, `session_messages_fts_trigram` (rowid preserved),
+   `session_message_vectors`, `session_threads`, `designation_history`,
+   `session_projection_cache`, `session_message_edges`. The message INSERT
+   triggers are dropped inside the transaction and recreated before commit so
+   the explicit FTS copy is the single source of rows.
+3. Verify per-table hot/archive row counts and `PRAGMA integrity_check`
+   before committing the archive transaction.
+4. One hot transaction deletes the aggregate (explicit FTS, vector, tool
+   call, edge, projection, designation-history, lease deletes plus
+   `session_messages`/`threads`/`sessions`) and flips the ledger row to
+   `done`.
+
+`DryRun` computes the plan (including planned archive counts) without writing
+ledger rows, archive files, or hot rows. `Manager.VacuumHot(ctx)` runs
+`VACUUM` followed by `PRAGMA wal_checkpoint(TRUNCATE)` on hot.
+
+## Recovery
+
+`Manager.Recover(ctx)` returns `RecoverReport{CompletedRollovers,
+CompletedThaws, OrphanArchiveSessions}` and is idempotent:
+
+- `committing` with the archive session present: delete the hot aggregate and
+  mark the ledger `done`. With no archive session (crash before the copy
+  committed): release the ledger claim, leaving hot intact.
+- `thawing` with the hot session present: delete the archive aggregate and
+  remove the ledger row. With no hot copy: restore the ledger to `done`
+  (archive remains authoritative).
+- `done`: no work.
+- Archive-resident sessions with no ledger row are reported as orphans and
+  left untouched (never auto-deleted).
+
+## Configuration and surfaces
+
+Daemon config (`[session.aging]`: `enabled=false`, `grace_days=45`,
+`cold_grace_days=365`, `archive_dir=""` = `<data_dir>/archive`,
+`search_archives=false`, `auto_thaw=true`, `interval_hours=24`) is wired at
+daemon boot (`internal/daemon/components_boot_session.go`):
+
+- The boot stage builds `archive.Manager` + `archive.ArchivedStore` over the
+  hot SQLite store and installs the facade as `Components.SessionStore`.
+  Projection-cache and goal-anchor consumers use capability interfaces
+  (`DB()`, session lookup) rather than concrete `*session.SQLiteStore`
+  assertions; the attention `changes` source falls back to the hot store for
+  its `ListProjectScopes` capability.
+- Boot always runs `Manager.Recover`. When `session.aging.enabled` is true the
+  maintenance ticker (`internal/daemon/session_aging_wiring.go`) runs
+  Recover -> Rollover(eligible) -> VacuumHot every `interval_hours` and stops
+  before `SessionStore.Close()`.
+- CLI: `meept session rollover [--dry-run] [--all] [--json] [session-id...]`.
+- RPC: `session.rollover` params `{dry_run?, all?, session_ids?}` returns the
+  `RolloverReport` shape `{rolled, skipped, archives, bytes_archived}`.
+- Search (`POST /api/v1/search`, `search.keyword`, `search.semantic`) accepts
+  `include_archives` (nil uses the config `search_archives` default, false =
+  hot-only); session listing accepts `include_archives` to include
+  archive-resident metadata through `ListWithArchives`. Message reads
+  auto-thaw per `auto_thaw` (or return `ErrArchivedReadOnly`).
+- The embedding worker stays hot-only: the facade delegates
+  `UnembeddedMessages`/`StoreEmbedding` to the hot store and the worker
+  additionally skips any store-reported archived session id.
+- Backup (`internal/backup/db_paths.go`) includes
+  `<data_dir>/archive/sessions-*.db` alongside `local.db`/`sessions.db` and
+  `memory.db`; non-archive files in the archive directory are excluded.
+
+## Package registration
+
+`internal/session/archive/` is registered in the root `AGENTS.md` package
+table, mapped in `e2e/manifest.json` `path_map` to `session-storage` and
+`session-teardown`, and covered by the existing `session` feature-docs
+allowlist entry (the raw top-level package is `session`).
+
+---
+
 ## Auditlog
 
 > Source: `workflows/auditlog.md`
@@ -25865,6 +26022,18 @@ Accent law (GUI-C3):
 - The `info` role is banned in this shell (blue). Informational marks use
   `secondary`.
 - Brand text is `meept`, lowercase, spelled out.
+
+#### Session lineage surfaces
+
+The session detail dialog (`features/home/widgets/session_detail_dialog.dart`)
+renders a `lineage` section fetched from `GET /api/v1/sessions/{id}/lineage`:
+the direct parent row and the clickable children list (capped at 6, then
+`+N more`); clicking either switches `activeSessionProvider` to that session
+and closes the dialog. The tasks drawer tab (`drawer_tasks_tab.dart`) exposes
+an `include lineage` toggle (`drawer-tasks-include-lineage`) that re-fetches
+the session-scoped task list with `include_lineage=true`, adding tasks linked
+to ancestor sessions. Step rows show their `session_id` / `conversation_id`
+provenance when present on the step wire.
 
 #### Drawer tabs
 
@@ -37840,6 +38009,7 @@ Without unified search, users must navigate each scope separately. Semantic sear
 
 - **Keyword search** (`POST /api/v1/search`): FTS5 over sessions/tasks/memories/plans with bm25 ranking.
 - **Semantic search** (`POST /api/v1/search/semantic`): Vector similarity over session messages (via sqlite-vec) and memories (via HNSW), with keyword fallback for tasks/plans. Falls back to keyword-only mode when no embedding provider is configured.
+- **Substring mode** (`mode: "substring"` on either search endpoint, RPC `search.keyword`/`search.semantic`, and the Flutter `SdkApiClient.search`/`searchWithScope`/`searchSemantic` methods): selects the `session_messages_fts_trigram` FTS5 trigram index for mid-word identifiers, paths, UUIDs and CJK text. Default (empty mode) keeps the existing porter word search unchanged.
 - **Embedding worker**: Background goroutine embeds unembedded session messages in batches (default 20 per 60s tick) using the memory manager's embedding provider.
 - **RPC**: `search.semantic` and `search.keyword` methods for TUI access.
 - **TUI**: Press `f` from the sessions panel to open the search view; debounced 250ms queries, scope cycling via `tab`, `enter` navigates to result.
@@ -37853,6 +38023,7 @@ No new config keys — the embedding worker reuses the memory manager's embeddin
 
 - No embedding provider: `SearchSemantic` returns `mode: "keyword"`; worker does not start.
 - sqlite-vec extension unavailable: `SearchMessagesSemantic` returns `ErrSemanticUnavailable`; FTS keyword search still works.
+- Substring mode short queries (<3 characters) return no hits without error (trigram tokenizer minimum).
 - Result ID format for messages: `"sessionID:msgID"` (e.g., `"abc123:42"`).
 
 ---
@@ -38915,6 +39086,7 @@ Multi-client sessions need a unified store supporting conversation trees (branch
 - **Store interface** (`store.go`): SQLite and in-memory implementations. Methods cover CRUD, tree operations (leaf message, branches, navigation, fork), tool call persistence, project association, and search.
 - **Search**:
   - `SearchMessages(ctx, query, limit)`: FTS5 keyword search with bm25 ranking and snippet generation.
+  - `SearchMessagesSubstring(ctx, query, limit, sessionID)`: FTS5 trigram substring search (mid-word identifiers, file paths, UUIDs, CJK); `sessionID` narrows to one session when non-empty. Queries shorter than three runes return no hits without error.
   - `SearchMessagesSemantic(ctx, embedding, limit)`: vec0 KNN query. Returns `ErrSemanticUnavailable` when no embedding index is configured.
   - `StoreEmbedding(ctx, messageID, embedding)`: persists an embedding for a message.
   - `UnembeddedMessages(ctx, limit)`: returns messages without embeddings, for the background worker to process.
@@ -38925,12 +39097,14 @@ Multi-client sessions need a unified store supporting conversation trees (branch
 
 - SQLite store path: `~/.meept/meept.db` (default).
 - FTS5 virtual table `session_messages_fts` with `porter unicode61` tokenizer, synced via AFTER INSERT/DELETE/UPDATE triggers.
+- FTS5 virtual table `session_messages_fts_trigram` with `trigram` tokenizer for substring search, keyed by `rowid = session_messages.id`, synced via AFTER INSERT/DELETE/UPDATE triggers and backfilled on open (batched, idempotent).
 - vec0 virtual table `session_message_vectors` (768-dim default), populated by the background worker.
 
 ## Edge Cases
 
 - vec0 extension missing: migration is non-fatal; semantic search returns `ErrSemanticUnavailable`. Keyword FTS search still works.
 - FTS backfill: existing rows are batched into the FTS table (500 rows per batch) on migration.
+- Trigram search: queries shorter than three characters (or whitespace-only) return no hits and no error; the trigram phrase match is exact case-insensitive substring, with a loose trigram-OR fallback when the phrase yields nothing. The 1-2 char case cannot be indexed by the trigram tokenizer.
 - MemoryStore (test/ephemeral): semantic methods return `ErrSemanticUnavailable`; keyword search uses substring matching.
 
 ## Per-session scratch directory (#137 follow-on)
@@ -39056,6 +39230,61 @@ The Flutter sessions list (`ui/flutter_ui/lib/features/sessions/sessions_list.da
 - `onDoubleTap` on a session tile activates chat (sets `tabActivationProvider = HomeTab.chat` and navigates to `/`), matching the TUI `enter` behavior.
 
 The `Session.archived` field on `ui/flutter_ui/lib/models/api_models.dart` is parsed from the API response's `archived` boolean.
+
+### Session export (`meept-session-v1`)
+
+`meept session export <session-id> [--out FILE|-]` writes one self-describing JSON
+document for a session. `--out FILE` writes atomically via temp file + rename;
+stdout is the default (`--out -` is equivalent). Surfaces:
+
+- RPC: `session.export {session_id} -> {json: "<document>"}` (unknown id errors).
+- HTTP: `GET /api/v1/sessions/{id}/export` returns the same document as
+  `application/json` with `Content-Disposition: attachment; filename="session-<id>.json"`
+  (404 for an unknown session).
+
+Document shape (`schema_version: 1`, `format: "meept-session-v1"`, `exported_at`
+in `migrate.IsoTime` format):
+
+```
+{ "schema_version": 1, "format": "meept-session-v1", "exported_at": "...",
+  "session": {<all Session JSON fields>},
+  "messages": [ {<all Message JSON fields>, "reasoning": "...",
+                 "tool_calls": [{"tool_call_id","name","arguments","result","seq"}]} ],
+  "lineage": {"parent_session_id","parent_kind","parent_message_id","children_ids":[]} }
+```
+
+Messages are ordered by id ascending (all entry types, including
+`tool_iteration`), `tool_calls` by `seq` ascending, and `children_ids` sorted;
+empty arrays marshal as `[]`. The export omits no message rows and never leaves
+the store (no daemon config or secret material is included).
+
+### Session import (`meept-session-v1`)
+
+`meept session import <file> [--id-policy new|preserve] [--json]` validates a
+meept-session-v1 document and imports it atomically (one transaction per
+session). `-` reads the document from stdin. Surfaces:
+
+- RPC: `session.import {json, id_policy} -> {session_id, imported, skipped, reason}`
+  (`id_policy` defaults to `new`; malformed documents and conflicts error).
+
+Validation rejects, with the offending JSON path in the error, bad
+format/`schema_version`, invalid roles, unknown `entry_type` values, negative or
+duplicate message ids, out-of-range/negative/cyclic `parent_id` chains (the
+graph must be a single rooted tree), non-dense `tool_calls[].seq` (must be
+`0..N-1` per message), and missing/empty `content` on message rows.
+
+Id policies:
+
+- `new` (default): mints a fresh session id and records the source session id
+  in `sessions.imported_session_id`; re-importing the same source session is a
+  reported skip (`{skipped: true, reason}`) with no writes.
+- `preserve`: keeps the source session id when it is free and errors when the
+  id is already taken.
+
+Message ids are remapped inside the transaction (parent links, tool calls
+`message_id`, `leaf_message_id`); lineage `parent_session_id`, `parent_kind` and
+`parent_message_id` are preserved verbatim while `children_ids` is derived and
+ignored.
 
 ---
 
@@ -39185,6 +39414,53 @@ Hot Swap (internal/shadow/adapter_hotswap.go)
     |- LLM client: receives HotSwapCallback with the baked model ID
     |- DB: SetActiveAdapter flips the flag
 ```
+
+## Training data fidelity (schema v2)
+
+Shadow records store the full trajectory, not just role + content. The
+`shadow_records.messages_json` payload is schema v2 (additive over v1):
+
+```json
+[
+  {"role": "user", "content": "..."},
+  {
+    "role": "assistant",
+    "content": "...",
+    "reasoning": "...",
+    "tool_calls": [
+      {"tool_call_id": "call-1", "name": "shell",
+       "arguments": "{\"command\":\"ls /tmp\"}", "result": "x", "seq": 0}
+    ],
+    "toolset_hash": "<sha256 hex of the exact tool declarations offered>"
+  }
+]
+```
+
+- **Capture** (`internal/shadow/manager.go`, `middleware.go`): the assistant
+  response is appended with its `reasoning`, structured `tool_calls` (dense
+  `seq` per message, `result` matched from `role=tool` history), and the
+  request's `toolset_hash` when known. The middleware path folds the hash from
+  the `llm.WithTools` option (`EffectiveToolsetProvenance`); direct manager
+  callers pass `shadow.WithCaptureToolsetHash(hash)`. Empty fields stay
+  omitted.
+- **Toolset hash**: the same canonical hash recorded on `metrics.db`
+  `llm_calls.toolset_hash` and resolvable through `metrics.toolset.get` /
+  `GET /api/v1/metrics/toolsets/{hash}` to the captured tool-schema blob.
+- **Export** (`meept shadow export`): every format carries `reasoning` and
+  structured `tool_calls` when present.
+  - `jsonl`: `messages` is the v2 array; `metadata.toolset_hash` is added
+    when known (existing metadata keys unchanged).
+  - `dpo`: adds structured `messages` (reasoning + tool_calls preserved) and
+    `metadata.toolset_hash`; legacy keys (`prompt`, `chosen`, `rejected`,
+    `domain`, `task_type`, `margin`) are unchanged.
+  - `openai`: per-message `reasoning`, `tool_calls`, `toolset_hash` fields
+    when present; row-level `metadata.toolset_hash` when known.
+  - `alpaca`: additive row-level `reasoning`, `tool_calls`,
+    `toolset_hash`, `metadata.toolset_hash` when present.
+- **v1 compatibility**: legacy rows (role + content only) still load,
+  round-trip, and export — the new fields decode empty and are omitted from
+  output. No migration is required; `schema_version` here is the message
+  payload shape (`ShadowSchemaVersion = 2`), not the SQLite migration ladder.
 
 ## Configuration
 
@@ -41895,7 +42171,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
 - **Changes panel (gui-rail-shell TUI-C3 / leaf 05-03)** (`internal/tui/change_card.go`, `changes.go`, `panel.go`): `ctrl+d` opens the context panel on its changes tab (unhiding the panel first, and saying `context panel needs 120 columns` under the 120-column breakpoint), listing the session's staged changes as GUI-C4 decision cards — one card per directory, each a bordered box with 1-cell padding: dim `file change` tag and age row, the question at `textPrimary` (wrapped, never truncated), a `why:` line behind a 2-cell border-coloured left rule, the recommendation in `secondary` when the data supports one (small, additive-only group), and option rows `A approve all` / `B review one by one` with the recommendation marked `apply`. A destructive accept takes two keystrokes — `a` arms the option, `enter` activates it — so `enter` alone never accepts anything. Option `A` accepts every change the card owns through the same `changes.accept` path the HTTP/Flutter surfaces use; option `B` opens a per-file list (`j`/`k` move, `a` accept, `r` reject, `esc` back). `j`/`k` move between cards and `esc` releases focus. After a resolve the card disappears and the status chip count drops, because one `changes.list` fetch feeds both. The older pending-changes modal is gone. Zero changes renders the literal `nothing pending.` See [change review](change-review.md).
 - **ACP permission relay modal** (`internal/tui/acp_permission.go`, acp-human-permission-relay leaf 04): when the daemon's human relay publishes `acp.permission.requested` (permission_mode "human" or decision-lane escalation), the TUI opens a modal showing agent id, session id, bounded summary, created time, and request id. Keys reuse the destructive-confirm precedent's vocabulary — `y` allow, `a` always (acp-always-allow leaf 02: resolves decision `always`, echoing the agent's own `allow_always` option; the modal footer advertises `[a] always` ONLY when the pending head carries an `allow_always`-kind option in the frame's additive `options` key, otherwise the 3-key footer stays), `n` deny, `esc` dismiss without answering (the request stays pending and the daemon's `relay_timeout` fails it closed). No new global keybinding, so the palette manifest (`gui_inventory.json`) and parity test are untouched. `y`/`a`/`n` answer via RPC `acp.permissions.resolve`; the modal auto-dismisses (or walks to the next queued head, FIFO) when the `acp.permission.resolved` frame lands — including when another client (GUI/CLI) or the timeout answered it — and toasts the decision. A failed resolve keeps the modal open and allows retry (press `y`/`n` again). Pending count line "acp perms: N pending" shows in the modal footer while open and in the status bar after an esc-dismiss.
 - **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting.
-- **Sessions view** (`internal/tui/models/sessions.go`): list sessions, switch, delete. Press `f` to open global search. Origin filter + grouping (session-origin-views C4): `o` cycles the origin filter `all -> human -> voice -> employee -> agent -> other` (default `human` = origins `tui`/`cli`/`gui`; `other` is the client-side complement — an unfiltered fetch with the known origins dropped, so legacy `''` rows and any future origin value land there instead of vanishing). `g` cycles the tree group mode `project -> employee -> agent` (project buckets from `project_id`/`project_path`/`unbound`; employee from `employee_id` with an `unassigned` catch-all; agent fans a session out under every id in its `agents` array). Each bucket shows the newest 20 sessions; the remainder collapses into a `show more (N)` row that `Enter`/`Right` extends by another 20 per press (per-bucket caps, reset on refresh, no refetch — the full filtered list is cached). The header carries a lowercase `filter: <mode>  group: <mode>` readout. The explicit human/voice/employee/agent modes are server-side: the fetch sends `session.list` `origin_any` (`ListSessionsFiltered`); `all`/`other` fetch unfiltered. Keys are overridable via `keybindings.sessions.origin_filter` / `keybindings.sessions.group_mode` in `~/.meept/client.json5` (defaults `o`/`g`).
+- **Sessions view** (`internal/tui/models/sessions.go`): list sessions, switch, delete. Press `f` to open global search. Press `t` fetches the dispatch trace and the session lineage summary (`session.lineage`); the detail pane shows a `parent:` row (parent id + link kind) when `parent_session_id` is set and a `children:` summary after a lineage fetch. Origin filter + grouping (session-origin-views C4): `o` cycles the origin filter `all -> human -> voice -> employee -> agent -> other` (default `human` = origins `tui`/`cli`/`gui`; `other` is the client-side complement — an unfiltered fetch with the known origins dropped, so legacy `''` rows and any future origin value land there instead of vanishing). `g` cycles the tree group mode `project -> employee -> agent` (project buckets from `project_id`/`project_path`/`unbound`; employee from `employee_id` with an `unassigned` catch-all; agent fans a session out under every id in its `agents` array). Each bucket shows the newest 20 sessions; the remainder collapses into a `show more (N)` row that `Enter`/`Right` extends by another 20 per press (per-bucket caps, reset on refresh, no refetch — the full filtered list is cached). The header carries a lowercase `filter: <mode>  group: <mode>` readout. The explicit human/voice/employee/agent modes are server-side: the fetch sends `session.list` `origin_any` (`ListSessionsFiltered`); `all`/`other` fetch unfiltered. Keys are overridable via `keybindings.sessions.origin_filter` / `keybindings.sessions.group_mode` in `~/.meept/client.json5` (defaults `o`/`g`).
 - **Search view** (`internal/tui/models/search.go`): debounced semantic search (250ms) across all scopes. Scope cycling via `tab`, navigate via `up`/`down`/`j`/`k`, open via `enter`, close via `esc`.
 - **Tasks view** (`internal/tui/models/tasks.go`): three modes cycled with `tab` — tasks, scheduled jobs, lineage (`t` toggles lineage). Each mode has its own column set; switching modes reinstalls the columns and re-renders the cached rows together. Rows are only ever written for the mode that is displayed, so a fetch that lands after a mode switch is ignored.
 - **Table rendering** (`internal/tui/models/*.go`, `internal/tui/agents_panel.go`): every table is sized on both axes through `internal/tui/tableutil.Size` and its rows written through `tableutil.SetRows`. Two failures come from skipping that: a table given only a height keeps a zero-width viewport and renders a header over an empty body, and a row with more cells than the column list panics (`index out of range`) inside `bubbles/table`. Changing columns must clear the rows first (`SetColumns` re-renders them) and repopulate from cache afterwards, or every terminal resize blanks the table.
@@ -46028,8 +46304,13 @@ meept session attach <session-id>
 
 # Inspect
 meept session get <session-id>
+meept session lineage <session-id>          # ancestors + children
+meept session lineage <session-id> --json   # SessionRef arrays as JSON
 meept session messages <session-id>
 meept session trace <session-id>
+meept session export <session-id>            # meept-session-v1 JSON to stdout
+meept session export <session-id> --out FILE # atomic file write (temp + rename)
+meept session import <file> [--id-policy new|preserve] [--json] # validated, idempotent import
 
 # Thread management within a session (see also: meept thread)
 meept session needs-attention
@@ -46430,7 +46711,7 @@ Verified against the binary. Run `meept <command> --help` for flags.
 | `meept routing` | by-model, recent | Inspect model routing decisions |
 | `meept runtime` | restart, start, status, stop | Local LLM runtime processes |
 | `meept selfimprove` | analyze, apply, detect, full-cycle, generate-fixes, reject, status, validate | Self-improvement cycle |
-| `meept session` | attach, create, delete, detach, get, list, messages, needs-attention, trace | Chat sessions (alias: `sessions`) |
+| `meept session` | attach, create, delete, detach, get, lineage, list, messages, needs-attention, trace | Chat sessions (alias: `sessions`) |
 | `meept shadow` | adapters, examples, export, export-db, status | Shadow training |
 | `meept skills` | archive, evolve, gaps, history, list, restore, run, show, stats | Skill system + closed-loop evolution (wiki layer + trace store; no new verbs — see docs/workflows/skills.md) |
 | `meept status` | — | Platform health |
@@ -47120,6 +47401,7 @@ Package agent provides the agent loop and related components.
 - [func ExecutorAgentIDs\(\) \[\]string](<#ExecutorAgentIDs>)
 - [func ExposureGateRefusal\(ctx context.Context, toolName string\) \(refuse bool, directive string\)](<#ExposureGateRefusal>)
 - [func ExtractJSON\(s string\) string](<#ExtractJSON>)
+- [func FilterChatDisplayMessages\(msgs \[\]session.Message\) \[\]session.Message](<#FilterChatDisplayMessages>)
 - [func FlattenPlanPhasesToSteps\(taskID string, phases \[\]PlanPhaseSpec, maxStepsPerPhase int\) \[\]\*task.TaskStep](<#FlattenPlanPhasesToSteps>)
 - [func FormatDuration\(d time.Duration\) string](<#FormatDuration>)
 - [func GenerateProposalID\(\) string](<#GenerateProposalID>)
@@ -47895,6 +48177,7 @@ Package agent provides the agent loop and related components.
   - [func \(d \*Dispatcher\) SetBurstDetector\(det \*metrics.BurstDetector\)](<#Dispatcher.SetBurstDetector>)
   - [func \(d \*Dispatcher\) SetCapabilityMatcher\(matcher \*CapabilityMatcher\)](<#Dispatcher.SetCapabilityMatcher>)
   - [func \(d \*Dispatcher\) SetClassifierBootReadiness\(b \*ClassifierBootReadiness\)](<#Dispatcher.SetClassifierBootReadiness>)
+  - [func \(d \*Dispatcher\) SetConversationResolver\(r conversationResolver\)](<#Dispatcher.SetConversationResolver>)
   - [func \(d \*Dispatcher\) SetDefaultWorkingDir\(dir string\)](<#Dispatcher.SetDefaultWorkingDir>)
   - [func \(d \*Dispatcher\) SetDriftDetector\(det \*SessionDriftDetector\)](<#Dispatcher.SetDriftDetector>)
   - [func \(d \*Dispatcher\) SetGoalAnchor\(anchor GoalAnchorStore\)](<#Dispatcher.SetGoalAnchor>)
@@ -50392,6 +50675,13 @@ ExtractJSON extracts the first complete JSON object from text that may contain m
 Returns empty string if no valid JSON object is found.
 
 Note: This function only looks for JSON objects \(starting with '\{'\). A bare JSON array like '\[1,2,3\]' will not be matched; this matches the behavior of the legacy extractJSON function and is intentional since the strategic planner always emits object\-shaped JSON.
+
+<a name="FilterChatDisplayMessages"></a>
+## func FilterChatDisplayMessages
+
+	func FilterChatDisplayMessages(msgs []session.Message) []session.Message
+
+FilterChatDisplayMessages returns the rows a chat bubble surface renders: only role user/assistant entries with entry\_type "message". Intermediate tool\_iteration rows \(and system/anchor/compaction/other entry types\) are hidden from chat bubbles while trace/tasks/exports read the full row set from the store. The input slice is never mutated.
 
 <a name="FlattenPlanPhasesToSteps"></a>
 ## func FlattenPlanPhasesToSteps
@@ -57348,6 +57638,13 @@ SetCapabilityMatcher sets the capability matcher for fast routing.
 	func (d *Dispatcher) SetClassifierBootReadiness(b *ClassifierBootReadiness)
 
 SetClassifierBootReadiness wires the daemon's F\-D8 classifier boot\-gate signal onto the dispatcher's LLM classifiers \(LLMClassifier and IntentAnalyzer\), so classification calls arriving inside the boot window wait — bounded, never failing — for the gate instead of silently degrading to keyword routing. Nil is a no\-op \(setter nil\-guard rule\).
+
+<a name="Dispatcher.SetConversationResolver"></a>
+### func \(\*Dispatcher\) SetConversationResolver
+
+	func (d *Dispatcher) SetConversationResolver(r conversationResolver)
+
+SetConversationResolver wires the conversation\-id \-\> canonical\-session\-id resolver createTask consults before persisting a session\_tasks link. Nil is a no\-op; without a resolver ids are stored as given \(legacy behavior\).
 
 <a name="Dispatcher.SetDefaultWorkingDir"></a>
 ### func \(\*Dispatcher\) SetDefaultWorkingDir
@@ -70492,6 +70789,7 @@ Package config provides configuration loading and validation for meept.
 - [func NormalizeRefusalSupervisorDefaults\(r \*RefusalSupervisorConfig\)](<#NormalizeRefusalSupervisorDefaults>)
 - [func NormalizeRuntimeDefaults\(rc \*RuntimeConfig\)](<#NormalizeRuntimeDefaults>)
 - [func NormalizeSemanticCacheDefaults\(sc \*SemanticCacheConfig\)](<#NormalizeSemanticCacheDefaults>)
+- [func NormalizeSessionAgingDefaults\(a \*AgingConfig\)](<#NormalizeSessionAgingDefaults>)
 - [func NormalizeSessionsAutoProject\(s \*SessionConfig\)](<#NormalizeSessionsAutoProject>)
 - [func NormalizeTierPolicyDefaults\(tp \*TierPolicyConfig\)](<#NormalizeTierPolicyDefaults>)
 - [func NormalizeUnapprovedCallerAllowedTools\(v \*VoiceConfig\)](<#NormalizeUnapprovedCallerAllowedTools>)
@@ -70510,6 +70808,7 @@ Package config provides configuration loading and validation for meept.
 - [func UnmarshalJSON5\(data \[\]byte, v any\) error](<#UnmarshalJSON5>)
 - [func ValidateMainConfigJSON5\(content string\) error](<#ValidateMainConfigJSON5>)
 - [func ValidateRefusalSupervisor\(r \*RefusalSupervisorConfig\) error](<#ValidateRefusalSupervisor>)
+- [func ValidateSessionAging\(s \*SessionConfig\) error](<#ValidateSessionAging>)
 - [func ValidateSessionsAutoProject\(s \*SessionConfig\) error](<#ValidateSessionsAutoProject>)
 - [func ValidateVoiceOmni\(v \*VoiceConfig\) error](<#ValidateVoiceOmni>)
 - [func WriteMainConfigAtomic\(content string\) \(string, error\)](<#WriteMainConfigAtomic>)
@@ -70541,6 +70840,8 @@ Package config provides configuration loading and validation for meept.
   - [func \(c \*AgentToolsConfig\) Validate\(\) error](<#AgentToolsConfig.Validate>)
 - [type AgentWorkerPoolConfig](<#AgentWorkerPoolConfig>)
 - [type AgentsConfig](<#AgentsConfig>)
+- [type AgingConfig](<#AgingConfig>)
+  - [func \(a AgingConfig\) ResolveArchiveDir\(dataDir string\) string](<#AgingConfig.ResolveArchiveDir>)
 - [type AllowedModelRouteConfig](<#AllowedModelRouteConfig>)
 - [type AmbientExtractionConfig](<#AmbientExtractionConfig>)
 - [type AnalyticsConfig](<#AnalyticsConfig>)
@@ -71442,6 +71743,13 @@ NormalizeRuntimeDefaults fills safe defaults for [runtime](<https://pkg.go.dev/r
 
 NormalizeSemanticCacheDefaults clamps invalid semantic\-cache values to defaults at the load boundary \(llm\-serving\-tiers leaf 02\): non\-positive or \>= 1 threshold \-\> 0.95, non\-positive max\_entries \-\> 1024, negative ttl\_min \-\> 0 \(the wiring\-site mirror of llm.cache.default\_ttl\_min\). Leaf 03 \(wiring\-followups\-final\) adds the verify\-band clamp: verify\_floor at/above the \(post\-clamp\) threshold, or negative, is no band at all \-\> 0 \(disabled\). Idempotent on valid values; the tier stays disabled unless Enabled is true.
 
+<a name="NormalizeSessionAgingDefaults"></a>
+## func NormalizeSessionAgingDefaults
+
+	func NormalizeSessionAgingDefaults(a *AgingConfig)
+
+NormalizeSessionAgingDefaults restores zero\-valued aging knobs to their documented defaults at the load boundary \(an unset block stays inert because Enabled defaults false\).
+
 <a name="NormalizeSessionsAutoProject"></a>
 ## func NormalizeSessionsAutoProject
 
@@ -71571,6 +71879,13 @@ ValidateMainConfigJSON5 parses content as JSON5 and returns an error when it is 
 	func ValidateRefusalSupervisor(r *RefusalSupervisorConfig) error
 
 ValidateRefusalSupervisor rejects invalid refusal\_supervisor values at the load boundary \(C\-RS1/A1: an unknown value errors the load rather than silently mis\-routing a live judge call — the ValidateVoiceOmni enum posture\). Every error names the offending field so the operator can fix the exact key.
+
+<a name="ValidateSessionAging"></a>
+## func ValidateSessionAging
+
+	func ValidateSessionAging(s *SessionConfig) error
+
+ValidateSessionAging checks the \[session.aging\] block at the load boundary: non\-negative thresholds and grace\_days \< cold\_grace\_days.
 
 <a name="ValidateSessionsAutoProject"></a>
 ## func ValidateSessionsAutoProject
@@ -72194,6 +72509,43 @@ AgentsConfig holds agent configuration settings.
 	    // relies on the LLM intent classifier (with keyword-table fallback).
 	    CapabilityMatchEnabled bool `json:"capability_match_enabled" toml:"capability_match_enabled"`
 	}
+
+<a name="AgingConfig"></a>
+## type AgingConfig
+
+AgingConfig configures sessions.db time\-series aging \(session\-fidelity C\-H3 / master GC10\). Defaults: enabled=false, grace\_days=45, cold\_grace\_days=365, archive\_dir="" \(= \<data\_dir\>/archive\), search\_archives=false, auto\_thaw=true, interval\_hours=24.
+
+	type AgingConfig struct {
+	    // Enabled turns on the periodic rollover maintenance ticker. Even when
+	    // false, boot recovery runs and the ArchivedStore facade serves archived
+	    // sessions.
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // GraceDays is the minimum age for an already soft-archived session to
+	    // become rollover-eligible.
+	    GraceDays int `json:"grace_days" toml:"grace_days"`
+	    // ColdGraceDays is the age ceiling after which any eligible session
+	    // (archived or not) is rolled over.
+	    ColdGraceDays int `json:"cold_grace_days" toml:"cold_grace_days"`
+	    // ArchiveDir is the monthly archive directory; empty means
+	    // <data_dir>/archive resolved at boot wiring.
+	    ArchiveDir string `json:"archive_dir" toml:"archive_dir"`
+	    // SearchArchives makes archive fan-out the default for search when the
+	    // caller does not pass an explicit include_archives override.
+	    SearchArchives bool `json:"search_archives" toml:"search_archives"`
+	    // AutoThaw transparently moves an archive-resident session back into hot
+	    // storage on message reads. When false, message reads return
+	    // ErrArchivedReadOnly.
+	    AutoThaw bool `json:"auto_thaw" toml:"auto_thaw"`
+	    // IntervalHours is the maintenance ticker period in hours.
+	    IntervalHours int `json:"interval_hours" toml:"interval_hours"`
+	}
+
+<a name="AgingConfig.ResolveArchiveDir"></a>
+### func \(AgingConfig\) ResolveArchiveDir
+
+	func (a AgingConfig) ResolveArchiveDir(dataDir string) string
+
+ResolveArchiveDir returns the configured archive directory, defaulting to \<dataDir\>/archive when archive\_dir is empty.
 
 <a name="AllowedModelRouteConfig"></a>
 ## type AllowedModelRouteConfig
@@ -77081,6 +77433,11 @@ SessionConfig holds session persistence and branching settings.
 	    // the exact population this feature serves (proposal §2.1). Empty
 	    // falls back to the same daemon-home default at boot wiring.
 	    AutoProjectRoot string `json:"auto_project_root" toml:"auto_project_root"`
+	
+	    // Aging configures time-series aging of sessions.db into monthly archive
+	    // files (session-fidelity C-H3 / master GC10). Opt-in: enabled defaults
+	    // false.
+	    Aging AgingConfig `json:"aging" toml:"aging"`
 	}
 
 <a name="SessionDriftConfig"></a>
@@ -78813,6 +79170,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func AmbientCandidateGrammar\(\) string](<#AmbientCandidateGrammar>)
 - [func AttachGoalResolver\(chatter Chatter, fn func\(taskID string\) string\)](<#AttachGoalResolver>)
 - [func AttachGrammar\(reqPayload map\[string\]any, mode string, g string\)](<#AttachGrammar>)
+- [func AttachSessionResolver\(chatter Chatter, fn func\(conversationID string\) string\)](<#AttachSessionResolver>)
 - [func AttachUsageStore\(chatter Chatter, store \*appmetrics.Store\)](<#AttachUsageStore>)
 - [func AttachUsageToRefusal\(refusal \*RefusalError, usage TokenUsage\)](<#AttachUsageToRefusal>)
 - [func BackoffWithJitter\(delay time.Duration, maxDelay time.Duration, useJitter bool\) time.Duration](<#BackoffWithJitter>)
@@ -78830,6 +79188,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func DefaultBudgetTable\(\) map\[string\]int](<#DefaultBudgetTable>)
 - [func DefaultToolSpillRoot\(\) string](<#DefaultToolSpillRoot>)
 - [func DeriveDifficulty\(mode string, requiresPlanning bool, inputLen int\) int](<#DeriveDifficulty>)
+- [func EffectiveToolsetProvenance\(opts \[\]ChatOption\) \(hash string, count int\)](<#EffectiveToolsetProvenance>)
 - [func EffectiveTraceID\(opts \[\]ChatOption\) string](<#EffectiveTraceID>)
 - [func EndpointKey\(cfg \*ModelConfig\) string](<#EndpointKey>)
 - [func EstimateChatTokens\(messages \[\]ChatMessage\) int](<#EstimateChatTokens>)
@@ -78906,9 +79265,11 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func ToolConstraintForRuntime\(rt RuntimeType\) string](<#ToolConstraintForRuntime>)
 - [func ToolConstraintSupported\(mode string\) bool](<#ToolConstraintSupported>)
 - [func ToolOutputMarkerStart\(toolCallID string\) string](<#ToolOutputMarkerStart>)
+- [func ToolsetHash\(tools \[\]ToolDefinition\) \(string, \[\]byte\)](<#ToolsetHash>)
 - [func UnratedPasses\(policy UnratedPolicy, q Quality, floor int\) bool](<#UnratedPasses>)
 - [func UserMessage\(err error\) string](<#UserMessage>)
 - [func ValidateToolCalls\(resp \*Response, offered \[\]string\) error](<#ValidateToolCalls>)
+- [func WithCallScope\(ctx context.Context, s CallScope\) context.Context](<#WithCallScope>)
 - [func WrapToolOutputMarkers\(toolCallID, output string\) string](<#WrapToolOutputMarkers>)
 - [func WriteSpawnRecord\(rec SpawnRecord\) error](<#WriteSpawnRecord>)
 - [type AKVConfig](<#AKVConfig>)
@@ -78949,6 +79310,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*AnthropicClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#AnthropicClient.SetLLMCallObserver>)
   - [func \(c \*AnthropicClient\) SetQuotaMaxWait\(d time.Duration\)](<#AnthropicClient.SetQuotaMaxWait>)
   - [func \(c \*AnthropicClient\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#AnthropicClient.SetSessionAffinityConfig>)
+  - [func \(c \*AnthropicClient\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#AnthropicClient.SetSessionResolver>)
   - [func \(c \*AnthropicClient\) SetUsageStore\(store \*appmetrics.Store\)](<#AnthropicClient.SetUsageStore>)
   - [func \(c \*AnthropicClient\) Warm\(\_ context.Context, \_ \[\]ChatMessage, \_ ...ChatOption\) error](<#AnthropicClient.Warm>)
 - [type AnthropicClientOption](<#AnthropicClientOption>)
@@ -79020,6 +79382,8 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(b \*CacheKeyBuilder\) ExtractFileReferences\(prompt string\) \[\]string](<#CacheKeyBuilder.ExtractFileReferences>)
 - [type CacheScope](<#CacheScope>)
 - [type CacheStats](<#CacheStats>)
+- [type CallScope](<#CallScope>)
+  - [func CallScopeFromContext\(ctx context.Context\) CallScope](<#CallScopeFromContext>)
 - [type CanaryConfig](<#CanaryConfig>)
 - [type Candidate](<#Candidate>)
 - [type CapabilityError](<#CapabilityError>)
@@ -79033,6 +79397,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func WithAdapter\(path string\) ChatOption](<#WithAdapter>)
   - [func WithAgentScope\(agentID string\) ChatOption](<#WithAgentScope>)
   - [func WithAssistantPrefill\(content string\) ChatOption](<#WithAssistantPrefill>)
+  - [func WithCallScopeOption\(s CallScope\) ChatOption](<#WithCallScopeOption>)
   - [func WithDifficulty\(d int\) ChatOption](<#WithDifficulty>)
   - [func WithFrequencyPenalty\(p float64\) ChatOption](<#WithFrequencyPenalty>)
   - [func WithFrozenPrompt\(enabled bool\) ChatOption](<#WithFrozenPrompt>)
@@ -79077,6 +79442,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*Client\) SetPacer\(p \*AdaptivePacer\)](<#Client.SetPacer>)
   - [func \(c \*Client\) SetQuotaMaxWait\(d time.Duration\)](<#Client.SetQuotaMaxWait>)
   - [func \(c \*Client\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#Client.SetSessionAffinityConfig>)
+  - [func \(c \*Client\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#Client.SetSessionResolver>)
   - [func \(c \*Client\) SetSwapCompletionFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#Client.SetSwapCompletionFeed>)
   - [func \(c \*Client\) SetSwapDispatchFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#Client.SetSwapDispatchFeed>)
   - [func \(c \*Client\) SetUsageStore\(store \*appmetrics.Store\)](<#Client.SetUsageStore>)
@@ -79112,6 +79478,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*CodexClient\) DrainUsageStores\(ctx context.Context\)](<#CodexClient.DrainUsageStores>)
   - [func \(c \*CodexClient\) SetGoalResolver\(fn func\(taskID string\) string\)](<#CodexClient.SetGoalResolver>)
   - [func \(c \*CodexClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#CodexClient.SetLLMCallObserver>)
+  - [func \(c \*CodexClient\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#CodexClient.SetSessionResolver>)
   - [func \(c \*CodexClient\) SetUsageStore\(store \*appmetrics.Store\)](<#CodexClient.SetUsageStore>)
   - [func \(c \*CodexClient\) Warm\(\_ context.Context, \_ \[\]ChatMessage, \_ ...ChatOption\) error](<#CodexClient.Warm>)
 - [type CodexClientOption](<#CodexClientOption>)
@@ -79432,6 +79799,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(pm \*ProviderManager\) SetQuotaMaxWait\(d time.Duration\)](<#ProviderManager.SetQuotaMaxWait>)
   - [func \(pm \*ProviderManager\) SetSessionActivityCallback\(callback func\(sessionID, endpointKey, providerID, modelID string\)\)](<#ProviderManager.SetSessionActivityCallback>)
   - [func \(pm \*ProviderManager\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#ProviderManager.SetSessionAffinityConfig>)
+  - [func \(pm \*ProviderManager\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#ProviderManager.SetSessionResolver>)
   - [func \(pm \*ProviderManager\) SetStickyEndpointResolver\(r \*Resolver\)](<#ProviderManager.SetStickyEndpointResolver>)
   - [func \(pm \*ProviderManager\) SetSwapCompletionFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#ProviderManager.SetSwapCompletionFeed>)
   - [func \(pm \*ProviderManager\) SetSwapDispatchFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#ProviderManager.SetSwapDispatchFeed>)
@@ -79638,6 +80006,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(s \*SemanticCache\) LookupBehindMiss\(ctx context.Context, modelID, prompt string\) \(\*Response, bool, error\)](<#SemanticCache.LookupBehindMiss>)
   - [func \(s \*SemanticCache\) Store\(ctx context.Context, modelID, prompt string, response \*Response\)](<#SemanticCache.Store>)
 - [type SemanticCacheConfig](<#SemanticCacheConfig>)
+- [type SessionResolverSetter](<#SessionResolverSetter>)
 - [type ShadowCandidate](<#ShadowCandidate>)
 - [type ShadowDecision](<#ShadowDecision>)
 - [type ShadowRequest](<#ShadowRequest>)
@@ -80509,6 +80878,13 @@ AttachGrammar attaches a grammar constraint to a request payload using the wire 
 
 For json\_schema mode g should be the JSON\-encoded schema produced by JSONSchemaForTools.
 
+<a name="AttachSessionResolver"></a>
+## func AttachSessionResolver
+
+	func AttachSessionResolver(chatter Chatter, fn func(conversationID string) string)
+
+AttachSessionResolver attaches the canonical session resolver to a Chatter when the underlying client implements SessionResolverSetter. No\-op otherwise; nil\-safe, mirroring AttachGoalResolver.
+
 <a name="AttachUsageStore"></a>
 ## func AttachUsageStore
 
@@ -80657,6 +81033,13 @@ The frozen table \(leaf 07, locked by Q7\):
 	                                                 mirrors suggestMode)
 	otherwise                            -> level 2
 	
+
+<a name="EffectiveToolsetProvenance"></a>
+## func EffectiveToolsetProvenance
+
+	func EffectiveToolsetProvenance(opts []ChatOption) (hash string, count int)
+
+EffectiveToolsetProvenance folds the option slice and reports the request's toolset hash and definition count \("", 0 when no tools were offered\). Inspection seam mirroring EffectiveTraceID: test\-facing and for callers that re\-derive provenance from options they already hold.
 
 <a name="EffectiveTraceID"></a>
 ## func EffectiveTraceID
@@ -81283,6 +81666,13 @@ ToolConstraintSupported reports whether a mode string is a recognized constraint
 
 ToolOutputMarkerStart returns the START marker for a tool result, anchored on the tool\_call\_id so downstream consumers can correlate the fence with the originating tool call.
 
+<a name="ToolsetHash"></a>
+## func ToolsetHash
+
+	func ToolsetHash(tools []ToolDefinition) (string, []byte)
+
+ToolsetHash returns the canonical content hash of a tool\-declaration slice as sent to the model \(session\-fidelity C\-C3\): the sha256 hex of json.Marshal\(tools\) over the slice EXACTLY in its given order \(never re\-sorted\), plus the marshaled JSON bytes. Empty/nil tools yield \("", nil\) — no hash, no blob. A marshal failure yields \("", nil\) so the caller records no hash rather than a wrong one.
+
 <a name="UnratedPasses"></a>
 ## func UnratedPasses
 
@@ -81316,6 +81706,13 @@ UserMessage returns a human\-readable error message from any LLM error type. It 
 	func ValidateToolCalls(resp *Response, offered []string) error
 
 ValidateToolCalls returns ErrToolCallInvalid \(the BARE sentinel, pointer identity\) when any tool call in resp names a function absent from offered, or when its arguments do not parse as a JSON object. A response with no tool calls returns nil; an EMPTY offered list returns nil for ANY call \(the caller offered no tools, so there is no contract to violate — a call there is the model hallucinating a tool it was never told about, a different defect this check deliberately does not own\).
+
+<a name="WithCallScope"></a>
+## func WithCallScope
+
+	func WithCallScope(ctx context.Context, s CallScope) context.Context
+
+WithCallScope attaches s to ctx. A nil ctx falls back to context.Background so callers never have to nil\-check.
 
 <a name="WrapToolOutputMarkers"></a>
 ## func WrapToolOutputMarkers
@@ -81728,6 +82125,13 @@ SetQuotaMaxWait sets the quota wait upper bound. Nil\-receiver safe.
 
 SetSessionAffinityConfig injects the resolved llm.session\_affinity config onto this Anthropic client \(session\-affinity tree leaf 03\). Nil\-receiver and nil\-config safe; a nil cfg disables the Anthropic affinity header. Propagated by ProviderManager.SetSessionAffinityConfig, mirroring the OpenAI\-compatible Client wiring.
 
+<a name="AnthropicClient.SetSessionResolver"></a>
+### func \(\*AnthropicClient\) SetSessionResolver
+
+	func (c *AnthropicClient) SetSessionResolver(fn func(conversationID string) string)
+
+WithSessionResolver is the ClientOption form of SetSessionResolver. AnthropicClient.SetSessionResolver mirrors Client.SetSessionResolver.
+
 <a name="AnthropicClient.SetUsageStore"></a>
 ### func \(\*AnthropicClient\) SetUsageStore
 
@@ -81871,6 +82275,14 @@ BlockPersist is one completed block handed to the persistence sink \(context\-en
 	    BlockText string
 	    FromMsgID int64
 	    ToMsgID   int64
+	    // C-G4 compaction outcome telemetry (session-fidelity 07/04): carried
+	    // from the summarize call into the persisted compaction entry JSON.
+	    Attempt      int
+	    FallbackUsed bool
+	    TokensBefore int
+	    TokensAfter  int
+	    SummaryModel string
+	    Failures     []string
 	}
 
 <a name="Budget"></a>
@@ -82399,6 +82811,25 @@ CacheStats holds statistics about cache performance.
 	    L2Entries  int
 	}
 
+<a name="CallScope"></a>
+## type CallScope
+
+CallScope carries per\-call attribution \(session\-fidelity C\-D1 / master GC6\). Every production LLM call should log a canonical session id plus task/goal/agent identity where known. A scope travels with context so auxiliary callers inherit it without threading options everywhere.
+
+	type CallScope struct {
+	    SessionID string
+	    TaskID    string
+	    GoalID    string
+	    AgentID   string
+	}
+
+<a name="CallScopeFromContext"></a>
+### func CallScopeFromContext
+
+	func CallScopeFromContext(ctx context.Context) CallScope
+
+CallScopeFromContext returns the CallScope carried by ctx, or the zero value when none is attached \(nil ctx included\).
+
 <a name="CanaryConfig"></a>
 ## type CanaryConfig
 
@@ -82530,6 +82961,13 @@ Why: the LFM2.5\-8B GGUF is not tool\-trained. Live probes \(2026\-09\-24, issue
 
 Wire format: the prefill rides as a final assistant chat message. The server continues the assistant turn from it. When the model completes the call with native \<|tool\_call\_start|\> markers the existing marker parser recovers it; when it completes with bare JSON \(the LFM2.5 template parser only recognizes markers, so the continuation lands in \`content\` as the tail of the prefill's opened object\) parseLFMPrefillContinuation reconstructs the call — prefill\- and shape\-gated, see lfm\_tool\_calls.go.
 
+<a name="WithCallScopeOption"></a>
+### func WithCallScopeOption
+
+	func WithCallScopeOption(s CallScope) ChatOption
+
+WithCallScopeOption folds a CallScope into explicit chat options. Empty fields are no\-ops \(mirroring WithAgentScope\), so a caller can layer the option over earlier scope options without erasing them.
+
 <a name="WithDifficulty"></a>
 ### func WithDifficulty
 
@@ -82658,7 +83096,7 @@ Only ToolChoiceRequired is honored. An empty value is a no\-op \(prose\).
 
 	func WithTools(tools []ToolDefinition) ChatOption
 
-WithTools sets the tools for the chat request.
+WithTools sets the tools for the chat request and stamps the toolset provenance \(session\-fidelity C\-C3\): the sha256 hex of json.Marshal over the exact slice passed here \(order preserved, never re\-sorted\), the definition count, and the raw JSON the metrics blob store persists. Empty/nil tools clear the provenance \("", 0, no blob\).
 
 <a name="WithTopP"></a>
 ### func WithTopP
@@ -82907,6 +83345,13 @@ SetQuotaMaxWait sets the quota wait upper bound. Nil\-receiver safe.
 	func (c *Client) SetSessionAffinityConfig(cfg *AffinityConfig)
 
 SetSessionAffinityConfig injects the resolved llm.session\_affinity config. Nil\-receiver safe; a nil cfg disables the affinity header \(the daemon wires DefaultConfig\(\) defaults, so production keeps the header on\). Nil\-safe on the fields too: an empty Header or an unset session scope simply omits the header \(applyAffinityHeader\).
+
+<a name="Client.SetSessionResolver"></a>
+### func \(\*Client\) SetSessionResolver
+
+	func (c *Client) SetSessionResolver(fn func(conversationID string) string)
+
+Client.SetSessionResolver attaches the conversation\-id \-\> session\-id resolver used to canonicalize llm\_calls session attribution \(C\-D1\). Nil\-safe; internal/llm never imports internal/session, so the daemon wires a closure over the session store.
 
 <a name="Client.SetSwapCompletionFeed"></a>
 ### func \(\*Client\) SetSwapCompletionFeed
@@ -83166,6 +83611,13 @@ SetGoalResolver attaches the taskID \-\> goalID resolver used to stamp GoalID on
 
 SetLLMCallObserver attaches the llm\-hop\-tracing observer seam \(leaf 01\) on the Codex client \-\- same contract as Client.SetLLMCallObserver: nil\-guarded, fired from recordUsageStore's async goroutine, never blocks the request path.
 
+<a name="CodexClient.SetSessionResolver"></a>
+### func \(\*CodexClient\) SetSessionResolver
+
+	func (c *CodexClient) SetSessionResolver(fn func(conversationID string) string)
+
+CodexClient.SetSessionResolver mirrors Client.SetSessionResolver.
+
 <a name="CodexClient.SetUsageStore"></a>
 ### func \(\*CodexClient\) SetUsageStore
 
@@ -83253,6 +83705,15 @@ CommandScoreResult is the parsed answer for one command\-safety score question \
 	    SummaryContent string
 	    FileOps        *FileOperationSet
 	    SplitTurn      bool
+	    // C-G4 compaction outcome telemetry (session-fidelity 07/04): Attempt is
+	    // the number of summarizer calls made, FallbackUsed marks a fallback
+	    // path (split-turn failure → single summary, or turn-prefix raw-text
+	    // fallback), SummaryModel is the model named by the successful summary
+	    // response, and Failures lists the failed attempts' errors.
+	    Attempt      int
+	    FallbackUsed bool
+	    SummaryModel string
+	    Failures     []string
 	}
 
 <a name="CompactorConfig"></a>
@@ -86389,6 +86850,13 @@ SetSessionActivityCallback wires the daemon\-side activity feed \(leaf 06\): on 
 
 SetSessionAffinityConfig propagates the resolved llm.session\_affinity config onto every OpenAI\-compatible Client chatter this manager owns \(existing and future\), mirroring SetFailurePolicyConfig. Anthropic chatters get the same config via the shared AffinityConfig shape \(leaf 03: the client reads only Enabled\+AnthropicHeader\); Codex \(wire\-mandated header\) chatters are unaffected. Nil\-receiver and nil\-config safe; a nil cfg disables the header.
 
+<a name="ProviderManager.SetSessionResolver"></a>
+### func \(\*ProviderManager\) SetSessionResolver
+
+	func (pm *ProviderManager) SetSessionResolver(fn func(conversationID string) string)
+
+ProviderManager.SetSessionResolver fans the canonical session resolver out to every managed provider chatter that supports the seam.
+
 <a name="ProviderManager.SetStickyEndpointResolver"></a>
 ### func \(\*ProviderManager\) SetStickyEndpointResolver
 
@@ -87491,6 +87959,7 @@ Response represents a parsed response from the LLM API.
 	    // Zero when prices are unconfigured (e.g. local runtimes) or the call
 	    // failed; the budget lane converts it to cents for spend accounting.
 	    CostUSD float64 `json:"cost_usd,omitempty"`
+	
 	    // Reasoning holds the assistant's chain-of-thought text when the
 	    // vendor exposes it as a separate channel (Anthropic thinking,
 	    // OpenAI o1-style reasoning, DeepSeek reasons). Empty when not
@@ -87514,6 +87983,7 @@ Response represents a parsed response from the LLM API.
 	    // default and disabled posture: zero bytes of metadata change when
 	    // the feature is off). Clients never populate it.
 	    Metadata map[string]any `json:"-"`
+	    // contains filtered or unexported fields
 	}
 
 <a name="Response.HasToolCalls"></a>
@@ -88385,6 +88855,15 @@ SemanticCacheConfig is the llm\-side shape of Contract C4 \(json5 key llm.cache.
 	    // Values >= Threshold are clamped to 0 (a useless band) at
 	    // construction; negative values are clamped to 0 as well.
 	    VerifyFloor float64
+	}
+
+<a name="SessionResolverSetter"></a>
+## type SessionResolverSetter
+
+SessionResolverSetter is implemented by LLM clients that accept the conversation\-id \-\> session\-id canonicalization seam.
+
+	type SessionResolverSetter interface {
+	    SetSessionResolver(fn func(conversationID string) string)
 	}
 
 <a name="ShadowCandidate"></a>
@@ -94489,6 +94968,7 @@ Session mapping: scheduler jobs carry no conversation/session identity \(a timer
   - [func \(j \*SecurityJob\) Execute\(ctx context.Context\) error](<#SecurityJob.Execute>)
 - [type SecurityJobConfig](<#SecurityJobConfig>)
 - [type SecurityScanner](<#SecurityScanner>)
+- [type SessionCompleter](<#SessionCompleter>)
 - [type SessionMinter](<#SessionMinter>)
 - [type ShellCommandGuard](<#ShellCommandGuard>)
 - [type ShellJob](<#ShellJob>)
@@ -95929,6 +96409,15 @@ SecurityScanner is the interface for security scanning operations.
 
 	type SecurityScanner interface {
 	    ScanAll(ctx context.Context) ([]SecurityIssue, error)
+	}
+
+<a name="SessionCompleter"></a>
+## type SessionCompleter
+
+SessionCompleter is the optional C\-G1 capability a minter may implement: close a per\-run minted session with end\_reason=cron\_complete once its scheduled delivery has completed. Minters without it keep the prior bookkeeping\-only behavior \(type assertion at the call site\).
+
+	type SessionCompleter interface {
+	    CompleteSession(ctx context.Context, sessionID string) error
 	}
 
 <a name="SessionMinter"></a>
@@ -102072,6 +102561,7 @@ rendering semantics: `docs/workflows/employees.md`.
 | GET | `/api/v1/metrics/stream` | Stream metrics (SSE) |
 | GET | `/api/v1/metrics/firewall` | Firewall statistics |
 | GET | `/api/v1/usage/rollup` | Per-plan token/cost usage rollup (2026-12-26 plans→projects overview redesign; query params: `project_id`, `days`) — returns per-plan daily buckets, totals, window, unattributed; task-less calls whose session matches a plan's source session attribute to that plan as labeled `via_session_*` (heuristic); degrades to zeroed buckets with `warning` set when metrics.db is unavailable |
+| GET | `/api/v1/usage/session/{id}` | Per-session token/cost usage (session-fidelity C-D4; query param: `days` default 30, max 365, bad value => 400) — returns `{session_id, totals{calls,input_tokens,output_tokens,cached_tokens,reasoning_tokens,cost_usd,estimated,provider_reported,unpriced}, by_model[...]}`; unknown session answers 200 with zero totals and empty `by_model` |
 
 ---
 
@@ -102551,7 +103041,7 @@ curl http://localhost:8081/api/v1/memory/vector/stats
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/tasks` | List tasks |
+| GET | `/api/v1/tasks` | List tasks (query params: `session_id`, `include_lineage`) |
 | POST | `/api/v1/tasks` | Create task |
 | GET | `/api/v1/tasks/{id}` | Get task by ID |
 | PUT | `/api/v1/tasks/{id}` | Update task |
@@ -102561,6 +103051,11 @@ curl http://localhost:8081/api/v1/memory/vector/stats
 | GET | `/api/v1/tasks/steps/{step_id}/tool-calls` | Per-step tool-call ledger (IC1) |
 | POST | `/api/v1/tasks/{id}/link-session` | Link a task to a session |
 | POST | `/api/v1/tasks/{id}/unlink-session` | Unlink a task from a session |
+
+`GET /api/v1/tasks?session_id=<id>&include_lineage=true` unions tasks linked
+to the session and its ancestor sessions (deduped, first occurrence wins);
+`include_lineage` defaults to false and requires `session_id`. Task steps
+carry `session_id` and `conversation_id` provenance keys.
 
 **Step tool calls:**
 ```bash
@@ -102641,6 +103136,8 @@ Response: `{"status": "queued"}`
 | GET | `/api/v1/sessions/{id}/branches` | List branches for a session |
 | POST | `/api/v1/sessions/{id}/fork` | Fork a session from a specific message |
 | GET | `/api/v1/sessions/{id}/tree` | Get session tree structure |
+| GET | `/api/v1/sessions/{id}/lineage` | Get session ancestors + children (`SessionRef` arrays) |
+| GET | `/api/v1/sessions/{id}/export` | Export session as a `meept-session-v1` JSON attachment (`session-<id>.json`; 404 unknown) |
 | GET | `/api/v1/sessions/{id}/messages` | Get session messages (query params: `offset`, `limit`) |
 | POST | `/api/v1/sessions/{id}/compact` | Trigger compaction on a session |
 | GET | `/api/v1/sessions/{id}/designation` | Get a session's designation status |
@@ -102891,6 +103388,8 @@ Response: `{"status": "started"}`
 |--------|------|-------------|
 | GET | `/api/v1/metrics/live` | Live metrics snapshot; with `?session=<id>` the response gains a per-session `cache` block `{cached_tokens, uncached_tokens, output_tokens, calls, hit_ratio}` (omitted without the param; `{}` when no metrics store) |
 | GET | `/api/v1/metrics/historical` | Historical metrics (query params: `from`, `to`, `resolution`) |
+| GET | `/api/v1/metrics/reviews` | Review-verdict aggregates (query params: `window`, `group_by`) |
+| GET | `/api/v1/metrics/toolsets/{hash}` | Tool-schema blob by content hash: 200 `{hash, json, tool_count, created_at}`; 404 when unknown (content-addressed `tool_schema_blobs`, session-fidelity C-C3) |
 | GET | `/api/v1/metrics/stream` | WebSocket/SSE metrics stream |
 | GET | `/api/v1/metrics/rate-limits` | Rate limit summary |
 | GET | `/api/v1/metrics/firewall` | Context firewall stats |
@@ -103139,6 +103638,8 @@ curl -X POST http://localhost:8081/api/v1/search \
 ```
 Response: `{"results": [...], "count": N}`
 
+Add `"mode": "substring"` to either search endpoint body to run the FTS5 trigram substring index over session messages (mid-word identifiers, paths, UUIDs, CJK) instead of the default porter word search. Queries shorter than 3 characters return no hits without error.
+
 ### Notifications
 
 | Method | Path | Description |
@@ -103191,6 +103692,7 @@ Response: `{"events": [...], "count": N}`. Defaults to the last hour when `since
 | POST | `/api/v1/plans/{id}/revise` | Revise plan |
 | GET | `/api/v1/sessions/{id}/plans` | List plans for a session |
 | GET | `/api/v1/usage/rollup` | Per-plan token/cost rollup over `llm_calls` (2026-12-26 plans→projects overview redesign, leaf 01; query params: `project_id` (required, filters via the plan service), `days` (default 30, max 365)). Returns `{plans: [{plan_id, tokens, cost_usd, days: [{date, tokens, cost_usd}]}], totals: {tokens, cost_usd}, window: {from, to}, unattributed: {tokens, cost_usd, days[]}, warning?}` — `days` arrays are sparse (only days with activity) and always emitted; `unattributed` carries calls whose `task_id` matched no project plan AND whose `session_id` matched no plan `source_session` (session-fallback, 2026-12-26 follow-up: a task-less call whose session matches a plan's source session attributes to that plan, counted in `tokens`/`cost_usd` and labeled `via_session_tokens`/`via_session_cost_usd` - heuristic, not task-verified); `warning` is set only when metrics.db is unavailable and every bucket degrades to zero (HTTP 200 either way). Cost is the stored `cost_usd` sum, honestly 0.00 for uncosted providers |
+| GET | `/api/v1/usage/session/{id}` | Per-session token/cost usage over `llm_calls` (session-fidelity C-D4; query param: `days` default 30, max 365, non-numeric/out-of-range => 400). Returns `{session_id, totals: {calls, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_usd, estimated, provider_reported, unpriced}, by_model: [{model_id, provider, calls, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_usd, cost_status}]}` — provenance cost buckets split `cost_usd` by `cost_status` (estimated | provider_reported | unpriced) and sum to `cost_usd`; an unknown session answers 200 with zero totals and an empty `by_model` array |
 
 **Example:**
 ```bash
@@ -103957,7 +104459,8 @@ Key tables in `metrics.db` (created by `internal/metrics/store.go`):
 - `metrics_live` - Batched metric name/value/tags rows
 - `metrics_hourly` - Hourly rollups of `metrics_live`
 - `events` - Discrete event log (severity + JSON context)
-- `llm_calls` - Per-call LLM usage, latency, tier, cost
+- `llm_calls` - Per-call LLM usage, latency, tier, cost, cost provenance (`cost_status`: `estimated|provider_reported|unpriced|unknown`; `cost_source`: `models_json5|provider|none`), tool provenance (`toolset_hash`, `tool_count`)
+- `tool_schema_blobs` - Content-addressed tool-declaration payloads (`hash` PK = sha256 hex of the exact `[]llm.ToolDefinition` JSON offered to the model, `json`, `tool_count`, `created_at`); `INSERT OR IGNORE` dedups repeated sends. Read via RPC `metrics.toolset.get` or `GET /api/v1/metrics/toolsets/{hash}`
 - `error_records` - Retry/error tracking
 - `model_performance` - Per-model performance rollups
 - `response_quality` - Response well-formedness records
@@ -106024,6 +106527,12 @@ Last N model-routing decisions from the routing log. Params: `{"limit": 20}` (de
 Params: `{"model_id": "<chosen model id>", "limit": 50}` — `model_id` required, `limit` default 50. Result: `{"decisions": [...], "count": N}`. CLI: `meept routing recent` / `meept routing by-model`.
 
 See [Routing decisions](../workflows/routing-decisions.md).
+
+### Metrics Methods
+
+#### `metrics.toolset.get` - Tool-Schema Blob by Content Hash
+
+Returns the content-addressed tool-declaration payload stored under `hash` (sha256 hex of `json.Marshal` over the exact `[]llm.ToolDefinition` slice passed to `llm.WithTools`; session-fidelity C-C3). Params: `{"hash": "<64-char sha256 hex>"}` — `hash` required. Result: `{"hash", "json", "tool_count"}`. An unknown hash returns an error (the HTTP twin `GET /api/v1/metrics/toolsets/{hash}` answers 404).
 
 ## Error Handling
 

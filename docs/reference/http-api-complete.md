@@ -384,6 +384,7 @@ rendering semantics: `docs/workflows/employees.md`.
 | GET | `/api/v1/metrics/stream` | Stream metrics (SSE) |
 | GET | `/api/v1/metrics/firewall` | Firewall statistics |
 | GET | `/api/v1/usage/rollup` | Per-plan token/cost usage rollup (2026-12-26 plans→projects overview redesign; query params: `project_id`, `days`) — returns per-plan daily buckets, totals, window, unattributed; task-less calls whose session matches a plan's source session attribute to that plan as labeled `via_session_*` (heuristic); degrades to zeroed buckets with `warning` set when metrics.db is unavailable |
+| GET | `/api/v1/usage/session/{id}` | Per-session token/cost usage (session-fidelity C-D4; query param: `days` default 30, max 365, bad value => 400) — returns `{session_id, totals{calls,input_tokens,output_tokens,cached_tokens,reasoning_tokens,cost_usd,estimated,provider_reported,unpriced}, by_model[...]}`; unknown session answers 200 with zero totals and empty `by_model` |
 
 ---
 

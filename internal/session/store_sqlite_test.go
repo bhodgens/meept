@@ -4,16 +4,20 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/bhodgens/meept/pkg/models"
 )
 
 // testHelper creates a temporary SQLiteStore for testing.
@@ -1871,7 +1875,11 @@ func TestSQLiteStore_ForkSession_PreservesTraceIDs(t *testing.T) {
 // TestSQLiteStore_UserRenameDurability pins bughunt 2026-11-19 wave 2: a
 // user rename (UpdateDescription) stamps description_user_set and survives
 // every later auto-namer write (UpdateDescriptionAuto); un-renamed sessions
-// still auto-name; the auto name lane keeps working on renamed sessions.
+// still auto-name.
+//
+// Contract delta (2026-12-28, C-A2): the auto-namer no longer writes Name;
+// UpdateName is now the internal-label lane only (voice:/delegate:/fork of),
+// which still works on renamed sessions without disturbing the description.
 func TestSQLiteStore_UserRenameDurability(t *testing.T) {
 	store, _ := testHelper(t)
 	defer store.Close()
@@ -1917,13 +1925,15 @@ func TestSQLiteStore_UserRenameDurability(t *testing.T) {
 		t.Fatalf("user rename lost after auto refreshes: %+v", got)
 	}
 
-	// The auto NAME lane still works on a renamed session.
+	// Contract delta (2026-12-28, C-A2): UpdateName remains the internal
+	// label lane (not an auto-namer) and still works on a renamed session
+	// without disturbing the user-set description.
 	if err := store.UpdateName(sess.ID, "debugging"); err != nil {
 		t.Fatalf("UpdateName on renamed session: %v", err)
 	}
 	got = store.Get(sess.ID)
 	if got == nil || got.Name != "debugging" || got.Description != "my renamed session" {
-		t.Fatalf("name refresh disturbed the rename: %+v", got)
+		t.Fatalf("name label update disturbed the rename: %+v", got)
 	}
 
 	// Missing session keeps the legacy error on BOTH lanes.
@@ -3012,5 +3022,349 @@ func TestSQLiteStore_ListMessageCountEmptySession(t *testing.T) {
 	}
 	if n, err := store.GetMessageCount(withMsgs.ID); err != nil || n != 2 {
 		t.Fatalf("GetMessageCount = %d, %v; want 2, nil", n, err)
+	}
+}
+
+func TestEndReasonSetValidateArchiveFilterMemory(t *testing.T) {
+	ctx := context.Background()
+	store, _ := testHelper(t)
+	defer store.Close()
+
+	enum := []string{
+		EndReasonAgentClose, EndReasonCLIClose, EndReasonSessionNew,
+		EndReasonArchive, EndReasonIdleReap, EndReasonCronComplete,
+		EndReasonCompressionReplaced, EndReasonError, EndReasonLeaseExpired,
+		EndReasonImport,
+	}
+	sess, err := store.Create("end-reason-sqlite")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	// Fresh session omits end_reason from JSON (omitempty).
+	raw, err := json.Marshal(sess)
+	if err != nil {
+		t.Fatalf("marshal fresh: %v", err)
+	}
+	if strings.Contains(string(raw), `"end_reason"`) {
+		t.Errorf("fresh session JSON = %s, want end_reason omitted", raw)
+	}
+
+	for _, reason := range enum {
+		if err := store.SetEndReason(ctx, sess.ID, reason); err != nil {
+			t.Fatalf("SetEndReason(%q): %v", reason, err)
+		}
+		got := store.Get(sess.ID)
+		if got == nil || got.EndReason != reason {
+			t.Fatalf("Get.EndReason = %v, want %q", got, reason)
+		}
+	}
+	for _, bad := range []string{"", "bogus", "ARCHIVE", " agent_close", "agent-close"} {
+		if err := store.SetEndReason(ctx, sess.ID, bad); err == nil {
+			t.Errorf("SetEndReason(%q) = nil, want validation error", bad)
+		}
+	}
+	if err := store.SetEndReason(ctx, "missing-session", EndReasonArchive); err == nil {
+		t.Error("SetEndReason on missing session = nil, want error")
+	}
+
+	// Archive preserves an existing reason; sets archive only when empty.
+	if err := store.SetEndReason(ctx, sess.ID, EndReasonAgentClose); err != nil {
+		t.Fatalf("SetEndReason: %v", err)
+	}
+	if err := store.Archive(sess.ID, true); err != nil {
+		t.Fatalf("Archive: %v", err)
+	}
+	if got := store.Get(sess.ID); got == nil || got.EndReason != EndReasonAgentClose {
+		t.Fatalf("Archive overwrote reason: %+v", got)
+	}
+	emptySess, err := store.Create("end-reason-archive-empty")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := store.Archive(emptySess.ID, true); err != nil {
+		t.Fatalf("Archive: %v", err)
+	}
+	if got := store.Get(emptySess.ID); got == nil || got.EndReason != EndReasonArchive {
+		t.Fatalf("Archive on empty reason: got %+v, want archive", got)
+	}
+
+	// compression_replaced is accepted through SetEndReason.
+	fresh, err := store.Create("end-reason-compression")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := store.SetEndReason(ctx, fresh.ID, EndReasonCompressionReplaced); err != nil {
+		t.Fatalf("SetEndReason compression_replaced: %v", err)
+	}
+	if got := store.Get(fresh.ID); got == nil || got.EndReason != EndReasonCompressionReplaced {
+		t.Fatalf("SetEndReason compression_replaced got %+v", got)
+	}
+
+	// List filter param end_reason narrows rows and rejects unknown values.
+	h := &Handler{store: store, logger: slog.Default()}
+	payload, err := json.Marshal(map[string]any{"end_reason": EndReasonArchive})
+	if err != nil {
+		t.Fatalf("marshal list params: %v", err)
+	}
+	result, err := h.handleList(&models.BusMessage{Payload: payload})
+	if err != nil {
+		t.Fatalf("handleList: %v", err)
+	}
+	listMap, ok := result.(map[string]any)
+	if !ok {
+		t.Fatalf("handleList result type %T", result)
+	}
+	filtered, ok := listMap["sessions"].([]*Session)
+	if !ok {
+		t.Fatalf("sessions type %T", listMap["sessions"])
+	}
+	found := false
+	for _, s := range filtered {
+		if s.EndReason != EndReasonArchive {
+			t.Errorf("filtered session %s end_reason = %q, want archive", s.ID, s.EndReason)
+		}
+		if s.ID == emptySess.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("end_reason filter did not include the archived session")
+	}
+	badPayload, err := json.Marshal(map[string]any{"end_reason": "bogus"})
+	if err != nil {
+		t.Fatalf("marshal bad params: %v", err)
+	}
+	if _, err := h.handleList(&models.BusMessage{Payload: badPayload}); err == nil {
+		t.Error("handleList unknown end_reason = nil, want error")
+	}
+
+	// MemoryStore parity: SetEndReason + Archive preserve/set.
+	mem := NewMemoryStore(slog.Default())
+	mSess, err := mem.Create("end-reason-memory")
+	if err != nil {
+		t.Fatalf("MemoryStore.Create: %v", err)
+	}
+	if err := mem.SetEndReason(ctx, mSess.ID, EndReasonCLIClose); err != nil {
+		t.Fatalf("MemorySetEndReason: %v", err)
+	}
+	if got := mem.Get(mSess.ID); got == nil || got.EndReason != EndReasonCLIClose {
+		t.Fatalf("Memory Get.EndReason = %+v", got)
+	}
+	if err := mem.SetEndReason(ctx, mSess.ID, "bogus"); err == nil {
+		t.Error("MemorySetEndReason bogus = nil, want error")
+	}
+	if err := mem.Archive(mSess.ID, true); err != nil {
+		t.Fatalf("MemoryArchive: %v", err)
+	}
+	if got := mem.Get(mSess.ID); got.EndReason != EndReasonCLIClose {
+		t.Errorf("MemoryArchive overwrote reason: %q", got.EndReason)
+	}
+	mEmpty, err := mem.Create("end-reason-memory-empty")
+	if err != nil {
+		t.Fatalf("MemoryStore.Create: %v", err)
+	}
+	if err := mem.Archive(mEmpty.ID, true); err != nil {
+		t.Fatalf("MemoryArchive: %v", err)
+	}
+	if got := mem.Get(mEmpty.ID); got == nil || got.EndReason != EndReasonArchive {
+		t.Fatalf("MemoryArchive empty reason = %+v, want archive", got)
+	}
+}
+
+func TestEndReasonIdleReaperWriter(t *testing.T) {
+	store, _ := testHelper(t)
+	defer store.Close()
+	sess, err := store.Create("end-reason-idle")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	tracker := NewActivityTracker()
+	tracker.RecordActivity(sess.ID, "client")
+	// Backdate activity beyond the quiet period.
+	tracker.mu.Lock()
+	tracker.activity[sess.ID].LastActivity = time.Now().Add(-2 * time.Hour)
+	tracker.mu.Unlock()
+	reaper := NewIdleReaper(tracker, nil, slog.Default())
+	reaper.SetIdleRelease(time.Minute)
+	reaper.SetEndReasonStore(store)
+	reaper.reaperTick(context.Background())
+	if got := store.Get(sess.ID); got == nil || got.EndReason != EndReasonIdleReap {
+		t.Fatalf("idle reaper end_reason = %+v, want idle_reap", got)
+	}
+	// A session with an existing reason keeps it.
+	archived, err := store.Create("end-reason-idle-archive")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := store.SetEndReason(context.Background(), archived.ID, EndReasonCronComplete); err != nil {
+		t.Fatalf("SetEndReason: %v", err)
+	}
+	tracker.RecordActivity(archived.ID, "client")
+	tracker.mu.Lock()
+	tracker.activity[archived.ID].LastActivity = time.Now().Add(-2 * time.Hour)
+	tracker.mu.Unlock()
+	reaper.reaperTick(context.Background())
+	if got := store.Get(archived.ID); got == nil || got.EndReason != EndReasonCronComplete {
+		t.Fatalf("idle reaper overwrote existing reason: %+v", got)
+	}
+}
+
+// --- C-G2 durable turn leases (leaf 07/02) ---------------------------------
+
+func TestLeaseSQLiteAcquireConflictAndRelease(t *testing.T) {
+	ctx := context.Background()
+	store, _ := testHelper(t)
+	defer store.Close()
+	sess, err := store.Create("lease-conflict")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if holder, _, ok, err := store.LeaseHeldBy(ctx, sess.ID, LeaseKindTurn); err != nil || ok || holder != "" {
+		t.Fatalf("LeaseHeldBy(unheld) = (%q, %v, %v), want empty/false/nil", holder, ok, err)
+	}
+
+	before := time.Now()
+	relTurn, err := store.AcquireLease(ctx, sess.ID, LeaseKindTurn, "4242:inst-a", 5*time.Second)
+	if err != nil {
+		t.Fatalf("AcquireLease(turn): %v", err)
+	}
+	holder, expiresAt, ok, err := store.LeaseHeldBy(ctx, sess.ID, LeaseKindTurn)
+	if err != nil || !ok || holder != "4242:inst-a" {
+		t.Fatalf("LeaseHeldBy(held) = (%q, %v, %v), want 4242:inst-a/true/nil", holder, ok, err)
+	}
+	if !expiresAt.After(before) || expiresAt.After(before.Add(8*time.Second)) {
+		t.Errorf("expiresAt = %v, want within 5s of %v", expiresAt, before)
+	}
+
+	_, err = store.AcquireLease(ctx, sess.ID, LeaseKindTurn, "9999:inst-b", 5*time.Second)
+	var held *ErrLeaseHeld
+	if !errors.As(err, &held) {
+		t.Fatalf("second AcquireLease(turn) error = %v, want *ErrLeaseHeld", err)
+	}
+	if held.Holder != "4242:inst-a" || held.ExpiresAt.IsZero() {
+		t.Errorf("ErrLeaseHeld = %+v, want holder 4242:inst-a and non-zero expiry", held)
+	}
+
+	// Same-holder compaction lease while the turn lease is held is permitted.
+	relComp, err := store.AcquireCompactionLease(ctx, sess.ID, "4242:inst-a", 5*time.Second)
+	if err != nil {
+		t.Fatalf("AcquireCompactionLease(same holder): %v", err)
+	}
+	// A different holder's compaction request is refused while the turn lives.
+	if _, err := store.AcquireCompactionLease(ctx, sess.ID, "9999:inst-b", 5*time.Second); !errors.As(err, &held) {
+		t.Fatalf("AcquireCompactionLease(other holder while turn held) = %v, want *ErrLeaseHeld", err)
+	}
+	relComp()
+
+	// Release is idempotent and a stale closure cannot drop a new holder.
+	relTurn()
+	relTurn()
+	if _, _, ok, _ := store.LeaseHeldBy(ctx, sess.ID, LeaseKindTurn); ok {
+		t.Fatal("lease still held after release")
+	}
+	relNew, err := store.AcquireLease(ctx, sess.ID, LeaseKindTurn, "2222:inst-b", 5*time.Second)
+	if err != nil {
+		t.Fatalf("AcquireLease(new holder): %v", err)
+	}
+	defer relNew()
+	relTurn()
+	if holder, _, ok, _ := store.LeaseHeldBy(ctx, sess.ID, LeaseKindTurn); !ok || holder != "2222:inst-b" {
+		t.Fatalf("stale release disturbed new holder: holder=%q ok=%v", holder, ok)
+	}
+}
+
+func TestLeaseSQLiteExpiryReclaimMarksEndReason(t *testing.T) {
+	ctx := context.Background()
+	store, _ := testHelper(t)
+	defer store.Close()
+	sess, err := store.Create("lease-expiry")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	relOld, err := store.AcquireLease(ctx, sess.ID, LeaseKindTurn, "1111:inst-old", 30*time.Millisecond)
+	if err != nil {
+		t.Fatalf("AcquireLease(old): %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+
+	if _, _, ok, err := store.LeaseHeldBy(ctx, sess.ID, LeaseKindTurn); err != nil || ok {
+		t.Fatalf("LeaseHeldBy(expired) = ok=%v err=%v, want not held", ok, err)
+	}
+
+	relNew, err := store.AcquireLease(ctx, sess.ID, LeaseKindTurn, "2222:inst-new", 5*time.Second)
+	if err != nil {
+		t.Fatalf("AcquireLease(takeover): %v", err)
+	}
+	defer relNew()
+
+	if got := store.Get(sess.ID); got == nil || got.EndReason != EndReasonLeaseExpired {
+		t.Fatalf("end_reason after expired turn takeover = %+v, want %q", got, EndReasonLeaseExpired)
+	}
+
+	// Stale release from the previous lease must not drop the new holder.
+	relOld()
+	holder, _, ok, err := store.LeaseHeldBy(ctx, sess.ID, LeaseKindTurn)
+	if err != nil || !ok || holder != "2222:inst-new" {
+		t.Fatalf("after stale release: holder=%q ok=%v err=%v, want 2222:inst-new/true/nil", holder, ok, err)
+	}
+
+	// Renewal: holder-checked extension, wrong holder and released lease fail.
+	if err := store.RenewLease(ctx, sess.ID, LeaseKindTurn, "2222:inst-new", 30*time.Second); err != nil {
+		t.Fatalf("RenewLease: %v", err)
+	}
+	if err := store.RenewLease(ctx, sess.ID, LeaseKindTurn, "9999:wrong", 5*time.Second); err == nil {
+		t.Fatal("RenewLease(wrong holder) = nil, want error")
+	}
+	relNew()
+	if err := store.RenewLease(ctx, sess.ID, LeaseKindTurn, "2222:inst-new", 5*time.Second); !errors.Is(err, ErrLeaseNotHeld) {
+		t.Fatalf("RenewLease(after release) = %v, want ErrLeaseNotHeld", err)
+	}
+}
+
+func TestLeaseSQLiteConcurrentAcquire(t *testing.T) {
+	ctx := context.Background()
+	store, _ := testHelper(t)
+	defer store.Close()
+	sess, err := store.Create("lease-race")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	const n = 8
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var winners []string
+	releases := make(chan ReleaseFunc, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			holder := fmt.Sprintf("%d:inst-race", 1000+i)
+			rel, err := store.AcquireLease(ctx, sess.ID, LeaseKindTurn, holder, 5*time.Second)
+			if err == nil {
+				mu.Lock()
+				winners = append(winners, holder)
+				mu.Unlock()
+				releases <- rel
+				return
+			}
+			var held *ErrLeaseHeld
+			if !errors.As(err, &held) {
+				t.Errorf("AcquireLease error = %v, want *ErrLeaseHeld", err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(releases)
+	if len(winners) != 1 {
+		t.Fatalf("concurrent acquires winners = %v, want exactly 1", winners)
+	}
+	for rel := range releases {
+		rel()
+	}
+	if _, _, ok, err := store.LeaseHeldBy(ctx, sess.ID, LeaseKindTurn); err != nil || ok {
+		t.Fatalf("lease still held after winner release: ok=%v err=%v", ok, err)
 	}
 }

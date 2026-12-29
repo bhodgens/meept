@@ -296,7 +296,7 @@ func TestDelegateManager_ResumeStampsSeed(t *testing.T) {
 	if e, ok := mgr.children[res.ChildID]; ok {
 		e.rec.State = ChildStateInterrupted
 	}
-	if err := mgr.saveDescriptorToStore(mgr.children[res.ChildID].rec); err != nil {
+	if err := mgr.saveDescriptorToStoreWithSession(mgr.children[res.ChildID].rec); err != nil {
 		t.Fatalf("persist interrupted row: %v", err)
 	}
 
@@ -404,4 +404,131 @@ func TestResumeChild_RestampsSeed(t *testing.T) {
 	}
 	mgr2.children[rec2.ChildID] = &childEntry{rec: rec2, settle: make(chan struct{})}
 	mgr2.resumeChild(context.Background(), rec2.ChildID, rec2, "plain payload")
+}
+
+// TestDelegateColdResumeStampsDescriptorSessionID pins the session-fidelity
+// C-E1 cold-resume gap fix: the running-state persist in resumeRegister stamps
+// child_descriptors.session_id with the RESUMED child's conversation id before
+// settlement, instead of leaving the dead run's stale session id in the join
+// column while the resumed child runs.
+func TestDelegateColdResumeStampsDescriptorSessionID(t *testing.T) {
+	store := session.NewMemoryStore(nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	first := NewDelegateManager(nil, nil, nil)
+	first.SetStore(store)
+	res, err := first.Spawn(ctx, DelegateRequest{
+		AgentID: "probe", Mode: "spawn", Message: "seed message",
+	}, "sess-parent")
+	if err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	first.SettleForTest(res.ChildID, ChildStateInterrupted, "", "cancelled")
+
+	before, err := store.GetChildDescriptor(ctx, res.ChildID)
+	if err != nil {
+		t.Fatalf("GetChildDescriptor after settle: %v", err)
+	}
+	if before.SessionID == "" {
+		t.Fatalf("precondition: spawn/settle left child_descriptors.session_id empty for %s", res.ChildID)
+	}
+
+	// Cold resume through a fresh manager (no live child): the running-state
+	// persist must stamp the resumed child's conversation id.
+	mgr := NewDelegateManager(nil, nil, nil)
+	mgr.SetStore(store)
+	if _, err := mgr.Resume(ctx, "sess-parent", res.ChildID); err != nil {
+		t.Fatalf("cold resume: %v", err)
+	}
+
+	stored, err := store.GetChildDescriptor(ctx, res.ChildID)
+	if err != nil {
+		t.Fatalf("GetChildDescriptor after cold resume: %v", err)
+	}
+	rec, ok := mgr.Lookup(res.ChildID)
+	if !ok {
+		t.Fatalf("Lookup(%s) = false after cold resume", res.ChildID)
+	}
+	if stored.SessionID == "" {
+		t.Fatalf("child_descriptors.session_id empty after cold-resume running-state persist for %s", res.ChildID)
+	}
+	if stored.SessionID != rec.ConversationID {
+		t.Errorf("descriptor SessionID after cold resume = %q, want resumed child conversation id %q", stored.SessionID, rec.ConversationID)
+	}
+	if stored.State != string(ChildStateRunning) {
+		t.Errorf("descriptor state after cold-resume persist = %q, want %q", stored.State, ChildStateRunning)
+	}
+}
+
+// TestDelegateColdResumeMintsChildSessionRow proves the cold-resume fix: the
+// freshly minted delegate-* conversation id gets a backing sessions row
+// (OriginAgent + delegate lineage to the canonical parent) so the
+// child_descriptors.session_id join resolves after Resume.
+func TestDelegateColdResumeMintsChildSessionRow(t *testing.T) {
+	ctx := context.Background()
+	store := session.NewMemoryStore(nil)
+	parent, err := store.CreateSession(ctx, session.CreateParams{
+		ID:                   "session-parent-resume",
+		Name:                 "parent",
+		Origin:               session.OriginGUI,
+		CreateConversationID: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateSession(parent): %v", err)
+	}
+
+	first := NewDelegateManager(nil, nil, nil)
+	first.SetStore(store)
+	res, err := first.Spawn(ctx, DelegateRequest{
+		AgentID: "probe", Mode: "spawn", Message: "seed message",
+	}, parent.ID)
+	if err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	first.SettleForTest(res.ChildID, ChildStateInterrupted, "", "cancelled")
+
+	mgr := NewDelegateManager(nil, nil, nil)
+	mgr.SetStore(store)
+	if _, err := mgr.Resume(ctx, parent.ID, res.ChildID); err != nil {
+		t.Fatalf("cold resume: %v", err)
+	}
+	rec, ok := mgr.Lookup(res.ChildID)
+	if !ok {
+		t.Fatalf("Lookup(%s) = false after cold resume", res.ChildID)
+	}
+	kid := store.Get(rec.ConversationID)
+	if kid == nil {
+		t.Fatalf("cold resume minted no sessions row for resumed conversation %q", rec.ConversationID)
+	}
+	if kid.Origin != session.OriginAgent {
+		t.Errorf("resumed child row Origin = %q, want %q", kid.Origin, session.OriginAgent)
+	}
+	if kid.ParentSessionID != parent.ID || kid.ParentKind != session.ParentKindDelegate {
+		t.Errorf("resumed child row lineage = (%q, %q), want (%q, %q)",
+			kid.ParentSessionID, kid.ParentKind, parent.ID, session.ParentKindDelegate)
+	}
+	stored, err := store.GetChildDescriptor(ctx, res.ChildID)
+	if err != nil {
+		t.Fatalf("GetChildDescriptor: %v", err)
+	}
+	if stored.SessionID != rec.ConversationID {
+		t.Errorf("child_descriptors.session_id = %q, want resumed conversation id %q", stored.SessionID, rec.ConversationID)
+	}
+	if stored.ParentSessionID != parent.ID {
+		t.Errorf("child_descriptors.parent_session_id = %q, want %q", stored.ParentSessionID, parent.ID)
+	}
+	kids, err := store.GetChildren(ctx, parent.ID)
+	if err != nil {
+		t.Fatalf("GetChildren(parent): %v", err)
+	}
+	found := false
+	for _, k := range kids {
+		if k.ID == rec.ConversationID {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("GetChildren(%q) missing resumed child %q: %+v", parent.ID, rec.ConversationID, kids)
+	}
 }

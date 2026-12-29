@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/internal/task"
 )
 
@@ -16,7 +17,18 @@ type TaskService struct {
 	// task.Handler uses for task.list_extended). Nil leaves plan_id/
 	// plan_name empty on every row.
 	planLister task.PlanLister
-	logger     *slog.Logger
+	// sessionStore backs include_lineage ancestor expansion (session-
+	// fidelity C-E2). Nil leaves include_lineage equivalent to false.
+	sessionStore session.Store
+	logger       *slog.Logger
+}
+
+// SetSessionStore wires the session store used by List's include_lineage
+// ancestor walk. Nil is ignored.
+func (s *TaskService) SetSessionStore(st session.Store) {
+	if st != nil {
+		s.sessionStore = st
+	}
 }
 
 // NewTaskService creates a new task service.
@@ -92,8 +104,9 @@ func (s *TaskService) Get(ctx context.Context, req GetTaskRequest) (*task.Task, 
 
 // TaskListRequest contains list parameters.
 type TaskListRequest struct {
-	Limit     int    `json:"limit,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
+	Limit          int    `json:"limit,omitempty"`
+	SessionID      string `json:"session_id,omitempty"`
+	IncludeLineage bool   `json:"include_lineage,omitempty"`
 }
 
 // List returns tasks.
@@ -106,11 +119,21 @@ func (s *TaskService) List(ctx context.Context, req TaskListRequest) ([]*task.Ta
 	if limit <= 0 {
 		limit = 50
 	}
-	// Filter by session if provided
+	// Filter by session if provided. include_lineage unions tasks linked to
+	// the session and its ancestor sessions (deduped); default false keeps
+	// the own-session-only listing.
 	var tasks []*task.Task
 	if req.SessionID != "" {
 		var err error
-		tasks, err = s.registry.GetTasksForSession(ctx, req.SessionID)
+		if req.IncludeLineage && s.sessionStore != nil {
+			ids, lerr := session.LineageSessionIDs(ctx, s.sessionStore, req.SessionID)
+			if lerr != nil {
+				return nil, wrapError("task", "List", lerr)
+			}
+			tasks, err = s.registry.GetTasksForSessions(ctx, ids)
+		} else {
+			tasks, err = s.registry.GetTasksForSession(ctx, req.SessionID)
+		}
 		if err != nil {
 			return nil, wrapError("task", "List", err)
 		}

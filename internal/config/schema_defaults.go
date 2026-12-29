@@ -1111,6 +1111,17 @@ func DefaultConfig() *Config {
 			// so a MEEPT_HOME redirect applies at runtime, not at
 			// DefaultConfig time.
 			AutoProjectRoot: "",
+			// sessions.db time-series aging (session-fidelity C-H3 / GC10):
+			// OPT-IN (enabled=false) with the documented defaults.
+			Aging: AgingConfig{
+				Enabled:        false,
+				GraceDays:      45,
+				ColdGraceDays:  365,
+				ArchiveDir:     "",
+				SearchArchives: false,
+				AutoThaw:       true,
+				IntervalHours:  24,
+			},
 		},
 		Cluster: DefaultClusterConfig(),
 		Bots: BotsConfig{

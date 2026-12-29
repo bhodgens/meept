@@ -80,6 +80,7 @@ func (l *AgentLoop) chatWithFailoverRaw(ctx context.Context, messages []llm.Chat
 	taskID := l.currentTaskID
 	sessionID := l.turnAccountingSessionID
 	agentID := l.agentID
+	loopSessionID := l.sessionID
 	l.mu.RUnlock()
 	if taskID != "" || sessionID != "" {
 		opts = append([]llm.ChatOption{llm.WithTaskScope(taskID, sessionID)}, opts...)
@@ -88,6 +89,13 @@ func (l *AgentLoop) chatWithFailoverRaw(ctx context.Context, messages []llm.Chat
 	// (metrics.db llm_calls). Empty agentID is a no-op inside the option.
 	if agentID != "" {
 		opts = append([]llm.ChatOption{llm.WithAgentScope(agentID)}, opts...)
+	}
+	// Full call scope (session-fidelity C-D1): carries canonical session id
+	// plus goal/agent identity on the request context, where the client's
+	// ctx-scope merge and record-time canonicalization pick it up.
+	scope := l.turnCallScope(ctx, taskID, sessionID, l.taskGoalID(taskID), agentID, loopSessionID)
+	if scope != (llm.CallScope{}) {
+		ctx = llm.WithCallScope(ctx, scope)
 	}
 
 	// Domain-aware adapter routing: if a LoRA adapter router is wired

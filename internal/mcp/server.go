@@ -11,6 +11,7 @@ import (
 
 	"github.com/bhodgens/meept/internal/agent"
 	"github.com/bhodgens/meept/internal/transport"
+	"github.com/bhodgens/meept/internal/tui/types"
 )
 
 // Server implements an MCP server that talks to meept-daemon via RPC.
@@ -227,7 +228,21 @@ func (s *Server) toolSessions(args map[string]any) (any, error) {
 		if name == "" {
 			name = "mcp-session"
 		}
-		return s.client.CreateSession(name, "")
+		// C-A2 create surface: session.create rides the daemon's atomic
+		// create path and declares the mcp origin; the generated name is
+		// the stable label, and the title defaults to it.
+		raw, err := s.client.Call("session.create", map[string]any{
+			"name":   name,
+			"origin": "mcp",
+		})
+		if err != nil {
+			return nil, err
+		}
+		var sess types.Session
+		if err := json.Unmarshal(raw, &sess); err != nil {
+			return nil, fmt.Errorf("failed to parse session.create response: %w", err)
+		}
+		return &sess, nil
 	case "attach":
 		sessionID, _ := args["session_id"].(string)
 		clientID, _ := args["client_id"].(string)

@@ -822,6 +822,11 @@ func (s *Server) registerBuiltinHandlers() {
 	s.RegisterHandler("status", statusHandler)
 	s.RegisterHandler("daemon.status", statusHandler)
 
+	// Per-session token/cost usage (session-fidelity C-D4): TUI /usage
+	// current-session block. Reads s.metricsStore at call time (set by the
+	// daemon via SetMetricsStore after registration).
+	s.registerUsageSessionHandler()
+
 	// Get firewall stats (standalone endpoint)
 	s.RegisterHandler("firewall.stats", func(ctx context.Context, params json.RawMessage) (any, error) {
 		if s.FirewallStatsGetter == nil {

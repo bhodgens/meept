@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/bhodgens/meept/internal/project"
 	"github.com/bhodgens/meept/internal/session"
@@ -95,6 +96,22 @@ func (s *ProjectService) UnregisterProject(ctx context.Context, id string) error
 	}
 	if err := s.pm.Unregister(ctx, id); err != nil {
 		return wrapError("project", "Unregister", err)
+	}
+	// Cross-DB cleanup (C-B2): clear dangling session references to the
+	// removed project so no session keeps pointing at a dead project id.
+	// Best-effort — a cleanup failure is logged, never reported as a failed
+	// unregister (the project row is already gone). Mirrors the RPC
+	// project.unregister path (internal/rpc/projects.go handleUnregister).
+	if s.store != nil {
+		if clearer, ok := s.store.(session.ProjectRefClearer); ok && clearer != nil {
+			if n, cerr := clearer.ClearProjectRef(ctx, id); cerr != nil {
+				slog.Warn("project.unregister: failed to clear session project refs",
+					"project_id", id, "error", cerr)
+			} else if n > 0 {
+				slog.Info("project.unregister: cleared session project refs",
+					"project_id", id, "sessions", n)
+			}
+		}
 	}
 	return nil
 }

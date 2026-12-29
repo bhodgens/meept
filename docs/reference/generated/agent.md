@@ -152,6 +152,7 @@ Package agent provides the agent loop and related components.
 - [func ExecutorAgentIDs\(\) \[\]string](<#ExecutorAgentIDs>)
 - [func ExposureGateRefusal\(ctx context.Context, toolName string\) \(refuse bool, directive string\)](<#ExposureGateRefusal>)
 - [func ExtractJSON\(s string\) string](<#ExtractJSON>)
+- [func FilterChatDisplayMessages\(msgs \[\]session.Message\) \[\]session.Message](<#FilterChatDisplayMessages>)
 - [func FlattenPlanPhasesToSteps\(taskID string, phases \[\]PlanPhaseSpec, maxStepsPerPhase int\) \[\]\*task.TaskStep](<#FlattenPlanPhasesToSteps>)
 - [func FormatDuration\(d time.Duration\) string](<#FormatDuration>)
 - [func GenerateProposalID\(\) string](<#GenerateProposalID>)
@@ -927,6 +928,7 @@ Package agent provides the agent loop and related components.
   - [func \(d \*Dispatcher\) SetBurstDetector\(det \*metrics.BurstDetector\)](<#Dispatcher.SetBurstDetector>)
   - [func \(d \*Dispatcher\) SetCapabilityMatcher\(matcher \*CapabilityMatcher\)](<#Dispatcher.SetCapabilityMatcher>)
   - [func \(d \*Dispatcher\) SetClassifierBootReadiness\(b \*ClassifierBootReadiness\)](<#Dispatcher.SetClassifierBootReadiness>)
+  - [func \(d \*Dispatcher\) SetConversationResolver\(r conversationResolver\)](<#Dispatcher.SetConversationResolver>)
   - [func \(d \*Dispatcher\) SetDefaultWorkingDir\(dir string\)](<#Dispatcher.SetDefaultWorkingDir>)
   - [func \(d \*Dispatcher\) SetDriftDetector\(det \*SessionDriftDetector\)](<#Dispatcher.SetDriftDetector>)
   - [func \(d \*Dispatcher\) SetGoalAnchor\(anchor GoalAnchorStore\)](<#Dispatcher.SetGoalAnchor>)
@@ -3424,6 +3426,13 @@ ExtractJSON extracts the first complete JSON object from text that may contain m
 Returns empty string if no valid JSON object is found.
 
 Note: This function only looks for JSON objects \(starting with '\{'\). A bare JSON array like '\[1,2,3\]' will not be matched; this matches the behavior of the legacy extractJSON function and is intentional since the strategic planner always emits object\-shaped JSON.
+
+<a name="FilterChatDisplayMessages"></a>
+## func FilterChatDisplayMessages
+
+	func FilterChatDisplayMessages(msgs []session.Message) []session.Message
+
+FilterChatDisplayMessages returns the rows a chat bubble surface renders: only role user/assistant entries with entry\_type "message". Intermediate tool\_iteration rows \(and system/anchor/compaction/other entry types\) are hidden from chat bubbles while trace/tasks/exports read the full row set from the store. The input slice is never mutated.
 
 <a name="FlattenPlanPhasesToSteps"></a>
 ## func FlattenPlanPhasesToSteps
@@ -10380,6 +10389,13 @@ SetCapabilityMatcher sets the capability matcher for fast routing.
 	func (d *Dispatcher) SetClassifierBootReadiness(b *ClassifierBootReadiness)
 
 SetClassifierBootReadiness wires the daemon's F\-D8 classifier boot\-gate signal onto the dispatcher's LLM classifiers \(LLMClassifier and IntentAnalyzer\), so classification calls arriving inside the boot window wait — bounded, never failing — for the gate instead of silently degrading to keyword routing. Nil is a no\-op \(setter nil\-guard rule\).
+
+<a name="Dispatcher.SetConversationResolver"></a>
+### func \(\*Dispatcher\) SetConversationResolver
+
+	func (d *Dispatcher) SetConversationResolver(r conversationResolver)
+
+SetConversationResolver wires the conversation\-id \-\> canonical\-session\-id resolver createTask consults before persisting a session\_tasks link. Nil is a no\-op; without a resolver ids are stored as given \(legacy behavior\).
 
 <a name="Dispatcher.SetDefaultWorkingDir"></a>
 ### func \(\*Dispatcher\) SetDefaultWorkingDir

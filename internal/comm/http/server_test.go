@@ -2,7 +2,9 @@ package http
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -3132,5 +3134,57 @@ func TestHandleSessionListOriginFilter(t *testing.T) {
 		if !unfiltered[name] {
 			t.Errorf("absent param must list ALL; %q missing", name)
 		}
+	}
+}
+
+// TestToolsetGetEndpoint pins session-fidelity C-C3 HTTP read surface:
+// GET /api/v1/metrics/toolsets/{hash} answers 200 with the stored blob
+// shape {hash, json, tool_count, created_at}; unknown hash answers 404.
+func TestToolsetGetEndpoint(t *testing.T) {
+	store, err := metrics.NewStore(&metrics.StoreConfig{
+		DatabasePath:  filepath.Join(t.TempDir(), "metrics.db"),
+		BatchSize:     1,
+		FlushInterval: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	raw := []byte(`[{"type":"function","function":{"name":"shell"}}]`)
+	sum := sha256.Sum256(raw)
+	hash := hex.EncodeToString(sum[:])
+	if err := store.UpsertToolSchemaBlob(hash, raw, 1); err != nil {
+		t.Fatalf("UpsertToolSchemaBlob: %v", err)
+	}
+	s := NewServer(ServerConfig{}, nil, nil, store, nil, nil, WithToolSchemaProvider(store))
+	mux := http.NewServeMux()
+	s.setupRESTRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/metrics/toolsets/"+hash, http.NoBody)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET known toolset status = %d, want 200 (body %s)", w.Code, w.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body["hash"] != hash {
+		t.Errorf("body.hash = %v, want %q", body["hash"], hash)
+	}
+	if tc, _ := body["tool_count"].(float64); int(tc) != 1 {
+		t.Errorf("body.tool_count = %v, want 1", body["tool_count"])
+	}
+	if _, ok := body["json"]; !ok {
+		t.Errorf("body missing json key: %v", body)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/metrics/toolsets/"+strings.Repeat("f", 64), http.NoBody)
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("GET unknown toolset status = %d, want 404", w.Code)
 	}
 }

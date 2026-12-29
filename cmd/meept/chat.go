@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
 
+	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/internal/transport"
 	"github.com/bhodgens/meept/internal/tui"
 	"github.com/bhodgens/meept/pkg/id"
@@ -185,6 +186,10 @@ func runChat(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		fmt.Println(reply)
+		// C-G1 cli_close writer: the CLI oneshot session's turn finished.
+		if err := markSessionEndReason(client, sessionID, session.EndReasonCLIClose); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to record session end_reason: %v\n", err)
+		}
 		return nil
 	}
 
@@ -345,6 +350,17 @@ func createFlaggedSession(client transport.Client, name, projectID, projectPath 
 		return sessID, nil
 	}
 	return "", fmt.Errorf("failed to get session ID from create response")
+}
+
+// markSessionEndReason records a C-G1 close-path end_reason on a session via
+// the session.set_end_reason RPC (best-effort CLI surfacing).
+func markSessionEndReason(client transport.Client, sessionID, reason string) error {
+	params := map[string]string{
+		"session_id": sessionID,
+		"end_reason": reason,
+	}
+	_, err := client.Call("session.set_end_reason", params)
+	return err
 }
 
 // F-04 FIX: applyProjectToSession binds a project to an existing session via RPC.

@@ -266,7 +266,8 @@ func TestTacticalScheduler_AggregateTokens(t *testing.T) {
 	step1 := task.NewTaskStep(parentTask.ID, "first step", 0)
 	step1.State = task.StepCompleted
 	step1.AgentID = "coder"
-	step1.TokenUsage = 500
+	// Fresh step (no recorded usage): the legacy scalar envelope carries the
+	// 500 and the idempotent ApplyStepTokenUsage path records it.
 	if err := ts.stepStore.Create(step1); err != nil {
 		t.Fatalf("failed to create step: %v", err)
 	}
@@ -291,8 +292,6 @@ func TestTacticalScheduler_AggregateTokens(t *testing.T) {
 	if err := ts.stepStore.SetState(step1.ID, task.StepScheduled); err != nil {
 		t.Fatalf("failed to set step state: %v", err)
 	}
-	// Re-set token usage since SetState doesn't touch it
-	step1.TokenUsage = 500
 
 	// Create a second step so AreAllCompleted returns false (task stays executing).
 	// Give it a dependency on a non-existent step so PromoteReadySteps won't
@@ -340,6 +339,74 @@ func TestTacticalScheduler_AggregateTokens(t *testing.T) {
 	}
 }
 
+// TestTacticalScheduler_LegacyTokenUsageIdempotentOnRetry pins the
+// double-add fix: a retried legacy scalar completion on a step that already
+// recorded token_usage must not add step.TokenUsage to the task again.
+func TestTacticalScheduler_LegacyTokenUsageIdempotentOnRetry(t *testing.T) {
+	ts, _, cleanup := newTacticalTestSetup(t)
+	defer cleanup()
+
+	parentTask := task.NewTask("legacy-idem", "retry idempotency")
+	parentTask.TotalJobs = 2
+	parentTask.SetState(task.StateExecuting)
+	if err := ts.taskStore.Create(parentTask); err != nil {
+		t.Fatalf("failed to create task: %v", err)
+	}
+
+	step1 := task.NewTaskStep(parentTask.ID, "legacy step", 0)
+	step1.AgentID = "coder"
+	if err := ts.stepStore.Create(step1); err != nil {
+		t.Fatalf("failed to create step: %v", err)
+	}
+	if err := ts.stepStore.SetJobID(step1.ID, "job-legacy-idem"); err != nil {
+		t.Fatalf("failed to set job id: %v", err)
+	}
+	if err := ts.stepStore.SetState(step1.ID, task.StepScheduled); err != nil {
+		t.Fatalf("failed to set step state: %v", err)
+	}
+	// Second step stays pending so the task does not finalize after step1.
+	step2 := task.NewTaskStep(parentTask.ID, "blocked step", 1)
+	step2.State = task.StepPending
+	step2.DependsOn = []string{"nonexistent-legacy-dep"}
+	if err := ts.stepStore.Create(step2); err != nil {
+		t.Fatalf("failed to create step 2: %v", err)
+	}
+
+	resultJSON, err := json.Marshal(map[string]any{
+		"success":     true,
+		"result":      "step completed successfully",
+		"token_usage": 750,
+	})
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+
+	if err := ts.OnJobCompleted(t.Context(), "job-legacy-idem", resultJSON); err != nil {
+		t.Fatalf("OnJobCompleted (first): %v", err)
+	}
+	if got, err := ts.taskStore.GetByID(parentTask.ID); err != nil || got == nil {
+		t.Fatalf("get task after first completion: %v", err)
+	} else if got.TokenUsage != 750 {
+		t.Fatalf("task token_usage after first completion = %d, want 750", got.TokenUsage)
+	}
+
+	// Retried completion: same job/envelope arrives again with the step
+	// already carrying token_usage from the first completion.
+	if err := ts.stepStore.SetState(step1.ID, task.StepScheduled); err != nil {
+		t.Fatalf("reset step state for retry: %v", err)
+	}
+	if err := ts.OnJobCompleted(t.Context(), "job-legacy-idem", resultJSON); err != nil {
+		t.Fatalf("OnJobCompleted (retry): %v", err)
+	}
+	got, err := ts.taskStore.GetByID(parentTask.ID)
+	if err != nil || got == nil {
+		t.Fatalf("get task after retry: %v", err)
+	}
+	if got.TokenUsage != 750 {
+		t.Errorf("task token_usage after retry = %d, want 750 (retried legacy completion double-added)", got.TokenUsage)
+	}
+}
+
 // TestTacticalScheduler_TokenProgressIncludesUsage verifies that all three
 // task.progress publish sites in OnJobCompleted and OnJobFailed include
 // the token_usage field.
@@ -363,7 +430,6 @@ func TestTacticalScheduler_TokenProgressIncludesUsage(t *testing.T) {
 	step1 := task.NewTaskStep(parentTask.ID, "step with tokens", 0)
 	step1.AgentID = "coder"
 	step1.Validated = true
-	step1.TokenUsage = 300
 	if err := ts.stepStore.Create(step1); err != nil {
 		t.Fatalf("failed to create step: %v", err)
 	}

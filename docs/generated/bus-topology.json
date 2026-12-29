@@ -230,7 +230,7 @@
       },
       {
         "file": "internal/daemon/components_surfaces.go",
-        "line": 1399,
+        "line": 1439,
         "payload_keys": []
       }
     ],
@@ -297,7 +297,7 @@
     "agent.workers.result": [
       {
         "file": "internal/agent/handler.go",
-        "line": 855,
+        "line": 1027,
         "payload_keys": []
       }
     ],
@@ -312,19 +312,19 @@
     "budget-resume-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4304,
+        "line": 4648,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 4361,
+        "line": 4705,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 4387,
+        "line": 4731,
         "payload_keys": [],
         "via_helper": true
       }
@@ -332,7 +332,7 @@
     "chat.message.received": [
       {
         "file": "internal/agent/handler.go",
-        "line": 1272,
+        "line": 1527,
         "payload_keys": [
           "content",
           "session_id",
@@ -344,7 +344,7 @@
     "chat.processing": [
       {
         "file": "internal/agent/handler.go",
-        "line": 1310,
+        "line": 1565,
         "payload_keys": [
           "conversation_id",
           "request_id",
@@ -372,7 +372,7 @@
       },
       {
         "file": "internal/scheduler/jobs.go",
-        "line": 556,
+        "line": 565,
         "payload_keys": []
       },
       {
@@ -397,14 +397,14 @@
     "chat.response": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2396,
+        "line": 2740,
         "payload_keys": []
       }
     ],
     "chat_message": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2444,
+        "line": 2788,
         "payload_keys": []
       }
     ],
@@ -447,7 +447,7 @@
     "collab-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4955,
+        "line": 5299,
         "payload_keys": [],
         "via_helper": true
       }
@@ -613,7 +613,7 @@
     "daemon.reloaded": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3715,
+        "line": 3727,
         "payload_keys": [
           "event"
         ]
@@ -622,7 +622,7 @@
     "daemon.stopping": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3240,
+        "line": 3252,
         "payload_keys": [
           "event"
         ]
@@ -631,7 +631,7 @@
     "dispatcher.stats.result": [
       {
         "file": "internal/daemon/components_boot_multagent.go",
-        "line": 907,
+        "line": 910,
         "payload_keys": []
       }
     ],
@@ -652,7 +652,7 @@
     "employee.metric": [
       {
         "file": "internal/daemon/goal_loop_hire.go",
-        "line": 211,
+        "line": 215,
         "payload_keys": [
           "name",
           "tags",
@@ -885,7 +885,7 @@
     "orchestrator.plan": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2341,
+        "line": 2685,
         "payload_keys": []
       },
       {
@@ -934,7 +934,7 @@
     "pair-result-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 5001,
+        "line": 5345,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1013,7 +1013,7 @@
     "pair.start": [
       {
         "file": "internal/agent/handler.go",
-        "line": 4149,
+        "line": 4493,
         "payload_keys": [],
         "via_const": true
       }
@@ -1021,13 +1021,13 @@
     "plan.approved": [
       {
         "file": "internal/plan/manager.go",
-        "line": 778,
+        "line": 780,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1530,
+        "line": 1532,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1035,7 +1035,7 @@
     "plan.cancelled": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1086,
+        "line": 1088,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1043,13 +1043,13 @@
     "plan.completed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 2000,
+        "line": 2002,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2465,
+        "line": 2467,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1057,7 +1057,7 @@
     "plan.confirmed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1000,
+        "line": 1002,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1065,7 +1065,7 @@
     "plan.created": [
       {
         "file": "internal/plan/manager.go",
-        "line": 669,
+        "line": 671,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1073,13 +1073,13 @@
     "plan.executing": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1746,
+        "line": 1748,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2165,
+        "line": 2167,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1087,19 +1087,19 @@
     "plan.failed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1283,
+        "line": 1285,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1897,
+        "line": 1899,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2546,
+        "line": 2548,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1107,25 +1107,25 @@
     "plan.phase_state": [
       {
         "file": "internal/plan/manager.go",
-        "line": 2141,
+        "line": 2143,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2220,
+        "line": 2222,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2264,
+        "line": 2266,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2359,
+        "line": 2361,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1133,7 +1133,7 @@
     "plan.rejected": [
       {
         "file": "internal/plan/manager.go",
-        "line": 838,
+        "line": 840,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1141,7 +1141,7 @@
     "plan.revised": [
       {
         "file": "internal/plan/manager.go",
-        "line": 898,
+        "line": 900,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1149,7 +1149,7 @@
     "plan.revision_completed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 921,
+        "line": 923,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1157,13 +1157,13 @@
     "plan.submitting": [
       {
         "file": "internal/plan/manager.go",
-        "line": 717,
+        "line": 719,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1455,
+        "line": 1457,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1171,7 +1171,7 @@
     "project.set": [
       {
         "file": "internal/rpc/projects.go",
-        "line": 326,
+        "line": 340,
         "payload_keys": [
           "path",
           "session_id"
@@ -1196,13 +1196,13 @@
     "queue.claim": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 254,
+        "line": 259,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 254,
+        "line": 259,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "queue.claim"
@@ -1211,13 +1211,13 @@
     "queue.complete": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 255,
+        "line": 260,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 255,
+        "line": 260,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "queue.complete"
@@ -1226,13 +1226,13 @@
     "queue.dead_letter": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 262,
+        "line": 267,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 262,
+        "line": 267,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "queue.dead_letter"
@@ -1241,13 +1241,13 @@
     "queue.dead_stats": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 263,
+        "line": 268,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 263,
+        "line": 268,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "queue.dead_stats"
@@ -1262,13 +1262,13 @@
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 253,
+        "line": 258,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 253,
+        "line": 258,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "queue.enqueue"
@@ -1277,13 +1277,13 @@
     "queue.fail": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 256,
+        "line": 261,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 256,
+        "line": 261,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "queue.fail"
@@ -1292,13 +1292,13 @@
     "queue.get": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 258,
+        "line": 263,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 258,
+        "line": 263,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "queue.get"
@@ -1337,7 +1337,7 @@
     "queue.job.deferred_quota": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 3078,
+        "line": 3182,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1369,7 +1369,7 @@
     "queue.job.retry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 3142,
+        "line": 3246,
         "payload_keys": [],
         "via_helper": true
       },
@@ -1383,13 +1383,13 @@
     "queue.list": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 259,
+        "line": 264,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 259,
+        "line": 264,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "queue.list"
@@ -1398,13 +1398,13 @@
     "queue.recover": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 261,
+        "line": 266,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 261,
+        "line": 266,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "queue.recover"
@@ -1421,13 +1421,13 @@
     "queue.retry": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 257,
+        "line": 262,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 257,
+        "line": 262,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "queue.retry"
@@ -1436,13 +1436,13 @@
     "queue.stats": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 260,
+        "line": 265,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 260,
+        "line": 265,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "queue.stats"
@@ -1451,13 +1451,13 @@
     "quota-resume-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3649,
+        "line": 3993,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 3837,
+        "line": 4181,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1500,7 +1500,7 @@
     "routing.telemetry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2005,
+        "line": 2110,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1514,7 +1514,7 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3363,
+        "line": 3467,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1530,7 +1530,7 @@
       },
       {
         "file": "internal/scheduler/jobs.go",
-        "line": 968,
+        "line": 977,
         "payload_keys": []
       },
       {
@@ -1563,14 +1563,14 @@
     "scheduler.reminder": [
       {
         "file": "internal/scheduler/jobs.go",
-        "line": 1157,
+        "line": 1166,
         "payload_keys": []
       }
     ],
     "scheduler.security.completed": [
       {
         "file": "internal/scheduler/jobs.go",
-        "line": 1366,
+        "line": 1375,
         "payload_keys": [
           "issue_count",
           "issues",
@@ -1632,13 +1632,13 @@
     "session.branch.navigate": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 235,
+        "line": 240,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 235,
+        "line": 240,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "session.branch.navigate"
@@ -1647,13 +1647,13 @@
     "session.branches.list": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 236,
+        "line": 241,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 236,
+        "line": 241,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "session.branches.list"
@@ -1704,7 +1704,7 @@
         "method": "session.detach"
       }
     ],
-    "session.fork": [
+    "session.export": [
       {
         "file": "internal/rpc/proxy.go",
         "line": 237,
@@ -1714,6 +1714,21 @@
       {
         "file": "internal/rpc/proxy.go",
         "line": 237,
+        "payload_keys": [],
+        "via_rpc_proxy": true,
+        "method": "session.export"
+      }
+    ],
+    "session.fork": [
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 242,
+        "payload_keys": [],
+        "via_helper": true
+      },
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 242,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "session.fork"
@@ -1752,13 +1767,13 @@
     "session.get_child_tasks": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 234,
+        "line": 235,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 234,
+        "line": 235,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "session.get_child_tasks"
@@ -1777,6 +1792,21 @@
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "session.get_most_recent"
+      }
+    ],
+    "session.import": [
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 238,
+        "payload_keys": [],
+        "via_helper": true
+      },
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 238,
+        "payload_keys": [],
+        "via_rpc_proxy": true,
+        "method": "session.import"
       }
     ],
     "session.lifecycle.end": [
@@ -1799,6 +1829,21 @@
         "line": 60,
         "payload_keys": [],
         "via_const": true
+      }
+    ],
+    "session.lineage": [
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 236,
+        "payload_keys": [],
+        "via_helper": true
+      },
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 236,
+        "payload_keys": [],
+        "via_rpc_proxy": true,
+        "method": "session.lineage"
       }
     ],
     "session.list": [
@@ -1864,9 +1909,24 @@
     "session.result": [
       {
         "file": "internal/session/session.go",
-        "line": 2146,
+        "line": 2559,
         "payload_keys": [],
         "via_helper": true
+      }
+    ],
+    "session.set_end_reason": [
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 234,
+        "payload_keys": [],
+        "via_helper": true
+      },
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 234,
+        "payload_keys": [],
+        "via_rpc_proxy": true,
+        "method": "session.set_end_reason"
       }
     ],
     "session.set_foreground": [
@@ -1932,24 +1992,24 @@
     "session.store": [
       {
         "file": "internal/session/store_sqlite.go",
-        "line": 1119,
+        "line": 1306,
         "payload_keys": []
       },
       {
         "file": "internal/session/store_sqlite.go",
-        "line": 1354,
+        "line": 1553,
         "payload_keys": []
       },
       {
         "file": "internal/session/store_sqlite.go",
-        "line": 1618,
+        "line": 1922,
         "payload_keys": []
       }
     ],
     "session.title_updated": [
       {
         "file": "internal/agent/loop_response_guard.go",
-        "line": 519,
+        "line": 532,
         "payload_keys": [
           "description",
           "name",
@@ -1958,20 +2018,20 @@
       },
       {
         "file": "internal/session/session.go",
-        "line": 3139,
+        "line": 3676,
         "payload_keys": []
       }
     ],
     "session.tree.get": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 238,
+        "line": 243,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 238,
+        "line": 243,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "session.tree.get"
@@ -1990,6 +2050,21 @@
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "session.update_description"
+      }
+    ],
+    "session.verify": [
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 239,
+        "payload_keys": [],
+        "via_helper": true
+      },
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 239,
+        "payload_keys": [],
+        "via_rpc_proxy": true,
+        "method": "session.verify"
       }
     ],
     "sessions.designated": [
@@ -2061,7 +2136,7 @@
     "step.review_requested": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2449,
+        "line": 2554,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2083,13 +2158,13 @@
     "task-completed-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2709,
+        "line": 3053,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 2714,
+        "line": 3058,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2097,13 +2172,13 @@
     "task-failed-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3050,
+        "line": 3394,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 3055,
+        "line": 3399,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2127,7 +2202,7 @@
     "task.amend.request": [
       {
         "file": "internal/rpc/server.go",
-        "line": 893,
+        "line": 898,
         "payload_keys": [
           "type"
         ]
@@ -2149,13 +2224,13 @@
     "task.cancel": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 246,
+        "line": 251,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 246,
+        "line": 251,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "task.cancel"
@@ -2170,7 +2245,7 @@
       },
       {
         "file": "internal/task/registry.go",
-        "line": 1460,
+        "line": 1554,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2178,7 +2253,7 @@
     "task.completed": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2806,
+        "line": 2910,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2186,7 +2261,7 @@
     "task.create": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 241,
+        "line": 246,
         "payload_keys": [],
         "via_helper": true
       },
@@ -2198,7 +2273,7 @@
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 241,
+        "line": 246,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "task.create"
@@ -2207,7 +2282,7 @@
     "task.delete": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 247,
+        "line": 252,
         "payload_keys": [],
         "via_helper": true
       },
@@ -2219,7 +2294,7 @@
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 247,
+        "line": 252,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "task.delete"
@@ -2236,7 +2311,7 @@
     "task.error": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 3100,
+        "line": 3204,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2276,19 +2351,19 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 1624,
+        "line": 1625,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3011,
+        "line": 3115,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3292,
+        "line": 3396,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2296,7 +2371,7 @@
     "task.filter_retry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2162,
+        "line": 2267,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2304,13 +2379,13 @@
     "task.get": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 242,
+        "line": 247,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 242,
+        "line": 247,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "task.get"
@@ -2319,7 +2394,7 @@
     "task.handoff_created": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 4405,
+        "line": 4509,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2335,7 +2410,7 @@
     "task.link": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 248,
+        "line": 253,
         "payload_keys": [],
         "via_helper": true
       },
@@ -2347,7 +2422,7 @@
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 248,
+        "line": 253,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "task.link"
@@ -2356,13 +2431,13 @@
     "task.list": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 243,
+        "line": 248,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 243,
+        "line": 248,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "task.list"
@@ -2371,13 +2446,13 @@
     "task.list_extended": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 244,
+        "line": 249,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 244,
+        "line": 249,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "task.list_extended"
@@ -2392,7 +2467,7 @@
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3672,
+        "line": 3776,
         "payload_keys": [
           "reason"
         ],
@@ -2422,25 +2497,25 @@
     "task.progress": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 848,
+        "line": 849,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 2841,
+        "line": 2945,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3328,
+        "line": 3432,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 3460,
+        "line": 3564,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2456,7 +2531,7 @@
     "task.result": [
       {
         "file": "internal/task/registry.go",
-        "line": 1160,
+        "line": 1207,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2471,7 +2546,7 @@
     "task.review_requested": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2458,
+        "line": 2563,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2479,13 +2554,13 @@
     "task.step_completed": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 1577,
+        "line": 1578,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 2409,
+        "line": 2514,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2493,13 +2568,13 @@
     "task.step_failed": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 1589,
+        "line": 1590,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/agent/tactical.go",
-        "line": 2428,
+        "line": 2533,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2507,13 +2582,13 @@
     "task.steps": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 250,
+        "line": 255,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 250,
+        "line": 255,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "task.steps"
@@ -2522,7 +2597,7 @@
     "task.unlink": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 249,
+        "line": 254,
         "payload_keys": [],
         "via_helper": true
       },
@@ -2534,7 +2609,7 @@
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 249,
+        "line": 254,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "task.unlink"
@@ -2543,13 +2618,13 @@
     "task.update": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 245,
+        "line": 250,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 245,
+        "line": 250,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "task.update"
@@ -2558,7 +2633,7 @@
     "task.validation_retry": [
       {
         "file": "internal/agent/tactical.go",
-        "line": 2306,
+        "line": 2411,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2585,13 +2660,13 @@
     "team.start": [
       {
         "file": "internal/daemon/components_factories.go",
-        "line": 1281,
+        "line": 1292,
         "payload_keys": [],
         "via_const": true
       },
       {
         "file": "internal/daemon/components_factories.go",
-        "line": 1318,
+        "line": 1329,
         "payload_keys": [],
         "via_const": true
       }
@@ -2610,7 +2685,7 @@
     "throttle-giveup-": [
       {
         "file": "internal/agent/handler.go",
-        "line": 3609,
+        "line": 3953,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2643,7 +2718,7 @@
     "turn.terminal": [
       {
         "file": "internal/agent/handler.go",
-        "line": 2566,
+        "line": 2910,
         "payload_keys": [],
         "typed": true
       }
@@ -2659,7 +2734,7 @@
     "voice.call.progress": [
       {
         "file": "internal/daemon/voice_employee.go",
-        "line": 1169,
+        "line": 1190,
         "payload_keys": [],
         "typed": true
       }
@@ -2667,13 +2742,13 @@
     "worker.add": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 266,
+        "line": 271,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 266,
+        "line": 271,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "worker.add"
@@ -2682,13 +2757,13 @@
     "worker.list": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 268,
+        "line": 273,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 268,
+        "line": 273,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "worker.list"
@@ -2713,13 +2788,13 @@
     "worker.remove": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 267,
+        "line": 272,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 267,
+        "line": 272,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "worker.remove"
@@ -2736,13 +2811,13 @@
     "worker.scale": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 270,
+        "line": 275,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 270,
+        "line": 275,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "worker.scale"
@@ -2759,13 +2834,13 @@
     "worker.stats": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 269,
+        "line": 274,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 269,
+        "line": 274,
         "payload_keys": [],
         "via_rpc_proxy": true,
         "method": "worker.stats"
@@ -2782,7 +2857,7 @@
     "worker.stop": [
       {
         "file": "internal/session/session.go",
-        "line": 2782,
+        "line": 3253,
         "payload_keys": [
           "action",
           "worker_id"
@@ -2802,14 +2877,14 @@
     "*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 3642,
+        "line": 3653,
         "subscriber_id": "session.sessionID"
       }
     ],
     "acp.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:acp.*.*",
         "via_topic_slice": true
       }
@@ -2843,7 +2918,7 @@
       },
       {
         "file": "internal/agent/handler.go",
-        "line": 495,
+        "line": 667,
         "subscriber_id": "chat-handler"
       },
       {
@@ -2860,7 +2935,7 @@
       },
       {
         "file": "internal/comm/http/server.go",
-        "line": 872,
+        "line": 879,
         "subscriber_id": "http-ws-agent.progress.synthesized"
       }
     ],
@@ -2874,7 +2949,7 @@
     "agent.turn.state": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:agent.turn.state",
         "via_topic_slice": true
       }
@@ -2882,7 +2957,7 @@
     "agent.workers.list": [
       {
         "file": "internal/agent/handler.go",
-        "line": 475,
+        "line": 647,
         "subscriber_id": "worker-handler"
       }
     ],
@@ -2902,7 +2977,7 @@
       },
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:bot.result",
         "via_topic_slice": true
       }
@@ -2910,7 +2985,7 @@
     "chat.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:chat.*",
         "via_topic_slice": true
       }
@@ -2918,7 +2993,7 @@
     "chat.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:chat.*.*",
         "via_topic_slice": true
       }
@@ -2940,7 +3015,7 @@
     "chat.request": [
       {
         "file": "internal/agent/handler.go",
-        "line": 472,
+        "line": 644,
         "subscriber_id": "chat-handler"
       }
     ],
@@ -2955,7 +3030,7 @@
     "collaboration.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:collaboration.*",
         "via_topic_slice": true
       }
@@ -2995,7 +3070,7 @@
     "collaboration.result": [
       {
         "file": "internal/agent/handler.go",
-        "line": 504,
+        "line": 676,
         "subscriber_id": "chat-handler"
       },
       {
@@ -3016,7 +3091,7 @@
     "combinedTopic": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 488,
+        "line": 493,
         "subscriber_id": "subID"
       }
     ],
@@ -3030,7 +3105,7 @@
     "daemon.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:daemon.*",
         "via_topic_slice": true
       }
@@ -3045,14 +3120,14 @@
     "dispatcher.stats": [
       {
         "file": "internal/daemon/components_boot_multagent.go",
-        "line": 885,
+        "line": 888,
         "subscriber_id": "dispatcher-stats-handler"
       }
     ],
     "employee.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:employee.*",
         "via_topic_slice": true
       }
@@ -3072,7 +3147,7 @@
       },
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:employee.result",
         "via_topic_slice": true
       }
@@ -3122,7 +3197,7 @@
     "kanban.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:kanban.*",
         "via_topic_slice": true
       }
@@ -3130,7 +3205,7 @@
     "kanban.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:kanban.*.*",
         "via_topic_slice": true
       }
@@ -3145,7 +3220,7 @@
     "llm.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:llm.*",
         "via_topic_slice": true
       }
@@ -3228,7 +3303,7 @@
     "pair.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:pair.*",
         "via_topic_slice": true
       }
@@ -3252,7 +3327,7 @@
     "pair.result": [
       {
         "file": "internal/agent/handler.go",
-        "line": 501,
+        "line": 673,
         "subscriber_id": "chat-handler"
       }
     ],
@@ -3282,7 +3357,7 @@
     "plan.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:plan.*",
         "via_topic_slice": true
       }
@@ -3290,7 +3365,7 @@
     "plan.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:plan.*.*",
         "via_topic_slice": true
       }
@@ -3357,7 +3432,7 @@
     "queue.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:queue.*",
         "via_topic_slice": true
       }
@@ -3365,7 +3440,7 @@
     "queue.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:queue.*.*",
         "via_topic_slice": true
       }
@@ -3515,67 +3590,67 @@
     "queue.result": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 253,
+        "line": 258,
         "subscriber_id": "rpc-proxy:queue.enqueue",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 254,
+        "line": 259,
         "subscriber_id": "rpc-proxy:queue.claim",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 255,
+        "line": 260,
         "subscriber_id": "rpc-proxy:queue.complete",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 256,
+        "line": 261,
         "subscriber_id": "rpc-proxy:queue.fail",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 257,
+        "line": 262,
         "subscriber_id": "rpc-proxy:queue.retry",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 258,
+        "line": 263,
         "subscriber_id": "rpc-proxy:queue.get",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 259,
+        "line": 264,
         "subscriber_id": "rpc-proxy:queue.list",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 260,
+        "line": 265,
         "subscriber_id": "rpc-proxy:queue.stats",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 261,
+        "line": 266,
         "subscriber_id": "rpc-proxy:queue.recover",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 262,
+        "line": 267,
         "subscriber_id": "rpc-proxy:queue.dead_letter",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 263,
+        "line": 268,
         "subscriber_id": "rpc-proxy:queue.dead_stats",
         "via_rpc_proxy": true
       }
@@ -3611,14 +3686,14 @@
     "responseTopic": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 317,
+        "line": 322,
         "subscriber_id": "msgID"
       }
     ],
     "review.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:review.*",
         "via_topic_slice": true
       }
@@ -3634,7 +3709,7 @@
     "session.attach": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.attach",
         "via_handler_table": true
       }
@@ -3642,7 +3717,7 @@
     "session.branch.navigate": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.branch.navigate",
         "via_handler_table": true
       }
@@ -3650,7 +3725,7 @@
     "session.branches.list": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.branches.list",
         "via_handler_table": true
       }
@@ -3658,7 +3733,7 @@
     "session.create": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.create",
         "via_handler_table": true
       }
@@ -3666,7 +3741,7 @@
     "session.delete": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.delete",
         "via_handler_table": true
       }
@@ -3674,15 +3749,23 @@
     "session.detach": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.detach",
+        "via_handler_table": true
+      }
+    ],
+    "session.export": [
+      {
+        "file": "internal/session/session.go",
+        "line": 2298,
+        "subscriber_id": "topics:session.export",
         "via_handler_table": true
       }
     ],
     "session.fork": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.fork",
         "via_handler_table": true
       }
@@ -3690,7 +3773,7 @@
     "session.generate_description": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.generate_description",
         "via_handler_table": true
       }
@@ -3698,7 +3781,7 @@
     "session.get": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.get",
         "via_handler_table": true
       }
@@ -3706,7 +3789,7 @@
     "session.get_child_tasks": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.get_child_tasks",
         "via_handler_table": true
       }
@@ -3714,15 +3797,31 @@
     "session.get_most_recent": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.get_most_recent",
+        "via_handler_table": true
+      }
+    ],
+    "session.import": [
+      {
+        "file": "internal/session/session.go",
+        "line": 2298,
+        "subscriber_id": "topics:session.import",
+        "via_handler_table": true
+      }
+    ],
+    "session.lineage": [
+      {
+        "file": "internal/session/session.go",
+        "line": 2298,
+        "subscriber_id": "topics:session.lineage",
         "via_handler_table": true
       }
     ],
     "session.list": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.list",
         "via_handler_table": true
       }
@@ -3730,7 +3829,7 @@
     "session.messages.get": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.messages.get",
         "via_handler_table": true
       }
@@ -3738,7 +3837,7 @@
     "session.messages.save": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.messages.save",
         "via_handler_table": true
       }
@@ -3746,7 +3845,7 @@
     "session.refresh_title": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.refresh_title",
         "via_handler_table": true
       }
@@ -3857,38 +3956,76 @@
       {
         "file": "internal/rpc/proxy.go",
         "line": 234,
-        "subscriber_id": "rpc-proxy:session.get_child_tasks",
+        "subscriber_id": "rpc-proxy:session.set_end_reason",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
         "line": 235,
-        "subscriber_id": "rpc-proxy:session.branch.navigate",
+        "subscriber_id": "rpc-proxy:session.get_child_tasks",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
         "line": 236,
-        "subscriber_id": "rpc-proxy:session.branches.list",
+        "subscriber_id": "rpc-proxy:session.lineage",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
         "line": 237,
-        "subscriber_id": "rpc-proxy:session.fork",
+        "subscriber_id": "rpc-proxy:session.export",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
         "line": 238,
+        "subscriber_id": "rpc-proxy:session.import",
+        "via_rpc_proxy": true
+      },
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 239,
+        "subscriber_id": "rpc-proxy:session.verify",
+        "via_rpc_proxy": true
+      },
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 240,
+        "subscriber_id": "rpc-proxy:session.branch.navigate",
+        "via_rpc_proxy": true
+      },
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 241,
+        "subscriber_id": "rpc-proxy:session.branches.list",
+        "via_rpc_proxy": true
+      },
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 242,
+        "subscriber_id": "rpc-proxy:session.fork",
+        "via_rpc_proxy": true
+      },
+      {
+        "file": "internal/rpc/proxy.go",
+        "line": 243,
         "subscriber_id": "rpc-proxy:session.tree.get",
         "via_rpc_proxy": true
+      }
+    ],
+    "session.set_end_reason": [
+      {
+        "file": "internal/session/session.go",
+        "line": 2298,
+        "subscriber_id": "topics:session.set_end_reason",
+        "via_handler_table": true
       }
     ],
     "session.set_foreground": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.set_foreground",
         "via_handler_table": true
       }
@@ -3896,7 +4033,7 @@
     "session.set_last_user_message": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.set_last_user_message",
         "via_handler_table": true
       }
@@ -3904,7 +4041,7 @@
     "session.set_nofence": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.set_nofence",
         "via_handler_table": true
       }
@@ -3912,7 +4049,7 @@
     "session.stop": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.stop",
         "via_handler_table": true
       }
@@ -3920,7 +4057,7 @@
     "session.thread.current": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.thread.current",
         "via_handler_table": true
       }
@@ -3928,7 +4065,7 @@
     "session.thread.delete": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.thread.delete",
         "via_handler_table": true
       }
@@ -3936,7 +4073,7 @@
     "session.thread.list": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.thread.list",
         "via_handler_table": true
       }
@@ -3944,7 +4081,7 @@
     "session.thread.new": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.thread.new",
         "via_handler_table": true
       }
@@ -3952,7 +4089,7 @@
     "session.thread.switch": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.thread.switch",
         "via_handler_table": true
       }
@@ -3960,7 +4097,7 @@
     "session.tree.get": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.tree.get",
         "via_handler_table": true
       }
@@ -3968,8 +4105,16 @@
     "session.update_description": [
       {
         "file": "internal/session/session.go",
-        "line": 1925,
+        "line": 2298,
         "subscriber_id": "topics:session.update_description",
+        "via_handler_table": true
+      }
+    ],
+    "session.verify": [
+      {
+        "file": "internal/session/session.go",
+        "line": 2298,
+        "subscriber_id": "topics:session.verify",
         "via_handler_table": true
       }
     ],
@@ -3998,7 +4143,7 @@
     "storage.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:storage.*",
         "via_topic_slice": true
       }
@@ -4036,7 +4181,7 @@
     "task.cancel": [
       {
         "file": "internal/task/registry.go",
-        "line": 1043,
+        "line": 1090,
         "subscriber_id": "topics:task.cancel",
         "via_handler_table": true
       }
@@ -4044,7 +4189,7 @@
     "task.completed": [
       {
         "file": "internal/agent/handler.go",
-        "line": 478,
+        "line": 650,
         "subscriber_id": "chat-handler"
       },
       {
@@ -4057,7 +4202,7 @@
     "task.create": [
       {
         "file": "internal/task/registry.go",
-        "line": 1043,
+        "line": 1090,
         "subscriber_id": "topics:task.create",
         "via_handler_table": true
       }
@@ -4065,7 +4210,7 @@
     "task.delete": [
       {
         "file": "internal/task/registry.go",
-        "line": 1043,
+        "line": 1090,
         "subscriber_id": "topics:task.delete",
         "via_handler_table": true
       }
@@ -4073,14 +4218,14 @@
     "task.failed": [
       {
         "file": "internal/agent/handler.go",
-        "line": 479,
+        "line": 651,
         "subscriber_id": "chat-handler"
       }
     ],
     "task.get": [
       {
         "file": "internal/task/registry.go",
-        "line": 1043,
+        "line": 1090,
         "subscriber_id": "topics:task.get",
         "via_handler_table": true
       }
@@ -4088,14 +4233,14 @@
     "task.interview": [
       {
         "file": "internal/agent/handler.go",
-        "line": 512,
+        "line": 684,
         "subscriber_id": "chat-handler"
       }
     ],
     "task.link": [
       {
         "file": "internal/task/registry.go",
-        "line": 1043,
+        "line": 1090,
         "subscriber_id": "topics:task.link",
         "via_handler_table": true
       }
@@ -4103,7 +4248,7 @@
     "task.list": [
       {
         "file": "internal/task/registry.go",
-        "line": 1043,
+        "line": 1090,
         "subscriber_id": "topics:task.list",
         "via_handler_table": true
       }
@@ -4111,7 +4256,7 @@
     "task.list_extended": [
       {
         "file": "internal/task/registry.go",
-        "line": 1043,
+        "line": 1090,
         "subscriber_id": "topics:task.list_extended",
         "via_handler_table": true
       }
@@ -4119,75 +4264,75 @@
     "task.progress": [
       {
         "file": "internal/agent/handler.go",
-        "line": 491,
+        "line": 663,
         "subscriber_id": "chat-handler"
       }
     ],
     "task.rejected": [
       {
         "file": "internal/agent/handler.go",
-        "line": 483,
+        "line": 655,
         "subscriber_id": "chat-handler"
       }
     ],
     "task.result": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 241,
+        "line": 246,
         "subscriber_id": "rpc-proxy:task.create",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 242,
+        "line": 247,
         "subscriber_id": "rpc-proxy:task.get",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 243,
+        "line": 248,
         "subscriber_id": "rpc-proxy:task.list",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 244,
+        "line": 249,
         "subscriber_id": "rpc-proxy:task.list_extended",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 245,
+        "line": 250,
         "subscriber_id": "rpc-proxy:task.update",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 246,
+        "line": 251,
         "subscriber_id": "rpc-proxy:task.cancel",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 247,
+        "line": 252,
         "subscriber_id": "rpc-proxy:task.delete",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 248,
+        "line": 253,
         "subscriber_id": "rpc-proxy:task.link",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 249,
+        "line": 254,
         "subscriber_id": "rpc-proxy:task.unlink",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 250,
+        "line": 255,
         "subscriber_id": "rpc-proxy:task.steps",
         "via_rpc_proxy": true
       }
@@ -4195,7 +4340,7 @@
     "task.review_completed": [
       {
         "file": "internal/agent/handler.go",
-        "line": 498,
+        "line": 670,
         "subscriber_id": "chat-handler"
       }
     ],
@@ -4223,7 +4368,7 @@
     "task.steps": [
       {
         "file": "internal/task/registry.go",
-        "line": 1043,
+        "line": 1090,
         "subscriber_id": "topics:task.steps",
         "via_handler_table": true
       }
@@ -4231,7 +4376,7 @@
     "task.unlink": [
       {
         "file": "internal/task/registry.go",
-        "line": 1043,
+        "line": 1090,
         "subscriber_id": "topics:task.unlink",
         "via_handler_table": true
       }
@@ -4239,7 +4384,7 @@
     "task.update": [
       {
         "file": "internal/task/registry.go",
-        "line": 1043,
+        "line": 1090,
         "subscriber_id": "topics:task.update",
         "via_handler_table": true
       }
@@ -4270,7 +4415,7 @@
     "terminal.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:terminal.*",
         "via_topic_slice": true
       }
@@ -4278,7 +4423,7 @@
     "tool.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:tool.*",
         "via_topic_slice": true
       }
@@ -4338,7 +4483,7 @@
     "turn.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 860,
+        "line": 867,
         "subscriber_id": "slice:topics:turn.*",
         "via_topic_slice": true
       }
@@ -4414,31 +4559,31 @@
     "worker.result": [
       {
         "file": "internal/rpc/proxy.go",
-        "line": 266,
+        "line": 271,
         "subscriber_id": "rpc-proxy:worker.add",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 267,
+        "line": 272,
         "subscriber_id": "rpc-proxy:worker.remove",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 268,
+        "line": 273,
         "subscriber_id": "rpc-proxy:worker.list",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 269,
+        "line": 274,
         "subscriber_id": "rpc-proxy:worker.stats",
         "via_rpc_proxy": true
       },
       {
         "file": "internal/rpc/proxy.go",
-        "line": 270,
+        "line": 275,
         "subscriber_id": "rpc-proxy:worker.scale",
         "via_rpc_proxy": true
       }

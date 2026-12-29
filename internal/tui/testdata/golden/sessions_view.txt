@@ -7,12 +7,12 @@ sessions  (2)  filter: human  group: project
 │ alpha session     mmm 14 HH:MM   mmm 14          ││name:     alpha           │
 │ beta session      mmm 14 HH:MM   mmm 14          ││created:  mmm 14 HH:MM    │
 │                                                  ││activity: mmm 14          │
+│                                                  ││children: 0               │
 │                                                  ││                          │
 │                                                  ││--- plans ---             │
 │                                                  ││no plans                  │
 │                                                  ││--- dispatch trace ---    │
 │                                                  ││no trace loaded (press t) │
-│                                                  ││                          │
 ╰──────────────────────────────────────────────────╯╰──────────────────────────╯
 
 n: new | d: archive | D: delete | t: trace | r: refresh | o: origin filter | g:

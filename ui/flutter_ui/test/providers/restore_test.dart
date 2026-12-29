@@ -70,7 +70,10 @@ class _RestoreStubClient extends SdkApiClient {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async => [];
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async => [];
 
   @override
   Future<List<Map<String, dynamic>>> listAgents() async => [];

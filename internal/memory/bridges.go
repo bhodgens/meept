@@ -90,6 +90,9 @@ func NewBridgeGenerator(client llm.Chatter) BridgeGenerator {
 // GenerateBridgeFacts assembles the capped prompt and calls the chatter with
 // the bridge grammar attached.
 func (g *llmBridgeGenerator) GenerateBridgeFacts(ctx context.Context, entity string, sources []Memory) (string, error) {
+	// Call attribution (session-fidelity C-D1): derive scope from the
+	// candidate source memories when the caller's ctx carries none.
+	ctx = withMemoryCallScope(ctx, sources...)
 	var sb strings.Builder
 	sb.WriteString("You write cross-memory bridging facts. Given several memories that all mention the same entity, produce the connecting facts that link them — information only true or meaningful because the memories share that entity.\n")
 	sb.WriteString("Respond with ONLY a JSON array. Each element is an object with keys \"text\" (the bridging fact sentence) and \"evidence_ids\" (the source memory IDs the fact derives from).\n\n")

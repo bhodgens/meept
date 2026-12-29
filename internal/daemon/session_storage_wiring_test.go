@@ -37,11 +37,13 @@ func TestSessionStoreProjectionAndEmitterWiring(t *testing.T) {
 		t.Fatal("nil session store")
 	}
 
-	// The store must be the SQLite backing (the memory fallback skips the
-	// wiring block by construction).
-	store, ok := comps.SessionStore.(*session.SQLiteStore)
+	// The store must be SQLite-backed (the memory fallback skips the wiring
+	// block by construction). Components.SessionStore is the archive facade
+	// wrapping the hot store (session-fidelity C-H3); the hot handle carries
+	// the projection registry + emitter seams wired at boot.
+	store, ok := comps.SessionHotStore.(*session.SQLiteStore)
 	if !ok {
-		t.Fatalf("session store is %T, want *session.SQLiteStore (memory fallback skips the seam wiring)", comps.SessionStore)
+		t.Fatalf("session hot store is %T, want *session.SQLiteStore (memory fallback skips the seam wiring)", comps.SessionHotStore)
 	}
 
 	// Storage events: subscribe BEFORE the write so nothing is missed, then

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"path/filepath"
 	"time"
 )
 
@@ -574,6 +575,89 @@ type SessionConfig struct {
 	// the exact population this feature serves (proposal §2.1). Empty
 	// falls back to the same daemon-home default at boot wiring.
 	AutoProjectRoot string `json:"auto_project_root" toml:"auto_project_root"`
+
+	// Aging configures time-series aging of sessions.db into monthly archive
+	// files (session-fidelity C-H3 / master GC10). Opt-in: enabled defaults
+	// false.
+	Aging AgingConfig `json:"aging" toml:"aging"`
+}
+
+// AgingConfig configures sessions.db time-series aging (session-fidelity
+// C-H3 / master GC10). Defaults: enabled=false, grace_days=45,
+// cold_grace_days=365, archive_dir="" (= <data_dir>/archive),
+// search_archives=false, auto_thaw=true, interval_hours=24.
+type AgingConfig struct {
+	// Enabled turns on the periodic rollover maintenance ticker. Even when
+	// false, boot recovery runs and the ArchivedStore facade serves archived
+	// sessions.
+	Enabled bool `json:"enabled" toml:"enabled"`
+	// GraceDays is the minimum age for an already soft-archived session to
+	// become rollover-eligible.
+	GraceDays int `json:"grace_days" toml:"grace_days"`
+	// ColdGraceDays is the age ceiling after which any eligible session
+	// (archived or not) is rolled over.
+	ColdGraceDays int `json:"cold_grace_days" toml:"cold_grace_days"`
+	// ArchiveDir is the monthly archive directory; empty means
+	// <data_dir>/archive resolved at boot wiring.
+	ArchiveDir string `json:"archive_dir" toml:"archive_dir"`
+	// SearchArchives makes archive fan-out the default for search when the
+	// caller does not pass an explicit include_archives override.
+	SearchArchives bool `json:"search_archives" toml:"search_archives"`
+	// AutoThaw transparently moves an archive-resident session back into hot
+	// storage on message reads. When false, message reads return
+	// ErrArchivedReadOnly.
+	AutoThaw bool `json:"auto_thaw" toml:"auto_thaw"`
+	// IntervalHours is the maintenance ticker period in hours.
+	IntervalHours int `json:"interval_hours" toml:"interval_hours"`
+}
+
+// NormalizeSessionAgingDefaults restores zero-valued aging knobs to their
+// documented defaults at the load boundary (an unset block stays inert because
+// Enabled defaults false).
+func NormalizeSessionAgingDefaults(a *AgingConfig) {
+	if a == nil {
+		return
+	}
+	if a.GraceDays == 0 {
+		a.GraceDays = 45
+	}
+	if a.ColdGraceDays == 0 {
+		a.ColdGraceDays = 365
+	}
+	if a.IntervalHours == 0 {
+		a.IntervalHours = 24
+	}
+}
+
+// ValidateSessionAging checks the [session.aging] block at the load boundary:
+// non-negative thresholds and grace_days < cold_grace_days.
+func ValidateSessionAging(s *SessionConfig) error {
+	if s == nil {
+		return nil
+	}
+	a := s.Aging
+	if a.GraceDays < 0 {
+		return fmt.Errorf("session.aging.grace_days: must be non-negative (got %d)", a.GraceDays)
+	}
+	if a.ColdGraceDays < 0 {
+		return fmt.Errorf("session.aging.cold_grace_days: must be non-negative (got %d)", a.ColdGraceDays)
+	}
+	if a.IntervalHours < 0 {
+		return fmt.Errorf("session.aging.interval_hours: must be non-negative (got %d)", a.IntervalHours)
+	}
+	if a.GraceDays >= a.ColdGraceDays {
+		return fmt.Errorf("session.aging: grace_days (%d) must be less than cold_grace_days (%d)", a.GraceDays, a.ColdGraceDays)
+	}
+	return nil
+}
+
+// ResolveArchiveDir returns the configured archive directory, defaulting to
+// <dataDir>/archive when archive_dir is empty.
+func (a AgingConfig) ResolveArchiveDir(dataDir string) string {
+	if a.ArchiveDir != "" {
+		return a.ArchiveDir
+	}
+	return filepath.Join(dataDir, "archive")
 }
 
 // ValidateSessionsAutoProject checks the [sessions] auto-project knobs at

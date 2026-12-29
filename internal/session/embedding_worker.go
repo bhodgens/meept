@@ -19,6 +19,15 @@ type EmbeddingProvider interface {
 	GenerateEmbeddings(ctx context.Context, texts []string) ([][]float32, error)
 }
 
+// archivedSessionSkipper is the optional capability a session Store may
+// expose to tell the embedding worker that a session lives in an archive file
+// (session-fidelity C-H3). The daemon's ArchivedStore facade already excludes
+// archived messages by delegating UnembeddedMessages to the hot store; this
+// guard keeps custom Store implementations honest.
+type archivedSessionSkipper interface {
+	IsArchivedSession(sessionID string) bool
+}
+
 // EmbeddingWorkerConfig configures an EmbeddingWorker.
 type EmbeddingWorkerConfig struct {
 	Batch    int           // maintenance-mode messages per tick, default 20
@@ -194,6 +203,21 @@ func (w *EmbeddingWorker) tickWithBatch(ctx context.Context, batch int) int {
 		w.logger.Warn("embedding_worker: unembedded query failed", "error", err)
 		w.modeFlag.Store(0)
 		return 0
+	}
+	// Archive-resident sessions are hot-only for the embedder (session-fidelity
+	// C-H3): the ArchivedStore facade delegates UnembeddedMessages and
+	// StoreEmbedding to the hot store, so archived messages never enter this
+	// queue. The optional capability guard additionally skips any archived
+	// session id reported by a custom Store implementation.
+	if skipper, ok := w.store.(archivedSessionSkipper); ok {
+		kept := results[:0]
+		for _, r := range results {
+			if r.SessionID != "" && skipper.IsArchivedSession(r.SessionID) {
+				continue
+			}
+			kept = append(kept, r)
+		}
+		results = kept
 	}
 	if len(results) == 0 {
 		w.modeFlag.Store(0)

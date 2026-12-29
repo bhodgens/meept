@@ -146,10 +146,10 @@ In-session review; stage exact files; commit; branch Integration Test Plan; docs
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-aging-tests.md | PENDING | 0 | |
-| 01-archive-rollover-core.md | PENDING | 0 | |
-| 02-archived-store-facade.md | PENDING | 0 | |
-| 03-aging-daemon-integration.md | PENDING | 0 | |
+| 00T-aging-tests.md | COMPLETE | 1 | landed on plan/session-fidelity |
+| 01-archive-rollover-core.md | COMPLETE | 1 | landed on plan/session-fidelity |
+| 02-archived-store-facade.md | COMPLETE | 1 | landed on plan/session-fidelity |
+| 03-aging-daemon-integration.md | COMPLETE | 1 | landed on plan/session-fidelity |
 
 ## Execution Budgets
 
@@ -178,11 +178,11 @@ Test leaf: 00T-aging-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F9a | archive file format + eligibility + rollover copy/verify/delete + ledger | C-H1 | TestArchiveSchemaMatches, TestEligibilityRules, TestRolloverMovesAggregate, TestRolloverDryRun | n/a | PENDING |
-| F9b | crash recovery both directions | C-H1 | TestRecoverCommittingRollover, TestRecoverThawing | n/a | PENDING |
-| F9c | facade read dispatch + ErrArchivedReadOnly + auto-thaw + remap | C-H2 | TestFacadeReadsArchive, TestFacadeWriteReadOnly, TestThawRemapsMessageIDs, TestAutoThawToggle | n/a | PENDING |
-| F9d | search fan-out + list union | C-H2 | TestSearchHotOnlyDefault, TestSearchIncludeArchives, TestListWithArchivesOrder | n/a | PENDING |
-| F9e | config defaults + ticker + CLI/RPC + backup + capability asserts | C-H3 | TestAgingConfigDefaults, TestRolloverCLIJSON, TestBackupIncludesArchives | e2e session-aging suite | PENDING |
+| F9a | archive file format + eligibility + rollover copy/verify/delete + ledger | C-H1 | TestArchiveSchemaMatches, TestEligibilityRules, TestRolloverMovesAggregate, TestRolloverDryRun | n/a | VALIDATED |
+| F9b | crash recovery both directions | C-H1 | TestRecoverCommittingRollover, TestRecoverThawing | n/a | VALIDATED |
+| F9c | facade read dispatch + ErrArchivedReadOnly + auto-thaw + remap | C-H2 | TestFacadeReadsArchive, TestFacadeWriteReadOnly, TestThawRemapsMessageIDs, TestAutoThawToggle | n/a | VALIDATED |
+| F9d | search fan-out + list union | C-H2 | TestSearchHotOnlyDefault, TestSearchIncludeArchives, TestListWithArchivesOrder | n/a | VALIDATED |
+| F9e | config defaults + ticker + CLI/RPC + backup + capability asserts | C-H3 | TestAgingConfigDefaults, TestRolloverCLIJSON, TestBackupIncludesArchives | e2e session-aging suite | VALIDATED |
 
 Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty at authoring).
 

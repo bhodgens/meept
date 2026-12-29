@@ -84,9 +84,13 @@ func TestSessionRefresher_Refresh_NoLLMIntegration(t *testing.T) {
 
 // TestHandler_RefreshTitle_PreservesUserRename pins bughunt 2026-11-19
 // wave 2 (finding A): the periodic title refresher must never overwrite a
-// user-renamed description. The auto NAME still refreshes, and the
-// published session.title_updated event carries the USER's description so
-// live GUI/TUI titles never visually revert the rename.
+// user-renamed description, and the published session.title_updated event
+// carries the USER's description so live GUI/TUI titles never visually
+// revert the rename.
+//
+// Contract delta (2026-12-28, C-A2): the auto-namer no longer writes Name
+// either — Name is a stable label set at create/labels — so this pin now
+// asserts Name stays untouched instead of refreshing.
 func TestHandler_RefreshTitle_PreservesUserRename(t *testing.T) {
 	store := NewMemoryStore(slog.Default())
 	msgBus := bus.New(bus.DefaultConfig(), slog.Default())
@@ -117,8 +121,10 @@ func TestHandler_RefreshTitle_PreservesUserRename(t *testing.T) {
 	if got == nil || got.Description != "my renamed session" || !got.DescriptionUserSet {
 		t.Fatalf("refresh overwrote the user rename: %+v", got)
 	}
-	if got.Name == "" || got.Name == "refresh-rename" {
-		t.Fatalf("auto name did not refresh on a renamed session: %q", got.Name)
+	// Contract delta (2026-12-28, C-A2): auto-namers write Description only
+	// and never Name, so the stable label must survive the refresh.
+	if got.Name != "refresh-rename" {
+		t.Fatalf("auto-namer wrote Name on a renamed session: got %q, want unchanged %q", got.Name, "refresh-rename")
 	}
 
 	select {
@@ -139,7 +145,8 @@ func TestHandler_RefreshTitle_PreservesUserRename(t *testing.T) {
 }
 
 // TestHandler_RefreshTitle_UnrenamedStillAutoNames pins the other half:
-// sessions the user never renamed keep refreshing description AND name.
+// sessions the user never renamed keep refreshing their description
+// (contract delta 2026-12-28, C-A2: Name is no longer auto-refreshed).
 func TestHandler_RefreshTitle_UnrenamedStillAutoNames(t *testing.T) {
 	store := NewMemoryStore(slog.Default())
 	msgBus := bus.New(bus.DefaultConfig(), slog.Default())

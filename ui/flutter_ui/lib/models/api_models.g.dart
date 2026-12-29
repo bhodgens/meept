@@ -94,6 +94,9 @@ _$SessionImpl _$$SessionImplFromJson(Map<String, dynamic> json) =>
               json['detection_context'] as Map<String, dynamic>,
             ),
       leafMessageId: (json['leaf_message_id'] as num?)?.toInt(),
+      parentSessionId: json['parent_session_id'] as String? ?? '',
+      parentKind: json['parent_kind'] as String? ?? '',
+      parentMessageId: (json['parent_message_id'] as num?)?.toInt() ?? 0,
       messageCount: (json['message_count'] as num?)?.toInt(),
     );
 
@@ -117,6 +120,9 @@ Map<String, dynamic> _$$SessionImplToJson(_$SessionImpl instance) =>
       'worktree_path': instance.worktreePath,
       'detection_context': instance.detectionContext,
       'leaf_message_id': instance.leafMessageId,
+      'parent_session_id': instance.parentSessionId,
+      'parent_kind': instance.parentKind,
+      'parent_message_id': instance.parentMessageId,
       'message_count': instance.messageCount,
     };
 

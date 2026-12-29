@@ -504,22 +504,41 @@ func (b *Binding) resolveSession(employeeID, number string) (SessionHandle, erro
 		}
 	}
 
-	sess, err := b.deps.Sessions.Create("voice call")
+	sess, err := createVoiceSession(b.deps.Sessions, name)
 	if err != nil {
 		return SessionHandle{}, fmt.Errorf("voice binding: create session: %w", err)
-	}
-	if err := b.deps.Sessions.UpdateName(sess.ID, name); err != nil {
-		return SessionHandle{}, fmt.Errorf("voice binding: name session %s: %w", sess.ID, err)
 	}
 	if err := b.deps.Sessions.SetEmployeeID(sess.ID, employeeID); err != nil {
 		return SessionHandle{}, fmt.Errorf("voice binding: bind employee on %s: %w", sess.ID, err)
 	}
-	// Creation stamp (session-origin-views leaf 02, C1): only the create
-	// branch below can mint a row, so the reuse branch above never
-	// overwrites an existing row's origin. Best-effort: a stamp failure
-	// must never fail the call binding (the row still lists as legacy).
-	if err := b.deps.Sessions.SetOrigin(sess.ID, originVoice); err != nil {
-		b.logger.Warn("voice binding: origin stamp failed", "session_id", sess.ID, "error", err)
+	return sess, nil
+}
+
+// atomicVoiceSessionCreator is the optional capability a SessionStore may
+// implement to create a session with its final name and creation origin in
+// ONE atomic insert (C-A2). The daemon adapter implements it over
+// session.CreateParams; test fakes without it keep the legacy
+// Create + UpdateName + SetOrigin sequence below.
+type atomicVoiceSessionCreator interface {
+	CreateSession(name, origin string) (SessionHandle, error)
+}
+
+// createVoiceSession creates a session carrying name/origin atomically when
+// the store supports it, else falls back to the legacy create+rename+stamp
+// sequence (best-effort origin stamp).
+func createVoiceSession(store SessionStore, name string) (SessionHandle, error) {
+	if creator, ok := store.(atomicVoiceSessionCreator); ok {
+		return creator.CreateSession(name, originVoice)
+	}
+	sess, err := store.Create(name)
+	if err != nil {
+		return SessionHandle{}, err
+	}
+	if err := store.UpdateName(sess.ID, name); err != nil {
+		return SessionHandle{}, fmt.Errorf("name session %s: %w", sess.ID, err)
+	}
+	if err := store.SetOrigin(sess.ID, originVoice); err != nil {
+		return SessionHandle{}, fmt.Errorf("stamp origin on %s: %w", sess.ID, err)
 	}
 	return sess, nil
 }
@@ -532,20 +551,12 @@ func (b *Binding) resolveSession(employeeID, number string) (SessionHandle, erro
 // on a later call (byte-identical shared behavior across fresh calls).
 func (b *Binding) createFreshSession(employeeID, ccid string) (SessionHandle, error) {
 	name := FreshSessionName(employeeID, ccid)
-	sess, err := b.deps.Sessions.Create("voice call")
+	sess, err := createVoiceSession(b.deps.Sessions, name)
 	if err != nil {
 		return SessionHandle{}, fmt.Errorf("voice binding: create fresh session: %w", err)
 	}
-	if err := b.deps.Sessions.UpdateName(sess.ID, name); err != nil {
-		return SessionHandle{}, fmt.Errorf("voice binding: name fresh session %s: %w", sess.ID, err)
-	}
 	if err := b.deps.Sessions.SetEmployeeID(sess.ID, employeeID); err != nil {
 		return SessionHandle{}, fmt.Errorf("voice binding: bind employee on fresh %s: %w", sess.ID, err)
-	}
-	// Creation stamp (leaf 02, C1): fresh sessions always mint a new row,
-	// so this can never overwrite an existing row's origin. Best-effort.
-	if err := b.deps.Sessions.SetOrigin(sess.ID, originVoice); err != nil {
-		b.logger.Warn("voice binding: origin stamp failed on fresh", "session_id", sess.ID, "error", err)
 	}
 	return sess, nil
 }

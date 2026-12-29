@@ -104,6 +104,7 @@ class TaskStepDetail {
     this.createdAt,
     this.completedAt,
     this.conversationId,
+    this.sessionId,
     this.phase,
     this.startedAt,
     this.toolCalls = const [],
@@ -135,6 +136,10 @@ class TaskStepDetail {
 
   /// Wire `conversation_id` (IC1) — empty/absent for legacy rows.
   final String? conversationId;
+
+  /// Wire `session_id` (session-fidelity C-E2 step provenance) — the
+  /// session that owns/launched the step; null/absent on legacy rows.
+  final String? sessionId;
 
   /// Wire `phase` (IC2) — the plan phase that owns this step; null/absent on
   /// legacy rows so the tree falls back to its plain plan > task layout.
@@ -222,6 +227,7 @@ class TaskStepDetail {
       createdAt: parseDate(json['created_at']),
       completedAt: parseDate(json['completed_at']),
       conversationId: str(json['conversation_id']),
+      sessionId: str(json['session_id']),
       phase: str(json['phase']),
       startedAt: parseDate(json['started_at']),
       toolCalls: [

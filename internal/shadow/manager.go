@@ -44,6 +44,36 @@ type Manager struct {
 	shutdown bool
 }
 
+// CaptureOption configures optional provenance carried into a captured
+// shadow record (session-fidelity C-C4).
+type CaptureOption func(*captureOptions)
+
+type captureOptions struct {
+	toolsetHash string
+}
+
+// WithCaptureToolsetHash stamps the canonical toolset hash (session-fidelity
+// C-C3) of the tool declarations offered for the captured call onto the
+// assistant response message, so the exported record resolves to the metrics
+// tool_schema_blobs row. Callers that do not offer tools (or legacy callers
+// that pass no option) leave the field empty.
+func WithCaptureToolsetHash(hash string) CaptureOption {
+	return func(o *captureOptions) {
+		o.toolsetHash = hash
+	}
+}
+
+// applyCaptureOptions folds the option slice into its effective value.
+func applyCaptureOptions(opts []CaptureOption) captureOptions {
+	var o captureOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+	return o
+}
+
 // ManagerConfig holds configuration for creating a Manager.
 type ManagerConfig struct {
 	Config      *Config
@@ -256,7 +286,12 @@ func (m *Manager) ProcessRecord(ctx context.Context, record *ShadowRecord) error
 // This is the primary entry point for data collection from the agent loop.
 // routingPath carries the skill/alias context that routed this interaction
 // (e.g. "skill:coding" or "alias:default"); pass "" when unknown.
-func (m *Manager) CaptureInteraction(ctx context.Context, conversationID string, messages []llm.ChatMessage, response *llm.Response, modelID, routingPath string) {
+// opts may carry the request's toolset hash (WithCaptureToolsetHash).
+//
+// The captured record carries the v2 message shape: the assistant response
+// is appended with its reasoning, structured tool calls (dense seq, results
+// matched from tool-role history), and toolset hash.
+func (m *Manager) CaptureInteraction(ctx context.Context, conversationID string, messages []llm.ChatMessage, response *llm.Response, modelID, routingPath string, opts ...CaptureOption) {
 	if !m.IsEnabled() || m.trainingStore == nil {
 		return
 	}
@@ -264,14 +299,8 @@ func (m *Manager) CaptureInteraction(ctx context.Context, conversationID string,
 		return
 	}
 
-	// Convert llm.ChatMessage to shadow.Message
-	shadowMessages := make([]Message, len(messages))
-	for i, msg := range messages {
-		shadowMessages[i] = Message{
-			Role:    string(msg.Role),
-			Content: msg.Content,
-		}
-	}
+	// Convert llm.ChatMessage history + response to v2 shadow messages.
+	shadowMessages := messagesFromLLM(messages, response, applyCaptureOptions(opts).toolsetHash)
 
 	// Classify the interaction
 	domain := m.classifyDomain(messages)
@@ -639,7 +668,13 @@ func (m *Manager) ResetMetrics() {
 // This is called when the LLM returns tool calls, capturing the intermediate step.
 // routingPath carries the skill/alias context that routed this interaction
 // (e.g. "skill:coding" or "alias:default"); pass "" when unknown.
-func (m *Manager) CaptureToolInteraction(ctx context.Context, conversationID string, messages []llm.ChatMessage, response *llm.Response, modelID, routingPath string) {
+// opts may carry the request's toolset hash (WithCaptureToolsetHash).
+//
+// StudentContent keeps the flattened "Tool:/Args:" text for heuristic scoring
+// and legacy consumers, while the v2 messages additionally carry the
+// structured tool_calls array (tool_call_id/name/arguments/result/seq),
+// reasoning, and toolset hash.
+func (m *Manager) CaptureToolInteraction(ctx context.Context, conversationID string, messages []llm.ChatMessage, response *llm.Response, modelID, routingPath string, opts ...CaptureOption) {
 	if !m.IsEnabled() || m.trainingStore == nil {
 		return
 	}
@@ -647,14 +682,8 @@ func (m *Manager) CaptureToolInteraction(ctx context.Context, conversationID str
 		return
 	}
 
-	// Convert llm.ChatMessage to shadow.Message
-	shadowMessages := make([]Message, len(messages))
-	for i, msg := range messages {
-		shadowMessages[i] = Message{
-			Role:    string(msg.Role),
-			Content: msg.Content,
-		}
-	}
+	// Convert llm.ChatMessage history + response to v2 shadow messages.
+	shadowMessages := messagesFromLLM(messages, response, applyCaptureOptions(opts).toolsetHash)
 
 	// Classify the interaction
 	domain := m.classifyDomain(messages)

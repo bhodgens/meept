@@ -106,7 +106,10 @@ class SurfaceSdkClient extends SdkApiClient {
   // ---------------- tasks ----------------
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async {
     _hit('listTasks');
     final all = [...tasks, ...createdTasks];
     if (sessionId == null) return all;

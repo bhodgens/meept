@@ -63,6 +63,7 @@ type CommandHandler struct {
 	rpc          *RPCClient
 	getChatModel func() *models.ChatModel
 	getProjectID func() string
+	getSessionID func() string
 	skillCommand *commands.SkillCommand
 	notifier     NotificationToggler
 	voice        *models.VoiceSessionModel
@@ -91,6 +92,15 @@ func WithChatModelGetter(fn func() *models.ChatModel) CommandHandlerOption {
 func WithProjectIDGetter(fn func() string) CommandHandlerOption {
 	return func(h *CommandHandler) {
 		h.getProjectID = fn
+	}
+}
+
+// WithSessionIDGetter sets a function that returns the current session ID
+// (used by /usage to fetch the current-session token/cost block via the
+// usage.session RPC, session-fidelity C-D4).
+func WithSessionIDGetter(fn func() string) CommandHandlerOption {
+	return func(h *CommandHandler) {
+		h.getSessionID = fn
 	}
 }
 
@@ -284,7 +294,7 @@ func (h *CommandHandler) executeHelp(args []string) *CommandResult {
 	sb.WriteString("  /clear              clear the current conversation in place\n")
 	sb.WriteString("  /retry              retry last response\n")
 	sb.WriteString("  /undo               remove last exchange\n")
-	sb.WriteString("  /usage              show token usage for session\n")
+	sb.WriteString("  /usage              show daemon + session token/cost usage\n")
 	sb.WriteString("  /stop               stop current session's work\n")
 	sb.WriteString("  /status             show platform health status\n")
 	sb.WriteString("  /vim                toggle vim-style keybindings\n")
@@ -682,9 +692,40 @@ func (h *CommandHandler) executeUsage() *CommandResult {
 	fmt.Fprintf(&sb, "  budget used:     $%.4f\n", status.BudgetUsed)
 	fmt.Fprintf(&sb, "  budget remaining: $%.4f\n", status.BudgetRemaining)
 
+	if h.getSessionID != nil {
+		if sessionID := h.getSessionID(); sessionID != "" {
+			sb.WriteString("\n")
+			h.writeSessionUsage(&sb, sessionID)
+		}
+	}
+
 	sb.WriteString("\n")
 
 	return &CommandResult{Output: sb.String()}
+}
+
+// writeSessionUsage appends the C-D4 current-session token/cost block to sb,
+// fetched over RPC usage.session. Failures degrade to a single note so /usage
+// still prints the daemon totals.
+func (h *CommandHandler) writeSessionUsage(sb *strings.Builder, sessionID string) {
+	usage, err := h.rpc.UsageSession(sessionID)
+	if err != nil {
+		fmt.Fprintf(sb, "current session (%s): usage unavailable: %v\n", sessionID, err)
+		return
+	}
+	name := sessionID
+	if usage.SessionID != "" {
+		name = usage.SessionID
+	}
+	t := usage.Totals
+	fmt.Fprintf(sb, "current session (%s):\n", name)
+	fmt.Fprintf(sb, "  calls:            %d\n", t.Calls)
+	fmt.Fprintf(sb, "  tokens in:        %d\n", t.InputTokens)
+	fmt.Fprintf(sb, "  tokens out:       %d\n", t.OutputTokens)
+	fmt.Fprintf(sb, "  cached tokens:    %d\n", t.CachedTokens)
+	fmt.Fprintf(sb, "  reasoning tokens: %d\n", t.ReasoningTokens)
+	fmt.Fprintf(sb, "  cost:             $%.4f (estimated $%.4f, provider reported $%.4f, unpriced $%.4f)\n",
+		t.CostUSD, t.Estimated, t.ProviderReported, t.Unpriced)
 }
 
 // executeStop stops all work for the current session.

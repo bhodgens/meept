@@ -384,19 +384,35 @@ func (c *AnthropicClient) recordUsageStore(cfg *ModelConfig, usage TokenUsage, i
 	if resp != nil && resp.CostUSD > 0 {
 		recordedCostUSD = resp.CostUSD
 	}
+	// Tool-schema provenance (session-fidelity C-C3): stamped by WithTools
+	// from the exact slice offered to the model; empty/no tools = ("", 0,
+	// nil) and no blob is stored.
+	recordedToolsetHash, recordedToolsetCount, recordedToolsetJSON := toolsetProvenanceOf(chatOpts)
+	ctxScopeSession := callScopeSessionFromChatOpts(chatOpts)
+	recordedGoalID := goalIDFromChatOpts(chatOpts)
+	// Cost provenance (session-fidelity C-D3): list-price estimate on a
+	// priced success, unpriced/none on a no-price model, unknown/none on
+	// errors and unknown models.
+	recordedModelID := ""
+	recordedProviderID := ""
+	if cfg != nil {
+		recordedProviderID = cfg.ProviderID
+		recordedModelID = cfg.ModelID
+	}
+	recordedCostStatus, recordedCostSource := costProvenanceForRecord(isErr, recordedModelID, resp, recordedCostUSD)
 	//nolint:gosec // goroutine outlives request context
 	go func() {
 		defer done()
 		agentID := ""
 		sessionID := ""
-		providerID, modelID := "", ""
-		if cfg != nil {
-			providerID = cfg.ProviderID
-			modelID = cfg.ModelID
-		}
+		providerID, modelID := recordedProviderID, recordedModelID
 		if chatOpts != nil {
 			agentID = chatOpts.agentID
 			sessionID = chatOpts.sessionID
+		}
+		sessionID = c.canonicalAttributionSession(sessionID, ctxScopeSession)
+		if recordedGoalID == "" {
+			recordedGoalID = c.resolveGoalID(recordedTaskID)
 		}
 		record := appmetrics.LLMCallRecord{
 			Timestamp:           time.Now(),
@@ -419,12 +435,16 @@ func (c *AnthropicClient) recordUsageStore(cfg *ModelConfig, usage TokenUsage, i
 			SpanID:              spanID,
 			CostUSD:             recordedCostUSD,
 			TaskID:              recordedTaskID,
-			// Goal attribution derives from the task via the injected
-			// resolver (cached); runs HERE in the record goroutine so a
-			// tasks.db hit never touches the request path.
-			GoalID: c.resolveGoalID(recordedTaskID),
+			// Goal attribution: explicit/context goal wins; otherwise
+			// derive from the task via the injected resolver (cached).
+			GoalID:      recordedGoalID,
+			ToolsetHash: recordedToolsetHash,
+			ToolCount:   recordedToolsetCount,
+			CostStatus:  recordedCostStatus,
+			CostSource:  recordedCostSource,
 		}
 		if c.usageStore != nil {
+			persistToolsetBlob(c.usageStore, c.logger, recordedToolsetHash, recordedToolsetJSON, recordedToolsetCount)
 			c.usageStore.RecordLLMCall(record)
 		}
 		if observer != nil {
@@ -487,6 +507,7 @@ func (c *AnthropicClient) Chat(ctx context.Context, messages []ChatMessage, opts
 	for _, opt := range opts {
 		opt(chatOpts)
 	}
+	applyCallScope(ctx, chatOpts)
 	// Leaf 01 (llm-hop-tracing): wall-clock start for the llm_calls
 	// latency stamp -- spans the whole retry loop, not one HTTP hop.
 	start := time.Now()
@@ -669,7 +690,9 @@ func (c *AnthropicClient) Chat(ctx context.Context, messages []ChatMessage, opts
 				continue
 			default:
 				// FailureFatal and anything unclassifiable: return
-				// immediately (existing behavior).
+				// immediately (existing behavior). Still ledger one
+				// failure-shaped row (C-D3: error => unknown/none).
+				c.recordUsageStore(effCfg, TokenUsage{}, true, err.Error(), time.Since(start).Milliseconds(), chatOpts, nil)
 				return nil, err
 			}
 		}
@@ -678,8 +701,7 @@ func (c *AnthropicClient) Chat(ctx context.Context, messages []ChatMessage, opts
 		// budget/metrics rows below record); zero when prices are
 		// unconfigured. Stamped on EVERY success so the response carries
 		// its cost even when no budget or metrics store is wired.
-		resp.CostUSD = float64(resp.Usage.PromptTokens)*effCfg.CostPerMillionInput/1_000_000 +
-			float64(resp.Usage.CompletionTokens)*effCfg.CostPerMillionOutput/1_000_000
+		stampResponseCost(resp, effCfg)
 
 		// Per-provider/per-agent token accounting (metrics.db llm_calls).
 		c.recordUsageStore(effCfg, resp.Usage, false, "", time.Since(start).Milliseconds(), chatOpts, resp)
@@ -754,6 +776,7 @@ func (c *AnthropicClient) ChatWithProgress(ctx context.Context, messages []ChatM
 	for _, opt := range opts {
 		opt(chatOpts)
 	}
+	applyCallScope(ctx, chatOpts)
 	// Leaf 01 (llm-hop-tracing): wall-clock start for the llm_calls
 	// latency stamp -- spans the whole retry loop, not one HTTP hop.
 	start := time.Now()
@@ -957,7 +980,9 @@ func (c *AnthropicClient) ChatWithProgress(ctx context.Context, messages []ChatM
 				continue
 			default:
 				// FailureFatal and anything unclassifiable: return
-				// immediately (existing behavior).
+				// immediately (existing behavior). Still ledger one
+				// failure-shaped row (C-D3: error => unknown/none).
+				c.recordUsageStore(effCfg, TokenUsage{}, true, err.Error(), time.Since(start).Milliseconds(), chatOpts, nil)
 				reportProgress(ProgressStageDone, fmt.Sprintf("Error: %v", err))
 				return nil, err
 			}
@@ -966,8 +991,7 @@ func (c *AnthropicClient) ChatWithProgress(ctx context.Context, messages []ChatM
 		// Dollars charged for THIS streamed response (same per-million
 		// prices the budget/metrics rows below record); zero when prices
 		// are unconfigured. Stamped on EVERY success.
-		resp.CostUSD = float64(resp.Usage.PromptTokens)*effCfg.CostPerMillionInput/1_000_000 +
-			float64(resp.Usage.CompletionTokens)*effCfg.CostPerMillionOutput/1_000_000
+		stampResponseCost(resp, effCfg)
 
 		reportProgress(ProgressStageStreaming, "Receiving response...")
 
@@ -2169,8 +2193,7 @@ func (c *AnthropicClient) parseStreamingResponse(body io.Reader, progress func(P
 	// Dollars charged for THIS streamed response, priced at the same
 	// per-million rates the caller's success metrics row records; zero
 	// when the model has no price config (local runtimes).
-	resp.CostUSD = float64(usage.InputTokens)*effective.CostPerMillionInput/1_000_000 +
-		float64(usage.OutputTokens)*effective.CostPerMillionOutput/1_000_000
+	stampResponseCost(resp, effective)
 
 	// Log prompt cache metrics when present.
 	if usage.CacheCreationInputTokens > 0 || usage.CacheReadInputTokens > 0 {

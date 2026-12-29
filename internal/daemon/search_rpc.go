@@ -36,10 +36,14 @@ func registerSearchRPCHandlers(server *rpc.Server, searchSvc *services.SearchSer
 		if err != nil {
 			return nil, err
 		}
+		mode := "keyword"
+		if req.Mode == "substring" {
+			mode = "substring"
+		}
 		return map[string]any{
 			"results": results,
 			"count":   len(results),
-			"mode":    "keyword",
+			"mode":    mode,
 		}, nil
 	})
 }

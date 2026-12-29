@@ -13,6 +13,7 @@ Multi-client sessions need a unified store supporting conversation trees (branch
 - **Store interface** (`store.go`): SQLite and in-memory implementations. Methods cover CRUD, tree operations (leaf message, branches, navigation, fork), tool call persistence, project association, and search.
 - **Search**:
   - `SearchMessages(ctx, query, limit)`: FTS5 keyword search with bm25 ranking and snippet generation.
+  - `SearchMessagesSubstring(ctx, query, limit, sessionID)`: FTS5 trigram substring search (mid-word identifiers, file paths, UUIDs, CJK); `sessionID` narrows to one session when non-empty. Queries shorter than three runes return no hits without error.
   - `SearchMessagesSemantic(ctx, embedding, limit)`: vec0 KNN query. Returns `ErrSemanticUnavailable` when no embedding index is configured.
   - `StoreEmbedding(ctx, messageID, embedding)`: persists an embedding for a message.
   - `UnembeddedMessages(ctx, limit)`: returns messages without embeddings, for the background worker to process.
@@ -23,12 +24,14 @@ Multi-client sessions need a unified store supporting conversation trees (branch
 
 - SQLite store path: `~/.meept/meept.db` (default).
 - FTS5 virtual table `session_messages_fts` with `porter unicode61` tokenizer, synced via AFTER INSERT/DELETE/UPDATE triggers.
+- FTS5 virtual table `session_messages_fts_trigram` with `trigram` tokenizer for substring search, keyed by `rowid = session_messages.id`, synced via AFTER INSERT/DELETE/UPDATE triggers and backfilled on open (batched, idempotent).
 - vec0 virtual table `session_message_vectors` (768-dim default), populated by the background worker.
 
 ## Edge Cases
 
 - vec0 extension missing: migration is non-fatal; semantic search returns `ErrSemanticUnavailable`. Keyword FTS search still works.
 - FTS backfill: existing rows are batched into the FTS table (500 rows per batch) on migration.
+- Trigram search: queries shorter than three characters (or whitespace-only) return no hits and no error; the trigram phrase match is exact case-insensitive substring, with a loose trigram-OR fallback when the phrase yields nothing. The 1-2 char case cannot be indexed by the trigram tokenizer.
 - MemoryStore (test/ephemeral): semantic methods return `ErrSemanticUnavailable`; keyword search uses substring matching.
 
 ## Per-session scratch directory (#137 follow-on)
@@ -154,6 +157,61 @@ The Flutter sessions list (`ui/flutter_ui/lib/features/sessions/sessions_list.da
 - `onDoubleTap` on a session tile activates chat (sets `tabActivationProvider = HomeTab.chat` and navigates to `/`), matching the TUI `enter` behavior.
 
 The `Session.archived` field on `ui/flutter_ui/lib/models/api_models.dart` is parsed from the API response's `archived` boolean.
+
+### Session export (`meept-session-v1`)
+
+`meept session export <session-id> [--out FILE|-]` writes one self-describing JSON
+document for a session. `--out FILE` writes atomically via temp file + rename;
+stdout is the default (`--out -` is equivalent). Surfaces:
+
+- RPC: `session.export {session_id} -> {json: "<document>"}` (unknown id errors).
+- HTTP: `GET /api/v1/sessions/{id}/export` returns the same document as
+  `application/json` with `Content-Disposition: attachment; filename="session-<id>.json"`
+  (404 for an unknown session).
+
+Document shape (`schema_version: 1`, `format: "meept-session-v1"`, `exported_at`
+in `migrate.IsoTime` format):
+
+```
+{ "schema_version": 1, "format": "meept-session-v1", "exported_at": "...",
+  "session": {<all Session JSON fields>},
+  "messages": [ {<all Message JSON fields>, "reasoning": "...",
+                 "tool_calls": [{"tool_call_id","name","arguments","result","seq"}]} ],
+  "lineage": {"parent_session_id","parent_kind","parent_message_id","children_ids":[]} }
+```
+
+Messages are ordered by id ascending (all entry types, including
+`tool_iteration`), `tool_calls` by `seq` ascending, and `children_ids` sorted;
+empty arrays marshal as `[]`. The export omits no message rows and never leaves
+the store (no daemon config or secret material is included).
+
+### Session import (`meept-session-v1`)
+
+`meept session import <file> [--id-policy new|preserve] [--json]` validates a
+meept-session-v1 document and imports it atomically (one transaction per
+session). `-` reads the document from stdin. Surfaces:
+
+- RPC: `session.import {json, id_policy} -> {session_id, imported, skipped, reason}`
+  (`id_policy` defaults to `new`; malformed documents and conflicts error).
+
+Validation rejects, with the offending JSON path in the error, bad
+format/`schema_version`, invalid roles, unknown `entry_type` values, negative or
+duplicate message ids, out-of-range/negative/cyclic `parent_id` chains (the
+graph must be a single rooted tree), non-dense `tool_calls[].seq` (must be
+`0..N-1` per message), and missing/empty `content` on message rows.
+
+Id policies:
+
+- `new` (default): mints a fresh session id and records the source session id
+  in `sessions.imported_session_id`; re-importing the same source session is a
+  reported skip (`{skipped: true, reason}`) with no writes.
+- `preserve`: keeps the source session id when it is free and errors when the
+  id is already taken.
+
+Message ids are remapped inside the transaction (parent links, tool calls
+`message_id`, `leaf_message_id`); lineage `parent_session_id`, `parent_kind` and
+`parent_message_id` are preserved verbatim while `children_ids` is derived and
+ignored.
 
 ---
 

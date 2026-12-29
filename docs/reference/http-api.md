@@ -209,7 +209,7 @@ curl http://localhost:8081/api/v1/memory/vector/stats
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/tasks` | List tasks |
+| GET | `/api/v1/tasks` | List tasks (query params: `session_id`, `include_lineage`) |
 | POST | `/api/v1/tasks` | Create task |
 | GET | `/api/v1/tasks/{id}` | Get task by ID |
 | PUT | `/api/v1/tasks/{id}` | Update task |
@@ -219,6 +219,11 @@ curl http://localhost:8081/api/v1/memory/vector/stats
 | GET | `/api/v1/tasks/steps/{step_id}/tool-calls` | Per-step tool-call ledger (IC1) |
 | POST | `/api/v1/tasks/{id}/link-session` | Link a task to a session |
 | POST | `/api/v1/tasks/{id}/unlink-session` | Unlink a task from a session |
+
+`GET /api/v1/tasks?session_id=<id>&include_lineage=true` unions tasks linked
+to the session and its ancestor sessions (deduped, first occurrence wins);
+`include_lineage` defaults to false and requires `session_id`. Task steps
+carry `session_id` and `conversation_id` provenance keys.
 
 **Step tool calls:**
 ```bash
@@ -299,6 +304,8 @@ Response: `{"status": "queued"}`
 | GET | `/api/v1/sessions/{id}/branches` | List branches for a session |
 | POST | `/api/v1/sessions/{id}/fork` | Fork a session from a specific message |
 | GET | `/api/v1/sessions/{id}/tree` | Get session tree structure |
+| GET | `/api/v1/sessions/{id}/lineage` | Get session ancestors + children (`SessionRef` arrays) |
+| GET | `/api/v1/sessions/{id}/export` | Export session as a `meept-session-v1` JSON attachment (`session-<id>.json`; 404 unknown) |
 | GET | `/api/v1/sessions/{id}/messages` | Get session messages (query params: `offset`, `limit`) |
 | POST | `/api/v1/sessions/{id}/compact` | Trigger compaction on a session |
 | GET | `/api/v1/sessions/{id}/designation` | Get a session's designation status |
@@ -549,6 +556,8 @@ Response: `{"status": "started"}`
 |--------|------|-------------|
 | GET | `/api/v1/metrics/live` | Live metrics snapshot; with `?session=<id>` the response gains a per-session `cache` block `{cached_tokens, uncached_tokens, output_tokens, calls, hit_ratio}` (omitted without the param; `{}` when no metrics store) |
 | GET | `/api/v1/metrics/historical` | Historical metrics (query params: `from`, `to`, `resolution`) |
+| GET | `/api/v1/metrics/reviews` | Review-verdict aggregates (query params: `window`, `group_by`) |
+| GET | `/api/v1/metrics/toolsets/{hash}` | Tool-schema blob by content hash: 200 `{hash, json, tool_count, created_at}`; 404 when unknown (content-addressed `tool_schema_blobs`, session-fidelity C-C3) |
 | GET | `/api/v1/metrics/stream` | WebSocket/SSE metrics stream |
 | GET | `/api/v1/metrics/rate-limits` | Rate limit summary |
 | GET | `/api/v1/metrics/firewall` | Context firewall stats |
@@ -797,6 +806,8 @@ curl -X POST http://localhost:8081/api/v1/search \
 ```
 Response: `{"results": [...], "count": N}`
 
+Add `"mode": "substring"` to either search endpoint body to run the FTS5 trigram substring index over session messages (mid-word identifiers, paths, UUIDs, CJK) instead of the default porter word search. Queries shorter than 3 characters return no hits without error.
+
 ### Notifications
 
 | Method | Path | Description |
@@ -849,6 +860,7 @@ Response: `{"events": [...], "count": N}`. Defaults to the last hour when `since
 | POST | `/api/v1/plans/{id}/revise` | Revise plan |
 | GET | `/api/v1/sessions/{id}/plans` | List plans for a session |
 | GET | `/api/v1/usage/rollup` | Per-plan token/cost rollup over `llm_calls` (2026-12-26 plans→projects overview redesign, leaf 01; query params: `project_id` (required, filters via the plan service), `days` (default 30, max 365)). Returns `{plans: [{plan_id, tokens, cost_usd, days: [{date, tokens, cost_usd}]}], totals: {tokens, cost_usd}, window: {from, to}, unattributed: {tokens, cost_usd, days[]}, warning?}` — `days` arrays are sparse (only days with activity) and always emitted; `unattributed` carries calls whose `task_id` matched no project plan AND whose `session_id` matched no plan `source_session` (session-fallback, 2026-12-26 follow-up: a task-less call whose session matches a plan's source session attributes to that plan, counted in `tokens`/`cost_usd` and labeled `via_session_tokens`/`via_session_cost_usd` - heuristic, not task-verified); `warning` is set only when metrics.db is unavailable and every bucket degrades to zero (HTTP 200 either way). Cost is the stored `cost_usd` sum, honestly 0.00 for uncosted providers |
+| GET | `/api/v1/usage/session/{id}` | Per-session token/cost usage over `llm_calls` (session-fidelity C-D4; query param: `days` default 30, max 365, non-numeric/out-of-range => 400). Returns `{session_id, totals: {calls, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_usd, estimated, provider_reported, unpriced}, by_model: [{model_id, provider, calls, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_usd, cost_status}]}` — provenance cost buckets split `cost_usd` by `cost_status` (estimated | provider_reported | unpriced) and sum to `cost_usd`; an unknown session answers 200 with zero totals and an empty `by_model` array |
 
 **Example:**
 ```bash

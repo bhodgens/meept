@@ -55,7 +55,10 @@ class _TaskStubClient extends SdkApiClient {
   };
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async {
     return [_taskJson];
   }
 
@@ -74,7 +77,10 @@ class _FailingTaskClient extends SdkApiClient {
   final getTaskCalls = <String>[];
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async => [];
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async => [];
 
   @override
   Future<Map<String, dynamic>> getTask(String id) async {

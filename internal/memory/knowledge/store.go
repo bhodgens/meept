@@ -28,17 +28,10 @@ import (
 // ErrNotFound is returned when a knowledge page does not exist.
 var ErrNotFound = errors.New("knowledge page not found")
 
-// isoTimeLayout / isoTime: fixed-width, lexically-sortable RFC3339 UTC
-// writer for the ingested_at column (issue #196). time.RFC3339Nano trims
-// trailing fraction zeros, so variable-width strings invert lexical
-// ORDER BY comparisons; the layout below always emits 9 fraction digits.
-// Mirrors internal/memory.IsoTime — kept package-local because importing
-// internal/memory here would create a cycle (knowledge -> tools/builtin ->
-// memory -> knowledge). Padded legacy rows parse back exactly with
-// time.RFC3339Nano.
-const isoTimeLayout = "2006-01-02T15:04:05.000000000Z07:00"
-
-func isoTime(t time.Time) string { return t.UTC().Format(isoTimeLayout) }
+// ingested_at timestamps use the shared migrate.IsoTime writer (fixed-width,
+// lexically-sortable RFC3339 UTC, issue #196). The layout lives in
+// internal/migrate so every store (memory, knowledge, queue, session) emits
+// one shape; padded legacy rows parse back exactly with time.RFC3339Nano.
 
 const (
 	createPagesTableSQL = `
@@ -155,7 +148,7 @@ func (s *Store) initSchema(ctx context.Context) error {
 
 	// #196: pad legacy variable-width ingested_at values (RFC3339Nano
 	// trailing-zero trimming broke the lexical ORDER BY ingested_at
-	// eviction ordering) to the fixed 30-char shape isoTime writes.
+	// eviction ordering) to the fixed 30-char shape migrate.IsoTime writes.
 	// Idempotent: short legacy shapes only. Best-effort: a pad failure
 	// never bricks the store open.
 	if n, err := migrate.BackfillFixedWidthTimestamps(ctx, s.db.DB, "knowledge_pages", "ingested_at"); err != nil {

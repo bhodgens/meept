@@ -95,6 +95,14 @@ type BlockPersist struct {
 	BlockText string
 	FromMsgID int64
 	ToMsgID   int64
+	// C-G4 compaction outcome telemetry (session-fidelity 07/04): carried
+	// from the summarize call into the persisted compaction entry JSON.
+	Attempt      int
+	FallbackUsed bool
+	TokensBefore int
+	TokensAfter  int
+	SummaryModel string
+	Failures     []string
 }
 
 // SetBlockSink wires the persistence sink (context-engineering 04-04): the
@@ -258,7 +266,12 @@ func (p *ProgressiveCompactor) run(snap SegmentSnapshot, gen int64) {
 		return
 	}
 
-	summary := p.summarize(context.Background(), msgs)
+	// Call attribution (session-fidelity C-D1): the background summary job
+	// carries the segment's session id (never conv-*; snapshots key on the
+	// canonical session id).
+	sumCtx := WithCallScope(context.Background(), CallScope{SessionID: snap.SessionID})
+	sr := p.summarize(sumCtx, msgs)
+	summary := sr.text
 	if strings.TrimSpace(summary) == "" {
 		p.logger.Debug("progressive: empty summary (dropped)", "session_id", snap.SessionID)
 		return
@@ -288,10 +301,16 @@ func (p *ProgressiveCompactor) run(snap SegmentSnapshot, gen int64) {
 	// rule); the sink closure is read under the same lock hold above.
 	if sink != nil {
 		if err := sink(BlockPersist{
-			SessionID: snap.SessionID,
-			BlockText: summary,
-			FromMsgID: snap.FromMsgID,
-			ToMsgID:   snap.ToMsgID,
+			SessionID:    snap.SessionID,
+			BlockText:    summary,
+			FromMsgID:    snap.FromMsgID,
+			ToMsgID:      snap.ToMsgID,
+			Attempt:      sr.attempt,
+			FallbackUsed: sr.fallbackUsed,
+			TokensBefore: sr.tokensBefore,
+			TokensAfter:  sr.tokensAfter,
+			SummaryModel: sr.summaryModel,
+			Failures:     sr.failures,
 		}); err != nil {
 			p.logger.Warn("progressive: block persist failed (dropped)",
 				"session_id", snap.SessionID, "error", err)
@@ -309,11 +328,24 @@ func (p *ProgressiveCompactor) run(snap SegmentSnapshot, gen int64) {
 	}})
 }
 
+// progressiveSummaryResult is the outcome of one background segment
+// summarize, including the C-G4 telemetry fields.
+type progressiveSummaryResult struct {
+	text         string
+	attempt      int
+	fallbackUsed bool
+	tokensBefore int
+	tokensAfter  int
+	summaryModel string
+	failures     []string
+}
+
 // summarize serializes the segment and runs the compactor-shaped summary
 // call: serializeMessages formatting + buildSummaryPrompt with the existing
 // compactor summary as prefix context, dispatched through the normal
 // Chatter (quota/slot rules apply — no bypass lane).
-func (p *ProgressiveCompactor) summarize(ctx context.Context, msgs []SegmentMessage) string {
+func (p *ProgressiveCompactor) summarize(ctx context.Context, msgs []SegmentMessage) progressiveSummaryResult {
+	var out progressiveSummaryResult
 	var sb strings.Builder
 	for _, m := range msgs {
 		switch m.Role {
@@ -333,8 +365,11 @@ func (p *ProgressiveCompactor) summarize(ctx context.Context, msgs []SegmentMess
 	}
 	conversationText := strings.TrimSpace(sb.String())
 	if conversationText == "" {
-		return ""
+		return out
 	}
+	// Token estimate from the chars/3 heuristic convention (the compressor's
+	// own accounting is not wired here); never negative.
+	out.tokensBefore = len(conversationText) / 3
 
 	// Prefix-as-context: the segment prompt carries the prior summary so
 	// consecutive background blocks stay coherent (leaf 02 contract).
@@ -347,12 +382,21 @@ func (p *ProgressiveCompactor) summarize(ctx context.Context, msgs []SegmentMess
 
 	sumCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	out.attempt = 1
 	resp, err := p.chat.Chat(sumCtx, []ChatMessage{{Role: RoleUser, Content: progressiveSummaryPrompt(conversationText, existing)}})
 	if err != nil {
 		p.logger.Warn("progressive: summarizer call failed (dropped)", "error", err)
-		return ""
+		out.failures = append(out.failures, fmt.Sprintf("summarize: %v", err))
+		return out
 	}
-	return resp.Content
+	if resp == nil {
+		out.failures = append(out.failures, "summarize: summarizer returned nil response")
+		return out
+	}
+	out.summaryModel = resp.Model
+	out.text = resp.Content
+	out.tokensAfter = len(strings.TrimSpace(resp.Content)) / 3
+	return out
 }
 
 // progressiveSummaryPrompt builds the segment summarization prompt. Same

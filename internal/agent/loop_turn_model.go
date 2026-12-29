@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/session"
@@ -303,6 +305,145 @@ func (l *AgentLoop) activateViewedTool(conversationID string, call llm.ToolCall,
 	}
 	l.logger.Debug("dynamic-tools: tool activated",
 		"tool", args.Name, "conversation", conversationID)
+}
+
+// toolsetChatOptions returns the chat option that sends the finalized tool
+// definitions to the model (session-fidelity C-C3). It is the single send
+// point for tool declarations in the loop: an empty tool set or a
+// warning-zone turn (where tools are withheld so the model wraps up in
+// text) yields no option, so the llm layer records toolset_hash "" /
+// tool_count 0 and stores no blob. Otherwise llm.WithTools stamps the
+// sha256 hash of the exact slice passed here — the finalized,
+// prefix-stabilized definitions, never re-sorted — so the recorded hash and
+// stored blob match the declaration actually offered.
+func (l *AgentLoop) toolsetChatOptions(tools []llm.ToolDefinition, warningZone bool) []llm.ChatOption {
+	if warningZone || len(tools) == 0 {
+		return nil
+	}
+	return []llm.ChatOption{llm.WithTools(tools)}
+}
+
+// assistantTurnMeta is the per-assistant-message metadata the loop captures
+// at the response seam so chat persistence can stamp each iteration row with
+// its own reasoning and response timestamp (session-fidelity C-C2). It lives
+// OUTSIDE llm.ChatMessage deliberately: provider-bound history stays stripped
+// of reasoning (llm.StripThinking / conversation history invariant).
+type assistantTurnMeta struct {
+	Reasoning string
+	Timestamp time.Time
+}
+
+type assistantMetaLog struct {
+	mu      sync.Mutex
+	entries map[int]assistantTurnMeta // assistant-message ordinal -> meta
+}
+
+// maxAssistantTurnMetaLogs bounds assistantTurnMetaStore. Conversation keys
+// are pointers, so an unbounded map retains every *Conversation ever served
+// for the life of the process. Metadata is read at turn persistence right
+// after the loop records it, so only the newest conversations can still be
+// live; evict the least-recently-recorded entry past the cap.
+const maxAssistantTurnMetaLogs = 64
+
+// assistantTurnMetaCache maps *Conversation -> *assistantMetaLog with a
+// bounded, least-recently-recorded eviction order. Keying on the
+// conversation object (not its id) guarantees the persist path, which
+// resolves the same *Conversation through the loop store, finds the records
+// even when session_id and conversation_id differ.
+type assistantTurnMetaCache struct {
+	mu    sync.Mutex
+	logs  map[*Conversation]*assistantMetaLog
+	order []*Conversation // least-recently-recorded first
+}
+
+var assistantTurnMetaStore = &assistantTurnMetaCache{
+	logs: make(map[*Conversation]*assistantMetaLog),
+}
+
+func (c *assistantTurnMetaCache) logFor(conv *Conversation) *assistantMetaLog {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if log, ok := c.logs[conv]; ok {
+		// Refresh recency: drop the old position, re-append at the tail.
+		for i, k := range c.order {
+			if k == conv {
+				c.order = append(c.order[:i], c.order[i+1:]...)
+				break
+			}
+		}
+		c.order = append(c.order, conv)
+		return log
+	}
+	log := &assistantMetaLog{entries: make(map[int]assistantTurnMeta)}
+	c.logs[conv] = log
+	c.order = append(c.order, conv)
+	for len(c.order) > maxAssistantTurnMetaLogs {
+		oldest := c.order[0]
+		c.order = c.order[1:]
+		delete(c.logs, oldest)
+	}
+	return log
+}
+
+func (c *assistantTurnMetaCache) lookup(conv *Conversation) *assistantMetaLog {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.logs[conv]
+}
+
+func assistantTurnMetaLogFor(conv *Conversation) *assistantMetaLog {
+	return assistantTurnMetaStore.logFor(conv)
+}
+
+func countAssistantMessages(conv *Conversation) int {
+	if conv == nil {
+		return 0
+	}
+	n := 0
+	for _, m := range conv.GetMessages() {
+		if m.Role == llm.RoleAssistant {
+			n++
+		}
+	}
+	return n
+}
+
+// recordAssistantTurnMeta captures the response's reasoning and response
+// clock under the assistant-message ordinal its message is about to take.
+// Called at the loop seam BEFORE the message is appended to conv.
+func recordAssistantTurnMeta(conv *Conversation, response *llm.Response) {
+	if conv == nil || response == nil {
+		return
+	}
+	ordinal := countAssistantMessages(conv)
+	log := assistantTurnMetaLogFor(conv)
+	log.mu.Lock()
+	for k := range log.entries {
+		if k < ordinal-64 {
+			delete(log.entries, k)
+		}
+	}
+	log.entries[ordinal] = assistantTurnMeta{
+		Reasoning: response.Reasoning,
+		Timestamp: time.Now().UTC(),
+	}
+	log.mu.Unlock()
+}
+
+// lookupAssistantTurnMeta returns the captured metadata for one assistant
+// message ordinal (zero value when nothing was recorded, e.g. restored
+// conversations or scripted tests).
+func lookupAssistantTurnMeta(conv *Conversation, ordinal int) assistantTurnMeta {
+	if conv == nil {
+		return assistantTurnMeta{}
+	}
+	log := assistantTurnMetaStore.lookup(conv)
+	if log == nil {
+		return assistantTurnMeta{}
+	}
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	return log.entries[ordinal]
 }
 
 // scopeDefinitionsToActive keeps only the tool definitions whose name is in

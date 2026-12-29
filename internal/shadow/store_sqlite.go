@@ -30,6 +30,12 @@ var (
 // ladder itself is gone (migrations are declared in the central
 // internal/migrate registries below); the constants remain for
 // downgrade-detection diagnostics.
+//
+// The shadow_records.messages_json PAYLOAD carries its own shape version
+// (ShadowSchemaVersion = 2, models.go): v2 messages include reasoning,
+// structured tool_calls, and toolset_hash. The column is a JSON blob and the
+// migration ladder is unchanged — v1 rows decode into v2 Messages with the
+// new fields empty (omitempty), and v2 rows serialize additively over v1.
 const (
 	TrainingStoreSchemaVersion = 3
 	ExamplesStoreSchemaVersion = 2
@@ -188,7 +194,10 @@ func tableExistsByName(db *sql.DB, name string) (bool, error) {
 	return n > 0, nil
 }
 
-// SaveRecord saves a shadow record.
+// SaveRecord saves a shadow record. messages_json is written in the v2
+// message shape (reasoning / tool_calls / toolset_hash omitted when empty);
+// v1 rows already in the table remain readable — scanRecord decodes both
+// shapes through the additive v2 Message struct.
 func (s *SQLiteTrainingStore) SaveRecord(ctx context.Context, record *ShadowRecord) error {
 	query := `
 		INSERT INTO shadow_records (
@@ -541,6 +550,8 @@ func (s *SQLiteTrainingStore) scanRecord(row *sql.Row) (*ShadowRecord, error) {
 	}
 
 	record.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
+	// v1 and v2 messages_json both decode here: v1 rows simply leave the
+	// additive reasoning/tool_calls/toolset_hash fields empty.
 	_ = record.SetMessagesFromJSON(messagesJSON)
 	record.TeacherModel = teacherModel.String
 	record.TeacherContent = teacherContent.String

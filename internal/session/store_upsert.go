@@ -42,11 +42,14 @@ func (s *SQLiteStore) ensureSessionRowInTx(tx *sql.Tx, sessionID string) error {
 	}
 
 	now := nowRecency()
+	// C-A2 (2026-12-28): the mint branch uses the stable "default" name
+	// slug (never name=id), fixed-width UTC timestamps and the daemon
+	// creation origin in the same INSERT.
 	if _, err := tx.Exec(`
 		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, detection_context, schema_version, origin)
-		VALUES (?, ?, ?, ?, ?, '[]', '[]', '', NULL, '', '', false, '', ?, ?)
+		VALUES (?, 'default', ?, ?, ?, '[]', '[]', '', NULL, '', '', false, '', ?, ?)
 		ON CONFLICT DO NOTHING`,
-		sessionID, sessionID, sessionID, now, now, SessionFormatVersion, OriginDaemon,
+		sessionID, sessionID, now, now, SessionFormatVersion, OriginDaemon,
 	); err != nil {
 		return fmt.Errorf("failed to upsert sessions row for %q: %w", sessionID, err)
 	}
@@ -54,20 +57,33 @@ func (s *SQLiteStore) ensureSessionRowInTx(tx *sql.Tx, sessionID string) error {
 }
 
 // EnsureSessionRow guarantees a sessions row backing conversationID,
-// creating it ONLY when absent. Idempotent and race-safe: callers share
-// the store mutex and the INSERT uses ON CONFLICT DO NOTHING, so
-// concurrent same-conversation writers produce exactly ONE row.
+// creating it ONLY when absent with the daemon creation origin. Idempotent
+// and race-safe: callers share the store mutex and the INSERT uses
+// ON CONFLICT DO NOTHING, so concurrent same-conversation writers produce
+// exactly ONE row.
 //
 // Never widens an existing session: an existing row (matched by primary
 // id OR conversation id) is returned untouched - project binding,
 // worktree, detection context, owner and every other field stay as the
 // session's own creation/binding paths wrote them. The created row is
-// UNBOUND (no project/worktree/detection context), keyed by the
+// UNBOUND (no project/worktree/detection context), carries the stable
+// "default" name label (C-A2, never name=id) and is keyed by the
 // conversation id as its primary id because that is the key
 // conversation-only submits persist messages under.
 func (s *SQLiteStore) EnsureSessionRow(conversationID string) (*Session, error) {
+	return s.EnsureSessionRowWithOrigin(conversationID, OriginDaemon)
+}
+
+// EnsureSessionRowWithOrigin is EnsureSessionRow with an explicit creation
+// origin for the mint branch (C-A2: origin is passed into the INSERT, never
+// stamped by a follow-up UPDATE). An existing row keeps its own fields and
+// origin untouched.
+func (s *SQLiteStore) EnsureSessionRowWithOrigin(conversationID, origin string) (*Session, error) {
 	if conversationID == "" {
 		return nil, fmt.Errorf("ensure session row: empty conversation id")
+	}
+	if err := validateCreateOrigin(origin); err != nil {
+		return nil, fmt.Errorf("ensure session row: %w", err)
 	}
 
 	s.mu.Lock()
@@ -83,7 +99,7 @@ func (s *SQLiteStore) EnsureSessionRow(conversationID string) (*Session, error) 
 	now := time.Now().UTC()
 	sess := &Session{
 		ID:              conversationID,
-		Name:            conversationID,
+		Name:            "default",
 		ConversationID:  conversationID,
 		CreatedAt:       now,
 		LastActivity:    now,
@@ -92,10 +108,10 @@ func (s *SQLiteStore) EnsureSessionRow(conversationID string) (*Session, error) 
 		// Creation stamp (session-origin-views C1, leaf 02 ruling): the
 		// mint branch only fires when no client-created session exists,
 		// which by definition is the no-client-identity daemon-internal
-		// path — stamped OriginDaemon, not ''. Like the in-tx backstop,
-		// this only ever writes a NEW row: an existing row matched by id
-		// or conversation id returned above keeps its own origin.
-		Origin: OriginDaemon,
+		// path — stamped OriginDaemon by default, not ''. The origin is
+		// written in the INSERT itself (C-A2); existing rows never reach
+		// this branch.
+		Origin: origin,
 	}
 
 	if _, err := s.db.Exec(`

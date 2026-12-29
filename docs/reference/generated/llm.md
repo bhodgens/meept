@@ -83,6 +83,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func AmbientCandidateGrammar\(\) string](<#AmbientCandidateGrammar>)
 - [func AttachGoalResolver\(chatter Chatter, fn func\(taskID string\) string\)](<#AttachGoalResolver>)
 - [func AttachGrammar\(reqPayload map\[string\]any, mode string, g string\)](<#AttachGrammar>)
+- [func AttachSessionResolver\(chatter Chatter, fn func\(conversationID string\) string\)](<#AttachSessionResolver>)
 - [func AttachUsageStore\(chatter Chatter, store \*appmetrics.Store\)](<#AttachUsageStore>)
 - [func AttachUsageToRefusal\(refusal \*RefusalError, usage TokenUsage\)](<#AttachUsageToRefusal>)
 - [func BackoffWithJitter\(delay time.Duration, maxDelay time.Duration, useJitter bool\) time.Duration](<#BackoffWithJitter>)
@@ -100,6 +101,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func DefaultBudgetTable\(\) map\[string\]int](<#DefaultBudgetTable>)
 - [func DefaultToolSpillRoot\(\) string](<#DefaultToolSpillRoot>)
 - [func DeriveDifficulty\(mode string, requiresPlanning bool, inputLen int\) int](<#DeriveDifficulty>)
+- [func EffectiveToolsetProvenance\(opts \[\]ChatOption\) \(hash string, count int\)](<#EffectiveToolsetProvenance>)
 - [func EffectiveTraceID\(opts \[\]ChatOption\) string](<#EffectiveTraceID>)
 - [func EndpointKey\(cfg \*ModelConfig\) string](<#EndpointKey>)
 - [func EstimateChatTokens\(messages \[\]ChatMessage\) int](<#EstimateChatTokens>)
@@ -176,9 +178,11 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func ToolConstraintForRuntime\(rt RuntimeType\) string](<#ToolConstraintForRuntime>)
 - [func ToolConstraintSupported\(mode string\) bool](<#ToolConstraintSupported>)
 - [func ToolOutputMarkerStart\(toolCallID string\) string](<#ToolOutputMarkerStart>)
+- [func ToolsetHash\(tools \[\]ToolDefinition\) \(string, \[\]byte\)](<#ToolsetHash>)
 - [func UnratedPasses\(policy UnratedPolicy, q Quality, floor int\) bool](<#UnratedPasses>)
 - [func UserMessage\(err error\) string](<#UserMessage>)
 - [func ValidateToolCalls\(resp \*Response, offered \[\]string\) error](<#ValidateToolCalls>)
+- [func WithCallScope\(ctx context.Context, s CallScope\) context.Context](<#WithCallScope>)
 - [func WrapToolOutputMarkers\(toolCallID, output string\) string](<#WrapToolOutputMarkers>)
 - [func WriteSpawnRecord\(rec SpawnRecord\) error](<#WriteSpawnRecord>)
 - [type AKVConfig](<#AKVConfig>)
@@ -219,6 +223,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*AnthropicClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#AnthropicClient.SetLLMCallObserver>)
   - [func \(c \*AnthropicClient\) SetQuotaMaxWait\(d time.Duration\)](<#AnthropicClient.SetQuotaMaxWait>)
   - [func \(c \*AnthropicClient\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#AnthropicClient.SetSessionAffinityConfig>)
+  - [func \(c \*AnthropicClient\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#AnthropicClient.SetSessionResolver>)
   - [func \(c \*AnthropicClient\) SetUsageStore\(store \*appmetrics.Store\)](<#AnthropicClient.SetUsageStore>)
   - [func \(c \*AnthropicClient\) Warm\(\_ context.Context, \_ \[\]ChatMessage, \_ ...ChatOption\) error](<#AnthropicClient.Warm>)
 - [type AnthropicClientOption](<#AnthropicClientOption>)
@@ -290,6 +295,8 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(b \*CacheKeyBuilder\) ExtractFileReferences\(prompt string\) \[\]string](<#CacheKeyBuilder.ExtractFileReferences>)
 - [type CacheScope](<#CacheScope>)
 - [type CacheStats](<#CacheStats>)
+- [type CallScope](<#CallScope>)
+  - [func CallScopeFromContext\(ctx context.Context\) CallScope](<#CallScopeFromContext>)
 - [type CanaryConfig](<#CanaryConfig>)
 - [type Candidate](<#Candidate>)
 - [type CapabilityError](<#CapabilityError>)
@@ -303,6 +310,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func WithAdapter\(path string\) ChatOption](<#WithAdapter>)
   - [func WithAgentScope\(agentID string\) ChatOption](<#WithAgentScope>)
   - [func WithAssistantPrefill\(content string\) ChatOption](<#WithAssistantPrefill>)
+  - [func WithCallScopeOption\(s CallScope\) ChatOption](<#WithCallScopeOption>)
   - [func WithDifficulty\(d int\) ChatOption](<#WithDifficulty>)
   - [func WithFrequencyPenalty\(p float64\) ChatOption](<#WithFrequencyPenalty>)
   - [func WithFrozenPrompt\(enabled bool\) ChatOption](<#WithFrozenPrompt>)
@@ -347,6 +355,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*Client\) SetPacer\(p \*AdaptivePacer\)](<#Client.SetPacer>)
   - [func \(c \*Client\) SetQuotaMaxWait\(d time.Duration\)](<#Client.SetQuotaMaxWait>)
   - [func \(c \*Client\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#Client.SetSessionAffinityConfig>)
+  - [func \(c \*Client\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#Client.SetSessionResolver>)
   - [func \(c \*Client\) SetSwapCompletionFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#Client.SetSwapCompletionFeed>)
   - [func \(c \*Client\) SetSwapDispatchFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#Client.SetSwapDispatchFeed>)
   - [func \(c \*Client\) SetUsageStore\(store \*appmetrics.Store\)](<#Client.SetUsageStore>)
@@ -382,6 +391,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(c \*CodexClient\) DrainUsageStores\(ctx context.Context\)](<#CodexClient.DrainUsageStores>)
   - [func \(c \*CodexClient\) SetGoalResolver\(fn func\(taskID string\) string\)](<#CodexClient.SetGoalResolver>)
   - [func \(c \*CodexClient\) SetLLMCallObserver\(fn func\(appmetrics.LLMCallRecord\)\)](<#CodexClient.SetLLMCallObserver>)
+  - [func \(c \*CodexClient\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#CodexClient.SetSessionResolver>)
   - [func \(c \*CodexClient\) SetUsageStore\(store \*appmetrics.Store\)](<#CodexClient.SetUsageStore>)
   - [func \(c \*CodexClient\) Warm\(\_ context.Context, \_ \[\]ChatMessage, \_ ...ChatOption\) error](<#CodexClient.Warm>)
 - [type CodexClientOption](<#CodexClientOption>)
@@ -702,6 +712,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(pm \*ProviderManager\) SetQuotaMaxWait\(d time.Duration\)](<#ProviderManager.SetQuotaMaxWait>)
   - [func \(pm \*ProviderManager\) SetSessionActivityCallback\(callback func\(sessionID, endpointKey, providerID, modelID string\)\)](<#ProviderManager.SetSessionActivityCallback>)
   - [func \(pm \*ProviderManager\) SetSessionAffinityConfig\(cfg \*AffinityConfig\)](<#ProviderManager.SetSessionAffinityConfig>)
+  - [func \(pm \*ProviderManager\) SetSessionResolver\(fn func\(conversationID string\) string\)](<#ProviderManager.SetSessionResolver>)
   - [func \(pm \*ProviderManager\) SetStickyEndpointResolver\(r \*Resolver\)](<#ProviderManager.SetStickyEndpointResolver>)
   - [func \(pm \*ProviderManager\) SetSwapCompletionFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#ProviderManager.SetSwapCompletionFeed>)
   - [func \(pm \*ProviderManager\) SetSwapDispatchFeed\(callback func\(providerID, sessionID, taskID, modelID, baseURL string\)\)](<#ProviderManager.SetSwapDispatchFeed>)
@@ -908,6 +919,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(s \*SemanticCache\) LookupBehindMiss\(ctx context.Context, modelID, prompt string\) \(\*Response, bool, error\)](<#SemanticCache.LookupBehindMiss>)
   - [func \(s \*SemanticCache\) Store\(ctx context.Context, modelID, prompt string, response \*Response\)](<#SemanticCache.Store>)
 - [type SemanticCacheConfig](<#SemanticCacheConfig>)
+- [type SessionResolverSetter](<#SessionResolverSetter>)
 - [type ShadowCandidate](<#ShadowCandidate>)
 - [type ShadowDecision](<#ShadowDecision>)
 - [type ShadowRequest](<#ShadowRequest>)
@@ -1779,6 +1791,13 @@ AttachGrammar attaches a grammar constraint to a request payload using the wire 
 
 For json\_schema mode g should be the JSON\-encoded schema produced by JSONSchemaForTools.
 
+<a name="AttachSessionResolver"></a>
+## func AttachSessionResolver
+
+	func AttachSessionResolver(chatter Chatter, fn func(conversationID string) string)
+
+AttachSessionResolver attaches the canonical session resolver to a Chatter when the underlying client implements SessionResolverSetter. No\-op otherwise; nil\-safe, mirroring AttachGoalResolver.
+
 <a name="AttachUsageStore"></a>
 ## func AttachUsageStore
 
@@ -1927,6 +1946,13 @@ The frozen table \(leaf 07, locked by Q7\):
 	                                                 mirrors suggestMode)
 	otherwise                            -> level 2
 	
+
+<a name="EffectiveToolsetProvenance"></a>
+## func EffectiveToolsetProvenance
+
+	func EffectiveToolsetProvenance(opts []ChatOption) (hash string, count int)
+
+EffectiveToolsetProvenance folds the option slice and reports the request's toolset hash and definition count \("", 0 when no tools were offered\). Inspection seam mirroring EffectiveTraceID: test\-facing and for callers that re\-derive provenance from options they already hold.
 
 <a name="EffectiveTraceID"></a>
 ## func EffectiveTraceID
@@ -2553,6 +2579,13 @@ ToolConstraintSupported reports whether a mode string is a recognized constraint
 
 ToolOutputMarkerStart returns the START marker for a tool result, anchored on the tool\_call\_id so downstream consumers can correlate the fence with the originating tool call.
 
+<a name="ToolsetHash"></a>
+## func ToolsetHash
+
+	func ToolsetHash(tools []ToolDefinition) (string, []byte)
+
+ToolsetHash returns the canonical content hash of a tool\-declaration slice as sent to the model \(session\-fidelity C\-C3\): the sha256 hex of json.Marshal\(tools\) over the slice EXACTLY in its given order \(never re\-sorted\), plus the marshaled JSON bytes. Empty/nil tools yield \("", nil\) — no hash, no blob. A marshal failure yields \("", nil\) so the caller records no hash rather than a wrong one.
+
 <a name="UnratedPasses"></a>
 ## func UnratedPasses
 
@@ -2586,6 +2619,13 @@ UserMessage returns a human\-readable error message from any LLM error type. It 
 	func ValidateToolCalls(resp *Response, offered []string) error
 
 ValidateToolCalls returns ErrToolCallInvalid \(the BARE sentinel, pointer identity\) when any tool call in resp names a function absent from offered, or when its arguments do not parse as a JSON object. A response with no tool calls returns nil; an EMPTY offered list returns nil for ANY call \(the caller offered no tools, so there is no contract to violate — a call there is the model hallucinating a tool it was never told about, a different defect this check deliberately does not own\).
+
+<a name="WithCallScope"></a>
+## func WithCallScope
+
+	func WithCallScope(ctx context.Context, s CallScope) context.Context
+
+WithCallScope attaches s to ctx. A nil ctx falls back to context.Background so callers never have to nil\-check.
 
 <a name="WrapToolOutputMarkers"></a>
 ## func WrapToolOutputMarkers
@@ -2998,6 +3038,13 @@ SetQuotaMaxWait sets the quota wait upper bound. Nil\-receiver safe.
 
 SetSessionAffinityConfig injects the resolved llm.session\_affinity config onto this Anthropic client \(session\-affinity tree leaf 03\). Nil\-receiver and nil\-config safe; a nil cfg disables the Anthropic affinity header. Propagated by ProviderManager.SetSessionAffinityConfig, mirroring the OpenAI\-compatible Client wiring.
 
+<a name="AnthropicClient.SetSessionResolver"></a>
+### func \(\*AnthropicClient\) SetSessionResolver
+
+	func (c *AnthropicClient) SetSessionResolver(fn func(conversationID string) string)
+
+WithSessionResolver is the ClientOption form of SetSessionResolver. AnthropicClient.SetSessionResolver mirrors Client.SetSessionResolver.
+
 <a name="AnthropicClient.SetUsageStore"></a>
 ### func \(\*AnthropicClient\) SetUsageStore
 
@@ -3141,6 +3188,14 @@ BlockPersist is one completed block handed to the persistence sink \(context\-en
 	    BlockText string
 	    FromMsgID int64
 	    ToMsgID   int64
+	    // C-G4 compaction outcome telemetry (session-fidelity 07/04): carried
+	    // from the summarize call into the persisted compaction entry JSON.
+	    Attempt      int
+	    FallbackUsed bool
+	    TokensBefore int
+	    TokensAfter  int
+	    SummaryModel string
+	    Failures     []string
 	}
 
 <a name="Budget"></a>
@@ -3669,6 +3724,25 @@ CacheStats holds statistics about cache performance.
 	    L2Entries  int
 	}
 
+<a name="CallScope"></a>
+## type CallScope
+
+CallScope carries per\-call attribution \(session\-fidelity C\-D1 / master GC6\). Every production LLM call should log a canonical session id plus task/goal/agent identity where known. A scope travels with context so auxiliary callers inherit it without threading options everywhere.
+
+	type CallScope struct {
+	    SessionID string
+	    TaskID    string
+	    GoalID    string
+	    AgentID   string
+	}
+
+<a name="CallScopeFromContext"></a>
+### func CallScopeFromContext
+
+	func CallScopeFromContext(ctx context.Context) CallScope
+
+CallScopeFromContext returns the CallScope carried by ctx, or the zero value when none is attached \(nil ctx included\).
+
 <a name="CanaryConfig"></a>
 ## type CanaryConfig
 
@@ -3800,6 +3874,13 @@ Why: the LFM2.5\-8B GGUF is not tool\-trained. Live probes \(2026\-09\-24, issue
 
 Wire format: the prefill rides as a final assistant chat message. The server continues the assistant turn from it. When the model completes the call with native \<|tool\_call\_start|\> markers the existing marker parser recovers it; when it completes with bare JSON \(the LFM2.5 template parser only recognizes markers, so the continuation lands in \`content\` as the tail of the prefill's opened object\) parseLFMPrefillContinuation reconstructs the call — prefill\- and shape\-gated, see lfm\_tool\_calls.go.
 
+<a name="WithCallScopeOption"></a>
+### func WithCallScopeOption
+
+	func WithCallScopeOption(s CallScope) ChatOption
+
+WithCallScopeOption folds a CallScope into explicit chat options. Empty fields are no\-ops \(mirroring WithAgentScope\), so a caller can layer the option over earlier scope options without erasing them.
+
 <a name="WithDifficulty"></a>
 ### func WithDifficulty
 
@@ -3928,7 +4009,7 @@ Only ToolChoiceRequired is honored. An empty value is a no\-op \(prose\).
 
 	func WithTools(tools []ToolDefinition) ChatOption
 
-WithTools sets the tools for the chat request.
+WithTools sets the tools for the chat request and stamps the toolset provenance \(session\-fidelity C\-C3\): the sha256 hex of json.Marshal over the exact slice passed here \(order preserved, never re\-sorted\), the definition count, and the raw JSON the metrics blob store persists. Empty/nil tools clear the provenance \("", 0, no blob\).
 
 <a name="WithTopP"></a>
 ### func WithTopP
@@ -4177,6 +4258,13 @@ SetQuotaMaxWait sets the quota wait upper bound. Nil\-receiver safe.
 	func (c *Client) SetSessionAffinityConfig(cfg *AffinityConfig)
 
 SetSessionAffinityConfig injects the resolved llm.session\_affinity config. Nil\-receiver safe; a nil cfg disables the affinity header \(the daemon wires DefaultConfig\(\) defaults, so production keeps the header on\). Nil\-safe on the fields too: an empty Header or an unset session scope simply omits the header \(applyAffinityHeader\).
+
+<a name="Client.SetSessionResolver"></a>
+### func \(\*Client\) SetSessionResolver
+
+	func (c *Client) SetSessionResolver(fn func(conversationID string) string)
+
+Client.SetSessionResolver attaches the conversation\-id \-\> session\-id resolver used to canonicalize llm\_calls session attribution \(C\-D1\). Nil\-safe; internal/llm never imports internal/session, so the daemon wires a closure over the session store.
 
 <a name="Client.SetSwapCompletionFeed"></a>
 ### func \(\*Client\) SetSwapCompletionFeed
@@ -4436,6 +4524,13 @@ SetGoalResolver attaches the taskID \-\> goalID resolver used to stamp GoalID on
 
 SetLLMCallObserver attaches the llm\-hop\-tracing observer seam \(leaf 01\) on the Codex client \-\- same contract as Client.SetLLMCallObserver: nil\-guarded, fired from recordUsageStore's async goroutine, never blocks the request path.
 
+<a name="CodexClient.SetSessionResolver"></a>
+### func \(\*CodexClient\) SetSessionResolver
+
+	func (c *CodexClient) SetSessionResolver(fn func(conversationID string) string)
+
+CodexClient.SetSessionResolver mirrors Client.SetSessionResolver.
+
 <a name="CodexClient.SetUsageStore"></a>
 ### func \(\*CodexClient\) SetUsageStore
 
@@ -4523,6 +4618,15 @@ CommandScoreResult is the parsed answer for one command\-safety score question \
 	    SummaryContent string
 	    FileOps        *FileOperationSet
 	    SplitTurn      bool
+	    // C-G4 compaction outcome telemetry (session-fidelity 07/04): Attempt is
+	    // the number of summarizer calls made, FallbackUsed marks a fallback
+	    // path (split-turn failure → single summary, or turn-prefix raw-text
+	    // fallback), SummaryModel is the model named by the successful summary
+	    // response, and Failures lists the failed attempts' errors.
+	    Attempt      int
+	    FallbackUsed bool
+	    SummaryModel string
+	    Failures     []string
 	}
 
 <a name="CompactorConfig"></a>
@@ -7659,6 +7763,13 @@ SetSessionActivityCallback wires the daemon\-side activity feed \(leaf 06\): on 
 
 SetSessionAffinityConfig propagates the resolved llm.session\_affinity config onto every OpenAI\-compatible Client chatter this manager owns \(existing and future\), mirroring SetFailurePolicyConfig. Anthropic chatters get the same config via the shared AffinityConfig shape \(leaf 03: the client reads only Enabled\+AnthropicHeader\); Codex \(wire\-mandated header\) chatters are unaffected. Nil\-receiver and nil\-config safe; a nil cfg disables the header.
 
+<a name="ProviderManager.SetSessionResolver"></a>
+### func \(\*ProviderManager\) SetSessionResolver
+
+	func (pm *ProviderManager) SetSessionResolver(fn func(conversationID string) string)
+
+ProviderManager.SetSessionResolver fans the canonical session resolver out to every managed provider chatter that supports the seam.
+
 <a name="ProviderManager.SetStickyEndpointResolver"></a>
 ### func \(\*ProviderManager\) SetStickyEndpointResolver
 
@@ -8761,6 +8872,7 @@ Response represents a parsed response from the LLM API.
 	    // Zero when prices are unconfigured (e.g. local runtimes) or the call
 	    // failed; the budget lane converts it to cents for spend accounting.
 	    CostUSD float64 `json:"cost_usd,omitempty"`
+	
 	    // Reasoning holds the assistant's chain-of-thought text when the
 	    // vendor exposes it as a separate channel (Anthropic thinking,
 	    // OpenAI o1-style reasoning, DeepSeek reasons). Empty when not
@@ -8784,6 +8896,7 @@ Response represents a parsed response from the LLM API.
 	    // default and disabled posture: zero bytes of metadata change when
 	    // the feature is off). Clients never populate it.
 	    Metadata map[string]any `json:"-"`
+	    // contains filtered or unexported fields
 	}
 
 <a name="Response.HasToolCalls"></a>
@@ -9655,6 +9768,15 @@ SemanticCacheConfig is the llm\-side shape of Contract C4 \(json5 key llm.cache.
 	    // Values >= Threshold are clamped to 0 (a useless band) at
 	    // construction; negative values are clamped to 0 as well.
 	    VerifyFloor float64
+	}
+
+<a name="SessionResolverSetter"></a>
+## type SessionResolverSetter
+
+SessionResolverSetter is implemented by LLM clients that accept the conversation\-id \-\> session\-id canonicalization seam.
+
+	type SessionResolverSetter interface {
+	    SetSessionResolver(fn func(conversationID string) string)
 	}
 
 <a name="ShadowCandidate"></a>

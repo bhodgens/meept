@@ -60,6 +60,7 @@ Full component map and request flow: `docs/concepts/architecture.md`,
 | Employee | `internal/employee` | — |
 | Audit chain | `internal/auditlog` | — |
 | Session | `internal/session` | `internal/session/AGENTS.md` |
+| Session archive | `internal/session/archive` | `docs/workflows/archive.md` |
 | Effects | `internal/effects` | — |
 | GitHub | `internal/githubsvc`, github_* tools in `internal/tools/builtin` | `docs/workflows/github.md` |
 | Intake | `internal/intake`, `internal/rpc/intake_status.go` | `docs/workflows/intake.md` |

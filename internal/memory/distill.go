@@ -334,6 +334,8 @@ func (m *Manager) Distill(ctx context.Context, src []Memory) (*Memory, error) {
 	if len(src) == 0 {
 		return nil, fmt.Errorf("distill requires at least one source memory")
 	}
+	// Call attribution (session-fidelity C-D1): derive scope from sources.
+	ctx = withMemoryCallScope(ctx, src...)
 	summarizer := m.distillSummarizerFor()
 	if summarizer == nil {
 		return nil, ErrNoDistillSummarizer
@@ -740,6 +742,9 @@ const (
 
 // SummarizeForDistill asks the LLM to condense sources into structured JSON.
 func (s *llmDistillSummarizer) SummarizeForDistill(ctx context.Context, kind string, sources []Memory) (string, error) {
+	// Call attribution (session-fidelity C-D1): derive scope from the
+	// source memories when the caller's ctx carries none.
+	ctx = withMemoryCallScope(ctx, sources...)
 	var sb strings.Builder
 	for i, src := range sources {
 		fmt.Fprintf(&sb, "--- observation %d (%s) ---\n%s\n", i+1, src.Category, src.Content)

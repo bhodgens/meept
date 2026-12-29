@@ -102,6 +102,8 @@ func (m *ChatModel) fetchTrace(msg ChatMessage) {
 	}
 	var resp struct {
 		Messages []struct {
+			EntryType string `json:"entry_type"`
+			Content   string `json:"content"`
 			ToolCalls []struct {
 				Name          string `json:"name"`
 				ArgsSummary   string `json:"args_summary"`
@@ -113,7 +115,11 @@ func (m *ChatModel) fetchTrace(msg ChatMessage) {
 		return
 	}
 	var rows []toolCallTrace
+	var compacted []CompactionTrace
 	for _, sm := range resp.Messages {
+		if ct, ok := ParseCompactionTrace(sm.EntryType, sm.Content); ok {
+			compacted = append(compacted, *ct)
+		}
 		for _, tc := range sm.ToolCalls {
 			rows = append(rows, toolCallTrace{
 				Name:          tc.Name,
@@ -126,6 +132,7 @@ func (m *ChatModel) fetchTrace(msg ChatMessage) {
 		m.messageTraces = map[string][]toolCallTrace{}
 	}
 	m.messageTraces[msg.ID] = rows
+	m.compactionTraces = compacted
 }
 
 // fetchRoute loads why-this-route evidence for the reply's session
@@ -165,12 +172,15 @@ func (m *ChatModel) fetchRoute(msg ChatMessage) {
 	m.routeEvidence[key] = resp.Entries
 }
 
-// renderTraceRowsFor returns the stored trace rows for a message.
+// renderTraceRowsFor returns the stored trace rows for a message, plus any
+// session compaction outcome telemetry parsed by the fetch (C-G4).
 func (m *ChatModel) renderTraceRowsFor(msg ChatMessage) string {
-	if msg.ID == "" || len(m.messageTraces) == 0 {
-		return ""
+	var toolRows string
+	if msg.ID != "" && len(m.messageTraces) > 0 {
+		toolRows = renderTraceRows(m.messageTraces[msg.ID])
 	}
-	return renderTraceRows(m.messageTraces[msg.ID])
+	compactionRows := renderCompactionTraces(m.compactionTraces)
+	return toolRows + compactionRows
 }
 
 // renderRouteRowsFor returns the stored route-evidence panel for a

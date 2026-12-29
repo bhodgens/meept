@@ -641,14 +641,24 @@ func stageS22JobProcessor(c *Components, cfg *config.Config, logger *slog.Logger
 // (persisted by the service). MintOptions.Preset has no SessionService
 // surface today — store-and-pass per master A1 R16, no session-schema change.
 type schedulerSessionMinter struct {
-	svc *services.SessionService
+	svc   *services.SessionService
+	store session.Store
 }
 
 func newSchedulerSessionMinter(store session.Store) *schedulerSessionMinter {
 	if store == nil {
 		return nil
 	}
-	return &schedulerSessionMinter{svc: services.NewSessionService(store)}
+	return &schedulerSessionMinter{svc: services.NewSessionService(store), store: store}
+}
+
+// CompleteSession implements scheduler.SessionCompleter (C-G1): a per-run
+// scheduled session is closed with end_reason=cron_complete after delivery.
+func (m *schedulerSessionMinter) CompleteSession(ctx context.Context, sessionID string) error {
+	if m == nil || m.store == nil || sessionID == "" {
+		return nil
+	}
+	return m.store.SetEndReason(ctx, sessionID, session.EndReasonCronComplete)
 }
 
 func (m *schedulerSessionMinter) MintSession(ctx context.Context, opts scheduler.MintOptions) (string, error) {

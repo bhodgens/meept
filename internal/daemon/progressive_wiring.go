@@ -54,6 +54,14 @@ type compactionWriter interface {
 	ReparentAfterCompaction(sessionID string, afterID, compactionID int64) error
 }
 
+// compactionContentWriter is the C-G4 telemetry-carrying insert seam
+// (session-fidelity 07/04). Optional: stores that implement it get the full
+// CompactionContent (attempt/fallback/tokens/model/failures); older stores
+// fall back to the legacy 4-arg InsertCompaction.
+type compactionContentWriter interface {
+	InsertCompactionContent(sessionID string, parentID int64, content session.CompactionContent) (int64, error)
+}
+
 // wireBlockSink installs the compactor's persistence sink: each completed
 // block inserts ONE compaction row (summary = the bare block text) and
 // re-parents the messages newer than the summarized range onto it, so
@@ -71,12 +79,28 @@ func wireBlockSink(store session.Store, pc *llm.ProgressiveCompactor, logger *sl
 		logger.Debug("progressive: store lacks tree-compaction capability; blocks stay in-memory only")
 		return
 	}
+	contentWriter, hasContentWriter := store.(compactionContentWriter)
 	pc.SetBlockSink(func(bp llm.BlockPersist) error {
 		parentID := int64(0)
 		if bp.FromMsgID > 0 {
 			parentID = bp.FromMsgID
 		}
-		compactionID, err := cw.InsertCompaction(bp.SessionID, parentID, bp.BlockText, []int64{})
+		var compactionID int64
+		var err error
+		if hasContentWriter {
+			compactionID, err = contentWriter.InsertCompactionContent(bp.SessionID, parentID, session.CompactionContent{
+				Summary:       bp.BlockText,
+				CompressedIDs: []int64{},
+				Attempt:       bp.Attempt,
+				FallbackUsed:  bp.FallbackUsed,
+				TokensBefore:  bp.TokensBefore,
+				TokensAfter:   bp.TokensAfter,
+				SummaryModel:  bp.SummaryModel,
+				Failures:      bp.Failures,
+			})
+		} else {
+			compactionID, err = cw.InsertCompaction(bp.SessionID, parentID, bp.BlockText, []int64{})
+		}
 		if err != nil {
 			return fmt.Errorf("insert compaction block: %w", err)
 		}

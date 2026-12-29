@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/migrate"
@@ -132,7 +133,8 @@ func (s *SQLiteStore) migrate() error {
 		created_at      TEXT NOT NULL,
 		last_activity   TEXT NOT NULL,
 		attached_clients TEXT DEFAULT '[]',
-		worker_ids      TEXT DEFAULT '[]'
+		worker_ids      TEXT DEFAULT '[]',
+		end_reason      TEXT NOT NULL DEFAULT ''
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_sessions_last_activity ON sessions(last_activity DESC);
@@ -165,6 +167,8 @@ func (s *SQLiteStore) migrate() error {
 	}
 	// Forward-compatible additive column on the child_descriptors table.
 	s.migrationAddColumn("ALTER TABLE child_descriptors ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''", "agent_id")
+	// Lineage join (session-fidelity C-E1): the child session row id.
+	s.migrationAddColumn("ALTER TABLE child_descriptors ADD COLUMN session_id TEXT NOT NULL DEFAULT ''", "session_id")
 
 	// Add description column if not present (migration for existing databases)
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN description TEXT DEFAULT ''", "description")
@@ -217,6 +221,11 @@ func (s *SQLiteStore) migrate() error {
 	// Add parts column for multimodal content (JSON array of ContentPart)
 	s.migrationAddColumn("ALTER TABLE session_messages ADD COLUMN parts TEXT", "parts")
 
+	// C-C1 (reasoning retention): additive reasoning text column. NOT NULL
+	// DEFAULT '' back-fills legacy rows as empty; re-run safe via
+	// migrationAddColumn (duplicate column is a no-op).
+	s.migrationAddColumn("ALTER TABLE session_messages ADD COLUMN reasoning TEXT NOT NULL DEFAULT ''", "reasoning")
+
 	// Add designation columns to sessions (Plan 4.1)
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN designation_status TEXT DEFAULT 'none'", "designation_status")
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN designation_reason TEXT DEFAULT ''", "designation_reason")
@@ -251,8 +260,33 @@ func (s *SQLiteStore) migrate() error {
 	// where '' means "legacy/unknown". Legacy rows get a best-effort
 	// name-pattern backfill immediately below (migrationBackfillOrigin).
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN origin TEXT NOT NULL DEFAULT ''", "origin")
+	// End-reason taxonomy (session-fidelity C-G1 / master GC9): additive
+	// TEXT NOT NULL DEFAULT '' column; legacy rows default to '' (open /
+	// unknown) and existing close paths write the enum value.
+	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN end_reason TEXT NOT NULL DEFAULT ''", "end_reason")
+	// Import source-session id (session-fidelity C-G6 / master GC9): the
+	// source session id for idempotent re-import detection. Additive TEXT
+	// NOT NULL DEFAULT '' back-fills legacy rows as "not imported". The
+	// index is non-unique on purpose: under id-policy new a fork may import
+	// the same source session more than once into different ids.
+	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN imported_session_id TEXT NOT NULL DEFAULT ''", "imported_session_id")
+	s.migrationCreateIndex("CREATE INDEX IF NOT EXISTS idx_sessions_imported_session_id ON sessions(imported_session_id)", "idx_sessions_imported_session_id")
 	if err := s.migrationBackfillOrigin(); err != nil {
 		return fmt.Errorf("failed to backfill session origins: %w", err)
+	}
+
+	// Add session lineage parent columns (session-fidelity 05/01, C-E1).
+	// NOT NULL DEFAULT ''/0 back-fills legacy rows as roots; re-run safe via
+	// migrationAddColumn. The backfill below resolves legacy "fork of <name>"
+	// rows to their unique source session (ambiguous names are skipped).
+	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN parent_session_id TEXT NOT NULL DEFAULT ''", "parent_session_id")
+	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN parent_kind TEXT NOT NULL DEFAULT ''", "parent_kind")
+	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN parent_message_id INTEGER NOT NULL DEFAULT 0", "parent_message_id")
+	s.migrationCreateIndex("CREATE INDEX IF NOT EXISTS idx_sessions_parent_session ON sessions(parent_session_id)", "idx_sessions_parent_session")
+	if applied, ambiguous, err := s.BackfillForkLinks(context.Background()); err != nil {
+		return fmt.Errorf("failed to backfill fork links: %w", err)
+	} else if applied > 0 || ambiguous > 0 {
+		s.logger.Info("session fork link backfill", "applied", applied, "ambiguous_skipped", ambiguous)
 	}
 
 	// Add the per-session plan-mode flag (dsh-convergence DSH-9c).
@@ -282,7 +316,7 @@ func (s *SQLiteStore) migrate() error {
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN owner_id TEXT", "owner_id")
 
 	// Issue #173: created_at/last_activity are now written fixed-width
-	// (sessionRecencyLayout, 30 chars) so every ordering query against
+	// (migrate.IsoTimeLayout, 30 chars) so every ordering query against
 	// them — ORDER BY last_activity DESC in List/GetMostRecent — stays
 	// chronological as a lexical comparison. Pad the legacy
 	// second-precision rows (20 chars) once so old rows cannot out-sort
@@ -290,8 +324,22 @@ func (s *SQLiteStore) migrate() error {
 	// digit; padded "...SS.000000000Z" is a prefix of "...SS.<frac>Z" and
 	// sorts below it, which is the correct instant order). Idempotent:
 	// the WHERE predicate only matches short legacy shapes.
+	//
+	// GC1/C-A1: the same fixed-width vocabulary now also covers
+	// last_user_message_at and the designation_* stamps (the designation
+	// writers already emit nowRecency(); legacy rows with second-precision
+	// or trimmed shapes are padded here once).
 	if _, err := migrate.BackfillFixedWidthTimestamps(context.Background(), s.db,
-		"sessions", "created_at", "last_activity"); err != nil {
+		"sessions", "created_at", "last_activity", "last_user_message_at",
+		"designation_created_at", "designation_updated_at", "designation_acknowledged_at"); err != nil {
+		return err
+	}
+
+	// GC1/C-A1: canonical session_messages.timestamp is RFC3339 seconds
+	// UTC. Legacy rows written before the UTC normalization can carry a
+	// local offset (or fractional seconds); rewrite them in place once.
+	// Idempotent: the canonical shape is excluded by the predicate.
+	if err := s.backfillMessageTimestamps(context.Background()); err != nil {
 		return err
 	}
 
@@ -361,6 +409,39 @@ func (s *SQLiteStore) migrate() error {
 		s.logger.Warn("FTS backfill skipped", "error", err)
 	}
 
+	// FTS5 trigram mirror for substring search (session-fidelity C-G3).
+	// tokenize='trigram' indexes every 3-rune window, so mid-word
+	// identifiers, file paths, UUIDs and CJK text match by substring. The
+	// table carries content only and keys rows by rowid = session_messages.id;
+	// the triggers mirror INSERT/UPDATE/DELETE and the open-time backfill
+	// repairs rows written before the index existed.
+	trigramSchema := `
+	CREATE VIRTUAL TABLE IF NOT EXISTS session_messages_fts_trigram USING fts5(
+		content,
+		tokenize = 'trigram'
+	);
+
+	CREATE TRIGGER IF NOT EXISTS session_messages_ai_fts_trigram AFTER INSERT ON session_messages BEGIN
+		INSERT INTO session_messages_fts_trigram(rowid, content)
+		VALUES (new.id, new.content);
+	END;
+	CREATE TRIGGER IF NOT EXISTS session_messages_ad_fts_trigram AFTER DELETE ON session_messages BEGIN
+		DELETE FROM session_messages_fts_trigram WHERE rowid = old.id;
+	END;
+	CREATE TRIGGER IF NOT EXISTS session_messages_au_fts_trigram AFTER UPDATE ON session_messages BEGIN
+		DELETE FROM session_messages_fts_trigram WHERE rowid = old.id;
+		INSERT INTO session_messages_fts_trigram(rowid, content)
+		VALUES (new.id, new.content);
+	END;
+	`
+	if _, err := s.db.Exec(trigramSchema); err != nil {
+		return fmt.Errorf("failed to create session_messages_fts_trigram: %w", err)
+	}
+	if err := s.backfillTrigramFTS(); err != nil {
+		// Non-fatal, mirroring the porter FTS backfill above.
+		s.logger.Warn("trigram FTS backfill skipped", "error", err)
+	}
+
 	// Create session_threads table for thread-based context partitioning.
 	// This MUST be outside the FTS error branch — otherwise threads are
 	// only created when FTS fails, and the table is missing on fresh DBs.
@@ -397,6 +478,11 @@ func (s *SQLiteStore) migrate() error {
 
 	// Initialize the designation history store backed by the same database.
 	s.designationHistory = NewSQLiteDesignationHistoryStore(s.db, s.logger)
+
+	// C-G2 durable turn/compaction leases (store_leases.go).
+	if err := s.ensureLeasesSchema(); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -580,6 +666,111 @@ func (s *SQLiteStore) backfillSession(sessionID string, batchSize int) (int, err
 	return totalUpdated, nil
 }
 
+// CreateSession performs the atomic C-A2 session create: ONE INSERT carries
+// id, conversation id, name, description, description_user_set, origin,
+// fixed-width UTC created_at/last_activity, project fields, detection
+// context and goal. Origin is validated against the enum; an invalid value
+// errors and inserts nothing. Empty Name becomes "default"; an empty ID
+// mints session-<16hex>. CreateConversationID (or an empty ID) mints
+// conv-<16hex>; otherwise conversation_id reuses ID (Ensure-style).
+func (s *SQLiteStore) CreateSession(ctx context.Context, p CreateParams) (Session, error) {
+	if err := ctx.Err(); err != nil {
+		return Session{}, fmt.Errorf("create session: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	sess, err := s.insertSessionLocked(p, "")
+	if err != nil {
+		return Session{}, err
+	}
+	s.logger.Info("Session created", "id", sess.ID, "name", sess.Name, "origin", sess.Origin)
+	return sess, nil
+}
+
+// insertSessionLocked writes one complete sessions row. Callers hold s.mu.
+// Shared by CreateSession and CreateForOwner so every create-time field has
+// a single atomic writer.
+func (s *SQLiteStore) insertSessionLocked(p CreateParams, ownerID string) (Session, error) {
+	if err := validateCreateOrigin(p.Origin); err != nil {
+		return Session{}, fmt.Errorf("create session: %w", err)
+	}
+
+	id := p.ID
+	if id == "" {
+		id = sid.Generate("session-")
+	}
+	convID := id
+	if p.CreateConversationID || p.ID == "" {
+		convID = sid.Generate("conv-")
+	}
+	name := p.Name
+	if name == "" {
+		name = "default"
+	}
+	created := p.CreatedAt
+	if created.IsZero() {
+		created = time.Now().UTC()
+	}
+	ts := recencyTime(created)
+	storedTime := created.UTC()
+	if parsed, err := migrate.ParseIsoTime(ts); err == nil {
+		storedTime = parsed
+	}
+
+	detectionJSON := ""
+	var dcPtr *DetectionContext
+	if !p.DetectionContext.isZero() {
+		b, err := json.Marshal(p.DetectionContext)
+		if err != nil {
+			return Session{}, fmt.Errorf("failed to encode detection context: %w", err)
+		}
+		detectionJSON = string(b)
+		dc := p.DetectionContext
+		dcPtr = &dc
+	}
+
+	_, err := s.db.Exec(`
+		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, description_user_set, leaf_message_id, project_id, project_path, no_fence, owner_id, detection_context, goal_id, schema_version, origin)
+		VALUES (?, ?, ?, ?, ?, '[]', '[]', ?, ?, NULL, ?, ?, false, ?, ?, ?, ?, ?)`,
+		id,
+		name,
+		convID,
+		ts,
+		ts,
+		p.Description,
+		p.DescriptionUserSet,
+		p.ProjectID,
+		p.ProjectPath,
+		ownerID,
+		detectionJSON,
+		p.GoalID,
+		SessionFormatVersion,
+		p.Origin,
+	) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		return Session{}, fmt.Errorf("failed to create session: %w", err)
+	}
+
+	return Session{
+		ID:                 id,
+		Name:               name,
+		Description:        p.Description,
+		DescriptionUserSet: p.DescriptionUserSet,
+		ConversationID:     convID,
+		CreatedAt:          storedTime,
+		LastActivity:       storedTime,
+		AttachedClients:    []string{},
+		WorkerIDs:          []string{},
+		ProjectID:          p.ProjectID,
+		ProjectPath:        p.ProjectPath,
+		DetectionContext:   dcPtr,
+		OwnerID:            ownerID,
+		GoalID:             p.GoalID,
+		Origin:             p.Origin,
+	}, nil
+}
+
 // Create creates a new session with the given name.
 func (s *SQLiteStore) Create(name string) (*Session, error) {
 	s.mu.Lock()
@@ -634,7 +825,9 @@ func (s *SQLiteStore) Ensure(id, name string) (*Session, error) {
 		return nil, fmt.Errorf("session id required")
 	}
 	if name == "" {
-		name = id
+		// C-A2 (2026-12-28): empty Name defaults to the stable "default"
+		// slug, never name=id (the legacy coercion).
+		name = "default"
 	}
 
 	s.mu.Lock()
@@ -691,53 +884,31 @@ func (s *SQLiteStore) Ensure(id, name string) (*Session, error) {
 }
 
 // CreateForOwner creates a new session stamped with an owner (multi-user
-// mode). An empty OwnerID produces the same result as Create.
-func (s *SQLiteStore) CreateForOwner(_ context.Context, req CreateForOwnerRequest) (*Session, error) {
+// mode). An empty OwnerID produces the same result as Create. The insert
+// rides the shared atomic C-A2 author (insertSessionLocked), so project,
+// detection context, description and origin land in the same single INSERT.
+func (s *SQLiteStore) CreateForOwner(ctx context.Context, req CreateForOwnerRequest) (*Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("create session: %w", err)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	now := time.Now().UTC()
-	id := sid.Generate("session-")
-	convID := sid.Generate("conv-")
-
-	session := &Session{
-		ID:              id,
-		Name:            req.Name,
-		ConversationID:  convID,
-		CreatedAt:       now,
-		LastActivity:    now,
-		AttachedClients: []string{},
-		WorkerIDs:       []string{},
-		OwnerID:         req.OwnerID,
-		Origin:          req.Origin,
-	}
-
-	attachedJSON, _ := json.Marshal(session.AttachedClients)
-	workersJSON, _ := json.Marshal(session.WorkerIDs)
-
-	_, err := s.db.Exec(`
-		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, owner_id, detection_context, schema_version, origin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, '', '', false, ?, '', ?, ?)`,
-		session.ID,
-		session.Name,
-		session.ConversationID,
-		recencyTime(session.CreatedAt),
-		recencyTime(session.LastActivity),
-		string(attachedJSON),
-		string(workersJSON),
-		session.Description,
-		session.OwnerID,
-		SessionFormatVersion,
-		session.Origin,
-	) //nolint:mutexio // mutex serializes sqlite connection access
-
+	sess, err := s.insertSessionLocked(CreateParams{
+		Name:                 req.Name,
+		Description:          req.Description,
+		DescriptionUserSet:   req.DescriptionUserSet,
+		Origin:               req.Origin,
+		ProjectID:            req.ProjectID,
+		ProjectPath:          req.ProjectPath,
+		DetectionContext:     req.DetectionContext,
+		CreateConversationID: true,
+	}, req.OwnerID)
 	if err != nil {
-		s.logger.Error("Failed to create session", "error", err)
-		return nil, fmt.Errorf("failed to create session: %w", err)
+		return nil, err
 	}
-
-	s.logger.Info("Session created", "id", id, "name", req.Name, "owner_id", req.OwnerID)
-	return session, nil
+	s.logger.Info("Session created", "id", sess.ID, "name", sess.Name, "owner_id", req.OwnerID)
+	return &sess, nil
 }
 
 // ListForViewer returns sessions visible to viewer. A nil viewer is
@@ -794,7 +965,7 @@ func (s *SQLiteStore) GetMostRecent() *Session {
 	defer s.mu.RUnlock()
 
 	row := s.db.QueryRow(`
-		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin
+		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin, parent_session_id, parent_kind, parent_message_id, end_reason
 		FROM sessions
 		WHERE archived = 0
 		ORDER BY (leaf_message_id IS NOT NULL) DESC, last_activity DESC
@@ -807,7 +978,7 @@ func (s *SQLiteStore) getByColumn(column, value string) *Session {
 	// #nosec G201 -- column name is hardcoded at call sites, not user input
 	//nolint:gosec // column name is hardcoded at call sites, not user input
 	query := fmt.Sprintf(`
-		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin
+		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin, parent_session_id, parent_kind, parent_message_id, end_reason
 		FROM sessions
 		WHERE %s = ?`, column)
 
@@ -848,9 +1019,13 @@ func (s *SQLiteStore) scanSessionRow(scan func(dest ...any) error) *Session {
 		planMode                  bool
 		descriptionUserSet        bool
 		origin                    sql.NullString
+		parentSessionID           sql.NullString
+		parentKind                sql.NullString
+		parentMessageID           sql.NullInt64
+		endReason                 sql.NullString
 	)
 
-	err := scan(&id, &name, &convID, &createdAt, &lastActivity, &attachedJSON, &workersJSON, &description, &leafMessageID, &projectID, &projectPath, &noFence, &archived, &worktreeID, &worktreePath, &ownerID, &foreground, &lastUserMessageAt, &detectionContextJSON, &goalID, &employeeID, &planMode, &descriptionUserSet, &origin)
+	err := scan(&id, &name, &convID, &createdAt, &lastActivity, &attachedJSON, &workersJSON, &description, &leafMessageID, &projectID, &projectPath, &noFence, &archived, &worktreeID, &worktreePath, &ownerID, &foreground, &lastUserMessageAt, &detectionContextJSON, &goalID, &employeeID, &planMode, &descriptionUserSet, &origin, &parentSessionID, &parentKind, &parentMessageID, &endReason)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			s.logger.Error("Failed to scan session", "error", err)
@@ -909,6 +1084,18 @@ func (s *SQLiteStore) scanSessionRow(scan func(dest ...any) error) *Session {
 	if origin.Valid {
 		session.Origin = origin.String
 	}
+	if parentSessionID.Valid {
+		session.ParentSessionID = parentSessionID.String
+	}
+	if parentKind.Valid {
+		session.ParentKind = parentKind.String
+	}
+	if parentMessageID.Valid {
+		session.ParentMessageID = parentMessageID.Int64
+	}
+	if endReason.Valid {
+		session.EndReason = endReason.String
+	}
 	session.PlanMode = planMode
 
 	if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
@@ -946,7 +1133,7 @@ func (s *SQLiteStore) ListFiltered(originAny []string) ([]*Session, error) {
 	defer s.mu.RUnlock()
 
 	query := `
-		SELECT s.id, s.name, s.conversation_id, s.created_at, s.last_activity, s.attached_clients, s.worker_ids, s.description, s.leaf_message_id, s.project_id, s.project_path, s.no_fence, s.archived, s.worktree_id, s.worktree_path, s.owner_id, s.foreground, s.last_user_message_at, s.detection_context, s.goal_id, s.employee_id, s.plan_mode, s.description_user_set, s.origin
+		SELECT s.id, s.name, s.conversation_id, s.created_at, s.last_activity, s.attached_clients, s.worker_ids, s.description, s.leaf_message_id, s.project_id, s.project_path, s.no_fence, s.archived, s.worktree_id, s.worktree_path, s.owner_id, s.foreground, s.last_user_message_at, s.detection_context, s.goal_id, s.employee_id, s.plan_mode, s.description_user_set, s.origin, s.parent_session_id, s.parent_kind, s.parent_message_id, s.end_reason
 		FROM sessions s`
 	var args []any
 	if len(originAny) > 0 {
@@ -1271,8 +1458,8 @@ func (s *SQLiteStore) SaveMessages(sessionID string, messages []Message) error {
 	}
 
 	stmt, err := tx.Prepare(`
-		INSERT INTO session_messages (session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		INSERT INTO session_messages (session_id, role, content, reasoning, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("failed to prepare statement: %w", err)
@@ -1282,6 +1469,7 @@ func (s *SQLiteStore) SaveMessages(sessionID string, messages []Message) error {
 	// Track the content actually written so gossip publication mirrors
 	// what's in the local DB (search-content for multimodal messages).
 	written := make([]Message, 0, len(messages))
+	var newest time.Time
 	for _, msg := range messages {
 		var entryType, branchID string
 		if msg.EntryType != "" {
@@ -1318,17 +1506,28 @@ func (s *SQLiteStore) SaveMessages(sessionID string, messages []Message) error {
 			}
 		}
 
-		_, err := stmt.Exec(sessionID, msg.Role, searchContent, msg.Timestamp.Format(time.RFC3339),
+		_, err := stmt.Exec(sessionID, msg.Role, searchContent, msg.Reasoning, messageTimestamp(msg.Timestamp),
 			msg.ParentID, entryType, branchID, msg.Model, msg.AgentID, msg.Name, msg.ToolCallID, partsJSON, metadataJSON(msg)) //nolint:mutexio // mutex serializes sqlite connection access
 		if err != nil {
 			s.mu.Unlock()
 			return fmt.Errorf("failed to insert message: %w", err)
 		}
+		if msg.Timestamp.After(newest) {
+			newest = msg.Timestamp
+		}
 		written = append(written, Message{
 			Role:      msg.Role,
 			Content:   searchContent,
+			Reasoning: msg.Reasoning,
 			Timestamp: msg.Timestamp,
 		})
+	}
+
+	// GC1/C-A1: chat activity advances the session's recency column in
+	// the SAME transaction as the message rows (max of prior and newest).
+	if err := bumpLastActivityInTx(tx, sessionID, newest); err != nil {
+		s.mu.Unlock()
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -1420,8 +1619,8 @@ func (s *SQLiteStore) SaveMessagesWithToolCalls(sessionID string, messages []Mes
 	}
 
 	msgStmt, err := tx.Prepare(`
-		INSERT INTO session_messages (session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		INSERT INTO session_messages (session_id, role, content, reasoning, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("failed to prepare statement: %w", err)
@@ -1437,6 +1636,7 @@ func (s *SQLiteStore) SaveMessagesWithToolCalls(sessionID string, messages []Mes
 	}
 	defer tcStmt.Close()
 
+	var newest time.Time
 	for i, msg := range messages {
 		var entryType, branchID string
 		if msg.EntryType != "" {
@@ -1466,11 +1666,14 @@ func (s *SQLiteStore) SaveMessagesWithToolCalls(sessionID string, messages []Mes
 			}
 		}
 
-		res, err := msgStmt.Exec(sessionID, msg.Role, searchContent, msg.Timestamp.Format(time.RFC3339),
+		res, err := msgStmt.Exec(sessionID, msg.Role, searchContent, msg.Reasoning, messageTimestamp(msg.Timestamp),
 			msg.ParentID, entryType, branchID, msg.Model, msg.AgentID, msg.Name, msg.ToolCallID, partsJSON, metadataJSON(msg)) //nolint:mutexio // mutex serializes sqlite connection access
 		if err != nil {
 			s.mu.Unlock()
 			return fmt.Errorf("failed to insert message: %w", err)
+		}
+		if msg.Timestamp.After(newest) {
+			newest = msg.Timestamp
 		}
 		if tcs, ok := toolCalls[i]; ok && len(tcs) > 0 {
 			messageID, idErr := res.LastInsertId()
@@ -1487,12 +1690,110 @@ func (s *SQLiteStore) SaveMessagesWithToolCalls(sessionID string, messages []Mes
 		}
 	}
 
+	// GC1/C-A1: tool-call-bearing saves bump last_activity exactly like
+	// SaveMessages (same transaction, max of prior and newest).
+	if err := bumpLastActivityInTx(tx, sessionID, newest); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+
 	if err := tx.Commit(); err != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("failed to commit message+tool call batch: %w", err)
 	}
 
 	s.mu.Unlock()
+	return nil
+}
+
+// bumpLastActivityInTx advances sessions.last_activity to max(existing,
+// newest) inside the caller's message-insert transaction (GC1/C-A1). Both
+// sides are fixed-width migrate.IsoTime stamps, so the comparison is the
+// same sound lexical order every recency query relies on; an existing
+// newer value is preserved. Zero newest (no timestamped message) is a no-op.
+func bumpLastActivityInTx(tx *sql.Tx, sessionID string, newest time.Time) error {
+	if sessionID == "" || newest.IsZero() {
+		return nil
+	}
+	stamp := migrate.IsoTime(newest)
+	if _, err := tx.Exec(
+		`UPDATE sessions SET last_activity = CASE WHEN last_activity < ? THEN ? ELSE last_activity END WHERE id = ?`,
+		stamp, stamp, sessionID,
+	); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
+		return fmt.Errorf("failed to bump session last_activity: %w", err)
+	}
+	return nil
+}
+
+// backfillMessageTimestamps rewrites legacy session_messages.timestamp
+// values to the canonical UTC RFC3339 seconds shape (GC1/C-A1). Only rows
+// that do not already match the canonical 20-char 'YYYY-MM-DDTHH:MM:SSZ'
+// shape are probed, so re-opening a migrated store is a no-op. Rows that
+// cannot be parsed as RFC3339 are logged and left untouched — a malformed
+// legacy value must never fail store open.
+func (s *SQLiteStore) backfillMessageTimestamps(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, timestamp FROM session_messages
+		WHERE timestamp NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'`)
+	if err != nil {
+		return fmt.Errorf("probe legacy message timestamps: %w", err)
+	}
+	defer func() {
+		if cErr := rows.Close(); cErr != nil {
+			s.logger.Warn("close legacy message timestamp rows", "error", cErr)
+		}
+	}()
+	type legacyStamp struct {
+		id int64
+		ts string
+	}
+	var pending []legacyStamp
+	for rows.Next() {
+		var row legacyStamp
+		if err := rows.Scan(&row.id, &row.ts); err != nil {
+			return fmt.Errorf("scan legacy message timestamp: %w", err)
+		}
+		pending = append(pending, row)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate legacy message timestamps: %w", err)
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin message timestamp backfill: %w", err)
+	}
+	defer func() {
+		if rErr := tx.Rollback(); rErr != nil && !errors.Is(rErr, sql.ErrTxDone) {
+			slog.Debug("transaction rollback error", "error", rErr)
+		}
+	}()
+	stmt, err := tx.PrepareContext(ctx, `UPDATE session_messages SET timestamp = ? WHERE id = ?`)
+	if err != nil {
+		return fmt.Errorf("prepare message timestamp backfill: %w", err)
+	}
+	defer stmt.Close()
+	for _, row := range pending {
+		t, perr := migrate.ParseIsoTime(row.ts)
+		if perr != nil {
+			s.logger.Warn("Skipping unparseable legacy message timestamp",
+				"message_id", row.id, "timestamp", row.ts, "error", perr)
+			continue
+		}
+		canonical := messageTimestamp(t)
+		if canonical == row.ts {
+			continue
+		}
+		if _, err := stmt.ExecContext(ctx, canonical, row.id); err != nil {
+			return fmt.Errorf("normalize message timestamp %d: %w", row.id, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit message timestamp backfill: %w", err)
+	}
 	return nil
 }
 
@@ -1529,7 +1830,7 @@ func (s *SQLiteStore) GetMessages(sessionID string, offset, limit int) ([]Messag
 	defer s.mu.RUnlock()
 
 	rows, err := s.db.Query(`
-		SELECT id, session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata
+		SELECT id, session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata, reasoning
 		FROM session_messages
 		WHERE session_id = ?
 		ORDER BY id
@@ -1544,11 +1845,14 @@ func (s *SQLiteStore) GetMessages(sessionID string, offset, limit int) ([]Messag
 		var msg Message
 		var ts string
 		var parentID sql.NullInt64
-		var entryType, branchID, model, agentID, name, toolCallID, partsJSON, metadataCol sql.NullString
-		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &ts, &parentID, &entryType, &branchID, &model, &agentID, &name, &toolCallID, &partsJSON, &metadataCol); err != nil {
+		var entryType, branchID, model, agentID, name, toolCallID, partsJSON, metadataCol, reasoningCol sql.NullString
+		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &ts, &parentID, &entryType, &branchID, &model, &agentID, &name, &toolCallID, &partsJSON, &metadataCol, &reasoningCol); err != nil {
 			return nil, fmt.Errorf("failed to scan message: %w", err)
 		}
 		msg.Metadata = scanMetadataJSON(metadataCol)
+		if reasoningCol.Valid {
+			msg.Reasoning = reasoningCol.String
+		}
 		if t, err := time.Parse(time.RFC3339, ts); err == nil {
 			msg.Timestamp = t
 		}
@@ -1736,7 +2040,10 @@ func (s *SQLiteStore) UpdateName(sessionID, name string) error {
 func (s *SQLiteStore) Archive(sessionID string, archived bool) error {
 	s.mu.Lock()
 
-	result, err := s.db.Exec("UPDATE sessions SET archived = ? WHERE id = ?", archived, sessionID) //nolint:mutexio // mutex serializes sqlite connection access
+	// C-G1 archive writer: record end_reason=archive in the same statement,
+	// only when the session has no reason yet (never overwrite a prior close
+	// path's reason — leaf 01 note).
+	result, err := s.db.Exec(`UPDATE sessions SET archived = ?, end_reason = CASE WHEN ? = 1 AND end_reason = '' THEN ? ELSE end_reason END WHERE id = ?`, archived, archived, EndReasonArchive, sessionID) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("failed to update archived flag: %w", err)
@@ -1761,15 +2068,12 @@ func (s *SQLiteStore) Archive(sessionID string, archived bool) error {
 // UpdateDesignation sets the session's designation status.
 //
 // F-5 (bughunt F report): the designation timestamps use nowRecency() —
-// the same fixed-width sessionRecencyLayout writer as every other
+// the same fixed-width migrate.IsoTime writer as every other
 // sessions-table stamp (issue #173) — not whole-second time.RFC3339,
 // which wrote a second timestamp vocabulary into the sessions row
 // (ties inside one wall second and lexical mismatches against the
-// fixed-width shape). No ORDER BY reads designation_created_at/
-// updated_at today, so this is vocabulary unification, not an
-// ordering fix; the padding backfill (migrate()) does not cover these
-// columns and legacy second-precision rows are untouched — readers of
-// designation stamps stay lenient (display/format only).
+// fixed-width shape). Legacy designation_* rows are padded by the
+// migrate() fixed-width backfill (GC1/C-A1); readers stay lenient.
 func (s *SQLiteStore) UpdateDesignation(sessionID string, status DesignationStatus, reason, priority string) error {
 	s.mu.Lock()
 
@@ -2007,7 +2311,7 @@ func (s *SQLiteStore) getByColumnUnsafe(column, value string) *Session {
 	// #nosec G201 -- column name is hardcoded at call sites, not user input
 	//nolint:gosec // column name is hardcoded at call sites, not user input
 	query := fmt.Sprintf(`
-		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin
+		SELECT id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, archived, worktree_id, worktree_path, owner_id, foreground, last_user_message_at, detection_context, goal_id, employee_id, plan_mode, description_user_set, origin, parent_session_id, parent_kind, parent_message_id, end_reason
 		FROM sessions
 		WHERE %s = ?`, column)
 
@@ -2219,6 +2523,35 @@ func (s *SQLiteStore) SetOrigin(sessionID, origin string) error {
 	return nil
 }
 
+// SetEndReason persists the session close-path reason (session-fidelity
+// C-G1 / master GC9). reason must be one of the EndReason* enum values —
+// exact match, unknown values error before any row is touched. The column
+// write is a single UPDATE; last_activity is deliberately untouched (end
+// reason is a closing fact, not activity).
+func (s *SQLiteStore) SetEndReason(ctx context.Context, sessionID, reason string) error {
+	if err := ValidateEndReason(reason); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE sessions SET end_reason = ? WHERE id = ?`,
+		reason, sessionID,
+	) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		return fmt.Errorf("failed to set end_reason for session: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to read end_reason update result: %w", err)
+	}
+	if rows == 0 {
+		return fmt.Errorf("session not found: %s", sessionID)
+	}
+	return nil
+}
+
 // SetPlanMode persists the per-session plan-mode collaboration flag
 // (dsh DSH-9c). Mirrors SetGoalID: bumps last_activity and returns an
 // error when the session does not exist — a store-backed persistence
@@ -2270,7 +2603,7 @@ func (s *SQLiteStore) UpdateSessionsProjectPath(ctx context.Context, oldPath, ne
 	// #198 audit + #173 resolution, merged posture: this writer used
 	// time.RFC3339Nano (trailing-zero trimming -> variable width) inside a
 	// lexically-ordered column. #173 made the column's authoritative
-	// format the FIXED-WIDTH sub-second sessionRecencyLayout, so this site
+	// format the FIXED-WIDTH sub-second migrate.IsoTimeLayout, so this site
 	// writes nowRecency() like every other last_activity writer — no
 	// mixed pair, and same-second ordering stays chronological.
 	_, err := s.db.ExecContext(ctx,
@@ -2332,7 +2665,8 @@ func (s *SQLiteStore) SetLastUserMessage(sessionID string, at time.Time) error {
 
 	ts := ""
 	if !at.IsZero() {
-		ts = at.UTC().Format(time.RFC3339)
+		// GC1/C-A1: fixed-width migrate.IsoTime shape, not second-precision.
+		ts = recencyTime(at)
 	}
 	result, err := s.db.Exec(
 		`UPDATE sessions SET last_user_message_at = ? WHERE id = ?`,
@@ -2356,16 +2690,16 @@ func (s *SQLiteStore) GetMessagePath(sessionID string, leafID int64) ([]Message,
 
 	query := `
 	WITH RECURSIVE path AS (
-		SELECT id, session_id, parent_id, role, content, timestamp, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata
+		SELECT id, session_id, parent_id, role, content, timestamp, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata, reasoning
 		FROM session_messages
 		WHERE id = ? AND session_id = ?
 		UNION ALL
-		SELECT m.id, m.session_id, m.parent_id, m.role, m.content, m.timestamp, m.entry_type, m.branch_id, m.model, m.agent_id, m.name, m.tool_call_id, m.metadata
+		SELECT m.id, m.session_id, m.parent_id, m.role, m.content, m.timestamp, m.entry_type, m.branch_id, m.model, m.agent_id, m.name, m.tool_call_id, m.metadata, m.reasoning
 		FROM session_messages m
 		INNER JOIN path p ON m.id = p.parent_id
 		WHERE m.session_id = ?
 	)
-	SELECT id, session_id, parent_id, role, content, timestamp, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata
+	SELECT id, session_id, parent_id, role, content, timestamp, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata, reasoning
 	FROM path
 	ORDER BY id`
 
@@ -2381,11 +2715,14 @@ func (s *SQLiteStore) GetMessagePath(sessionID string, leafID int64) ([]Message,
 		var ts string
 		var parentID sql.NullInt64
 		var entryType, branchID, model, agentID, name, toolCallID sql.NullString
-		var metadataCol sql.NullString
-		if err := rows.Scan(&msg.ID, &msg.SessionID, &parentID, &msg.Role, &msg.Content, &ts, &entryType, &branchID, &model, &agentID, &name, &toolCallID, &metadataCol); err != nil {
+		var metadataCol, reasoningCol sql.NullString
+		if err := rows.Scan(&msg.ID, &msg.SessionID, &parentID, &msg.Role, &msg.Content, &ts, &entryType, &branchID, &model, &agentID, &name, &toolCallID, &metadataCol, &reasoningCol); err != nil {
 			return nil, fmt.Errorf("failed to scan message in path: %w", err)
 		}
 		msg.Metadata = scanMetadataJSON(metadataCol)
+		if reasoningCol.Valid {
+			msg.Reasoning = reasoningCol.String
+		}
 		if t, err := time.Parse(time.RFC3339, ts); err == nil {
 			msg.Timestamp = t
 		}
@@ -2598,13 +2935,14 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 	// inherits the source's origin (session-origin-views C1): forking a
 	// cli-origin session must not mint the fork as legacy ('').
 	_, err = tx.Exec(`
-		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, schema_version, origin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, '', '', false, ?, ?)`,
+		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, schema_version, origin, parent_session_id, parent_kind, parent_message_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, '', '', false, ?, ?, ?, ?, ?)`,
 		newID, newName, newConvID,
 		recencyTime(now), recencyTime(now),
 		string(attachedJSON), string(workersJSON),
 		SessionFormatVersion,
 		source.Origin,
+		sourceSessionID, ParentKindFork, fromMessageID,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return nil, fmt.Errorf("failed to create forked session: %w", err)
@@ -2615,16 +2953,16 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 	// form a tree, we use a recursive CTE to collect all ancestors.
 	rows, err := tx.Query(`
 		WITH RECURSIVE ancestors AS (
-			SELECT id, session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata
+			SELECT id, session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata, reasoning
 			FROM session_messages
 			WHERE id = ? AND session_id = ?
 			UNION ALL
-			SELECT m.id, m.session_id, m.role, m.content, m.timestamp, m.parent_id, m.entry_type, m.branch_id, m.model, m.agent_id, m.name, m.tool_call_id, m.metadata
+			SELECT m.id, m.session_id, m.role, m.content, m.timestamp, m.parent_id, m.entry_type, m.branch_id, m.model, m.agent_id, m.name, m.tool_call_id, m.metadata, m.reasoning
 			FROM session_messages m
 			INNER JOIN ancestors a ON m.id = a.parent_id
 			WHERE m.session_id = ?
 		)
-		SELECT id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata
+		SELECT id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata, reasoning
 		FROM ancestors
 		ORDER BY id`, fromMessageID, sourceSessionID, sourceSessionID) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
@@ -2645,13 +2983,14 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		name       sql.NullString
 		toolCallID sql.NullString
 		metadata   sql.NullString
+		reasoning  sql.NullString
 	}
 	var sourceMsgs []sourceMsg
 	for rows.Next() {
 		var sm sourceMsg
 		var parentID sql.NullInt64
 		if err := rows.Scan(&sm.oldID, &sm.role, &sm.content, &sm.timestamp, &parentID,
-			&sm.entryType, &sm.branchID, &sm.model, &sm.agentID, &sm.name, &sm.toolCallID, &sm.metadata); err != nil {
+			&sm.entryType, &sm.branchID, &sm.model, &sm.agentID, &sm.name, &sm.toolCallID, &sm.metadata, &sm.reasoning); err != nil {
 			return nil, fmt.Errorf("failed to scan source message: %w", err)
 		}
 		if parentID.Valid {
@@ -2673,8 +3012,8 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 	var newLeafID int64
 
 	insertStmt, err := tx.Prepare(`
-		INSERT INTO session_messages (session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		INSERT INTO session_messages (session_id, role, content, reasoning, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to prepare message insert: %w", err)
 	}
@@ -2715,12 +3054,17 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 			toolCallID = sm.toolCallID.String
 		}
 
+		reasoning := ""
+		if sm.reasoning.Valid {
+			reasoning = sm.reasoning.String
+		}
+
 		var metadata any
 		if sm.metadata.Valid && sm.metadata.String != "" {
 			metadata = sm.metadata.String
 		}
 
-		result, err := insertStmt.Exec(newID, sm.role, sm.content, sm.timestamp,
+		result, err := insertStmt.Exec(newID, sm.role, sm.content, reasoning, normalizeMessageTimestamp(sm.timestamp),
 			newParentID, entryType, branchID, model, agentID, name, toolCallID,
 			metadata) //nolint:mutexio // mutex serializes sqlite connection access
 		if err != nil {
@@ -2819,6 +3163,10 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		WorkerIDs:       []string{},
 		LeafMessageID:   &newLeafID,
 		Origin:          source.Origin, // matches the INSERT above (fork inherits origin)
+		// Lineage (C-E1): matches the INSERT above.
+		ParentSessionID: sourceSessionID,
+		ParentKind:      ParentKindFork,
+		ParentMessageID: fromMessageID,
 	}
 
 	s.logger.Info("Session forked",
@@ -2834,26 +3182,39 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 // InsertCompaction inserts a compaction entry that replaces the given compressed IDs.
 // The summary content is stored as JSON with the compressed_ids included.
 func (s *SQLiteStore) InsertCompaction(sessionID string, parentID int64, summary string, compressedIDs []int64) (int64, error) {
+	return s.InsertCompactionContent(sessionID, parentID, CompactionContent{
+		Summary:       summary,
+		CompressedIDs: compressedIDs,
+	})
+}
+
+// InsertCompactionContent inserts a compaction entry whose JSON content
+// carries the full CompactionContent, including the C-G4 outcome telemetry
+// fields. InsertCompaction is the legacy convenience wrapper over this writer.
+func (s *SQLiteStore) InsertCompactionContent(sessionID string, parentID int64, content CompactionContent) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Build JSON content
-	content := CompactionContent{
-		Summary:       summary,
-		CompressedIDs: compressedIDs,
-	}
+	content = normalizeCompactionContent(content)
 	contentJSON, err := json.Marshal(content)
 	if err != nil {
 		return 0, fmt.Errorf("failed to marshal compaction content: %w", err)
 	}
 
+	// parent_id is a self-FK; 0/negative means "no parent" and must insert
+	// NULL rather than a dangling message id (FK enforcement rejects 0).
+	var parentArg any
+	if parentID > 0 {
+		parentArg = parentID
+	}
+
 	result, err := s.db.Exec(`
-		INSERT INTO session_messages (session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata)
-		VALUES (?, 'system', ?, ?, ?, 'compaction', 'main', '', '', '', '', NULL)`,
+		INSERT INTO session_messages (session_id, role, content, reasoning, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata)
+		VALUES (?, 'system', ?, '', ?, ?, 'compaction', 'main', '', '', '', '', NULL)`,
 		sessionID,
 		string(contentJSON),
-		time.Now().UTC().Format(time.RFC3339),
-		parentID,
+		messageTimestamp(time.Now()),
+		parentArg,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return 0, fmt.Errorf("failed to insert compaction: %w", err)
@@ -2868,9 +3229,75 @@ func (s *SQLiteStore) InsertCompaction(sessionID string, parentID int64, summary
 		"id", id,
 		"session_id", sessionID,
 		"parent_id", parentID,
-		"compressed_count", len(compressedIDs),
+		"compressed_count", len(content.CompressedIDs),
+		"attempt", content.Attempt,
+		"fallback_used", content.FallbackUsed,
 	)
 	return id, nil
+}
+
+// InsertCompactionContent mirrors SQLiteStore.InsertCompactionContent for the
+// in-memory store: the compaction message content carries the full
+// CompactionContent JSON including the C-G4 telemetry fields.
+func (s *MemoryStore) InsertCompactionContent(sessionID string, parentID int64, content CompactionContent) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, exists := s.sessions[sessionID]; !exists {
+		return 0, fmt.Errorf("session not found: %s", sessionID)
+	}
+
+	content = normalizeCompactionContent(content)
+	contentJSON, err := json.Marshal(content)
+	if err != nil {
+		return 0, fmt.Errorf("failed to marshal compaction content: %w", err)
+	}
+
+	existing := s.messages[sessionID]
+	newID := int64(len(existing) + 1)
+	var parentIDPtr *int64
+	if parentID > 0 {
+		parentIDCopy := parentID
+		parentIDPtr = &parentIDCopy
+	}
+
+	msg := Message{
+		ID:        newID,
+		SessionID: sessionID,
+		ParentID:  parentIDPtr,
+		Role:      "system",
+		Content:   string(contentJSON),
+		Timestamp: time.Now().UTC(),
+		EntryType: "compaction",
+		BranchID:  BranchMain,
+	}
+	s.messages[sessionID] = append(existing, msg)
+
+	s.logger.Info("Compaction entry inserted (memory)",
+		"id", newID,
+		"session_id", sessionID,
+		"parent_id", parentID,
+		"compressed_count", len(content.CompressedIDs),
+		"attempt", content.Attempt,
+		"fallback_used", content.FallbackUsed,
+	)
+	return newID, nil
+}
+
+// normalizeCompactionContent clamps telemetry counters to non-negative
+// values: token counts are compressor estimates, and the C-G4 contract is
+// "never negative" (unavailable side = 0).
+func normalizeCompactionContent(content CompactionContent) CompactionContent {
+	if content.Attempt < 0 {
+		content.Attempt = 0
+	}
+	if content.TokensBefore < 0 {
+		content.TokensBefore = 0
+	}
+	if content.TokensAfter < 0 {
+		content.TokensAfter = 0
+	}
+	return content
 }
 
 // CompactionEntry represents a stored compaction event.
@@ -2884,9 +3311,21 @@ type CompactionEntry struct {
 }
 
 // CompactionContent represents the JSON content of a compaction entry.
+// Summary and CompressedIDs are the legacy fields; the remaining fields are
+// the C-G4 compaction outcome telemetry (session-fidelity plan 07/04):
+// Attempt is the number of summarization attempts made, FallbackUsed marks a
+// fallback summarization path, TokensBefore/TokensAfter are compressor token
+// estimates (0 when unavailable, never negative), SummaryModel names the
+// model that produced the summary, and Failures lists failed attempt errors.
 type CompactionContent struct {
-	Summary       string  `json:"summary"`
-	CompressedIDs []int64 `json:"compressed_ids"`
+	Summary       string   `json:"summary"`
+	CompressedIDs []int64  `json:"compressed_ids"`
+	Attempt       int      `json:"attempt"`
+	FallbackUsed  bool     `json:"fallback_used"`
+	TokensBefore  int      `json:"tokens_before"`
+	TokensAfter   int      `json:"tokens_after"`
+	SummaryModel  string   `json:"summary_model"`
+	Failures      []string `json:"failures"`
 }
 
 // ReparentAfterCompaction re-parents all messages whose parent_id is afterID
@@ -3197,6 +3636,201 @@ func (s *SQLiteStore) backfillFTS() error {
 			return nil
 		}
 	}
+}
+
+// backfillTrigramFTS populates session_messages_fts_trigram for rows inserted
+// before the trigram triggers existed. Idempotent: only rows missing from the
+// mirror (by rowid = session_messages.id) are inserted, batched to bound lock
+// contention.
+func (s *SQLiteStore) backfillTrigramFTS() error {
+	const batchSize = 500
+	type row struct {
+		id      int64
+		content string
+	}
+	for {
+		var batch []row
+		q := `SELECT sm.id, sm.content
+		      FROM session_messages sm
+		      WHERE NOT EXISTS (
+		          SELECT 1 FROM session_messages_fts_trigram fts WHERE fts.rowid = sm.id
+		      )
+		      ORDER BY sm.id LIMIT ?`
+		rs, err := s.db.Query(q, batchSize)
+		if err != nil {
+			return fmt.Errorf("query unindexed trigram messages: %w", err)
+		}
+		scanErr := func() error {
+			defer rs.Close()
+			for rs.Next() {
+				var r row
+				if err := rs.Scan(&r.id, &r.content); err != nil {
+					return fmt.Errorf("scan unindexed trigram row: %w", err)
+				}
+				batch = append(batch, r)
+			}
+			if err := rs.Err(); err != nil {
+				return fmt.Errorf("iterate unindexed trigram rows: %w", err)
+			}
+			return nil
+		}()
+		if scanErr != nil {
+			return scanErr
+		}
+		if len(batch) == 0 {
+			return nil
+		}
+		tx, err := s.db.Begin()
+		if err != nil {
+			return fmt.Errorf("begin trigram fts backfill tx: %w", err)
+		}
+		committed := false
+		defer func() {
+			if committed {
+				return
+			}
+			if rErr := tx.Rollback(); rErr != nil && !errors.Is(rErr, sql.ErrTxDone) {
+				s.logger.Debug("trigram fts backfill rollback error", "error", rErr)
+			}
+		}()
+		stmt, err := tx.Prepare(`INSERT INTO session_messages_fts_trigram(rowid, content) VALUES (?, ?)`)
+		if err != nil {
+			return fmt.Errorf("prepare trigram fts insert: %w", err)
+		}
+		insertErr := func() error {
+			defer stmt.Close()
+			for _, r := range batch {
+				if _, err := stmt.Exec(r.id, r.content); err != nil {
+					return fmt.Errorf("insert trigram fts row %d: %w", r.id, err)
+				}
+			}
+			return nil
+		}()
+		if insertErr != nil {
+			return insertErr
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit trigram fts backfill tx: %w", err)
+		}
+		committed = true
+		if len(batch) < batchSize {
+			return nil
+		}
+	}
+}
+
+// SearchMessagesSubstring performs FTS5 trigram substring search over
+// session_messages, matching mid-word identifiers, paths, UUIDs and CJK text.
+// sessionID narrows the search to one session when non-empty. Queries shorter
+// than three runes (or whitespace-only) yield no hits and no error — the
+// trigram tokenizer cannot index fewer than three characters.
+//
+// The primary query is the needle quoted as a single FTS5 string literal
+// (trigram phrase match = exact case-insensitive substring). When that phrase
+// yields no rows, a trigram-OR fallback retries with the needle's individual
+// 3-rune windows so near-substring identifier queries still surface
+// candidates, ranked by bm25.
+func (s *SQLiteStore) SearchMessagesSubstring(ctx context.Context, query string, limit int, sessionID string) ([]MessageSearchResult, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if strings.TrimSpace(query) == "" || utf8.RuneCountInString(query) < 3 {
+		return nil, nil
+	}
+	// Quote the needle as a single FTS5 string literal, escaping embedded
+	// double quotes by doubling them, so query syntax characters never parse.
+	literal := `"` + strings.ReplaceAll(query, `"`, `""`) + `"`
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	run := func(match string) ([]MessageSearchResult, error) {
+		// Role scope matches MemoryStore.SearchMessagesSubstring and the
+		// word-search surfaces: only user/assistant conversation content is
+		// searchable (system/tool rows are excluded).
+		q := `
+	SELECT sm.id, sm.session_id, sm.role, sm.content, sm.timestamp,
+	       bm25(session_messages_fts_trigram) AS rank,
+	       snippet(session_messages_fts_trigram, 0, '<mark>', '</mark>', '...', 20) AS snip
+	FROM session_messages_fts_trigram fts
+	JOIN session_messages sm ON sm.id = fts.rowid
+	WHERE session_messages_fts_trigram MATCH ?
+	  AND sm.role IN ('user', 'assistant')`
+		args := []any{match}
+		if sessionID != "" {
+			q += ` AND sm.session_id = ?`
+			args = append(args, sessionID)
+		}
+		q += ` ORDER BY rank LIMIT ?`
+		args = append(args, limit)
+		rows, err := s.db.QueryContext(ctx, q, args...) //nolint:mutexio // mutex serializes sqlite connection access
+		if err != nil {
+			return nil, fmt.Errorf("SearchMessagesSubstring query: %w", err)
+		}
+		defer rows.Close()
+
+		var results []MessageSearchResult
+		for rows.Next() {
+			var r MessageSearchResult
+			var rank float64
+			if err := rows.Scan(&r.MessageID, &r.SessionID, &r.Role, &r.Content, &r.Timestamp, &rank, &r.Snippet); err != nil {
+				return nil, fmt.Errorf("scan SearchMessagesSubstring row: %w", err)
+			}
+			// bm25 returns negative scores where more-negative = better match;
+			// normalize to 0..1 the same way SearchMessages does.
+			rel := 1.0 - math.Exp(rank)
+			if rel < 0 {
+				rel = 0
+			}
+			r.Relevance = rel
+			results = append(results, r)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("iterate SearchMessagesSubstring rows: %w", err)
+		}
+		return results, nil
+	}
+
+	results, err := run(literal)
+	if err != nil {
+		return nil, err
+	}
+	if len(results) > 0 {
+		return results, nil
+	}
+	// Fuzzy fallback: when the exact phrase finds nothing, retry with the
+	// query's overlapping 3-rune windows joined by OR. This is a deliberate
+	// deviation from MemoryStore.SearchMessagesSubstring (plain exact
+	// substring containment): it can return rows that do NOT contain the full
+	// needle, only all/most of its trigrams. Kept because the gate
+	// TestGateTrigramSubstringSearch pins the fallback semantics. The role
+	// scope above applies to both the exact and the fallback query.
+	if orQuery := trigramOrQuery(query); orQuery != "" && orQuery != literal {
+		return run(orQuery)
+	}
+	return results, nil
+}
+
+// trigramOrQuery splits a query into its unique overlapping 3-rune windows and
+// joins them as quoted FTS5 tokens with OR. Used only as a loose fallback after
+// an exact trigram phrase match returns nothing. Returns "" when the query has
+// no complete 3-rune window.
+func trigramOrQuery(query string) string {
+	runes := []rune(query)
+	if len(runes) < 3 {
+		return ""
+	}
+	seen := make(map[string]struct{}, len(runes)-2)
+	parts := make([]string, 0, len(runes)-2)
+	for i := 0; i+3 <= len(runes); i++ {
+		w := string(runes[i : i+3])
+		key := strings.ToLower(w)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		parts = append(parts, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
+	}
+	return strings.Join(parts, " OR ")
 }
 
 // SearchMessages performs FTS5 keyword search over session_messages.

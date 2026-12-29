@@ -278,6 +278,45 @@ type Session struct {
 	// Archived controls soft-archive (sort-to-bottom, dimmed rendering).
 	// Mirror of internal/session.Session.Archived.
 	Archived bool `json:"archived,omitempty"`
+
+	// Lineage links (session-fidelity C-E1/C-E2): the parent session id,
+	// the link kind (fork|delegate|continuation), and the parent message
+	// id for forks. Empty/0 = root / legacy row.
+	ParentSessionID string `json:"parent_session_id,omitempty"`
+	ParentKind      string `json:"parent_kind,omitempty"`
+	ParentMessageID int64  `json:"parent_message_id,omitempty"`
+}
+
+// SessionRef is the compact lineage wire shape for an ancestor or child
+// session (session-fidelity C-E2 session.lineage response). All keys are
+// always present on the wire.
+type SessionRef struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Origin       string `json:"origin"`
+	ParentKind   string `json:"parent_kind"`
+	CreatedAt    string `json:"created_at"`
+	LastActivity string `json:"last_activity"`
+}
+
+// SessionLineageResponse is the session.lineage RPC response payload.
+type SessionLineageResponse struct {
+	Ancestors []SessionRef `json:"ancestors"`
+	Children  []SessionRef `json:"children"`
+}
+
+// DisplayTitle derives the single displayed title under the C-A2 title rule
+// (2026-12-28): Description, else Name, else "Untitled". This mirrors the
+// Flutter Session normalizer so TUI and GUI render identical titles.
+func (s Session) DisplayTitle() string {
+	if s.Description != "" {
+		return s.Description
+	}
+	if s.Name != "" {
+		return s.Name
+	}
+	return "Untitled"
 }
 
 // DetectionContext captures client-side context for session creation (TUI type).
@@ -325,6 +364,10 @@ type SessionMessage struct {
 	Role      string `json:"role"`
 	Content   string `json:"content"`
 	Timestamp string `json:"timestamp"`
+	// EntryType is session_messages.entry_type ("message", "tool_iteration",
+	// "compaction", ...). Legacy rows/tests may leave it empty; the chat
+	// loader treats "" as "message" and hides non-message rows (C-C2).
+	EntryType string `json:"entry_type,omitempty"`
 	// Metadata is the additive key/value side channel (interactive-usability
 	// leaf 04; issue #187 consumes the "turn_id" key). Legacy rows leave it
 	// nil; absent key simply carries no turn identity.
@@ -700,4 +743,38 @@ type ThreadSwitchMsg struct {
 type ThreadListChangedMsg struct {
 	Threads  []Thread
 	ActiveID string
+}
+
+// UsageTotals is the C-D4 per-session usage totals block returned by the
+// usage.session RPC (session-fidelity branch 04).
+type UsageTotals struct {
+	Calls            int64   `json:"calls"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	CachedTokens     int64   `json:"cached_tokens"`
+	ReasoningTokens  int64   `json:"reasoning_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+	Estimated        float64 `json:"estimated"`
+	ProviderReported float64 `json:"provider_reported"`
+	Unpriced         float64 `json:"unpriced"`
+}
+
+// UsageModel is one C-D4 by_model row (model/provider/cost_status bucket).
+type UsageModel struct {
+	ModelID         string  `json:"model_id"`
+	Provider        string  `json:"provider"`
+	Calls           int64   `json:"calls"`
+	InputTokens     int64   `json:"input_tokens"`
+	OutputTokens    int64   `json:"output_tokens"`
+	CachedTokens    int64   `json:"cached_tokens"`
+	ReasoningTokens int64   `json:"reasoning_tokens"`
+	CostUSD         float64 `json:"cost_usd"`
+	CostStatus      string  `json:"cost_status"`
+}
+
+// UsageSessionResponse is the C-D4 usage.session RPC response.
+type UsageSessionResponse struct {
+	SessionID string       `json:"session_id"`
+	Totals    UsageTotals  `json:"totals"`
+	ByModel   []UsageModel `json:"by_model"`
 }

@@ -198,12 +198,18 @@ func createAuxiliaryLLMClientWithResolver(
 // provider), not just *llm.Client — those reach the same embedded seam via
 // llm.AttachGoalResolver.
 func (c *Components) attachLLMGoalResolver(clis ...*llm.Client) {
-	if c == nil || c.llmGoalResolver == nil {
+	if c == nil || (c.llmGoalResolver == nil && c.llmSessionResolver == nil) {
 		return
 	}
 	for _, cli := range clis {
-		if cli != nil {
+		if cli == nil {
+			continue
+		}
+		if c.llmGoalResolver != nil {
 			cli.SetGoalResolver(c.llmGoalResolver)
+		}
+		if c.llmSessionResolver != nil {
+			cli.SetSessionResolver(c.llmSessionResolver)
 		}
 	}
 }
@@ -213,10 +219,15 @@ func (c *Components) attachLLMGoalResolver(clis ...*llm.Client) {
 // Chatter is a concrete client of ANY class (OpenAI-compatible,
 // Anthropic, Codex — createChatterFor). Nil-safe.
 func (c *Components) attachChatterGoalResolver(ch llm.Chatter) {
-	if c == nil || c.llmGoalResolver == nil {
+	if c == nil || (c.llmGoalResolver == nil && c.llmSessionResolver == nil) {
 		return
 	}
-	llm.AttachGoalResolver(ch, c.llmGoalResolver)
+	if c.llmGoalResolver != nil {
+		llm.AttachGoalResolver(ch, c.llmGoalResolver)
+	}
+	if c.llmSessionResolver != nil {
+		llm.AttachSessionResolver(ch, c.llmSessionResolver)
+	}
 }
 
 // resolveModelRef resolves a "provider/model-id" reference into an LLM config.

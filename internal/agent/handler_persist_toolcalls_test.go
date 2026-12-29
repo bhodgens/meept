@@ -105,12 +105,16 @@ func TestPersistExchangeWritesToolCalls(t *testing.T) {
 		t.Fatalf("expected one tool-call batch, got %d", len(saver.toolCallBatches))
 	}
 	msgs := saver.saved[0]
-	if len(msgs) != 2 || msgs[0].Role != "user" || msgs[1].Role != "assistant" {
+	// C-C2: the tool-call iteration is its own row before the final reply.
+	if len(msgs) != 3 || msgs[0].Role != "user" || msgs[1].Role != "assistant" || msgs[2].Role != "assistant" {
 		t.Fatalf("unexpected exchange shape: %+v", msgs)
 	}
-	tcs, ok := saver.toolCallBatches[1] // assistant is index 1
+	if msgs[1].EntryType != "tool_iteration" || msgs[2].EntryType != "message" {
+		t.Fatalf("unexpected entry types: %q, %q", msgs[1].EntryType, msgs[2].EntryType)
+	}
+	tcs, ok := saver.toolCallBatches[1] // iteration row is index 1
 	if !ok {
-		t.Fatal("tool calls not keyed to the assistant message index")
+		t.Fatal("tool calls not keyed to the iteration message index")
 	}
 	if len(tcs) != 2 {
 		t.Fatalf("want 2 persisted tool calls, got %d", len(tcs))

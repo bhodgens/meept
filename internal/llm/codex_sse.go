@@ -344,6 +344,7 @@ func (c *CodexClient) ChatWithDeltaCallback(ctx context.Context, messages []Chat
 	for _, opt := range opts {
 		opt(chatOpts)
 	}
+	applyCallScope(ctx, chatOpts)
 	// Leaf 01 (llm-hop-tracing): wall-clock start for the llm_calls
 	// latency stamp (spans the empty-completion retry lane too).
 	start := time.Now()
@@ -360,6 +361,12 @@ func (c *CodexClient) ChatWithDeltaCallback(ctx context.Context, messages []Chat
 		c.recordUsageStore(effCfg, chatOpts, TokenUsage{}, true, err.Error(), time.Since(start).Milliseconds(), nil)
 		return nil, err
 	}
+
+	// Dollars charged for THIS response (same per-million prices the
+	// budget row below records); zero when prices are unconfigured.
+	// Stamped on EVERY success so the response carries its cost even when
+	// no budget is wired.
+	stampResponseCost(resp, effCfg)
 
 	// Mirror Chat's budget accounting (mutex-free; Budget locks internally).
 	if c.budget != nil {

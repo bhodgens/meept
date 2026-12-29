@@ -29,6 +29,8 @@ import (
 	"net/http"
 
 	"github.com/bhodgens/meept/internal/metrics"
+	"github.com/bhodgens/meept/internal/plan"
+	"github.com/bhodgens/meept/internal/services"
 )
 
 // usageRollupMaxDays bounds the window parameter (GUI pins a 30-day view).
@@ -61,13 +63,7 @@ func (s *Server) handleUsageRollup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	refs := make([]metrics.PlanRef, 0, len(plans))
-	for _, p := range plans {
-		if p == nil {
-			continue
-		}
-		refs = append(refs, metrics.PlanRef{PlanID: p.ID, TaskID: p.TaskID, SessionID: p.SourceSession})
-	}
+	refs := s.rollupPlanRefs(r.Context(), plans)
 
 	rollup := s.usageRollup(r.Context(), refs, days)
 	if rollup.Warning != "" {
@@ -77,6 +73,68 @@ func (s *Server) handleUsageRollup(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, rollup)
 }
 
+// rollupPlanRefs builds the metrics.PlanRef set for the rollup, including the
+// session_tasks arm (session-fidelity C-D3): llm_calls.session_id ->
+// session_tasks.task_id -> plans.task_id.
+//
+// The metrics rollup attributes by call task_id (hard) and by call session_id
+// against a PlanRef.SessionID (session-fallback, labelled via_session). A
+// plan's work sessions are not always its SourceSession: a session linked to
+// the plan's task through session_tasks must also register as a session
+// fallback target. The task's linked sessions are read through the existing
+// task service (TaskService.Get hydrates LinkedSessions from session_tasks) —
+// no cross-DB SQL from internal/metrics. One base ref is always emitted per
+// plan; extra session refs reuse the same PlanID and the caller de-duplicates
+// the resulting plan rows (BuildPlanUsageRollup writes the plan's full totals
+// onto every ref it sees).
+func (s *Server) rollupPlanRefs(ctx context.Context, plans []*plan.Plan) []metrics.PlanRef {
+	refs := make([]metrics.PlanRef, 0, len(plans))
+	for _, p := range plans {
+		if p == nil {
+			continue
+		}
+		refs = append(refs, metrics.PlanRef{PlanID: p.ID, TaskID: p.TaskID, SessionID: p.SourceSession})
+		if p.TaskID == "" || s.services == nil || s.services.Task == nil {
+			continue
+		}
+		tk, err := s.services.Task.Get(ctx, services.GetTaskRequest{ID: p.TaskID})
+		if err != nil || tk == nil {
+			if err != nil && s.logger != nil {
+				s.logger.Debug("usage rollup: task lookup for session arm failed",
+					"plan_id", p.ID, "task_id", p.TaskID, "error", err)
+			}
+			continue
+		}
+		for _, sid := range tk.LinkedSessions {
+			if sid == "" || sid == p.SourceSession {
+				continue
+			}
+			refs = append(refs, metrics.PlanRef{PlanID: p.ID, TaskID: p.TaskID, SessionID: sid})
+		}
+	}
+	return refs
+}
+
+// dedupeRollupPlans collapses duplicate PlanUsageRollup rows produced when a
+// plan contributes several PlanRefs (session_tasks arm). Each duplicate row
+// carries the same full plan totals (the builder indexes Days by PlanID), so
+// keeping the first row is lossless.
+func dedupeRollupPlans(r *metrics.UsageRollup) {
+	if r == nil || len(r.Plans) < 2 {
+		return
+	}
+	seen := make(map[string]struct{}, len(r.Plans))
+	out := make([]metrics.PlanUsageRollup, 0, len(r.Plans))
+	for _, p := range r.Plans {
+		if _, dup := seen[p.PlanID]; dup {
+			continue
+		}
+		seen[p.PlanID] = struct{}{}
+		out = append(out, p)
+	}
+	r.Plans = out
+}
+
 // usageRollup resolves the metrics source (mirroring usageProvider:
 // wired provider, MetricsService, read-only <meept home>/metrics.db) and
 // queries it. Any failure degrades to the plan refs carried at zero usage
@@ -84,9 +142,16 @@ func (s *Server) handleUsageRollup(w http.ResponseWriter, r *http.Request) {
 func (s *Server) usageRollup(ctx context.Context, refs []metrics.PlanRef, days int) *metrics.UsageRollup {
 	empty := func(reason string) *metrics.UsageRollup {
 		// Degrade keeps the plan list (leaf 01: the GUI renders every
-		// plan row with empty burn) but zeroes every bucket.
+		// plan row with empty burn) but zeroes every bucket. De-dupe by
+		// plan id: the session_tasks arm can contribute several refs per
+		// plan.
+		seen := make(map[string]struct{}, len(refs))
 		plans := make([]metrics.PlanUsageRollup, 0, len(refs))
 		for _, ref := range refs {
+			if _, dup := seen[ref.PlanID]; dup {
+				continue
+			}
+			seen[ref.PlanID] = struct{}{}
 			plans = append(plans, metrics.PlanUsageRollup{
 				PlanID: ref.PlanID,
 				Days:   []metrics.PlanDayBucket{},
@@ -111,6 +176,7 @@ func (s *Server) usageRollup(ctx context.Context, refs []metrics.PlanRef, days i
 		s.logger.Debug("usage rollup: query failed", "error", err)
 		return empty("metrics query failed")
 	}
+	dedupeRollupPlans(rollup)
 	return rollup
 }
 

@@ -1,7 +1,10 @@
 package llm
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -329,5 +332,137 @@ func TestRecordUsageStore_EmptyTraceStillMintsSpan(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("observer never fired")
+	}
+}
+
+// TestToolsetHashProvenance pins session-fidelity C-C3 provenance at the
+// llm layer: WithTools stamps sha256 hex of json.Marshal(tools) over the
+// exact slice (order-sensitive), the recorded llm_calls row carries the
+// hash/count and the blob is upserted once (INSERT OR IGNORE); a tool-less
+// call records ""/0 and stores no blob.
+func TestToolsetHashProvenance(t *testing.T) {
+	if h, n := EffectiveToolsetProvenance(nil); h != "" || n != 0 {
+		t.Errorf("EffectiveToolsetProvenance(nil) = (%q, %d), want (\"\", 0)", h, n)
+	}
+	if h, n := EffectiveToolsetProvenance([]ChatOption{WithTools(nil)}); h != "" || n != 0 {
+		t.Errorf("WithTools(nil) provenance = (%q, %d), want (\"\", 0)", h, n)
+	}
+
+	tools := []ToolDefinition{tcToolDef("shell"), tcToolDef("read_file")}
+	raw, err := json.Marshal(tools)
+	if err != nil {
+		t.Fatalf("marshal tools: %v", err)
+	}
+	sum := sha256.Sum256(raw)
+	wantHash := hex.EncodeToString(sum[:])
+	hash, count := EffectiveToolsetProvenance([]ChatOption{WithTools(tools)})
+	if hash != wantHash {
+		t.Errorf("hash = %q, want %q", hash, wantHash)
+	}
+	if count != len(tools) {
+		t.Errorf("count = %d, want %d", count, len(tools))
+	}
+	// Order-sensitive: the slice as sent determines the hash (no re-sort).
+	reordered := []ToolDefinition{tools[1], tools[0]}
+	reorderedHash, _ := EffectiveToolsetProvenance([]ChatOption{WithTools(reordered)})
+	if reorderedHash == wantHash {
+		t.Errorf("reordered tools hashed identically (%s); hash must be over the slice as sent", wantHash)
+	}
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resp := map[string]any{
+			"id": "chatcmpl-toolset", "object": "chat.completion", "model": "test-model",
+			"choices": []map[string]any{
+				{"index": 0,
+					"message":       map[string]any{"role": "assistant", "content": "hi"},
+					"finish_reason": "stop"},
+			},
+			"usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	store, dbPath := newUsageTestStoreAtPath(t, filepath.Join(t.TempDir(), "metrics.db"))
+	db := openLLMCallsSidecar(t, dbPath)
+	client := NewClient(&ModelConfig{BaseURL: server.URL, ModelID: "test-model", ProviderID: "prov-x"})
+	client.SetUsageStore(store)
+
+	if _, err := client.Chat(context.Background(),
+		[]ChatMessage{{Role: RoleUser, Content: "hello"}},
+		WithAgentScope("coder"), WithTaskScope("task-1", "sess-toolset"),
+		WithTools(tools)); err != nil {
+		t.Fatalf("Chat with tools: %v", err)
+	}
+	// Second send of the same set: INSERT OR IGNORE keeps one blob row.
+	if _, err := client.Chat(context.Background(),
+		[]ChatMessage{{Role: RoleUser, Content: "hello again"}},
+		WithAgentScope("coder"), WithTaskScope("task-1", "sess-toolset-2"),
+		WithTools(tools)); err != nil {
+		t.Fatalf("second Chat with tools: %v", err)
+	}
+	if _, err := client.Chat(context.Background(),
+		[]ChatMessage{{Role: RoleUser, Content: "no tools"}},
+		WithAgentScope("coder"), WithTaskScope("task-1", "sess-notools")); err != nil {
+		t.Fatalf("Chat without tools: %v", err)
+	}
+
+	var rows []struct {
+		SessionID   string `db:"session_id"`
+		ToolsetHash string `db:"toolset_hash"`
+		ToolCount   int    `db:"tool_count"`
+	}
+	pollUntil(t, func() bool {
+		return db.Select(&rows, `SELECT session_id, toolset_hash, tool_count FROM llm_calls`) == nil &&
+			len(rows) == 3
+	})
+	if len(rows) != 3 {
+		t.Fatalf("expected 3 llm_calls rows, got %d: %+v", len(rows), rows)
+	}
+	// Records are written by async goroutines: join by session, not order.
+	bySession := make(map[string]struct {
+		hash  string
+		count int
+	}, len(rows))
+	for _, row := range rows {
+		bySession[row.SessionID] = struct {
+			hash  string
+			count int
+		}{row.ToolsetHash, row.ToolCount}
+	}
+	for _, sid := range []string{"sess-toolset", "sess-toolset-2"} {
+		got := bySession[sid]
+		if got.hash != wantHash {
+			t.Errorf("%s toolset_hash = %q, want %q", sid, got.hash, wantHash)
+		}
+		if got.count != len(tools) {
+			t.Errorf("%s tool_count = %d, want %d", sid, got.count, len(tools))
+		}
+	}
+	if got := bySession["sess-notools"]; got.hash != "" || got.count != 0 {
+		t.Errorf("no-tools row provenance = (%q, %d), want (\"\", 0)", got.hash, got.count)
+	}
+
+	blob, err := store.GetToolSchemaBlob(wantHash)
+	if err != nil {
+		t.Fatalf("GetToolSchemaBlob: %v", err)
+	}
+	if blob == nil {
+		t.Fatalf("tool schema blob %s not stored", wantHash)
+	}
+	if !bytes.Equal([]byte(blob.JSON), raw) {
+		t.Errorf("blob JSON = %s, want %s", blob.JSON, raw)
+	}
+	if blob.ToolCount != len(tools) {
+		t.Errorf("blob tool_count = %d, want %d", blob.ToolCount, len(tools))
+	}
+	var blobRows int
+	if err := db.Get(&blobRows, `SELECT COUNT(*) FROM tool_schema_blobs`); err != nil {
+		t.Fatalf("count blobs: %v", err)
+	}
+	if blobRows != 1 {
+		t.Errorf("tool_schema_blobs rows = %d, want 1 (repeat send deduped)", blobRows)
 	}
 }

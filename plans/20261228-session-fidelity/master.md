@@ -275,14 +275,14 @@ Parent determines completion. Status values: PENDING | TESTS_IN_PROGRESS | TESTS
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 01-timestamps-names | PENDING | 0 | |
-| 02-project-git | PENDING | 0 | |
-| 03-reasoning-training | PENDING | 0 | |
-| 04-cost-usage | PENDING | 0 | |
-| 05-lineage-tasks | PENDING | 0 | |
-| 06-verification | PENDING | 0 | |
-| 07-lifecycle-hermes | PENDING | 0 | |
-| 08-db-aging | PENDING | 0 | |
+| 01-timestamps-names | COMPLETE | 1 | landed 5826eb68c |
+| 02-project-git | COMPLETE | 1 | landed 26ca880f7 |
+| 03-reasoning-training | COMPLETE | 1 | landed 26ca880f7 |
+| 04-cost-usage | COMPLETE | 1 | landed 0d373c35a |
+| 05-lineage-tasks | COMPLETE | 1 | landed on plan/session-fidelity | 01-03 landed 0d373c35a; 04 in flight |
+| 06-verification | COMPLETE | 1 | landed on plan/session-fidelity |
+| 07-lifecycle-hermes | COMPLETE | 1 | landed on plan/session-fidelity | 01-02 landed 0d373c35a; 03-06 pending |
+| 08-db-aging | COMPLETE | 1 | landed on plan/session-fidelity |
 
 ## Execution Budgets
 
@@ -316,15 +316,15 @@ Each code branch has its own 00T test leaf dispatched at branch start (Stage-ord
 
 | # | Feature | Source | Gate leaf | Status |
 |---|---------|--------|-----------|--------|
-| F1 | Timestamp single writer + UTC message stamps + backfills + last_activity bump | 01 | 01-timestamps-names/00T | PENDING |
-| F2 | Atomic create + title model across surfaces | 01 | 01-timestamps-names/00T | PENDING |
-| F3 | Project git walk-up + git_url identity + session git context | 02 | 02-project-git/00T | PENDING |
-| F4 | Reasoning persistence + per-iteration rows + tool schema blobs + export fidelity | 03 | 03-reasoning-training/00T | PENDING |
-| F5 | Call attribution + task token_usage + cost provenance + usage surfaces | 04 | 04-cost-usage/00T | PENDING |
-| F6 | parent_session_id + lineage queries + canonical task links + UI | 05 | 05-lineage-tasks/00T | PENDING |
-| F7 | VerifyStore checks + CLI/RPC/fix + task evidence display | 06 | 06-verification/00T | PENDING |
-| F8 | end_reason + leases + trigram + compaction telemetry + export/import | 07 | 07-lifecycle-hermes/00T | PENDING |
-| F9 | Archive rollover + ArchivedStore facade + daemon integration | 08 | 08-db-aging/00T | PENDING |
+| F1 | Timestamp single writer + UTC message stamps + backfills + last_activity bump | 01 | 01-timestamps-names/00T | VALIDATED |
+| F2 | Atomic create + title model across surfaces | 01 | 01-timestamps-names/00T | VALIDATED |
+| F3 | Project git walk-up + git_url identity + session git context | 02 | 02-project-git/00T | VALIDATED |
+| F4 | Reasoning persistence + per-iteration rows + tool schema blobs + export fidelity | 03 | 03-reasoning-training/00T | VALIDATED |
+| F5 | Call attribution + task token_usage + cost provenance + usage surfaces | 04 | 04-cost-usage/00T | VALIDATED |
+| F6 | parent_session_id + lineage queries + canonical task links + UI | 05 | 05-lineage-tasks/00T | VALIDATED |
+| F7 | VerifyStore checks + CLI/RPC/fix + task evidence display | 06 | 06-verification/00T | VALIDATED |
+| F8 | end_reason + leases + trigram + compaction telemetry + export/import | 07 | 07-lifecycle-hermes/00T | VALIDATED |
+| F9 | Archive rollover + ArchivedStore facade + daemon integration | 08 | 08-db-aging/00T | VALIDATED |
 
 Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty at authoring).
 

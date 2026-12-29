@@ -134,11 +134,11 @@ In-session review per leaf; stage exact files; commit. Run branch Integration Te
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-reasoning-training-tests.md | PENDING | 0 | |
-| 01-reasoning-store.md | PENDING | 0 | |
-| 02-per-iteration-persistence.md | PENDING | 0 | |
-| 03-tool-schema-capture.md | PENDING | 0 | |
-| 04-training-export-fidelity.md | PENDING | 0 | |
+| 00T-reasoning-training-tests.md | COMPLETE | 1 | landed 26ca880f7 |
+| 01-reasoning-store.md | COMPLETE | 1 | landed 26ca880f7 |
+| 02-per-iteration-persistence.md | COMPLETE | 1 | landed 26ca880f7 |
+| 03-tool-schema-capture.md | COMPLETE | 1 | landed 26ca880f7 |
+| 04-training-export-fidelity.md | COMPLETE | 1 | landed 26ca880f7 |
 
 ## Execution Budgets
 
@@ -167,10 +167,10 @@ Test leaf: 00T-reasoning-training-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F4a | reasoning column persists + read wire + fork copy | C-C1 | TestReasoningPersist, TestReasoningForkCopy, TestReasoningStrippedFromProvider | n/a | PENDING |
-| F4b | per-iteration rows + per-row seq + display filter | C-C2 | TestPerIterationRows, TestIterationSeqDense, TestDisplayFilter | e2e chat tool turn | PENDING |
-| F4c | tool_schema_blobs + llm_calls hash + read API | C-C3 | TestToolsetHashStable, TestBlobUpsert, TestToolsetRPCDeprecated | n/a | PENDING |
-| F4d | shadow v2 export carries reasoning/tool_calls/hash; v1 compatible | C-C4 | TestShadowExportV2, TestShadowExportV1Compat | n/a | PENDING |
+| F4a | reasoning column persists + read wire + fork copy | C-C1 | TestReasoningPersist, TestReasoningForkCopy, TestReasoningStrippedFromProvider | n/a | VALIDATED |
+| F4b | per-iteration rows + per-row seq + display filter | C-C2 | TestPerIterationRows, TestIterationSeqDense, TestDisplayFilter | e2e chat tool turn | VALIDATED |
+| F4c | tool_schema_blobs + llm_calls hash + read API | C-C3 | TestToolsetHashStable, TestBlobUpsert, TestToolsetRPCDeprecated | n/a | VALIDATED |
+| F4d | shadow v2 export carries reasoning/tool_calls/hash; v1 compatible | C-C4 | TestShadowExportV2, TestShadowExportV1Compat | n/a | VALIDATED |
 
 Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty at authoring).
 

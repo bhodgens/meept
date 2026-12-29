@@ -207,6 +207,9 @@ type Client struct {
 // attach-only contract). The resolver is called from the record goroutine
 // OFF the request path; results are cached per client.
 func (c *Client) SetGoalResolver(fn func(taskID string) string) {
+	if c == nil {
+		return
+	}
 	c.setGoalResolver(fn)
 }
 
@@ -930,7 +933,17 @@ func (c *Client) Reconfigure(cfg *ModelConfig) {
 // buildChatRequest constructs the chat options and JSON payload shared by
 // Chat(), ChatWithProgress(), and ChatWithDeltaCallback().
 // If addStream is true, the payload includes "stream": true.
+// Request entry points use buildChatRequestWithContext so context CallScope
+// attribution fills missing chatOptions fields (C-D1); this wrapper keeps
+// the context-free call shape used by tests/internal helpers.
 func (c *Client) buildChatRequest(messages []ChatMessage, cfg *ModelConfig, opts []ChatOption, addStream bool) (*chatOptions, map[string]any, error) {
+	return c.buildChatRequestWithContext(context.Background(), messages, cfg, opts, addStream)
+}
+
+// buildChatRequestWithContext is buildChatRequest with the request's
+// context CallScope folded into chatOptions (explicit options win
+// field-by-field; ctx scope fills missing attribution fields).
+func (c *Client) buildChatRequestWithContext(ctx context.Context, messages []ChatMessage, cfg *ModelConfig, opts []ChatOption, addStream bool) (*chatOptions, map[string]any, error) {
 	// Build chatOptions from config defaults
 	chatOpts := &chatOptions{
 		temperature:      cfg.Temperature,
@@ -943,6 +956,7 @@ func (c *Client) buildChatRequest(messages []ChatMessage, cfg *ModelConfig, opts
 	for _, opt := range opts {
 		opt(chatOpts)
 	}
+	applyCallScope(ctx, chatOpts)
 
 	// llama-swap dispatch feed (llama-swap-runtime 03-verification/01):
 	// the client is the layer that sees the FINAL effective request
@@ -1138,7 +1152,7 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 	cfg := c.config
 	c.configMu.RUnlock()
 
-	chatOpts, payload, err := c.buildChatRequest(messages, cfg, opts, false)
+	chatOpts, payload, err := c.buildChatRequestWithContext(ctx, messages, cfg, opts, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1387,7 +1401,10 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 				continue
 			default:
 				// FailureFatal and anything unclassifiable: return
-				// immediately (existing behavior).
+				// immediately (existing behavior). Still ledger one
+				// failure-shaped row (C-D3: error => unknown/none) so the
+				// burn is visible and provenance stays honest.
+				c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, TokenUsage{}, true, err.Error(), time.Since(start).Milliseconds(), chatOpts, nil)
 				return nil, err
 			}
 		}
@@ -1396,8 +1413,7 @@ func (c *Client) Chat(ctx context.Context, messages []ChatMessage, opts ...ChatO
 		// budget/cache/metrics rows below record); zero when prices are
 		// unconfigured. Stamped on EVERY success so the response carries
 		// its cost even when no budget or metrics store is wired.
-		resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-			float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+		stampResponseCost(resp, cfg)
 
 		// AKV usage-echo classification (branch 06 leaf 03, C10): a probe
 		// attempt's response decides capable vs lenient-silent.
@@ -1482,7 +1498,7 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 	cfg := c.config
 	c.configMu.RUnlock()
 
-	chatOpts, payload, err := c.buildChatRequest(messages, cfg, opts, false)
+	chatOpts, payload, err := c.buildChatRequestWithContext(ctx, messages, cfg, opts, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1629,8 +1645,7 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 				if err == nil {
 					if resp != nil {
 						c.classifyAKVResponse(resp, chatOpts)
-						resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-							float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+						stampResponseCost(resp, cfg)
 					}
 					reportProgress(ProgressStageDone, "")
 					return resp, nil
@@ -1732,7 +1747,9 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 				continue
 			default:
 				// FailureFatal and anything unclassifiable: return
-				// immediately (existing behavior).
+				// immediately (existing behavior). Still ledger one
+				// failure-shaped row (C-D3: error => unknown/none).
+				c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, TokenUsage{}, true, err.Error(), time.Since(start).Milliseconds(), chatOpts, nil)
 				reportProgress(ProgressStageDone, fmt.Sprintf("Error: %v", err))
 				return nil, err
 			}
@@ -1741,8 +1758,7 @@ func (c *Client) ChatWithProgress(ctx context.Context, messages []ChatMessage, p
 		// Dollars charged for THIS response (same per-million prices the
 		// budget/cache/metrics rows below record); zero when prices are
 		// unconfigured. Stamped on EVERY success.
-		resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-			float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+		stampResponseCost(resp, cfg)
 
 		// Streaming stage - response received
 		reportProgress(ProgressStageStreaming, "Receiving response...")
@@ -1808,6 +1824,14 @@ type chatOptions struct {
 	stopSequences    []string
 	taskID           string
 	sessionID        string
+	// goalID is the explicit/context goal attribution (session-fidelity
+	// C-D1). Empty falls back to the taskID -> goalID resolver at record
+	// time.
+	goalID string
+	// callScope retains the context-derived CallScope for record-time
+	// canonical session resolution (a conv-* option session id can still
+	// resolve through ctx scope or the injected session resolver).
+	callScope CallScope
 	// agentID is the calling agent's identity (coder/researcher/...),
 	// stamped by the agent loop and recorded into per-agent token
 	// accounting. Empty when the caller has no agent identity.
@@ -1956,15 +1980,73 @@ type chatOptions struct {
 	// buildChatRequest so the AKV capability cache keys on the HOST the
 	// request rides (Reconfigure/rotation safe).
 	akvBaseURL string
+	// toolsetHash/toolsetCount/toolsetJSON carry the request's tool-schema
+	// provenance (session-fidelity C-C3), stamped by WithTools from the
+	// exact []ToolDefinition slice offered to the model: sha256 hex of
+	// json.Marshal(tools), the definition count, and the marshaled JSON
+	// the blob store persists. Empty/nil tools leave all three zero
+	// (hash "", count 0, nil JSON) and no blob is stored.
+	toolsetHash  string
+	toolsetCount int
+	toolsetJSON  []byte
 }
 
 // ChatOption is a functional option for configuring a chat request.
 type ChatOption func(*chatOptions)
 
-// WithTools sets the tools for the chat request.
+// WithTools sets the tools for the chat request and stamps the toolset
+// provenance (session-fidelity C-C3): the sha256 hex of json.Marshal over
+// the exact slice passed here (order preserved, never re-sorted), the
+// definition count, and the raw JSON the metrics blob store persists.
+// Empty/nil tools clear the provenance ("", 0, no blob).
 func WithTools(tools []ToolDefinition) ChatOption {
 	return func(o *chatOptions) {
 		o.tools = tools
+		o.toolsetHash, o.toolsetJSON = ToolsetHash(tools)
+		o.toolsetCount = len(tools)
+		if o.toolsetHash == "" {
+			o.toolsetCount = 0
+			o.toolsetJSON = nil
+		}
+	}
+}
+
+// EffectiveToolsetProvenance folds the option slice and reports the
+// request's toolset hash and definition count ("", 0 when no tools were
+// offered). Inspection seam mirroring EffectiveTraceID: test-facing and for
+// callers that re-derive provenance from options they already hold.
+func EffectiveToolsetProvenance(opts []ChatOption) (hash string, count int) {
+	var o chatOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+	return o.toolsetHash, o.toolsetCount
+}
+
+// toolsetProvenanceOf returns the request's tool-schema provenance stamped
+// by WithTools (session-fidelity C-C3). Nil chatOpts or a tool-less request
+// yields ("", 0, nil).
+func toolsetProvenanceOf(chatOpts *chatOptions) (hash string, count int, raw []byte) {
+	if chatOpts == nil {
+		return "", 0, nil
+	}
+	return chatOpts.toolsetHash, chatOpts.toolsetCount, chatOpts.toolsetJSON
+}
+
+// persistToolsetBlob upserts the tool-schema blob into the metrics store
+// when the call offered tools (session-fidelity C-C3). INSERT OR IGNORE
+// makes repeat sends of the same tool set a single row. Errors are logged
+// and swallowed: the ledger write is best-effort, matching RecordLLMCall.
+func persistToolsetBlob(store *appmetrics.Store, logger *slog.Logger, hash string, raw []byte, count int) {
+	if store == nil || hash == "" || len(raw) == 0 {
+		return
+	}
+	if err := store.UpsertToolSchemaBlob(hash, raw, count); err != nil {
+		if logger != nil {
+			logger.Warn("failed to persist tool schema blob", "hash", hash, "error", err)
+		}
 	}
 }
 
@@ -2866,8 +2948,7 @@ func (c *Client) doRequest(ctx context.Context, payload map[string]any, cfg *Mod
 		// budget/metrics rows below record); zero when prices are
 		// unconfigured. Stamped on EVERY success so the response carries
 		// its cost even when no budget or metrics store is wired.
-		parsedResp.CostUSD = float64(chatResp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-			float64(chatResp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+		stampResponseCost(parsedResp, cfg)
 	}
 
 	// Tool-call validation (Contract C9, sovereign-router-parity leaf 03,
@@ -3071,15 +3152,34 @@ func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string
 	} else if resp != nil && resp.CostUSD > 0 {
 		recordedCostUSD = resp.CostUSD
 	}
+	// Tool-schema provenance (session-fidelity C-C3): stamped by WithTools
+	// from the exact slice offered to the model; empty/no tools = ("", 0,
+	// nil) and no blob is stored.
+	recordedToolsetHash, recordedToolsetCount, recordedToolsetJSON := toolsetProvenanceOf(chatOpts)
+	ctxScopeSession := callScopeSessionFromChatOpts(chatOpts)
+	recordedGoalID := goalIDFromChatOpts(chatOpts)
+	// Cost provenance (session-fidelity C-D3): list-price estimate on a
+	// priced success, unpriced/none on a no-price model, unknown/none on
+	// errors and unknown models.
+	recordedCostStatus, recordedCostSource := costProvenanceForRecord(isErr, modelID, resp, recordedCostUSD)
 	//nolint:gosec // goroutine outlives request context
 	go func() {
 		defer done()
+		// Canonical session id (C-D1): a conv-* id is never written to
+		// llm_calls; resolve it through the session resolver or fall back
+		// to the ctx-scope session, else record empty. Runs here so any
+		// resolver I/O stays off the request path.
+		recordedSessionID := c.canonicalAttributionSession(sessionID, ctxScopeSession)
+		// Goal precedence: explicit/ctx goal > taskID -> goalID resolver.
+		if recordedGoalID == "" {
+			recordedGoalID = c.resolveGoalID(recordedTaskID)
+		}
 		record := appmetrics.LLMCallRecord{
 			Timestamp:           time.Now(),
 			Provider:            providerID,
 			ModelID:             modelID,
 			AgentID:             agentID,
-			SessionID:           sessionID,
+			SessionID:           recordedSessionID,
 			TokensSent:          usage.PromptTokens,
 			TokensRecv:          usage.CompletionTokens,
 			TokensCached:        usage.CachedTokens,
@@ -3096,12 +3196,16 @@ func (c *Client) recordUsageStore(providerID, modelID, agentID, sessionID string
 			SpanID:              spanID,
 			CostUSD:             recordedCostUSD,
 			TaskID:              recordedTaskID,
-			// Goal attribution derives from the task via the injected
-			// resolver (cached); runs HERE in the record goroutine so a
-			// tasks.db hit never touches the request path.
-			GoalID: c.resolveGoalID(recordedTaskID),
+			// Goal attribution: explicit/context goal wins; otherwise
+			// derive from the task via the injected resolver (cached).
+			GoalID:      recordedGoalID,
+			ToolsetHash: recordedToolsetHash,
+			ToolCount:   recordedToolsetCount,
+			CostStatus:  recordedCostStatus,
+			CostSource:  recordedCostSource,
 		}
 		if c.usageStore != nil {
+			persistToolsetBlob(c.usageStore, c.logger, recordedToolsetHash, recordedToolsetJSON, recordedToolsetCount)
 			c.usageStore.RecordLLMCall(record)
 		}
 		if observer != nil {
@@ -3407,7 +3511,7 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 	cfg := c.config
 	c.configMu.RUnlock()
 
-	chatOpts, payload, err := c.buildChatRequest(messages, cfg, opts, true)
+	chatOpts, payload, err := c.buildChatRequestWithContext(ctx, messages, cfg, opts, true)
 	if err != nil {
 		return nil, err
 	}
@@ -3542,8 +3646,7 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 			// prices the budget/cache/metrics rows below record); zero when
 			// prices are unconfigured. Stamped on EVERY success.
 			if resp != nil {
-				resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-					float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+				stampResponseCost(resp, cfg)
 			}
 
 			// Record usage with scope
@@ -3667,8 +3770,7 @@ func (c *Client) ChatWithDeltaCallback(ctx context.Context, messages []ChatMessa
 			if err == nil {
 				if resp != nil {
 					c.classifyAKVResponse(resp, chatOpts)
-					resp.CostUSD = float64(resp.Usage.PromptTokens)*cfg.CostPerMillionInput/1_000_000 +
-						float64(resp.Usage.CompletionTokens)*cfg.CostPerMillionOutput/1_000_000
+					stampResponseCost(resp, cfg)
 					c.recordUsageStore(cfg.ProviderID, cfg.ModelID, chatOpts.agentID, chatOpts.sessionID, resp.Usage, false, "", time.Since(start).Milliseconds(), chatOpts, resp)
 				}
 				return resp, nil

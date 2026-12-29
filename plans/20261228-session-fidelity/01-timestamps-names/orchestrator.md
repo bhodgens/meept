@@ -118,10 +118,10 @@ In-session review per leaf; run leaf verify commands; confirm gate tests unmodif
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-timestamp-name-tests.md | PENDING | 0 | |
-| 01-session-timestamp-writers.md | PENDING | 0 | |
-| 02-cross-store-timestamps.md | PENDING | 0 | |
-| 03-session-create-title.md | PENDING | 0 | |
+| 00T-timestamp-name-tests.md | COMPLETE | 1 | landed in 5826eb68c |
+| 01-session-timestamp-writers.md | COMPLETE | 1 | landed in 5826eb68c |
+| 02-cross-store-timestamps.md | COMPLETE | 1 | landed in 5826eb68c |
+| 03-session-create-title.md | COMPLETE | 1 | landed in 5826eb68c |
 
 ## Execution Budgets
 
@@ -148,11 +148,11 @@ Test leaf: 00T-timestamp-name-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F1 | Single layout constant + UTC normalization + backfill | C-A1 | TestIsoTimeRoundTrip, TestBackfillLegacyTimestamps, TestSaveMessagesUTC | n/a | PENDING |
-| F2 | last_activity advances on message save; ordering | C-A1 | TestSaveMessagesBumpsLastActivity, TestListOrderedByActivity | n/a | PENDING |
-| F3 | Atomic CreateSession + origin validation + default name | C-A2 | TestCreateSessionAtomic, TestCreateSessionDefaults | e2e session-origin suite extension | PENDING |
-| F4 | Title model: auto-namer respects user_set; Name untouched | C-A2 | TestTitleAutoRespectsUserSet, TestRenameWritesDescription | n/a | PENDING |
-| F5 | Cross-store timestamp comparisons (queue claim, metrics retention) | C-A1 | TestQueueClaimPrecision, TestMetricsRetentionCompare | n/a | PENDING |
+| F1 | Single layout constant + UTC normalization + backfill | C-A1 | TestIsoTimeRoundTrip, TestBackfillLegacyTimestamps, TestSaveMessagesUTC | n/a | VALIDATED |
+| F2 | last_activity advances on message save; ordering | C-A1 | TestSaveMessagesBumpsLastActivity, TestListOrderedByActivity | n/a | VALIDATED |
+| F3 | Atomic CreateSession + origin validation + default name | C-A2 | TestCreateSessionAtomic, TestCreateSessionDefaults | e2e session-origin suite extension | VALIDATED |
+| F4 | Title model: auto-namer respects user_set; Name untouched | C-A2 | TestTitleAutoRespectsUserSet, TestRenameWritesDescription | n/a | VALIDATED |
+| F5 | Cross-store timestamp comparisons (queue claim, metrics retention) | C-A1 | TestQueueClaimPrecision, TestMetricsRetentionCompare | n/a | VALIDATED |
 
 Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty at authoring).
 

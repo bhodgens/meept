@@ -260,6 +260,9 @@ func (w *DistillWorker) handleL1Extract(ctx context.Context, payload []byte) (an
 	if p.L0Path == "" && len(p.MemoryIDs) == 0 {
 		return nil, errors.New("distill: l1 payload missing l0_path")
 	}
+	// Call attribution (session-fidelity C-D1): the distill worker's LLM
+	// call carries the payload session's canonical id.
+	ctx = withMemoryCallScope(ctx, Memory{SessionID: p.SessionID})
 	if w.manager == nil {
 		return nil, errors.New("distill: l1 worker has no memory manager")
 	}
@@ -388,6 +391,9 @@ func (w *DistillWorker) handleL1Extract(ctx context.Context, payload []byte) (an
 //     skipped, not fatal — the engine counts the enqueue, not the
 //     landing; dead rows carrying a live claim are not a distill error.
 func (w *DistillWorker) handleL1RowCompress(ctx context.Context, p L1ExtractPayload) (any, error) {
+	// Call attribution (session-fidelity C-D1): the row-compress LLM call
+	// carries the payload session's canonical id.
+	ctx = withMemoryCallScope(ctx, Memory{SessionID: p.SessionID})
 	if w.llm == nil {
 		// Same models-less posture as the day-file shape: Warn once,
 		// leave the job queued (rows are NOT flagged, so a later
@@ -691,6 +697,9 @@ func (w *DistillWorker) handleL2Scene(ctx context.Context, payload []byte) (any,
 	if p.SessionID == "" {
 		return nil, errors.New("distill: l2 payload missing session_id")
 	}
+	// Call attribution (session-fidelity C-D1): the L2 scene segmentation
+	// LLM call carries the payload session's canonical id.
+	ctx = withMemoryCallScope(ctx, Memory{SessionID: p.SessionID})
 	ts, err := time.Parse(time.RFC3339, p.SinceTS)
 	if err != nil {
 		return nil, fmt.Errorf("distill: l2 payload since_ts: %w", err)

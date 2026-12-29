@@ -22,6 +22,7 @@ import (
 	"github.com/bhodgens/meept/internal/metrics"
 	"github.com/bhodgens/meept/internal/plan"
 	"github.com/bhodgens/meept/internal/services"
+	"github.com/bhodgens/meept/internal/task"
 )
 
 func defaultTestLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
@@ -291,5 +292,130 @@ func TestUsageRollup_BadDaysParam(t *testing.T) {
 	mux.ServeHTTP(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestUsageRollup_SessionTasksArm pins the session_tasks arm (session-fidelity
+// C-D3): llm_calls.session_id -> session_tasks.task_id -> plans.task_id. A
+// plan whose task is linked to a work session attributes task-less calls from
+// that session to the plan (via_session_*), and the plan appears once even
+// though the caller supplies several PlanRefs for it.
+func TestUsageRollup_SessionTasksArm(t *testing.T) {
+	logger := defaultTestLogger()
+	dir := t.TempDir()
+
+	// Real task registry backed by its own sqlite file: LinkSession writes
+	// session_tasks and Get hydrates LinkedSessions.
+	registry, err := task.NewRegistry(filepath.Join(dir, "tasks.db"), nil, logger)
+	if err != nil {
+		t.Fatalf("task registry: %v", err)
+	}
+	t.Cleanup(func() {
+		if cerr := registry.Close(); cerr != nil {
+			t.Logf("close task registry: %v", cerr)
+		}
+	})
+	ctx := t.Context()
+	tk, err := registry.Create(ctx, "linked work", "")
+	if err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	if err := registry.LinkSession(ctx, tk.ID, "session-st-arm"); err != nil {
+		t.Fatalf("link session: %v", err)
+	}
+
+	// Plan storing the task id (no SourceSession: the session comes solely
+	// from session_tasks).
+	pstore, err := plan.NewSQLiteStore(filepath.Join(dir, "plans.db"), logger)
+	if err != nil {
+		t.Fatalf("plan store: %v", err)
+	}
+	t.Cleanup(func() { pstore.Close() })
+	cfg := config.PlansConfig{
+		Mode: "threshold",
+		Storage: config.PlansStorageConfig{
+			DefaultPath:      dir,
+			FilenameTemplate: "{{slug}}.md",
+		},
+	}
+	mgr := plan.NewPlanManager(pstore, nil, cfg, nil, logger)
+	if err := pstore.CreatePlan(ctx, &plan.Plan{
+		ID:       "plan-st",
+		Title:    "plan st",
+		State:    plan.StatePlanning,
+		TaskID:   tk.ID,
+		FilePath: filepath.Join(dir, "plan-st.md"),
+	}); err != nil {
+		t.Fatalf("create plan: %v", err)
+	}
+	reg := &services.ServiceRegistry{
+		Plan: services.NewPlanService(mgr, pstore),
+		Task: services.NewTaskService(registry),
+	}
+
+	mstore, err := metrics.NewStore(&metrics.StoreConfig{
+		DatabasePath:  filepath.Join(dir, "metrics.db"),
+		BatchSize:     1,
+		FlushInterval: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("metrics store: %v", err)
+	}
+	t.Cleanup(func() {
+		if cerr := mstore.Close(); cerr != nil {
+			t.Logf("close metrics store: %v", cerr)
+		}
+	})
+	// Task-less call in the linked session (session_tasks arm only).
+	mstore.RecordLLMCall(metrics.LLMCallRecord{
+		Timestamp:  time.Now(),
+		Provider:   "prov",
+		ModelID:    "model",
+		SessionID:  "session-st-arm",
+		TokensSent: 40,
+		TokensRecv: 10,
+		CostUSD:    0.25,
+		CostStatus: "estimated",
+		CostSource: "models_json5",
+	})
+
+	s := NewServer(ServerConfig{}, nil, nil, mstore, reg, nil)
+	mux := http.NewServeMux()
+	s.setupRESTRoutes(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage/rollup?project_id=&days=3", http.NoBody)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+
+	var body struct {
+		Plans []struct {
+			PlanID            string  `json:"plan_id"`
+			Tokens            int64   `json:"tokens"`
+			CostUSD           float64 `json:"cost_usd"`
+			ViaSessionTokens  int64   `json:"via_session_tokens"`
+			ViaSessionCostUSD float64 `json:"via_session_cost_usd"`
+		} `json:"plans"`
+		Unattributed struct {
+			Tokens int64 `json:"tokens"`
+		} `json:"unattributed"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v; body: %s", err, w.Body.String())
+	}
+	if len(body.Plans) != 1 {
+		t.Fatalf("plans len = %d, want 1 (no duplicate plan rows): %+v", len(body.Plans), body.Plans)
+	}
+	p := body.Plans[0]
+	if p.PlanID != "plan-st" || p.Tokens != 50 || p.CostUSD != 0.25 {
+		t.Errorf("plan-st = %+v, want tokens=50 cost=0.25", p)
+	}
+	if p.ViaSessionTokens != 50 || p.ViaSessionCostUSD != 0.25 {
+		t.Errorf("plan-st via_session = {tokens:%d cost:%v}, want {50 0.25}", p.ViaSessionTokens, p.ViaSessionCostUSD)
+	}
+	if body.Unattributed.Tokens != 0 {
+		t.Errorf("unattributed tokens = %d, want 0 (session arm attributed)", body.Unattributed.Tokens)
 	}
 }

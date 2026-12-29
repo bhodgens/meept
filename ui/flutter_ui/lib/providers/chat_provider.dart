@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/client_config_parse.dart';
 import '../models/api_models.dart';
+import '../models/chat_display_filter.dart';
 import '../models/ws_events.dart' show TurnTerminalEvent;
 import '../services/sdk_client.dart';
 import '../services/websocket_service.dart' show WebSocketService;
@@ -672,9 +673,9 @@ class ChatNotifier extends StateNotifier<ChatState> {
       // A newer load (or a /clear) superseded this one while it was in
       // flight: drop the result without touching the newer state.
       if (generation != _loadGeneration) return;
-      final fetched = rawMessages
-          .map((m) => ChatMessage.fromBackendMessage(m))
-          .toList(growable: true);
+      final fetched = filterChatDisplayMessages(
+        rawMessages,
+      ).map((m) => ChatMessage.fromBackendMessage(m)).toList(growable: true);
       final fetchedIds = {
         for (final m in fetched)
           if (m.id.isNotEmpty) m.id,
@@ -1881,13 +1882,17 @@ class ChatNotifier extends StateNotifier<ChatState> {
       // describes a window that no longer exists, so prepending it would
       // resurrect wiped history or re-anchor the rebuilt window wrongly.
       if (generation != _loadGeneration) return false;
-      final allOlder = page.messages
-          .map((m) => ChatMessage.fromBackendMessage(m))
-          .toList(growable: false);
-      if (allOlder.isEmpty) {
+      final rawOlder = page.messages;
+      if (rawOlder.isEmpty) {
         _hasMoreHistory = false;
         return false;
       }
+      // C-C2: chat bubbles hide tool_iteration rows; the offset still
+      // advances over the raw server page so pagination stays aligned with
+      // the server's row count (an all-iteration page just prepends nothing).
+      final allOlder = filterChatDisplayMessages(
+        rawOlder,
+      ).map((m) => ChatMessage.fromBackendMessage(m)).toList(growable: false);
       // The fetched window may overlap what is already loaded when
       // _oldestLoadedOffset was not page-aligned (initial recent-window
       // loads land mid-page). Drop any messages already present.

@@ -488,6 +488,15 @@ func (j *AgentJob) Execute(ctx context.Context) error {
 						"job_id", j.id, "session_id", targetSessionID, "error", uerr)
 				}
 			}
+			// C-G1 cron_complete writer: this run's freshly minted session is
+			// complete once delivery succeeded. Best-effort — a minter that
+			// does not implement SessionCompleter is left untouched.
+			if completer, ok := j.minter.(SessionCompleter); ok {
+				if cerr := completer.CompleteSession(ctx, targetSessionID); cerr != nil {
+					s.logger.Warn("scheduler: failed to record cron_complete end_reason",
+						"job_id", j.id, "session_id", targetSessionID, "error", cerr)
+				}
+			}
 		}
 	}
 	return nil

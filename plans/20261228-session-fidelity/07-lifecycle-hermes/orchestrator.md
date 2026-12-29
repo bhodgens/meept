@@ -152,13 +152,13 @@ In-session review; run leaf verify commands; confirm gate tests untouched; stage
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-lifecycle-tests.md | PENDING | 0 | |
-| 01-end-reason-taxonomy.md | PENDING | 0 | |
-| 02-turn-leases.md | PENDING | 0 | |
-| 03-fts-trigram.md | PENDING | 0 | |
-| 04-compaction-telemetry.md | PENDING | 0 | |
-| 05-session-export.md | PENDING | 0 | |
-| 06-session-import.md | PENDING | 0 | |
+| 00T-lifecycle-tests.md | COMPLETE | 1 | landed 0d373c35a |
+| 01-end-reason-taxonomy.md | COMPLETE | 1 | landed 0d373c35a |
+| 02-turn-leases.md | COMPLETE | 1 | landed 0d373c35a |
+| 03-fts-trigram.md | COMPLETE | 1 | landed on plan/session-fidelity |
+| 04-compaction-telemetry.md | COMPLETE | 1 | landed on plan/session-fidelity |
+| 05-session-export.md | COMPLETE | 1 | landed on plan/session-fidelity |
+| 06-session-import.md | COMPLETE | 1 | landed on plan/session-fidelity |
 
 ## Execution Budgets
 
@@ -189,12 +189,12 @@ Test leaf: 00T-lifecycle-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F8a | end_reason column + writers | C-G1 | TestEndReasonWriters, TestEndReasonMigration | n/a | PENDING |
-| F8b | turn leases acquire/renew/release/takeover | C-G2 | TestLeaseAcquireConflict, TestLeaseExpiryReclaim, TestLeaseReleaseIdempotent | n/a | PENDING |
-| F8c | trigram index + substring search | C-G3 | TestTrigramSync, TestSubstringSearch, TestTrigramBackfill | n/a | PENDING |
-| F8d | compaction telemetry fields | C-G4 | TestCompactionTelemetryPersisted | n/a | PENDING |
-| F8e | export format + surfaces | C-G5 | TestExportJSONShape, TestExportIncludesReasoningAndToolCalls | e2e session-export suite | PENDING |
-| F8f | import validation + id policies + idempotency | C-G6 | TestImportRoundTrip, TestImportRejectsBadTree, TestImportIdempotentSkip | e2e session-import suite | PENDING |
+| F8a | end_reason column + writers | C-G1 | TestEndReasonWriters, TestEndReasonMigration | n/a | VALIDATED |
+| F8b | turn leases acquire/renew/release/takeover | C-G2 | TestLeaseAcquireConflict, TestLeaseExpiryReclaim, TestLeaseReleaseIdempotent | n/a | VALIDATED |
+| F8c | trigram index + substring search | C-G3 | TestTrigramSync, TestSubstringSearch, TestTrigramBackfill | n/a | VALIDATED |
+| F8d | compaction telemetry fields | C-G4 | TestCompactionTelemetryPersisted | n/a | VALIDATED |
+| F8e | export format + surfaces | C-G5 | TestExportJSONShape, TestExportIncludesReasoningAndToolCalls | e2e session-export suite | VALIDATED |
+| F8f | import validation + id policies + idempotency | C-G6 | TestImportRoundTrip, TestImportRejectsBadTree, TestImportIdempotentSkip | e2e session-import suite | VALIDATED |
 
 Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty at authoring).
 

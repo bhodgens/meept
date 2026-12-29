@@ -148,7 +148,12 @@
       "session-teardown",
       "state-identity",
       "state-restart",
-      "session-origin"
+      "session-origin",
+      "session-import"
+    ],
+    "internal/session/archive/": [
+      "session-storage",
+      "session-teardown"
     ],
     "internal/memory/": [
       "bridges",
@@ -841,6 +846,9 @@
     ],
     "e2e/suites/session-origin": [
       "session-origin"
+    ],
+    "e2e/suites/session-import": [
+      "session-import"
     ],
     "e2e/suites/naive-user-chat": [
       "naive-user-chat"
@@ -2152,6 +2160,11 @@
     {
       "name": "session-origin",
       "dir": "e2e/suites/session-origin",
+      "status": "implemented"
+    },
+    {
+      "name": "session-import",
+      "dir": "e2e/suites/session-import",
       "status": "implemented"
     },
     {
@@ -8782,6 +8795,21 @@
         "internal/comm/http/usage_rollup_handler.go",
         "internal/comm/http/server.go",
         "internal/plan/store_sqlite.go"
+      ]
+    },
+    {
+      "id": "session-import-01",
+      "suite": "session-import",
+      "diff": "M",
+      "status": "implemented",
+      "title": "C-G6 session import over the live harness: CLI export -> CLI import --id-policy new round-trips message content/reasoning/tree into a minted session, re-import is a reported skip, RPC preserve over the source id errors, malformed documents are rejected",
+      "paths": [
+        "internal/session/store_import.go",
+        "internal/session/store_sqlite.go",
+        "internal/session/session.go",
+        "internal/rpc/proxy.go",
+        "cmd/meept/session.go",
+        "e2e/suites/session-import"
       ]
     }
   ]

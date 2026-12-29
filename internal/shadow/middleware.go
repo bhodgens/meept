@@ -49,6 +49,10 @@ type shadowRequest struct {
 	response       *llm.Response
 	domain         Domain
 	taskType       TaskType
+	// toolsetHash is the canonical hash of the tool declarations offered for
+	// this request (folded from the Chat options via WithTools), carried
+	// into the captured assistant message (C-C4).
+	toolsetHash string
 }
 
 // MiddlewareOption is a functional option for configuring Middleware.
@@ -104,15 +108,18 @@ func (m *Middleware) Chat(ctx context.Context, messages []llm.ChatMessage, opts 
 	domain := m.classifyDomain(messages)
 	taskType := m.classifyTaskType(messages, response)
 	convID := getConversationID(ctx)
+	// Tool-schema provenance of the call (C-C3): the same hash the llm
+	// client records on llm_calls. Empty when no tools were offered.
+	toolsetHash, _ := llm.EffectiveToolsetProvenance(opts)
 
 	switch m.config.Shadowing.Mode {
 	case ModeSync:
 		// Synchronous shadowing - wait for teacher response
-		m.shadowSync(ctx, convID, messages, response, domain, taskType)
+		m.shadowSync(ctx, convID, messages, response, domain, taskType, toolsetHash)
 
 	case ModeAsync, ModeSelective:
 		// Asynchronous shadowing - queue for background processing
-		m.queueShadow(convID, messages, response, domain, taskType)
+		m.queueShadow(convID, messages, response, domain, taskType, toolsetHash)
 	}
 
 	return response, nil
@@ -158,15 +165,9 @@ func (m *Middleware) shouldShadow(_ context.Context, messages []llm.ChatMessage)
 	return m.config.ShouldShadow(string(domain), string(taskType), complexity)
 }
 
-func (m *Middleware) shadowSync(ctx context.Context, convID string, messages []llm.ChatMessage, response *llm.Response, domain Domain, taskType TaskType) {
-	// Convert llm.ChatMessage to shadow.Message
-	shadowMessages := make([]Message, len(messages))
-	for i, msg := range messages {
-		shadowMessages[i] = Message{
-			Role:    string(msg.Role),
-			Content: msg.Content,
-		}
-	}
+func (m *Middleware) shadowSync(ctx context.Context, convID string, messages []llm.ChatMessage, response *llm.Response, domain Domain, taskType TaskType, toolsetHash string) {
+	// Convert llm.ChatMessage history + response to v2 shadow messages.
+	shadowMessages := messagesFromLLM(messages, response, toolsetHash)
 
 	// Create shadow record
 	record := NewShadowRecord(convID, shadowMessages, m.client.Config().ModelID, response.Content)
@@ -190,7 +191,7 @@ func (m *Middleware) shadowSync(ctx context.Context, convID string, messages []l
 	}
 }
 
-func (m *Middleware) queueShadow(convID string, messages []llm.ChatMessage, response *llm.Response, domain Domain, taskType TaskType) {
+func (m *Middleware) queueShadow(convID string, messages []llm.ChatMessage, response *llm.Response, domain Domain, taskType TaskType, toolsetHash string) {
 	// Derive a child of m.ctx so Close() can cancel in-flight shadow records
 	// without affecting unrelated work. Timeout bounds the shadow work even
 	// if the daemon is killed without Close() (e.g., SIGKILL).
@@ -203,6 +204,7 @@ func (m *Middleware) queueShadow(convID string, messages []llm.ChatMessage, resp
 		response:       response,
 		domain:         domain,
 		taskType:       taskType,
+		toolsetHash:    toolsetHash,
 	}
 
 	select {
@@ -247,14 +249,8 @@ func (m *Middleware) processShadowRequest(req *shadowRequest) {
 		defer req.cancel()
 	}
 
-	// Convert llm.ChatMessage to shadow.Message
-	shadowMessages := make([]Message, len(req.messages))
-	for i, msg := range req.messages {
-		shadowMessages[i] = Message{
-			Role:    string(msg.Role),
-			Content: msg.Content,
-		}
-	}
+	// Convert llm.ChatMessage history + response to v2 shadow messages.
+	shadowMessages := messagesFromLLM(req.messages, req.response, req.toolsetHash)
 
 	// Create shadow record
 	record := NewShadowRecord(req.conversationID, shadowMessages, m.client.Config().ModelID, req.response.Content)

@@ -36,7 +36,10 @@ class _TestSdkClient extends SdkApiClient {
   List<Task> get createdTasks => _created;
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async {
     return _tasks.map((t) => t.toJson()).toList();
   }
 
@@ -63,7 +66,10 @@ class _ThrowingSdkClient extends SdkApiClient {
   _ThrowingSdkClient() : super(host: 'localhost', port: 65433);
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async {
     throw Exception('connection refused');
   }
 
@@ -81,7 +87,10 @@ class _SlowLoadSdkClient extends SdkApiClient {
   _SlowLoadSdkClient() : super(host: 'localhost', port: 65434);
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async {
     await Future.delayed(const Duration(milliseconds: 100));
     return [];
   }

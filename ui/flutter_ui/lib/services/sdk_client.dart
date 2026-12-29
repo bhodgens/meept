@@ -919,10 +919,18 @@ class SdkApiClient {
   // ===== Tasks =====
 
   /// Returns the raw `tasks` array.  Callers deserialize via `Task.fromJson`.
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+  ///
+  /// [includeLineage] adds `include_lineage=true` so the daemon walks the
+  /// session's ancestors and returns tasks linked to any ancestor too
+  /// (session-fidelity C-E2/C-E4).
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async {
     try {
       final query = <String, dynamic>{};
       if (sessionId != null) query['session_id'] = sessionId;
+      if (includeLineage) query['include_lineage'] = 'true';
       final raw = await _get('/api/v1/tasks', query: query);
       final tasksRaw = raw['tasks'] as List?;
       if (tasksRaw == null) return [];
@@ -1048,6 +1056,19 @@ class SdkApiClient {
   Future<Map<String, dynamic>> getDispatchTrace(String sessionId) async {
     try {
       return await _get('/api/v1/sessions/$sessionId/dispatch-trace');
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  /// Session lineage (session-fidelity C-E2/C-E4):
+  /// `GET /api/v1/sessions/{id}/lineage` ->
+  /// `{ancestors: [SessionRef], children: [SessionRef]}` where each ref is
+  /// `{id, name, description, origin, parent_kind, created_at,
+  /// last_activity}`. Unknown ids surface as the client's standard error.
+  Future<Map<String, dynamic>> getSessionLineage(String id) async {
+    try {
+      return await _get('/api/v1/sessions/$id/lineage');
     } on DioException catch (e) {
       throw _handleError(e);
     }
@@ -1236,6 +1257,22 @@ class SdkApiClient {
   Future<Map<String, dynamic>> getLiveMetrics() async {
     final raw = await _get('/api/v1/metrics/live');
     return raw;
+  }
+
+  /// GET /api/v1/usage/session/{id}?days= — the C-D4 per-session usage
+  /// shape: `{session_id, totals{calls,input_tokens,output_tokens,
+  /// cached_tokens,reasoning_tokens,cost_usd,estimated,provider_reported,
+  /// unpriced}, by_model[...]}`. Unknown sessions answer 200 with zero
+  /// totals and an empty by_model array.
+  Future<Map<String, dynamic>> getUsageSession(String sessionId) async {
+    try {
+      return await _get(
+        '/api/v1/usage/session/$sessionId',
+        query: {'days': 30},
+      );
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
   }
 
   /// GET /api/v1/metrics/reviews — per-group review-verdict grades.
@@ -1830,6 +1867,7 @@ class SdkApiClient {
   Future<Map<String, dynamic>> search({
     required String query,
     String? scope,
+    String? mode,
   }) async {
     final req = sdk.SearchRequest(
       (b) => b
@@ -1837,19 +1875,24 @@ class SdkApiClient {
         ..scope = scope,
     );
 
-    final raw = await _post('/api/v1/search', body: _toJson(req));
+    final body = _toJson(req);
+    if (mode != null && mode.isNotEmpty) {
+      body['mode'] = mode;
+    }
+    final raw = await _post('/api/v1/search', body: body);
     return raw;
   }
 
   /// Convenience overload accepting the local [SearchScope] enum and
   /// returning a typed [SearchResults] for panels that prefer the local
-  /// model.
+  /// model. [mode] may be `substring` to select the FTS5 trigram index.
   Future<SearchResults> searchWithScope({
     required String query,
     SearchScope scope = SearchScope.all,
+    String? mode,
   }) async {
     final scopeValue = scope == SearchScope.all ? null : scope.apiValue;
-    final raw = await search(query: query, scope: scopeValue);
+    final raw = await search(query: query, scope: scopeValue, mode: mode);
     return SearchResults.fromJson(raw);
   }
 
@@ -1862,15 +1905,17 @@ class SdkApiClient {
     required String query,
     SearchScope scope = SearchScope.all,
     int limit = 20,
+    String? mode,
   }) async {
-    final res = await _post(
-      '/api/v1/search/semantic',
-      body: {
-        'query': query,
-        'scope': scope == SearchScope.all ? '' : scope.apiValue,
-        'limit': limit,
-      },
-    );
+    final body = <String, dynamic>{
+      'query': query,
+      'scope': scope == SearchScope.all ? '' : scope.apiValue,
+      'limit': limit,
+    };
+    if (mode != null && mode.isNotEmpty) {
+      body['mode'] = mode;
+    }
+    final res = await _post('/api/v1/search/semantic', body: body);
     return SemanticSearchResults.fromJson(res);
   }
 
