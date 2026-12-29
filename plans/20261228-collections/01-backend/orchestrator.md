@@ -126,9 +126,9 @@ Output: APPROVED or a list of specific gaps with file:line.
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 00T-backend-tests | TESTS_VALIDATED | 1 | RED confirmed; addendum: CollectionMember gains CollectionID `json:"collection_id"` (gate-pinned). Build-tag pattern: 3 gate test files = `e2e && collections_pending`; stub gate_pending_test.go keeps pkg loadable; lift tag at backend integration |
-| 01-collections-store | REVIEWED | 1 | C1 implemented; store arm GREEN; committed; facade delegates new Store methods to hot |
-| 02-aging-policy | PENDING | 0 | |
-| 03-collections-surfaces | PENDING | 0 | |
+| 01-collections-store | COMPLETE | 1 | C1 implemented; committed 8b33a5ea7; gate arm GREEN |
+| 02-aging-policy | COMPLETE | 1 | committed 916ee78e7; gate arm GREEN |
+| 03-collections-surfaces | COMPLETE | 1 | committed 5b998a4ae; gate arm GREEN; added internal/rpc/proxy.go registrations + sessionErrorProxy |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS | IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
 

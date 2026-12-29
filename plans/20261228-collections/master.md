@@ -381,9 +381,9 @@ Output: APPROVED or a list of specific gaps.
 |-------|--------|------------|-------------|
 | 01-backend/00T-backend-tests | TESTS_VALIDATED | 1 | gate tests + manifest committed 4c39b2d39; RED confirmed; gate files carry build tag e2e && collections_pending (stub gate_pending_test.go keeps package loadable) - lift tag at backend integration |
 | 02-ui/00T-ui-tests | TESTS_VALIDATED | 1 | UI gate committed 8a46f49e8; RED verified (missing keys/text, RPC method not found); no pending build tags |
-| 01-backend/01-collections-store | REVIEWED | 1 | store C1 implemented (SQLite + MemoryStore + facade delegation); gate store arm GREEN; committed |
-| 01-backend/02-aging-policy | PENDING | 0 | |
-| 01-backend/03-collections-surfaces | PENDING | 0 | |
+| 01-backend/01-collections-store | COMPLETE | 1 | committed 8b33a5ea7; gate store arm GREEN |
+| 01-backend/02-aging-policy | COMPLETE | 1 | committed 916ee78e7; gate aging arm GREEN |
+| 01-backend/03-collections-surfaces | COMPLETE | 1 | committed 5b998a4ae; gate RPC/HTTP arm GREEN; backend gate tag lifted 1d6396a3a |
 | 02-ui/01-tui-collections | PENDING | 0 | |
 | 02-ui/02-flutter-sessions-collections | PENDING | 0 | |
 | 02-ui/03-flutter-aging-settings | PENDING | 0 | |
@@ -461,6 +461,15 @@ Delta log: none yet.
 
 ## Notes
 
+- DISCOVERED ISSUE (orchestrator, 2026-12-29, to file as GitHub issue): pre-existing `session.*`
+  RPC proxies return handler failures as a successful result envelope `{"error": "..."}` instead of a
+  JSON-RPC error (surface: `internal/rpc/proxy.go` makeProxy + session handler sendResponse). The 7
+  `session.collection.*` topics use `sessionErrorProxy` to promote the envelope; the general session.*
+  behavior is unchanged and inconsistent. Evidence: rpc_http_test.go pre-wrapper run showed
+  `result:map[error:collection name already exists]`.
+- Backend integration (commit 1d6396a3a): backend gate suite ran GREEN with tag `e2e` only after the
+  `collections_pending` tag was lifted and two unused RED-era test helpers (collectionsStrPtr,
+  collectionsContains) were dropped from collections_store_test.go (no assertions changed).
 - Verified anchor corrections vs the dispatch brief: `Session.OwnerID` is at
   internal/session/session.go:282 (not 190); `ListFiltered` is at internal/session/store_sqlite.go:1171;
   `Handler` dispatch switch starts at internal/session/session.go:2486; docs/workflows/tui.md sessions
