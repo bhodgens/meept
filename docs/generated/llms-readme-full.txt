@@ -15840,11 +15840,41 @@ the repo root is the single source of truth.
 | ember      | hot orange/amber on near-black brown |
 | sociopath  | LIGHT variant — blood red on off-white |
 
-`meept` copies `cyberpunk` role for role and changes exactly two: `info`
-(`#3399FF` blue → `#FFAA33`, cyberpunk's own `primaryGlow`) and `textMuted`
-(`#6B7280` → `#8A93A3`). It is the shipped default for the TUI, the Flutter
-GUI, and `config/client.json5`; `cyberpunk` stays available untouched, so
-anyone on it sees no change.
+`meept` copies `cyberpunk` role for role except `info` (`#3399FF` blue →
+`#FFAA33`, cyberpunk's own `primaryGlow`); both carry `textMuted` `#8A93A3`
+(6.78:1 on black, 5.62:1 on surface, 4.64:1 on surfaceAlt) and the same
+lifted `error` `#FF4F7B`. It is the shipped default for the TUI, the Flutter
+GUI, and `config/client.json5`.
+
+## Contrast floors
+
+Every built-in variant clears WCAG 2.x AA on all three beds (`background`,
+`surface`, `surfaceAlt`) — there is no allow-list:
+
+- **4.5:1** (AA normal text): `textPrimary`, `textMuted`, `error`,
+  `secondary`, `warning`, `primary`.
+- **3.0:1** (AA non-text UI marks/status chips): `accent`, `success`, `info`.
+
+`ui/flutter_ui/lib/theme/contrast.dart` holds the floor map; the Go gate
+(`theme/tokens_gate_test.go`) and Dart gate
+(`ui/flutter_ui/test/theme/variants_gate_test.dart`) enforce it on every
+built-in variant, and the same floors are reported as an advisory warning
+for user-file variants.
+
+Palette option 1 (2026-12-29) lifted these hue-preserving values to clear
+the floors on every bed:
+
+| Variant | Lifted roles (old → new) |
+|---------|---------------------------|
+| cyberpunk, meept | `error` `#FF3366` → `#FF4F7B` |
+| midnight | `textMuted` `#767FA8` → `#979CB2` |
+| solarized | `primary`/`warning` `#B58900` → `#D3A001`, `secondary`/`success` `#859900` → `#9CB302`, `error` `#DC322F` → `#FF8482`, `info` `#268BD2` → `#268ED7`, `textPrimary` `#93A1A1` → `#9BABAB`, `textMuted` `#657B83` → `#8FADB7` |
+| nord | `primary` `#88C0D0` → `#8BC5D5`, `secondary`/`success` `#A3BE8C` → `#A6C68B`, `error` `#BF616A` → `#F3A8AF`, `textMuted` `#94A4B8` → `#B3BDC9` |
+| gruvbox | `primary` `#FE8019` → `#FFA55C`, `secondary` `#8EC07C` → `#92C87E`, `error` `#FB4934` → `#FFA196`, `textMuted` `#BDAE96` → `#C9B89C` |
+| dracula | `primary` `#BD93F9` → `#CAA6FF`, `error` `#FF5555` → `#FF9C9C` |
+| acid | `textMuted` `#77907A` → `#79937C` |
+| ember | `error` `#FF2D55` → `#FF3D62` |
+| sociopath | `error` `#D92D20` → `#C9261A`, `warning` `#B54708` → `#B24608`, `textMuted` `#6A6A64` → `#686864` |
 
 ## Roles
 
@@ -28796,8 +28826,10 @@ MAPPED transition — `kanbanFromState` — so reconcile and the projector
 resolve one column per item), arms the five machine publishers
 (`SetKanbanEventPublishing(true)` + bus installs), registers the
 thirteen C4 methods plus the C7 pairing `kanban.pair.mint`/
-`kanban.pair.exchange` owner-socket helpers, binds the kanban_* tool
-provider via `builtin.SetKanbanProvider` before `toolprov.RegisterAll`,
+`kanban.pair.exchange` owner-socket helpers and the S-04 board-token
+`kanban.token.mint` (authenticated daemon clients only), binds the
+kanban_* tool provider via `builtin.SetKanbanProvider` before
+`toolprov.RegisterAll`,
 and schedules the C9 `reconcile_interval` ticker on the run context.
 Shutdown stops the projector (unsubscribe + drain + join, counters
 logged) after the sidecar child goes down, unbinds the reconciler, and
@@ -28882,23 +28914,59 @@ holds all three. Consumers: the sidecar gateway
 mutate AND takeover) and the `kanban.*` RPC handlers (committed leaf
 05/01, live registration at 07/01).
 
-### Dev-key token seed (default-on GUI access)
+### Board-token mint (default-on GUI access, S-04 closed)
 
 With the sidecar default-on, a default GUI install must reach the board
-without a pairing code. Before the child spawns, the daemon seeds the
-existing per-installation `$MEEPT_HOME/dev_key` into the sidecar token
-store at `$MEEPT_HOME/kanban/tokens.json`, granting it all three board
-grants (`board.read`, `board.mutate`, `board.takeover`) via
-`internal/daemon/kanban_devkey.go` (`seedKanbanDevKeyToken`, called from
-`StartKanbanSidecar` only when `enabled && sidecar_enabled`). The seed is
-idempotent (`TokenStore.Grant` replaces that token's grant set) and never
-revokes other tokens. It is the SAME credential the GUI already sends as
-its bearer token to port 8790 — no anonymous/default token is introduced,
-the seed runs only from the daemon (a directly launched `meept-kanban`
-still keeps its documented 401-everything posture until an operator
-pairs), and the key value is never logged. The token file stays 0600 (the
-sidecar still refuses group/other-readable stores). Remote GUI access
-still requires the TLS proxy + `[kanban].allowed_origins` documented below.
+without a pairing code — but it must NOT present the installation
+`$MEEPT_HOME/dev_key` (full daemon REST + board authority) over the
+cleartext-loopback sidecar lane. S-04 (#510) closed that: the GUI now
+mints a **short-lived, board-only bearer token** from the daemon and
+presents only that token to port 8790.
+
+- **Daemon mint (`kanban.token.mint`).** Registered next to the C7
+  pairing RPCs in `registerKanbanRPC`
+  (`internal/daemon/kanban_wiring.go`). The handler requires the
+  daemon's HTTP auth marker on the request context — the legacy API-key
+  middleware or a store-validated multi-user identity
+  (`commhttp.APIKeyFromContext` / `IdentityFromContext`); a bare
+  Unix-socket call carries neither and is refused. The GUI reaches it
+  through `POST /api/v1/bus/call` over the daemon's authenticated,
+  cert-pinned HTTPS channel (`SdkApiClient`), which is why this route is
+  never on the sidecar. Grants default to all three C5 board grants;
+  anything outside the board contract is rejected. Reply:
+  `{"token", "grants", "expires_at"}` (RFC 3339). TTL is
+  `kanbanBoardTokenTTL` (1h). The token value is never logged.
+- **Shared store + expiry.** `TokenStore.MintToken`
+  (`internal/kanbansvc/pairing.go`) writes the token into the same
+  `$MEEPT_HOME/kanban/tokens.json` the sidecar loads, with an explicit
+  `expires_at`. Token-store schema v2 (`tokens[token] = {grants,
+  expires_at?}`) still loads v1 flat files (their tokens are
+  non-expiring); expired entries are treated as unknown (401) and pruned
+  on the next persist. The sidecar reloads on file change, so a freshly
+  minted token works without a restart.
+- **GUI fetch/cache/refresh.** `kanbanServiceProvider`
+  (`ui/flutter_ui/lib/features/kanban/kanban_provider.dart`) builds
+  `KanbanService` with a `tokenMinter` that posts `kanban.token.mint`
+  through `SdkApiClient`; it never passes `storage.getApiKey()` to the
+  bridge. `KanbanService` caches the minted token, re-mints 60s before
+  `expires_at`, retries once on a 401 with a fresh token, sends it in
+  `Authorization` / the `bearer.<token>` WS subprotocol, and re-mints on
+  WS reconnect. Credential rotation still rebuilds the service (SEC-3).
+- **No dev key at the sidecar.** `revokeKanbanDevKeyToken`
+  (`internal/daemon/kanban_devkey.go`, called from `StartKanbanSidecar`
+  before the child spawns) removes any legacy dev-key grant an older
+  build seeded in `tokens.json`; other tokens survive. A directly
+  launched `meept-kanban` still keeps its 401-everything posture until an
+  operator pairs.
+- **Browser pairing unchanged.** `POST /kanban/pair/exchange` (daemon)
+  and `POST /api/v1/pair/exchange` (sidecar) still mint long-lived
+  paired tokens from single-use console codes; those are board-scoped
+  (never the dev key). Remote GUI access still requires the TLS proxy +
+  `[kanban].allowed_origins` documented below.
+
+The sidecar's own binary still serves cleartext HTTP/WS only: what rides
+the loopback lane is now a board-scoped credential with an expiry, not
+the installation key.
 
 ## Config: enabling the feature
 
@@ -29069,9 +29137,10 @@ give-up (the gateway stays down until the next daemon start).
 5s HTTP drain, `cmd/meept-kanban/main.go:116`, then SIGKILL) BEFORE the
 RPC socket closes. With option B the sidecar is ENABLED by default (just
 as `[kanban].enabled`): a default daemon resolves the binary, spawns the
-child, writes its pid/spawn record, and seeds the dev-key token before
-spawn. An explicit `sidecar_enabled=false` restores the old opt-in
-posture — no resolve, no process, no pid file, no token seed. A spawn
+child, writes its pid/spawn record, and revokes any legacy dev-key
+grant from the shared token store before spawn (S-04). An explicit
+`sidecar_enabled=false` restores the old opt-in posture — no resolve, no
+process, no pid file, no token-store touch. A spawn
 failure is non-fatal: the board gateway degrades, never the daemon.
 
 ## Exposing the sidecar: TLS-termination proxy
@@ -29226,6 +29295,21 @@ tokens through single-use pairing codes. `StaticGrantStore` remains the
 in-process helper (tests, embedding hosts). With no token exchanged yet
 the sidecar authorizes nothing an operator has not granted explicitly.
 
+### Token expiry + board-only mint (S-04)
+
+Token records carry an optional `expires_at` (store schema v2; v1 flat
+files still load and stay non-expiring). An expired token is treated as
+unknown — 401, same as never-issued — and dropped on the next persist.
+`TokenStore.MintToken(grants, ttl)` is the daemon-side entry point used by
+the `kanban.token.mint` RPC (`internal/daemon/kanban_wiring.go`): the
+daemon mints a short-lived (1h `kanbanBoardTokenTTL`), board-only token
+over its authenticated HTTPS channel, the GUI fetches it there, and the
+sidecar only ever sees that token. The installation dev key is NOT a
+sidecar credential: boot revokes any legacy dev-key grant an older build
+seeded (`internal/daemon/kanban_devkey.go`), and the Flutter bridge
+(`ui/flutter_ui/lib/features/kanban/`) never sends it. Loopback traffic is
+still cleartext, but what rides it is board-scoped and expires.
+
 ## Pairing (`POST /api/v1/pair/exchange`)
 
 The sidecar boots with pairing wired: `meept-kanban` loads the
@@ -29254,12 +29338,18 @@ code comparison; none is invented at the gateway layer.
 
 ## Token transport
 
-`bearerToken()` reads the `Authorization: Bearer <t>` header first, then
+`bearerToken()` reads the `Authorization` header (Bearer scheme) first, then
 the WebSocket subprotocol lane (`bearer.<token>`). The subprotocol lane
 exists because browsers cannot set headers on a WS upgrade. The gateway
-**echoes the offered subprotocol back** in the upgrade response —
-without the echo the browser aborts the connection after accept
+**echoes the offered subprotocol back** in the upgrade response — without
+the echo the browser aborts the connection after accept
 (`TestGateway_WS` pins this with a real gorilla dialer).
+
+The bearer value the gateway accepts from the GUI is a daemon-minted,
+short-lived, board-only token (S-04). The installation dev key is never
+sent on this lane and, after the boot-time revoke, is not a valid sidecar
+token at all. Paired browser tokens (from a single-use code) remain
+long-lived and board-scoped.
 
 ## Event relay
 
@@ -39282,6 +39372,24 @@ format/`schema_version`, invalid roles, unknown `entry_type` values, negative or
 duplicate message ids, out-of-range/negative/cyclic `parent_id` chains (the
 graph must be a single rooted tree), non-dense `tool_calls[].seq` (must be
 `0..N-1` per message), and missing/empty `content` on message rows.
+
+An import document is UNTRUSTED, so its binding fields are validated instead of
+persisted verbatim (finding A-1):
+
+- `project_id`, when non-empty, must name a project that exists in the project
+  store. An importer with no project-store access refuses every non-empty
+  `project_id` (default deny) rather than binding a session to an id nothing
+  can resolve.
+- `project_path` and `worktree_path`, when non-empty, must be absolute, must not
+  be a filesystem root (`/`), and must lie inside the referenced project's roots
+  (its local path, git root and worktree dir) - or, when the document carries no
+  `project_id`, inside some registered project's roots. `../` traversal is
+  resolved before the comparison, so it cannot escape a root. Both values are
+  allowed to name a directory that does not exist yet (a cleaned worktree).
+- `no_fence`, when true, is refused outright: the format carries no
+  operator-consent marker, so an imported file can never disable path fencing.
+  Enable it deliberately after import (`meept chat --nofence`, or the
+  `session.set_nofence` RPC).
 
 Id policies:
 
@@ -100903,6 +101011,7 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 - [func ContextWithAgentID\(ctx context.Context, agentID string\) context.Context](<#ContextWithAgentID>)
 - [func ContextWithAutonomous\(ctx context.Context\) context.Context](<#ContextWithAutonomous>)
 - [func ContextWithConversation\(ctx context.Context, conv any\) context.Context](<#ContextWithConversation>)
+- [func ContextWithLeaseTimeoutCap\(ctx context.Context, cap time.Duration\) context.Context](<#ContextWithLeaseTimeoutCap>)
 - [func ContextWithNetworkClass\(ctx context.Context, class string\) context.Context](<#ContextWithNetworkClass>)
 - [func ContextWithScopeIdentity\(ctx context.Context, id ScopeIdentity\) context.Context](<#ContextWithScopeIdentity>)
 - [func ContextWithSessionID\(ctx context.Context, sessionID string\) context.Context](<#ContextWithSessionID>)
@@ -100914,6 +101023,8 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 - [func GetMaxResultTokens\(t Tool\) int](<#GetMaxResultTokens>)
 - [func HasRetryPolicy\(toolName string\) bool](<#HasRetryPolicy>)
 - [func IsNoWorkingDir\(err error\) bool](<#IsNoWorkingDir>)
+- [func LeaseShellTimeoutCap\(ttl time.Duration\) time.Duration](<#LeaseShellTimeoutCap>)
+- [func LeaseTimeoutCapFromContext\(ctx context.Context\) time.Duration](<#LeaseTimeoutCapFromContext>)
 - [func NetworkClassFromContext\(ctx context.Context\) string](<#NetworkClassFromContext>)
 - [func NoPathError\(tool string\) error](<#NoPathError>)
 - [func NoWorkingDirError\(tool string\) error](<#NoWorkingDirError>)
@@ -101048,6 +101159,10 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 
 	const ErrCodeToolTimeout = "TOOL_TIMEOUT"
 
+<a name="LeaseShellTimeoutMargin"></a>LeaseShellTimeoutMargin is the safety margin subtracted from the C\-G2 turn lease TTL when deriving the shell tool's per\-call timeout cap. A single shell call must never outlive the lease holder: without this cap a caller\-supplied \`timeout\` argument can exceed the lease TTL, the lease expires mid\-call, the next renewal fails, and a second acquirer reclaims the session and starts a concurrent turn. The margin stays well above the heartbeat interval \(TTL/3\) so the lease is renewed several times while a capped call runs, and above the shell tool's 30s default so ordinary calls are untouched.
+
+	const LeaseShellTimeoutMargin = 1 * time.Minute
+
 ## Variables
 
 <a name="ErrNoPath"></a>ErrNoPath is the sentinel error for a filesystem call that requires an explicit path argument and received none, on a tool that does NOT fall back to the session working directory \(read\_file, write\_file, delete\_file, file\_edit\). The session may well have a working directory; the caller simply omitted the argument.
@@ -101107,6 +101222,13 @@ ContextWithAutonomous marks the context as AUTONOMOUS execution: a job\-driven, 
 	func ContextWithConversation(ctx context.Context, conv any) context.Context
 
 ContextWithConversation returns a new context carrying the calling loop's live conversation \(an \`any\`\-boxed \*agent.Conversation\). A nil value stores nothing.
+
+<a name="ContextWithLeaseTimeoutCap"></a>
+## func ContextWithLeaseTimeoutCap
+
+	func ContextWithLeaseTimeoutCap(ctx context.Context, cap time.Duration) context.Context
+
+ContextWithLeaseTimeoutCap stamps ctx with the per\-turn shell\-timeout cap. A non\-positive cap stores nothing, so turns carrying no lease keep today's uncapped behavior byte\-identically.
 
 <a name="ContextWithNetworkClass"></a>
 ## func ContextWithNetworkClass
@@ -101186,6 +101308,20 @@ HasRetryPolicy reports whether toolName has an EXPLICIT entry in the registry re
 IsNoWorkingDir reports whether err is, or wraps, ErrNoWorkingDir. This is the detection surface for callers that want to surface a "bind a working directory" hint \(or a distinct user\-language message\) instead of a generic tool failure.
 
 STATUS \(deadcode wave\-3\): available\-but\-unused API surface — zero production callers \(tests only\). The sentinel\-detection contract \(internal/agent/AGENTS.md\) names this as how a CLIENT should detect the unbound\-session refusal, but the TUI/GUI surfaces render the sentinel's message text verbatim today and no RPC/comm layer special\-cases it. First caller \(a client binding hint, a WS event classifier case, etc.\) should keep errors.Is\-compatible semantics.
+
+<a name="LeaseShellTimeoutCap"></a>
+## func LeaseShellTimeoutCap
+
+	func LeaseShellTimeoutCap(ttl time.Duration) time.Duration
+
+LeaseShellTimeoutCap derives the per\-call shell timeout ceiling for a turn holding a lease of ttl. A ttl that does not exceed the safety margin yields no cap \(0\), which the shell tool treats as "no ceiling" \(legacy behavior\).
+
+<a name="LeaseTimeoutCapFromContext"></a>
+## func LeaseTimeoutCapFromContext
+
+	func LeaseTimeoutCapFromContext(ctx context.Context) time.Duration
+
+LeaseTimeoutCapFromContext returns the shell\-timeout cap stamped for this tool call, or 0 when no lease is held \(no cap\).
 
 <a name="NetworkClassFromContext"></a>
 ## func NetworkClassFromContext
