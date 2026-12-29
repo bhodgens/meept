@@ -129,8 +129,11 @@ func TestOmniLineDartParitySource(t *testing.T) {
 			t.Errorf("dart mirror missing omni line %q (TUI/GUI parity)", needle)
 		}
 	}
-	// And the CLI renderer carries the same strings (tri-surface parity).
-	cli, err := readRepoFile("cmd/meept/voice.go")
+	// And the shared renderer the CLI feed delegates to carries the same
+	// strings (tri-surface parity). delta-audit D-7 moved the CLI's
+	// renderer into internal/voicetelemetry so the TUI and the CLI cannot
+	// drift; the CLI's voiceEventRender is now a one-line delegate.
+	cli, err := readRepoFile("internal/voicetelemetry/line.go")
 	if err != nil {
 		t.Skipf("cli renderer not present: %v", err)
 	}

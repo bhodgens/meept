@@ -249,6 +249,48 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a failed breakdown fetch renders the FAILURE, not the empty '
+        'placeholder (delta-audit D-6, the E-8 class)', (tester) async {
+      final client = _FailingBreakdownClient();
+      await _settle(tester, client);
+
+      expect(find.text('model x category breakdown'), findsOneWidget);
+      expect(
+        find.textContaining('breakdown unavailable'),
+        findsOneWidget,
+        reason: 'a failed fetch must render as failed',
+      );
+      expect(
+        find.text('no breakdown'),
+        findsNothing,
+        reason:
+            '"no breakdown" is a factual claim about the window; a 404/5xx '
+            'must never produce it',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a later successful breakdown fetch clears the failure note', (
+      tester,
+    ) async {
+      final client = _FlakyBreakdownClient();
+      await _settle(tester, client);
+      expect(find.textContaining('breakdown unavailable'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('refresh metrics'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pump(const Duration(milliseconds: 20));
+
+      expect(
+        find.textContaining('breakdown unavailable'),
+        findsNothing,
+        reason: 'a success must clear the retained failure',
+      );
+      expect(find.textContaining('glm-x code'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('refresh control re-fetches the grades too', (tester) async {
       final client = _ReviewsStubClient({
         'model': _gradesPayload(groupBy: 'model', rows: []),
@@ -384,5 +426,35 @@ class _FailingReviewsClient extends _ReviewsStubClient {
     String groupBy = 'model',
   }) async {
     throw Exception('grades endpoint unreachable');
+  }
+}
+
+/// Serves live metrics and grades but FAILS the model x category breakdown —
+/// the swallowed-failure case from delta-audit D-6.
+class _FailingBreakdownClient extends _ReviewsStubClient {
+  _FailingBreakdownClient() : super(const {});
+
+  @override
+  Future<List<ReviewBreakdownRow>> getReviewBreakdown({String window = '30d'}) {
+    throw Exception('breakdown endpoint unreachable');
+  }
+}
+
+/// Fails the first breakdown fetch, then serves one row — the recovery path
+/// for the retained breakdown failure (D-6).
+class _FlakyBreakdownClient extends _ReviewsStubClient {
+  _FlakyBreakdownClient() : super(const {});
+
+  int calls = 0;
+
+  @override
+  Future<List<ReviewBreakdownRow>> getReviewBreakdown({
+    String window = '30d',
+  }) async {
+    calls++;
+    if (calls <= 1) throw Exception('breakdown endpoint unreachable');
+    return const [
+      ReviewBreakdownRow(model: 'glm-x', category: 'code', count: 2),
+    ];
   }
 }

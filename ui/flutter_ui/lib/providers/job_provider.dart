@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/poll_guard.dart';
 import '../models/api_models.dart';
 import '../services/sdk_client.dart';
 import 'providers.dart';
@@ -96,6 +97,17 @@ class JobNotifier extends StateNotifier<JobState> {
   @visibleForTesting
   bool get isPollingActive => _pollTimer != null;
 
+  /// Single-flight latch for the REST fetch (delta-audit D-5): a poll tick
+  /// that lands while the previous listJobs is unresolved is DROPPED.
+  /// [_fetchGeneration] only discards a STALE RESULT — it never stopped the
+  /// request from being issued, so at a 15s cadence with a 5 min receive
+  /// timeout one wedged socket stacked ~20 listJobs calls.
+  final PollGuard _fetchGuard = PollGuard();
+
+  /// True while a jobs fetch is unresolved (test pin).
+  @visibleForTesting
+  bool get isFetchInFlight => _fetchGuard.inFlight;
+
   /// Pause/resume the 15s fallback poll (FQ-12). Deactivation cancels the
   /// timer but keeps the WS subscription and cached state; activation
   /// refreshes immediately and re-arms the fallback cadence when disconnected.
@@ -138,7 +150,14 @@ class JobNotifier extends StateNotifier<JobState> {
     });
   }
 
+  /// One REST fetch behind the single-flight latch. The generation bump lives
+  /// INSIDE the guarded body: a dropped tick must not bump the generation,
+  /// or it would discard the result of the request that is still in flight.
   Future<void> _fetchJobs() async {
+    await _fetchGuard.run(_fetchJobsOnce);
+  }
+
+  Future<void> _fetchJobsOnce() async {
     final gen = ++_fetchGeneration;
     try {
       // SdkApiClient.listJobs returns the raw `jobs` array — callers

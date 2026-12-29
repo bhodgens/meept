@@ -21,6 +21,26 @@ class _StubJobsSdk extends SdkApiClient {
   Future<Map<String, dynamic>> getQueueStats() async => {'queue_depth': 0};
 }
 
+/// Holds every listJobs call open until the test resolves it — the
+/// single-flight pin for delta-audit D-5.
+class _HoldingJobsSdk extends SdkApiClient {
+  _HoldingJobsSdk() : super(host: 'localhost', port: 8081);
+
+  int listJobsCalls = 0;
+  final List<Completer<List<Map<String, dynamic>>>> held = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> listJobs({String? agentId}) {
+    listJobsCalls++;
+    final c = Completer<List<Map<String, dynamic>>>();
+    held.add(c);
+    return c.future;
+  }
+
+  @override
+  Future<Map<String, dynamic>> getQueueStats() async => {'queue_depth': 0};
+}
+
 class _TestWebSocket extends WebSocketService {
   _TestWebSocket()
     : _messageController = StreamController<Map<String, dynamic>>.broadcast(
@@ -162,6 +182,49 @@ void main() {
           client.listJobsCalls,
           1,
           reason: 'hidden surface must not tick the 15s fallback poll',
+        );
+
+        notifier.dispose();
+      });
+    });
+
+    test('a 15s fallback tick landing on an unresolved listJobs is dropped '
+        '(single-flight, delta-audit D-5)', () {
+      fakeAsync((async) {
+        final client = _HoldingJobsSdk();
+        final ws = _TestWebSocket(); // disconnected -> fallback poll armed
+        final notifier = JobNotifier(sdkClient: client, websocket: ws);
+        async.flushMicrotasks();
+        expect(client.listJobsCalls, 1, reason: 'initial load runs once');
+        expect(
+          notifier.isFetchInFlight,
+          isTrue,
+          reason: 'the held fetch must leave the latch engaged',
+        );
+
+        // Three cadence windows with the request still open: the generation
+        // guard alone discards the RESULT but still issues the request, so
+        // unguarded this is 4 calls.
+        async.elapse(const Duration(seconds: 45));
+        async.flushMicrotasks();
+        expect(
+          client.listJobsCalls,
+          1,
+          reason: 'ticks must not stack while a fetch is unresolved',
+        );
+        expect(client.held, hasLength(1));
+
+        // Resolving reopens the latch: the next tick goes through.
+        client.held.single.complete(const []);
+        async.flushMicrotasks();
+        expect(notifier.isFetchInFlight, isFalse);
+
+        async.elapse(const Duration(seconds: 15));
+        async.flushMicrotasks();
+        expect(
+          client.listJobsCalls,
+          2,
+          reason: 'the latch must reopen after the request resolves',
         );
 
         notifier.dispose();

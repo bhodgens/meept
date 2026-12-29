@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/poll_guard.dart';
 import '../models/api_models.dart';
 import '../services/sdk_client.dart';
 import 'providers.dart';
@@ -59,9 +60,16 @@ class MetricsState {
   final Map<String, String> reviewGradeErrors;
 
   /// Model x category review counts from the same endpoint with
-  /// `group_by=model_category`. Null until the first fetch lands; failures
-  /// leave the previous value intact (best-effort, never blanks tiles).
+  /// `group_by=model_category`. Null until the first fetch lands; a failure
+  /// keeps the previous value intact (best-effort, never blanks tiles) and
+  /// records the cause in [reviewBreakdownError].
   final List<ReviewBreakdownRow>? reviewBreakdown;
+
+  /// The breakdown fetch FAILURE, if the last attempt failed (delta-audit
+  /// D-6, the E-8 class). Without it a failed fetch and a daemon that
+  /// reported nothing rendered the same empty placeholder — a factual claim
+  /// about data that never landed. Cleared when a later fetch succeeds.
+  final String? reviewBreakdownError;
 
   const MetricsState({
     this.current,
@@ -74,6 +82,7 @@ class MetricsState {
     this.reviewGrades = const {},
     this.reviewGradeErrors = const {},
     this.reviewBreakdown,
+    this.reviewBreakdownError,
   });
 
   MetricsState copyWith({
@@ -86,6 +95,7 @@ class MetricsState {
     Object? reviewGrades = _unset,
     Object? reviewGradeErrors = _unset,
     Object? reviewBreakdown = _unset,
+    Object? reviewBreakdownError = _unset,
     DateTime? receivedAt,
   }) {
     return MetricsState(
@@ -118,6 +128,9 @@ class MetricsState {
           : (reviewBreakdown is List<ReviewBreakdownRow>
                 ? reviewBreakdown
                 : null),
+      reviewBreakdownError: identical(reviewBreakdownError, _unset)
+          ? this.reviewBreakdownError
+          : (reviewBreakdownError is String ? reviewBreakdownError : null),
       receivedAt: receivedAt ?? this.receivedAt,
     );
   }
@@ -147,6 +160,17 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
   /// True while the 10s HTTP fallback poll timer is armed (test pin).
   @visibleForTesting
   bool get isPollingActive => _pollTimer != null;
+
+  /// Single-flight latch for the live-metrics fetch (rl-polls / delta-audit
+  /// D-4): a poll tick that lands while the previous `getLiveMetrics` is
+  /// unresolved is DROPPED instead of stacking another request. `_active`
+  /// gates *visibility*, not overlap — with `receiveTimeout` at 5 min and a
+  /// 10s tick, an unguarded fetch stacks ~30 requests on one wedged socket.
+  final PollGuard _fetchGuard = PollGuard();
+
+  /// True while a live-metrics fetch is unresolved (test pin).
+  @visibleForTesting
+  bool get isFetchInFlight => _fetchGuard.inFlight;
 
   /// Pause/resume the poll timer and WS subscription. Deactivation keeps the
   /// last payload cached so re-entry paints immediately (issue #357: the
@@ -230,10 +254,18 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
       reviewGrades: state.reviewGrades,
       reviewGradeErrors: state.reviewGradeErrors,
       reviewBreakdown: state.reviewBreakdown,
+      reviewBreakdownError: state.reviewBreakdownError,
     );
   }
 
+  /// One live-metrics fetch behind the single-flight latch: every caller
+  /// (init, the 10s fallback tick, [setActive], [refresh]) goes through here
+  /// so a stalled request can never be stacked on (delta-audit D-4).
   Future<void> _fetchMetrics() async {
+    await _fetchGuard.run(_fetchMetricsOnce);
+  }
+
+  Future<void> _fetchMetricsOnce() async {
     try {
       _checkMounted();
       final data = await sdkClient.getLiveMetrics();
@@ -327,16 +359,27 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
   /// model_category`) and store the rows. Best-effort: on failure the
   /// previous value (or null before the first success) is kept, so the
   /// breakdown section never blanks the existing tiles.
+  ///
+  /// The failure is RECORDED (delta-audit D-6, the E-8 class): swallowing it
+  /// made a failed fetch indistinguishable from a daemon that reported no
+  /// breakdown rows at all — the panel printed the empty placeholder as a
+  /// fact. [fetchReviewGrades] records its failures the same way; this is
+  /// the sibling tile for the same window.
   Future<void> fetchReviewBreakdown({String window = kReviewsWindow}) async {
     try {
       _checkMounted();
       final rows = await sdkClient.getReviewBreakdown(window: window);
       if (_disposed) return;
-      state = state.copyWith(reviewBreakdown: rows);
-    } catch (_) {
-      // Degraded: keep whatever rows we had; the panel shows the
-      // placeholder until a later poll succeeds.
+      state = state.copyWith(
+        reviewBreakdown: rows,
+        // A success clears any earlier failure.
+        reviewBreakdownError: null,
+      );
+    } catch (e) {
+      // Degraded: keep whatever rows we had and keep the FAILURE, so the
+      // section can say the fetch failed instead of implying "no rows".
       if (_disposed) return;
+      state = state.copyWith(reviewBreakdownError: _describeFailure(e));
     }
   }
 

@@ -7,6 +7,7 @@ package models
 import (
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 	"testing"
 
@@ -377,17 +378,24 @@ func TestVoiceModelNilDialerControlOnly(t *testing.T) {
 // TESTS census counts package dirs, and this is no new dir).
 
 // The poll command issues ONE voice.local.events round-trip for the
-// live call, skips non-haru kinds, and delivers the haru rows as
-// VoiceHaruEventMsg.
-func TestVoiceModelPollHaruEventsDeliversHaruRows(t *testing.T) {
+// live call and delivers EVERY ring row as a VoiceHaruEventMsg — the
+// delta-audit D-7 contract: the TUI used to drop every non-haru kind, so
+// an operator could never see the heard/said/turn-taking lines the CLI
+// feed and the GUI event list render.
+//
+// RED-PROOF: re-adding the `if !isHaruVoiceEventKind(ev.Kind) { continue }`
+// filter delivers 2 messages and the "heard" row disappears, so the count
+// and the text assertion both fail.
+func TestVoiceModelPollDeliversEveryRingKind(t *testing.T) {
 	fake := newOpenFake()
 	fake.eventsCallID = "call-1"
 	fake.eventRows = []map[string]any{
-		{"seq": 1, "kind": "heard", "at": "2026-11-29T10:00:00Z"},
+		{"seq": 1, "kind": "heard", "at": "2026-11-29T10:00:00Z", "text": "book me a table"},
 		{"seq": 2, "kind": "haru_leg_attached", "at": "2026-11-29T10:00:01Z"},
 		{"seq": 3, "kind": "haru_duck_start", "at": "2026-11-29T10:00:02Z"},
+		{"seq": 4, "kind": "turn_final", "at": "2026-11-29T10:00:03Z", "words": 7, "ms": 812},
 	}
-	fake.eventsCursor = 3
+	fake.eventsCursor = 4
 	m := NewVoiceSessionModel(fake)
 	if err := m.Start("eve", ""); err != nil {
 		t.Fatalf("Start(eve) = %v", err)
@@ -395,11 +403,11 @@ func TestVoiceModelPollHaruEventsDeliversHaruRows(t *testing.T) {
 
 	msg := m.PollHaruEvents()
 	if msg == nil {
-		t.Fatal("PollHaruEvents returned nil with a live call and haru rows pending")
+		t.Fatal("PollHaruEvents returned nil with a live call and ring rows pending")
 	}
 	// Harvest the message tree: tea.Batch wraps as tea.BatchMsg or
 	// passes a lone tea.Cmd through — walk both shapes.
-	var haru int
+	got := map[string]VoiceHaruEventMsg{}
 	var harvest func(m tea.Msg)
 	harvest = func(m tea.Msg) {
 		switch v := m.(type) {
@@ -410,13 +418,37 @@ func TestVoiceModelPollHaruEventsDeliversHaruRows(t *testing.T) {
 		case tea.Cmd:
 			harvest(v())
 		case VoiceHaruEventMsg:
-			haru++
+			got[v.Kind] = v
 		}
 	}
 	harvest(msg)
-	if haru != 2 {
-		t.Fatalf("batch delivered %d haru messages, want 2 (non-haru kinds must be skipped)", haru)
+	if len(got) != 4 {
+		t.Fatalf("batch delivered %d ring kinds (%v), want 4 — every kind rides the poll", len(got), keysOf(got))
 	}
+	heard, ok := got["heard"]
+	if !ok {
+		t.Fatal("the heard row never reached the batch (kind filter back?)")
+	}
+	if heard.Text != "book me a table" {
+		t.Fatalf("heard msg lost its text: %q", heard.Text)
+	}
+	final, ok := got["turn_final"]
+	if !ok {
+		t.Fatal("the turn_final row never reached the batch (kind filter back?)")
+	}
+	if final.Words != 7 || final.Ms != 812 {
+		t.Fatalf("turn_final msg lost its timing fields: words=%d ms=%d", final.Words, final.Ms)
+	}
+}
+
+// keysOf lists the delivered kinds in a stable order for failure output.
+func keysOf(m map[string]VoiceHaruEventMsg) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // F5/M25 (bughunt 2026-12-11 omni-leg audit): the omni degrade kind
@@ -468,10 +500,16 @@ func TestVoiceModelPollDeliversOmniLegClosed(t *testing.T) {
 	if got := m.HaruStatusLine(); got != "omni_leg_closed" {
 		t.Fatalf("ApplyHaruEvent never committed the omni row: HaruStatusLine=%q", got)
 	}
-	// A non-status kind still never arms the state.
-	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "said", At: "2026-12-11T10:00:02Z"})
-	if got := m.HaruStatusLine(); got != "omni_leg_closed" {
-		t.Fatalf("non-status kind overwrote the omni row: %q", got)
+	// A non-family kind now COMMITS too (delta-audit D-7): the status row
+	// tracks the last ring row of any kind, the GUI feed's coverage. RED-
+	// PROOF: restoring the isHaruVoiceEventKind early return in
+	// ApplyHaruEvent leaves the stale omni kind here.
+	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "said", At: "2026-12-11T10:00:02Z", Text: "hello there"})
+	if got := m.HaruStatusLine(); got != "said" {
+		t.Fatalf("a said row did not commit (kind filter in ApplyHaruEvent back?): %q", got)
+	}
+	if row := m.HaruEventRow(); row == nil || row.Text != "hello there" {
+		t.Fatalf("said row lost its text: %+v", row)
 	}
 }
 
@@ -542,10 +580,15 @@ func TestVoiceModelPollDeliversPayloadKinds(t *testing.T) {
 	if row == nil || row.Kind != "haru_said" || row.Text != "hey! hi!" {
 		t.Fatalf("ApplyHaruEvent dropped the haru_said row (whitelist reverted?): %+v", row)
 	}
-	// A non-haru kind still never arms the state.
-	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "heard", At: "2026-11-29T10:02:00Z"})
-	if got := m.HaruStatusLine(); got != "haru_said" {
-		t.Fatalf("non-haru kind overwrote the haru row: %q", got)
+	// A non-family kind commits the ROW but never the leg state (delta-audit
+	// D-7: the row is the last telemetry line of any kind; the leg flip is
+	// still owned by haru_leg_attached alone).
+	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "heard", At: "2026-11-29T10:02:00Z", Text: "hi"})
+	if got := m.HaruStatusLine(); got != "heard" {
+		t.Fatalf("heard row did not commit (kind filter in ApplyHaruEvent back?): %q", got)
+	}
+	if m.LegAttached() {
+		t.Fatal("a heard row must not flip the haru leg")
 	}
 }
 
@@ -578,10 +621,15 @@ func TestVoiceModelApplyHaruAttachFlipsLegAndRow(t *testing.T) {
 		t.Fatalf("HaruEventRow = %+v, want the attach row", row)
 	}
 
-	// A non-haru kind never arms the state.
-	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "heard", At: "2026-11-29T10:02:00Z"})
-	if got := m.HaruStatusLine(); got != "haru_leg_attached" {
-		t.Fatalf("non-haru kind overwrote the haru row: %q", got)
+	// A non-family row commits the ROW but leaves the LEG alone: the leg
+	// column keeps naming the haru leg while the telemetry row moves on
+	// (delta-audit D-7).
+	m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: "heard", At: "2026-11-29T10:02:00Z", Text: "hi"})
+	if got := m.HaruStatusLine(); got != "heard" {
+		t.Fatalf("heard row did not commit (kind filter in ApplyHaruEvent back?): %q", got)
+	}
+	if line := m.StatusLine(); line != want {
+		t.Fatalf("StatusLine = %q, want %q (a non-haru row must not drop the haru leg)", line, want)
 	}
 }
 

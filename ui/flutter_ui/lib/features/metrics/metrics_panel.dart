@@ -259,7 +259,10 @@ class _MetricsContent extends StatelessWidget {
             state.reviewGradeErrors['judge'],
           ),
           const SizedBox(height: 16),
-          _buildBreakdownSection(state.reviewBreakdown),
+          _buildBreakdownSection(
+            state.reviewBreakdown,
+            state.reviewBreakdownError,
+          ),
         ],
       ),
     );
@@ -500,32 +503,42 @@ class _MetricsContent extends StatelessWidget {
 
   /// The model x category breakdown (one compact line per pair). [rows]
   /// is null before the first fetch lands ('fetching...' note); empty
-  /// rows render the 'no breakdown' note.
-  Widget _buildBreakdownSection(List<ReviewBreakdownRow>? rows) {
+  /// rows render the 'no breakdown' note. [error] is a FAILED fetch
+  /// (delta-audit D-6): it renders as a failure, never as an empty result —
+  /// the same contract [_buildGradesSection] keeps for its tiles. Any rows
+  /// already fetched stay visible under the failure note (they are the last
+  /// known good data, and the note says it is stale).
+  Widget _buildBreakdownSection(List<ReviewBreakdownRow>? rows, String? error) {
+    final fetched = rows ?? const <ReviewBreakdownRow>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const _SectionLabel('model x category breakdown'),
-        if (rows == null)
+        if (error != null)
+          _SectionNote(
+            'breakdown unavailable: $error',
+            color: CyberpunkColors.redAlert,
+          )
+        else if (rows == null)
           const _SectionNote('fetching breakdown...')
         else if (rows.isEmpty)
-          const _SectionNote('no breakdown')
-        else
-          // Preserve daemon order - do not re-sort.
-          for (final r in rows)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 1),
-              child: Text(
-                '${r.model} ${r.category} ${_formatCount(r.count)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  fontFamily: 'SourceCodePro',
-                  fontSize: 11,
-                  color: CyberpunkColors.lightGray,
-                ),
+          const _SectionNote('no breakdown'),
+        // Preserve daemon order - do not re-sort. Rows stay visible under a
+        // failure note (last known good data).
+        for (final r in fetched)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 1),
+            child: Text(
+              '${r.model} ${r.category} ${_formatCount(r.count)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontFamily: 'SourceCodePro',
+                fontSize: 11,
+                color: CyberpunkColors.lightGray,
               ),
             ),
+          ),
       ],
     );
   }

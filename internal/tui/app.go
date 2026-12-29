@@ -4004,23 +4004,18 @@ func (a *App) statusChips() []string {
 
 	// Live local voice session (leaf 13a): employee + leg + call id while a
 	// /voice call is up, plus the opening-lane element (leaf 10) and the
-	// last haru/omni telemetry row.
+	// last telemetry ring row (any kind, delta-audit D-7).
 	if a.voice != nil {
 		if line := a.voice.StatusLine(); line != "" {
 			chips = append(chips, a.styles.StatusRunning.Render(line))
 			chips = append(chips, a.styles.Muted.Render(VoiceOpeningStatusView(a.openingStatus)))
 			if m := a.voice.HaruEventRow(); m != nil {
-				omniRow := OmniEventRow{Kind: m.Kind, At: m.At, Reason: m.Reason}
-				if IsOmniStatusKind(m.Kind) {
-					chips = append(chips, a.styles.Muted.Render(OmniEventLine(omniRow)))
-				} else {
-					chips = append(chips, a.styles.Muted.Render(HaruEventLine(HaruEventRow{
-						Kind:   m.Kind,
-						At:     m.At,
-						Text:   m.Text,
-						Reason: m.Reason,
-					})))
-				}
+				// ONE chip for the last ring row of ANY kind (delta-audit
+				// D-7): the dispatcher renders the haru/omni families through
+				// their dedicated renderers and everything else through the
+				// CLI feed's own renderer, so the TUI shows the same events
+				// the GUI's feed lists.
+				chips = append(chips, a.styles.Muted.Render(voiceTelemetryChip(*m)))
 			}
 		}
 	}
