@@ -664,11 +664,22 @@ func validateImportSession(sess *Session) error {
 	return nil
 }
 
-// ImportBindings is the narrow project-store surface session import needs to
+// ErrImportBindingsUnavailable is returned by an ImportBindings method when
+// the store backing that field is not reachable in this daemon (the project
+// store, the multi-user identity store, or the employee framework is off).
+// The importer treats it as default-deny: the field's non-empty value is
+// refused with an actionable message, never trusted.
+var ErrImportBindingsUnavailable = errors.New("import bindings store unavailable")
+
+// ImportBindings is the narrow store surface session import needs to
 // validate a document's binding fields. Package session must not import
 // package project (dependency direction: daemon -> {session, project}), so
-// the daemon adapts *project.ProjectManager onto this interface and wires it
+// the daemon adapts the concrete stores onto this interface and wires it
 // with SetImportBindings.
+//
+// Every method returns ErrImportBindingsUnavailable (not a plain false) when
+// its backing store is absent, so the importer can tell "the store knows no
+// such id" from "this daemon cannot answer at all" and refuse both.
 type ImportBindings interface {
 	// ProjectExists reports whether id names a project registered in the
 	// project store.
@@ -680,6 +691,17 @@ type ImportBindings interface {
 	// project's worktree directory. An empty slice means no root can
 	// contain a binding, which the importer treats as a rejection.
 	BindRoots(ctx context.Context, projectID string) ([]string, error)
+	// WorktreeExists reports whether worktreeID names a worktree the project
+	// store records FOR projectID (a worktree of another project does not
+	// count).
+	WorktreeExists(ctx context.Context, projectID, worktreeID string) (bool, error)
+	// OwnerExists reports whether ownerID names a known user in the daemon's
+	// identity store.
+	OwnerExists(ctx context.Context, ownerID string) (bool, error)
+	// EmployeeExists reports whether employeeID names a registered employee.
+	EmployeeExists(ctx context.Context, employeeID string) (bool, error)
+	// GoalExists reports whether goalID names a goal the goal store records.
+	GoalExists(ctx context.Context, goalID string) (bool, error)
 }
 
 // ImportBindingWriter is the optional store capability that wires the
@@ -719,12 +741,35 @@ func validateImportBindingPath(field, path string) error {
 }
 
 // validateImportBindings checks the untrusted binding fields of an import
-// document against the project store: project_id must name a REGISTERED
-// project, and project_path/worktree_path must lie inside that project's
-// roots (or, with no project_id, inside some registered project's roots).
-// unwired (nil) bindings mean the importer has no project-store access, so
-// every non-empty binding field is refused rather than trusted.
+// document against the daemon's stores: project_id must name a REGISTERED
+// project and project_path/worktree_path must lie inside that project's
+// roots (or, with no project_id, inside some registered project's roots);
+// worktree_id must name a worktree of the row's project; owner_id,
+// employee_id and goal_id must resolve in the identity/employee/goal stores.
+// unwired (nil) bindings mean the importer has no store access, so every
+// non-empty binding field is refused rather than trusted (default deny).
 func validateImportBindings(ctx context.Context, sess *Session, bindings ImportBindings) error {
+	if sess == nil {
+		return nil
+	}
+	if err := validateImportProjectBindings(ctx, sess, bindings); err != nil {
+		return err
+	}
+	if err := validateImportWorktreeBinding(ctx, sess, bindings); err != nil {
+		return err
+	}
+	if err := validateImportOwnerBinding(ctx, sess, bindings); err != nil {
+		return err
+	}
+	if err := validateImportEmployeeBinding(ctx, sess, bindings); err != nil {
+		return err
+	}
+	return validateImportGoalBinding(ctx, sess, bindings)
+}
+
+// validateImportProjectBindings is the project half of the binding check
+// (project_id / project_path / worktree_path) against the project store.
+func validateImportProjectBindings(ctx context.Context, sess *Session, bindings ImportBindings) error {
 	if sess == nil {
 		return nil
 	}
@@ -759,6 +804,99 @@ func validateImportBindings(ctx context.Context, sess *Session, bindings ImportB
 		return err
 	}
 	return validateImportPathWithinRoots("session.worktree_path", sess.WorktreePath, roots)
+}
+
+// validateImportWorktreeBinding requires worktree_id to name a worktree the
+// project store records FOR the row's project. A row with no project_id
+// cannot establish ownership of a worktree, so it is refused too.
+func validateImportWorktreeBinding(ctx context.Context, sess *Session, bindings ImportBindings) error {
+	if sess.WorktreeID == "" {
+		return nil
+	}
+	if bindings == nil {
+		return importValidationError("session.worktree_id: this importer has no store access, so worktree %q cannot be validated; clear worktree_id (or import on a daemon with projects enabled)", sess.WorktreeID)
+	}
+	if sess.ProjectID == "" {
+		return importValidationError("session.worktree_id: worktree %q cannot be validated without a project_id; set project_id (the worktree must belong to it) or clear worktree_id", sess.WorktreeID)
+	}
+	exists, err := bindings.WorktreeExists(ctx, sess.ProjectID, sess.WorktreeID)
+	if err != nil {
+		if errors.Is(err, ErrImportBindingsUnavailable) {
+			return importValidationError("session.worktree_id: this importer's project store is unavailable, so worktree %q cannot be validated; clear worktree_id (or import on a daemon with projects enabled)", sess.WorktreeID)
+		}
+		return fmt.Errorf("import session: resolve worktree %q: %w", sess.WorktreeID, err)
+	}
+	if !exists {
+		return importValidationError("session.worktree_id: project %q records no worktree %q; create the worktree or clear worktree_id before importing", sess.ProjectID, sess.WorktreeID)
+	}
+	return nil
+}
+
+// validateImportOwnerBinding requires owner_id to name a known user. Owner
+// scoping decides who can see the imported session, so an unknown principal
+// is refused rather than minted.
+func validateImportOwnerBinding(ctx context.Context, sess *Session, bindings ImportBindings) error {
+	if sess.OwnerID == "" {
+		return nil
+	}
+	if bindings == nil {
+		return importValidationError("session.owner_id: this importer cannot resolve user identities, so owner %q cannot be validated; clear owner_id (or import on a daemon with multi-user enabled)", sess.OwnerID)
+	}
+	exists, err := bindings.OwnerExists(ctx, sess.OwnerID)
+	if err != nil {
+		if errors.Is(err, ErrImportBindingsUnavailable) {
+			return importValidationError("session.owner_id: this daemon has no identity store (multiuser.enabled is off), so owner %q cannot be validated; clear owner_id (or import on a daemon with multi-user enabled)", sess.OwnerID)
+		}
+		return fmt.Errorf("import session: resolve owner %q: %w", sess.OwnerID, err)
+	}
+	if !exists {
+		return importValidationError("session.owner_id: owner %q is not a known user in the identity store; add the user (or clear owner_id) before importing", sess.OwnerID)
+	}
+	return nil
+}
+
+// validateImportEmployeeBinding requires employee_id to name a registered
+// employee; an imported session may not route goal anchoring to a ghost.
+func validateImportEmployeeBinding(ctx context.Context, sess *Session, bindings ImportBindings) error {
+	if sess.EmployeeID == "" {
+		return nil
+	}
+	if bindings == nil {
+		return importValidationError("session.employee_id: this importer cannot resolve employees, so employee %q cannot be validated; clear employee_id (or import on a daemon with the employee framework enabled)", sess.EmployeeID)
+	}
+	exists, err := bindings.EmployeeExists(ctx, sess.EmployeeID)
+	if err != nil {
+		if errors.Is(err, ErrImportBindingsUnavailable) {
+			return importValidationError("session.employee_id: this daemon has no employee store (the employee framework is off), so employee %q cannot be validated; clear employee_id (or import on a daemon with the employee framework enabled)", sess.EmployeeID)
+		}
+		return fmt.Errorf("import session: resolve employee %q: %w", sess.EmployeeID, err)
+	}
+	if !exists {
+		return importValidationError("session.employee_id: employee %q is not a known employee in the employee store; register the employee (or clear employee_id) before importing", sess.EmployeeID)
+	}
+	return nil
+}
+
+// validateImportGoalBinding requires goal_id to name a goal the goal store
+// records; an imported session may not bind to a ghost goal.
+func validateImportGoalBinding(ctx context.Context, sess *Session, bindings ImportBindings) error {
+	if sess.GoalID == "" {
+		return nil
+	}
+	if bindings == nil {
+		return importValidationError("session.goal_id: this importer cannot resolve goals, so goal %q cannot be validated; clear goal_id (or import on a daemon with the employee framework enabled)", sess.GoalID)
+	}
+	exists, err := bindings.GoalExists(ctx, sess.GoalID)
+	if err != nil {
+		if errors.Is(err, ErrImportBindingsUnavailable) {
+			return importValidationError("session.goal_id: this daemon has no goal store (the employee framework is off), so goal %q cannot be validated; clear goal_id (or import on a daemon with the employee framework enabled)", sess.GoalID)
+		}
+		return fmt.Errorf("import session: resolve goal %q: %w", sess.GoalID, err)
+	}
+	if !exists {
+		return importValidationError("session.goal_id: goal %q is not a known goal in the goal store; create the goal (or clear goal_id) before importing", sess.GoalID)
+	}
+	return nil
 }
 
 // importBindingField names the first binding field an error should report,

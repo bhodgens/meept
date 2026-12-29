@@ -1283,5 +1283,14 @@ func NewComponents(ctx context.Context, cfg *config.Config, msgBus *bus.MessageB
 		return nil, err
 	}
 
+	// Session import binding validation (finding A-1): armed LAST, once every
+	// store a document's binding fields resolve against exists — projects
+	// (S14), the multi-user identity store (S11), the employee manager and
+	// goal store (S24). Import RPCs are only served after NewComponents
+	// returns, so arming here still precedes the first possible import; a nil
+	// store keeps that field's default-deny posture without weakening the
+	// others.
+	wireSessionImportBindings(c.SessionStore, c.ProjectManager, c.AuthUsersStore, c.EmployeeManager, c.EmployeeGoalStore)
+
 	return c, nil
 }

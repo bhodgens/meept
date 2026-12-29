@@ -283,6 +283,26 @@ func (s *Store) ListUsers() []User {
 	return out
 }
 
+// UserExists reports whether id names a user in the store (local or merged
+// foreign). Session import uses it to resolve an untrusted document's
+// owner_id before persisting it (finding A-1 follow-up); it is a read-only
+// membership probe, never a mutation.
+func (s *Store) UserExists(id string) bool {
+	if s == nil || id == "" {
+		return false
+	}
+	s.mu.RLock()
+	found := false
+	for i := range s.users {
+		if s.users[i].ID == id {
+			found = true
+			break
+		}
+	}
+	s.mu.RUnlock()
+	return found
+}
+
 // SetUserGroups replaces a user's group memberships (C4) and persists the
 // change before returning. Groups is stored as given; passing an empty/nil
 // slice clears membership (an empty slice is normalized to nil so the

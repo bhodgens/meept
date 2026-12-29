@@ -192,6 +192,28 @@ func (pm *ProjectManager) GetActiveWorktree(ctx context.Context, sessionID strin
 	return pm.store.GetActiveWorktreeBySession(ctx, sessionID)
 }
 
+// WorktreeExists reports whether worktreeID names a worktree the store
+// records FOR projectID (a worktree of a different project returns false).
+// The session-import validator uses it to resolve an untrusted document's
+// worktree_id instead of persisting it verbatim (finding A-1 follow-up).
+// "No such row" is (false, nil); only store failures return an error.
+func (pm *ProjectManager) WorktreeExists(ctx context.Context, projectID, worktreeID string) (bool, error) {
+	if pm == nil || projectID == "" || worktreeID == "" {
+		return false, nil
+	}
+	w, err := pm.store.GetWorktree(ctx, worktreeID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	if w == nil {
+		return false, nil
+	}
+	return w.ProjectID == projectID, nil
+}
+
 // ShouldIsolatePlan decides whether a plan should be executed in an isolated
 // worktree based on the configuration and plan characteristics.
 func (pm *ProjectManager) ShouldIsolatePlan(fileCount int, planType string) bool {

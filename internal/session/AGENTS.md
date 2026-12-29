@@ -161,13 +161,27 @@ into the sessions row (`store_import.go`):
   with no `project_id` - inside some registered project's roots. Traversal is
   cleaned first, symlinks of the deepest existing ancestor are resolved, and a
   not-yet-existing path under a valid root is still accepted.
-- The project store reaches the package through the narrow `ImportBindings`
-  seam (`ProjectExists` / `BindRoots`), wired ONCE at daemon boot by
-  `wireSessionImportBindings` onto `SetImportBindings` (the archive facade
-  forwards it to the hot store). Package session must not import package
-  project, so the adapter lives in `internal/daemon/components_surfaces.go`.
+- The same pass validates the identity bindings: `worktree_id` must name a
+  worktree the project store records FOR the row's project (no project_id means
+  ownership cannot be established, so it is refused); `owner_id` must name a
+  known user in the multi-user identity store (`auth.Store.UserExists`);
+  `employee_id` must name a registered employee (`employee.Manager`); `goal_id`
+  must name a goal (`employee.GoalStore`). Empty values are always accepted.
+- The stores reach the package through the narrow `ImportBindings` seam
+  (`ProjectExists` / `BindRoots` / `WorktreeExists` / `OwnerExists` /
+  `EmployeeExists` / `GoalExists`), wired ONCE at the END of
+  `NewComponents` by `wireSessionImportBindings` onto `SetImportBindings` (the
+  archive facade forwards it to the hot store; the arming is last because the
+  employee/goal stores only exist after stage S24). Package session must not
+  import package project/auth/employee, so the adapter lives in
+  `internal/daemon/components_surfaces.go`.
 
-UNWIRED IS DEFAULT-DENY: a store with no `ImportBindings` (a memory store, or a
-daemon booted with projects disabled) rejects every non-empty binding field
-rather than persisting it unvalidated. Never "fix" that by loosening the check.
-Pins live in `import_binding_test.go`.
+UNWIRED IS DEFAULT-DENY: a store with no `ImportBindings` (a memory store), a
+daemon booted with a store disabled (projects off, multiuser off, employee
+framework off), or a seam method that reports
+`session.ErrImportBindingsUnavailable` rejects every non-empty binding field it
+covers rather than persisting it unvalidated - each refusal names
+`session.<field>` and tells the operator to clear the field or enable the
+store. Never "fix" that by loosening the check. Pins live in
+`import_binding_test.go` (session) and `import_bindings_wiring_test.go`
+(daemon adapter).
