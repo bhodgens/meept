@@ -541,3 +541,64 @@ func TestConcurrentExecutesSerialized(t *testing.T) {
 		t.Fatalf("got %d results, want %d", got, n)
 	}
 }
+
+// TestExecuteExportDoesNotRaceSettlingBridges is the -race pin for the
+// Execute/settlement race. Bridge promises settle from jobs on the event
+// loop goroutine, and those settlements can land *after* the script's own
+// promise has settled (fire-and-forget calls, Promise.all fan-outs whose
+// rejected thunks still resolve). Execute used to poll the promise and
+// export the return value from the caller's goroutine, so a concurrent
+// settlement (fulfil/reject, object creation, _put) raced every read of the
+// VM object graph: "DATA RACE ... Promise.fulfill / Promise.State" and
+// "baseObject.ensurePropOrder / newBaseObject" pairs. All VM access now
+// happens on the loop goroutine and only the finished Result crosses back.
+//
+// Kept non-flaky without -race (the Result assertion) and load-bearing with
+// it (the unawaited settlements overlap the export).
+func TestExecuteExportDoesNotRaceSettlingBridges(t *testing.T) {
+	s, err := New(Options{
+		Timeout: 10 * time.Second,
+		Tools: []ToolBridge{
+			{Name: "echo", Call: func(ctx context.Context, argsJSON string) (string, error) {
+				return "e:" + argsJSON, nil
+			}},
+			{Name: "boom", Call: func(ctx context.Context, argsJSON string) (string, error) {
+				return "", errors.New("kaboom")
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	res, err := s.Execute(context.Background(), `
+		// Fire-and-forget: never awaited, so their settlements are still
+		// running when the return value below settles and gets exported.
+		const noise = [];
+		for (let i = 0; i < 64; i++) {
+			noise.push(tools.echo(String(i)));
+			noise.push(tools.boom(String(i)).catch(e => e.message));
+		}
+		await tools.echo("done");
+		return { tag: "ok", items: [1, 2, 3], deep: { a: { b: { c: "d" } } }, count: noise.length };
+	`)
+	if err != nil {
+		t.Fatalf("Execute host error: %v", err)
+	}
+	if !res.OK {
+		t.Fatalf("fire-and-forget fan-out OK=false: %+v", res)
+	}
+	var got struct {
+		Tag   string         `json:"tag"`
+		Items []int          `json:"items"`
+		Deep  map[string]any `json:"deep"`
+		Count int            `json:"count"`
+	}
+	if err := json.Unmarshal([]byte(res.Value), &got); err != nil {
+		t.Fatalf("Value not JSON (%q): %v", res.Value, err)
+	}
+	if got.Tag != "ok" || got.Count != 128 || len(got.Items) != 3 {
+		t.Fatalf("Value=%q, want tag=ok count=128 items=[1 2 3]", res.Value)
+	}
+}
