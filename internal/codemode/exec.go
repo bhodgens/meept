@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/dop251/goja"
 )
@@ -34,10 +33,19 @@ func (s *Sandbox) hardInterrupt(sentinel error) {
 // a host-side failure (closed sandbox / dead loop); script-level failures
 // live inside Result.Err, not the returned error.
 //
-// Execution shape (spike BRIDGE IDIOM): the script is wrapped as an async
-// IIFE so top-level await works, run on the event loop; the returned
-// promise is polled from this goroutine, and a ctx deadline interrupts the
-// VM (the hard kill).
+// Execution shape (spike BRIDGE IDIOM, one owner of the VM): the script is
+// wrapped as an async IIFE so top-level await works and run on the event
+// loop; two promise reactions report settlement to a Go callback that also
+// runs on the loop goroutine. The ONE Result crosses back to this goroutine
+// over a channel, so every goja value (promise state, result export, error
+// reason lookup) is touched only by the loop goroutine — goja is single
+// threaded and reading its objects from a second goroutine is a data race
+// (a promise can settle from a bridge job while this goroutine would be
+// exporting; see TestExecuteExportDoesNotRaceSettlingBridges).
+//
+// A ctx deadline still interrupts the VM (the hard kill), and a promise
+// that never settles (a tool that never resolves) is bounded by the ctx arm
+// of the select below.
 func (s *Sandbox) Execute(ctx context.Context, script string) (Result, error) {
 	s.runMu.Lock()
 	defer s.runMu.Unlock()
@@ -65,83 +73,98 @@ func (s *Sandbox) Execute(ctx context.Context, script string) (Result, error) {
 	s.resetOutput()
 	s.setExecCtx(runCtx)
 
-	wrapped := "(async()=>{\n" + script + "\n})()"
+	// The factory takes the settle callback as a PARAMETER, never a global,
+	// so a script cannot settle its own run early: the callback is reachable
+	// only through the two reactions attached here, which run after the
+	// script's promise settles (on the loop goroutine).
+	wrapped := "(function(__codemodeSettle){\n" +
+		"	(async()=>{\n" + script + "\n	})().then(\n" +
+		"		v => __codemodeSettle(true, v),\n" +
+		"		e => __codemodeSettle(false, e));\n" +
+		"})"
 
-	var (
-		ranErr error
-		p      *goja.Promise
-	)
-	done := make(chan struct{})
+	// outcome carries the settled Result from the loop goroutine. Buffered so
+	// a settlement landing after a ctx kill never blocks the loop.
+	outcome := make(chan Result, 1)
 	queued := s.loop.RunOnLoop(func(vm *goja.Runtime) {
 		// Clear any sticky interrupt from a prior killed run so this
 		// run starts clean (Interrupt is sticky until consumed).
 		vm.ClearInterrupt()
-		v, err := vm.RunString(wrapped)
+
+		settled := false
+		settle := vm.ToValue(func(call goja.FunctionCall) goja.Value {
+			if settled {
+				return goja.Undefined()
+			}
+			settled = true
+			outcome <- s.settleResult(call.Argument(0).ToBoolean(), call.Argument(1))
+			return goja.Undefined()
+		})
+
+		fnVal, err := vm.RunString(wrapped)
 		if err != nil {
-			ranErr = err
-		} else if p2, ok := v.Export().(*goja.Promise); ok {
-			p = p2
+			outcome <- s.runErrorResult(err)
+			return
 		}
-		close(done)
+		fn, ok := goja.AssertFunction(fnVal)
+		if !ok {
+			outcome <- Result{OK: false, Err: "codemode: internal script wrapper did not compile to a function"}
+			return
+		}
+		if _, err := fn(goja.Undefined(), settle); err != nil {
+			// An interrupt (deadline / memory cap) unwinds the call itself;
+			// the promise never settles, so report it here.
+			outcome <- s.runErrorResult(err)
+		}
+		// Otherwise the reactions above deliver the Result once the script's
+		// promise settles; a promise that never settles is bounded by the
+		// caller's ctx arm.
 	})
 	if !queued {
 		return Result{OK: false, Err: "codemode: event loop not running"}, nil
 	}
 
 	select {
-	case <-done:
+	case res := <-outcome:
+		return res, nil
 	case <-runCtx.Done():
-		// Hard kill at the wall-clock cap.
+		// Hard kill at the wall-clock cap (or the caller's deadline).
 		s.hardInterrupt(errTimeout)
-		<-done
 		return s.killedResult(errTimeout.Error()), nil
 	}
+}
 
-	// done closed: the run (or its interrupt unwind) finished and the
-	// closure has written its results; the channel close establishes
-	// happens-before, so read them directly.
-	if ranErr != nil {
-		if ie, ok := errors.AsType[*goja.InterruptedError](ranErr); ok {
-			if val, ok := ie.Value().(error); ok && errors.Is(val, errMemoryCap) {
-				return s.killedResult(fmt.Sprintf("%s (counted allocation crossed the %d byte limit)",
-					errMemoryCap.Error(), s.memThreshold)), nil
-			}
-			return s.killedResult(errTimeout.Error()), nil
+// settleResult builds the Result for a promise settlement. Loop-goroutine
+// only: it reads the settled value and the rejection reason out of the VM.
+func (s *Sandbox) settleResult(fulfilled bool, v goja.Value) Result {
+	if fulfilled {
+		return Result{OK: true, Value: s.exportValue(v), Output: s.clampedOutput()}
+	}
+	msg := "script error"
+	if o, ok := v.(*goja.Object); ok {
+		// goja property lookup (VM state, no I/O); name-based match against
+		// the analyzer's HTTP Get category.
+		if m := o.Get("message"); m != nil {
+			msg = m.String()
 		}
-		// A JS throw: surface it as a script failure with its message.
-		return Result{OK: false, Err: ranErr.Error(), Output: s.clampedOutput()}, nil
 	}
-	if p == nil {
-		// The wrapped IIFE always yields a promise; nil means the run
-		// produced nothing exportable — treat as an undefined return.
-		return Result{OK: true, Value: "null", Output: s.clampedOutput()}, nil
-	}
+	return Result{OK: false, Err: msg, Output: s.clampedOutput()}
+}
 
-	// Poll the promise: settlement is driven by the loop goroutine (tool
-	// settlements, timers). On ctx expiry the kill interrupts the loop.
-	for p.State() == goja.PromiseStatePending {
-		select {
-		case <-runCtx.Done():
-			s.hardInterrupt(errTimeout)
-			return s.killedResult("codemode: execution deadline exceeded (pending promise)"), nil
-		case <-time.After(5 * time.Millisecond):
+// runErrorResult maps a host-side run error (syntax error, or the
+// deadline / memory-cap interrupt unwinding the loop) to a Result.
+// Loop-goroutine only (reads the rejected reason / VM error value).
+func (s *Sandbox) runErrorResult(err error) Result {
+	if ie, ok := errors.AsType[*goja.InterruptedError](err); ok {
+		if val, ok := ie.Value().(error); ok && errors.Is(val, errMemoryCap) {
+			return s.killedResult(fmt.Sprintf("%s (counted allocation crossed the %d byte limit)",
+				errMemoryCap.Error(), s.memThreshold))
 		}
+		return s.killedResult(errTimeout.Error())
 	}
-	switch p.State() {
-	case goja.PromiseStateFulfilled:
-		return Result{OK: true, Value: s.exportValue(p.Result()), Output: s.clampedOutput()}, nil
-	case goja.PromiseStateRejected:
-		msg := "script error"
-		if o, ok := p.Result().(*goja.Object); ok {
-			// goja property lookup (VM state, no I/O); name-based match
-			// against the analyzer's HTTP Get category.
-			if m := o.Get("message"); m != nil { //nolint:mutexio // VM property lookup on the rejected promise reason, not I/O
-				msg = m.String()
-			}
-		}
-		return Result{OK: false, Err: msg, Output: s.clampedOutput()}, nil
-	}
-	return Result{OK: false, Err: "codemode: unknown promise state", Output: s.clampedOutput()}, nil
+	// A JS throw or a script that does not compile: surface it as a script
+	// failure with its message.
+	return Result{OK: false, Err: err.Error(), Output: s.clampedOutput()}
 }
 
 // exportValue JSON-serializes the script's exported return value, clamped to
