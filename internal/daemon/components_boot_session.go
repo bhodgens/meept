@@ -210,7 +210,14 @@ func stageS12SessionStore(c *Components, cfg *config.Config, logger *slog.Logger
 		// the map stays bounded). Constructed BEFORE the hook wiring so
 		// both teardownStoreHook instances carry it.
 		activityTracker := session.NewActivityTracker()
-		storeHook := teardownStoreHook{coordinator: coordinator, tracker: activityTracker}
+		storeHook := teardownStoreHook{
+			coordinator: coordinator,
+			tracker:     activityTracker,
+			// Coalescing slot for the async auto-project sweep: at most one
+			// sweep in flight, so a burst of archive/delete events cannot
+			// pile up git-shelling goroutines.
+			sweepSlots: make(chan struct{}, 1),
+		}
 		// AUTO-PROJECT cleanup tie-in (project-model proposal §2.4):
 		// archive/delete events sweep orphaned auto-minted projects.
 		// Wired only when the auto root is armed (opt-in feature).
