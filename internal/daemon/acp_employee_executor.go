@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/bhodgens/meept/internal/acp"
 	"github.com/bhodgens/meept/internal/agent"
 	"github.com/bhodgens/meept/internal/bot"
 	"github.com/bhodgens/meept/internal/employee"
+	"github.com/bhodgens/meept/internal/metrics"
 	"github.com/bhodgens/meept/internal/session"
 )
 
@@ -85,6 +87,13 @@ type acpEmployeeExecutorAdapter struct {
 	// lane). Rounds on one executor are sequential, so a plain field
 	// needs no extra synchronization.
 	lastCostUSD float64
+	// metricsStore, when non-nil, receives one provider_reported
+	// llm_calls row per finished ACP turn that reported a cost
+	// (session-fidelity C-D3: "provider_reported / provider a cost
+	// reported by the serving provider (ACP harness usage payload)").
+	// Nil = the goal-loop budget lane still binds, the ledger row is
+	// simply not written.
+	metricsStore *metrics.Store
 	// noPermissive is set for tier-3 employees: their turn ctx is stamped
 	// with acp.WithNoPermissive so the manager refuses a permissive session
 	// regardless of which source (call option / catalog / global) selected
@@ -149,8 +158,10 @@ func (a *acpEmployeeExecutorAdapter) ExecuteBot(ctx context.Context, systemPromp
 	// the daily-budget lane never bound. When the harness reports a cost
 	// on session/prompt, acp.Session forwards it here and we accumulate it
 	// into lastCostUSD (additive: more than one response per turn is safe).
+	sinkCostUSD := 0.0
 	turnCtx = acp.WithTurnCostSink(turnCtx, func(costUSD float64) {
 		a.lastCostUSD += costUSD
+		sinkCostUSD += costUSD
 	})
 	response, err := loop.RunOnce(turnCtx, userMessage, conversationID)
 	// Goal-loop budget lane: the harness-reported cost was accumulated by
@@ -165,6 +176,11 @@ func (a *acpEmployeeExecutorAdapter) ExecuteBot(ctx context.Context, systemPromp
 			}
 		}
 	}
+	// C-D3 ledger row: only a wire-reported (sink) cost is
+	// provider_reported/provider; the LastTurnCostUSD fallback is a
+	// local list-price estimate and never feeds this row. Written even
+	// when the turn errored — a harness-reported cost was still incurred.
+	a.recordProviderReportedCost(conversationID, sinkCostUSD)
 	persistEmployeeExchange(a.sessions, conversationID, a.employeeID, userMessage, response, a.logger)
 	if err != nil {
 		a.recordTurnAudit(ctx, conversationID, "error")
@@ -177,6 +193,51 @@ func (a *acpEmployeeExecutorAdapter) ExecuteBot(ctx context.Context, systemPromp
 	}
 	a.recordTurnAudit(ctx, conversationID, "success")
 	return response, 0, nil
+}
+
+// recordProviderReportedCost writes one llm_calls row for a finished ACP
+// employee turn whose harness reported a provider cost (session-fidelity
+// C-D3; cost_status=provider_reported, cost_source=provider). Best-effort:
+// RecordLLMCall logs and swallows storage failures, and a nil metrics store
+// or non-positive cost is a no-op.
+//
+// Attribution limits (documented per the C-D3 site audit): the ACP wire's
+// usage payload carries ONLY costUsd (internal/acp/session.go), so model_id
+// stays empty; task_id/goal_id are not available on this adapter (the
+// goal-loop budget lane owns goal accounting). The fields the site DOES
+// know ride the row: provider = the harness catalog agent (fallback "acp"
+// when unwired), agent_id = the referenced executor agent, session_id = the
+// standing employee chat session.
+func (a *acpEmployeeExecutorAdapter) recordProviderReportedCost(sessionID string, costUSD float64) {
+	if a.metricsStore == nil || costUSD <= 0 {
+		return
+	}
+	provider := a.harnessAgent
+	if provider == "" {
+		provider = "acp"
+	}
+	a.metricsStore.RecordLLMCall(metrics.LLMCallRecord{
+		Timestamp:  time.Now().UTC(),
+		Provider:   provider,
+		AgentID:    a.agentID,
+		SessionID:  sessionID,
+		TTFTMS:     -1, // unmeasured on the non-streamed ACP wire
+		CostUSD:    costUSD,
+		CostStatus: metrics.CostStatusProviderReported,
+		CostSource: metrics.CostSourceProvider,
+	})
+}
+
+// wireACPEmployeeMetricsStore attaches the daemon metrics store to an
+// acp-backed employee executor so its provider-reported-cost turns land in
+// metrics.db llm_calls. Nil-safe and a no-op for non-acp executors (local
+// lanes already record through their own llm client). Returns the executor
+// unchanged for call chaining.
+func wireACPEmployeeMetricsStore(exec bot.BotExecutor, store *metrics.Store) bot.BotExecutor {
+	if adapter, ok := exec.(*acpEmployeeExecutorAdapter); ok && adapter != nil && store != nil {
+		adapter.metricsStore = store
+	}
+	return exec
 }
 
 // ExecutionCostCents reports the serving loop's provider dollar cost

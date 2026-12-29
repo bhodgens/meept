@@ -117,6 +117,11 @@ func TestGoldenChatLoadedOneAssistant(t *testing.T) {
 	assertGolden(t, "chat_loaded", captureView(t, app))
 }
 
+// Golden rationale (2026-12-28, fix-leaf-B): the sessions view now
+// auto-fetches session.lineage when a selection opens (session-fidelity
+// C-E4) instead of only on key `t`, so the detail pane carries the
+// `children: 0` summary row. The stub answers the fetch with an empty
+// lineage; the golden was regenerated from the real render.
 func TestGoldenSessionsView(t *testing.T) {
 	app := retryWithFreshApp(t, "alpha session", func(t *testing.T) *App {
 		hp := newHeadlessAppSessions(t, goldenWidth, goldenHeight)
@@ -157,6 +162,10 @@ func newHeadlessAppSessions(t *testing.T, w, h int) *headlessProgram {
 		t.Fatalf("marshal sessions: %v", err)
 	}
 	hp.stub.setResult("session.list", json.RawMessage(raw))
+	hp.stub.setResult("session.lineage", map[string]any{
+		"ancestors": []any{},
+		"children":  []any{},
+	})
 	return hp
 }
 

@@ -338,24 +338,61 @@ type assistantMetaLog struct {
 	entries map[int]assistantTurnMeta // assistant-message ordinal -> meta
 }
 
-// assistantTurnMetaStore maps *Conversation -> *assistantMetaLog. Keying on
-// the conversation object (not its id) guarantees the persist path, which
+// maxAssistantTurnMetaLogs bounds assistantTurnMetaStore. Conversation keys
+// are pointers, so an unbounded map retains every *Conversation ever served
+// for the life of the process. Metadata is read at turn persistence right
+// after the loop records it, so only the newest conversations can still be
+// live; evict the least-recently-recorded entry past the cap.
+const maxAssistantTurnMetaLogs = 64
+
+// assistantTurnMetaCache maps *Conversation -> *assistantMetaLog with a
+// bounded, least-recently-recorded eviction order. Keying on the
+// conversation object (not its id) guarantees the persist path, which
 // resolves the same *Conversation through the loop store, finds the records
 // even when session_id and conversation_id differ.
-var assistantTurnMetaStore sync.Map
+type assistantTurnMetaCache struct {
+	mu    sync.Mutex
+	logs  map[*Conversation]*assistantMetaLog
+	order []*Conversation // least-recently-recorded first
+}
 
-func assistantTurnMetaLogFor(conv *Conversation) *assistantMetaLog {
-	if v, ok := assistantTurnMetaStore.Load(conv); ok {
-		if log, ok := v.(*assistantMetaLog); ok {
-			return log
+var assistantTurnMetaStore = &assistantTurnMetaCache{
+	logs: make(map[*Conversation]*assistantMetaLog),
+}
+
+func (c *assistantTurnMetaCache) logFor(conv *Conversation) *assistantMetaLog {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if log, ok := c.logs[conv]; ok {
+		// Refresh recency: drop the old position, re-append at the tail.
+		for i, k := range c.order {
+			if k == conv {
+				c.order = append(c.order[:i], c.order[i+1:]...)
+				break
+			}
 		}
+		c.order = append(c.order, conv)
+		return log
 	}
 	log := &assistantMetaLog{entries: make(map[int]assistantTurnMeta)}
-	actual, _ := assistantTurnMetaStore.LoadOrStore(conv, log)
-	if existing, ok := actual.(*assistantMetaLog); ok {
-		return existing
+	c.logs[conv] = log
+	c.order = append(c.order, conv)
+	for len(c.order) > maxAssistantTurnMetaLogs {
+		oldest := c.order[0]
+		c.order = c.order[1:]
+		delete(c.logs, oldest)
 	}
 	return log
+}
+
+func (c *assistantTurnMetaCache) lookup(conv *Conversation) *assistantMetaLog {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.logs[conv]
+}
+
+func assistantTurnMetaLogFor(conv *Conversation) *assistantMetaLog {
+	return assistantTurnMetaStore.logFor(conv)
 }
 
 func countAssistantMessages(conv *Conversation) int {
@@ -400,12 +437,8 @@ func lookupAssistantTurnMeta(conv *Conversation, ordinal int) assistantTurnMeta 
 	if conv == nil {
 		return assistantTurnMeta{}
 	}
-	v, ok := assistantTurnMetaStore.Load(conv)
-	if !ok {
-		return assistantTurnMeta{}
-	}
-	log, ok := v.(*assistantMetaLog)
-	if !ok || log == nil {
+	log := assistantTurnMetaStore.lookup(conv)
+	if log == nil {
 		return assistantTurnMeta{}
 	}
 	log.mu.Lock()

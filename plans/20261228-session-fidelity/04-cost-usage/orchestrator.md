@@ -161,10 +161,10 @@ Test leaf: 00T-cost-usage-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F5a | Every call scoped (session/task/goal/agent), canonical session id | C-D1 | TestCallScopeContext, TestAuxCallerScoped, TestCanonicalSessionID | n/a | PENDING |
-| F5b | Step token_usage pipeline feeds task+step once | C-D2 | TestStepTokenUsageEnvelope, TestAddTokenUsageIdempotent | n/a | PENDING |
-| F5c | cost_status/cost_source population + rollup matches | C-D3 | TestCostProvenance, TestPlanRollupAttribution | n/a | PENDING |
-| F5d | HTTP/TUI/GUI usage surfaces | C-D4 | TestUsageSessionHTTP, TUI usage test, Flutter widget tests | n/a | PENDING |
+| F5a | Every call scoped (session/task/goal/agent), canonical session id | C-D1 | TestCallScopeContext, TestAuxCallerScoped, TestCanonicalSessionID | n/a | VALIDATED |
+| F5b | Step token_usage pipeline feeds task+step once | C-D2 | TestStepTokenUsageEnvelope, TestAddTokenUsageIdempotent | n/a | VALIDATED |
+| F5c | cost_status/cost_source population + rollup matches | C-D3 | TestCostProvenance, TestPlanRollupAttribution | n/a | VALIDATED |
+| F5d | HTTP/TUI/GUI usage surfaces | C-D4 | TestUsageSessionHTTP, TUI usage test, Flutter widget tests | n/a | VALIDATED |
 
 Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty at authoring).
 

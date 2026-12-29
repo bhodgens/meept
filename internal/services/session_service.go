@@ -12,6 +12,7 @@ import (
 
 	"github.com/bhodgens/meept/internal/project"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/session/archive"
 )
 
 // SessionService handles session operations.
@@ -232,7 +233,12 @@ func resolveCreateGitContext(ctx context.Context, p *project.Project, cwd string
 		if cwd != "" {
 			probeDir = cwd
 		}
-		if probedRoot, probedBranch, ok := probeGitContext(ctx, probeDir); ok {
+		// Only accept a live probe whose repo root IS this project's root:
+		// the client CWD may belong to an unrelated repository, and mixing a
+		// foreign branch with the project root (or vice versa) mislabels the
+		// session's git context. On mismatch keep the project's own
+		// root+branch pair untouched.
+		if probedRoot, probedBranch, ok := probeGitContext(ctx, probeDir); ok && projectOwnsGitRoot(p, repoRoot, probedRoot) {
 			if repoRoot == "" {
 				repoRoot = probedRoot
 			}
@@ -246,6 +252,41 @@ func resolveCreateGitContext(ctx context.Context, p *project.Project, cwd string
 		}
 	}
 	return "", ""
+}
+
+// projectOwnsGitRoot reports whether a probed git root belongs to the
+// project: it must equal the project's GitRoot or LocalPath (symlink-resolved
+// and cleaned). A project with neither path recorded accepts the probe.
+func projectOwnsGitRoot(p *project.Project, repoRoot, probedRoot string) bool {
+	if p == nil {
+		return false
+	}
+	if p.GitRoot == "" && p.LocalPath == "" && repoRoot == "" {
+		return true
+	}
+	for _, candidate := range []string{p.GitRoot, p.LocalPath, repoRoot} {
+		if candidate != "" && sameGitPath(candidate, probedRoot) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameGitPath compares two paths after resolving symlinks (macOS temp dirs
+// live under /var -> /private/var while git prints the resolved path).
+func sameGitPath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ra, erra := filepath.EvalSymlinks(a)
+	if erra != nil {
+		ra = a
+	}
+	rb, errb := filepath.EvalSymlinks(b)
+	if errb != nil {
+		rb = b
+	}
+	return filepath.Clean(ra) == filepath.Clean(rb)
 }
 
 // probeGitContext walks up from dir looking for a .git entry (directory or
@@ -411,6 +452,11 @@ type GetMessagesRequest struct {
 	ID     string `json:"id"`
 	Offset int    `json:"offset,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
+	// IncludeArchives is accepted for surface parity with the archive-aware
+	// list/search endpoints (session-fidelity C-H3). Message reads on
+	// archive-resident sessions are governed by session.aging.auto_thaw in
+	// the ArchivedStore facade (default true => transparent thaw).
+	IncludeArchives *bool `json:"include_archives,omitempty"`
 }
 
 // GetMessages retrieves messages for a session with pagination.
@@ -547,9 +593,17 @@ type ListSessionsRequest struct {
 	// exact legacy listing. Composes with Designation/Viewer via AND;
 	// never overrides them.
 	OriginAny []string `json:"origin_any,omitempty"`
+	// EndReason restricts results to sessions whose durable end_reason
+	// matches exactly (C-G1 list filter, consistent with RPC session.list).
+	// Empty = unfiltered; unknown enum values are rejected.
+	EndReason string `json:"end_reason,omitempty"`
 	// Viewer restricts results to sessions owned by this multi-user viewer.
 	// nil = unfiltered (legacy single-user behavior).
 	Viewer *session.Viewer `json:"-"`
+	// IncludeArchives opts the listing into the archive-resident session
+	// union via the facade's ListWithArchives capability (session-fidelity
+	// C-H3). Nil/false keeps the hot-only listing.
+	IncludeArchives *bool `json:"include_archives,omitempty"`
 }
 
 // migrateSessionDetectionContext backfills DetectionContext from ProjectPath
@@ -597,6 +651,11 @@ func (s *SessionService) List(ctx context.Context, req ListSessionsRequest) ([]*
 	if s.store == nil {
 		return nil, wrapError("session", "List", ErrUnavailable)
 	}
+	if req.EndReason != "" {
+		if err := session.ValidateEndReason(req.EndReason); err != nil {
+			return nil, wrapError("session", "List", err)
+		}
+	}
 	var (
 		sessions []*session.Session
 		err      error
@@ -608,11 +667,33 @@ func (s *SessionService) List(ctx context.Context, req ListSessionsRequest) ([]*
 		if err == nil && len(req.OriginAny) > 0 {
 			sessions = filterByOrigin(sessions, req.OriginAny)
 		}
+	} else if req.IncludeArchives != nil && *req.IncludeArchives {
+		if lister, ok := s.store.(archiveSessionLister); ok {
+			if rows, lerr := lister.ListWithArchives(ctx, archive.SessionFilter{OriginAny: req.OriginAny}); lerr == nil {
+				sessions = make([]*session.Session, 0, len(rows))
+				for i := range rows {
+					sessions = append(sessions, &rows[i])
+				}
+			} else {
+				err = lerr
+			}
+		} else {
+			sessions, err = s.store.ListFiltered(req.OriginAny)
+		}
 	} else {
 		sessions, err = s.store.ListFiltered(req.OriginAny)
 	}
 	if err != nil {
 		return nil, wrapError("session", "List", err)
+	}
+
+	// Optional end_reason filter (C-G1): absent lists everything; a set
+	// value narrows to an exact stored end_reason match, consistent with
+	// the RPC session.list handler. Applied in-process on both paths so it
+	// ANDs with origin/viewer scoping (store ListFiltered carries no
+	// end_reason argument).
+	if req.EndReason != "" {
+		sessions = filterByEndReason(sessions, req.EndReason)
 	}
 
 	// Migration: backfill DetectionContext from ProjectPath for legacy sessions
@@ -653,6 +734,18 @@ func (s *SessionService) listForViewer(ctx context.Context, viewer *session.View
 		return os.ListForViewer(ctx, viewer)
 	}
 	return session.OwnedListFallback(ctx, s.store, viewer)
+}
+
+// filterByEndReason keeps rows whose stored EndReason equals reason exactly
+// (C-G1 list filter semantics, matching RPC session.list), preserving order.
+func filterByEndReason(sessions []*session.Session, reason string) []*session.Session {
+	filtered := make([]*session.Session, 0, len(sessions))
+	for _, sess := range sessions {
+		if sess != nil && sess.EndReason == reason {
+			filtered = append(filtered, sess)
+		}
+	}
+	return filtered
 }
 
 // filterByOrigin keeps rows whose Origin is in originAny (session-origin-views

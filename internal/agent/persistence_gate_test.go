@@ -13,6 +13,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -305,5 +306,37 @@ func TestGateRestoreIterations(t *testing.T) {
 		if strings.Contains(string(wire), banned) {
 			t.Errorf("restored provider history leaked %q: %s", banned, wire)
 		}
+	}
+}
+
+// TestAssistantTurnMetaStoreBoundedEviction pins the leak fix for the
+// package-level conversation-keyed meta store: it retains at most
+// maxAssistantTurnMetaLogs conversations, evicting the least-recently-recorded
+// key instead of retaining every *Conversation ever served.
+func TestAssistantTurnMetaStoreBoundedEviction(t *testing.T) {
+	const extra = 8
+	convs := make([]*Conversation, maxAssistantTurnMetaLogs+extra)
+	for i := range convs {
+		convs[i] = NewConversation()
+		recordAssistantTurnMeta(convs[i], &llm.Response{
+			Content:   "ok",
+			Reasoning: fmt.Sprintf("reasoning-%d", i),
+		})
+	}
+	for i := 0; i < extra; i++ {
+		if got := lookupAssistantTurnMeta(convs[i], 0); got.Reasoning != "" {
+			t.Errorf("evicted conversation %d still has meta %+v", i, got)
+		}
+	}
+	last := convs[len(convs)-1]
+	want := fmt.Sprintf("reasoning-%d", len(convs)-1)
+	if got := lookupAssistantTurnMeta(last, 0); got.Reasoning != want {
+		t.Errorf("newest conversation meta reasoning = %q, want %q", got.Reasoning, want)
+	}
+	assistantTurnMetaStore.mu.Lock()
+	n := len(assistantTurnMetaStore.logs)
+	assistantTurnMetaStore.mu.Unlock()
+	if n > maxAssistantTurnMetaLogs {
+		t.Errorf("meta store retained %d conversations, want <= %d", n, maxAssistantTurnMetaLogs)
 	}
 }

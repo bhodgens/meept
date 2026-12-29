@@ -82,8 +82,10 @@ class _StubClient extends SdkApiClient {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async =>
-      taskRows;
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async => taskRows;
 
   @override
   Future<Map<String, dynamic>> getDispatchTrace(String sessionId) async {

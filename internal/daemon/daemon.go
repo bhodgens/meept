@@ -1359,6 +1359,7 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		UploadsTypes:        uploadCfg.AllowedTypes,
 		EmployeeManager:     nilSafeEmployeeManagerAdapter(components),
 		PromptDirs:          resolvePromptDirs(components),
+		SearchArchives:      fullCfg.Session.Aging.SearchArchives,
 	}, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create service registry: %w", err)
@@ -1462,6 +1463,10 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 			registerSearchRPCHandlers(rpcServer, svcRegistry.Search)
 			logger.Info("Search RPC handlers registered")
 		}
+
+		// Session aging rollover RPC (session-fidelity C-H3): nil-safe, the
+		// handler reports "not configured" when the archive manager is absent.
+		registerSessionRolloverRPC(rpcServer, components, logger)
 
 		// Upload handlers (image / file uploads for multimodal chat)
 		if svcRegistry.Upload != nil {

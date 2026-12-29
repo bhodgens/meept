@@ -1,4 +1,3 @@
-
 package session
 
 // 03-reasoning-training TEST-GATE T1 (master GC3; branch contract C-C1;

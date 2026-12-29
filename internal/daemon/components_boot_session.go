@@ -34,9 +34,17 @@ import (
 	intsecurity "github.com/bhodgens/meept/internal/security"
 	"github.com/bhodgens/meept/internal/services"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/session/archive"
 	"github.com/bhodgens/meept/internal/storage"
 	"github.com/bhodgens/meept/internal/toolprov"
 )
+
+// sessionDBProvider is the DB-handle capability the projection cache needs
+// from the selected session store. Both *session.SQLiteStore and the
+// archive.ArchivedStore facade satisfy it (the facade exposes the hot handle).
+type sessionDBProvider interface {
+	DB() *sql.DB
+}
 
 // stageS12SessionStore opens the SQLite session store with the embedder's
 // dimension (the vec0 schema must match the live embedding size) and the
@@ -94,6 +102,43 @@ func stageS12SessionStore(c *Components, cfg *config.Config, logger *slog.Logger
 		if c.DualStore != nil {
 			sessionStore.SetTurnGossipPublisher(c.DualStore)
 		}
+		c.SessionHotStore = sessionStore
+
+		// [session.aging] boot wiring (session-fidelity C-H3 / master GC10):
+		// construct the archive Manager + ArchivedStore facade over the hot
+		// SQLite store. archive_dir defaults to <data_dir>/archive. A failure
+		// here never breaks boot: the daemon keeps serving the hot store and
+		// logs the reason.
+		agingCfg := cfg.Session.Aging
+		archiveDir := agingCfg.ResolveArchiveDir(cfg.Daemon.DataDir)
+		archiveOpts := archive.Options{
+			GraceDays:      agingCfg.GraceDays,
+			ColdGraceDays:  agingCfg.ColdGraceDays,
+			AutoThaw:       agingCfg.AutoThaw,
+			SearchArchives: agingCfg.SearchArchives,
+		}
+		var selectedStore session.Store = sessionStore
+		c.SessionAgingConfig = agingCfg
+		if mgr, mgrErr := archive.NewManagerWithOptions(sessionStore, archiveDir, archiveOpts); mgrErr != nil {
+			logger.Warn("session aging archive manager unavailable; serving hot session store only",
+				"archive_dir", archiveDir, "error", mgrErr)
+		} else if facade, facadeErr := archive.NewArchivedStore(sessionStore, mgr, archiveOpts); facadeErr != nil {
+			logger.Warn("session aging archived-store facade unavailable; serving hot session store only",
+				"archive_dir", archiveDir, "error", facadeErr)
+		} else {
+			c.SessionArchive = mgr
+			c.SessionArchiveDir = archiveDir
+			selectedStore = facade
+			logger.Info("session aging archive store wired",
+				"archive_dir", archiveDir,
+				"enabled", agingCfg.Enabled,
+				"grace_days", agingCfg.GraceDays,
+				"cold_grace_days", agingCfg.ColdGraceDays,
+				"auto_thaw", agingCfg.AutoThaw,
+				"search_archives", agingCfg.SearchArchives,
+				"interval_hours", agingCfg.IntervalHours)
+		}
+
 		// Durable session substrate (dsh-convergence leaves 02+04, wiring
 		// remediation DSH-2): the projection registry and the storage
 		// record-change emitter were defined with typed-nil setter seams but
@@ -103,23 +148,31 @@ func stageS12SessionStore(c *Components, cfg *config.Config, logger *slog.Logger
 		// every other boot-time publisher uses). Best-effort by contract: a
 		// construction failure logs and leaves the seam unwired (the store's
 		// nil guards make both no-ops), never fails boot.
+		//
+		// The projection cache consumes the store's DB() capability
+		// (ArchivedStore exposes the hot handle) instead of a concrete
+		// *SQLiteStore assertion.
 		if msgBus != nil {
-			if cache, cacheErr := session.NewSessionProjectionCache(sessionStore.DB()); cacheErr == nil {
-				projReg := session.NewSessionProjectionRegistry(cache)
-				if _, regErr := session.RegisterSessionSummary(projReg); regErr != nil {
-					logger.Warn("session projection summary unit not registered", "error", regErr)
+			if dbProvider, ok := selectedStore.(sessionDBProvider); ok {
+				if cache, cacheErr := session.NewSessionProjectionCache(dbProvider.DB()); cacheErr == nil {
+					projReg := session.NewSessionProjectionRegistry(cache)
+					if _, regErr := session.RegisterSessionSummary(projReg); regErr != nil {
+						logger.Warn("session projection summary unit not registered", "error", regErr)
+					} else {
+						sessionStore.SetProjectionRegistry(projReg)
+						logger.Info("session projection registry wired", "unit", "session-summary")
+					}
 				} else {
-					sessionStore.SetProjectionRegistry(projReg)
-					logger.Info("session projection registry wired", "unit", "session-summary")
+					logger.Warn("session projection cache unavailable; projections unwired", "error", cacheErr)
 				}
 			} else {
-				logger.Warn("session projection cache unavailable; projections unwired", "error", cacheErr)
+				logger.Warn("session store lacks DB() capability; projections unwired", "store", fmt.Sprintf("%T", selectedStore))
 			}
 			sessionStore.SetStorageEventEmitter(storage.NewChangeEmitter(msgBus))
 		} else {
 			logger.Warn("no message bus; session projections + storage events unwired")
 		}
-		c.SessionStore = sessionStore
+		c.SessionStore = selectedStore
 	}
 
 	// Session teardown wiring (session-affinity leaf 06). The coordinator

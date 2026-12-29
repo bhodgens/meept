@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bhodgens/meept/internal/bus"
 	sid "github.com/bhodgens/meept/pkg/id"
@@ -81,7 +82,11 @@ const (
 	EndReasonIdleReap = "idle_reap"
 	// EndReasonCronComplete is written when a scheduled-run session completes.
 	EndReasonCronComplete = "cron_complete"
-	// EndReasonCompressionReplaced is written when a session is replaced by a compression child.
+	// EndReasonCompressionReplaced is RESERVED: no session compression-child
+	// seam exists in meept today (compaction replaces messages inside a
+	// session, it never spawns a replacement child session), so nothing
+	// writes this value. Kept in the enum surface so the C-G1 value list is
+	// stable if such a seam is ever added.
 	EndReasonCompressionReplaced = "compression_replaced"
 	// EndReasonError is written when a session terminates due to an error.
 	EndReasonError = "error"
@@ -687,8 +692,8 @@ func (s *MemoryStore) Create(name string) (*Session, error) {
 		ID:              id,
 		Name:            name,
 		ConversationID:  "conv-" + convID,
-		CreatedAt:       time.Now(),
-		LastActivity:    time.Now(),
+		CreatedAt:       time.Now().UTC(),
+		LastActivity:    time.Now().UTC(),
 		AttachedClients: []string{},
 		WorkerIDs:       []string{},
 	}
@@ -718,7 +723,7 @@ func (s *MemoryStore) Ensure(id, name string) (*Session, error) {
 		return existing, nil
 	}
 
-	now := time.Now()
+	now := time.Now().UTC()
 	sess := &Session{
 		ID:              id,
 		Name:            name,
@@ -975,7 +980,7 @@ func (s *MemoryStore) Attach(sessionID, clientID string) error {
 	}
 
 	session.AttachedClients = append(session.AttachedClients, clientID)
-	session.LastActivity = time.Now()
+	session.LastActivity = time.Now().UTC()
 	s.logger.Info("Client attached to session", "session", sessionID, "client", clientID)
 	return nil
 }
@@ -993,7 +998,7 @@ func (s *MemoryStore) Detach(sessionID, clientID string) error {
 	for i, c := range session.AttachedClients {
 		if c == clientID {
 			session.AttachedClients = append(session.AttachedClients[:i], session.AttachedClients[i+1:]...)
-			session.LastActivity = time.Now()
+			session.LastActivity = time.Now().UTC()
 			s.logger.Info("Client detached from session", "session", sessionID, "client", clientID)
 			return nil
 		}
@@ -1008,7 +1013,7 @@ func (s *MemoryStore) UpdateActivity(sessionID string) error {
 	defer s.mu.Unlock()
 
 	if session, exists := s.sessions[sessionID]; exists {
-		session.LastActivity = time.Now()
+		session.LastActivity = time.Now().UTC()
 		return nil
 	}
 	return fmt.Errorf("session not found: %s", sessionID)
@@ -1029,7 +1034,7 @@ func (s *MemoryStore) AddWorker(sessionID, workerID string) error {
 	}
 
 	session.WorkerIDs = append(session.WorkerIDs, workerID)
-	session.LastActivity = time.Now()
+	session.LastActivity = time.Now().UTC()
 	return nil
 }
 
@@ -1046,7 +1051,7 @@ func (s *MemoryStore) RemoveWorker(sessionID, workerID string) error {
 	for i, w := range session.WorkerIDs {
 		if w == workerID {
 			session.WorkerIDs = append(session.WorkerIDs[:i], session.WorkerIDs[i+1:]...)
-			session.LastActivity = time.Now()
+			session.LastActivity = time.Now().UTC()
 			return nil
 		}
 	}
@@ -1054,22 +1059,33 @@ func (s *MemoryStore) RemoveWorker(sessionID, workerID string) error {
 	return nil
 }
 
-// SaveMessages batch-inserts messages for a session.
+// SaveMessages batch-inserts messages for a session. Mirrors SQLiteStore's
+// last_activity bump (GC1/C-A1): the session's LastActivity advances to the
+// newer of its prior value and the newest message timestamp; an existing
+// newer value is preserved and zero timestamps are ignored.
 func (s *MemoryStore) SaveMessages(sessionID string, messages []Message) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.sessions[sessionID]; !exists {
+	sess, exists := s.sessions[sessionID]
+	if !exists {
 		return fmt.Errorf("session not found: %s", sessionID)
 	}
 
 	existing := s.messages[sessionID]
 	nextID := int64(len(existing) + 1)
+	var newest time.Time
 	for i := range messages {
 		messages[i].ID = nextID + int64(i)
 		messages[i].SessionID = sessionID
+		if messages[i].Timestamp.After(newest) {
+			newest = messages[i].Timestamp
+		}
 	}
 	s.messages[sessionID] = append(existing, messages...)
+	if !newest.IsZero() && newest.After(sess.LastActivity) {
+		sess.LastActivity = newest.UTC()
+	}
 	return nil
 }
 
@@ -1389,7 +1405,7 @@ func (s *MemoryStore) SetWorktree(sessionID, worktreeID, worktreePath string) er
 func (s *MemoryStore) UpdateSessionsProjectPath(ctx context.Context, oldPath, newPath string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := time.Now()
+	now := time.Now().UTC()
 	for _, sess := range s.sessions {
 		if sess.ProjectPath == oldPath {
 			sess.ProjectPath = newPath
@@ -1651,6 +1667,19 @@ func (s *MemoryStore) NavigateToBranch(sessionID string, targetMessageID int64) 
 	return oldLeafID, nil
 }
 
+// cloneStringMap returns a shallow copy of m (nil-safe) so forked messages
+// never alias the source row's Metadata map.
+func cloneStringMap(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
 // ForkSession creates a new session by copying messages up to fromMessageID from the
 // source session. For MemoryStore, this copies messages and remaps parent IDs.
 func (s *MemoryStore) ForkSession(sourceSessionID string, fromMessageID int64, newName string) (*Session, error) {
@@ -1741,12 +1770,16 @@ func (s *MemoryStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 			SessionID:  newID,
 			Role:       msg.Role,
 			Content:    msg.Content,
+			Parts:      slices.Clone(msg.Parts),
 			Timestamp:  msg.Timestamp,
 			EntryType:  msg.EntryType,
 			BranchID:   msg.BranchID,
 			Model:      msg.Model,
+			AgentID:    msg.AgentID,
 			Name:       msg.Name,
 			ToolCallID: msg.ToolCallID,
+			Metadata:   cloneStringMap(msg.Metadata),
+			Reasoning:  msg.Reasoning,
 		}
 		newMsg.ID = nextID
 		if msg.ParentID != nil {
@@ -1947,6 +1980,48 @@ func (s *MemoryStore) SearchMessages(ctx context.Context, query string, limit in
 				continue
 			}
 			if idx := strings.ToLower(strings.TrimSpace(msg.Content)); strings.Contains(idx, needle) {
+				results = append(results, MessageSearchResult{
+					MessageID: msg.ID,
+					SessionID: sid,
+					Role:      msg.Role,
+					Content:   msg.Content,
+					Snippet:   truncateSnippet(msg.Content, 200),
+					Relevance: 1.0,
+					Timestamp: msg.Timestamp.Format(time.RFC3339),
+				})
+				if len(results) >= limit {
+					return results, nil
+				}
+			}
+		}
+	}
+	return results, nil
+}
+
+// SearchMessagesSubstring performs a case-insensitive substring search over
+// in-memory messages (the SQLite trigram index counterpart). sessionID narrows
+// results to one session when non-empty. Like the trigram tokenizer, needles
+// shorter than three runes return no hits without error.
+func (s *MemoryStore) SearchMessagesSubstring(ctx context.Context, query string, limit int, sessionID string) ([]MessageSearchResult, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if strings.TrimSpace(query) == "" || utf8.RuneCountInString(query) < 3 {
+		return nil, nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	needle := strings.ToLower(query)
+	var results []MessageSearchResult
+	for sid, msgs := range s.messages {
+		if sessionID != "" && sid != sessionID {
+			continue
+		}
+		for _, msg := range msgs {
+			if msg.Role != "user" && msg.Role != "assistant" {
+				continue
+			}
+			if strings.Contains(strings.ToLower(msg.Content), needle) {
 				results = append(results, MessageSearchResult{
 					MessageID: msg.ID,
 					SessionID: sid,
@@ -2236,6 +2311,9 @@ func NewHandler(store Store, msgBus *bus.MessageBus, logger *slog.Logger, opts .
 		"session.stop":                  h.handleSessionStop,
 		"session.get_child_tasks":       h.handleSessionGetChildTasks,
 		"session.lineage":               h.handleSessionLineage,
+		"session.export":                h.handleSessionExport,
+		"session.import":                h.handleSessionImport,
+		"session.verify":                h.handleSessionVerify,
 		"session.branch.navigate":       h.handleBranchNavigate,
 		"session.branches.list":         h.handleBranchesList,
 		"session.fork":                  h.handleSessionFork,
@@ -2326,6 +2404,21 @@ func (h *Handler) handleSessionGetChildTasks(ctx context.Context, topic string, 
 
 // callback for session.lineage topic (session-fidelity C-E2).
 func (h *Handler) handleSessionLineage(ctx context.Context, topic string, msg any) {
+	h.handleMessage(topic, msg.(*models.BusMessage))
+}
+
+// callback for session.export topic (session-fidelity C-G5).
+func (h *Handler) handleSessionExport(ctx context.Context, topic string, msg any) {
+	h.handleMessage(topic, msg.(*models.BusMessage))
+}
+
+// callback for session.import topic (session-fidelity C-G6).
+func (h *Handler) handleSessionImport(ctx context.Context, topic string, msg any) {
+	h.handleMessage(topic, msg.(*models.BusMessage))
+}
+
+// handleSessionVerify adapts the session.verify bus callback to handleMessage.
+func (h *Handler) handleSessionVerify(ctx context.Context, topic string, msg any) {
 	h.handleMessage(topic, msg.(*models.BusMessage))
 }
 
@@ -2425,6 +2518,12 @@ func (h *Handler) handleMessage(topic string, msg *models.BusMessage) {
 		response, err = h.handleGetChildTasks(msg)
 	case "session.lineage":
 		response, err = h.handleLineage(msg)
+	case "session.export":
+		response, err = h.handleExport(msg)
+	case "session.verify":
+		response, err = h.handleVerify(msg)
+	case "session.import":
+		response, err = h.handleImport(msg)
 	case "session.branch.navigate":
 		response, err = h.handleBranchNavigateMsg(msg)
 	case "session.branches.list":
@@ -2732,12 +2831,22 @@ func (h *Handler) handleSetEndReason(msg *models.BusMessage) (any, error) {
 // the allow-list, order preserved. Unknown origin values are an RPC ERROR,
 // not a silent zero-row result (bughunt 2026-12-08 D F1: reject at the
 // surface; the empty string stays valid as the legacy bucket).
+// ArchiveSessionLister is the optional capability a session.Store may
+// implement to expose hot+archive session metadata for list unions. It is
+// declared here (using only session types) so internal/session never imports
+// internal/session/archive (which imports session); ArchivedStore implements
+// it by delegating to ListWithArchives.
+type ArchiveSessionLister interface {
+	ListArchivedSessions(ctx context.Context, originAny []string, limit int) ([]*Session, error)
+}
+
 func (h *Handler) handleList(msg *models.BusMessage) (any, error) {
 	// Apply limit + optional origin/end_reason filters if provided in the payload
 	var params struct {
-		Limit     int      `json:"limit"`
-		OriginAny []string `json:"origin_any"`
-		EndReason string   `json:"end_reason"`
+		Limit           int      `json:"limit"`
+		OriginAny       []string `json:"origin_any"`
+		EndReason       string   `json:"end_reason"`
+		IncludeArchives bool     `json:"include_archives"`
 	}
 	if msg.Payload != nil {
 		_ = json.Unmarshal(msg.Payload, &params)
@@ -2750,7 +2859,17 @@ func (h *Handler) handleList(msg *models.BusMessage) (any, error) {
 			return nil, err
 		}
 	}
-	sessions, err := h.store.ListFiltered(params.OriginAny)
+	var sessions []*Session
+	var err error
+	if params.IncludeArchives {
+		if lister, ok := h.store.(ArchiveSessionLister); ok {
+			sessions, err = lister.ListArchivedSessions(context.Background(), params.OriginAny, params.Limit)
+		} else {
+			sessions, err = h.store.ListFiltered(params.OriginAny)
+		}
+	} else {
+		sessions, err = h.store.ListFiltered(params.OriginAny)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -3182,6 +3301,55 @@ func (h *Handler) handleLineage(msg *models.BusMessage) (any, error) {
 		return nil, fmt.Errorf("session_id is required")
 	}
 	return GetLineage(context.Background(), h.store, params.SessionID)
+}
+
+// handleExport returns {json: "<meept-session-v1 document>"} for the
+// requested session id (session-fidelity C-G5). Unknown ids error.
+func (h *Handler) handleExport(msg *models.BusMessage) (any, error) {
+	var params struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal(msg.Payload, &params); err != nil {
+		return nil, err
+	}
+	if params.SessionID == "" {
+		return nil, fmt.Errorf("session_id is required")
+	}
+	exporter, ok := h.store.(SessionExporter)
+	if !ok {
+		return nil, fmt.Errorf("session export not supported by configured store")
+	}
+	raw, err := exporter.ExportSession(context.Background(), params.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"json": string(raw)}, nil
+}
+
+// handleImport validates and imports a meept-session-v1 document
+// (session-fidelity C-G6). Params: {"json": "<document>", "id_policy":
+// "new"|"preserve"}. The id policy defaults to "new" when omitted and the
+// result is the ImportResult shape {session_id, imported, skipped, reason}.
+func (h *Handler) handleImport(msg *models.BusMessage) (any, error) {
+	var params struct {
+		JSON     string `json:"json"`
+		IDPolicy string `json:"id_policy"`
+	}
+	if err := json.Unmarshal(msg.Payload, &params); err != nil {
+		return nil, err
+	}
+	if params.JSON == "" {
+		return nil, fmt.Errorf("json is required")
+	}
+	policy := params.IDPolicy
+	if policy == "" {
+		policy = ImportPolicyNew
+	}
+	importer, ok := h.store.(SessionImporter)
+	if !ok {
+		return nil, fmt.Errorf("session import not supported by configured store")
+	}
+	return importer.ImportSession(context.Background(), []byte(params.JSON), policy)
 }
 
 // handleBranchNavigateMsg handles a branch navigate request.

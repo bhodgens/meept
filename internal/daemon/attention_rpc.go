@@ -62,6 +62,22 @@ type sessionScopeLister interface {
 	ListProjectScopes(projectID string) ([]session.ProjectScope, error)
 }
 
+// sessionScopeSource resolves the sessionScopeLister capability from the
+// active session store, falling back to the underlying hot store when the
+// archive facade is installed (session-fidelity C-H3).
+func (c *Components) sessionScopeSource() (sessionScopeLister, bool) {
+	if c == nil {
+		return nil, false
+	}
+	if lister, ok := c.SessionStore.(sessionScopeLister); ok {
+		return lister, true
+	}
+	if lister, ok := c.SessionHotStore.(sessionScopeLister); ok {
+		return lister, true
+	}
+	return nil, false
+}
+
 // dropGateByID removes the gate with the given (gateKind, gateID) identity
 // from the accumulated list (#262 merge step: when a queue-backend row
 // carries the same C5 identity as a stale store row, the store copy is
@@ -268,8 +284,12 @@ func registerAttentionRPC(c *Components, server *rpc.Server, planStore *plan.SQL
 			}
 		}
 		// changes source: session->project/goal attribution, one bulk read.
+		// Capability lookup: the store itself when it implements
+		// sessionScopeLister, else the hot store behind the archive facade
+		// (ArchivedStore wraps the hot store without declaring the method).
 		if c.SessionStore != nil {
-			if scopes, ok := c.SessionStore.(sessionScopeLister); ok {
+			scopes, ok := c.sessionScopeSource()
+			if ok {
 				deps.ListSessionScopes = func(_ context.Context, projectID string) ([]rpc.AttentionSessionScope, error) {
 					rows, err := scopes.ListProjectScopes(projectID)
 					if err != nil {
@@ -306,11 +326,10 @@ func registerAttentionRPC(c *Components, server *rpc.Server, planStore *plan.SQL
 // relying on inference at the closure above).
 var _ func(context.Context) (map[string]float64, float64) = (&llm.Budget{}).TaskCostSnapshot
 
-// compile-time pins: BOTH session stores must satisfy the attribution
-// capability the `changes` source needs, or the kind silently disappears
-// from the feed (the daemon holds a session.Store interface, so only these
-// assertions prove the concrete types still implement it).
-var (
-	_ sessionScopeLister = (*session.SQLiteStore)(nil)
-	_ sessionScopeLister = (*session.MemoryStore)(nil)
-)
+// The `changes` source asserts the narrow sessionScopeLister capability at
+// runtime over c.SessionStore with a fallback to the hot store
+// (c.SessionHotStore) because the archive.ArchivedStore facade wraps the hot
+// store without exposing ListProjectScopes itself. Concrete *SQLiteStore /
+// *MemoryStore pins were replaced by that capability lookup
+// (session-fidelity C-H3): no concrete store type assertion remains on the
+// daemon components path.

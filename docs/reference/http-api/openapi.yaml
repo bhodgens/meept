@@ -1217,6 +1217,9 @@ components:
           type: string
         limit,omitempty:
           type: integer
+        mode,omitempty:
+          type: string
+          description: 'Message search index selector: empty/default = word search (porter bm25), substring = FTS5 trigram substring search.'
       required:
         - query
     SearchService:
@@ -4123,6 +4126,25 @@ paths:
           description: Bad request
         '401':
           description: Unauthorized
+        '500':
+          description: Internal server error
+
+  /api/v1/sessions/{id}/export:
+    get:
+      summary: s.handleSessionExport
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '404':
+          description: Session not found
         '500':
           description: Internal server error
 

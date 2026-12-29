@@ -113,9 +113,10 @@ class _GateTaskSdkClient extends SdkApiClient {
   final rejectCalls = <String, String>{};
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async => [
-    task.toJson(),
-  ];
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async => [task.toJson()];
 
   @override
   Future<List<Map<String, dynamic>>> listPlansBySession(

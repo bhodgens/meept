@@ -57,6 +57,7 @@ Package config provides configuration loading and validation for meept.
 - [func NormalizeRefusalSupervisorDefaults\(r \*RefusalSupervisorConfig\)](<#NormalizeRefusalSupervisorDefaults>)
 - [func NormalizeRuntimeDefaults\(rc \*RuntimeConfig\)](<#NormalizeRuntimeDefaults>)
 - [func NormalizeSemanticCacheDefaults\(sc \*SemanticCacheConfig\)](<#NormalizeSemanticCacheDefaults>)
+- [func NormalizeSessionAgingDefaults\(a \*AgingConfig\)](<#NormalizeSessionAgingDefaults>)
 - [func NormalizeSessionsAutoProject\(s \*SessionConfig\)](<#NormalizeSessionsAutoProject>)
 - [func NormalizeTierPolicyDefaults\(tp \*TierPolicyConfig\)](<#NormalizeTierPolicyDefaults>)
 - [func NormalizeUnapprovedCallerAllowedTools\(v \*VoiceConfig\)](<#NormalizeUnapprovedCallerAllowedTools>)
@@ -75,6 +76,7 @@ Package config provides configuration loading and validation for meept.
 - [func UnmarshalJSON5\(data \[\]byte, v any\) error](<#UnmarshalJSON5>)
 - [func ValidateMainConfigJSON5\(content string\) error](<#ValidateMainConfigJSON5>)
 - [func ValidateRefusalSupervisor\(r \*RefusalSupervisorConfig\) error](<#ValidateRefusalSupervisor>)
+- [func ValidateSessionAging\(s \*SessionConfig\) error](<#ValidateSessionAging>)
 - [func ValidateSessionsAutoProject\(s \*SessionConfig\) error](<#ValidateSessionsAutoProject>)
 - [func ValidateVoiceOmni\(v \*VoiceConfig\) error](<#ValidateVoiceOmni>)
 - [func WriteMainConfigAtomic\(content string\) \(string, error\)](<#WriteMainConfigAtomic>)
@@ -106,6 +108,8 @@ Package config provides configuration loading and validation for meept.
   - [func \(c \*AgentToolsConfig\) Validate\(\) error](<#AgentToolsConfig.Validate>)
 - [type AgentWorkerPoolConfig](<#AgentWorkerPoolConfig>)
 - [type AgentsConfig](<#AgentsConfig>)
+- [type AgingConfig](<#AgingConfig>)
+  - [func \(a AgingConfig\) ResolveArchiveDir\(dataDir string\) string](<#AgingConfig.ResolveArchiveDir>)
 - [type AllowedModelRouteConfig](<#AllowedModelRouteConfig>)
 - [type AmbientExtractionConfig](<#AmbientExtractionConfig>)
 - [type AnalyticsConfig](<#AnalyticsConfig>)
@@ -1007,6 +1011,13 @@ NormalizeRuntimeDefaults fills safe defaults for [runtime](<https://pkg.go.dev/r
 
 NormalizeSemanticCacheDefaults clamps invalid semantic\-cache values to defaults at the load boundary \(llm\-serving\-tiers leaf 02\): non\-positive or \>= 1 threshold \-\> 0.95, non\-positive max\_entries \-\> 1024, negative ttl\_min \-\> 0 \(the wiring\-site mirror of llm.cache.default\_ttl\_min\). Leaf 03 \(wiring\-followups\-final\) adds the verify\-band clamp: verify\_floor at/above the \(post\-clamp\) threshold, or negative, is no band at all \-\> 0 \(disabled\). Idempotent on valid values; the tier stays disabled unless Enabled is true.
 
+<a name="NormalizeSessionAgingDefaults"></a>
+## func NormalizeSessionAgingDefaults
+
+	func NormalizeSessionAgingDefaults(a *AgingConfig)
+
+NormalizeSessionAgingDefaults restores zero\-valued aging knobs to their documented defaults at the load boundary \(an unset block stays inert because Enabled defaults false\).
+
 <a name="NormalizeSessionsAutoProject"></a>
 ## func NormalizeSessionsAutoProject
 
@@ -1136,6 +1147,13 @@ ValidateMainConfigJSON5 parses content as JSON5 and returns an error when it is 
 	func ValidateRefusalSupervisor(r *RefusalSupervisorConfig) error
 
 ValidateRefusalSupervisor rejects invalid refusal\_supervisor values at the load boundary \(C\-RS1/A1: an unknown value errors the load rather than silently mis\-routing a live judge call — the ValidateVoiceOmni enum posture\). Every error names the offending field so the operator can fix the exact key.
+
+<a name="ValidateSessionAging"></a>
+## func ValidateSessionAging
+
+	func ValidateSessionAging(s *SessionConfig) error
+
+ValidateSessionAging checks the \[session.aging\] block at the load boundary: non\-negative thresholds and grace\_days \< cold\_grace\_days.
 
 <a name="ValidateSessionsAutoProject"></a>
 ## func ValidateSessionsAutoProject
@@ -1759,6 +1777,43 @@ AgentsConfig holds agent configuration settings.
 	    // relies on the LLM intent classifier (with keyword-table fallback).
 	    CapabilityMatchEnabled bool `json:"capability_match_enabled" toml:"capability_match_enabled"`
 	}
+
+<a name="AgingConfig"></a>
+## type AgingConfig
+
+AgingConfig configures sessions.db time\-series aging \(session\-fidelity C\-H3 / master GC10\). Defaults: enabled=false, grace\_days=45, cold\_grace\_days=365, archive\_dir="" \(= \<data\_dir\>/archive\), search\_archives=false, auto\_thaw=true, interval\_hours=24.
+
+	type AgingConfig struct {
+	    // Enabled turns on the periodic rollover maintenance ticker. Even when
+	    // false, boot recovery runs and the ArchivedStore facade serves archived
+	    // sessions.
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // GraceDays is the minimum age for an already soft-archived session to
+	    // become rollover-eligible.
+	    GraceDays int `json:"grace_days" toml:"grace_days"`
+	    // ColdGraceDays is the age ceiling after which any eligible session
+	    // (archived or not) is rolled over.
+	    ColdGraceDays int `json:"cold_grace_days" toml:"cold_grace_days"`
+	    // ArchiveDir is the monthly archive directory; empty means
+	    // <data_dir>/archive resolved at boot wiring.
+	    ArchiveDir string `json:"archive_dir" toml:"archive_dir"`
+	    // SearchArchives makes archive fan-out the default for search when the
+	    // caller does not pass an explicit include_archives override.
+	    SearchArchives bool `json:"search_archives" toml:"search_archives"`
+	    // AutoThaw transparently moves an archive-resident session back into hot
+	    // storage on message reads. When false, message reads return
+	    // ErrArchivedReadOnly.
+	    AutoThaw bool `json:"auto_thaw" toml:"auto_thaw"`
+	    // IntervalHours is the maintenance ticker period in hours.
+	    IntervalHours int `json:"interval_hours" toml:"interval_hours"`
+	}
+
+<a name="AgingConfig.ResolveArchiveDir"></a>
+### func \(AgingConfig\) ResolveArchiveDir
+
+	func (a AgingConfig) ResolveArchiveDir(dataDir string) string
+
+ResolveArchiveDir returns the configured archive directory, defaulting to \<dataDir\>/archive when archive\_dir is empty.
 
 <a name="AllowedModelRouteConfig"></a>
 ## type AllowedModelRouteConfig
@@ -6646,6 +6701,11 @@ SessionConfig holds session persistence and branching settings.
 	    // the exact population this feature serves (proposal §2.1). Empty
 	    // falls back to the same daemon-home default at boot wiring.
 	    AutoProjectRoot string `json:"auto_project_root" toml:"auto_project_root"`
+	
+	    // Aging configures time-series aging of sessions.db into monthly archive
+	    // files (session-fidelity C-H3 / master GC10). Opt-in: enabled defaults
+	    // false.
+	    Aging AgingConfig `json:"aging" toml:"aging"`
 	}
 
 <a name="SessionDriftConfig"></a>

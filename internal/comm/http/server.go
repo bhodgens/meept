@@ -1857,6 +1857,7 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/sessions/{id}/fork", s.handleSessionFork)
 	mux.HandleFunc("GET /api/v1/sessions/{id}/tree", s.handleSessionTree)
 	mux.HandleFunc("GET /api/v1/sessions/{id}/lineage", s.handleSessionLineage)
+	mux.HandleFunc("GET /api/v1/sessions/{id}/export", s.handleSessionExport)
 	mux.HandleFunc("GET /api/v1/sessions/{id}/messages", s.handleSessionMessages)
 	mux.HandleFunc("POST /api/v1/sessions/{id}/compact", s.handleSessionCompact)
 	mux.HandleFunc("GET /api/v1/sessions/{id}/designation", s.handleSessionDesignationGet)

@@ -112,10 +112,15 @@ func stripTaskResponseSteps(response any) {
 func StripTaskResponseSteps(response any) {
 	switch v := response.(type) {
 	case *Task:
-		// The task.get response embeds no step rows (registry.Get reads
-		// the task row only); nothing to strip beyond a future task-level
-		// field.
+		// A bare Task carries no step rows; nothing to strip beyond a
+		// future task-level field.
 		return
+	case *TaskGetResponse:
+		// task.get now carries the task's step rows (C-F3 evidence
+		// surface); strip every row at the same choke point.
+		for _, st := range v.Steps {
+			StripStepForDisplay(st)
+		}
 	case []TaskExtendedResponse:
 		for i := range v {
 			for _, st := range v[i].Steps {

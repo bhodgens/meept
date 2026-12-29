@@ -401,12 +401,13 @@ func TestSessionsModel_RefreshSameSelectionSkipsPlansRefetch(t *testing.T) {
 	m := NewSessionsModel(rpc)
 	m.SetSize(120, 40)
 
-	// First load fetches plans for the auto-selected session.
+	// First load fetches plans for the auto-selected session (batched with
+	// the auto lineage fetch, so the cmd resolves to a tea.BatchMsg).
 	cmd := m.Update(SessionsUpdateMsg{Sessions: sessions})
 	if cmd == nil {
 		t.Fatal("first load did not fetch plans")
 	}
-	if _, ok := cmd().(SessionPlansUpdateMsg); !ok {
+	if _, ok := extractMsg[SessionPlansUpdateMsg](drainBatchMsgs(cmd)); !ok {
 		t.Fatal("first load command was not a plans fetch")
 	}
 

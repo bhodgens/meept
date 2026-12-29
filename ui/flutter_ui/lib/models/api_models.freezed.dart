@@ -805,6 +805,16 @@ mixin _$Session {
   @JsonKey(name: 'leaf_message_id')
   int? get leafMessageId => throw _privateConstructorUsedError;
 
+  /// Lineage links (session-fidelity C-E1/C-E2): parent session id,
+  /// link kind (fork|delegate|continuation), and parent message id.
+  /// Absent on legacy daemons/root sessions -> defaults.
+  @JsonKey(name: 'parent_session_id')
+  String get parentSessionId => throw _privateConstructorUsedError;
+  @JsonKey(name: 'parent_kind')
+  String get parentKind => throw _privateConstructorUsedError;
+  @JsonKey(name: 'parent_message_id')
+  int get parentMessageId => throw _privateConstructorUsedError;
+
   /// Backend field: total persisted message count (issue #283). The list
   /// endpoint carries it on EVERY row from one store call, so the session
   /// column renders `N msgs` without a per-row count request (the N+1 this
@@ -850,6 +860,9 @@ abstract class $SessionCopyWith<$Res> {
     @JsonKey(name: 'worktree_path') String? worktreePath,
     @JsonKey(name: 'detection_context') DetectionContext? detectionContext,
     @JsonKey(name: 'leaf_message_id') int? leafMessageId,
+    @JsonKey(name: 'parent_session_id') String parentSessionId,
+    @JsonKey(name: 'parent_kind') String parentKind,
+    @JsonKey(name: 'parent_message_id') int parentMessageId,
     @JsonKey(name: 'message_count') int? messageCount,
   });
 
@@ -887,6 +900,9 @@ class _$SessionCopyWithImpl<$Res, $Val extends Session>
     Object? worktreePath = freezed,
     Object? detectionContext = freezed,
     Object? leafMessageId = freezed,
+    Object? parentSessionId = null,
+    Object? parentKind = null,
+    Object? parentMessageId = null,
     Object? messageCount = freezed,
   }) {
     return _then(
@@ -963,6 +979,18 @@ class _$SessionCopyWithImpl<$Res, $Val extends Session>
                 ? _value.leafMessageId
                 : leafMessageId // ignore: cast_nullable_to_non_nullable
                       as int?,
+            parentSessionId: null == parentSessionId
+                ? _value.parentSessionId
+                : parentSessionId // ignore: cast_nullable_to_non_nullable
+                      as String,
+            parentKind: null == parentKind
+                ? _value.parentKind
+                : parentKind // ignore: cast_nullable_to_non_nullable
+                      as String,
+            parentMessageId: null == parentMessageId
+                ? _value.parentMessageId
+                : parentMessageId // ignore: cast_nullable_to_non_nullable
+                      as int,
             messageCount: freezed == messageCount
                 ? _value.messageCount
                 : messageCount // ignore: cast_nullable_to_non_nullable
@@ -1017,6 +1045,9 @@ abstract class _$$SessionImplCopyWith<$Res> implements $SessionCopyWith<$Res> {
     @JsonKey(name: 'worktree_path') String? worktreePath,
     @JsonKey(name: 'detection_context') DetectionContext? detectionContext,
     @JsonKey(name: 'leaf_message_id') int? leafMessageId,
+    @JsonKey(name: 'parent_session_id') String parentSessionId,
+    @JsonKey(name: 'parent_kind') String parentKind,
+    @JsonKey(name: 'parent_message_id') int parentMessageId,
     @JsonKey(name: 'message_count') int? messageCount,
   });
 
@@ -1054,6 +1085,9 @@ class __$$SessionImplCopyWithImpl<$Res>
     Object? worktreePath = freezed,
     Object? detectionContext = freezed,
     Object? leafMessageId = freezed,
+    Object? parentSessionId = null,
+    Object? parentKind = null,
+    Object? parentMessageId = null,
     Object? messageCount = freezed,
   }) {
     return _then(
@@ -1130,6 +1164,18 @@ class __$$SessionImplCopyWithImpl<$Res>
             ? _value.leafMessageId
             : leafMessageId // ignore: cast_nullable_to_non_nullable
                   as int?,
+        parentSessionId: null == parentSessionId
+            ? _value.parentSessionId
+            : parentSessionId // ignore: cast_nullable_to_non_nullable
+                  as String,
+        parentKind: null == parentKind
+            ? _value.parentKind
+            : parentKind // ignore: cast_nullable_to_non_nullable
+                  as String,
+        parentMessageId: null == parentMessageId
+            ? _value.parentMessageId
+            : parentMessageId // ignore: cast_nullable_to_non_nullable
+                  as int,
         messageCount: freezed == messageCount
             ? _value.messageCount
             : messageCount // ignore: cast_nullable_to_non_nullable
@@ -1166,6 +1212,9 @@ class _$SessionImpl extends _Session {
     @JsonKey(name: 'worktree_path') this.worktreePath,
     @JsonKey(name: 'detection_context') this.detectionContext,
     @JsonKey(name: 'leaf_message_id') this.leafMessageId,
+    @JsonKey(name: 'parent_session_id') this.parentSessionId = '',
+    @JsonKey(name: 'parent_kind') this.parentKind = '',
+    @JsonKey(name: 'parent_message_id') this.parentMessageId = 0,
     @JsonKey(name: 'message_count') this.messageCount,
   }) : _attachedClients = attachedClients,
        _agents = agents,
@@ -1266,6 +1315,19 @@ class _$SessionImpl extends _Session {
   @JsonKey(name: 'leaf_message_id')
   final int? leafMessageId;
 
+  /// Lineage links (session-fidelity C-E1/C-E2): parent session id,
+  /// link kind (fork|delegate|continuation), and parent message id.
+  /// Absent on legacy daemons/root sessions -> defaults.
+  @override
+  @JsonKey(name: 'parent_session_id')
+  final String parentSessionId;
+  @override
+  @JsonKey(name: 'parent_kind')
+  final String parentKind;
+  @override
+  @JsonKey(name: 'parent_message_id')
+  final int parentMessageId;
+
   /// Backend field: total persisted message count (issue #283). The list
   /// endpoint carries it on EVERY row from one store call, so the session
   /// column renders `N msgs` without a per-row count request (the N+1 this
@@ -1280,7 +1342,7 @@ class _$SessionImpl extends _Session {
 
   @override
   String toString() {
-    return 'Session(id: $id, title: $title, description: $description, conversationId: $conversationId, createdAt: $createdAt, lastActivity: $lastActivity, attachedClients: $attachedClients, designation: $designation, archived: $archived, projectId: $projectId, projectPath: $projectPath, origin: $origin, employeeId: $employeeId, agents: $agents, worktreeId: $worktreeId, worktreePath: $worktreePath, detectionContext: $detectionContext, leafMessageId: $leafMessageId, messageCount: $messageCount)';
+    return 'Session(id: $id, title: $title, description: $description, conversationId: $conversationId, createdAt: $createdAt, lastActivity: $lastActivity, attachedClients: $attachedClients, designation: $designation, archived: $archived, projectId: $projectId, projectPath: $projectPath, origin: $origin, employeeId: $employeeId, agents: $agents, worktreeId: $worktreeId, worktreePath: $worktreePath, detectionContext: $detectionContext, leafMessageId: $leafMessageId, parentSessionId: $parentSessionId, parentKind: $parentKind, parentMessageId: $parentMessageId, messageCount: $messageCount)';
   }
 
   @override
@@ -1322,6 +1384,12 @@ class _$SessionImpl extends _Session {
                 other.detectionContext == detectionContext) &&
             (identical(other.leafMessageId, leafMessageId) ||
                 other.leafMessageId == leafMessageId) &&
+            (identical(other.parentSessionId, parentSessionId) ||
+                other.parentSessionId == parentSessionId) &&
+            (identical(other.parentKind, parentKind) ||
+                other.parentKind == parentKind) &&
+            (identical(other.parentMessageId, parentMessageId) ||
+                other.parentMessageId == parentMessageId) &&
             (identical(other.messageCount, messageCount) ||
                 other.messageCount == messageCount));
   }
@@ -1348,6 +1416,9 @@ class _$SessionImpl extends _Session {
     worktreePath,
     detectionContext,
     leafMessageId,
+    parentSessionId,
+    parentKind,
+    parentMessageId,
     messageCount,
   ]);
 
@@ -1389,6 +1460,9 @@ abstract class _Session extends Session {
     @JsonKey(name: 'detection_context')
     final DetectionContext? detectionContext,
     @JsonKey(name: 'leaf_message_id') final int? leafMessageId,
+    @JsonKey(name: 'parent_session_id') final String parentSessionId,
+    @JsonKey(name: 'parent_kind') final String parentKind,
+    @JsonKey(name: 'parent_message_id') final int parentMessageId,
     @JsonKey(name: 'message_count') final int? messageCount,
   }) = _$SessionImpl;
   const _Session._() : super._();
@@ -1463,6 +1537,18 @@ abstract class _Session extends Session {
   /// Null means the session has no messages — i.e. it's empty.
   @JsonKey(name: 'leaf_message_id')
   int? get leafMessageId;
+  @override
+  /// Lineage links (session-fidelity C-E1/C-E2): parent session id,
+  /// link kind (fork|delegate|continuation), and parent message id.
+  /// Absent on legacy daemons/root sessions -> defaults.
+  @JsonKey(name: 'parent_session_id')
+  String get parentSessionId;
+  @override
+  @JsonKey(name: 'parent_kind')
+  String get parentKind;
+  @override
+  @JsonKey(name: 'parent_message_id')
+  int get parentMessageId;
   @override
   /// Backend field: total persisted message count (issue #283). The list
   /// endpoint carries it on EVERY row from one store call, so the session

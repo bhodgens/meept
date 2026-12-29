@@ -105,7 +105,7 @@
     "topic": "bus.poll",
     "handler": "p.handleBusPoll",
     "file": "internal/rpc/proxy.go",
-    "line": 295
+    "line": 298
   },
   {
     "topic": "bus.publish",
@@ -123,13 +123,13 @@
     "topic": "bus.subscribe",
     "handler": "p.handleBusSubscribe",
     "file": "internal/rpc/proxy.go",
-    "line": 294
+    "line": 297
   },
   {
     "topic": "bus.unsubscribe",
     "handler": "p.handleBusUnsubscribe",
     "file": "internal/rpc/proxy.go",
-    "line": 296
+    "line": 299
   },
   {
     "topic": "cache.clear",
@@ -1041,67 +1041,67 @@
     "topic": "queue.claim",
     "handler": "p.makeProxy(\"queue.claim\", \"queue.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 256
+    "line": 259
   },
   {
     "topic": "queue.complete",
     "handler": "p.makeProxy(\"queue.complete\", \"queue.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 257
+    "line": 260
   },
   {
     "topic": "queue.dead_letter",
     "handler": "p.makeProxy(\"queue.dead_letter\", \"queue.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 264
+    "line": 267
   },
   {
     "topic": "queue.dead_stats",
     "handler": "p.makeProxy(\"queue.dead_stats\", \"queue.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 265
+    "line": 268
   },
   {
     "topic": "queue.enqueue",
     "handler": "p.makeProxy(\"queue.enqueue\", \"queue.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 255
+    "line": 258
   },
   {
     "topic": "queue.fail",
     "handler": "p.makeProxy(\"queue.fail\", \"queue.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 258
+    "line": 261
   },
   {
     "topic": "queue.get",
     "handler": "p.makeProxy(\"queue.get\", \"queue.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 260
+    "line": 263
   },
   {
     "topic": "queue.list",
     "handler": "p.makeProxy(\"queue.list\", \"queue.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 261
+    "line": 264
   },
   {
     "topic": "queue.recover",
     "handler": "p.makeProxy(\"queue.recover\", \"queue.result\", 30*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 263
+    "line": 266
   },
   {
     "topic": "queue.retry",
     "handler": "p.makeProxy(\"queue.retry\", \"queue.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 259
+    "line": 262
   },
   {
     "topic": "queue.stats",
     "handler": "p.makeProxy(\"queue.stats\", \"queue.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 262
+    "line": 265
   },
   {
     "topic": "reasoning.get",
@@ -1353,13 +1353,13 @@
     "topic": "session.branch.navigate",
     "handler": "p.makeProxy(\"session.branch.navigate\", \"session.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 237
+    "line": 240
   },
   {
     "topic": "session.branches.list",
     "handler": "p.makeProxy(\"session.branches.list\", \"session.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 238
+    "line": 241
   },
   {
     "topic": "session.create",
@@ -1386,10 +1386,16 @@
     "line": 31
   },
   {
+    "topic": "session.export",
+    "handler": "p.makeProxy(\"session.export\", \"session.result\", 30*time.Second",
+    "file": "internal/rpc/proxy.go",
+    "line": 237
+  },
+  {
     "topic": "session.fork",
     "handler": "p.makeProxy(\"session.fork\", \"session.result\", 20*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 239
+    "line": 242
   },
   {
     "topic": "session.generate_description",
@@ -1414,6 +1420,12 @@
     "handler": "p.makeProxy(\"session.get_most_recent\", \"session.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
     "line": 228
+  },
+  {
+    "topic": "session.import",
+    "handler": "p.makeProxy(\"session.import\", \"session.result\", 30*time.Second",
+    "file": "internal/rpc/proxy.go",
+    "line": 238
   },
   {
     "topic": "session.lineage",
@@ -1450,6 +1462,12 @@
     "handler": "handleSessionReset(sessionSvc, chatHandler",
     "file": "internal/daemon/session_rpc.go",
     "line": 32
+  },
+  {
+    "topic": "session.rollover",
+    "handler": "func(ctx context.Context, params json.RawMessage",
+    "file": "internal/rpc/session_rollover.go",
+    "line": 24
   },
   {
     "topic": "session.set_end_reason",
@@ -1533,13 +1551,19 @@
     "topic": "session.tree.get",
     "handler": "p.makeProxy(\"session.tree.get\", \"session.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 240
+    "line": 243
   },
   {
     "topic": "session.update_description",
     "handler": "p.makeProxy(\"session.update_description\", \"session.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
     "line": 225
+  },
+  {
+    "topic": "session.verify",
+    "handler": "p.makeProxy(\"session.verify\", \"session.result\", 10*time.Second",
+    "file": "internal/rpc/proxy.go",
+    "line": 239
   },
   {
     "topic": "sessions.archive",
@@ -1659,43 +1683,43 @@
     "topic": "task.cancel",
     "handler": "p.makeProxy(\"task.cancel\", \"task.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 248
+    "line": 251
   },
   {
     "topic": "task.create",
     "handler": "p.makeProxy(\"task.create\", \"task.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 243
+    "line": 246
   },
   {
     "topic": "task.delete",
     "handler": "p.makeProxy(\"task.delete\", \"task.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 249
+    "line": 252
   },
   {
     "topic": "task.get",
     "handler": "p.makeProxy(\"task.get\", \"task.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 244
+    "line": 247
   },
   {
     "topic": "task.link",
     "handler": "p.makeProxy(\"task.link\", \"task.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 250
+    "line": 253
   },
   {
     "topic": "task.list",
     "handler": "p.makeProxy(\"task.list\", \"task.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 245
+    "line": 248
   },
   {
     "topic": "task.list_extended",
     "handler": "p.makeProxy(\"task.list_extended\", \"task.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 246
+    "line": 249
   },
   {
     "topic": "task.reject",
@@ -1707,19 +1731,19 @@
     "topic": "task.steps",
     "handler": "p.makeProxy(\"task.steps\", \"task.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 252
+    "line": 255
   },
   {
     "topic": "task.unlink",
     "handler": "p.makeProxy(\"task.unlink\", \"task.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 251
+    "line": 254
   },
   {
     "topic": "task.update",
     "handler": "p.makeProxy(\"task.update\", \"task.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 247
+    "line": 250
   },
   {
     "topic": "templates.clear",
@@ -1827,30 +1851,30 @@
     "topic": "worker.add",
     "handler": "p.makeProxy(\"worker.add\", \"worker.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 268
+    "line": 271
   },
   {
     "topic": "worker.list",
     "handler": "p.makeProxy(\"worker.list\", \"worker.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 270
+    "line": 273
   },
   {
     "topic": "worker.remove",
     "handler": "p.makeProxy(\"worker.remove\", \"worker.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 269
+    "line": 272
   },
   {
     "topic": "worker.scale",
     "handler": "p.makeProxy(\"worker.scale\", \"worker.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 272
+    "line": 275
   },
   {
     "topic": "worker.stats",
     "handler": "p.makeProxy(\"worker.stats\", \"worker.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
-    "line": 271
+    "line": 274
   }
 ]

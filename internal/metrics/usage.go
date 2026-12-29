@@ -29,6 +29,13 @@ type ModelUsage struct {
 	// AvgTTFTMs averages only MEASURED calls (ttft_ms >= 0, the -1
 	// sentinel excluded); -1 when nothing in the window was measured.
 	AvgTTFTMs float64 `json:"avg_ttft_ms" db:"avg_ttft_ms"`
+	// CostUSD is the summed per-call cost over the window (session-fidelity
+	// C-D3; 0 when no calls were costed).
+	CostUSD float64 `json:"cost_usd" db:"cost_usd"`
+	// CostStatus is the deterministic dominant cost provenance over the
+	// window: provider_reported > estimated > unpriced > unknown. Empty when
+	// every row carries no recognized status (non-empty statuses only).
+	CostStatus string `json:"cost_status" db:"cost_status"`
 }
 
 // AgentUsage is one agent's task outcome totals. State is the agent's last
@@ -70,7 +77,20 @@ SELECT provider || '/' || model_id AS id,
        COALESCE(SUM(tokens_sent), 0)     AS tokens_in,
        COALESCE(SUM(tokens_received), 0) AS tokens_out,
        COALESCE(AVG(latency_ms), 0)      AS avg_latency_ms,
-       COALESCE(AVG(CASE WHEN ttft_ms >= 0 THEN ttft_ms END), -1) AS avg_ttft_ms
+       COALESCE(AVG(CASE WHEN ttft_ms >= 0 THEN ttft_ms END), -1) AS avg_ttft_ms,
+       COALESCE(SUM(cost_usd), 0)        AS cost_usd,
+       CASE MAX(CASE cost_status
+                  WHEN 'provider_reported' THEN 4
+                  WHEN 'estimated' THEN 3
+                  WHEN 'unpriced' THEN 2
+                  WHEN 'unknown' THEN 1
+                  ELSE 0 END)
+         WHEN 4 THEN 'provider_reported'
+         WHEN 3 THEN 'estimated'
+         WHEN 2 THEN 'unpriced'
+         WHEN 1 THEN 'unknown'
+         ELSE ''
+       END AS cost_status
 FROM llm_calls
 WHERE timestamp >= ?
 GROUP BY provider, model_id

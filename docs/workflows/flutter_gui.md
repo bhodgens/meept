@@ -355,6 +355,18 @@ Accent law (GUI-C3):
   `secondary`.
 - Brand text is `meept`, lowercase, spelled out.
 
+#### Session lineage surfaces
+
+The session detail dialog (`features/home/widgets/session_detail_dialog.dart`)
+renders a `lineage` section fetched from `GET /api/v1/sessions/{id}/lineage`:
+the direct parent row and the clickable children list (capped at 6, then
+`+N more`); clicking either switches `activeSessionProvider` to that session
+and closes the dialog. The tasks drawer tab (`drawer_tasks_tab.dart`) exposes
+an `include lineage` toggle (`drawer-tasks-include-lineage`) that re-fetches
+the session-scoped task list with `include_lineage=true`, adding tasks linked
+to ancestor sessions. Step rows show their `session_id` / `conversation_id`
+provenance when present on the step wire.
+
 #### Drawer tabs
 
 The drawer (`features/home/widgets/context_drawer.dart`, `ContextDrawer`) hosts

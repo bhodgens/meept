@@ -16,7 +16,6 @@ import (
 	"github.com/bhodgens/meept/internal/employee"
 	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/project"
-	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/internal/toolprov"
 	"github.com/bhodgens/meept/internal/tools/builtin"
 	"github.com/bhodgens/meept/pkg/security"
@@ -483,6 +482,12 @@ func (c *Components) Start(ctx context.Context) error {
 	// fail startup; the ticker exits when the lifecycle ctx cancels and
 	// stopComponents waits on ToolSpillTickerDone.
 	c.startToolSpillSweep()
+
+	// Start sessions.db aging maintenance (session-fidelity C-H3): boot
+	// Recover always; when session.aging.enabled, a periodic ticker runs
+	// Recover + Rollover + VacuumHot every interval_hours. Same lifecycle
+	// contract as the spill sweep; stopped before SessionStore.Close().
+	c.startSessionAging()
 
 	// Start result cache cleanup goroutine
 	if c.ResultCache != nil {
@@ -1337,16 +1342,16 @@ func (c *Components) Start(ctx context.Context) error {
 	// goal-anchor RPC seam (agents.goals.bind_session) is wired at RPC
 	// registration in daemon.go.
 	if c.Dispatcher != nil && c.EmployeeGoalStore != nil && c.SessionStore != nil {
-		if sqliteStore, ok := c.SessionStore.(*session.SQLiteStore); ok {
+		if store, ok := c.SessionStore.(sessionGetter); ok {
 			c.Dispatcher.SetGoalAnchor(newGoalAnchorAdapter(
-				sqliteStore,
+				store,
 				c.EmployeeGoalStore,
 				managerEmployeeSource{m: c.EmployeeManager},
 				c.Logger.With("component", "goal-anchor"),
 			))
 			c.Logger.Info("chat-path goal anchor wired to dispatcher")
 		} else {
-			c.Logger.Warn("goal anchor unavailable: session store is not the SQLite store")
+			c.Logger.Warn("goal anchor unavailable: session store lacks session lookup capability")
 		}
 	}
 
@@ -2049,6 +2054,11 @@ func (c *Components) stopComponents(ctx context.Context) error {
 		c.ProgressiveProducer = nil
 		c.Logger.Info("progressive summarizer producer unsubscribed")
 	}
+
+	// Stop the session aging maintenance ticker BEFORE SessionStore.Close:
+	// a tick that fires into a closed store would error, and stop waits for
+	// the goroutine to exit (lifecycle ctx cancellation above unblocked it).
+	c.stopSessionAging()
 
 	if c.SessionStore != nil {
 		if err := c.SessionStore.Close(); err != nil {

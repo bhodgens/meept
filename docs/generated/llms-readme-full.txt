@@ -74,6 +74,7 @@ Source: https://github.com/bhodgens/meept
   - Agent Groups: Policy Binding Layer
   - Agent Lateral Interrogation Howto
   - Multi-Agent Orchestration
+  - Session Archive
   - Auditlog
   - OAuth Device-Code Providers
   - backfill-evolver-plans
@@ -19432,6 +19433,162 @@ workdir for inspection.
 
 ---
 
+## Session Archive
+
+> Source: `workflows/archive.md`
+
+## Overview
+
+Monthly time-series aging of `sessions.db` (`internal/session/archive/`,
+session-fidelity C-H1 / master GC10). Hot `sessions.db` keeps recent
+sessions; older whole-session aggregates move into monthly archive files
+`sessions-YYYYMM.db` under the archive directory (default
+`<data_dir>/archive`, overridable later by `session.aging.archive_dir`).
+
+The bucket is the UTC month of the session's `last_activity`. Archive files
+are immutable except during rollover copy, thaw move-back, and crash
+recovery; readers open them read-only.
+
+## Archive format
+
+- Created by `session.MigrateDB(db, embeddingDim)` so the schema is identical
+  to the hot store (`internal/session/store_sqlite.go` migrate DDL), including
+  FTS5 (`session_messages_fts`, `session_messages_fts_trigram`), vec0
+  (`session_message_vectors`), threads, designation history, projection
+  cache, message edges, child descriptors, and turn leases.
+- `archive_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)` carries
+  `embedding_dim`, `format_version`, `created_at`, and `source`. Opening an
+  existing archive asserts `embedding_dim` equals the hot store's dimension
+  and `format_version` is supported; schema parity with hot is checked and an
+  older archive is brought forward with the additive migrate DDL first.
+- `internal/session/archive/archive_file.go` owns archive open/create,
+  metadata stamping/validation, and the schema parity guard.
+
+## Ledger and crash safety
+
+The hot store carries `session_rollover_ledger`:
+
+```sql
+CREATE TABLE session_rollover_ledger (
+  session_id TEXT PRIMARY KEY,
+  archive_file TEXT NOT NULL,
+  state TEXT NOT NULL,               -- committing | done | thawing
+  message_id_map_json TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+```
+
+States: `committing` (archive copy committed, hot rows pending delete),
+`done` (hot deleted; session archive-resident), `thawing` (hot copy
+committed, archive rows pending delete; the ledger row is deleted when the
+thaw completes). Timestamps use the fixed-width `migrate.IsoTime` vocabulary.
+A ledger row exists only for archive-resident sessions except during an
+in-flight transition.
+
+## Eligibility
+
+`Manager.Eligible(ctx, RolloverOptions{SessionIDs})` selects:
+
+```
+(archived = 1 AND last_activity < now - grace_days)   -- default 45 days
+OR (last_activity < now - cold_grace_days)           -- default 365 days
+```
+
+Excluded: sessions whose `last_activity` falls in the current UTC month
+bucket, sessions with attached clients (`attached_clients != '[]'`), the
+foreground session, sessions with a live turn/compaction lease
+(`session_turn_leases`, or the `Options.LeaseActive` callback), sessions with
+a parked turn (the `Options.ParkedTurns` callback over parks.db), and
+sessions referenced by `child_descriptors` rows (parent or session id).
+Non-empty `SessionIDs` narrows the scan to the named candidates while still
+applying every rule.
+
+## Rollover
+
+`RolloverOptions{DryRun, SessionIDs}`; empty `SessionIDs` scans all eligible
+sessions. `RolloverReport{Rolled, Skipped, Archives, Bytes}` (JSON keys
+`rolled`, `skipped`, `archives`, `bytes_archived`).
+
+Per session, in order:
+
+1. Insert the ledger row with state `committing` (claim; an existing row
+   claims the session and skips the duplicate).
+2. One archive transaction copies the aggregate with explicit,
+   schema-intersected column lists (`PRAGMA table_info` intersection, never
+   `SELECT *`): `sessions`, `session_messages`, `session_tool_calls`,
+   `session_messages_fts`, `session_messages_fts_trigram` (rowid preserved),
+   `session_message_vectors`, `session_threads`, `designation_history`,
+   `session_projection_cache`, `session_message_edges`. The message INSERT
+   triggers are dropped inside the transaction and recreated before commit so
+   the explicit FTS copy is the single source of rows.
+3. Verify per-table hot/archive row counts and `PRAGMA integrity_check`
+   before committing the archive transaction.
+4. One hot transaction deletes the aggregate (explicit FTS, vector, tool
+   call, edge, projection, designation-history, lease deletes plus
+   `session_messages`/`threads`/`sessions`) and flips the ledger row to
+   `done`.
+
+`DryRun` computes the plan (including planned archive counts) without writing
+ledger rows, archive files, or hot rows. `Manager.VacuumHot(ctx)` runs
+`VACUUM` followed by `PRAGMA wal_checkpoint(TRUNCATE)` on hot.
+
+## Recovery
+
+`Manager.Recover(ctx)` returns `RecoverReport{CompletedRollovers,
+CompletedThaws, OrphanArchiveSessions}` and is idempotent:
+
+- `committing` with the archive session present: delete the hot aggregate and
+  mark the ledger `done`. With no archive session (crash before the copy
+  committed): release the ledger claim, leaving hot intact.
+- `thawing` with the hot session present: delete the archive aggregate and
+  remove the ledger row. With no hot copy: restore the ledger to `done`
+  (archive remains authoritative).
+- `done`: no work.
+- Archive-resident sessions with no ledger row are reported as orphans and
+  left untouched (never auto-deleted).
+
+## Configuration and surfaces
+
+Daemon config (`[session.aging]`: `enabled=false`, `grace_days=45`,
+`cold_grace_days=365`, `archive_dir=""` = `<data_dir>/archive`,
+`search_archives=false`, `auto_thaw=true`, `interval_hours=24`) is wired at
+daemon boot (`internal/daemon/components_boot_session.go`):
+
+- The boot stage builds `archive.Manager` + `archive.ArchivedStore` over the
+  hot SQLite store and installs the facade as `Components.SessionStore`.
+  Projection-cache and goal-anchor consumers use capability interfaces
+  (`DB()`, session lookup) rather than concrete `*session.SQLiteStore`
+  assertions; the attention `changes` source falls back to the hot store for
+  its `ListProjectScopes` capability.
+- Boot always runs `Manager.Recover`. When `session.aging.enabled` is true the
+  maintenance ticker (`internal/daemon/session_aging_wiring.go`) runs
+  Recover -> Rollover(eligible) -> VacuumHot every `interval_hours` and stops
+  before `SessionStore.Close()`.
+- CLI: `meept session rollover [--dry-run] [--all] [--json] [session-id...]`.
+- RPC: `session.rollover` params `{dry_run?, all?, session_ids?}` returns the
+  `RolloverReport` shape `{rolled, skipped, archives, bytes_archived}`.
+- Search (`POST /api/v1/search`, `search.keyword`, `search.semantic`) accepts
+  `include_archives` (nil uses the config `search_archives` default, false =
+  hot-only); session listing accepts `include_archives` to include
+  archive-resident metadata through `ListWithArchives`. Message reads
+  auto-thaw per `auto_thaw` (or return `ErrArchivedReadOnly`).
+- The embedding worker stays hot-only: the facade delegates
+  `UnembeddedMessages`/`StoreEmbedding` to the hot store and the worker
+  additionally skips any store-reported archived session id.
+- Backup (`internal/backup/db_paths.go`) includes
+  `<data_dir>/archive/sessions-*.db` alongside `local.db`/`sessions.db` and
+  `memory.db`; non-archive files in the archive directory are excluded.
+
+## Package registration
+
+`internal/session/archive/` is registered in the root `AGENTS.md` package
+table, mapped in `e2e/manifest.json` `path_map` to `session-storage` and
+`session-teardown`, and covered by the existing `session` feature-docs
+allowlist entry (the raw top-level package is `session`).
+
+---
+
 ## Auditlog
 
 > Source: `workflows/auditlog.md`
@@ -25865,6 +26022,18 @@ Accent law (GUI-C3):
 - The `info` role is banned in this shell (blue). Informational marks use
   `secondary`.
 - Brand text is `meept`, lowercase, spelled out.
+
+#### Session lineage surfaces
+
+The session detail dialog (`features/home/widgets/session_detail_dialog.dart`)
+renders a `lineage` section fetched from `GET /api/v1/sessions/{id}/lineage`:
+the direct parent row and the clickable children list (capped at 6, then
+`+N more`); clicking either switches `activeSessionProvider` to that session
+and closes the dialog. The tasks drawer tab (`drawer_tasks_tab.dart`) exposes
+an `include lineage` toggle (`drawer-tasks-include-lineage`) that re-fetches
+the session-scoped task list with `include_lineage=true`, adding tasks linked
+to ancestor sessions. Step rows show their `session_id` / `conversation_id`
+provenance when present on the step wire.
 
 #### Drawer tabs
 
@@ -37840,6 +38009,7 @@ Without unified search, users must navigate each scope separately. Semantic sear
 
 - **Keyword search** (`POST /api/v1/search`): FTS5 over sessions/tasks/memories/plans with bm25 ranking.
 - **Semantic search** (`POST /api/v1/search/semantic`): Vector similarity over session messages (via sqlite-vec) and memories (via HNSW), with keyword fallback for tasks/plans. Falls back to keyword-only mode when no embedding provider is configured.
+- **Substring mode** (`mode: "substring"` on either search endpoint, RPC `search.keyword`/`search.semantic`, and the Flutter `SdkApiClient.search`/`searchWithScope`/`searchSemantic` methods): selects the `session_messages_fts_trigram` FTS5 trigram index for mid-word identifiers, paths, UUIDs and CJK text. Default (empty mode) keeps the existing porter word search unchanged.
 - **Embedding worker**: Background goroutine embeds unembedded session messages in batches (default 20 per 60s tick) using the memory manager's embedding provider.
 - **RPC**: `search.semantic` and `search.keyword` methods for TUI access.
 - **TUI**: Press `f` from the sessions panel to open the search view; debounced 250ms queries, scope cycling via `tab`, `enter` navigates to result.
@@ -37853,6 +38023,7 @@ No new config keys — the embedding worker reuses the memory manager's embeddin
 
 - No embedding provider: `SearchSemantic` returns `mode: "keyword"`; worker does not start.
 - sqlite-vec extension unavailable: `SearchMessagesSemantic` returns `ErrSemanticUnavailable`; FTS keyword search still works.
+- Substring mode short queries (<3 characters) return no hits without error (trigram tokenizer minimum).
 - Result ID format for messages: `"sessionID:msgID"` (e.g., `"abc123:42"`).
 
 ---
@@ -38915,6 +39086,7 @@ Multi-client sessions need a unified store supporting conversation trees (branch
 - **Store interface** (`store.go`): SQLite and in-memory implementations. Methods cover CRUD, tree operations (leaf message, branches, navigation, fork), tool call persistence, project association, and search.
 - **Search**:
   - `SearchMessages(ctx, query, limit)`: FTS5 keyword search with bm25 ranking and snippet generation.
+  - `SearchMessagesSubstring(ctx, query, limit, sessionID)`: FTS5 trigram substring search (mid-word identifiers, file paths, UUIDs, CJK); `sessionID` narrows to one session when non-empty. Queries shorter than three runes return no hits without error.
   - `SearchMessagesSemantic(ctx, embedding, limit)`: vec0 KNN query. Returns `ErrSemanticUnavailable` when no embedding index is configured.
   - `StoreEmbedding(ctx, messageID, embedding)`: persists an embedding for a message.
   - `UnembeddedMessages(ctx, limit)`: returns messages without embeddings, for the background worker to process.
@@ -38925,12 +39097,14 @@ Multi-client sessions need a unified store supporting conversation trees (branch
 
 - SQLite store path: `~/.meept/meept.db` (default).
 - FTS5 virtual table `session_messages_fts` with `porter unicode61` tokenizer, synced via AFTER INSERT/DELETE/UPDATE triggers.
+- FTS5 virtual table `session_messages_fts_trigram` with `trigram` tokenizer for substring search, keyed by `rowid = session_messages.id`, synced via AFTER INSERT/DELETE/UPDATE triggers and backfilled on open (batched, idempotent).
 - vec0 virtual table `session_message_vectors` (768-dim default), populated by the background worker.
 
 ## Edge Cases
 
 - vec0 extension missing: migration is non-fatal; semantic search returns `ErrSemanticUnavailable`. Keyword FTS search still works.
 - FTS backfill: existing rows are batched into the FTS table (500 rows per batch) on migration.
+- Trigram search: queries shorter than three characters (or whitespace-only) return no hits and no error; the trigram phrase match is exact case-insensitive substring, with a loose trigram-OR fallback when the phrase yields nothing. The 1-2 char case cannot be indexed by the trigram tokenizer.
 - MemoryStore (test/ephemeral): semantic methods return `ErrSemanticUnavailable`; keyword search uses substring matching.
 
 ## Per-session scratch directory (#137 follow-on)
@@ -39056,6 +39230,61 @@ The Flutter sessions list (`ui/flutter_ui/lib/features/sessions/sessions_list.da
 - `onDoubleTap` on a session tile activates chat (sets `tabActivationProvider = HomeTab.chat` and navigates to `/`), matching the TUI `enter` behavior.
 
 The `Session.archived` field on `ui/flutter_ui/lib/models/api_models.dart` is parsed from the API response's `archived` boolean.
+
+### Session export (`meept-session-v1`)
+
+`meept session export <session-id> [--out FILE|-]` writes one self-describing JSON
+document for a session. `--out FILE` writes atomically via temp file + rename;
+stdout is the default (`--out -` is equivalent). Surfaces:
+
+- RPC: `session.export {session_id} -> {json: "<document>"}` (unknown id errors).
+- HTTP: `GET /api/v1/sessions/{id}/export` returns the same document as
+  `application/json` with `Content-Disposition: attachment; filename="session-<id>.json"`
+  (404 for an unknown session).
+
+Document shape (`schema_version: 1`, `format: "meept-session-v1"`, `exported_at`
+in `migrate.IsoTime` format):
+
+```
+{ "schema_version": 1, "format": "meept-session-v1", "exported_at": "...",
+  "session": {<all Session JSON fields>},
+  "messages": [ {<all Message JSON fields>, "reasoning": "...",
+                 "tool_calls": [{"tool_call_id","name","arguments","result","seq"}]} ],
+  "lineage": {"parent_session_id","parent_kind","parent_message_id","children_ids":[]} }
+```
+
+Messages are ordered by id ascending (all entry types, including
+`tool_iteration`), `tool_calls` by `seq` ascending, and `children_ids` sorted;
+empty arrays marshal as `[]`. The export omits no message rows and never leaves
+the store (no daemon config or secret material is included).
+
+### Session import (`meept-session-v1`)
+
+`meept session import <file> [--id-policy new|preserve] [--json]` validates a
+meept-session-v1 document and imports it atomically (one transaction per
+session). `-` reads the document from stdin. Surfaces:
+
+- RPC: `session.import {json, id_policy} -> {session_id, imported, skipped, reason}`
+  (`id_policy` defaults to `new`; malformed documents and conflicts error).
+
+Validation rejects, with the offending JSON path in the error, bad
+format/`schema_version`, invalid roles, unknown `entry_type` values, negative or
+duplicate message ids, out-of-range/negative/cyclic `parent_id` chains (the
+graph must be a single rooted tree), non-dense `tool_calls[].seq` (must be
+`0..N-1` per message), and missing/empty `content` on message rows.
+
+Id policies:
+
+- `new` (default): mints a fresh session id and records the source session id
+  in `sessions.imported_session_id`; re-importing the same source session is a
+  reported skip (`{skipped: true, reason}`) with no writes.
+- `preserve`: keeps the source session id when it is free and errors when the
+  id is already taken.
+
+Message ids are remapped inside the transaction (parent links, tool calls
+`message_id`, `leaf_message_id`); lineage `parent_session_id`, `parent_kind` and
+`parent_message_id` are preserved verbatim while `children_ids` is derived and
+ignored.
 
 ---
 
@@ -41942,7 +42171,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
 - **Changes panel (gui-rail-shell TUI-C3 / leaf 05-03)** (`internal/tui/change_card.go`, `changes.go`, `panel.go`): `ctrl+d` opens the context panel on its changes tab (unhiding the panel first, and saying `context panel needs 120 columns` under the 120-column breakpoint), listing the session's staged changes as GUI-C4 decision cards — one card per directory, each a bordered box with 1-cell padding: dim `file change` tag and age row, the question at `textPrimary` (wrapped, never truncated), a `why:` line behind a 2-cell border-coloured left rule, the recommendation in `secondary` when the data supports one (small, additive-only group), and option rows `A approve all` / `B review one by one` with the recommendation marked `apply`. A destructive accept takes two keystrokes — `a` arms the option, `enter` activates it — so `enter` alone never accepts anything. Option `A` accepts every change the card owns through the same `changes.accept` path the HTTP/Flutter surfaces use; option `B` opens a per-file list (`j`/`k` move, `a` accept, `r` reject, `esc` back). `j`/`k` move between cards and `esc` releases focus. After a resolve the card disappears and the status chip count drops, because one `changes.list` fetch feeds both. The older pending-changes modal is gone. Zero changes renders the literal `nothing pending.` See [change review](change-review.md).
 - **ACP permission relay modal** (`internal/tui/acp_permission.go`, acp-human-permission-relay leaf 04): when the daemon's human relay publishes `acp.permission.requested` (permission_mode "human" or decision-lane escalation), the TUI opens a modal showing agent id, session id, bounded summary, created time, and request id. Keys reuse the destructive-confirm precedent's vocabulary — `y` allow, `a` always (acp-always-allow leaf 02: resolves decision `always`, echoing the agent's own `allow_always` option; the modal footer advertises `[a] always` ONLY when the pending head carries an `allow_always`-kind option in the frame's additive `options` key, otherwise the 3-key footer stays), `n` deny, `esc` dismiss without answering (the request stays pending and the daemon's `relay_timeout` fails it closed). No new global keybinding, so the palette manifest (`gui_inventory.json`) and parity test are untouched. `y`/`a`/`n` answer via RPC `acp.permissions.resolve`; the modal auto-dismisses (or walks to the next queued head, FIFO) when the `acp.permission.resolved` frame lands — including when another client (GUI/CLI) or the timeout answered it — and toasts the decision. A failed resolve keeps the modal open and allows retry (press `y`/`n` again). Pending count line "acp perms: N pending" shows in the modal footer while open and in the status bar after an esc-dismiss.
 - **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting.
-- **Sessions view** (`internal/tui/models/sessions.go`): list sessions, switch, delete. Press `f` to open global search. Origin filter + grouping (session-origin-views C4): `o` cycles the origin filter `all -> human -> voice -> employee -> agent -> other` (default `human` = origins `tui`/`cli`/`gui`; `other` is the client-side complement — an unfiltered fetch with the known origins dropped, so legacy `''` rows and any future origin value land there instead of vanishing). `g` cycles the tree group mode `project -> employee -> agent` (project buckets from `project_id`/`project_path`/`unbound`; employee from `employee_id` with an `unassigned` catch-all; agent fans a session out under every id in its `agents` array). Each bucket shows the newest 20 sessions; the remainder collapses into a `show more (N)` row that `Enter`/`Right` extends by another 20 per press (per-bucket caps, reset on refresh, no refetch — the full filtered list is cached). The header carries a lowercase `filter: <mode>  group: <mode>` readout. The explicit human/voice/employee/agent modes are server-side: the fetch sends `session.list` `origin_any` (`ListSessionsFiltered`); `all`/`other` fetch unfiltered. Keys are overridable via `keybindings.sessions.origin_filter` / `keybindings.sessions.group_mode` in `~/.meept/client.json5` (defaults `o`/`g`).
+- **Sessions view** (`internal/tui/models/sessions.go`): list sessions, switch, delete. Press `f` to open global search. Press `t` fetches the dispatch trace and the session lineage summary (`session.lineage`); the detail pane shows a `parent:` row (parent id + link kind) when `parent_session_id` is set and a `children:` summary after a lineage fetch. Origin filter + grouping (session-origin-views C4): `o` cycles the origin filter `all -> human -> voice -> employee -> agent -> other` (default `human` = origins `tui`/`cli`/`gui`; `other` is the client-side complement — an unfiltered fetch with the known origins dropped, so legacy `''` rows and any future origin value land there instead of vanishing). `g` cycles the tree group mode `project -> employee -> agent` (project buckets from `project_id`/`project_path`/`unbound`; employee from `employee_id` with an `unassigned` catch-all; agent fans a session out under every id in its `agents` array). Each bucket shows the newest 20 sessions; the remainder collapses into a `show more (N)` row that `Enter`/`Right` extends by another 20 per press (per-bucket caps, reset on refresh, no refetch — the full filtered list is cached). The header carries a lowercase `filter: <mode>  group: <mode>` readout. The explicit human/voice/employee/agent modes are server-side: the fetch sends `session.list` `origin_any` (`ListSessionsFiltered`); `all`/`other` fetch unfiltered. Keys are overridable via `keybindings.sessions.origin_filter` / `keybindings.sessions.group_mode` in `~/.meept/client.json5` (defaults `o`/`g`).
 - **Search view** (`internal/tui/models/search.go`): debounced semantic search (250ms) across all scopes. Scope cycling via `tab`, navigate via `up`/`down`/`j`/`k`, open via `enter`, close via `esc`.
 - **Tasks view** (`internal/tui/models/tasks.go`): three modes cycled with `tab` — tasks, scheduled jobs, lineage (`t` toggles lineage). Each mode has its own column set; switching modes reinstalls the columns and re-renders the cached rows together. Rows are only ever written for the mode that is displayed, so a fetch that lands after a mode switch is ignored.
 - **Table rendering** (`internal/tui/models/*.go`, `internal/tui/agents_panel.go`): every table is sized on both axes through `internal/tui/tableutil.Size` and its rows written through `tableutil.SetRows`. Two failures come from skipping that: a table given only a height keeps a zero-width viewport and renders a header over an empty body, and a row with more cells than the column list panics (`index out of range`) inside `bubbles/table`. Changing columns must clear the rows first (`SetColumns` re-renders them) and repopulate from cache afterwards, or every terminal resize blanks the table.
@@ -46075,8 +46304,13 @@ meept session attach <session-id>
 
 # Inspect
 meept session get <session-id>
+meept session lineage <session-id>          # ancestors + children
+meept session lineage <session-id> --json   # SessionRef arrays as JSON
 meept session messages <session-id>
 meept session trace <session-id>
+meept session export <session-id>            # meept-session-v1 JSON to stdout
+meept session export <session-id> --out FILE # atomic file write (temp + rename)
+meept session import <file> [--id-policy new|preserve] [--json] # validated, idempotent import
 
 # Thread management within a session (see also: meept thread)
 meept session needs-attention
@@ -46477,7 +46711,7 @@ Verified against the binary. Run `meept <command> --help` for flags.
 | `meept routing` | by-model, recent | Inspect model routing decisions |
 | `meept runtime` | restart, start, status, stop | Local LLM runtime processes |
 | `meept selfimprove` | analyze, apply, detect, full-cycle, generate-fixes, reject, status, validate | Self-improvement cycle |
-| `meept session` | attach, create, delete, detach, get, list, messages, needs-attention, trace | Chat sessions (alias: `sessions`) |
+| `meept session` | attach, create, delete, detach, get, lineage, list, messages, needs-attention, trace | Chat sessions (alias: `sessions`) |
 | `meept shadow` | adapters, examples, export, export-db, status | Shadow training |
 | `meept skills` | archive, evolve, gaps, history, list, restore, run, show, stats | Skill system + closed-loop evolution (wiki layer + trace store; no new verbs — see docs/workflows/skills.md) |
 | `meept status` | — | Platform health |
@@ -70555,6 +70789,7 @@ Package config provides configuration loading and validation for meept.
 - [func NormalizeRefusalSupervisorDefaults\(r \*RefusalSupervisorConfig\)](<#NormalizeRefusalSupervisorDefaults>)
 - [func NormalizeRuntimeDefaults\(rc \*RuntimeConfig\)](<#NormalizeRuntimeDefaults>)
 - [func NormalizeSemanticCacheDefaults\(sc \*SemanticCacheConfig\)](<#NormalizeSemanticCacheDefaults>)
+- [func NormalizeSessionAgingDefaults\(a \*AgingConfig\)](<#NormalizeSessionAgingDefaults>)
 - [func NormalizeSessionsAutoProject\(s \*SessionConfig\)](<#NormalizeSessionsAutoProject>)
 - [func NormalizeTierPolicyDefaults\(tp \*TierPolicyConfig\)](<#NormalizeTierPolicyDefaults>)
 - [func NormalizeUnapprovedCallerAllowedTools\(v \*VoiceConfig\)](<#NormalizeUnapprovedCallerAllowedTools>)
@@ -70573,6 +70808,7 @@ Package config provides configuration loading and validation for meept.
 - [func UnmarshalJSON5\(data \[\]byte, v any\) error](<#UnmarshalJSON5>)
 - [func ValidateMainConfigJSON5\(content string\) error](<#ValidateMainConfigJSON5>)
 - [func ValidateRefusalSupervisor\(r \*RefusalSupervisorConfig\) error](<#ValidateRefusalSupervisor>)
+- [func ValidateSessionAging\(s \*SessionConfig\) error](<#ValidateSessionAging>)
 - [func ValidateSessionsAutoProject\(s \*SessionConfig\) error](<#ValidateSessionsAutoProject>)
 - [func ValidateVoiceOmni\(v \*VoiceConfig\) error](<#ValidateVoiceOmni>)
 - [func WriteMainConfigAtomic\(content string\) \(string, error\)](<#WriteMainConfigAtomic>)
@@ -70604,6 +70840,8 @@ Package config provides configuration loading and validation for meept.
   - [func \(c \*AgentToolsConfig\) Validate\(\) error](<#AgentToolsConfig.Validate>)
 - [type AgentWorkerPoolConfig](<#AgentWorkerPoolConfig>)
 - [type AgentsConfig](<#AgentsConfig>)
+- [type AgingConfig](<#AgingConfig>)
+  - [func \(a AgingConfig\) ResolveArchiveDir\(dataDir string\) string](<#AgingConfig.ResolveArchiveDir>)
 - [type AllowedModelRouteConfig](<#AllowedModelRouteConfig>)
 - [type AmbientExtractionConfig](<#AmbientExtractionConfig>)
 - [type AnalyticsConfig](<#AnalyticsConfig>)
@@ -71505,6 +71743,13 @@ NormalizeRuntimeDefaults fills safe defaults for [runtime](<https://pkg.go.dev/r
 
 NormalizeSemanticCacheDefaults clamps invalid semantic\-cache values to defaults at the load boundary \(llm\-serving\-tiers leaf 02\): non\-positive or \>= 1 threshold \-\> 0.95, non\-positive max\_entries \-\> 1024, negative ttl\_min \-\> 0 \(the wiring\-site mirror of llm.cache.default\_ttl\_min\). Leaf 03 \(wiring\-followups\-final\) adds the verify\-band clamp: verify\_floor at/above the \(post\-clamp\) threshold, or negative, is no band at all \-\> 0 \(disabled\). Idempotent on valid values; the tier stays disabled unless Enabled is true.
 
+<a name="NormalizeSessionAgingDefaults"></a>
+## func NormalizeSessionAgingDefaults
+
+	func NormalizeSessionAgingDefaults(a *AgingConfig)
+
+NormalizeSessionAgingDefaults restores zero\-valued aging knobs to their documented defaults at the load boundary \(an unset block stays inert because Enabled defaults false\).
+
 <a name="NormalizeSessionsAutoProject"></a>
 ## func NormalizeSessionsAutoProject
 
@@ -71634,6 +71879,13 @@ ValidateMainConfigJSON5 parses content as JSON5 and returns an error when it is 
 	func ValidateRefusalSupervisor(r *RefusalSupervisorConfig) error
 
 ValidateRefusalSupervisor rejects invalid refusal\_supervisor values at the load boundary \(C\-RS1/A1: an unknown value errors the load rather than silently mis\-routing a live judge call — the ValidateVoiceOmni enum posture\). Every error names the offending field so the operator can fix the exact key.
+
+<a name="ValidateSessionAging"></a>
+## func ValidateSessionAging
+
+	func ValidateSessionAging(s *SessionConfig) error
+
+ValidateSessionAging checks the \[session.aging\] block at the load boundary: non\-negative thresholds and grace\_days \< cold\_grace\_days.
 
 <a name="ValidateSessionsAutoProject"></a>
 ## func ValidateSessionsAutoProject
@@ -72257,6 +72509,43 @@ AgentsConfig holds agent configuration settings.
 	    // relies on the LLM intent classifier (with keyword-table fallback).
 	    CapabilityMatchEnabled bool `json:"capability_match_enabled" toml:"capability_match_enabled"`
 	}
+
+<a name="AgingConfig"></a>
+## type AgingConfig
+
+AgingConfig configures sessions.db time\-series aging \(session\-fidelity C\-H3 / master GC10\). Defaults: enabled=false, grace\_days=45, cold\_grace\_days=365, archive\_dir="" \(= \<data\_dir\>/archive\), search\_archives=false, auto\_thaw=true, interval\_hours=24.
+
+	type AgingConfig struct {
+	    // Enabled turns on the periodic rollover maintenance ticker. Even when
+	    // false, boot recovery runs and the ArchivedStore facade serves archived
+	    // sessions.
+	    Enabled bool `json:"enabled" toml:"enabled"`
+	    // GraceDays is the minimum age for an already soft-archived session to
+	    // become rollover-eligible.
+	    GraceDays int `json:"grace_days" toml:"grace_days"`
+	    // ColdGraceDays is the age ceiling after which any eligible session
+	    // (archived or not) is rolled over.
+	    ColdGraceDays int `json:"cold_grace_days" toml:"cold_grace_days"`
+	    // ArchiveDir is the monthly archive directory; empty means
+	    // <data_dir>/archive resolved at boot wiring.
+	    ArchiveDir string `json:"archive_dir" toml:"archive_dir"`
+	    // SearchArchives makes archive fan-out the default for search when the
+	    // caller does not pass an explicit include_archives override.
+	    SearchArchives bool `json:"search_archives" toml:"search_archives"`
+	    // AutoThaw transparently moves an archive-resident session back into hot
+	    // storage on message reads. When false, message reads return
+	    // ErrArchivedReadOnly.
+	    AutoThaw bool `json:"auto_thaw" toml:"auto_thaw"`
+	    // IntervalHours is the maintenance ticker period in hours.
+	    IntervalHours int `json:"interval_hours" toml:"interval_hours"`
+	}
+
+<a name="AgingConfig.ResolveArchiveDir"></a>
+### func \(AgingConfig\) ResolveArchiveDir
+
+	func (a AgingConfig) ResolveArchiveDir(dataDir string) string
+
+ResolveArchiveDir returns the configured archive directory, defaulting to \<dataDir\>/archive when archive\_dir is empty.
 
 <a name="AllowedModelRouteConfig"></a>
 ## type AllowedModelRouteConfig
@@ -77144,6 +77433,11 @@ SessionConfig holds session persistence and branching settings.
 	    // the exact population this feature serves (proposal §2.1). Empty
 	    // falls back to the same daemon-home default at boot wiring.
 	    AutoProjectRoot string `json:"auto_project_root" toml:"auto_project_root"`
+	
+	    // Aging configures time-series aging of sessions.db into monthly archive
+	    // files (session-fidelity C-H3 / master GC10). Opt-in: enabled defaults
+	    // false.
+	    Aging AgingConfig `json:"aging" toml:"aging"`
 	}
 
 <a name="SessionDriftConfig"></a>
@@ -81981,6 +82275,14 @@ BlockPersist is one completed block handed to the persistence sink \(context\-en
 	    BlockText string
 	    FromMsgID int64
 	    ToMsgID   int64
+	    // C-G4 compaction outcome telemetry (session-fidelity 07/04): carried
+	    // from the summarize call into the persisted compaction entry JSON.
+	    Attempt      int
+	    FallbackUsed bool
+	    TokensBefore int
+	    TokensAfter  int
+	    SummaryModel string
+	    Failures     []string
 	}
 
 <a name="Budget"></a>
@@ -83403,6 +83705,15 @@ CommandScoreResult is the parsed answer for one command\-safety score question \
 	    SummaryContent string
 	    FileOps        *FileOperationSet
 	    SplitTurn      bool
+	    // C-G4 compaction outcome telemetry (session-fidelity 07/04): Attempt is
+	    // the number of summarizer calls made, FallbackUsed marks a fallback
+	    // path (split-turn failure → single summary, or turn-prefix raw-text
+	    // fallback), SummaryModel is the model named by the successful summary
+	    // response, and Failures lists the failed attempts' errors.
+	    Attempt      int
+	    FallbackUsed bool
+	    SummaryModel string
+	    Failures     []string
 	}
 
 <a name="CompactorConfig"></a>
@@ -102826,6 +103137,7 @@ Response: `{"status": "queued"}`
 | POST | `/api/v1/sessions/{id}/fork` | Fork a session from a specific message |
 | GET | `/api/v1/sessions/{id}/tree` | Get session tree structure |
 | GET | `/api/v1/sessions/{id}/lineage` | Get session ancestors + children (`SessionRef` arrays) |
+| GET | `/api/v1/sessions/{id}/export` | Export session as a `meept-session-v1` JSON attachment (`session-<id>.json`; 404 unknown) |
 | GET | `/api/v1/sessions/{id}/messages` | Get session messages (query params: `offset`, `limit`) |
 | POST | `/api/v1/sessions/{id}/compact` | Trigger compaction on a session |
 | GET | `/api/v1/sessions/{id}/designation` | Get a session's designation status |
@@ -103325,6 +103637,8 @@ curl -X POST http://localhost:8081/api/v1/search \
   -d '{"query": "auth middleware", "types": ["memory", "tasks"], "limit": 20}'
 ```
 Response: `{"results": [...], "count": N}`
+
+Add `"mode": "substring"` to either search endpoint body to run the FTS5 trigram substring index over session messages (mid-word identifiers, paths, UUIDs, CJK) instead of the default porter word search. Queries shorter than 3 characters return no hits without error.
 
 ### Notifications
 

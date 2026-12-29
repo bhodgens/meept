@@ -83,6 +83,10 @@ func (c *Components) registerGoalLoopFor(w *goalLoopWiring, ctx context.Context,
 		modeResolver = c.ACPManager.EffectivePermissionMode
 	}
 	empExecutor, refuse := employeeBotExecutor(emp, w.executor, specSrc, globalMode, acpEmployeeLoopResolver(c.AgentRegistry), turnAudit, c.Logger, modeResolver)
+	// C-D3: acp-backed executors write provider_reported llm_calls rows
+	// from metrics.db; wire the daemon store onto the adapter (no-op for
+	// the local lane, nil-safe).
+	empExecutor = wireACPEmployeeMetricsStore(empExecutor, c.MetricsStore)
 	if refuse {
 		// employeeBotExecutor already logged the refusal at
 		// ERROR; the employee keeps the pre-fix posture (no

@@ -393,3 +393,71 @@ func TestGateShadowV2V1Compat(t *testing.T) {
 		t.Fatalf("Export v1 dpo: %v", err)
 	}
 }
+
+// TestGateShadowOpenAIExportPreservesLastAssistantFidelity pins the openai
+// exporter's last-assistant replacement path: when getBestResponse differs
+// from the final assistant message's content, the rewritten message keeps the
+// v2 fidelity fields (reasoning / tool_calls / toolset_hash).
+func TestGateShadowOpenAIExportPreservesLastAssistantFidelity(t *testing.T) {
+	store := newGateShadowStore(t)
+	ctx := context.Background()
+	rec := &ShadowRecord{
+		ID:             "rec-v2-openai",
+		CreatedAt:      time.Now().UTC(),
+		ConversationID: "conv-v2-openai",
+		Messages:       gateShadowDecodeMessages(t, gateShadowV2MessagesJSON()),
+		StudentModel:   "student-model",
+		StudentContent: "done, cleaned /tmp/x",
+		TeacherModel:   "teacher-model",
+		TeacherContent: "teacher preferred answer",
+		QualityScore:   0.9,
+		Preference:     PreferenceTeacher,
+		Domain:         DomainGeneral,
+		TaskType:       TaskTypeToolUse,
+		IsHighQuality:  true,
+	}
+	if err := store.SaveRecord(ctx, rec); err != nil {
+		t.Fatalf("SaveRecord: %v", err)
+	}
+	outDir := t.TempDir()
+	path := filepath.Join(outDir, "gate-openai.jsonl")
+	exp := newGateExporter(store, outDir)
+	res, err := exp.Export(ctx, ExportOptions{Format: FormatOpenAI, OutputPath: path})
+	if err != nil {
+		t.Fatalf("Export openai: %v", err)
+	}
+	if res.RecordsExported != 1 {
+		t.Fatalf("openai records exported = %d, want 1", res.RecordsExported)
+	}
+	lines := readExportLines(t, path)
+	if len(lines) != 1 {
+		t.Fatalf("openai lines = %d, want 1", len(lines))
+	}
+	var entry map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
+		t.Fatalf("decode openai row: %v", err)
+	}
+	msgs, ok := entry["messages"].([]any)
+	if !ok || len(msgs) != 2 {
+		t.Fatalf("openai messages = %v, want 2 entries", entry["messages"])
+	}
+	last, ok := msgs[len(msgs)-1].(map[string]any)
+	if !ok {
+		t.Fatalf("openai last message is %T, want object", msgs[len(msgs)-1])
+	}
+	if last["role"] != RoleAssistant {
+		t.Errorf("openai last role = %v, want assistant", last["role"])
+	}
+	if last["content"] != "teacher preferred answer" {
+		t.Errorf("openai last content = %v, want teacher preferred answer", last["content"])
+	}
+	if got, _ := last["reasoning"].(string); got != "think step: list then remove" {
+		t.Errorf("openai last reasoning = %v, want preserved fidelity reasoning", last["reasoning"])
+	}
+	if calls, ok := last["tool_calls"].([]any); !ok || len(calls) != 2 {
+		t.Errorf("openai last tool_calls = %v, want preserved structured array of 2", last["tool_calls"])
+	}
+	if got, _ := last["toolset_hash"].(string); got != gateShadowToolsetHash {
+		t.Errorf("openai last toolset_hash = %v, want %q", last["toolset_hash"], gateShadowToolsetHash)
+	}
+}

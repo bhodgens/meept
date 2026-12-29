@@ -42,8 +42,10 @@ class _GateStubClient extends SdkApiClient {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async =>
-      const [];
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async => const [];
 
   @override
   Future<Map<String, dynamic>> getUsageSession(String sessionId) async => {

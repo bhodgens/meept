@@ -48,8 +48,10 @@ class _StubClient extends SdkApiClient {
   int getMessagesPageCalls = 0;
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async =>
-      <Map<String, dynamic>>[];
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async => <Map<String, dynamic>>[];
 
   @override
   Future<Map<String, dynamic>> getDispatchTrace(String sessionId) async => {
@@ -2429,7 +2431,10 @@ class _SessionTasksClient extends _StubClient {
   final List<String?> queries = [];
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async {
     queries.add(sessionId);
     return bySession[sessionId] ?? const <Map<String, dynamic>>[];
   }
@@ -2453,7 +2458,10 @@ class _SeededTreeClient extends SdkApiClient {
   /// session come back, so the drawer's session-scoped fetch cannot leak
   /// another session's tasks in a test.
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async => [
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async => [
     for (final t in tasks)
       if (sessionId == null || t.isLinkedToSession(sessionId)) t.toJson(),
   ];

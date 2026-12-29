@@ -319,7 +319,11 @@ func (e *Exporter) exportOpenAI(ctx context.Context, writer *bufio.Writer, opts 
 		best := getBestResponse(record)
 		if n := len(record.Messages); n > 0 && record.Messages[n-1].Role == RoleAssistant {
 			if record.Messages[n-1].Content != best {
-				messages[n-1] = map[string]any{"role": RoleAssistant, "content": best}
+				// Preserve the v2 fidelity fields (reasoning / structured
+				// tool_calls / toolset_hash) while replacing only the content.
+				msg := record.Messages[n-1]
+				msg.Content = best
+				messages[n-1] = exportMessageMap(msg)
 			}
 		} else {
 			messages = append(messages, map[string]any{

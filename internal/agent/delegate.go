@@ -401,11 +401,33 @@ func (m *DelegateManager) ensureChildSessionRow(conversationID, agentID string) 
 	return true
 }
 
+// canonicalParentSessionID resolves a caller-supplied parent session id to
+// the canonical sessions-row id. Spawn/Resume callers may pass either the
+// session id or the conversation id (session_id vs conversation_id duality);
+// the lineage columns (sessions.parent_session_id,
+// child_descriptors.parent_session_id) must always name the primary session
+// row id. Looks up by id first, then by conversation_id; an unknown id falls
+// back to the input unchanged (a parent row may not exist yet).
+func (m *DelegateManager) canonicalParentSessionID(parentSessionID string) string {
+	if m.store == nil || parentSessionID == "" {
+		return parentSessionID
+	}
+	if sess := m.store.Get(parentSessionID); sess != nil {
+		return sess.ID
+	}
+	if sess := m.store.GetByConversationID(parentSessionID); sess != nil {
+		return sess.ID
+	}
+	return parentSessionID
+}
+
 // stampChildSessionParent stamps the delegate lineage link on a freshly
 // minted child session row (parentSessionID, kind "delegate", 0). Best-effort
 // and mint-only, matching ensureChildSessionRow's posture; both production
 // stores implement SetParent, and an older fake store without it simply keeps
-// the origin-only behavior.
+// the origin-only behavior. The parent id is canonicalized (conversation-id
+// callers resolve to the parent's session row id) so the lineage join never
+// points at a conv-* id.
 func (m *DelegateManager) stampChildSessionParent(conversationID, parentSessionID string) {
 	if m.store == nil || conversationID == "" || parentSessionID == "" {
 		return
@@ -416,9 +438,10 @@ func (m *DelegateManager) stampChildSessionParent(conversationID, parentSessionI
 	if !ok {
 		return
 	}
-	if err := setter.SetParent(context.Background(), conversationID, parentSessionID, session.ParentKindDelegate, 0); err != nil {
+	canonicalParent := m.canonicalParentSessionID(parentSessionID)
+	if err := setter.SetParent(context.Background(), conversationID, canonicalParent, session.ParentKindDelegate, 0); err != nil {
 		m.log().Debug("delegate: child session lineage stamp failed",
-			"conversation_id", conversationID, "parent_session_id", parentSessionID, "error", err)
+			"conversation_id", conversationID, "parent_session_id", canonicalParent, "error", err)
 	}
 }
 
@@ -672,6 +695,12 @@ func (m *DelegateManager) Spawn(ctx context.Context, req DelegateRequest, parent
 	childID := id.Generate("delegate-")
 	conversationID := id.Generate("delegate-")
 	now := time.Now()
+
+	// Canonicalize the parent id BEFORE the child row/descriptor are built:
+	// callers may pass the parent's conversation id (conv-*), but the
+	// lineage columns must name the parent session row id so GetChildren /
+	// GetAncestors joins resolve (session-fidelity C-E1).
+	parentSessionID = m.canonicalParentSessionID(parentSessionID)
 
 	// Agent-origin stamp (owner decision 2026-12-08): a spawn/fork child
 	// runs in a DEDICATED conversation (delegate-*), so its backing

@@ -462,3 +462,70 @@ func TestLeaseCompactionServiceRefusesDuringTurn(t *testing.T) {
 		t.Fatalf("compaction lease still held after CompactSession: holder=%q ok=%v err=%v", holder, ok, lerr)
 	}
 }
+
+// TestSessionServiceList_EndReasonFilter pins ListSessionsRequest.EndReason:
+// absent = ALL rows; a set enum value narrows to an exact end_reason match
+// (consistent with RPC session.list); unknown values are rejected.
+func TestSessionServiceList_EndReasonFilter(t *testing.T) {
+	ctx := context.Background()
+	store := session.NewMemoryStore(slog.New(slog.DiscardHandler))
+	svc := NewSessionService(store)
+
+	mk := func(name string) *session.Session {
+		sess, err := svc.CreateSession(ctx, CreateSessionRequest{Name: name})
+		if err != nil {
+			t.Fatalf("CreateSession %s: %v", name, err)
+		}
+		if err := store.SaveMessages(sess.ID, []session.Message{
+			{Role: "assistant", Content: "ok", EntryType: "message", BranchID: "main"},
+		}); err != nil {
+			t.Fatalf("SaveMessages(%s): %v", name, err)
+		}
+		return sess
+	}
+	archived := mk("end-archived")
+	closed := mk("end-closed")
+	mk("end-open")
+	if err := store.SetEndReason(ctx, archived.ID, session.EndReasonArchive); err != nil {
+		t.Fatalf("SetEndReason(archive): %v", err)
+	}
+	if err := store.SetEndReason(ctx, closed.ID, session.EndReasonCLIClose); err != nil {
+		t.Fatalf("SetEndReason(cli_close): %v", err)
+	}
+
+	names := func(rows []*session.Session) map[string]bool {
+		out := map[string]bool{}
+		for _, r := range rows {
+			out[r.Name] = true
+		}
+		return out
+	}
+
+	all, err := svc.List(ctx, ListSessionsRequest{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if got := names(all); !got["end-archived"] || !got["end-closed"] || !got["end-open"] {
+		t.Errorf("absent EndReason must list ALL, got %v", got)
+	}
+
+	gotArchive, err := svc.List(ctx, ListSessionsRequest{EndReason: session.EndReasonArchive})
+	if err != nil {
+		t.Fatalf("List end_reason=archive: %v", err)
+	}
+	if got := names(gotArchive); len(got) != 1 || !got["end-archived"] {
+		t.Errorf("EndReason=archive = %v, want only end-archived", got)
+	}
+
+	gotClosed, err := svc.List(ctx, ListSessionsRequest{EndReason: session.EndReasonCLIClose})
+	if err != nil {
+		t.Fatalf("List end_reason=cli_close: %v", err)
+	}
+	if got := names(gotClosed); len(got) != 1 || !got["end-closed"] {
+		t.Errorf("EndReason=cli_close = %v, want only end-closed", got)
+	}
+
+	if _, err := svc.List(ctx, ListSessionsRequest{EndReason: "nonsense"}); err == nil {
+		t.Fatal("List with an unknown end_reason returned nil error, want validation error")
+	}
+}

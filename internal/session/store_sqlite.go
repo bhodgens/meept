@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/migrate"
@@ -263,6 +264,13 @@ func (s *SQLiteStore) migrate() error {
 	// TEXT NOT NULL DEFAULT '' column; legacy rows default to '' (open /
 	// unknown) and existing close paths write the enum value.
 	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN end_reason TEXT NOT NULL DEFAULT ''", "end_reason")
+	// Import source-session id (session-fidelity C-G6 / master GC9): the
+	// source session id for idempotent re-import detection. Additive TEXT
+	// NOT NULL DEFAULT '' back-fills legacy rows as "not imported". The
+	// index is non-unique on purpose: under id-policy new a fork may import
+	// the same source session more than once into different ids.
+	s.migrationAddColumn("ALTER TABLE sessions ADD COLUMN imported_session_id TEXT NOT NULL DEFAULT ''", "imported_session_id")
+	s.migrationCreateIndex("CREATE INDEX IF NOT EXISTS idx_sessions_imported_session_id ON sessions(imported_session_id)", "idx_sessions_imported_session_id")
 	if err := s.migrationBackfillOrigin(); err != nil {
 		return fmt.Errorf("failed to backfill session origins: %w", err)
 	}
@@ -399,6 +407,39 @@ func (s *SQLiteStore) migrate() error {
 	if err := s.backfillFTS(); err != nil {
 		// Non-fatal: FTS may be unavailable on some SQLite builds.
 		s.logger.Warn("FTS backfill skipped", "error", err)
+	}
+
+	// FTS5 trigram mirror for substring search (session-fidelity C-G3).
+	// tokenize='trigram' indexes every 3-rune window, so mid-word
+	// identifiers, file paths, UUIDs and CJK text match by substring. The
+	// table carries content only and keys rows by rowid = session_messages.id;
+	// the triggers mirror INSERT/UPDATE/DELETE and the open-time backfill
+	// repairs rows written before the index existed.
+	trigramSchema := `
+	CREATE VIRTUAL TABLE IF NOT EXISTS session_messages_fts_trigram USING fts5(
+		content,
+		tokenize = 'trigram'
+	);
+
+	CREATE TRIGGER IF NOT EXISTS session_messages_ai_fts_trigram AFTER INSERT ON session_messages BEGIN
+		INSERT INTO session_messages_fts_trigram(rowid, content)
+		VALUES (new.id, new.content);
+	END;
+	CREATE TRIGGER IF NOT EXISTS session_messages_ad_fts_trigram AFTER DELETE ON session_messages BEGIN
+		DELETE FROM session_messages_fts_trigram WHERE rowid = old.id;
+	END;
+	CREATE TRIGGER IF NOT EXISTS session_messages_au_fts_trigram AFTER UPDATE ON session_messages BEGIN
+		DELETE FROM session_messages_fts_trigram WHERE rowid = old.id;
+		INSERT INTO session_messages_fts_trigram(rowid, content)
+		VALUES (new.id, new.content);
+	END;
+	`
+	if _, err := s.db.Exec(trigramSchema); err != nil {
+		return fmt.Errorf("failed to create session_messages_fts_trigram: %w", err)
+	}
+	if err := s.backfillTrigramFTS(); err != nil {
+		// Non-fatal, mirroring the porter FTS backfill above.
+		s.logger.Warn("trigram FTS backfill skipped", "error", err)
 	}
 
 	// Create session_threads table for thread-based context partitioning.
@@ -3141,17 +3182,30 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 // InsertCompaction inserts a compaction entry that replaces the given compressed IDs.
 // The summary content is stored as JSON with the compressed_ids included.
 func (s *SQLiteStore) InsertCompaction(sessionID string, parentID int64, summary string, compressedIDs []int64) (int64, error) {
+	return s.InsertCompactionContent(sessionID, parentID, CompactionContent{
+		Summary:       summary,
+		CompressedIDs: compressedIDs,
+	})
+}
+
+// InsertCompactionContent inserts a compaction entry whose JSON content
+// carries the full CompactionContent, including the C-G4 outcome telemetry
+// fields. InsertCompaction is the legacy convenience wrapper over this writer.
+func (s *SQLiteStore) InsertCompactionContent(sessionID string, parentID int64, content CompactionContent) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Build JSON content
-	content := CompactionContent{
-		Summary:       summary,
-		CompressedIDs: compressedIDs,
-	}
+	content = normalizeCompactionContent(content)
 	contentJSON, err := json.Marshal(content)
 	if err != nil {
 		return 0, fmt.Errorf("failed to marshal compaction content: %w", err)
+	}
+
+	// parent_id is a self-FK; 0/negative means "no parent" and must insert
+	// NULL rather than a dangling message id (FK enforcement rejects 0).
+	var parentArg any
+	if parentID > 0 {
+		parentArg = parentID
 	}
 
 	result, err := s.db.Exec(`
@@ -3160,7 +3214,7 @@ func (s *SQLiteStore) InsertCompaction(sessionID string, parentID int64, summary
 		sessionID,
 		string(contentJSON),
 		messageTimestamp(time.Now()),
-		parentID,
+		parentArg,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return 0, fmt.Errorf("failed to insert compaction: %w", err)
@@ -3175,9 +3229,75 @@ func (s *SQLiteStore) InsertCompaction(sessionID string, parentID int64, summary
 		"id", id,
 		"session_id", sessionID,
 		"parent_id", parentID,
-		"compressed_count", len(compressedIDs),
+		"compressed_count", len(content.CompressedIDs),
+		"attempt", content.Attempt,
+		"fallback_used", content.FallbackUsed,
 	)
 	return id, nil
+}
+
+// InsertCompactionContent mirrors SQLiteStore.InsertCompactionContent for the
+// in-memory store: the compaction message content carries the full
+// CompactionContent JSON including the C-G4 telemetry fields.
+func (s *MemoryStore) InsertCompactionContent(sessionID string, parentID int64, content CompactionContent) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, exists := s.sessions[sessionID]; !exists {
+		return 0, fmt.Errorf("session not found: %s", sessionID)
+	}
+
+	content = normalizeCompactionContent(content)
+	contentJSON, err := json.Marshal(content)
+	if err != nil {
+		return 0, fmt.Errorf("failed to marshal compaction content: %w", err)
+	}
+
+	existing := s.messages[sessionID]
+	newID := int64(len(existing) + 1)
+	var parentIDPtr *int64
+	if parentID > 0 {
+		parentIDCopy := parentID
+		parentIDPtr = &parentIDCopy
+	}
+
+	msg := Message{
+		ID:        newID,
+		SessionID: sessionID,
+		ParentID:  parentIDPtr,
+		Role:      "system",
+		Content:   string(contentJSON),
+		Timestamp: time.Now().UTC(),
+		EntryType: "compaction",
+		BranchID:  BranchMain,
+	}
+	s.messages[sessionID] = append(existing, msg)
+
+	s.logger.Info("Compaction entry inserted (memory)",
+		"id", newID,
+		"session_id", sessionID,
+		"parent_id", parentID,
+		"compressed_count", len(content.CompressedIDs),
+		"attempt", content.Attempt,
+		"fallback_used", content.FallbackUsed,
+	)
+	return newID, nil
+}
+
+// normalizeCompactionContent clamps telemetry counters to non-negative
+// values: token counts are compressor estimates, and the C-G4 contract is
+// "never negative" (unavailable side = 0).
+func normalizeCompactionContent(content CompactionContent) CompactionContent {
+	if content.Attempt < 0 {
+		content.Attempt = 0
+	}
+	if content.TokensBefore < 0 {
+		content.TokensBefore = 0
+	}
+	if content.TokensAfter < 0 {
+		content.TokensAfter = 0
+	}
+	return content
 }
 
 // CompactionEntry represents a stored compaction event.
@@ -3191,9 +3311,21 @@ type CompactionEntry struct {
 }
 
 // CompactionContent represents the JSON content of a compaction entry.
+// Summary and CompressedIDs are the legacy fields; the remaining fields are
+// the C-G4 compaction outcome telemetry (session-fidelity plan 07/04):
+// Attempt is the number of summarization attempts made, FallbackUsed marks a
+// fallback summarization path, TokensBefore/TokensAfter are compressor token
+// estimates (0 when unavailable, never negative), SummaryModel names the
+// model that produced the summary, and Failures lists failed attempt errors.
 type CompactionContent struct {
-	Summary       string  `json:"summary"`
-	CompressedIDs []int64 `json:"compressed_ids"`
+	Summary       string   `json:"summary"`
+	CompressedIDs []int64  `json:"compressed_ids"`
+	Attempt       int      `json:"attempt"`
+	FallbackUsed  bool     `json:"fallback_used"`
+	TokensBefore  int      `json:"tokens_before"`
+	TokensAfter   int      `json:"tokens_after"`
+	SummaryModel  string   `json:"summary_model"`
+	Failures      []string `json:"failures"`
 }
 
 // ReparentAfterCompaction re-parents all messages whose parent_id is afterID
@@ -3504,6 +3636,201 @@ func (s *SQLiteStore) backfillFTS() error {
 			return nil
 		}
 	}
+}
+
+// backfillTrigramFTS populates session_messages_fts_trigram for rows inserted
+// before the trigram triggers existed. Idempotent: only rows missing from the
+// mirror (by rowid = session_messages.id) are inserted, batched to bound lock
+// contention.
+func (s *SQLiteStore) backfillTrigramFTS() error {
+	const batchSize = 500
+	type row struct {
+		id      int64
+		content string
+	}
+	for {
+		var batch []row
+		q := `SELECT sm.id, sm.content
+		      FROM session_messages sm
+		      WHERE NOT EXISTS (
+		          SELECT 1 FROM session_messages_fts_trigram fts WHERE fts.rowid = sm.id
+		      )
+		      ORDER BY sm.id LIMIT ?`
+		rs, err := s.db.Query(q, batchSize)
+		if err != nil {
+			return fmt.Errorf("query unindexed trigram messages: %w", err)
+		}
+		scanErr := func() error {
+			defer rs.Close()
+			for rs.Next() {
+				var r row
+				if err := rs.Scan(&r.id, &r.content); err != nil {
+					return fmt.Errorf("scan unindexed trigram row: %w", err)
+				}
+				batch = append(batch, r)
+			}
+			if err := rs.Err(); err != nil {
+				return fmt.Errorf("iterate unindexed trigram rows: %w", err)
+			}
+			return nil
+		}()
+		if scanErr != nil {
+			return scanErr
+		}
+		if len(batch) == 0 {
+			return nil
+		}
+		tx, err := s.db.Begin()
+		if err != nil {
+			return fmt.Errorf("begin trigram fts backfill tx: %w", err)
+		}
+		committed := false
+		defer func() {
+			if committed {
+				return
+			}
+			if rErr := tx.Rollback(); rErr != nil && !errors.Is(rErr, sql.ErrTxDone) {
+				s.logger.Debug("trigram fts backfill rollback error", "error", rErr)
+			}
+		}()
+		stmt, err := tx.Prepare(`INSERT INTO session_messages_fts_trigram(rowid, content) VALUES (?, ?)`)
+		if err != nil {
+			return fmt.Errorf("prepare trigram fts insert: %w", err)
+		}
+		insertErr := func() error {
+			defer stmt.Close()
+			for _, r := range batch {
+				if _, err := stmt.Exec(r.id, r.content); err != nil {
+					return fmt.Errorf("insert trigram fts row %d: %w", r.id, err)
+				}
+			}
+			return nil
+		}()
+		if insertErr != nil {
+			return insertErr
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit trigram fts backfill tx: %w", err)
+		}
+		committed = true
+		if len(batch) < batchSize {
+			return nil
+		}
+	}
+}
+
+// SearchMessagesSubstring performs FTS5 trigram substring search over
+// session_messages, matching mid-word identifiers, paths, UUIDs and CJK text.
+// sessionID narrows the search to one session when non-empty. Queries shorter
+// than three runes (or whitespace-only) yield no hits and no error — the
+// trigram tokenizer cannot index fewer than three characters.
+//
+// The primary query is the needle quoted as a single FTS5 string literal
+// (trigram phrase match = exact case-insensitive substring). When that phrase
+// yields no rows, a trigram-OR fallback retries with the needle's individual
+// 3-rune windows so near-substring identifier queries still surface
+// candidates, ranked by bm25.
+func (s *SQLiteStore) SearchMessagesSubstring(ctx context.Context, query string, limit int, sessionID string) ([]MessageSearchResult, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if strings.TrimSpace(query) == "" || utf8.RuneCountInString(query) < 3 {
+		return nil, nil
+	}
+	// Quote the needle as a single FTS5 string literal, escaping embedded
+	// double quotes by doubling them, so query syntax characters never parse.
+	literal := `"` + strings.ReplaceAll(query, `"`, `""`) + `"`
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	run := func(match string) ([]MessageSearchResult, error) {
+		// Role scope matches MemoryStore.SearchMessagesSubstring and the
+		// word-search surfaces: only user/assistant conversation content is
+		// searchable (system/tool rows are excluded).
+		q := `
+	SELECT sm.id, sm.session_id, sm.role, sm.content, sm.timestamp,
+	       bm25(session_messages_fts_trigram) AS rank,
+	       snippet(session_messages_fts_trigram, 0, '<mark>', '</mark>', '...', 20) AS snip
+	FROM session_messages_fts_trigram fts
+	JOIN session_messages sm ON sm.id = fts.rowid
+	WHERE session_messages_fts_trigram MATCH ?
+	  AND sm.role IN ('user', 'assistant')`
+		args := []any{match}
+		if sessionID != "" {
+			q += ` AND sm.session_id = ?`
+			args = append(args, sessionID)
+		}
+		q += ` ORDER BY rank LIMIT ?`
+		args = append(args, limit)
+		rows, err := s.db.QueryContext(ctx, q, args...) //nolint:mutexio // mutex serializes sqlite connection access
+		if err != nil {
+			return nil, fmt.Errorf("SearchMessagesSubstring query: %w", err)
+		}
+		defer rows.Close()
+
+		var results []MessageSearchResult
+		for rows.Next() {
+			var r MessageSearchResult
+			var rank float64
+			if err := rows.Scan(&r.MessageID, &r.SessionID, &r.Role, &r.Content, &r.Timestamp, &rank, &r.Snippet); err != nil {
+				return nil, fmt.Errorf("scan SearchMessagesSubstring row: %w", err)
+			}
+			// bm25 returns negative scores where more-negative = better match;
+			// normalize to 0..1 the same way SearchMessages does.
+			rel := 1.0 - math.Exp(rank)
+			if rel < 0 {
+				rel = 0
+			}
+			r.Relevance = rel
+			results = append(results, r)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("iterate SearchMessagesSubstring rows: %w", err)
+		}
+		return results, nil
+	}
+
+	results, err := run(literal)
+	if err != nil {
+		return nil, err
+	}
+	if len(results) > 0 {
+		return results, nil
+	}
+	// Fuzzy fallback: when the exact phrase finds nothing, retry with the
+	// query's overlapping 3-rune windows joined by OR. This is a deliberate
+	// deviation from MemoryStore.SearchMessagesSubstring (plain exact
+	// substring containment): it can return rows that do NOT contain the full
+	// needle, only all/most of its trigrams. Kept because the gate
+	// TestGateTrigramSubstringSearch pins the fallback semantics. The role
+	// scope above applies to both the exact and the fallback query.
+	if orQuery := trigramOrQuery(query); orQuery != "" && orQuery != literal {
+		return run(orQuery)
+	}
+	return results, nil
+}
+
+// trigramOrQuery splits a query into its unique overlapping 3-rune windows and
+// joins them as quoted FTS5 tokens with OR. Used only as a loose fallback after
+// an exact trigram phrase match returns nothing. Returns "" when the query has
+// no complete 3-rune window.
+func trigramOrQuery(query string) string {
+	runes := []rune(query)
+	if len(runes) < 3 {
+		return ""
+	}
+	seen := make(map[string]struct{}, len(runes)-2)
+	parts := make([]string, 0, len(runes)-2)
+	for i := 0; i+3 <= len(runes); i++ {
+		w := string(runes[i : i+3])
+		key := strings.ToLower(w)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		parts = append(parts, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
+	}
+	return strings.Join(parts, " OR ")
 }
 
 // SearchMessages performs FTS5 keyword search over session_messages.

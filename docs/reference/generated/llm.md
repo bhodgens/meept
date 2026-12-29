@@ -3188,6 +3188,14 @@ BlockPersist is one completed block handed to the persistence sink \(context\-en
 	    BlockText string
 	    FromMsgID int64
 	    ToMsgID   int64
+	    // C-G4 compaction outcome telemetry (session-fidelity 07/04): carried
+	    // from the summarize call into the persisted compaction entry JSON.
+	    Attempt      int
+	    FallbackUsed bool
+	    TokensBefore int
+	    TokensAfter  int
+	    SummaryModel string
+	    Failures     []string
 	}
 
 <a name="Budget"></a>
@@ -4610,6 +4618,15 @@ CommandScoreResult is the parsed answer for one command\-safety score question \
 	    SummaryContent string
 	    FileOps        *FileOperationSet
 	    SplitTurn      bool
+	    // C-G4 compaction outcome telemetry (session-fidelity 07/04): Attempt is
+	    // the number of summarizer calls made, FallbackUsed marks a fallback
+	    // path (split-turn failure → single summary, or turn-prefix raw-text
+	    // fallback), SummaryModel is the model named by the successful summary
+	    // response, and Failures lists the failed attempts' errors.
+	    Attempt      int
+	    FallbackUsed bool
+	    SummaryModel string
+	    Failures     []string
 	}
 
 <a name="CompactorConfig"></a>

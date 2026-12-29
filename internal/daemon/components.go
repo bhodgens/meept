@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/bhodgens/meept/internal/acp"
 	"github.com/bhodgens/meept/internal/activity"
@@ -59,6 +60,7 @@ import (
 	"github.com/bhodgens/meept/internal/selfimprove"
 	"github.com/bhodgens/meept/internal/services"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/session/archive"
 	"github.com/bhodgens/meept/internal/shadow"
 	"github.com/bhodgens/meept/internal/skills"
 	"github.com/bhodgens/meept/internal/skills/lifecycle"
@@ -212,6 +214,26 @@ type Components struct {
 	ChatHandler    *agent.ChatHandler
 	StatusHandler  *StatusHandler
 	SessionStore   session.Store
+	// SessionHotStore is the underlying hot SQLite store when persistence is
+	// healthy (nil on the in-memory degraded fallback). SessionStore may be
+	// the archive.ArchivedStore facade wrapping it.
+	SessionHotStore session.Store
+	// SessionArchive is the sessions.db aging Manager (session-fidelity
+	// C-H3). Nil on the memory fallback or when the archive manager failed
+	// to construct; the maintenance ticker and session.rollover RPC no-op /
+	// report unconfigured when nil.
+	SessionArchive *archive.Manager
+	// SessionArchiveDir is the resolved archive directory (config
+	// session.aging.archive_dir, defaulting to <data_dir>/archive).
+	SessionArchiveDir string
+	// SessionAgingConfig is the resolved [session.aging] block.
+	SessionAgingConfig config.AgingConfig
+	// SessionAgingInterval overrides the ticker period in tests; zero means
+	// SessionAgingConfig.IntervalHours (default 24h).
+	SessionAgingInterval time.Duration
+	// SessionAgingTickerDone closes when the aging maintenance ticker exits
+	// (daemon Stop). Nil when the ticker was never started (aging disabled).
+	SessionAgingTickerDone chan struct{}
 	// DegradedPersistence is true when the durable SQLite session store
 	// failed to open at boot and daemon.allow_in_memory opted in to the
 	// in-memory fallback (HI-2, finding B). When set, every status

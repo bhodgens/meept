@@ -135,7 +135,7 @@ In-session review; stage exact files; commit; branch Integration Test Plan; docs
 | 01-session-parent-schema.md | COMPLETE | 1 | landed 0d373c35a |
 | 02-lineage-queries-wire.md | COMPLETE | 1 | landed 0d373c35a |
 | 03-task-link-normalization.md | COMPLETE | 1 | landed 0d373c35a |
-| 04-lineage-surfaces.md | PENDING | 0 | |
+| 04-lineage-surfaces.md | COMPLETE | 1 | landed on plan/session-fidelity |
 
 ## Execution Budgets
 
@@ -163,10 +163,10 @@ Test leaf: 00T-lineage-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F6a | parent columns + fork/delegate stamping + child_descriptors join | C-E1 | TestForkStampsParent, TestDelegateStampsParent, TestChildDescriptorJoin, TestBackfillForkLinks | n/a | PENDING |
-| F6b | lineage query helpers + RPC + wire + include_lineage | C-E2 | TestGetAncestorsCycleSafe, TestLineageRPCShape, TestTasksIncludeLineage, TestStepWireProvenance | n/a | PENDING |
-| F6c | canonical session_tasks + migration | C-E3 | TestDispatcherCanonicalLink, TestTaskLinkMigration, TestTaskLinkDedupe | n/a | PENDING |
-| F6d | CLI/GUI/TUI lineage surfaces | C-E4 | CLI test, Flutter widget tests | n/a | PENDING |
+| F6a | parent columns + fork/delegate stamping + child_descriptors join | C-E1 | TestForkStampsParent, TestDelegateStampsParent, TestChildDescriptorJoin, TestBackfillForkLinks | n/a | VALIDATED |
+| F6b | lineage query helpers + RPC + wire + include_lineage | C-E2 | TestGetAncestorsCycleSafe, TestLineageRPCShape, TestTasksIncludeLineage, TestStepWireProvenance | n/a | VALIDATED |
+| F6c | canonical session_tasks + migration | C-E3 | TestDispatcherCanonicalLink, TestTaskLinkMigration, TestTaskLinkDedupe | n/a | VALIDATED |
+| F6d | CLI/GUI/TUI lineage surfaces | C-E4 | CLI test, Flutter widget tests | n/a | VALIDATED |
 
 Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty at authoring).
 

@@ -398,6 +398,10 @@ type Store interface {
 	// Search operations
 	// SearchMessages performs FTS5 keyword search over session_messages.
 	SearchMessages(ctx context.Context, query string, limit int) ([]MessageSearchResult, error)
+	// SearchMessagesSubstring performs FTS5 trigram substring search over
+	// session_messages (mid-word identifiers, paths, CJK), optionally scoped
+	// to sessionID when non-empty.
+	SearchMessagesSubstring(ctx context.Context, query string, limit int, sessionID string) ([]MessageSearchResult, error)
 	// SearchMessagesSemantic performs vector similarity search over message embeddings.
 	// Returns ErrSemanticUnavailable if no embedding index is available.
 	SearchMessagesSemantic(ctx context.Context, embedding []float32, limit int) ([]MessageSearchResult, error)

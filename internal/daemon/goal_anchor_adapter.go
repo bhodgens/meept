@@ -20,6 +20,15 @@ import (
 	"github.com/bhodgens/meept/internal/session"
 )
 
+// sessionGetter is the session-lookup capability the goal anchor adapter
+// needs. Both *session.SQLiteStore, *session.MemoryStore and the
+// archive.ArchivedStore facade satisfy it, so the daemon never asserts a
+// concrete *session.SQLiteStore on the components path.
+type sessionGetter interface {
+	Get(id string) *session.Session
+	GetByConversationID(conversationID string) *session.Session
+}
+
 // soleEmployeeSource lists the current employees at call time (the roster
 // changes at runtime via hire/retire).
 type soleEmployeeSource interface {
@@ -51,7 +60,7 @@ func (s managerEmployeeSource) ListEmployeeIDs(ctx context.Context) ([]string, e
 
 // goalAnchorAdapter implements agent.GoalAnchorStore.
 type goalAnchorAdapter struct {
-	sessions *session.SQLiteStore
+	sessions sessionGetter
 	goals    *employee.GoalStore
 	roster   soleEmployeeSource
 	logger   *slog.Logger
@@ -194,7 +203,7 @@ func (a *goalAnchorAdapter) EnsureImplicitGoal(ctx context.Context, employeeID, 
 // newGoalAnchorAdapter builds the adapter; any nil subsystem keeps the
 // corresponding branch inert (sessions==nil disables branch 1; goals==nil
 // or roster==nil disables branches 2-3).
-func newGoalAnchorAdapter(sessions *session.SQLiteStore, goals *employee.GoalStore, roster soleEmployeeSource, logger *slog.Logger) *goalAnchorAdapter {
+func newGoalAnchorAdapter(sessions sessionGetter, goals *employee.GoalStore, roster soleEmployeeSource, logger *slog.Logger) *goalAnchorAdapter {
 	if logger == nil {
 		logger = slog.Default()
 	}

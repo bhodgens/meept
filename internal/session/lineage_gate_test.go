@@ -23,6 +23,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bhodgens/meept/internal/llm"
 )
 
 // sfLineageOpenStore opens a SQLiteStore at an explicit path (reopen helper
@@ -571,4 +573,197 @@ func TestGateLineageBackfillForkLinks(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = again.Close() })
 	check(again, "second-open")
+}
+
+// TestGateLineageGetChildrenUnionsChildDescriptors proves GetChildren unions
+// children joinable only through child_descriptors.session_id (a durable
+// delegate descriptor whose parent_session_id names the parent) on both
+// stores, deduplicating rows that also carry a direct parent_session_id.
+func TestGateLineageGetChildrenUnionsChildDescriptors(t *testing.T) {
+	ctx := context.Background()
+
+	// SQLiteStore.
+	store := sfLineageStore(t)
+	parent, err := store.Create("union-parent")
+	if err != nil {
+		t.Fatalf("Create(parent): %v", err)
+	}
+	direct, err := store.Create("union-direct")
+	if err != nil {
+		t.Fatalf("Create(direct): %v", err)
+	}
+	joined, err := store.Create("union-joined")
+	if err != nil {
+		t.Fatalf("Create(joined): %v", err)
+	}
+	if err := store.SetParent(ctx, direct.ID, parent.ID, ParentKindFork, 0); err != nil {
+		t.Fatalf("SetParent(direct): %v", err)
+	}
+	for _, rec := range []ChildDescriptorRecord{
+		{ChildID: "delegate-union-direct", ParentSessionID: parent.ID, SessionID: direct.ID,
+			AgentID: "probe", State: "completed",
+			DescriptorJSON: []byte(`{"version":1,"mode":"spawn"}`), CreatedAt: time.Now().UTC()},
+		{ChildID: "delegate-union-joined", ParentSessionID: parent.ID, SessionID: joined.ID,
+			AgentID: "probe", State: "running",
+			DescriptorJSON: []byte(`{"version":1,"mode":"spawn"}`), CreatedAt: time.Now().UTC()},
+	} {
+		if err := store.SaveChildDescriptor(ctx, rec); err != nil {
+			t.Fatalf("SaveChildDescriptor(%s): %v", rec.ChildID, err)
+		}
+	}
+	kids, err := store.GetChildren(ctx, parent.ID)
+	if err != nil {
+		t.Fatalf("GetChildren(parent): %v", err)
+	}
+	if len(kids) != 2 {
+		t.Fatalf("SQLite GetChildren(parent) = %d entries, want 2 (deduped direct + descriptor join): %+v", len(kids), kids)
+	}
+	seen := map[string]int{}
+	for _, k := range kids {
+		seen[k.ID]++
+	}
+	if seen[direct.ID] != 1 || seen[joined.ID] != 1 {
+		t.Errorf("SQLite GetChildren ids = %v, want %s and %s exactly once each", seen, direct.ID, joined.ID)
+	}
+
+	// MemoryStore twin.
+	mem := NewMemoryStore(nil)
+	mParent, err := mem.Create("union-parent")
+	if err != nil {
+		t.Fatalf("mem.Create(parent): %v", err)
+	}
+	mDirect, err := mem.Create("union-direct")
+	if err != nil {
+		t.Fatalf("mem.Create(direct): %v", err)
+	}
+	mJoined, err := mem.Create("union-joined")
+	if err != nil {
+		t.Fatalf("mem.Create(joined): %v", err)
+	}
+	if err := mem.SetParent(ctx, mDirect.ID, mParent.ID, ParentKindFork, 0); err != nil {
+		t.Fatalf("mem.SetParent(direct): %v", err)
+	}
+	for _, rec := range []ChildDescriptorRecord{
+		{ChildID: "delegate-mem-direct", ParentSessionID: mParent.ID, SessionID: mDirect.ID,
+			AgentID: "probe", State: "completed",
+			DescriptorJSON: []byte(`{"version":1,"mode":"spawn"}`), CreatedAt: time.Now().UTC()},
+		{ChildID: "delegate-mem-joined", ParentSessionID: mParent.ID, SessionID: mJoined.ID,
+			AgentID: "probe", State: "running",
+			DescriptorJSON: []byte(`{"version":1,"mode":"spawn"}`), CreatedAt: time.Now().UTC()},
+	} {
+		if err := mem.SaveChildDescriptor(ctx, rec); err != nil {
+			t.Fatalf("mem.SaveChildDescriptor(%s): %v", rec.ChildID, err)
+		}
+	}
+	mKids, err := mem.GetChildren(ctx, mParent.ID)
+	if err != nil {
+		t.Fatalf("mem.GetChildren(parent): %v", err)
+	}
+	if len(mKids) != 2 {
+		t.Fatalf("Memory GetChildren(parent) = %d entries, want 2 (deduped direct + descriptor join): %+v", len(mKids), mKids)
+	}
+	mSeen := map[string]int{}
+	for _, k := range mKids {
+		mSeen[k.ID]++
+	}
+	if mSeen[mDirect.ID] != 1 || mSeen[mJoined.ID] != 1 {
+		t.Errorf("Memory GetChildren ids = %v, want %s and %s exactly once each", mSeen, mDirect.ID, mJoined.ID)
+	}
+}
+
+// TestMemoryStoreForkCopiesFidelityFields proves the MemoryStore fork copies
+// the v2 message fidelity fields (reasoning, parts, metadata, agent_id) the
+// SQLite fork persists, instead of dropping them to zero values.
+func TestMemoryStoreForkCopiesFidelityFields(t *testing.T) {
+	store := NewMemoryStore(nil)
+	src, err := store.Create("fork-fidelity-src")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	ts := time.Now().UTC().Truncate(time.Second)
+	if err := store.SaveMessages(src.ID, []Message{{
+		Role:      "assistant",
+		Content:   "answer",
+		Reasoning: "chain-of-thought",
+		Parts:     []llm.ContentPart{{Type: "text", Text: "answer"}},
+		Metadata:  map[string]string{"marker": "1"},
+		AgentID:   "agent-7",
+		Model:     "m1",
+		EntryType: "message",
+		BranchID:  "main",
+		Timestamp: ts,
+	}}); err != nil {
+		t.Fatalf("SaveMessages: %v", err)
+	}
+	msgs, err := store.GetMessages(src.ID, 0, 10)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("GetMessages = (%d, %v), want 1, nil", len(msgs), err)
+	}
+	fork, err := store.ForkSession(src.ID, msgs[0].ID, "")
+	if err != nil {
+		t.Fatalf("ForkSession: %v", err)
+	}
+	forked, err := store.GetMessages(fork.ID, 0, 10)
+	if err != nil || len(forked) != 1 {
+		t.Fatalf("GetMessages(fork) = (%d, %v), want 1, nil", len(forked), err)
+	}
+	got := forked[0]
+	if got.Reasoning != "chain-of-thought" {
+		t.Errorf("forked Reasoning = %q, want chain-of-thought", got.Reasoning)
+	}
+	if len(got.Parts) != 1 || got.Parts[0].Text != "answer" {
+		t.Errorf("forked Parts = %+v, want one text part 'answer'", got.Parts)
+	}
+	if got.Metadata["marker"] != "1" {
+		t.Errorf("forked Metadata = %v, want marker=1", got.Metadata)
+	}
+	if got.AgentID != "agent-7" {
+		t.Errorf("forked AgentID = %q, want agent-7", got.AgentID)
+	}
+}
+
+// TestMemoryStoreSaveMessagesBumpsLastActivityMax proves SaveMessages parity
+// with SQLiteStore (GC1/C-A1): LastActivity becomes max(existing, newest
+// message timestamp), an older message never moves it backward, zero
+// timestamps are ignored, and created/activity stamps are UTC.
+func TestMemoryStoreSaveMessagesBumpsLastActivityMax(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore(nil)
+	sess, err := store.CreateSession(ctx, CreateParams{Name: "recency", CreateConversationID: true})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	stored := store.Get(sess.ID)
+	if stored == nil {
+		t.Fatalf("Get(%s) = nil", sess.ID)
+	}
+	if got := stored.CreatedAt.Location(); got != time.UTC {
+		t.Errorf("CreatedAt location = %v, want UTC", got)
+	}
+	if got := stored.LastActivity.Location(); got != time.UTC {
+		t.Errorf("LastActivity location = %v, want UTC", got)
+	}
+
+	base := stored.LastActivity
+	newer := base.Add(time.Hour)
+	if err := store.SaveMessages(sess.ID, []Message{{Role: "assistant", Content: "new", Timestamp: newer}}); err != nil {
+		t.Fatalf("SaveMessages(newer): %v", err)
+	}
+	if got := store.Get(sess.ID).LastActivity; !got.Equal(newer.UTC()) {
+		t.Errorf("LastActivity after newer message = %v, want %v", got, newer.UTC())
+	}
+
+	if err := store.SaveMessages(sess.ID, []Message{{Role: "user", Content: "old", Timestamp: base.Add(-time.Hour)}}); err != nil {
+		t.Fatalf("SaveMessages(older): %v", err)
+	}
+	if got := store.Get(sess.ID).LastActivity; !got.Equal(newer.UTC()) {
+		t.Errorf("LastActivity after older message = %v, want preserved %v", got, newer.UTC())
+	}
+
+	if err := store.SaveMessages(sess.ID, []Message{{Role: "user", Content: "no timestamp"}}); err != nil {
+		t.Fatalf("SaveMessages(zero timestamp): %v", err)
+	}
+	if got := store.Get(sess.ID).LastActivity; !got.Equal(newer.UTC()) {
+		t.Errorf("LastActivity after zero-timestamp message = %v, want preserved %v", got, newer.UTC())
+	}
 }

@@ -443,6 +443,21 @@ func (m *DelegateManager) resumeRegister(ctx context.Context, parentSessionID st
 		return DelegateResult{}, fmt.Errorf("%w: %s has no agent to resume", ErrChildNotResumable, rec.ChildID)
 	}
 
+	// Canonicalize the parent session id (descriptors written from a
+	// conversation-id caller would otherwise carry conv-* into the lineage
+	// join). Best-effort and unchanged for an unknown id.
+	rec.ParentSessionID = m.canonicalParentSessionID(rec.ParentSessionID)
+	d.ParentSessionID = rec.ParentSessionID
+	rec.Descriptor.ParentSessionID = rec.ParentSessionID
+
+	// Cold resume mints a fresh delegate-* conversation id with no sessions
+	// row; mint its backing row (origin agent + delegate lineage) so the
+	// child_descriptors.session_id join points at a real row. Mint-branch
+	// only, matching Spawn; acp children run through the persona lane.
+	if rec.Mode != "acp" && m.ensureChildSessionRow(rec.ConversationID, rec.AgentID) {
+		m.stampChildSessionParent(rec.ConversationID, rec.ParentSessionID)
+	}
+
 	// Re-register / update to running under the SAME childID. The map write
 	// is the RESUME CLAIM (C11): it happens atomically under the lock before
 	// any goroutine launches, so a concurrent second Resume observes the

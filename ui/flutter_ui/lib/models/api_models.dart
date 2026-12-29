@@ -734,6 +734,13 @@ class Session with _$Session {
     /// Null means the session has no messages — i.e. it's empty.
     @JsonKey(name: 'leaf_message_id') int? leafMessageId,
 
+    /// Lineage links (session-fidelity C-E1/C-E2): parent session id,
+    /// link kind (fork|delegate|continuation), and parent message id.
+    /// Absent on legacy daemons/root sessions -> defaults.
+    @Default('') @JsonKey(name: 'parent_session_id') String parentSessionId,
+    @Default('') @JsonKey(name: 'parent_kind') String parentKind,
+    @Default(0) @JsonKey(name: 'parent_message_id') int parentMessageId,
+
     /// Backend field: total persisted message count (issue #283). The list
     /// endpoint carries it on EVERY row from one store call, so the session
     /// column renders `N msgs` without a per-row count request (the N+1 this

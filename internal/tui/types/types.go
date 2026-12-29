@@ -278,6 +278,32 @@ type Session struct {
 	// Archived controls soft-archive (sort-to-bottom, dimmed rendering).
 	// Mirror of internal/session.Session.Archived.
 	Archived bool `json:"archived,omitempty"`
+
+	// Lineage links (session-fidelity C-E1/C-E2): the parent session id,
+	// the link kind (fork|delegate|continuation), and the parent message
+	// id for forks. Empty/0 = root / legacy row.
+	ParentSessionID string `json:"parent_session_id,omitempty"`
+	ParentKind      string `json:"parent_kind,omitempty"`
+	ParentMessageID int64  `json:"parent_message_id,omitempty"`
+}
+
+// SessionRef is the compact lineage wire shape for an ancestor or child
+// session (session-fidelity C-E2 session.lineage response). All keys are
+// always present on the wire.
+type SessionRef struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Origin       string `json:"origin"`
+	ParentKind   string `json:"parent_kind"`
+	CreatedAt    string `json:"created_at"`
+	LastActivity string `json:"last_activity"`
+}
+
+// SessionLineageResponse is the session.lineage RPC response payload.
+type SessionLineageResponse struct {
+	Ancestors []SessionRef `json:"ancestors"`
+	Children  []SessionRef `json:"children"`
 }
 
 // DisplayTitle derives the single displayed title under the C-A2 title rule

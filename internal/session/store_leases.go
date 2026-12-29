@@ -242,7 +242,7 @@ func (s *SQLiteStore) AcquireLease(ctx context.Context, sessionID, kind, holder 
 		return nil, fmt.Errorf("acquire lease: begin: %w", err)
 	}
 	rollback := func() {
-		if rbErr := tx.Rollback(); rbErr != nil && s.logger != nil {
+		if rbErr := tx.Rollback(); rbErr != nil && s.logger != nil { //nolint:mutexio // mutex serializes sqlite connection access
 			s.logger.Debug("acquire lease: rollback failed", "error", rbErr)
 		}
 	}
@@ -289,7 +289,7 @@ func (s *SQLiteStore) AcquireCompactionLease(ctx context.Context, sessionID, hol
 		return nil, fmt.Errorf("acquire compaction lease: begin: %w", err)
 	}
 	rollback := func() {
-		if rbErr := tx.Rollback(); rbErr != nil && s.logger != nil {
+		if rbErr := tx.Rollback(); rbErr != nil && s.logger != nil { //nolint:mutexio // mutex serializes sqlite connection access
 			s.logger.Debug("acquire compaction lease: rollback failed", "error", rbErr)
 		}
 	}

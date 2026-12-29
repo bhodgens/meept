@@ -77,6 +77,14 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
   String? _traceError;
   List<Map<String, dynamic>>? _traceRows;
 
+  // Lineage (session-fidelity C-E4): GET /api/v1/sessions/{id}/lineage.
+  // Fetched once on dialog open alongside usage; failures degrade to a
+  // muted note, never an error banner.
+  bool _lineageLoading = false;
+  String? _lineageError;
+  List<Map<String, dynamic>> _lineageAncestors = const [];
+  List<Map<String, dynamic>> _lineageChildren = const [];
+
   @override
   void initState() {
     super.initState();
@@ -94,6 +102,7 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_fetchTasks());
       if (mounted) unawaited(_fetchUsage());
+      if (mounted) unawaited(_fetchLineage());
     });
   }
 
@@ -147,6 +156,74 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
         _usageError = _shortError(e.toString());
       });
     }
+  }
+
+  /// Session lineage fetch for the overview Lineage section (C-E4,
+  /// GET /api/v1/sessions/{id}/lineage). Failures degrade to a note.
+  /// C-3 guard: the session id is captured at await entry; late answers
+  /// for a switched session are discarded.
+  Future<void> _fetchLineage() async {
+    final sessionId = _sessionId;
+    setState(() {
+      _lineageLoading = true;
+      _lineageError = null;
+    });
+    final client = ref.read(sdkClientProvider);
+    try {
+      final raw = await client.getSessionLineage(sessionId);
+      List<Map<String, dynamic>> refs(Object? value) {
+        if (value is! List) return const [];
+        return value
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList(growable: false);
+      }
+
+      final ancestors = refs(raw['ancestors']);
+      final children = refs(raw['children']);
+      if (!mounted || sessionId != _sessionId) return;
+      setState(() {
+        _lineageLoading = false;
+        _lineageAncestors = ancestors;
+        _lineageChildren = children;
+      });
+    } catch (e) {
+      if (!mounted || sessionId != _sessionId) return;
+      setState(() {
+        _lineageLoading = false;
+        _lineageError = _shortError(e.toString());
+      });
+    }
+  }
+
+  /// Switch the active session to a lineage ref (parent/child click-through)
+  /// and close the dialog, mirroring the session row tap path
+  /// (`activeSessionProvider`).
+  void _openLineageRef(Map<String, dynamic> refData) {
+    final id = (refData['id'] as String?) ?? '';
+    if (id.isEmpty) return;
+    final now = DateTime.now().toUtc();
+    DateTime parse(Object? raw) {
+      if (raw is String && raw.isNotEmpty) {
+        return DateTime.tryParse(raw)?.toUtc() ?? now;
+      }
+      return now;
+    }
+
+    final name = (refData['name'] as String?) ?? '';
+    final desc = (refData['description'] as String?) ?? '';
+    final session = Session(
+      id: id,
+      title: desc.isNotEmpty ? desc : (name.isNotEmpty ? name : id),
+      description: desc,
+      createdAt: parse(refData['created_at']),
+      lastActivity: refData['last_activity'] == null
+          ? null
+          : parse(refData['last_activity']),
+      parentKind: (refData['parent_kind'] as String?) ?? '',
+    );
+    ref.read(activeSessionProvider.notifier).state = session;
+    Navigator.of(context).pop();
   }
 
   /// One dispatch-trace fetch for this session: the same C5 route the chat
@@ -376,6 +453,8 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
               valueKey: const ValueKey('session-detail-project'),
             ),
           const SizedBox(height: 10),
+          _lineageSection(palette, session),
+          const SizedBox(height: 10),
           _usageSection(palette),
           const SizedBox(height: 10),
           // PLANS ARE NOT RE-EMBEDDED (485c9d122 made the plans tab the
@@ -419,6 +498,178 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Lineage section (session-fidelity C-E4): parent row + children list,
+  // both clickable (switch the active session and close the dialog).
+  // ---------------------------------------------------------------------
+
+  Widget _lineageSection(AppPalette palette, Session session) {
+    Map<String, dynamic>? parentRef;
+    if (_lineageAncestors.isNotEmpty) {
+      parentRef = _lineageAncestors.first;
+    }
+    final parentId = (parentRef?['id'] as String?) ?? session.parentSessionId;
+    final parentName =
+        (parentRef?['name'] as String?) ??
+        (parentRef?['description'] as String?) ??
+        '';
+    final parentKind = session.parentKind.isNotEmpty
+        ? session.parentKind
+        : ((parentRef?['parent_kind'] as String?) ?? '');
+    final hasParent = parentId.isNotEmpty || parentRef != null;
+
+    final children = _lineageChildren;
+    const maxChildren = 6;
+    final shown = children.take(maxChildren).toList(growable: false);
+    final more = children.length - shown.length;
+
+    Widget refRow({
+      required Key key,
+      required String label,
+      required String text,
+      required Map<String, dynamic> refData,
+    }) {
+      return Semantics(
+        button: true,
+        label: label,
+        child: InkWell(
+          key: key,
+          onTap: () => _openLineageRef(refData),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Text(
+              text.toLowerCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10.5, color: palette.primary),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const ValueKey('session-detail-lineage'),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(border: Border.all(color: palette.border)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'lineage',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.6,
+              color: palette.textMuted,
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (_lineageLoading)
+            Text(
+              'loading lineage...',
+              key: const ValueKey('session-detail-lineage-loading'),
+              style: TextStyle(fontSize: 10, color: palette.textMuted),
+            )
+          else if (_lineageError != null)
+            Text(
+              'lineage unavailable',
+              key: const ValueKey('session-detail-lineage-error'),
+              style: TextStyle(
+                fontSize: 10,
+                fontStyle: FontStyle.italic,
+                color: palette.textMuted,
+              ),
+            )
+          else ...[
+            if (hasParent) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 44,
+                    child: Text(
+                      'parent',
+                      style: TextStyle(fontSize: 10, color: palette.textMuted),
+                    ),
+                  ),
+                  Expanded(
+                    child: refRow(
+                      key: const ValueKey('session-detail-lineage-parent'),
+                      label: 'open parent session',
+                      text:
+                          '${parentName.isEmpty ? '' : '$parentName '}'
+                          '$parentId${parentKind.isEmpty ? '' : ' ($parentKind)'}',
+                      refData:
+                          parentRef ??
+                          <String, dynamic>{
+                            'id': parentId,
+                            'parent_kind': parentKind,
+                          },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 44,
+                  child: Text(
+                    'children',
+                    style: TextStyle(fontSize: 10, color: palette.textMuted),
+                  ),
+                ),
+                Expanded(
+                  child: children.isEmpty
+                      ? Text(
+                          'none',
+                          key: const ValueKey(
+                            'session-detail-lineage-children-none',
+                          ),
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: palette.textMuted,
+                          ),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final child in shown)
+                              if ((child['id'] as String? ?? '').isNotEmpty)
+                                refRow(
+                                  key: ValueKey(
+                                    'session-detail-lineage-child-${child['id']}',
+                                  ),
+                                  label: 'open child session',
+                                  text:
+                                      '${((child['name'] as String?) ?? (child['description'] as String?) ?? (child['id'] as String? ?? '')).trim()} '
+                                      '${child['id']}',
+                                  refData: child,
+                                ),
+                            if (more > 0)
+                              Text(
+                                '+$more more',
+                                key: const ValueKey(
+                                  'session-detail-lineage-more',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: palette.textMuted,
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

@@ -11,6 +11,7 @@ import (
 	"github.com/bhodgens/meept/internal/memory"
 	"github.com/bhodgens/meept/internal/plan"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/session/archive"
 	"github.com/bhodgens/meept/internal/task"
 )
 
@@ -31,6 +32,26 @@ type SearchRequest struct {
 	Query string `json:"query"`
 	Scope string `json:"scope,omitempty"` // "sessions", "tasks", "memories", "plans", or "all" (default)
 	Limit int    `json:"limit,omitempty"` // max results per scope before ranking (default 20 total)
+	// Mode selects the message search index: "" (default word search) or
+	// "substring" (FTS5 trigram substring search over session messages).
+	Mode string `json:"mode,omitempty"`
+	// IncludeArchives opts into archive fan-out for session metadata and
+	// message search (session-fidelity C-H3). Nil means use the configured
+	// session.aging.search_archives default (false = hot-only).
+	IncludeArchives *bool `json:"include_archives,omitempty"`
+}
+
+// archiveMessageSearcher is the archive-aware search capability the
+// ArchivedStore facade exposes (session-fidelity C-H2). Hot-only stores do not
+// implement it and fall back to their normal Store methods.
+type archiveMessageSearcher interface {
+	SearchMessagesWithArchives(ctx context.Context, query string, limit int, sessionID string) ([]session.MessageSearchResult, error)
+	SearchMessagesSubstringWithArchives(ctx context.Context, query string, limit int, sessionID string) ([]session.MessageSearchResult, error)
+}
+
+// archiveSessionLister is the archive-aware session list capability.
+type archiveSessionLister interface {
+	ListWithArchives(ctx context.Context, filter archive.SessionFilter) ([]session.Session, error)
 }
 
 // SearchService performs full-text search across sessions, tasks, memories, and plans.
@@ -39,6 +60,26 @@ type SearchService struct {
 	taskRegistry *task.Registry
 	memoryMgr    *memory.Manager
 	planStore    plan.PlanStore
+	// searchArchives is the configured default for include_archives
+	// (session.aging.search_archives; false = hot-only).
+	searchArchives bool
+}
+
+// SetSearchArchivesDefault configures the default archive fan-out posture for
+// requests that omit include_archives (session-fidelity C-H3). Nil-safe.
+func (s *SearchService) SetSearchArchivesDefault(enabled bool) {
+	if s != nil {
+		s.searchArchives = enabled
+	}
+}
+
+// shouldSearchArchives resolves an explicit include_archives override against
+// the configured default.
+func (s *SearchService) shouldSearchArchives(override *bool) bool {
+	if override != nil {
+		return *override
+	}
+	return s.searchArchives
 }
 
 // NewSearchService creates a search service. Nil dependencies are allowed;
@@ -73,11 +114,30 @@ func (s *SearchService) Search(ctx context.Context, req SearchRequest) ([]Search
 	}
 
 	var allResults []SearchResult
+	includeArchives := s.shouldSearchArchives(req.IncludeArchives)
 
 	query := strings.ToLower(req.Query)
 
 	if req.Scope == "all" || req.Scope == "sessions" {
-		allResults = append(allResults, s.searchSessions(ctx, query)...)
+		allResults = append(allResults, s.searchSessions(ctx, query, includeArchives)...)
+	}
+	// Substring mode adds a session-message lane backed by the FTS5 trigram
+	// index; the default word-search behavior is unchanged.
+	if req.Mode == "substring" && req.Scope != "tasks" && req.Scope != "memories" && req.Scope != "plans" && s.sessionStore != nil {
+		var (
+			ms  []session.MessageSearchResult
+			err error
+		)
+		if searcher, ok := s.sessionStore.(archiveMessageSearcher); ok && includeArchives {
+			ms, err = searcher.SearchMessagesSubstringWithArchives(ctx, req.Query, totalLimit, "")
+		} else {
+			ms, err = s.sessionStore.SearchMessagesSubstring(ctx, req.Query, totalLimit, "")
+		}
+		if err != nil {
+			slog.Default().Warn("search.keyword: session substring search failed", "error", err)
+		} else {
+			allResults = append(allResults, sessionResultsToSearchResults(ms)...)
+		}
 	}
 	if req.Scope == "all" || req.Scope == "tasks" {
 		allResults = append(allResults, s.searchTasks(ctx, query)...)
@@ -105,14 +165,32 @@ func (s *SearchService) Search(ctx context.Context, req SearchRequest) ([]Search
 }
 
 // searchSessions searches session names and descriptions by keyword.
-func (s *SearchService) searchSessions(ctx context.Context, query string) []SearchResult {
+// includeArchives fans the scan out over archive-resident session metadata
+// through the facade's ListWithArchives capability (default hot-only).
+func (s *SearchService) searchSessions(ctx context.Context, query string, includeArchives bool) []SearchResult {
 	if s.sessionStore == nil {
 		return nil
 	}
 
-	sessions, err := s.sessionStore.List()
-	if err != nil {
-		return nil
+	var sessions []*session.Session
+	if includeArchives {
+		if lister, ok := s.sessionStore.(archiveSessionLister); ok {
+			if rows, err := lister.ListWithArchives(ctx, archive.SessionFilter{}); err == nil {
+				sessions = make([]*session.Session, 0, len(rows))
+				for i := range rows {
+					sessions = append(sessions, &rows[i])
+				}
+			} else {
+				slog.Default().Warn("search: ListWithArchives failed; falling back to hot list", "error", err)
+			}
+		}
+	}
+	if sessions == nil {
+		var err error
+		sessions, err = s.sessionStore.List()
+		if err != nil {
+			return nil
+		}
 	}
 
 	var results []SearchResult
@@ -280,6 +358,13 @@ type SemanticSearchRequest struct {
 	Query string `json:"query"`
 	Scope string `json:"scope,omitempty"` // "all", "sessions", "messages", "memories", "tasks", "plans"
 	Limit int    `json:"limit,omitempty"`
+	// Mode selects the message search index: "" (default word search) or
+	// "substring" (FTS5 trigram substring search over session messages).
+	Mode string `json:"mode,omitempty"`
+	// IncludeArchives opts into archive fan-out for session metadata and
+	// message keyword search (session-fidelity C-H3). Nil means use the
+	// configured session.aging.search_archives default (false = hot-only).
+	IncludeArchives *bool `json:"include_archives,omitempty"`
 }
 
 // SemanticSearchResponse is the result of a SearchSemantic call.
@@ -316,7 +401,11 @@ func (s *SearchService) SearchSemantic(ctx context.Context, req SemanticSearchRe
 	var queryEmb []float32
 	mode := "semantic"
 	semanticOK := true
-	if s.memoryMgr == nil {
+	substringMode := req.Mode == "substring"
+	if substringMode {
+		semanticOK = false
+		mode = "substring"
+	} else if s.memoryMgr == nil {
 		semanticOK = false
 	} else if embedder := s.memoryMgr.Embedder(); embedder == nil {
 		semanticOK = false
@@ -328,13 +417,14 @@ func (s *SearchService) SearchSemantic(ctx context.Context, req SemanticSearchRe
 			queryEmb = emb
 		}
 	}
-	if !semanticOK {
+	if !semanticOK && !substringMode {
 		mode = "keyword"
 	}
 
 	var allResults []SearchResult
 	var errs []string // collected non-fatal error messages
 	lowerQuery := strings.ToLower(req.Query)
+	includeArchives := s.shouldSearchArchives(req.IncludeArchives)
 
 	// messages scope: session message content
 	if scope == "all" || scope == "messages" {
@@ -350,9 +440,22 @@ func (s *SearchService) SearchSemantic(ctx context.Context, req SemanticSearchRe
 			}
 		}
 		// Always also run keyword on messages: FTS covers everything and
-		// complements vector hits with exact-match boosts.
+		// complements vector hits with exact-match boosts. In substring mode
+		// the trigram index replaces the porter word index.
 		if s.sessionStore != nil {
-			ms, err := s.sessionStore.SearchMessages(ctx, req.Query, totalLimit)
+			var ms []session.MessageSearchResult
+			var err error
+			searcher, hasArchiveSearch := s.sessionStore.(archiveMessageSearcher)
+			switch {
+			case substringMode && includeArchives && hasArchiveSearch:
+				ms, err = searcher.SearchMessagesSubstringWithArchives(ctx, req.Query, totalLimit, "")
+			case substringMode:
+				ms, err = s.sessionStore.SearchMessagesSubstring(ctx, req.Query, totalLimit, "")
+			case includeArchives && hasArchiveSearch:
+				ms, err = searcher.SearchMessagesWithArchives(ctx, req.Query, totalLimit, "")
+			default:
+				ms, err = s.sessionStore.SearchMessages(ctx, req.Query, totalLimit)
+			}
 			if err != nil {
 				slog.Default().Warn("search.semantic: session keyword search failed",
 					"scope", "messages", "error", err)
@@ -364,7 +467,7 @@ func (s *SearchService) SearchSemantic(ctx context.Context, req SemanticSearchRe
 		// Also include session name/description keyword matches for the
 		// "all"/"sessions" scope so users can find a session by title.
 		if (origScope == "all" || origScope == "sessions") && s.sessionStore != nil {
-			allResults = append(allResults, s.searchSessions(ctx, lowerQuery)...)
+			allResults = append(allResults, s.searchSessions(ctx, lowerQuery, includeArchives)...)
 		}
 	}
 

@@ -101,6 +101,10 @@ type Config struct {
 	// PromptDirs optionally supplies daemon-resolved prompt tier directories.
 	// When zero, NewDefaultPromptService (home-relative, no CWD) is used.
 	PromptDirs PromptDirs
+	// SearchArchives is the default include_archives posture for search
+	// requests that omit the flag (session.aging.search_archives, default
+	// false = hot-only; session-fidelity C-H3).
+	SearchArchives bool
 }
 
 // NewRegistry creates all services with their dependencies.
@@ -231,6 +235,7 @@ func NewRegistry(cfg Config, logger *slog.Logger) (*ServiceRegistry, error) {
 	// SearchService is always created with whatever dependencies are available.
 	// Missing dependencies simply mean those scopes return no results.
 	reg.Search = NewSearchService(cfg.SessionStore, cfg.TaskRegistry, cfg.MemoryManager, cfg.PlanStore)
+	reg.Search.SetSearchArchivesDefault(cfg.SearchArchives)
 
 	// UploadService is created when an uploads directory is configured.
 	if cfg.UploadsDir != "" {

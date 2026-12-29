@@ -794,13 +794,25 @@ func (s *Server) handleTaskGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := s.services.Task.Get(r.Context(), services.GetTaskRequest{ID: id})
+	tk, err := s.services.Task.Get(r.Context(), services.GetTaskRequest{ID: id})
 	if err != nil {
 		s.handleServiceError(w, err)
 		return
 	}
 
-	s.writeJSON(w, http.StatusOK, task)
+	// C-F3 (task evidence surface): the task get payload carries the step
+	// rows (evidence/claims/review/validation state) additively alongside
+	// the bare task fields. A step read failure leaves the task row intact.
+	resp := &task.TaskGetResponse{Task: tk}
+	steps, stepErr := s.services.Task.GetSteps(r.Context(), services.GetTaskStepsRequest{ID: id})
+	if stepErr != nil {
+		s.logger.Warn("task get: step listing failed; returning task without steps",
+			"task_id", id, "error", stepErr)
+	} else {
+		resp.Steps = steps
+	}
+
+	s.writeJSON(w, http.StatusOK, resp)
 }
 
 // handleTaskUpdate handles PUT /api/v1/tasks/{id}.
@@ -901,16 +913,26 @@ func (s *Server) handleSessionList(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, opts.OriginError.Error())
 		return
 	}
+	if opts.EndReasonError != nil {
+		s.writeError(w, http.StatusBadRequest, opts.EndReasonError.Error())
+		return
+	}
+	if opts.IncludeArchivesError != nil {
+		s.writeError(w, http.StatusBadRequest, opts.IncludeArchivesError.Error())
+		return
+	}
 
 	// Multi-user: scope the listing to the caller's identity. Legacy mode
 	// passes a nil viewer = unfiltered (byte-identical behavior).
 	// OriginAny (from ?origin=a,b) ANDs with the other scoping; absent =
 	// ALL rows (session-origin-views C2 legacy identity).
 	sessions, err := s.services.Session.List(r.Context(), services.ListSessionsRequest{
-		Limit:       opts.Limit,
-		Designation: opts.Designation,
-		OriginAny:   opts.OriginAny,
-		Viewer:      viewerFromContext(r.Context()),
+		Limit:           opts.Limit,
+		Designation:     opts.Designation,
+		OriginAny:       opts.OriginAny,
+		EndReason:       opts.EndReason,
+		IncludeArchives: opts.IncludeArchives,
+		Viewer:          viewerFromContext(r.Context()),
 	})
 	if err != nil {
 		s.handleServiceError(w, err)
@@ -4729,6 +4751,16 @@ type sessionFilterOptions struct {
 	// OriginError carries the validation failure for unknown origin
 	// values (bughunt 2026-12-08 D F1); the handler renders it as a 400.
 	OriginError error
+	// EndReason is the optional exact end_reason filter from ?end_reason=
+	// (C-G1); empty = unfiltered.
+	EndReason string
+	// EndReasonError carries the validation failure for an unknown
+	// end_reason value; the handler renders it as a 400.
+	EndReasonError error
+	// IncludeArchives opts the listing into the archive-resident session
+	// union (C-H3). Invalid boolean text sets IncludeArchivesError for 400.
+	IncludeArchives      *bool
+	IncludeArchivesError error
 }
 
 // parseSessionListQuery parses query parameters for session list filtering.
@@ -4749,6 +4781,26 @@ func parseSessionListQuery(r *http.Request) sessionFilterOptions {
 		opts.OriginAny = session.SplitOriginQuery(o)
 		if err := session.ValidateOrigins(opts.OriginAny); err != nil {
 			opts.OriginError = err
+		}
+	}
+
+	// Optional end_reason filter: ?end_reason=archive (exact C-G1 enum
+	// match). Unknown values are REJECTED via opts.EndReasonError (400,
+	// same posture as ?origin=), never silently listed as zero rows.
+	if er := r.URL.Query().Get("end_reason"); er != "" {
+		if err := session.ValidateEndReason(er); err != nil {
+			opts.EndReasonError = err
+		} else {
+			opts.EndReason = er
+		}
+	}
+
+	if ia := r.URL.Query().Get("include_archives"); ia != "" {
+		v, err := strconv.ParseBool(ia)
+		if err != nil {
+			opts.IncludeArchivesError = fmt.Errorf("invalid include_archives %q: want true or false", ia)
+		} else {
+			opts.IncludeArchives = &v
 		}
 	}
 

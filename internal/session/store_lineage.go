@@ -82,7 +82,11 @@ func (s *SQLiteStore) SetParent(ctx context.Context, sessionID, parentID, kind s
 }
 
 // GetChildren returns every session whose parent_session_id is sessionID
-// (both fork and delegate children), ordered oldest first.
+// (both fork and delegate children), ordered oldest first. Children joinable
+// through child_descriptors.session_id (a durable delegate descriptor whose
+// parent_session_id names sessionID, even when the sessions row itself was
+// never lineage-stamped) are included and deduplicated against the direct
+// parent_session_id matches.
 func (s *SQLiteStore) GetChildren(ctx context.Context, sessionID string) ([]Session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("get session children: %w", err)
@@ -95,8 +99,11 @@ func (s *SQLiteStore) GetChildren(ctx context.Context, sessionID string) ([]Sess
 	defer s.mu.RUnlock()
 
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+lineageSessionColumns+` FROM sessions WHERE parent_session_id = ? ORDER BY created_at ASC, id ASC`,
-		sessionID,
+		`SELECT `+lineageSessionColumns+` FROM sessions
+		 WHERE parent_session_id = ?
+		    OR id IN (SELECT session_id FROM child_descriptors WHERE parent_session_id = ? AND session_id != '')
+		 ORDER BY created_at ASC, id ASC`,
+		sessionID, sessionID,
 	) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return nil, fmt.Errorf("get session children %s: %w", sessionID, err)
@@ -289,7 +296,9 @@ func (s *MemoryStore) SetParent(ctx context.Context, sessionID, parentID, kind s
 }
 
 // GetChildren returns every in-memory session whose parent_session_id is
-// sessionID, ordered oldest first (value copies, matching SQLite).
+// sessionID, ordered oldest first (value copies, matching SQLite). Children
+// joinable through child_descriptors.session_id are unioned in and
+// deduplicated, mirroring SQLiteStore.
 func (s *MemoryStore) GetChildren(ctx context.Context, sessionID string) ([]Session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("get session children: %w", err)
@@ -301,11 +310,22 @@ func (s *MemoryStore) GetChildren(ctx context.Context, sessionID string) ([]Sess
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	var out []Session
+	byID := make(map[string]*Session)
 	for _, sess := range s.sessions {
-		if sess.ParentSessionID != sessionID {
+		if sess.ParentSessionID == sessionID {
+			byID[sess.ID] = sess
+		}
+	}
+	for _, rec := range s.childDescs {
+		if rec.ParentSessionID != sessionID || rec.SessionID == "" {
 			continue
 		}
+		if sess, ok := s.sessions[rec.SessionID]; ok {
+			byID[sess.ID] = sess
+		}
+	}
+	out := make([]Session, 0, len(byID))
+	for _, sess := range byID {
 		out = append(out, *sess)
 	}
 	sort.SliceStable(out, func(i, j int) bool {

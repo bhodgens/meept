@@ -126,6 +126,59 @@ type CompactResult struct {
 	SummaryContent string
 	FileOps        *FileOperationSet
 	SplitTurn      bool
+	// C-G4 compaction outcome telemetry (session-fidelity 07/04): Attempt is
+	// the number of summarizer calls made, FallbackUsed marks a fallback
+	// path (split-turn failure → single summary, or turn-prefix raw-text
+	// fallback), SummaryModel is the model named by the successful summary
+	// response, and Failures lists the failed attempts' errors.
+	Attempt      int
+	FallbackUsed bool
+	SummaryModel string
+	Failures     []string
+}
+
+// compactionTelemetry accumulates outcome telemetry for one Compact call.
+// Nil-safe so legacy helper call sites can pass nil.
+type compactionTelemetry struct {
+	attempt      int
+	fallbackUsed bool
+	summaryModel string
+	failures     []string
+}
+
+func (t *compactionTelemetry) recordAttempt() {
+	if t != nil {
+		t.attempt++
+	}
+}
+
+func (t *compactionTelemetry) recordFailure(stage string, err error) {
+	if t == nil || err == nil {
+		return
+	}
+	t.failures = append(t.failures, fmt.Sprintf("%s: %v", stage, err))
+}
+
+func (t *compactionTelemetry) recordModel(model string) {
+	if t != nil && model != "" {
+		t.summaryModel = model
+	}
+}
+
+func (t *compactionTelemetry) markFallback() {
+	if t != nil {
+		t.fallbackUsed = true
+	}
+}
+
+func (t *compactionTelemetry) applyTo(result *CompactResult) {
+	if t == nil || result == nil {
+		return
+	}
+	result.Attempt = t.attempt
+	result.FallbackUsed = t.fallbackUsed
+	result.SummaryModel = t.summaryModel
+	result.Failures = t.failures
 }
 
 type ContextCompactor struct {
@@ -202,6 +255,7 @@ func (c *ContextCompactor) Compact(ctx context.Context, messages []ChatMessage) 
 	messages = c.pruneToolOutputs(messages)
 
 	tokensBefore := c.countTokens(messages)
+	tel := &compactionTelemetry{}
 	result := CompactResult{TokensBefore: tokensBefore}
 	if summarizer == nil {
 		result.Messages = messages
@@ -220,22 +274,25 @@ func (c *ContextCompactor) Compact(ctx context.Context, messages []ChatMessage) 
 	var summary string
 	if cut.SplitTurn && cut.SplitTurnIndex >= 0 && cut.SplitTurnIndex < len(cut.ToCompact) {
 		var err error
-		summary, err = c.compactSplitTurn(ctx, cut, timeout)
+		summary, err = c.compactSplitTurnTracked(ctx, cut, timeout, tel)
 		if err != nil {
 			c.logger.Warn("split-turn compaction failed, falling back to single summary", "error", err)
+			tel.markFallback()
 			summary = ""
 		}
 	}
 	if summary == "" {
 		var err error
-		summary, err = c.summarizeMessages(ctx, cut.ToCompact, timeout)
+		summary, err = c.summarizeMessagesTracked(ctx, cut.ToCompact, timeout, tel)
 		if err != nil {
 			c.logger.Warn("compaction summarization failed", "error", err)
 			result.Messages = messages
+			tel.applyTo(&result)
 			return result
 		}
 		if summary == "" {
 			result.Messages = messages
+			tel.applyTo(&result)
 			return result
 		}
 	}
@@ -264,25 +321,25 @@ func (c *ContextCompactor) Compact(ctx context.Context, messages []ChatMessage) 
 	c.mu.RLock()
 	filesTracked := c.fileOps.FileCount()
 	c.mu.RUnlock()
+	tel.applyTo(&result)
 	c.logger.Info("context compacted", "tokens_before", tokensBefore, "tokens_after", result.TokensAfter, "split_turn", result.SplitTurn, "files_tracked", filesTracked)
 	return result
 }
 
-// compactSplitTurn handles the case where the cut point lands mid-turn.
-// It produces two summaries (history + turn prefix) and merges them.
-// Both LLM calls share the overall timeout budget derived from ctx.
-func (c *ContextCompactor) compactSplitTurn(ctx context.Context, cut CutResult, timeout time.Duration) (result string, err error) {
+// compactSplitTurnTracked is compactSplitTurn with C-G4 telemetry recorded
+// into tel on every summarizer attempt.
+func (c *ContextCompactor) compactSplitTurnTracked(ctx context.Context, cut CutResult, timeout time.Duration, tel *compactionTelemetry) (result string, err error) {
 	historyMessages := cut.ToCompact[:cut.SplitTurnIndex]
 	turnPrefixMessages := cut.ToCompact[cut.SplitTurnIndex:]
 
 	// If history is empty, just summarize the turn prefix as a regular summary.
 	if len(historyMessages) == 0 {
-		return c.summarizeMessages(ctx, turnPrefixMessages, timeout)
+		return c.summarizeMessagesTracked(ctx, turnPrefixMessages, timeout, tel)
 	}
 
 	// If turn prefix is empty, just summarize the history.
 	if len(turnPrefixMessages) == 0 {
-		return c.summarizeMessages(ctx, historyMessages, timeout)
+		return c.summarizeMessagesTracked(ctx, historyMessages, timeout, tel)
 	}
 
 	// Use a shared deadline for both LLM calls so the total does not exceed timeout.
@@ -292,7 +349,7 @@ func (c *ContextCompactor) compactSplitTurn(ctx context.Context, cut CutResult, 
 
 	// Generate history summary (full structured summary of all messages before the split).
 	halfTimeout := max(timeout/2, 5*time.Second)
-	historySummary, err := c.summarizeMessages(sharedCtx, historyMessages, halfTimeout)
+	historySummary, err := c.summarizeMessagesTracked(sharedCtx, historyMessages, halfTimeout, tel)
 	if err != nil {
 		return "", fmt.Errorf("history summarization failed: %w", err)
 	}
@@ -304,11 +361,15 @@ func (c *ContextCompactor) compactSplitTurn(ctx context.Context, cut CutResult, 
 		prompt := c.buildTurnPrefixPrompt(turnPrefixText)
 		sumCtx, cancel := context.WithDeadline(sharedCtx, deadline)
 		defer cancel()
+		tel.recordAttempt()
 		resp, err := c.summarizer.Chat(sumCtx, []ChatMessage{{Role: RoleUser, Content: prompt}})
 		if err != nil {
 			c.logger.Warn("turn prefix summarization failed, using raw text", "error", err)
+			tel.recordFailure("turn_prefix", err)
+			tel.markFallback()
 			turnPrefixSummary = turnPrefixText
-		} else if resp.Content != "" {
+		} else if resp != nil && resp.Content != "" {
+			tel.recordModel(resp.Model)
 			turnPrefixSummary = resp.Content
 		}
 	}
@@ -340,9 +401,9 @@ func extractUserMessages(messages []ChatMessage) []string {
 	return userMsgs
 }
 
-// summarizeMessages is a helper that builds a prompt for the given messages
-// and calls the LLM summarizer.
-func (c *ContextCompactor) summarizeMessages(ctx context.Context, messages []ChatMessage, timeout time.Duration) (result string, err error) {
+// summarizeMessagesTracked is summarizeMessages with C-G4 telemetry recorded
+// into tel on every attempt (nil tel is a no-op).
+func (c *ContextCompactor) summarizeMessagesTracked(ctx context.Context, messages []ChatMessage, timeout time.Duration, tel *compactionTelemetry) (result string, err error) {
 	conversationText := c.serializeMessages(messages)
 	if conversationText == "" {
 		return "", nil
@@ -367,10 +428,18 @@ func (c *ContextCompactor) summarizeMessages(ctx context.Context, messages []Cha
 	prompt := c.buildSummaryPrompt(conversationText, lastSummary)
 	sumCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	tel.recordAttempt()
 	resp, err := c.summarizer.Chat(sumCtx, []ChatMessage{{Role: RoleUser, Content: prompt}})
 	if err != nil {
+		tel.recordFailure("summarize", err)
 		return "", err
 	}
+	if resp == nil {
+		emptyErr := fmt.Errorf("summarizer returned nil response")
+		tel.recordFailure("summarize", emptyErr)
+		return "", emptyErr
+	}
+	tel.recordModel(resp.Model)
 	return resp.Content, nil
 }
 

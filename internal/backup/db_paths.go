@@ -50,6 +50,19 @@ func GetLocalDBPaths(dataDir string) ([]string, error) {
 		paths = append(paths, memoryDB)
 	}
 
+	// Monthly session archives (session-fidelity C-H3): <data_dir>/archive/
+	// sessions-YYYYMM.db. Globbing the pinned pattern keeps non-archive DBs
+	// in the directory out of the backup set.
+	archivePaths, err := filepath.Glob(filepath.Join(dataDir, "archive", "sessions-*.db"))
+	if err != nil {
+		return nil, fmt.Errorf("backup: glob archive session files: %w", err)
+	}
+	for _, p := range archivePaths {
+		if info, statErr := os.Stat(p); statErr == nil && !info.IsDir() {
+			paths = append(paths, p)
+		}
+	}
+
 	if len(paths) == 0 {
 		return nil, ErrNoDatabases
 	}

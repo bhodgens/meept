@@ -412,3 +412,57 @@ func TestGateBackfillSessionGitContext(t *testing.T) {
 		t.Errorf("second backfill altered fields: root=%q branch=%q", after.DetectionContext.GitRepoRoot, after.DetectionContext.GitBranch)
 	}
 }
+
+// TestGateGitCtxForeignCwdDoesNotMixProjectContext proves resolveCreateGitContext
+// only accepts a live probe whose repo root equals the project's GitRoot (or
+// LocalPath): a client CWD inside an unrelated repository must not overwrite
+// the project's branch or mix a foreign root with the project pair.
+func TestGateGitCtxForeignCwdDoesNotMixProjectContext(t *testing.T) {
+	gateGitSvcRequireGit(t)
+	repo := gateGitSvcNewRepo(t, "main", "")
+	foreign := gateGitSvcNewRepo(t, "foreign-branch", "")
+
+	store := gateGitSvcNewSessionStore(t)
+	pm := newTestProjectManager(t)
+	svc := NewSessionService(store)
+	svc.SetProjectManager(pm)
+	ctx := context.Background()
+
+	proj, err := pm.CreateOrResolve(ctx, repo)
+	if err != nil {
+		t.Fatalf("CreateOrResolve(repo): %v", err)
+	}
+	if proj.GitRoot == "" && proj.LocalPath == "" {
+		t.Fatal("project has neither GitRoot nor LocalPath")
+	}
+
+	sess, err := svc.CreateSession(ctx, CreateSessionRequest{
+		Name:             "gate-gitctx-foreign-cwd",
+		ProjectID:        proj.ID,
+		DetectionContext: &session.DetectionContext{CWD: foreign},
+	})
+	if err != nil {
+		t.Fatalf("CreateSession(project + foreign cwd): %v", err)
+	}
+	if sess.DetectionContext == nil {
+		t.Fatal("DetectionContext is nil, want the project git pair")
+	}
+	wantRoot := proj.GitRoot
+	if wantRoot == "" {
+		wantRoot = proj.LocalPath
+	}
+	if !gateGitSvcSamePath(sess.DetectionContext.GitRepoRoot, wantRoot) {
+		t.Errorf("GitRepoRoot = %q, want project root %q (foreign cwd probe must be rejected)",
+			sess.DetectionContext.GitRepoRoot, wantRoot)
+	}
+	if gateGitSvcSamePath(sess.DetectionContext.GitRepoRoot, foreign) {
+		t.Errorf("GitRepoRoot = %q leaked the foreign repo root %q", sess.DetectionContext.GitRepoRoot, foreign)
+	}
+	if sess.DetectionContext.GitBranch != proj.Branch {
+		t.Errorf("GitBranch = %q, want project branch %q (foreign branch must not mix)",
+			sess.DetectionContext.GitBranch, proj.Branch)
+	}
+	if sess.DetectionContext.GitBranch == "foreign-branch" {
+		t.Errorf("GitBranch leaked the foreign repo branch %q", sess.DetectionContext.GitBranch)
+	}
+}

@@ -94,6 +94,16 @@ hook must tolerate `fromPhase == ""` (frontier activations have no completed
 predecessor). Flipping the default is a product decision, not a code cleanup.
 See docs/workflows/agent-orchestration.md (phase frontier section).
 
+## Session aging is opt-in
+
+`session.aging.enabled` (default false) gates the periodic sessions.db rollover
+ticker (session-fidelity C-H3 / master GC10). Even when false the daemon still
+builds the `ArchivedStore` facade, runs `Manager.Recover` at boot, auto-thaws
+archive-resident sessions on message reads (`auto_thaw=true`), and keeps search
+hot-only unless the caller passes `include_archives=true` (or the operator sets
+`search_archives=true`). Flipping `enabled` to true by default is a product
+decision, not a code cleanup.
+
 ## Plan compiler pipeline is opt-in
 
 `plans.plan_compiler_enabled` (default false) gates the brainstorm

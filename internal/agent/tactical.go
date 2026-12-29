@@ -1690,27 +1690,30 @@ func (u *stepEnvelopeTokenUsage) UnmarshalJSON(data []byte) error {
 
 // applyEnvelopeTokenUsage records a completed step's token usage once via
 // task.Store.ApplyStepTokenUsage (step + parent task in one transaction;
-// idempotent per step). When the envelope carries no structured usage (the
-// daemon step-job processor does not emit token_usage yet — F75), the step
-// turn's own LLM ledger rows are summed from metrics by the step-scoped
-// trace id ("stp-<stepID>", stepJobTraceContext in internal/daemon,
-// stamped onto every request by loop_failover.go). Legacy scalar envelopes
-// return false and keep the pre-C-D2 step->task aggregation path. Returns
-// true when this path owns the task-total update (so the caller must not
-// aggregate step.TokenUsage a second time).
+// idempotent per step). Structured envelopes carry the usage object; legacy
+// scalar envelopes (pre-C-D2 bare integer total) carry it as InputTokens —
+// both ride the SAME idempotent transaction, so a retried completion that
+// reloads a step already carrying token_usage can never double-add to the
+// task. When a structured envelope carries no usage, the step turn's own LLM
+// ledger rows are summed from metrics by the step-scoped trace id
+// ("stp-<stepID>", stepJobTraceContext in internal/daemon, stamped onto
+// every request by loop_failover.go). Returns true when this path owns the
+// task-total update (so the caller must not aggregate step.TokenUsage a
+// second time).
 func (ts *TacticalScheduler) applyEnvelopeTokenUsage(ctx context.Context, step *task.TaskStep, env stepEnvelopeTokenUsage) bool {
-	if step == nil || env.legacyScalar {
+	if step == nil {
 		return false
 	}
 	usage := env.usage
-	if usage.Total() <= 0 {
+	if !env.legacyScalar && usage.Total() <= 0 {
 		usage = ts.stepUsageFromMetrics(ctx, step.ID)
 	}
 	if usage.Total() <= 0 {
 		return false
 	}
 	if step.TokenUsage != 0 {
-		// Already recorded by an earlier completion: idempotent no-op.
+		// Already recorded by an earlier completion (or a loaded step that
+		// already carries usage): idempotent no-op.
 		return true
 	}
 	if err := ts.taskStore.ApplyStepTokenUsage(step.ID, usage); err != nil {
@@ -2085,18 +2088,12 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		)
 	}
 
-	// Legacy scalar token_usage envelopes (pre-C-D2): adopt a
-	// producer-supplied total when the step has none of its own; the
-	// end-of-completion aggregation adds it to the task. Structured
-	// envelopes take the single-transaction ApplyStepTokenUsage path at
-	// the completion aggregation point below (after every requeue branch
-	// has returned, so a retried attempt's trace rows land once).
-	if execResult.TokenUsage.legacyScalar && execResult.TokenUsage.usage.Total() > 0 && step.TokenUsage == 0 {
-		step.TokenUsage = int(execResult.TokenUsage.usage.Total())
-		if err := ts.stepStore.Update(step); err != nil {
-			ts.logger.Warn("Failed to persist step token usage", "step_id", step.ID, "error", err)
-		}
-	}
+	// Token usage (C-D2): envelope usage (structured object OR legacy
+	// scalar total) is applied to the step and parent task in ONE
+	// idempotent transaction later, after every requeue branch has
+	// returned, so a validation-retried step's turn trace rows all land
+	// once and a retried legacy completion cannot double-add a step's
+	// already-recorded token_usage to the task.
 
 	// Successor hint adoption (agent-routing tree leaf 03): a non-empty
 	// advisory suggested_next_hint on the completion envelope is persisted
@@ -2639,21 +2636,15 @@ func (ts *TacticalScheduler) OnJobCompleted(ctx context.Context, jobID string, r
 		ts.logger.Error("Failed to increment completed jobs", "task_id", step.TaskID, "error", err)
 	}
 
-	// Token usage (C-D2): structured envelope usage is applied to the step
-	// and parent task in ONE idempotent transaction here, after every
+	// Token usage (C-D2): envelope usage — structured object or legacy
+	// scalar total — is applied to the step and parent task in ONE
+	// idempotent transaction here (ApplyStepTokenUsage), after every
 	// requeue branch has returned, so a validation-retried step's turn
-	// trace rows all land once at terminal completion. Legacy scalar
-	// envelopes keep the atomic step->task aggregation below.
-	structuredTokenUsageApplied := ts.applyEnvelopeTokenUsage(ctx, step, execResult.TokenUsage)
-	if step.TokenUsage > 0 && !structuredTokenUsageApplied {
-		if err := ts.taskStore.AddTokenUsage(step.TaskID, step.TokenUsage); err != nil {
-			ts.logger.Error("Failed to add token usage to task", "task_id", step.TaskID, "error", err)
-		}
-		ts.logger.Debug("Aggregated token usage from step to task",
-			"step_id", step.ID,
-			"step_tokens", step.TokenUsage,
-		)
-	}
+	// trace rows all land once and a retried legacy completion skips the
+	// task add because the step already records its usage. The caller
+	// must never re-add step.TokenUsage on top (the pre-C-D2 autocommit
+	// AddTokenUsage fallback is gone: it double-counted on retries).
+	ts.applyEnvelopeTokenUsage(ctx, step, execResult.TokenUsage)
 
 	// Publish token progress event using the atomically incremented counter.
 	if step.TokenUsage > 0 || completedCount > 0 {

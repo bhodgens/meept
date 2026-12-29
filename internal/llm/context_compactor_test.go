@@ -1293,6 +1293,13 @@ func TestBuildTurnPrefixPrompt(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// compactSplitTurn is the test-only thin wrapper over compactSplitTurnTracked
+// (production callers use the tracked variant directly; deadcode gate treats
+// production functions reachable only from tests as unwired).
+func (c *ContextCompactor) compactSplitTurn(ctx context.Context, cut CutResult, timeout time.Duration) (string, error) {
+	return c.compactSplitTurnTracked(ctx, cut, timeout, nil)
+}
+
 // compactSplitTurn -- dual summary scenarios
 // ---------------------------------------------------------------------------
 

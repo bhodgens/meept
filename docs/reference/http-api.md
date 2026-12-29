@@ -305,6 +305,7 @@ Response: `{"status": "queued"}`
 | POST | `/api/v1/sessions/{id}/fork` | Fork a session from a specific message |
 | GET | `/api/v1/sessions/{id}/tree` | Get session tree structure |
 | GET | `/api/v1/sessions/{id}/lineage` | Get session ancestors + children (`SessionRef` arrays) |
+| GET | `/api/v1/sessions/{id}/export` | Export session as a `meept-session-v1` JSON attachment (`session-<id>.json`; 404 unknown) |
 | GET | `/api/v1/sessions/{id}/messages` | Get session messages (query params: `offset`, `limit`) |
 | POST | `/api/v1/sessions/{id}/compact` | Trigger compaction on a session |
 | GET | `/api/v1/sessions/{id}/designation` | Get a session's designation status |
@@ -804,6 +805,8 @@ curl -X POST http://localhost:8081/api/v1/search \
   -d '{"query": "auth middleware", "types": ["memory", "tasks"], "limit": 20}'
 ```
 Response: `{"results": [...], "count": N}`
+
+Add `"mode": "substring"` to either search endpoint body to run the FTS5 trigram substring index over session messages (mid-word identifiers, paths, UUIDs, CJK) instead of the default porter word search. Queries shorter than 3 characters return no hits without error.
 
 ### Notifications
 

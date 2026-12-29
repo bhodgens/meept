@@ -148,7 +148,10 @@ class DatasetSdkClient extends SdkApiClient {
   }) async => sessions;
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async {
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async {
     final rows = rawTasks;
     if (sessionId == null) return rows;
     return rows.where((t) => t['session_id'] == sessionId).toList();

@@ -88,6 +88,14 @@ type SessionsModel struct {
 	traceLoading   bool
 	traceSessionID string // session the current trace rows belong to
 
+	// Lineage summary (session-fidelity C-E4): ancestors/children fetched
+	// via session.lineage for the selected session.
+	lineageAncestors []types.SessionRef
+	lineageChildren  []types.SessionRef
+	lineageErr       error
+	lineageLoading   bool
+	lineageSessionID string
+
 	// UI state
 	showingDetail bool
 	showingHelp   bool
@@ -202,6 +210,15 @@ type SessionsUpdateMsg struct {
 type SessionPlansUpdateMsg struct {
 	SessionID string
 	Plans     []types.PlanExtended
+	Err       error
+}
+
+// SessionLineageUpdateMsg carries the session.lineage ancestors/children
+// for a session (session-fidelity C-E4).
+type SessionLineageUpdateMsg struct {
+	SessionID string
+	Ancestors []types.SessionRef
+	Children  []types.SessionRef
 	Err       error
 }
 
@@ -401,6 +418,37 @@ func (m *SessionsModel) fetchSessionTrace(sessionID string) tea.Cmd {
 	}
 }
 
+// startLineageFetch marks a lineage fetch in flight for the current
+// selection and clears any stale summary from the previous session so the
+// detail pane renders the loading state until the response lands.
+func (m *SessionsModel) startLineageFetch() {
+	m.lineageLoading = true
+	m.lineageSessionID = ""
+	m.lineageErr = nil
+	m.lineageAncestors = nil
+	m.lineageChildren = nil
+}
+
+// fetchSessionLineage loads the lineage ancestors/children for a session
+// through session.lineage (session-fidelity C-E4).
+func (m *SessionsModel) fetchSessionLineage(sessionID string) tea.Cmd {
+	return func() tea.Msg {
+		raw, err := m.rpc.Call("session.lineage", map[string]any{"session_id": sessionID})
+		if err != nil {
+			return SessionLineageUpdateMsg{SessionID: sessionID, Err: err}
+		}
+		var resp types.SessionLineageResponse
+		if err := json.Unmarshal(raw, &resp); err != nil {
+			return SessionLineageUpdateMsg{SessionID: sessionID, Err: fmt.Errorf("unmarshal lineage: %w", err)}
+		}
+		return SessionLineageUpdateMsg{
+			SessionID: sessionID,
+			Ancestors: resp.Ancestors,
+			Children:  resp.Children,
+		}
+	}
+}
+
 // Update handles messages for the sessions view.
 func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
@@ -428,13 +476,16 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 			prevID = m.selected.ID
 		}
 		m.updateSessionsTable()
-		// Fetch plans for the selected session — on first load and when
-		// the preserved selection changed (the old row was deleted or
-		// collapsed away). A refresh that keeps the same session must
-		// not refetch its plans on every poll (L14).
+		// Fetch plans AND lineage for the selected session — on first load
+		// and when the preserved selection changed (the old row was deleted
+		// or collapsed away). A refresh that keeps the same session must
+		// not refetch on every poll (L14). Lineage auto-fetches alongside
+		// plans so the detail pane is complete when it opens (not only
+		// after pressing `t`).
 		if m.selected != nil && (prevID == "" || m.selected.ID != prevID) {
 			m.plansLoading = true
-			return m.fetchSessionPlans(m.selected.ID)
+			m.startLineageFetch()
+			return tea.Batch(m.fetchSessionPlans(m.selected.ID), m.fetchSessionLineage(m.selected.ID))
 		}
 		return nil
 
@@ -451,13 +502,34 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 		}
 		return nil
 
+	case SessionLineageUpdateMsg:
+		// Drop a stale lineage response for a session that is no longer
+		// selected (a refresh can change the selection while a fetch is in
+		// flight); the current selection's own response still lands.
+		if m.selected == nil || msg.SessionID != m.selected.ID {
+			return nil
+		}
+		m.lineageLoading = false
+		m.lineageSessionID = msg.SessionID
+		if msg.Err != nil {
+			m.lineageErr = msg.Err
+			m.lineageAncestors = nil
+			m.lineageChildren = nil
+			return nil
+		}
+		m.lineageErr = nil
+		m.lineageAncestors = msg.Ancestors
+		m.lineageChildren = msg.Children
+		return nil
+
 	case SessionTraceRequestedMsg:
 		// 09-cli-affordances task 6: fetch the dispatch trace for the
 		// requested session (key `t` in the sessions view).
 		m.traceLoading = true
 		m.traceErr = nil
 		m.trace = nil
-		return m.fetchSessionTrace(msg.SessionID)
+		m.lineageLoading = true
+		return tea.Batch(m.fetchSessionTrace(msg.SessionID), m.fetchSessionLineage(msg.SessionID))
 
 	case SessionTraceUpdateMsg:
 		// 09-cli-affordances task 6: dispatch-trace rows landed for the
@@ -622,12 +694,15 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 			if s := m.selectedSession(); s != nil {
 				wasSelected := m.selected
 				m.selected = s
-				// Fetch plans for the new selection if it changed
+				// Fetch plans + lineage for the new selection if it changed.
+				// Lineage auto-fetches with plans so the detail pane opens
+				// with the children summary (not only after pressing `t`).
 				if wasSelected == nil || wasSelected.ID != m.selected.ID {
 					m.plansLoading = true
 					m.plans = nil
 					m.plansErr = nil
-					return m.fetchSessionPlans(m.selected.ID)
+					m.startLineageFetch()
+					return tea.Batch(m.fetchSessionPlans(m.selected.ID), m.fetchSessionLineage(m.selected.ID))
 				}
 			}
 			return cmd
@@ -873,6 +948,10 @@ func (m *SessionsModel) renderSessionDetail() string {
 		content.WriteString("\n")
 	}
 
+	// Lineage summary (session-fidelity C-E4): direct parent link + the
+	// fetched session.lineage children list.
+	content.WriteString(m.renderLineageSummary(sess, labelStyle, valueStyle))
+
 	// Plans section
 	content.WriteString("\n")
 	sectionStyle := lipgloss.NewStyle().
@@ -915,6 +994,68 @@ func (m *SessionsModel) renderSessionDetail() string {
 	content.WriteString(m.renderTraceSection(valueStyle))
 
 	return content.String()
+}
+
+// renderLineageSummary renders the parent link and the fetched children
+// summary rows for the session detail pane (session-fidelity C-E4).
+func (m *SessionsModel) renderLineageSummary(sess *types.Session, labelStyle, valueStyle lipgloss.Style) string {
+	mutedStyle := lipgloss.NewStyle().Foreground(paletteColor("textMuted")).Italic(true)
+	var b strings.Builder
+
+	parentID := sess.ParentSessionID
+	parentKind := sess.ParentKind
+	parentName := ""
+	if parentID == "" && m.lineageSessionID == sess.ID && len(m.lineageAncestors) > 0 {
+		parentID = m.lineageAncestors[0].ID
+		parentName = m.lineageAncestors[0].Name
+	}
+	if parentID != "" {
+		parentText := parentID
+		if parentName != "" {
+			parentText = parentName + " " + parentID
+		}
+		if parentKind != "" {
+			parentText += " (" + parentKind + ")"
+		}
+		b.WriteString(labelStyle.Render("parent:"))
+		b.WriteString(valueStyle.Render(types.TruncateString(parentText, 40)))
+		b.WriteString("\n")
+	}
+
+	if m.lineageLoading && m.lineageSessionID == "" {
+		b.WriteString(labelStyle.Render("children:"))
+		b.WriteString(mutedStyle.Render("loading..."))
+		b.WriteString("\n")
+		return b.String()
+	}
+	if m.lineageSessionID != sess.ID {
+		return b.String()
+	}
+	if m.lineageErr != nil {
+		b.WriteString(labelStyle.Render("children:"))
+		b.WriteString(mutedStyle.Render("error: " + types.TruncateString(m.lineageErr.Error(), 24)))
+		b.WriteString("\n")
+		return b.String()
+	}
+	b.WriteString(labelStyle.Render("children:"))
+	b.WriteString(valueStyle.Render(fmt.Sprintf("%d", len(m.lineageChildren))))
+	b.WriteString("\n")
+	for _, c := range m.lineageChildren {
+		name := c.Name
+		if name == "" {
+			name = c.Description
+		}
+		if name == "" {
+			name = c.ID
+		}
+		line := "  " + name
+		if c.ID != "" {
+			line += " " + c.ID
+		}
+		b.WriteString(valueStyle.Render(types.TruncateString(line, 40)))
+		b.WriteString("\n")
+	}
+	return b.String()
 }
 
 // renderTraceSection renders the dispatch-trace block of the detail
@@ -1004,6 +1145,9 @@ func (m *SessionsModel) renderSessionDetailModal() string {
 		content.WriteString(valueStyle.Render(fmt.Sprintf("%d attached", len(sess.AttachedClients))))
 		content.WriteString("\n")
 	}
+
+	// Lineage summary (session-fidelity C-E4).
+	content.WriteString(m.renderLineageSummary(sess, labelStyle, valueStyle))
 
 	// Plans section
 	if len(m.plans) > 0 || m.plansLoading {

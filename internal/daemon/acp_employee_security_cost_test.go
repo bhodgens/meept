@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bhodgens/meept/internal/acp"
 	"github.com/bhodgens/meept/internal/agent"
 	"github.com/bhodgens/meept/internal/employee"
+	"github.com/bhodgens/meept/internal/metrics"
 )
 
 // catalogModeResolver emulates (*acp.Manager).EffectivePermissionMode:
@@ -136,6 +139,71 @@ func TestACPEmployeeExecutorAdapter_Tier3StampsNoPermissive(t *testing.T) {
 			t.Error("tier-2 turn ctx must NOT carry the no-permissive marker")
 		}
 	})
+}
+
+// TestACPEmployeeExecutorAdapter_CostedResponseWritesProviderReportedRow
+// pins session-fidelity C-D3: a harness-reported ACP cost lands in
+// metrics.db llm_calls as one provider_reported/provider row carrying the
+// attribution the adapter has (provider=harness agent, agent_id, session_id
+// = standing employee chat session) with cost_usd.
+func TestACPEmployeeExecutorAdapter_CostedResponseWritesProviderReportedRow(t *testing.T) {
+	t.Parallel()
+	mstore, err := metrics.NewStore(&metrics.StoreConfig{
+		DatabasePath:  filepath.Join(t.TempDir(), "metrics.db"),
+		FlushInterval: time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("metrics.NewStore: %v", err)
+	}
+	t.Cleanup(func() {
+		if cerr := mstore.Close(); cerr != nil {
+			t.Errorf("metrics store close: %v", cerr)
+		}
+	})
+
+	loop := &ctxProbeLoop{reply: "done", costUSD: 0.042}
+	a := &acpEmployeeExecutorAdapter{
+		employeeID: "alice", agentID: "bob", harnessAgent: "hermes",
+		metricsStore: mstore,
+		logger:       slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
+		resolveLoop:  func(string) (acpTurnRunner, error) { return loop, nil },
+	}
+	if _, _, err := a.ExecuteBot(context.Background(), "", "work"); err != nil {
+		t.Fatalf("ExecuteBot: %v", err)
+	}
+
+	var got struct {
+		Provider   string  `db:"provider"`
+		AgentID    string  `db:"agent_id"`
+		SessionID  string  `db:"session_id"`
+		CostUSD    float64 `db:"cost_usd"`
+		CostStatus string  `db:"cost_status"`
+		CostSource string  `db:"cost_source"`
+	}
+	if err := mstore.DB().Get(&got, `
+		SELECT provider, agent_id, session_id, cost_usd, cost_status, cost_source
+		FROM llm_calls
+		WHERE session_id = ?`, employee.EmployeeChatSessionID("alice")); err != nil {
+		t.Fatalf("read llm_calls row: %v", err)
+	}
+	if got.Provider != "hermes" {
+		t.Errorf("provider = %q, want harness agent hermes", got.Provider)
+	}
+	if got.AgentID != "bob" {
+		t.Errorf("agent_id = %q, want bob", got.AgentID)
+	}
+	if got.SessionID != employee.EmployeeChatSessionID("alice") {
+		t.Errorf("session_id = %q, want %q", got.SessionID, employee.EmployeeChatSessionID("alice"))
+	}
+	if got.CostUSD != 0.042 {
+		t.Errorf("cost_usd = %v, want 0.042", got.CostUSD)
+	}
+	if got.CostStatus != metrics.CostStatusProviderReported {
+		t.Errorf("cost_status = %q, want %q", got.CostStatus, metrics.CostStatusProviderReported)
+	}
+	if got.CostSource != metrics.CostSourceProvider {
+		t.Errorf("cost_source = %q, want %q", got.CostSource, metrics.CostSourceProvider)
+	}
 }
 
 // TestACPEmployeeExecutorAdapter_CostedResponseYieldsCents pins M2: a

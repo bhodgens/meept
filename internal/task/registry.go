@@ -1269,6 +1269,18 @@ func (h *Handler) handleUpdate(ctx context.Context, msg *models.BusMessage) (any
 	return task, nil
 }
 
+// TaskGetResponse is the task.get wire shape (contract C-F3, task evidence
+// surface): the bare Task fields (embedded, so every existing JSON name stays
+// at the top level — additive) plus the task's step rows, which carry
+// evidence, claims, review_verdict/review_reason/review_at, validated/
+// validation_error and the unreviewed/review_waived markers.
+//
+//nolint:revive // stutter with package name is intentional for API clarity
+type TaskGetResponse struct {
+	*Task
+	Steps []*TaskStep `json:"steps,omitempty"`
+}
+
 func (h *Handler) handleGet(ctx context.Context, msg *models.BusMessage) (any, error) {
 	var params struct {
 		ID string `json:"id"`
@@ -1277,7 +1289,22 @@ func (h *Handler) handleGet(ctx context.Context, msg *models.BusMessage) (any, e
 		return nil, err
 	}
 
-	return h.registry.Get(ctx, params.ID)
+	t, err := h.registry.Get(ctx, params.ID)
+	if err != nil || t == nil {
+		return t, err
+	}
+
+	resp := &TaskGetResponse{Task: t}
+	if stepStore := h.registry.StepStore(); stepStore != nil {
+		steps, serr := stepStore.ListByTaskID(t.ID)
+		if serr != nil {
+			h.logger.Warn("task.get: step listing failed; returning task without steps",
+				KeyTaskID, t.ID, "error", serr)
+		} else {
+			resp.Steps = steps
+		}
+	}
+	return resp, nil
 }
 
 func (h *Handler) handleList(ctx context.Context, msg *models.BusMessage) (any, error) {

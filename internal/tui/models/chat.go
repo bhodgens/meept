@@ -167,7 +167,11 @@ type ChatModel struct {
 	messageTraces map[string][]toolCallTrace
 	routeEvidence map[string][]dispatchTraceRow
 	traceFetched  map[string]bool
-	routeFetched  map[string]bool
+	// compactionTraces holds the C-G4 outcome telemetry parsed from the
+	// session's entry_type=compaction rows when the trace expand fetches
+	// session.messages.get (session-fidelity 07/04).
+	compactionTraces []CompactionTrace
+	routeFetched     map[string]bool
 
 	// badgeHydrationGen (issue #187) is a monotonically increasing
 	// generation counter for the async dispatch_trace hydration: each arm

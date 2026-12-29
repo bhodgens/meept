@@ -734,8 +734,10 @@ class _InertBackdropSdkClient extends SdkApiClient {
   }) async => const [];
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async =>
-      const [];
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async => const [];
 
   @override
   Future<List<Map<String, dynamic>>> listPlans({

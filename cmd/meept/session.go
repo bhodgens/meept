@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
@@ -31,6 +32,11 @@ func newSessionCmd() *cobra.Command {
 	cmd.AddCommand(newSessionMessagesCmd())
 	cmd.AddCommand(newSessionTraceCmd())
 	cmd.AddCommand(newSessionNeedsAttentionCmd())
+	cmd.AddCommand(newSessionLineageCmd())
+	cmd.AddCommand(newSessionExportCmd())
+	cmd.AddCommand(newSessionImportCmd())
+	cmd.AddCommand(newSessionVerifyCmd())
+	cmd.AddCommand(newSessionRolloverCmd())
 
 	return cmd
 }
@@ -40,6 +46,19 @@ func newSessionCmd() *cobra.Command {
 // client and restore it on cleanup, so the RunE body executes end-to-end
 // without a daemon.
 var sessionListConnectDaemon = connectDaemon
+
+// sessionLineageConnectDaemon is the session lineage command's dial seam
+// for tests (sessionLineageConnectDaemon pattern, same as
+// sessionListConnectDaemon).
+var sessionLineageConnectDaemon = connectDaemon
+
+// sessionExportConnectDaemon is the session export command's dial seam for
+// tests (same pattern as sessionLineageConnectDaemon).
+var sessionExportConnectDaemon = connectDaemon
+
+// sessionImportConnectDaemon is the session import command's dial seam for
+// tests (same pattern as sessionExportConnectDaemon).
+var sessionImportConnectDaemon = connectDaemon
 
 func newSessionListCmd() *cobra.Command {
 	var limit int
@@ -628,6 +647,284 @@ func newSessionTraceCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&outputJSON, "json", false, "output as JSON")
 
 	return cmd
+}
+
+// newSessionLineageCmd returns a command that shows a session's lineage
+// (ancestors + children) via the session.lineage RPC (session-fidelity C-E4).
+func newSessionLineageCmd() *cobra.Command {
+	var outputJSON bool
+
+	cmd := &cobra.Command{
+		Use:   "lineage <session-id>",
+		Short: "Show session lineage (ancestors and children)",
+		Long:  "Show the session's lineage: its ancestor chain (nearest parent first) and its children.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sessionID := args[0]
+
+			client, err := sessionLineageConnectDaemon()
+			if err != nil {
+				return fmt.Errorf("failed to connect to daemon: %w", err)
+			}
+			defer client.Close()
+
+			rawResult, err := client.Call("session.lineage", map[string]any{
+				"session_id": sessionID,
+			})
+			if err != nil {
+				return fmt.Errorf("failed to get session lineage: %w", err)
+			}
+
+			var resultMap map[string]any
+			if err := json.Unmarshal(rawResult, &resultMap); err != nil {
+				return fmt.Errorf("failed to parse response: %w", err)
+			}
+
+			if errMsg, ok := resultMap["error"].(string); ok && errMsg != "" {
+				return fmt.Errorf("%s", errMsg)
+			}
+
+			if outputJSON {
+				output, err := json.MarshalIndent(resultMap, "", "  ")
+				if err != nil {
+					return fmt.Errorf("failed to marshal JSON: %w", err)
+				}
+				fmt.Println(string(output))
+				return nil
+			}
+
+			ancestors, ok := resultMap["ancestors"].([]any)
+			if !ok || len(ancestors) == 0 {
+				fmt.Println("ancestors: none")
+			} else {
+				fmt.Println("ancestors:")
+				for _, a := range ancestors {
+					ref, ok := a.(map[string]any)
+					if !ok {
+						continue
+					}
+					fmt.Printf("  %s\t%s\t%s\n",
+						getStringOr(ref, "id", ""),
+						getStringOr(ref, "name", ""),
+						getStringOr(ref, "parent_kind", ""))
+				}
+			}
+
+			children, ok := resultMap["children"].([]any)
+			if !ok || len(children) == 0 {
+				fmt.Println("children: none")
+			} else {
+				fmt.Println("children:")
+				for _, c := range children {
+					ref, ok := c.(map[string]any)
+					if !ok {
+						continue
+					}
+					fmt.Printf("  %s\t%s\t%s\n",
+						getStringOr(ref, "id", ""),
+						getStringOr(ref, "name", ""),
+						getStringOr(ref, "parent_kind", ""))
+				}
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&outputJSON, "json", false, "Output as JSON")
+
+	return cmd
+}
+
+// newSessionExportCmd returns a command that exports one session as a
+// meept-session-v1 JSON document (session-fidelity C-G5). The document goes
+// to stdout by default; --out FILE writes atomically (temp file + rename).
+func newSessionExportCmd() *cobra.Command {
+	var outPath string
+
+	cmd := &cobra.Command{
+		Use:   "export <session-id>",
+		Short: "Export a session as meept-session-v1 JSON",
+		Long: "Export one session as a portable meept-session-v1 JSON document " +
+			"(session row, all messages incl. reasoning/tool_iteration rows, tool calls, lineage). " +
+			"Writes to stdout by default; --out FILE writes atomically via temp file + rename; --out - means stdout.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sessionID := args[0]
+
+			client, err := sessionExportConnectDaemon()
+			if err != nil {
+				return fmt.Errorf("failed to connect to daemon: %w", err)
+			}
+			defer client.Close()
+
+			rawResult, err := client.Call("session.export", map[string]any{
+				"session_id": sessionID,
+			})
+			if err != nil {
+				return fmt.Errorf("failed to export session: %w", err)
+			}
+
+			var resultMap map[string]any
+			if err := json.Unmarshal(rawResult, &resultMap); err != nil {
+				return fmt.Errorf("failed to parse response: %w", err)
+			}
+
+			if errMsg, ok := resultMap["error"].(string); ok && errMsg != "" {
+				return fmt.Errorf("%s", errMsg)
+			}
+
+			doc, ok := resultMap["json"].(string)
+			if !ok || doc == "" {
+				return fmt.Errorf("export response missing json document")
+			}
+			if !json.Valid([]byte(doc)) {
+				return fmt.Errorf("export document is not valid JSON")
+			}
+
+			if outPath == "" || outPath == "-" {
+				if _, err := io.WriteString(cmd.OutOrStdout(), doc); err != nil {
+					return fmt.Errorf("failed to write export: %w", err)
+				}
+				return nil
+			}
+			if err := writeExportFileAtomic(outPath, []byte(doc)); err != nil {
+				return err
+			}
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&outPath, "out", "-", "output file ('-' writes to stdout)")
+
+	return cmd
+}
+
+// newSessionImportCmd returns a command that imports a meept-session-v1
+// JSON document into the store (session-fidelity C-G6). FILE is the path
+// to the document ('-' reads stdin). --id-policy selects new (mint a fresh
+// session id, idempotent by source session id) or preserve (keep the
+// source session id when free, error when taken).
+func newSessionImportCmd() *cobra.Command {
+	var idPolicy string
+	var outputJSON bool
+
+	cmd := &cobra.Command{
+		Use:   "import <file>",
+		Short: "Import a session from meept-session-v1 JSON",
+		Long: "Import a portable meept-session-v1 JSON document. Validates the " +
+			"document (format/schema version, roles, entry types, message tree, tool calls) " +
+			"and writes the session atomically. --id-policy new mints a fresh session id and " +
+			"records the source session id (re-import of the same source is a reported skip); " +
+			"--id-policy preserve keeps the source session id when free and errors when taken.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if idPolicy != session.ImportPolicyNew && idPolicy != session.ImportPolicyPreserve {
+				return fmt.Errorf("--id-policy: invalid value %q (want %q or %q)", idPolicy, session.ImportPolicyNew, session.ImportPolicyPreserve)
+			}
+
+			var data []byte
+			var err error
+			if args[0] == "-" {
+				data, err = io.ReadAll(cmd.InOrStdin())
+			} else {
+				data, err = os.ReadFile(args[0])
+			}
+			if err != nil {
+				return fmt.Errorf("failed to read import file: %w", err)
+			}
+
+			client, err := sessionImportConnectDaemon()
+			if err != nil {
+				return fmt.Errorf("failed to connect to daemon: %w", err)
+			}
+			defer client.Close()
+
+			rawResult, err := client.Call("session.import", map[string]any{
+				"json":      string(data),
+				"id_policy": idPolicy,
+			})
+			if err != nil {
+				return fmt.Errorf("failed to import session: %w", err)
+			}
+
+			var resultMap map[string]any
+			if err := json.Unmarshal(rawResult, &resultMap); err != nil {
+				return fmt.Errorf("failed to parse response: %w", err)
+			}
+			if errMsg, ok := resultMap["error"].(string); ok && errMsg != "" {
+				return fmt.Errorf("%s", errMsg)
+			}
+
+			if outputJSON {
+				output, err := json.MarshalIndent(resultMap, "", "  ")
+				if err != nil {
+					return fmt.Errorf("failed to marshal JSON: %w", err)
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), string(output))
+				return nil
+			}
+
+			sessionID := getStringOr(resultMap, "session_id", "")
+			if skipped, _ := resultMap["skipped"].(bool); skipped {
+				reason := getStringOr(resultMap, "reason", "already imported")
+				fmt.Fprintf(cmd.OutOrStdout(), "Skipped import: %s\nSession: %s\n", reason, sessionID)
+				return nil
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Imported session: %s\n", sessionID)
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&idPolicy, "id-policy", session.ImportPolicyNew, "session id policy: new|preserve")
+	cmd.Flags().BoolVar(&outputJSON, "json", false, "Output result as JSON")
+
+	return cmd
+}
+
+// writeExportFileAtomic writes data to path via a temp file in the same
+// directory followed by rename, so a crash mid-write never leaves a torn
+// export file at the destination.
+func writeExportFileAtomic(path string, data []byte) (err error) {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".session-export-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		if rmErr := os.Remove(tmpPath); rmErr != nil && !os.IsNotExist(rmErr) && err == nil {
+			err = fmt.Errorf("remove temp file %s: %w", tmpPath, rmErr)
+		}
+	}()
+
+	if _, werr := tmp.Write(data); werr != nil {
+		if cerr := tmp.Close(); cerr != nil {
+			return fmt.Errorf("write export: %w (close: %v)", werr, cerr)
+		}
+		return fmt.Errorf("write export: %w", werr)
+	}
+	if serr := tmp.Sync(); serr != nil {
+		if cerr := tmp.Close(); cerr != nil {
+			return fmt.Errorf("sync export: %w (close: %v)", serr, cerr)
+		}
+		return fmt.Errorf("sync export: %w", serr)
+	}
+	if cerr := tmp.Close(); cerr != nil {
+		return fmt.Errorf("close temp file: %w", cerr)
+	}
+	if cerr := os.Chmod(tmpPath, 0o644); cerr != nil {
+		return fmt.Errorf("chmod temp file: %w", cerr)
+	}
+	if rerr := os.Rename(tmpPath, path); rerr != nil {
+		return fmt.Errorf("rename temp file: %w", rerr)
+	}
+	committed = true
+	return nil
 }
 
 // newSessionNeedsAttentionCmd returns a command that lists designated sessions

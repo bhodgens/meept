@@ -368,8 +368,10 @@ class QaSdkClient extends SdkApiClient {
   }) async => dataset.pendingChangesFor(sessionId);
 
   @override
-  Future<List<Map<String, dynamic>>> listTasks({String? sessionId}) async =>
-      const [];
+  Future<List<Map<String, dynamic>>> listTasks({
+    String? sessionId,
+    bool includeLineage = false,
+  }) async => const [];
 
   @override
   Future<Map<String, dynamic>> getDefaultModel() async => {

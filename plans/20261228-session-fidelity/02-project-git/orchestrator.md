@@ -141,10 +141,10 @@ Test leaf: 00T-project-git-tests.md.
 
 | # | Feature | Source | Unit tests | E2E tests | Status |
 |---|---------|--------|-----------|-----------|--------|
-| F3a | Walk-up git root resolution | C-B1 | TestCreateOrResolveWalkUp, TestDetectFromPathWalkUp | n/a | PENDING |
-| F3b | git_url identity + git_root column | C-B1 | TestGitURLIdentityDedupe, TestProjectGitRootMigration | n/a | PENDING |
-| F3c | Session detection_context git fields | C-B2 | TestSessionGitContextPopulated, TestDetachedHeadEmptyBranch | n/a | PENDING |
-| F3d | Cross-DB project ref cleanup + backfill | C-B2 | TestClearProjectRef, TestBackfillSessionGitContext | n/a | PENDING |
+| F3a | Walk-up git root resolution | C-B1 | TestCreateOrResolveWalkUp, TestDetectFromPathWalkUp | n/a | VALIDATED |
+| F3b | git_url identity + git_root column | C-B1 | TestGitURLIdentityDedupe, TestProjectGitRootMigration | n/a | VALIDATED |
+| F3c | Session detection_context git fields | C-B2 | TestSessionGitContextPopulated, TestDetachedHeadEmptyBranch | n/a | VALIDATED |
+| F3d | Cross-DB project ref cleanup + backfill | C-B2 | TestClearProjectRef, TestBackfillSessionGitContext | n/a | VALIDATED |
 
 Statuses: PENDING | DELTA | VALIDATED. Delta log: (empty at authoring).
 
