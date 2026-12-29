@@ -2192,7 +2192,10 @@ class _SessionLaneTab extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 10,
+              // UAC UX-12: no explicit type below 11px in the session column.
+              // The lane tab shipped at 10px; 11px keeps the lowercase label
+              // legible without changing the tab geometry.
+              fontSize: 11,
               letterSpacing: 0.4,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               color: selected ? palette.primary : palette.textMuted,
