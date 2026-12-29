@@ -56,6 +56,28 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(RunSupervisor(opts))
 	}
+	// Isolate this binary's runtime logs (per-model and per-process) inside a
+	// temp HOME. Without it every fixture writes to the operator's real
+	// ~/.meept/logs/runtimes — 9,634 files and multi-MB appends after a day of
+	// runs — and, worse, every concurrent meept process (another session's test
+	// binary, a live daemon) appends to the SAME file paths. Those writers
+	// rotate by os.Rename and truncate on a fresh spawn holding only a
+	// process-local mutex, so a concurrent run renames a file out from under a
+	// live writer. The health checker logs a transition on every tick, so that
+	// shared-directory race lands directly in health timing. A per-binary home
+	// removes the shared state instead of budgeting around it. MEEPT_HOME stays
+	// alone: fixtures that exercise it must see their own value.
+	if os.Getenv("HOME") != "" && os.Getenv("MEEPT_LLM_TEST_KEEP_HOME") == "" {
+		home, err := os.MkdirTemp("", "meept-llm-home-")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "test home: %v\n", err)
+			os.Exit(2)
+		}
+		if err := os.Setenv("HOME", home); err != nil {
+			fmt.Fprintf(os.Stderr, "test home: %v\n", err)
+			os.Exit(2)
+		}
+	}
 	os.Exit(m.Run())
 }
 

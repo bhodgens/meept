@@ -114,7 +114,7 @@ func TestSharedEndpointRestartOrFold(t *testing.T) {
 				PIDFile:         pidFile,
 				AutoStart:       false, // no spawn at registration; the restart path spawns
 				SpawnCommand:    []string{"sleep", "30"},
-				SpawnTimeout:    2 * time.Second,
+				SpawnTimeout:    fixtureSpawnTimeout,
 				HealthEndpoint:  "/health",
 				HealthInterval:  100 * time.Millisecond,
 				HealthTimeout:   1 * time.Second,

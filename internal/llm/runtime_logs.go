@@ -53,7 +53,7 @@ func (m *ModelLogger) Close() error {
 // `~/.meept/logs/runtimes/<providerID>-<modelKey>.log`. On open failure it
 // returns a logger backed by os.Stderr with a nil file so callers can proceed.
 func OpenModelLogger(providerID, modelKey string) (*ModelLogger, error) {
-	dir := filepath.Join(pathutil.ExpandPath("~/.meept"), "logs", "runtimes")
+	dir := filepath.Join(pathutil.ExpandMeeptPath("~/.meept"), "logs", "runtimes")
 	path := filepath.Join(dir, fmt.Sprintf("%s-%s.log", providerID, modelKey))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return newFallbackModelLogger(providerID, modelKey), err
@@ -304,7 +304,7 @@ func (p *ProcessLogger) Close() error {
 // both writers — without the shared pointer, rotation on one writer would
 // leave the partner writer holding a closed fd.
 func OpenProcessLogger(host, port string) (*ProcessLogger, error) {
-	dir := filepath.Join(pathutil.ExpandPath("~/.meept"), "logs", "runtimes")
+	dir := filepath.Join(pathutil.ExpandMeeptPath("~/.meept"), "logs", "runtimes")
 	path := filepath.Join(dir, fmt.Sprintf("%s-%s.process.log", host, port))
 	sharedMu := &sync.Mutex{}
 	var (

@@ -60,7 +60,7 @@ func TestRuntimeManager_StopAll_OrFoldAutoStop(t *testing.T) {
 				PIDFile:         pidFile,
 				AutoStart:       true,
 				SpawnCommand:    []string{"sleep", "30"},
-				SpawnTimeout:    2 * time.Second,
+				SpawnTimeout:    fixtureSpawnTimeout,
 				HealthEndpoint:  "/health",
 				HealthInterval:  100 * time.Millisecond,
 				HealthTimeout:   1 * time.Second,
@@ -82,7 +82,7 @@ func TestRuntimeManager_StopAll_OrFoldAutoStop(t *testing.T) {
 				t.Fatalf("RegisterConfig provider-b: %v", err)
 			}
 
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 			defer cancel()
 			if err := mgr.StartAll(ctx); err != nil {
 				t.Fatalf("StartAll: %v", err)
@@ -163,7 +163,7 @@ func TestRuntimeManager_ConflictingPIDFileWarnLevel(t *testing.T) {
 		PIDFile:         filepath.Join(t.TempDir(), "first.pid"),
 		AutoStart:       false,
 		SpawnCommand:    []string{"sleep", "1"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  1 * time.Second,
 		HealthTimeout:   1 * time.Second,
@@ -177,7 +177,7 @@ func TestRuntimeManager_ConflictingPIDFileWarnLevel(t *testing.T) {
 		PIDFile:         filepath.Join(t.TempDir(), "second.pid"), // Different: loses.
 		AutoStart:       false,
 		SpawnCommand:    []string{"sleep", "1"},
-		SpawnTimeout:    2 * time.Second,
+		SpawnTimeout:    fixtureSpawnTimeout,
 		HealthEndpoint:  "/health",
 		HealthInterval:  1 * time.Second,
 		HealthTimeout:   1 * time.Second,
