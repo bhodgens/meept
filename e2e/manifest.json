@@ -8888,6 +8888,36 @@
         "internal/comm/http/",
         "e2e/suites/session-collections"
       ]
+    },
+    {
+      "id": "tui-collections-01",
+      "suite": "tui-flows",
+      "diff": "M",
+      "title": "C5 TUI collections lane: c toggles sessions | collections, the lane renders the collection name, derived `hot · never archived` state and the read-only policy line (`keep hot`), picking the collection filters the feed to its members, and + opens the `new collection` dialog",
+      "paths": [
+        "internal/tui/",
+        "e2e/suites/tui-flows"
+      ]
+    },
+    {
+      "id": "gui-collections-01",
+      "suite": "gui-flows",
+      "diff": "L",
+      "title": "C5 Flutter collections lane: session-lane-collections switch renders collections-lane rows with derived `hot · never archived` text, collection-policy-row chips + settings link, no per-collection retention controls, picking a collection filters the feed, collection chips on member rows, and the + new-collection dialog (searchable picker, N selected footer, create POST, no automations tab)",
+      "paths": [
+        "ui/flutter_ui/lib/",
+        "ui/flutter_ui/test/"
+      ]
+    },
+    {
+      "id": "gui-aging-01",
+      "suite": "gui-flows",
+      "diff": "M",
+      "title": "C5 Flutter session-aging settings card: the `session aging` hub section renders session-aging-card with the eight lowercase labels, keep hot days disabled while never-archive-hot is on, and save POSTs /api/v1/config/main carrying the edited session.aging block (keep_hot_days, never_archive_hot, roll_together, grace_days, cold_grace_days, interval_hours, prune_instead_of_archive) while preserving unrelated keys",
+      "paths": [
+        "ui/flutter_ui/lib/",
+        "ui/flutter_ui/test/"
+      ]
     }
   ]
 }
