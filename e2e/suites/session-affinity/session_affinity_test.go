@@ -2,14 +2,16 @@
 
 // Proof 1 (master.md Integration Test Plan): two sessions against one
 // stub OpenAI-compatible endpoint that records the session_id header.
-// The header carries the turn's ACCOUNTING session id — the loop's
-// WithTaskScope value, which for interactive turns is the session's
-// conversation id (conv-*; internal/agent/loop.go RunOnceWithParts). The
-// suite resolves each session's conv id from sessions.db and asserts:
-// every scoped request carries one of the two sessions' conv ids (never
-// a third value, never swapped between sessions), and both sessions
-// actually reached the endpoint. Unscoped secondary calls ("" header)
-// are covered by TestEmptyScopeCarriesNoHeader.
+// Interactive turns carry the turn's ACCOUNTING session id — the loop's
+// WithTaskScope value, which is the session's conversation id (conv-*;
+// internal/agent/loop.go RunOnceWithParts). Background auxiliary calls
+// (memory distill/extraction) carry the owning session's canonical
+// primary id (session-*; session-fidelity C-D1 withMemoryCallScope).
+// The suite resolves each session's conv id and primary session id from
+// sessions.db and asserts: every scoped request carries one of those two
+// sessions' identity forms (never a third session's value), and both
+// sessions actually reached the endpoint. Unscoped secondary calls
+// (empty header) are covered by TestEmptyScopeCarriesNoHeader.
 package sessionaffinity
 
 import (
@@ -63,31 +65,33 @@ func TestAffinityHeadersCarrySessionID(t *testing.T) {
 	countA, countB := 0, 0
 	for i, v := range got {
 		switch v {
-		case convA:
+		case convA, sessA:
 			countA++
-		case convB:
+		case convB, sessB:
 			countB++
 		case "":
 			// Unscoped internal call (e.g. an intent-analyzer probe
 			// fired before the loop armed its scope). Allowed; the
 			// empty-scope rule has its own test.
 		default:
-			t.Fatalf("request %d carried session header %q; want %q, %q, or \"\" (unscoped)",
-				i, v, convA, convB)
+			t.Fatalf("request %d carried session header %q; want one of %q, %q, %q, %q, or \"\" (unscoped)",
+				i, v, convA, sessA, convB, sessB)
 		}
 	}
 	if countA == 0 || countB == 0 {
 		t.Fatalf("both sessions must reach the endpoint (A=%d, B=%d of %d)",
 			countA, countB, len(got))
 	}
-	t.Logf("affinity: %d requests (A=%d, B=%d), every header matched its session's conversation id",
+	t.Logf("affinity: %d requests (A=%d, B=%d), every header matched an owning session id (conv-* or session-*)",
 		len(got), countA, countB)
 }
 
 // TestEmptyScopeCarriesNoHeader pins the empty-scope rule: the header
 // value is either "" (an unscoped internal call — no WithTaskScope) or
-// exactly the owning turn's accounting session id. Any third value is a
-// cross-session leak.
+// one of the owning session's identity forms: the turn's conv id
+// (internal/agent/loop.go RunOnceWithParts) or the canonical primary
+// session id stamped by background memory calls (session-fidelity
+// C-D1 withMemoryCallScope). Any other value is a cross-session leak.
 func TestEmptyScopeCarriesNoHeader(t *testing.T) {
 	stub, _ := newHeaderStub(t)
 	s := newSandbox(t, stub, nil, []string{"fake/fake-model"})
@@ -101,15 +105,15 @@ func TestEmptyScopeCarriesNoHeader(t *testing.T) {
 		t.Fatal("stub recorded no requests")
 	}
 	for i, v := range got {
-		if v != "" && v != conv {
-			t.Fatalf("request %d carried session header %q, want \"\" or %q",
-				i, v, conv)
+		if v != "" && v != conv && v != sess {
+			t.Fatalf("request %d carried session header %q, want \"\", %q, or %q",
+				i, v, conv, sess)
 		}
 	}
-	scoped := countBySession(got, conv)
+	scoped := countBySession(got, conv) + countBySession(got, sess)
 	if scoped == 0 {
 		t.Fatal("no request carried the session scope; the scope threading regressed")
 	}
-	t.Logf("scope split: %d/%d requests carried %q; the rest were unscoped",
-		scoped, len(got), conv)
+	t.Logf("scope split: %d/%d requests carried %q or %q; the rest were unscoped",
+		scoped, len(got), conv, sess)
 }
