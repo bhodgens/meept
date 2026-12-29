@@ -333,6 +333,7 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) LastStablePrefixHash\(\) string](<#AgentLoop.LastStablePrefixHash>)
   - [func \(l \*AgentLoop\) LastTurnCostUSD\(\) float64](<#AgentLoop.LastTurnCostUSD>)
   - [func \(l \*AgentLoop\) LastTurnTokens\(\) int](<#AgentLoop.LastTurnTokens>)
+  - [func \(l \*AgentLoop\) LastTurnUsage\(\) llm.TokenUsage](<#AgentLoop.LastTurnUsage>)
   - [func \(l \*AgentLoop\) LoopAutonomousMarker\(\) bool](<#AgentLoop.LoopAutonomousMarker>)
   - [func \(l \*AgentLoop\) MessageDrainer\(\) MessageDrainer](<#AgentLoop.MessageDrainer>)
   - [func \(l \*AgentLoop\) PiiRestoreHook\(\) \*PiiRestoreHook](<#AgentLoop.PiiRestoreHook>)
@@ -5042,6 +5043,13 @@ LastTurnCostUSD returns the provider dollar cost \(llm.Response.CostUSD\) accumu
 	func (l *AgentLoop) LastTurnTokens() int
 
 LastTurnTokens returns the ACCUMULATED provider TotalTokens for the turn that just finished \(bughunt M1\): the sum of every non\-zero provider response in the turn, not the last call's snapshot. It is 0 only when that turn's provider sent no usage. Because usage is added as it arrives, this same value is visible to the per\-turn token gate DURING tool execution via the executor's turn\-tokens provider \(loop.go:3125\).
+
+<a name="AgentLoop.LastTurnUsage"></a>
+### func \(\*AgentLoop\) LastTurnUsage
+
+	func (l *AgentLoop) LastTurnUsage() llm.TokenUsage
+
+LastTurnUsage returns the per\-field ACCUMULATED provider usage for the turn that just finished \(issue \#492\): the sum of every response's PromptTokens, CompletionTokens, TotalTokens, CachedTokens, ReasoningTokens, and CacheCreationTokens, not the last call's snapshot. It is the zero value only when that turn's provider sent no usage. Callers projecting the C\-D2 envelope map prompt/completion/cached/ reasoning onto input\_tokens/output\_tokens/cached\_tokens/reasoning\_tokens.
 
 <a name="AgentLoop.LoopAutonomousMarker"></a>
 ### func \(\*AgentLoop\) LoopAutonomousMarker
