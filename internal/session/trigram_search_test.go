@@ -179,12 +179,23 @@ func TestTrigramSubstringSearchFocused(t *testing.T) {
 		t.Fatalf("SaveMessages B: %v", err)
 	}
 
-	hits, err := store.SearchMessagesSubstring(ctx, "ssageMes", 10, sessA.ID)
+	hits, err := store.SearchMessagesSubstring(ctx, "ssionMess", 10, sessA.ID)
 	if err != nil {
 		t.Fatalf("SearchMessagesSubstring(mid-word): %v", err)
 	}
 	if len(hits) != 1 || hits[0].MessageID != msgsA[0].ID || hits[0].SessionID != sessA.ID || hits[0].Role != "user" {
 		t.Fatalf("mid-word hits = %+v, want single hit for message %d in %s", hits, msgsA[0].ID, sessA.ID)
+	}
+	// 2026-12-28 orchestrator arbitration (issue #493 item 2): the original
+	// needle "ssageMes" was not a true substring of "sessionMessagesFTS" and
+	// only matched via the removed trigram-OR near-match fallback; replaced
+	// with "ssionMess" (true substring) above.
+	// Regression pin: a near-match query whose trigrams mostly overlap but
+	// which is NOT a substring must now return zero hits (no fuzzy fallback).
+	if near, err := store.SearchMessagesSubstring(ctx, "ssionMessageFTS", 10, sessA.ID); err != nil {
+		t.Fatalf("SearchMessagesSubstring(near-match): %v", err)
+	} else if len(near) != 0 {
+		t.Errorf("near-match hits = %+v, want 0 (substring-only contract)", near)
 	}
 	if !strings.Contains(hits[0].Content, "sessionMessagesFTS") {
 		t.Errorf("hit content = %q, want sessionMessagesFTS", hits[0].Content)

@@ -103,13 +103,13 @@ func TestImportViolationRules(t *testing.T) {
 		}
 	}
 	forbidden := map[string]string{
-		"coder/websocket":                          "coder",
-		"github.com/coder/websocket":               "coder",
-		"cloud.google.com/go/speech/apiv2":         "google",
-		"github.com/google/generative-ai-go":       "google",
+		"coder/websocket":                           "coder",
+		"github.com/coder/websocket":                "coder",
+		"cloud.google.com/go/speech/apiv2":          "google",
+		"github.com/google/generative-ai-go":        "google",
 		"github.com/bhodgens/meept/internal/llm":    "llm",
 		"github.com/bhodgens/meept/internal/config": "config",
-		"github.com/some/vendor/sdk":               "non-stdlib",
+		"github.com/some/vendor/sdk":                "non-stdlib",
 		"github.com/bhodgens/meept/internal/voice":  "non-stdlib",
 	}
 	for p, want := range forbidden {

@@ -89,16 +89,19 @@ func (c *handleCache) remove(path string) {
 }
 
 // close closes every cached archive handle and reports the first close error.
+// Handles are detached under the lock and closed after unlocking so file I/O
+// never runs under the mutex (mutexio rule).
 func (c *handleCache) close() error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	open := c.open
+	c.open = make(map[string]*sql.DB)
+	c.order = nil
+	c.mu.Unlock()
 	var firstErr error
-	for path, db := range c.open {
+	for _, db := range open {
 		if err := db.Close(); err != nil && !errors.Is(err, sql.ErrTxDone) && firstErr == nil {
 			firstErr = err
 		}
-		delete(c.open, path)
 	}
-	c.order = nil
 	return firstErr
 }

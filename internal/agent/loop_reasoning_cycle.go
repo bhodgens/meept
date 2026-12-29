@@ -1045,11 +1045,14 @@ func (l *AgentLoop) reasoningCycle(ctx context.Context, conv *Conversation, conv
 		l.reasoningForNextTurn = ""
 		l.mu.Unlock()
 		// Track token usage. C3/M1: ADD this response's provider
-		// TotalTokens to the running turn total for LastTurnTokens, so
-		// the per-turn token gate sees the cumulative count on every
-		// tool call (not the last call's snapshot). A zero Usage is
-		// absent and is ignored. The response's CostUSD accumulates the
-		// same way so a multi-call tool loop sums every call's cost for
+		// TotalTokens to the running turn total for LastTurnTokens, and
+		// its per-field breakdown (Prompt/Completion/Total/Cached/
+		// Reasoning/CacheCreation) to LastTurnUsage, so the per-turn
+		// token gate sees the cumulative count on every tool call (not
+		// the last call's snapshot) and the step-job envelope carries
+		// the structured breakdown (issue #492). A zero Usage is absent
+		// and is ignored. The response's CostUSD accumulates the same
+		// way so a multi-call tool loop sums every call's cost for
 		// LastTurnCostUSD.
 		if response != nil {
 			l.recordTurnProviderUsage(response.Usage)

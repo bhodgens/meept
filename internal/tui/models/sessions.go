@@ -645,6 +645,22 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 			}
 			return nil
 
+		case "i":
+			// Open the session detail modal (mirrors the GUI detail key).
+			// Enter remains switch-to-chat; this is the read-only detail
+			// view. Auto-fetch plans + lineage so the modal renders
+			// complete without waiting for `t`.
+			if s := m.selectedSession(); s != nil {
+				m.selected = s
+				m.showingDetail = true
+				m.plansLoading = true
+				m.plans = nil
+				m.plansErr = nil
+				m.startLineageFetch()
+				return tea.Batch(m.fetchSessionPlans(s.ID), m.fetchSessionLineage(s.ID))
+			}
+			return nil
+
 		case "?":
 			m.showingHelp = true
 			return nil
@@ -861,7 +877,7 @@ func (m *SessionsModel) View() string {
 		MaxWidth(m.width)
 
 	b.WriteString("\n")
-	b.WriteString(hintStyle.Render("n: new | d: archive | D: delete | t: trace | r: refresh | o: origin filter | g: group | enter: details | up/down: navigate | left/right: collapse/expand | f: search | ?: help"))
+	b.WriteString(hintStyle.Render("n: new | d: archive | D: delete | t: trace | i: details | r: refresh | o: origin filter | g: group | enter: chat | up/down: navigate | left/right: collapse/expand | f: search | ?: help"))
 
 	return b.String()
 }
@@ -1249,7 +1265,8 @@ func (m *SessionsModel) renderHelp() string {
 	content += keyStyle.Render("n") + descStyle.Render("create new session") + "\n"
 	content += keyStyle.Render("up/k") + descStyle.Render("move cursor up") + "\n"
 	content += keyStyle.Render("down/j") + descStyle.Render("move cursor down") + "\n"
-	content += keyStyle.Render("enter") + descStyle.Render("open session detail") + "\n"
+	content += keyStyle.Render("enter") + descStyle.Render("switch to chat for selected session") + "\n"
+	content += keyStyle.Render("i") + descStyle.Render("open session detail") + "\n"
 	content += keyStyle.Render("d") + descStyle.Render("archive session (soft-delete)") + "\n"
 	content += keyStyle.Render("D") + descStyle.Render("delete session permanently") + "\n"
 	content += keyStyle.Render("t") + descStyle.Render("show dispatch trace for selected session") + "\n"

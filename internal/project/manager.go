@@ -481,6 +481,18 @@ func resolveGitRepoInfo(ctx context.Context, absPath string) (*gitRepoInfo, bool
 	}, true
 }
 
+// ProbeGitInfo exposes the shared walk-up git probe to other packages
+// (services, session): it wraps resolveGitRepoInfo and returns the repo root
+// and current branch ("" on detached HEAD). A non-git or non-existent
+// directory, or any git failure, degrades to ok=false.
+func ProbeGitInfo(ctx context.Context, dir string) (root, branch string, ok bool) {
+	info, isGit := resolveGitRepoInfo(ctx, dir)
+	if !isGit || info == nil {
+		return "", "", false
+	}
+	return info.Root, info.Branch, true
+}
+
 // gitOutputTimeout runs a git command with the probe timeout, returning stdout.
 func gitOutputTimeout(ctx context.Context, dir string, args ...string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, gitProbeTimeout)

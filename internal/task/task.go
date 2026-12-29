@@ -94,6 +94,9 @@ type Task struct {
 	TurnID string `json:"turn_id,omitempty"`
 	// TokenUsage tracks total tokens consumed during task execution.
 	TokenUsage int `json:"token_usage,omitempty"`
+	// TokenUsageJSON carries the structured token/cost usage breakdown
+	// (TokenUsage JSON object) accumulated across the task's steps.
+	TokenUsageJSON string `json:"token_usage_json,omitempty"`
 	// PlanID / PlanName are additive read-only join fields (IC2, tasks-
 	// visualization-fidelity): resolved from Plan.GoalID == Task.GoalID by
 	// the task list paths (RPC task.list_extended and the HTTP task list).

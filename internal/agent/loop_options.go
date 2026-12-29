@@ -714,6 +714,25 @@ func (l *AgentLoop) LastTurnCostUSD() float64 {
 	return l.lastTurnCostUSD
 }
 
+// LastTurnUsage returns the per-field ACCUMULATED provider usage for the
+// turn that just finished (issue #492): the sum of every response's
+// PromptTokens, CompletionTokens, TotalTokens, CachedTokens,
+// ReasoningTokens, and CacheCreationTokens, not the last call's snapshot.
+// It is the zero value only when that turn's provider sent no usage.
+// Callers projecting the C-D2 envelope map prompt/completion/cached/
+// reasoning onto input_tokens/output_tokens/cached_tokens/reasoning_tokens.
+func (l *AgentLoop) LastTurnUsage() llm.TokenUsage {
+	if l == nil {
+		return llm.TokenUsage{}
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if !l.lastTurnUsageSeen {
+		return llm.TokenUsage{}
+	}
+	return l.lastTurnUsage
+}
+
 // resetLastTurnTokens clears the previous turn's accumulated usage and cost
 // at turn start, so a turn that never receives provider usage reports 0 and
 // a new turn's accumulation starts fresh from zero.
@@ -724,19 +743,22 @@ func (l *AgentLoop) resetLastTurnTokens() {
 	l.mu.Lock()
 	l.lastTurnTokens = 0
 	l.lastTurnUsageSeen = false
+	l.lastTurnUsage = llm.TokenUsage{}
 	l.lastTurnCostUSD = 0
 	l.lastTurnCostSeen = false
 	l.mu.Unlock()
 }
 
-// recordTurnProviderUsage ACCUMULATES TotalTokens from each provider
-// response onto this turn (bughunt M1). It mirrors recordTurnCostUSD's `+=`:
-// every provider response ADDS its TotalTokens to the running turn total so
-// the per-turn token gate sees the true cumulative count during tool
-// execution, not the last call's snapshot. A zero TokenUsage means the
-// provider sent no usage and is ignored, so an absent report neither
-// clobbers the count nor marks the turn as having reported usage. The turn
-// total is reset at turn start by resetLastTurnTokens.
+// recordTurnProviderUsage ACCUMULATES usage from each provider response
+// onto this turn (bughunt M1, issue #492). It mirrors recordTurnCostUSD's
+// `+=`: every provider response ADDS its totals and per-field breakdown
+// (prompt/completion/total/cached/reasoning/cache-creation) to the running
+// turn sums so the per-turn token gate and the step-job envelope see the
+// true cumulative counts during tool execution, not the last call's
+// snapshot. A zero TokenUsage means the provider sent no usage and is
+// ignored, so an absent report neither clobbers the counts nor marks the
+// turn as having reported usage. The turn sums are reset at turn start by
+// resetLastTurnTokens.
 func (l *AgentLoop) recordTurnProviderUsage(usage llm.TokenUsage) {
 	if l == nil || usage == (llm.TokenUsage{}) {
 		return
@@ -744,6 +766,12 @@ func (l *AgentLoop) recordTurnProviderUsage(usage llm.TokenUsage) {
 	l.mu.Lock()
 	l.lastTurnUsageSeen = true
 	l.lastTurnTokens += usage.TotalTokens
+	l.lastTurnUsage.PromptTokens += usage.PromptTokens
+	l.lastTurnUsage.CompletionTokens += usage.CompletionTokens
+	l.lastTurnUsage.TotalTokens += usage.TotalTokens
+	l.lastTurnUsage.CachedTokens += usage.CachedTokens
+	l.lastTurnUsage.ReasoningTokens += usage.ReasoningTokens
+	l.lastTurnUsage.CacheCreationTokens += usage.CacheCreationTokens
 	l.mu.Unlock()
 }
 

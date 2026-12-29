@@ -364,14 +364,15 @@ func (s *ArchivedStore) searchArchiveSubstring(ctx context.Context, path, litera
 		       snippet(session_messages_fts_trigram, 0, '<mark>', '</mark>', '...', 20) AS snip
 		FROM session_messages_fts_trigram fts
 		JOIN session_messages sm ON sm.id = fts.rowid
-		WHERE session_messages_fts_trigram MATCH ?`
+		WHERE session_messages_fts_trigram MATCH ?
+		  AND sm.role IN ('user', 'assistant')`
 			args := []any{match}
 			if sessionID != "" {
 				q += ` AND sm.session_id = ?`
 				args = append(args, sessionID)
 			}
 			q += ` ORDER BY rank LIMIT ?`
-			args = append(args, limit)
+			args = append(args, limit*4)
 			rows, err := db.QueryContext(ctx, q, args...)
 			if err != nil {
 				return fmt.Errorf("archive: substring search %s: %w", path, err)
@@ -383,8 +384,14 @@ func (s *ArchivedStore) searchArchiveSubstring(ctx context.Context, path, litera
 				if err := rows.Scan(&r.MessageID, &r.SessionID, &r.Role, &r.Content, &r.Timestamp, &rank, &r.Snippet); err != nil {
 					return fmt.Errorf("archive: scan substring hit: %w", err)
 				}
+				if !strings.Contains(strings.ToLower(r.Content), strings.ToLower(query)) {
+					continue
+				}
 				r.Relevance = normalizeRank(rank)
 				hits = append(hits, r)
+				if len(hits) >= limit {
+					break
+				}
 			}
 			if err := rows.Err(); err != nil {
 				return fmt.Errorf("archive: iterate substring hits: %w", err)
@@ -400,12 +407,6 @@ func (s *ArchivedStore) searchArchiveSubstring(ctx context.Context, path, litera
 	hits, err := run(literal)
 	if err != nil {
 		return nil, err
-	}
-	if len(hits) > 0 {
-		return hits, nil
-	}
-	if orQuery := trigramOrQuery(query); orQuery != "" && orQuery != literal {
-		return run(orQuery)
 	}
 	return hits, nil
 }
@@ -472,25 +473,4 @@ func fts5SanitizeQuery(q string) string {
 		parts = append(parts, `"`+esc+`"`)
 	}
 	return strings.Join(parts, " ")
-}
-
-// trigramOrQuery builds the loose 3-rune-window OR fallback query for
-// substring search (mirrors the hot store).
-func trigramOrQuery(query string) string {
-	runes := []rune(query)
-	if len(runes) < 3 {
-		return ""
-	}
-	seen := make(map[string]struct{}, len(runes)-2)
-	parts := make([]string, 0, len(runes)-2)
-	for i := 0; i+3 <= len(runes); i++ {
-		w := string(runes[i : i+3])
-		key := strings.ToLower(w)
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		parts = append(parts, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
-	}
-	return strings.Join(parts, " OR ")
 }

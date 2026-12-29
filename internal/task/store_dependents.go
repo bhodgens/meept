@@ -24,7 +24,7 @@ func (s *Store) ListPendingDependents(parentID string) ([]*Task, error) {
 		SELECT id, name, description, project_dir, workspace_dir, state,
 		       git_repo, memvid_zone, metadata, total_jobs, completed_jobs,
 		       failed_jobs, created_at, started_at, updated_at, memory_refs, context_query,
-		       inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id
+		       inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id, token_usage_json
 		FROM tasks
 		WHERE inherited_from = ? AND state = ?
 		ORDER BY updated_at DESC`, parentID, string(StatePending))

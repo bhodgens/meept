@@ -235,6 +235,9 @@ type TaskStep struct {
 	ValidationError string `json:"validation_error,omitempty"`
 	// TokenUsage tracks tokens consumed by this step.
 	TokenUsage int `json:"token_usage,omitempty"`
+	// TokenUsageJSON carries the structured token/cost usage breakdown
+	// (TokenUsage JSON object) persisted for this step's completion.
+	TokenUsageJSON string `json:"token_usage_json,omitempty"`
 	// MemoryRefs are memory IDs inherited from parent task or accumulated from prior steps.
 	MemoryRefs []string `json:"memory_refs,omitempty"`
 	// AccumulatedContext contains evidence/outputs from prior steps.
@@ -589,6 +592,9 @@ func (s *StepStore) migrate() error {
 		started_at     TEXT,
 		tool_calls     TEXT,
 		completed_at   TEXT,
+		-- Structured token/cost usage breakdown (TokenUsage JSON).
+		-- Registry migration 39 adds it to pre-registry databases.
+		token_usage_json TEXT NOT NULL DEFAULT '',
 		created_at     TEXT NOT NULL,
 		updated_at     TEXT NOT NULL,
 		FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
@@ -646,8 +652,8 @@ func (s *StepStore) Create(step *TaskStep) error {
 		                        token_usage, memory_refs, accumulated_context, model_override,
 		                        checklist, phase, checkpoint_gate, is_handoff, conversation_id,
 		                        session_id, suggested_next_hint, unreviewed, review_waived,
-		                        started_at, tool_calls, completed_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                        started_at, tool_calls, completed_at, created_at, updated_at, token_usage_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		step.ID,
 		step.TaskID,
 		step.Description,
@@ -684,6 +690,7 @@ func (s *StepStore) Create(step *TaskStep) error {
 		nullableCompletedAt(step.CompletedAt),
 		step.CreatedAt.Format(time.RFC3339),
 		step.UpdatedAt.Format(time.RFC3339),
+		step.TokenUsageJSON,
 	)
 
 	if err != nil {
@@ -712,7 +719,7 @@ const (
 		    validation_error = ?, filter_retry_count = ?, filter_error = ?,
 		    token_usage = ?, memory_refs = ?, accumulated_context = ?,
 		    model_override = ?, checklist = ?, phase = ?, checkpoint_gate = ?, is_handoff = ?,
-		    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, review_waived = ?, completed_at = ?, updated_at = ?
+		    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, review_waived = ?, completed_at = ?, updated_at = ?, token_usage_json = ?
 		WHERE id = ?`
 
 	stepPhaseUpdateQuery = `
@@ -723,7 +730,7 @@ const (
 			    validation_error = ?, filter_retry_count = ?, filter_error = ?,
 			    token_usage = ?, memory_refs = ?, accumulated_context = ?,
 			    model_override = ?, checklist = ?, phase = ?, checkpoint_gate = ?, is_handoff = ?,
-			    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, review_waived = ?, completed_at = ?, updated_at = ?
+			    conversation_id = ?, session_id = ?, suggested_next_hint = ?, unreviewed = ?, review_waived = ?, completed_at = ?, updated_at = ?, token_usage_json = ?
 			WHERE id = ?`
 )
 
@@ -792,6 +799,7 @@ func (s *StepStore) Update(step *TaskStep) error {
 		step.ReviewWaived,
 		nullableCompletedAt(step.CompletedAt),
 		now,
+		step.TokenUsageJSON,
 		step.ID,
 	)
 
@@ -887,6 +895,7 @@ func (s *StepStore) UpdatePhaseSteps(steps []*TaskStep) error {
 			step.ReviewWaived,
 			nullableCompletedAt(step.CompletedAt),
 			now,
+			step.TokenUsageJSON,
 			step.ID,
 		); err != nil {
 			return fmt.Errorf("update step %s in phase batch: %w", step.ID, err)
@@ -908,7 +917,7 @@ func (s *StepStore) GetByID(id string) (*TaskStep, error) {
 		       filter_retry_count, filter_error,
 		       token_usage, memory_refs, accumulated_context, model_override,
 		       checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, completed_at, created_at, updated_at
+		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, completed_at, created_at, updated_at, token_usage_json
 		       FROM task_steps WHERE id = ?`, id)
 
 	return s.scanStep(row)
@@ -923,7 +932,7 @@ func (s *StepStore) GetByJobID(jobID string) (*TaskStep, error) {
 		       filter_retry_count, filter_error,
 		       token_usage, memory_refs, accumulated_context, model_override,
 		       checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, completed_at, created_at, updated_at
+		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, completed_at, created_at, updated_at, token_usage_json
 		       FROM task_steps WHERE job_id = ?`, jobID)
 
 	return s.scanStep(row)
@@ -938,7 +947,7 @@ func (s *StepStore) ListByTaskID(taskID string) ([]*TaskStep, error) {
 		       filter_retry_count, filter_error,
 		       token_usage, memory_refs, accumulated_context, model_override,
 		       checklist, phase, checkpoint_gate, is_handoff, conversation_id,
-		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, completed_at, created_at, updated_at
+		       session_id, suggested_next_hint, unreviewed, review_waived, started_at, tool_calls, completed_at, created_at, updated_at, token_usage_json
 		       FROM task_steps
 		       WHERE task_id = ?
 		ORDER BY sequence ASC`, taskID)
@@ -1471,8 +1480,8 @@ func (s *StepStore) ReplaceWithSubSteps(stepID string, subSteps []*TaskStep) err
 			                        token_usage, memory_refs, accumulated_context, model_override,
 			                        checklist, phase, checkpoint_gate, is_handoff, conversation_id,
 			                        session_id, suggested_next_hint, unreviewed, review_waived,
-			                        started_at, tool_calls, completed_at, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			                        started_at, tool_calls, completed_at, created_at, updated_at, token_usage_json)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			ss.ID,
 			ss.TaskID,
 			ss.Description,
@@ -1509,6 +1518,7 @@ func (s *StepStore) ReplaceWithSubSteps(stepID string, subSteps []*TaskStep) err
 			nullableCompletedAt(ss.CompletedAt),
 			ss.CreatedAt.Format(time.RFC3339),
 			ss.UpdatedAt.Format(time.RFC3339),
+			ss.TokenUsageJSON,
 		)
 		if err != nil {
 			return fmt.Errorf("insert sub-step %s: %w", ss.ID, err)
@@ -1545,6 +1555,7 @@ func (s *StepStore) scanStep(row *sql.Row) (*TaskStep, error) {
 		reviewWaived                        bool
 		startedAt, toolCalls                sql.NullString
 		completedAt                         sql.NullString
+		tokenUsageJSON                      sql.NullString
 		createdAt, updatedAt                string
 	)
 
@@ -1555,7 +1566,7 @@ func (s *StepStore) scanStep(row *sql.Row) (*TaskStep, error) {
 		&tokenUsage, &memoryRefs, &accumulatedContext, &modelOverride,
 		&checklist, &phase, &checkpointGate, &isHandoff, &conversationID,
 		&sessionID, &suggestedNextHint, &unreviewed, &reviewWaived,
-		&startedAt, &toolCalls, &completedAt, &createdAt, &updatedAt)
+		&startedAt, &toolCalls, &completedAt, &createdAt, &updatedAt, &tokenUsageJSON)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ErrStepNotFound
@@ -1569,7 +1580,7 @@ func (s *StepStore) scanStep(row *sql.Row) (*TaskStep, error) {
 		filterRetryCount, filterError,
 		memoryRefs, accumulatedContext, modelOverride, checklist, phase,
 		checkpointGate, isHandoff, conversationID, sessionID, suggestedNextHint, unreviewed, reviewWaived,
-		startedAt, toolCalls, completedAt, createdAt, updatedAt), nil
+		startedAt, toolCalls, completedAt, createdAt, updatedAt, tokenUsageJSON), nil
 }
 
 func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
@@ -1593,6 +1604,7 @@ func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
 		reviewWaived                        bool
 		startedAt, toolCalls                sql.NullString
 		completedAt                         sql.NullString
+		tokenUsageJSON                      sql.NullString
 		createdAt, updatedAt                string
 	)
 
@@ -1603,7 +1615,7 @@ func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
 		&tokenUsage, &memoryRefs, &accumulatedContext, &modelOverride,
 		&checklist, &phase, &checkpointGate, &isHandoff, &conversationID,
 		&sessionID, &suggestedNextHint, &unreviewed, &reviewWaived,
-		&startedAt, &toolCalls, &completedAt, &createdAt, &updatedAt)
+		&startedAt, &toolCalls, &completedAt, &createdAt, &updatedAt, &tokenUsageJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -1614,7 +1626,7 @@ func (s *StepStore) scanStepRows(rows *sql.Rows) (*TaskStep, error) {
 		filterRetryCount, filterError,
 		memoryRefs, accumulatedContext, modelOverride, checklist, phase,
 		checkpointGate, isHandoff, conversationID, sessionID, suggestedNextHint, unreviewed, reviewWaived,
-		startedAt, toolCalls, completedAt, createdAt, updatedAt), nil
+		startedAt, toolCalls, completedAt, createdAt, updatedAt, tokenUsageJSON), nil
 }
 
 func buildStep(id, taskID, description, state string,
@@ -1630,7 +1642,8 @@ func buildStep(id, taskID, description, state string,
 	unreviewed bool,
 	reviewWaived bool,
 	startedAt, toolCalls, completedAt sql.NullString,
-	createdAt, updatedAt string) *TaskStep {
+	createdAt, updatedAt string,
+	tokenUsageJSON sql.NullString) *TaskStep {
 
 	step := &TaskStep{
 		ID:                 id,
@@ -1640,6 +1653,7 @@ func buildStep(id, taskID, description, state string,
 		Sequence:           sequence,
 		RevisionCount:      revisionCount,
 		TokenUsage:         tokenUsage,
+		TokenUsageJSON:     tokenUsageJSON.String,
 		Validated:          validated,
 		FilterRetryCount:   filterRetryCount,
 		MemoryRefs:         decodeStringSlice(memoryRefs.String),

@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -289,71 +287,10 @@ func sameGitPath(a, b string) bool {
 	return filepath.Clean(ra) == filepath.Clean(rb)
 }
 
-// probeGitContext walks up from dir looking for a .git entry (directory or
-// worktree file), then asks git for the repo root (`rev-parse --show-toplevel`)
-// and the current branch (`symbolic-ref --short HEAD`; detached HEAD -> "").
-// Mirrors the project package's walk-up resolver without importing its
-// unexported helpers; any failure degrades to ok=false.
+// probeGitContext is a thin wrapper over the shared project.ProbeGitInfo
+// walk-up resolver (detached HEAD -> branch ""; non-git/error -> ok=false).
 func probeGitContext(ctx context.Context, dir string) (root, branch string, ok bool) {
-	if dir == "" {
-		return "", "", false
-	}
-	clean := filepath.Clean(dir)
-	fi, err := os.Stat(clean)
-	if err != nil || !fi.IsDir() {
-		return "", "", false
-	}
-	found := ""
-	for cur := clean; ; {
-		if _, statErr := os.Stat(filepath.Join(cur, ".git")); statErr == nil {
-			found = cur
-			break
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			break
-		}
-		cur = parent
-	}
-	if found == "" {
-		return "", "", false
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	out, err := runGitProbe(cctx, found, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return "", "", false
-	}
-	root = filepath.Clean(strings.TrimSpace(string(out)))
-	if root == "" || root == "." {
-		return "", "", false
-	}
-	// Git resolves symlinked paths (macOS /var -> /private/var); keep the
-	// caller's lexical root when the walked-up dir IS the repo root.
-	if resolved, rerr := filepath.EvalSymlinks(found); rerr == nil && resolved == root {
-		root = found
-	}
-	branchOut, branchErr := runGitProbe(cctx, root, "symbolic-ref", "--short", "HEAD")
-	if branchErr != nil {
-		// Detached HEAD (or a git failure): branch stays empty.
-		return root, "", true
-	}
-	return root, strings.TrimSpace(string(branchOut)), true
-}
-
-// runGitProbe runs one git command in dir with the probe context, returning
-// stdout. Errors are returned to the caller (which degrades to empty git
-// context).
-func runGitProbe(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	if dir != "" {
-		cmd.Dir = dir
-	}
-	return cmd.Output()
+	return project.ProbeGitInfo(ctx, dir)
 }
 
 // BackfillSessionGitContext fills git_repo_root / git_branch into the

@@ -270,12 +270,17 @@ func TestGateTrigramSubstringSearch(t *testing.T) {
 	}
 
 	// Mid-word ASCII identifier substring, scoped to sessA.
-	hits, err := store.SearchMessagesSubstring(ctx, "ssageMes", 10, sessA.ID)
+	// 2026-12-28 orchestrator arbitration (issue #493 item 2): the original
+	// fixture needle "ssageMes" is NOT a substring of "sessionMessagesFTS"
+	// (it skips the 'i' in "session"); this assertion only passed because
+	// the trigram-OR fuzzy fallback was live. The needle is now a true
+	// substring with the same hit count and message/session/role ids.
+	hits, err := store.SearchMessagesSubstring(ctx, "ssionMess", 10, sessA.ID)
 	if err != nil {
-		t.Fatalf("SearchMessagesSubstring(ssageMes): %v", err)
+		t.Fatalf("SearchMessagesSubstring(ssionMess): %v", err)
 	}
 	if len(hits) != 1 {
-		t.Fatalf("SearchMessagesSubstring(ssageMes) hits = %d, want 1 (scoped to sessA)", len(hits))
+		t.Fatalf("SearchMessagesSubstring(ssionMess) hits = %d, want 1 (scoped to sessA)", len(hits))
 	}
 	h := hits[0]
 	if h.MessageID != msgsA[0].ID {

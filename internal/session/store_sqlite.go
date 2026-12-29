@@ -150,6 +150,11 @@ func (s *SQLiteStore) migrate() error {
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_session_messages_session ON session_messages(session_id, id);
+
+	CREATE TABLE IF NOT EXISTS session_store_meta (
+		key   TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	);
 	`
 
 	if _, err := s.db.Exec(schema); err != nil {
@@ -437,7 +442,7 @@ func (s *SQLiteStore) migrate() error {
 	if _, err := s.db.Exec(trigramSchema); err != nil {
 		return fmt.Errorf("failed to create session_messages_fts_trigram: %w", err)
 	}
-	if err := s.backfillTrigramFTS(); err != nil {
+	if err := s.backfillTrigramFTS(context.Background()); err != nil {
 		// Non-fatal, mirroring the porter FTS backfill above.
 		s.logger.Warn("trigram FTS backfill skipped", "error", err)
 	}
@@ -484,6 +489,41 @@ func (s *SQLiteStore) migrate() error {
 		return err
 	}
 
+	return nil
+}
+
+// session_store_meta marker keys for the one-time open-time backfills
+// (issue #491). A marker row means the corresponding backfill has completed
+// successfully on this database, so steady-state opens skip the full scan.
+const (
+	metaKeyBackfillMessageTS  = "backfill_message_ts_v1"
+	metaKeyBackfillTrigramFTS = "backfill_trigram_fts_v1"
+)
+
+// metaGet reads a value from the hot-only session_store_meta marker table.
+// The bool reports whether the key is present; a missing row is not an error.
+// Called from migrate() before the store serves requests (no mutex needed).
+func (s *SQLiteStore) metaGet(ctx context.Context, key string) (string, bool, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM session_store_meta WHERE key = ?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read session_store_meta %q: %w", key, err)
+	}
+	return value, true, nil
+}
+
+// metaSet upserts a marker row in session_store_meta. Called from migrate()
+// before the store serves requests (no mutex needed).
+func (s *SQLiteStore) metaSet(ctx context.Context, key, value string) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO session_store_meta (key, value) VALUES (?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+	if err != nil {
+		return fmt.Errorf("write session_store_meta %q: %w", key, err)
+	}
 	return nil
 }
 
@@ -1731,7 +1771,17 @@ func bumpLastActivityInTx(tx *sql.Tx, sessionID string, newest time.Time) error 
 // shape are probed, so re-opening a migrated store is a no-op. Rows that
 // cannot be parsed as RFC3339 are logged and left untouched — a malformed
 // legacy value must never fail store open.
+//
+// Issue #491: the full scan runs once, guarded by the
+// session_store_meta backfill_message_ts_v1 marker. Once the marker is
+// present a reopen skips the scan entirely.
 func (s *SQLiteStore) backfillMessageTimestamps(ctx context.Context) error {
+	if _, ok, err := s.metaGet(ctx, metaKeyBackfillMessageTS); err != nil {
+		return err
+	} else if ok {
+		return nil
+	}
+
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, timestamp FROM session_messages
 		WHERE timestamp NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'`)
@@ -1759,7 +1809,19 @@ func (s *SQLiteStore) backfillMessageTimestamps(ctx context.Context) error {
 		return fmt.Errorf("iterate legacy message timestamps: %w", err)
 	}
 	if len(pending) == 0 {
-		return nil
+		// Record the marker only when the table actually holds rows. A
+		// brand-new empty store leaves the marker unset so legacy rows
+		// seeded into it later (test fixtures / external writers) still
+		// get normalized on the next open; any populated store marks on
+		// its first pass and skips every subsequent open.
+		var hasMessages bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_messages)`).Scan(&hasMessages); err != nil {
+			return fmt.Errorf("probe session_messages for timestamp backfill marker: %w", err)
+		}
+		if !hasMessages {
+			return nil
+		}
+		return s.metaSet(ctx, metaKeyBackfillMessageTS, "1")
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -1794,7 +1856,7 @@ func (s *SQLiteStore) backfillMessageTimestamps(ctx context.Context) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit message timestamp backfill: %w", err)
 	}
-	return nil
+	return s.metaSet(ctx, metaKeyBackfillMessageTS, "1")
 }
 
 // metadataJSON serializes a message's marker-key side channel for the
@@ -3642,7 +3704,39 @@ func (s *SQLiteStore) backfillFTS() error {
 // before the trigram triggers existed. Idempotent: only rows missing from the
 // mirror (by rowid = session_messages.id) are inserted, batched to bound lock
 // contention.
-func (s *SQLiteStore) backfillTrigramFTS() error {
+//
+// Issue #491: a full pass runs once, guarded by the session_store_meta
+// backfill_trigram_fts_v1 marker. With the marker present, reopens run
+// only a cheap O(1) repair probe: when session_messages has rows but the
+// trigram mirror is empty (e.g. the table was recreated/wiped), rebuild the
+// mirror; otherwise skip the scan entirely.
+func (s *SQLiteStore) backfillTrigramFTS(ctx context.Context) error {
+	if _, ok, err := s.metaGet(ctx, metaKeyBackfillTrigramFTS); err != nil {
+		return err
+	} else if ok {
+		var hasMessages, hasTrigram bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_messages)`).Scan(&hasMessages); err != nil {
+			return fmt.Errorf("probe session_messages for trigram repair: %w", err)
+		}
+		if !hasMessages {
+			return nil
+		}
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_messages_fts_trigram)`).Scan(&hasTrigram); err != nil {
+			return fmt.Errorf("probe session_messages_fts_trigram for trigram repair: %w", err)
+		}
+		if hasTrigram {
+			return nil
+		}
+	}
+	if err := s.backfillTrigramFTSRows(ctx); err != nil {
+		return err
+	}
+	return s.metaSet(ctx, metaKeyBackfillTrigramFTS, "1")
+}
+
+// backfillTrigramFTSRows runs the full batched trigram mirror backfill.
+// Callers gate it behind the one-time marker / repair probe above.
+func (s *SQLiteStore) backfillTrigramFTSRows(ctx context.Context) error {
 	const batchSize = 500
 	type row struct {
 		id      int64
@@ -3656,7 +3750,7 @@ func (s *SQLiteStore) backfillTrigramFTS() error {
 		          SELECT 1 FROM session_messages_fts_trigram fts WHERE fts.rowid = sm.id
 		      )
 		      ORDER BY sm.id LIMIT ?`
-		rs, err := s.db.Query(q, batchSize)
+		rs, err := s.db.QueryContext(ctx, q, batchSize)
 		if err != nil {
 			return fmt.Errorf("query unindexed trigram messages: %w", err)
 		}
@@ -3725,11 +3819,12 @@ func (s *SQLiteStore) backfillTrigramFTS() error {
 // than three runes (or whitespace-only) yield no hits and no error — the
 // trigram tokenizer cannot index fewer than three characters.
 //
-// The primary query is the needle quoted as a single FTS5 string literal
-// (trigram phrase match = exact case-insensitive substring). When that phrase
-// yields no rows, a trigram-OR fallback retries with the needle's individual
-// 3-rune windows so near-substring identifier queries still surface
-// candidates, ranked by bm25.
+// The needle is quoted as a single FTS5 string literal (trigram phrase match
+// = exact case-insensitive substring). Results are additionally post-filtered
+// with strings.Contains so every hit is a true case-insensitive substring —
+// parity with MemoryStore.SearchMessagesSubstring (issue #493 item 2: the
+// former trigram-OR near-match fallback was removed; the query over-fetches
+// limit*4 before filtering and returns at most limit rows).
 func (s *SQLiteStore) SearchMessagesSubstring(ctx context.Context, query string, limit int, sessionID string) ([]MessageSearchResult, error) {
 	if limit <= 0 {
 		limit = 20
@@ -3743,11 +3838,10 @@ func (s *SQLiteStore) SearchMessagesSubstring(ctx context.Context, query string,
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	run := func(match string) ([]MessageSearchResult, error) {
-		// Role scope matches MemoryStore.SearchMessagesSubstring and the
-		// word-search surfaces: only user/assistant conversation content is
-		// searchable (system/tool rows are excluded).
-		q := `
+	// Role scope matches MemoryStore.SearchMessagesSubstring and the
+	// word-search surfaces: only user/assistant conversation content is
+	// searchable (system/tool rows are excluded).
+	q := `
 	SELECT sm.id, sm.session_id, sm.role, sm.content, sm.timestamp,
 	       bm25(session_messages_fts_trigram) AS rank,
 	       snippet(session_messages_fts_trigram, 0, '<mark>', '</mark>', '...', 20) AS snip
@@ -3755,82 +3849,46 @@ func (s *SQLiteStore) SearchMessagesSubstring(ctx context.Context, query string,
 	JOIN session_messages sm ON sm.id = fts.rowid
 	WHERE session_messages_fts_trigram MATCH ?
 	  AND sm.role IN ('user', 'assistant')`
-		args := []any{match}
-		if sessionID != "" {
-			q += ` AND sm.session_id = ?`
-			args = append(args, sessionID)
-		}
-		q += ` ORDER BY rank LIMIT ?`
-		args = append(args, limit)
-		rows, err := s.db.QueryContext(ctx, q, args...) //nolint:mutexio // mutex serializes sqlite connection access
-		if err != nil {
-			return nil, fmt.Errorf("SearchMessagesSubstring query: %w", err)
-		}
-		defer rows.Close()
-
-		var results []MessageSearchResult
-		for rows.Next() {
-			var r MessageSearchResult
-			var rank float64
-			if err := rows.Scan(&r.MessageID, &r.SessionID, &r.Role, &r.Content, &r.Timestamp, &rank, &r.Snippet); err != nil {
-				return nil, fmt.Errorf("scan SearchMessagesSubstring row: %w", err)
-			}
-			// bm25 returns negative scores where more-negative = better match;
-			// normalize to 0..1 the same way SearchMessages does.
-			rel := 1.0 - math.Exp(rank)
-			if rel < 0 {
-				rel = 0
-			}
-			r.Relevance = rel
-			results = append(results, r)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("iterate SearchMessagesSubstring rows: %w", err)
-		}
-		return results, nil
+	args := []any{literal}
+	if sessionID != "" {
+		q += ` AND sm.session_id = ?`
+		args = append(args, sessionID)
 	}
-
-	results, err := run(literal)
+	q += ` ORDER BY rank LIMIT ?`
+	args = append(args, limit*4)
+	rows, err := s.db.QueryContext(ctx, q, args...) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("SearchMessagesSubstring query: %w", err)
 	}
-	if len(results) > 0 {
-		return results, nil
-	}
-	// Fuzzy fallback: when the exact phrase finds nothing, retry with the
-	// query's overlapping 3-rune windows joined by OR. This is a deliberate
-	// deviation from MemoryStore.SearchMessagesSubstring (plain exact
-	// substring containment): it can return rows that do NOT contain the full
-	// needle, only all/most of its trigrams. Kept because the gate
-	// TestGateTrigramSubstringSearch pins the fallback semantics. The role
-	// scope above applies to both the exact and the fallback query.
-	if orQuery := trigramOrQuery(query); orQuery != "" && orQuery != literal {
-		return run(orQuery)
-	}
-	return results, nil
-}
+	defer rows.Close()
 
-// trigramOrQuery splits a query into its unique overlapping 3-rune windows and
-// joins them as quoted FTS5 tokens with OR. Used only as a loose fallback after
-// an exact trigram phrase match returns nothing. Returns "" when the query has
-// no complete 3-rune window.
-func trigramOrQuery(query string) string {
-	runes := []rune(query)
-	if len(runes) < 3 {
-		return ""
-	}
-	seen := make(map[string]struct{}, len(runes)-2)
-	parts := make([]string, 0, len(runes)-2)
-	for i := 0; i+3 <= len(runes); i++ {
-		w := string(runes[i : i+3])
-		key := strings.ToLower(w)
-		if _, ok := seen[key]; ok {
+	needle := strings.ToLower(query)
+	var results []MessageSearchResult
+	for rows.Next() {
+		var r MessageSearchResult
+		var rank float64
+		if err := rows.Scan(&r.MessageID, &r.SessionID, &r.Role, &r.Content, &r.Timestamp, &rank, &r.Snippet); err != nil {
+			return nil, fmt.Errorf("scan SearchMessagesSubstring row: %w", err)
+		}
+		if !strings.Contains(strings.ToLower(r.Content), needle) {
 			continue
 		}
-		seen[key] = struct{}{}
-		parts = append(parts, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
+		// bm25 returns negative scores where more-negative = better match;
+		// normalize to 0..1 the same way SearchMessages does.
+		rel := 1.0 - math.Exp(rank)
+		if rel < 0 {
+			rel = 0
+		}
+		r.Relevance = rel
+		results = append(results, r)
+		if len(results) >= limit {
+			break
+		}
 	}
-	return strings.Join(parts, " OR ")
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate SearchMessagesSubstring rows: %w", err)
+	}
+	return results, nil
 }
 
 // SearchMessages performs FTS5 keyword search over session_messages.

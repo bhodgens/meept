@@ -503,6 +503,13 @@ type AgentLoop struct {
 	lastTurnTokens    int
 	lastTurnUsageSeen bool
 
+	// lastTurnUsage is the per-field ACCUMULATED provider usage for the
+	// current/last turn (issue #492): prompt/completion/total/cached/
+	// reasoning/cache-creation sums across every response in the turn,
+	// guarded by mu. LastTurnUsage returns it only when lastTurnUsageSeen
+	// is true (a turn whose provider sent no usage reports the zero value).
+	lastTurnUsage llm.TokenUsage
+
 	// lastTurnCostUSD is the provider dollar cost (llm.Response.CostUSD)
 	// accumulated across the turn that just finished (goal-loop budget
 	// lane). lastTurnCostSeen is false when that turn's provider reported

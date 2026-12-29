@@ -87,11 +87,12 @@ func TestStepStore_UpdateAndUpdatePhaseStepsAgreeOnColumns(t *testing.T) {
 	// Issue #293 (2026-12-21) added `review_waived` beside `unreviewed`:
 	// 28 pre-M11 + suggested_next_hint + unreviewed + review_waived = 31.
 	// IC3/FQ-1 added `completed_at`: +1 = 32.
-	if got := countPlaceholders(stepUpdateQuery); got != 32 {
-		t.Errorf("stepUpdateQuery placeholders = %d, want 32 (28 pre-M11 + suggested_next_hint + unreviewed + review_waived + completed_at)", got)
+	// Issue #492 added `token_usage_json`: +1 = 33.
+	if got := countPlaceholders(stepUpdateQuery); got != 33 {
+		t.Errorf("stepUpdateQuery placeholders = %d, want 33 (28 pre-M11 + suggested_next_hint + unreviewed + review_waived + completed_at + token_usage_json)", got)
 	}
-	if got := countPlaceholders(stepPhaseUpdateQuery); got != 32 {
-		t.Errorf("stepPhaseUpdateQuery placeholders = %d, want 32 (28 pre-M11 + suggested_next_hint + unreviewed + review_waived + completed_at)", got)
+	if got := countPlaceholders(stepPhaseUpdateQuery); got != 33 {
+		t.Errorf("stepPhaseUpdateQuery placeholders = %d, want 33 (28 pre-M11 + suggested_next_hint + unreviewed + review_waived + completed_at + token_usage_json)", got)
 	}
 }
 

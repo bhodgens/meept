@@ -2822,15 +2822,6 @@ func (h *Handler) handleSetEndReason(msg *models.BusMessage) (any, error) {
 	return map[string]any{"session_id": params.SessionID, "end_reason": params.EndReason}, nil
 }
 
-// handleList lists all sessions.
-//
-// Params (session-origin-views C2): optional {"origin_any": ["tui",...],
-// "limit": N}. An absent/empty origin_any lists EVERYTHING through the exact
-// legacy path (List() == ListFiltered(nil) — byte-identical behavior for old
-// callers); a set origin_any narrows the listing to rows whose origin is in
-// the allow-list, order preserved. Unknown origin values are an RPC ERROR,
-// not a silent zero-row result (bughunt 2026-12-08 D F1: reject at the
-// surface; the empty string stays valid as the legacy bucket).
 // ArchiveSessionLister is the optional capability a session.Store may
 // implement to expose hot+archive session metadata for list unions. It is
 // declared here (using only session types) so internal/session never imports
@@ -2840,6 +2831,15 @@ type ArchiveSessionLister interface {
 	ListArchivedSessions(ctx context.Context, originAny []string, limit int) ([]*Session, error)
 }
 
+// handleList lists all sessions.
+//
+// Params (session-origin-views C2): optional {"origin_any": ["tui",...],
+// "limit": N}. An absent/empty origin_any lists EVERYTHING through the exact
+// legacy path (List() == ListFiltered(nil) — byte-identical behavior for old
+// callers); a set origin_any narrows the listing to rows whose origin is in
+// the allow-list, order preserved. Unknown origin values are an RPC ERROR,
+// not a silent zero-row result (bughunt 2026-12-08 D F1: reject at the
+// surface; the empty string stays valid as the legacy bucket).
 func (h *Handler) handleList(msg *models.BusMessage) (any, error) {
 	// Apply limit + optional origin/end_reason filters if provided in the payload
 	var params struct {

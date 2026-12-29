@@ -665,3 +665,39 @@ func TestSessionsModel_GroupMode_CycleNoRefetch(t *testing.T) {
 		}
 	}
 }
+
+// Issue #493 item 4: the session detail modal (showingDetail) had no key
+// that ever set it true. `i` opens it, auto-fetches plans + lineage, renders
+// the modal, and Esc closes it.
+func TestSessionsModel_DetailKey_OpensModalAndFetches(t *testing.T) {
+	rpc := &mockSessionsRPC{
+		connected:  true,
+		callResult: json.RawMessage(`{"plans":[],"ancestors":[],"children":[]}`),
+	}
+	m := newSessionsModelWithSessions(rpc, []types.Session{
+		{ID: "s1", Name: "session one", LastActivity: "2026-06-29T10:00:00Z"},
+	})
+
+	cmd := m.Update(pressKey('i'))
+	if !m.showingDetail {
+		t.Fatal("'i' did not set showingDetail (detail modal unreachable)")
+	}
+	if cmd == nil {
+		t.Fatal("'i' returned nil cmd, want plans + lineage fetches")
+	}
+	msgs := drainBatchMsgs(cmd)
+	if _, ok := extractMsg[SessionPlansUpdateMsg](msgs); !ok {
+		t.Errorf("'i' did not fetch plans (msgs: %#v)", msgs)
+	}
+	if _, ok := extractMsg[SessionLineageUpdateMsg](msgs); !ok {
+		t.Errorf("'i' did not fetch lineage (msgs: %#v)", msgs)
+	}
+	if view := m.View(); !strings.Contains(view, "session:") {
+		t.Errorf("detail modal not rendered after 'i':\n%s", view)
+	}
+
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.showingDetail {
+		t.Error("Escape did not close the session detail modal")
+	}
+}

@@ -1722,6 +1722,12 @@ func (ts *TacticalScheduler) applyEnvelopeTokenUsage(ctx context.Context, step *
 		return false
 	}
 	step.TokenUsage = int(usage.Total())
+	if encoded, err := json.Marshal(usage); err != nil {
+		ts.logger.Warn("Failed to marshal step token usage json",
+			"step_id", step.ID, "error", err)
+	} else {
+		step.TokenUsageJSON = string(encoded)
+	}
 	ts.logger.Debug("Applied step token usage",
 		"step_id", step.ID,
 		"tokens", usage.Total(),

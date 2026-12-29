@@ -129,7 +129,8 @@ func (s *Store) migrate() error {
 		created_memories  TEXT,
 		assigned_agent    TEXT,
 		token_usage       INTEGER DEFAULT 0,
-		turn_id           TEXT
+		turn_id           TEXT,
+		token_usage_json  TEXT NOT NULL DEFAULT ''
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_tasks_state ON tasks(state);
@@ -170,8 +171,8 @@ func (s *Store) Create(task *Task) error {
 		INSERT INTO tasks (id, name, description, project_dir, workspace_dir, state,
 		                   git_repo, memvid_zone, metadata, total_jobs, completed_jobs,
 		                   failed_jobs, created_at, started_at, updated_at, memory_refs, context_query,
-		                   inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                   inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id, token_usage_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		task.ID,
 		task.Name,
 		nullableString(task.Description),
@@ -195,6 +196,7 @@ func (s *Store) Create(task *Task) error {
 		task.TokenUsage,
 		nullableString(task.GoalID),
 		nullableString(task.TurnID),
+		task.TokenUsageJSON,
 	)
 
 	if err != nil {
@@ -212,7 +214,7 @@ func (s *Store) GetByID(id string) (*Task, error) {
 		SELECT id, name, description, project_dir, workspace_dir, state,
 		       git_repo, memvid_zone, metadata, total_jobs, completed_jobs,
 		       failed_jobs, created_at, started_at, updated_at, memory_refs, context_query,
-		       inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id
+		       inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id, token_usage_json
 		FROM tasks WHERE id = ?`, id)
 
 	task, err := s.scanTask(row)
@@ -264,7 +266,7 @@ func (s *Store) Update(task *Task) error {
 		    completed_jobs = ?, failed_jobs = ?, updated_at = ?, started_at = COALESCE(?, started_at),
 		    memory_refs = ?, context_query = ?, inherited_from = ?,
 		    created_memories = ?, assigned_agent = ?, token_usage = ?, goal_id = ?,
-		    turn_id = COALESCE(NULLIF(?, ''), turn_id)
+		    turn_id = COALESCE(NULLIF(?, ''), turn_id), token_usage_json = ?
 		WHERE id = ?`,
 		task.Name,
 		nullableString(task.Description),
@@ -287,6 +289,7 @@ func (s *Store) Update(task *Task) error {
 		task.TokenUsage,
 		nullableString(task.GoalID),
 		nullableString(task.TurnID),
+		task.TokenUsageJSON,
 		task.ID,
 	)
 
@@ -320,7 +323,7 @@ func (s *Store) UpdateWithoutCounters(task *Task) error {
 		    git_repo = ?, memvid_zone = ?, metadata = ?, updated_at = ?, started_at = COALESCE(?, started_at),
 		    memory_refs = ?, context_query = ?, inherited_from = ?,
 		    created_memories = ?, assigned_agent = ?, token_usage = ?, goal_id = ?,
-		    turn_id = COALESCE(NULLIF(?, ''), turn_id)
+		    turn_id = COALESCE(NULLIF(?, ''), turn_id), token_usage_json = ?
 		WHERE id = ?`,
 		task.Name,
 		nullableString(task.Description),
@@ -340,6 +343,7 @@ func (s *Store) UpdateWithoutCounters(task *Task) error {
 		task.TokenUsage,
 		nullableString(task.GoalID),
 		nullableString(task.TurnID),
+		task.TokenUsageJSON,
 		task.ID,
 	)
 
@@ -469,7 +473,7 @@ func (s *Store) List(state *TaskState, limit int) ([]*Task, error) {
 			SELECT id, name, description, project_dir, workspace_dir, state,
 			       git_repo, memvid_zone, metadata, total_jobs, completed_jobs,
 			       failed_jobs, created_at, started_at, updated_at, memory_refs, context_query,
-			       inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id
+			       inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id, token_usage_json
 			       		       FROM tasks
 			       WHERE state = ?
 			ORDER BY updated_at DESC
@@ -479,7 +483,7 @@ func (s *Store) List(state *TaskState, limit int) ([]*Task, error) {
 			SELECT id, name, description, project_dir, workspace_dir, state,
 			       git_repo, memvid_zone, metadata, total_jobs, completed_jobs,
 			       failed_jobs, created_at, started_at, updated_at, memory_refs, context_query,
-			       inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id
+			       inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id, token_usage_json
 			       		       FROM tasks
 			       ORDER BY updated_at DESC
 			LIMIT ?`, limit)
@@ -523,7 +527,7 @@ func (s *Store) ListActive() ([]*Task, error) {
 		SELECT id, name, description, project_dir, workspace_dir, state,
 		       git_repo, memvid_zone, metadata, total_jobs, completed_jobs,
 		       failed_jobs, created_at, started_at, updated_at, memory_refs, context_query,
-		       inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id
+		       inherited_from, created_memories, assigned_agent, token_usage, goal_id, turn_id, token_usage_json
 		       FROM tasks
 		       WHERE state IN ('pending', 'planning', 'executing', 'testing')
 		ORDER BY updated_at DESC`)
@@ -608,7 +612,7 @@ func (s *Store) GetTasksForSession(sessionID string) ([]*Task, error) {
 		SELECT t.id, t.name, t.description, t.project_dir, t.workspace_dir, t.state,
 		       t.git_repo, t.memvid_zone, t.metadata, t.total_jobs, t.completed_jobs,
 		       t.failed_jobs, t.created_at, t.started_at, t.updated_at, t.memory_refs, t.context_query,
-		       t.inherited_from, t.created_memories, t.assigned_agent, t.token_usage, t.goal_id, t.turn_id
+		       t.inherited_from, t.created_memories, t.assigned_agent, t.token_usage, t.goal_id, t.turn_id, t.token_usage_json
 		FROM tasks t
 		JOIN session_tasks st ON t.id = st.task_id
 		WHERE st.session_id = ?
@@ -663,12 +667,13 @@ func (s *Store) scanTask(row *sql.Row) (*Task, error) {
 		createdMemories          sql.NullString
 		assignedAgent, goalID    sql.NullString
 		turnID                   sql.NullString
+		tokenUsageJSON           sql.NullString
 	)
 
 	err := row.Scan(&id, &name, &description, &projectDir, &workspaceDir, &state,
 		&gitRepo, &memvidZone, &metadata, &totalJobs, &completedJobs,
 		&failedJobs, &createdAt, &startedAt, &updatedAt, &memoryRefs, &contextQuery,
-		&inheritedFrom, &createdMemories, &assignedAgent, &tokenUsage, &goalID, &turnID)
+		&inheritedFrom, &createdMemories, &assignedAgent, &tokenUsage, &goalID, &turnID, &tokenUsageJSON)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ErrTaskNotFound
@@ -679,7 +684,7 @@ func (s *Store) scanTask(row *sql.Row) (*Task, error) {
 	return s.buildTask(id, name, state, description, projectDir, workspaceDir,
 		gitRepo, memvidZone, metadata, totalJobs, completedJobs, failedJobs, tokenUsage,
 		createdAt, startedAt, updatedAt, memoryRefs, contextQuery, inheritedFrom,
-		createdMemories, assignedAgent, goalID, turnID)
+		createdMemories, assignedAgent, goalID, turnID, tokenUsageJSON)
 }
 
 func (s *Store) scanTaskRows(rows *sql.Rows) (*Task, error) {
@@ -697,12 +702,13 @@ func (s *Store) scanTaskRows(rows *sql.Rows) (*Task, error) {
 		createdMemories          sql.NullString
 		assignedAgent, goalID    sql.NullString
 		turnID                   sql.NullString
+		tokenUsageJSON           sql.NullString
 	)
 
 	err := rows.Scan(&id, &name, &description, &projectDir, &workspaceDir, &state,
 		&gitRepo, &memvidZone, &metadata, &totalJobs, &completedJobs,
 		&failedJobs, &createdAt, &startedAt, &updatedAt, &memoryRefs, &contextQuery,
-		&inheritedFrom, &createdMemories, &assignedAgent, &tokenUsage, &goalID, &turnID)
+		&inheritedFrom, &createdMemories, &assignedAgent, &tokenUsage, &goalID, &turnID, &tokenUsageJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -710,14 +716,14 @@ func (s *Store) scanTaskRows(rows *sql.Rows) (*Task, error) {
 	return s.buildTask(id, name, state, description, projectDir, workspaceDir,
 		gitRepo, memvidZone, metadata, totalJobs, completedJobs, failedJobs, tokenUsage,
 		createdAt, startedAt, updatedAt, memoryRefs, contextQuery, inheritedFrom,
-		createdMemories, assignedAgent, goalID, turnID)
+		createdMemories, assignedAgent, goalID, turnID, tokenUsageJSON)
 }
 
 func (s *Store) buildTask(id, name, state string,
 	description, projectDir, workspaceDir, gitRepo, memvidZone, metadata sql.NullString,
 	totalJobs, completedJobs, failedJobs, tokenUsage int,
 	createdAt string, startedAt sql.NullString, updatedAt string,
-	memoryRefs, contextQuery, inheritedFrom, createdMemories, assignedAgent, goalID, turnID sql.NullString) (*Task, error) {
+	memoryRefs, contextQuery, inheritedFrom, createdMemories, assignedAgent, goalID, turnID, tokenUsageJSON sql.NullString) (*Task, error) {
 
 	task := &Task{
 		ID:            id,
@@ -771,6 +777,9 @@ func (s *Store) buildTask(id, name, state string,
 	}
 	if turnID.Valid {
 		task.TurnID = turnID.String
+	}
+	if tokenUsageJSON.Valid {
+		task.TokenUsageJSON = tokenUsageJSON.String
 	}
 
 	if t, err := time.Parse(time.RFC3339, createdAt); err == nil {

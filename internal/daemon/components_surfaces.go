@@ -696,14 +696,14 @@ func (p *AgentJobProcessor) persistFailedStepToolCalls(stepID, conversationID st
 // into the C-D2 structured token_usage envelope object
 // {input_tokens,output_tokens,cached_tokens,reasoning_tokens,cost_usd}
 // (the exact shape agent.stepEnvelopeTokenUsage decodes and
-// task.TokenUsage marshals). The loop exposes the turn's accumulated
-// provider total (LastTurnTokens: sum of every response's TotalTokens) and
-// accumulated dollar cost (LastTurnCostUSD); it does not retain a
-// per-turn prompt/completion/cached/reasoning breakdown, so the accumulated
-// total is carried as input_tokens (keeping task.TokenUsage.Total() =
-// input+output equal to the true turn total persisted into
-// task_steps.token_usage / tasks.token_usage) and the unmeasured breakdown
-// fields stay zero. ok=false when the turn reported no usage at all: the
+// task.TokenUsage marshals). The per-field breakdown comes from
+// LastTurnUsage (issue #492: prompt/completion/cached/reasoning sums over
+// every response in the turn) and the dollar cost from LastTurnCostUSD.
+// When the provider reported only a total (PromptTokens+CompletionTokens
+// == 0) but LastTurnTokens > 0, the legacy fallback carries the total as
+// input_tokens so task.TokenUsage.Total() (input+output) stays equal to
+// the true turn total persisted into task_steps.token_usage /
+// tasks.token_usage. ok=false when the turn reported no usage at all: the
 // envelope then omits token_usage entirely (legacy behavior — the tactical
 // completion path falls back to the step's own llm_calls ledger rows).
 func stepJobTokenUsage(loop *agent.AgentLoop) (map[string]any, bool) {
@@ -712,14 +712,25 @@ func stepJobTokenUsage(loop *agent.AgentLoop) (map[string]any, bool) {
 	}
 	tokens := loop.LastTurnTokens()
 	costUSD := loop.LastTurnCostUSD()
-	if tokens <= 0 && costUSD <= 0 {
+	usage := loop.LastTurnUsage()
+	inputTokens := usage.PromptTokens
+	outputTokens := usage.CompletionTokens
+	cachedTokens := usage.CachedTokens
+	reasoningTokens := usage.ReasoningTokens
+	if inputTokens+outputTokens == 0 && tokens > 0 {
+		// Legacy producers/turns carrying only TotalTokens: keep the
+		// total-as-input_tokens projection so Total() is exact.
+		inputTokens = tokens
+		outputTokens = 0
+	}
+	if inputTokens+outputTokens == 0 && cachedTokens == 0 && reasoningTokens == 0 && costUSD <= 0 {
 		return nil, false
 	}
 	return map[string]any{
-		"input_tokens":     tokens,
-		"output_tokens":    0,
-		"cached_tokens":    0,
-		"reasoning_tokens": 0,
+		"input_tokens":     inputTokens,
+		"output_tokens":    outputTokens,
+		"cached_tokens":    cachedTokens,
+		"reasoning_tokens": reasoningTokens,
 		"cost_usd":         costUSD,
 	}, true
 }
