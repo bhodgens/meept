@@ -18,6 +18,7 @@ import (
 	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/internal/task"
 	"github.com/bhodgens/meept/internal/tools"
+	"github.com/bhodgens/meept/internal/tools/mcp"
 	"github.com/bhodgens/meept/pkg/id"
 	"github.com/bhodgens/meept/pkg/models"
 	"github.com/bhodgens/meept/pkg/security"
@@ -1828,8 +1829,16 @@ func maskCredential(cred string) string {
 }
 
 // maskMCPServerSecretsInResponse re-encodes an mcp.* RPC result through a
-// generic JSON view and replaces every server config's credential-bearing
-// VALUES — headers AND env — with "***".
+// generic JSON view with every server config's credential-bearing VALUES —
+// headers, env, URL userinfo, and credential flags in a stdio command —
+// replaced by "***".
+//
+// The walker lives in internal/tools/mcp (MaskServerStatusSecrets) so the
+// RPC surfaces serve the same masked payload instead of this being an HTTP-only
+// guarantee (delta-C C-06): mcp.list and mcp.set_enabled mask at the handler,
+// and this wrapper keeps the HTTP read paths — which relay the RPC result —
+// covered by the same implementation.
+//
 // MCP header values are credential-shaped by nature (Authorization bearer
 // tokens, API keys) and stdio servers keep the same secrets in env
 // (GITHUB_TOKEN, SLACK_BOT_TOKEN, BRAVE_API_KEY, ...), so the read-side
@@ -1840,42 +1849,7 @@ func maskCredential(cred string) string {
 // understand is returned unchanged: masking is best-effort and never turns
 // a listing into a request failure.
 func maskMCPServerSecretsInResponse(result any) any {
-	data, err := json.Marshal(result)
-	if err != nil {
-		return result
-	}
-	var generic any
-	if err := json.Unmarshal(data, &generic); err != nil {
-		return result
-	}
-	maskMCPConfigSecrets(generic)
-	return generic
-}
-
-// maskMCPConfigSecrets walks a decoded JSON tree and blanks the values of
-// any object's "config"->"headers" and "config"->"env" maps. Recurses into
-// nested objects and arrays so it covers both the {"servers": [...]} list
-// envelope and a bare ServerStatusEntry (mcp.set_enabled reply).
-func maskMCPConfigSecrets(v any) {
-	switch node := v.(type) {
-	case map[string]any:
-		if cfg, ok := node["config"].(map[string]any); ok {
-			for _, field := range []string{"headers", "env"} {
-				if vals, ok := cfg[field].(map[string]any); ok {
-					for k := range vals {
-						vals[k] = "***"
-					}
-				}
-			}
-		}
-		for _, child := range node {
-			maskMCPConfigSecrets(child)
-		}
-	case []any:
-		for _, child := range node {
-			maskMCPConfigSecrets(child)
-		}
-	}
+	return mcp.MaskServerStatusSecrets(result)
 }
 
 // handleModelsSetCredential handles POST /api/v1/models/credentials/{provider}.

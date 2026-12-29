@@ -69,13 +69,20 @@ func (h *MCPHandler) managerOrErr() (*mcp.Manager, error) {
 // handleList handles mcp.list RPC calls.
 // Params: {} (ignored).
 // Result: {"servers": []ServerStatusEntry}.
+//
+// The payload is masked (delta-C C-06): the same credentials the HTTP read
+// paths blank — header values, env values, URL userinfo, and credential
+// flags in a stdio command — must not travel the RPC surface verbatim, even
+// though that transport is a same-machine 0600 unix socket. One walker
+// (mcp.MaskServerStatusSecrets) serves both transports; masking is
+// best-effort and never turns a listing into an error.
 func (h *MCPHandler) handleList(_ context.Context, _ json.RawMessage) (any, error) {
 	mgr, err := h.managerOrErr()
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"servers": mgr.AllServerStatuses(),
+		"servers": mcp.MaskServerStatusEntries(mgr.AllServerStatuses()),
 	}, nil
 }
 
@@ -171,14 +178,15 @@ func (h *MCPHandler) handleSetEnabled(ctx context.Context, params json.RawMessag
 		}
 	}
 
-	// Step 6: return the updated entry.
+	// Step 6: return the updated entry — masked like mcp.list (delta-C C-06),
+	// since ServerStatusEntry.Config is the full ServerConfig.
 	srvCfg, stats, ok := mgr.ServerStatus(req.Name)
 	if !ok {
 		return nil, fmt.Errorf("mcp server %q vanished after reload", req.Name)
 	}
-	return mcp.ServerStatusEntry{
+	return mcp.MaskServerStatusEntry(mcp.ServerStatusEntry{
 		Config:         srvCfg,
 		Stats:          stats,
 		RefreshWarning: refreshWarning,
-	}, nil
+	}), nil
 }
