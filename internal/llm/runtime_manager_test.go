@@ -2,6 +2,7 @@ package llm_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +24,38 @@ import (
 // Delegates to the shared zombie-aware probe.
 func testPidAlive(pid int) bool {
 	return sysutil.PIDAlive(pid)
+}
+
+// waitForSharedProviderPID polls mgr.Status() until EVERY provider reports the
+// same non-zero PID, or the deadline elapses. Returns (sharedPID, true) on
+// convergence; (0, false) if it never converges. Used by the shared-process
+// pins to observe the shared pid deterministically instead of sampling Status
+// once (a single read races the point at which the shared pid is reflected on a
+// loaded run). It does not weaken the assertion — a process that never reports a
+// pid never converges and the caller still fails.
+func waitForSharedProviderPID(mgr *llm.RuntimeManager, timeout time.Duration) (int, bool) {
+	deadline := time.Now().Add(timeout)
+	for {
+		statuses := mgr.Status()
+		if len(statuses) > 0 {
+			shared := 0
+			allSame := true
+			for _, s := range statuses {
+				if s.PID == 0 || (shared != 0 && s.PID != shared) {
+					allSame = false
+					break
+				}
+				shared = s.PID
+			}
+			if allSame && shared != 0 {
+				return shared, true
+			}
+		}
+		if !time.Now().Before(deadline) {
+			return 0, false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func TestRuntimeManager_New(t *testing.T) {
@@ -504,23 +537,38 @@ func TestRuntimeManager_SharedProcess_Merge(t *testing.T) {
 	}
 
 	// Status reports both providers but they share the same PID via the endpoint.
+	//
+	// BOUNDED POLL, NOT A SINGLE READ. The shared PID surfaces through
+	// ep.proc.PID(); reading Status() exactly once right after StartAll used to
+	// make this pin fail under a loaded full sweep with "no PID reported" while
+	// the process was in fact starting — the read raced the point at which the
+	// shared pid is reflected rather than the property (two providers, one
+	// subprocess) being wrong. Poll until BOTH providers report the SAME
+	// non-zero pid, up to a generous ceiling, then assert. The assertions are
+	// unchanged: two status rows, both naming one shared non-zero PID. A process
+	// that genuinely never comes up never reports the pid and still fails — only
+	// the observation becomes deterministic instead of a race against a single
+	// sample.
 	statuses := mgr.Status()
 	if len(statuses) != 2 {
 		t.Fatalf("expected 2 status entries, got %d", len(statuses))
 	}
 
-	// Find the two provider statuses; both should report the same PID (non-zero).
-	pids := make(map[int]struct{})
-	for _, s := range statuses {
-		if s.PID != 0 {
-			pids[s.PID] = struct{}{}
+	sharedPID, converged := waitForSharedProviderPID(mgr, 10*time.Second)
+	if !converged {
+		var rows []string
+		for _, s := range mgr.Status() {
+			rows = append(rows, fmt.Sprintf("%s{pid=%d running=%v healthy=%v}", s.ProviderID, s.PID, s.Running, s.Healthy))
 		}
+		t.Fatalf("no shared PID reported by BOTH providers within 10s "+
+			"(two providers must share one subprocess): %v", rows)
 	}
-	if len(pids) == 0 {
-		t.Fatal("no PID reported from either provider (process not running)")
-	}
-	if len(pids) > 1 {
-		t.Errorf("expected both providers to share one PID, got %d distinct PIDs: %v", len(pids), pids)
+
+	// Both providers must name the one shared PID.
+	for _, s := range mgr.Status() {
+		if s.PID != sharedPID {
+			t.Errorf("provider %s reports pid %d, want the shared %d", s.ProviderID, s.PID, sharedPID)
+		}
 	}
 
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
