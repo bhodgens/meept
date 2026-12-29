@@ -184,6 +184,102 @@ void main() {
       }
     });
   });
+
+  // ---------------------------------------------------------------------
+  // finding D-2: the events poll must transmit the cursor it advances.
+  //
+  // Wire contract (checked at this HEAD):
+  //   - internal/rpc/voice_local.go handleEvents decodes
+  //     `Cursor uint64 \`json:"cursor"\`` (zero value = "from the
+  //     beginning") and seeds `res.Cursor` from the request so a poll
+  //     with nothing new echoes it;
+  //   - internal/tui/models/voice.go PollHaruEvents sends
+  //     `"cursor": cursor` on every poll.
+  // The Flutter client used to advance a cursor it never sent, so every
+  // poll re-read the whole ring. These pins hold it to the same wire.
+  // ---------------------------------------------------------------------
+  group('VoiceService voice.local.events cursor (finding D-2)', () {
+    test('first poll sends NO cursor key (byte-identical params)', () async {
+      final adapter = _CapturingAdapter(
+        (body) async => const _CannedRoute(200, {
+          'result': {
+            'call_id': 'c1',
+            'events': <dynamic>[],
+            'cursor': 0,
+            'found': true,
+          },
+        }),
+      );
+      final service = VoiceService(dio: Dio()..httpClientAdapter = adapter);
+
+      await service.events('c1');
+      // Exactly today's params: no cursor key at all, nothing to
+      // distinguish this call from the pre-D-2 client on the wire.
+      expect(adapter.lastParams, {'call_id': 'c1'});
+      expect(adapter.lastParams!.containsKey('cursor'), isFalse);
+
+      // An explicit null and an explicit 0 are the same "from the
+      // beginning" poll: the daemon's zero value IS the absent key, so
+      // neither may put the key on the wire.
+      await service.events('c1', cursor: null);
+      expect(adapter.lastParams, {'call_id': 'c1'});
+      await service.events('c1', cursor: 0);
+      expect(adapter.lastParams, {'call_id': 'c1'});
+      expect(adapter.lastParams!.containsKey('cursor'), isFalse);
+    });
+
+    test('a non-zero cursor rides the daemon key verbatim', () async {
+      final adapter = _CapturingAdapter(
+        (body) async => const _CannedRoute(200, {
+          'result': {
+            'call_id': 'c1',
+            'events': [
+              {
+                'seq': 8,
+                'kind': 'heard',
+                'at': '2026-11-07T12:00:01Z',
+                'text': 'hi',
+              },
+            ],
+            'cursor': 8,
+            'found': true,
+          },
+        }),
+      );
+      final service = VoiceService(dio: Dio()..httpClientAdapter = adapter);
+
+      final res = await service.events('c1', cursor: 7);
+
+      // Same key the TUI's PollHaruEvents sends and the daemon handler
+      // decodes; typed as a JSON number (uint64 on the Go side).
+      expect(adapter.lastParams, {'call_id': 'c1', 'cursor': 7});
+      expect(adapter.lastParams!['cursor'], isA<int>());
+      expect(res.cursor, 8);
+
+      // cursor and limit are independent additive keys: adding one
+      // never moves or drops the other.
+      await service.events('c1', cursor: 7, limit: 50);
+      expect(adapter.lastParams, {'call_id': 'c1', 'cursor': 7, 'limit': 50});
+      await service.events('c1', limit: 50);
+      expect(adapter.lastParams, {'call_id': 'c1', 'limit': 50});
+    });
+
+    test('an absent result cursor parses as 0 (old daemon), the echo '
+        'shape parses through', () async {
+      final adapter = _CapturingAdapter(
+        (body) async => const _CannedRoute(200, {
+          'result': {'call_id': 'c1', 'events': <dynamic>[], 'found': true},
+        }),
+      );
+      final service = VoiceService(dio: Dio()..httpClientAdapter = adapter);
+
+      final res = await service.events('c1', cursor: 4);
+
+      // Absent key -> 0. The poller must treat that as "no news", never
+      // as a rewind to the beginning (pinned in the subscription suite).
+      expect(res.cursor, 0);
+    });
+  });
 }
 
 /// Adapter that captures the posted payload and answers from a builder.

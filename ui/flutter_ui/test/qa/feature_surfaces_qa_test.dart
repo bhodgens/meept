@@ -1360,13 +1360,16 @@ class _FakeVoiceService implements VoiceServiceContract {
   Future<List<VoiceSessionRow>> status() async => rows;
 
   @override
-  Future<VoiceLocalEventsResult> events(String callId, {int? limit}) async =>
-      VoiceLocalEventsResult(
-        callId: callId,
-        events: const [],
-        cursor: 0,
-        found: true,
-      );
+  Future<VoiceLocalEventsResult> events(
+    String callId, {
+    int? cursor,
+    int? limit,
+  }) async => VoiceLocalEventsResult(
+    callId: callId,
+    events: const [],
+    cursor: 0,
+    found: true,
+  );
 
   @override
   Future<String> mainConfigRaw() async => '{}';

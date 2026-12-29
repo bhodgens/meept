@@ -191,7 +191,10 @@ class VoiceLocalEventsResult {
   final List<VoiceCallEvent> events;
 
   /// Highest seq returned; echoes the request cursor when the batch was
-  /// empty. Advance by assignment.
+  /// empty (`internal/rpc/voice_local.go` seeds it from the request), so
+  /// a poller advances monotonically — never backwards. An old daemon
+  /// that omits the key parses as 0, which the poller ignores rather
+  /// than treating as "rewind to the beginning".
   final int cursor;
   final bool truncated;
   final bool hasMore;
@@ -257,7 +260,19 @@ abstract class VoiceServiceContract {
   /// it). The result cursor advances BY ASSIGNMENT (daemon echo
   /// semantics); [found] is false for an unknown/evicted call or a
   /// ring that no event has created yet.
-  Future<VoiceLocalEventsResult> events(String callId, {int? limit});
+  ///
+  /// [cursor] is the SAME wire field the TUI sends
+  /// (`internal/tui/models/voice.go` PollHaruEvents: `"cursor": cursor`
+  /// against `internal/rpc/voice_local.go`'s `Cursor uint64 \`json:"cursor"\``
+  /// handler arg). It rides the params only when non-null and non-zero:
+  /// the daemon's zero value IS "from the beginning", so a first poll
+  /// stays byte-identical to the pre-cursor client (finding D-2) and no
+  /// caller has to know that convention.
+  Future<VoiceLocalEventsResult> events(
+    String callId, {
+    int? cursor,
+    int? limit,
+  });
 
   /// The raw main-config JSON5 text (GET /api/v1/config/main), the
   /// display input for the opening status line (leaf 10 parity).
@@ -423,10 +438,18 @@ class VoiceService implements VoiceServiceContract {
 
   /// voice.local.events - one telemetry ring read (bughunt C-12).
   /// [limit] rides the params only when set; the daemon defaults it.
+  /// [cursor] rides them only when non-null and non-zero (see the
+  /// contract doc: the daemon's zero value is "from the beginning", so a
+  /// first poll stays byte-identical to the pre-cursor client).
   @override
-  Future<VoiceLocalEventsResult> events(String callId, {int? limit}) async {
+  Future<VoiceLocalEventsResult> events(
+    String callId, {
+    int? cursor,
+    int? limit,
+  }) async {
     final result = await _call('voice.local.events', <String, dynamic>{
       'call_id': callId,
+      if (cursor != null && cursor > 0) 'cursor': cursor,
       if (limit != null) 'limit': limit,
     });
     return VoiceLocalEventsResult.fromJson(result);
@@ -467,6 +490,12 @@ class VoiceService implements VoiceServiceContract {
 /// [voiceEventsCallTimeout] (5 s, the CLI's C-11 bound) - a timed-out or
 /// errored tick is abandoned silently and retried on the next cycle.
 ///
+/// The call id is immutable, so a call-id switch is a NEW subscription
+/// (the voice page keys one per live call id): [_cursor] starts at 0 and
+/// the new call's first poll therefore sends NO `cursor`. Ring cursors
+/// are per-call seq spaces, so reusing one across calls would be wrong
+/// by construction - the reset is structural, not a mutable field.
+///
 /// Polling hygiene (rl-polls):
 /// - VISIBILITY: the ticker is armed only while [setActive] is true. The
 ///   voice page drives it from `Visibility.of`, so a hidden page costs
@@ -480,7 +509,11 @@ class VoiceService implements VoiceServiceContract {
 ///   not align their ticks.
 ///
 /// Semantics mirrored from cmd/meept/voice.go:
-/// - the cursor advances by assignment (daemon echo semantics);
+/// - the cursor advances monotonically (max(prev, response cursor), the
+///   TUI's rule) and is SENT on the next poll under the daemon's
+///   `cursor` key whenever it is non-zero - the same field the TUI's
+///   PollHaruEvents sends (finding D-2: this client used to advance a
+///   cursor it never transmitted, so every poll re-read the whole ring);
 /// - [VoiceLocalEventsResult.truncated] surfaces as one gap note row;
 /// - found=false ends the subscription ONLY after at least one event
 ///   was consumed (cursor > 0): a fresh call's ring is created lazily
@@ -562,8 +595,11 @@ class VoiceEventsSubscription {
     if (_stopped || _ended || !_active) return;
     await _guard.run(() async {
       try {
+        // Thread the advanced cursor (finding D-2): the same value the
+        // TUI sends. null at 0 keeps the first poll's params identical to
+        // the pre-cursor client.
         final result = await voiceService
-            .events(callId, limit: limit)
+            .events(callId, cursor: _cursor == 0 ? null : _cursor, limit: limit)
             .timeout(voiceEventsCallTimeout);
         // Abandoned window (page hid, feed ended/stopped mid-flight):
         // print nothing and leave the cursor untouched.
@@ -595,9 +631,15 @@ class VoiceEventsSubscription {
     }
     if (rows.isNotEmpty) onRows(List.unmodifiable(rows));
     _consumedAny = _consumedAny || result.events.isNotEmpty;
-    // Advance BY ASSIGNMENT: the daemon echoes the request cursor when
-    // nothing new was returned, so this is correct in both directions.
-    _cursor = result.cursor;
+    // Advance monotonically (max), exactly like the TUI
+    // (internal/tui/models/voice.go PollHaruEvents:
+    // `if res.Cursor > m.eventsCursor`). Identical to plain assignment
+    // against a well-behaved daemon, which echoes the request cursor
+    // (internal/rpc/voice_local.go handleEvents seeds `res.Cursor` from
+    // `req.Cursor`) when nothing new came back - and it never lets an
+    // absent/zero `cursor` key (an old daemon, or a mangled envelope)
+    // rewind the poller into re-reading rows it already consumed.
+    if (result.cursor > _cursor) _cursor = result.cursor;
     if (!result.found && _consumedAny) {
       _ended = true;
       stop();
