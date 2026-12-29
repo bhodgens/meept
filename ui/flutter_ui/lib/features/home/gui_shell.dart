@@ -399,16 +399,41 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                             key: kContextDrawerSlotKey,
                             width: drawerOpen ? kContextDrawerWidth : 0,
                             child: drawerOpen
-                                ? Focus(
-                                    key: kContextDrawerFocusKey,
-                                    focusNode: _drawerFocusNode,
-                                    child:
-                                        widget.drawer ??
-                                        ContextDrawer(
-                                          tab: drawerTab,
-                                          onTab: _selectDrawerTab,
-                                          onClose: _closeDrawer,
+                                ? Stack(
+                                    children: [
+                                      Focus(
+                                        key: kContextDrawerFocusKey,
+                                        focusNode: _drawerFocusNode,
+                                        child:
+                                            widget.drawer ??
+                                            ContextDrawer(
+                                              tab: drawerTab,
+                                              onTab: _selectDrawerTab,
+                                              onClose: _closeDrawer,
+                                            ),
+                                      ),
+                                      // Outward collapse strip on the drawer's
+                                      // left edge (C3). Mounted INSIDE the
+                                      // fixed-width slot so it can never bleed
+                                      // over the centre pane or the composer.
+                                      Positioned(
+                                        left: 0,
+                                        top: 0,
+                                        bottom: 0,
+                                        child: _ReopenStrip(
+                                          key: const ValueKey(
+                                            'context-drawer-collapse',
+                                          ),
+                                          onOpen: _closeDrawer,
+                                          icon: Icons.chevron_right,
+                                          semanticLabel:
+                                              'collapse context panel',
+                                          edge: BorderSide(
+                                            color: palette.border,
+                                          ),
                                         ),
+                                      ),
+                                    ],
                                   )
                                 : null,
                           ),
@@ -423,7 +448,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                       Positioned(
                         right: 0,
                         top: 0,
-                        bottom: 0,
+                        height: _ReopenStrip.reopenHeight,
                         child: _ReopenStrip(
                           key: const ValueKey('context-drawer-reopen'),
                           onOpen: _openDrawer,
@@ -435,12 +460,18 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                       ),
                     // Sessions sidebar collapse/reopen chevrons, chat pane
                     // only (owner ruling 2026-12-25; overlay idiom ported
-                    // from the pre-remake `_SidebarToggle`).
+                    // from the pre-remake `_SidebarToggle`). C3: the 22px hit
+                    // strip sits INSIDE the column's right edge, with its
+                    // 12px visual hugging the pane boundary and the slack on
+                    // the column side, so it never crosses into the pane.
                     if (widget.showColumn &&
                         widget.section == GuiSection.chat &&
                         columnOpen)
                       Positioned(
-                        left: railWidth + kContextColumnWidth,
+                        left:
+                            railWidth +
+                            kContextColumnWidth -
+                            _ReopenStrip.hitWidth,
                         top: 0,
                         bottom: 0,
                         child: _ReopenStrip(
@@ -449,21 +480,28 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                           icon: Icons.chevron_left,
                           semanticLabel: 'collapse sessions sidebar',
                           edge: BorderSide(color: palette.border),
+                          alignEnd: true,
                         ),
                       ),
+                    // C3: with the column closed the reopen strip sits at the
+                    // rail edge and is bounded to its top handle-length so its
+                    // rect never reaches the composer band below. Same bound
+                    // for the drawer reopen strip (the composer's 16px side
+                    // inset is narrower than the 22px hit strip at right: 0).
                     if (widget.showColumn &&
                         widget.section == GuiSection.chat &&
                         !columnOpen)
                       Positioned(
                         left: railWidth,
                         top: 0,
-                        bottom: 0,
+                        height: _ReopenStrip.reopenHeight,
                         child: _ReopenStrip(
                           key: const ValueKey('session-column-reopen'),
                           onOpen: _openColumn,
                           icon: Icons.chevron_right,
                           semanticLabel: 'open sessions sidebar',
                           edge: BorderSide(color: palette.border),
+                          alignEnd: true,
                         ),
                       ),
                   ],
@@ -896,16 +934,22 @@ class _ReopenStrip extends StatelessWidget {
   final String semanticLabel;
   final BorderSide edge;
 
-  /// Whether the 18px visual strip hugs the END (right) edge of the 44px hit
-  /// area instead of the start (left) edge. Used by the drawer reopen strip
-  /// which is pinned to the window's right edge.
+  /// Whether the 12px visual strip hugs the END (right) edge of the 22px hit
+  /// area instead of the start (left) edge, putting the 10px slack on the
+  /// side away from the centre pane.
   final bool alignEnd;
 
-  /// Visual strip width (pinned shell geometry).
-  static const double visualWidth = 18;
+  /// Visual strip width (pinned shell geometry, C3).
+  static const double visualWidth = 12;
 
-  /// Minimum pointer/touch hit target (#349: >= 44px).
-  static const double hitWidth = 44;
+  /// Pointer/touch hit target width (C3: narrowed to 22px; the slack is
+  /// placed away from the centre pane so the rect never reaches it).
+  static const double hitWidth = 22;
+
+  /// Height of the collapsed-panel reopen handles. Bounded to the top of the
+  /// row so the hit rect never reaches the bottom composer band (the pinned
+  /// right-edge strip is wider than the composer's 16px side inset).
+  static const double reopenHeight = 120;
 
   @override
   Widget build(BuildContext context) {

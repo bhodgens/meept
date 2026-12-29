@@ -507,7 +507,7 @@ void main() {
     testWidgets('C3: no collapse strip overlaps the composer or its controls', (
       tester,
     ) async {
-      await _pumpShell(tester, body: _composerBody());
+      await _pumpShell(tester, body: _composerBody(), stubDrawer: false);
 
       expect(find.byKey(const ValueKey('composer')), findsOneWidget);
       final composerRect = tester.getRect(
