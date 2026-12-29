@@ -384,9 +384,9 @@ Output: APPROVED or a list of specific gaps.
 | 01-backend/01-collections-store | COMPLETE | 1 | committed 8b33a5ea7; gate store arm GREEN |
 | 01-backend/02-aging-policy | COMPLETE | 1 | committed 916ee78e7; gate aging arm GREEN |
 | 01-backend/03-collections-surfaces | COMPLETE | 1 | committed 5b998a4ae; gate RPC/HTTP arm GREEN; backend gate tag lifted 1d6396a3a |
-| 02-ui/01-tui-collections | PENDING | 0 | |
-| 02-ui/02-flutter-sessions-collections | PENDING | 0 | |
-| 02-ui/03-flutter-aging-settings | PENDING | 0 | |
+| 02-ui/01-tui-collections | COMPLETE | 1 | committed f71314590; TUI gate TestCollectionsLane GREEN (22.6s) |
+| 02-ui/02-flutter-sessions-collections | COMPLETE | 1 | committed 17999cf75; gui_collections_lane_test + session_column_test GREEN (+14) |
+| 02-ui/03-flutter-aging-settings | COMPLETE | 1 | committed 97df29dec; gate +3 GREEN after orchestrator pumpSettings runAsync fixture repair |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS | IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
 
@@ -461,6 +461,20 @@ Delta log: none yet.
 
 ## Notes
 
+- ORCHESTRATOR DELTA (2026-12-29, pitfall 50h fixture repair): gate fixture
+  ui/flutter_ui/test/e2e/gui_session_aging_settings_test.dart pumped /settings outside
+  tester.runAsync; SettingsPage.initState microtask -> ClientConfigNotifier.load -> dio fake Timer
+  never elapsed -> teardown invariant failure while all 3 test bodies passed. Fixed by wrapping
+  tester.pumpWidget in tester.runAsync (same pattern as gui_collections_lane_test.pumpChatShell);
+  assertions unchanged, +3 pass.
+- DISCOVERED (TUI, not fixed): internal/tui/app.go:1337 global esc handler intercepts esc before
+  SessionsModel.Update in non-chat views; the new-collection dialog's esc cancel is therefore
+  model-level only. Mitigated by resetting the dialog on SessionsModel.Init. Left as found to keep
+  shell key routing untouched.
+- DISCOVERED (gate breadth): e2e/suites/tui-flows/collections_lane_test.go:111 asserts the filter
+  on whole-app view content (couples to shell header text showing "collection: <name>"); passes.
+- Transient: ui/flutter_ui/lib/features/home/widgets/session_column.dart RenderFlex overflow 103px
+  observed once while sibling leaf was mid-edit; absent in post-integration runs.
 - DISCOVERED ISSUE (orchestrator, 2026-12-29, to file as GitHub issue): pre-existing `session.*`
   RPC proxies return handler failures as a successful result envelope `{"error": "..."}` instead of a
   JSON-RPC error (surface: `internal/rpc/proxy.go` makeProxy + session handler sendResponse). The 7

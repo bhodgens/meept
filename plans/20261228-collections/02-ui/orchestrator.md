@@ -142,9 +142,9 @@ Output: APPROVED or a list of specific gaps with file:line.
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 00T-ui-tests | TESTS_VALIDATED | 1 | gate committed 8a46f49e8; TUI keys: c lane toggle, + dialog, enter pick; Flutter keys: session-lane-collections, collections-lane, collection-row-<id>, session-collection-chip-<id>, session-aging-save; '+' or Icons.add inside collections-lane; 8 aging label strings |
-| 01-tui-collections | PENDING | 0 | |
-| 02-flutter-sessions-collections | PENDING | 0 | |
-| 03-flutter-aging-settings | PENDING | 0 | |
+| 01-tui-collections | COMPLETE | 1 | committed f71314590; TUI gate GREEN; adds key internal/tui/config.go Lane 'c' + app.go header filter display |
+| 02-flutter-sessions-collections | COMPLETE | 1 | committed 17999cf75; gui_collections_lane_test +7 GREEN; collections lane shown alongside filtered feed |
+| 03-flutter-aging-settings | COMPLETE | 1 | committed 97df29dec; gate +3 GREEN after fixture repair (pumpSettings wrapped in tester.runAsync; assertions unchanged) |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS | IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
 
