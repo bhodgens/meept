@@ -164,3 +164,63 @@ layout.
   tooltip wording states the real behaviour (steer injects into the running
   turn; verbosity cycles quiet / normal / verbose, quiet = completion events,
   verbose adds tool starts; tts reads assistant replies aloud).
+
+## picked: 01, revised spec file
+
+the owner picked variation 01 (icon rail). the implementation layout spec is
+`01-icon-rail-2-spec.html` (built by hand, not `build.py`); `01-icon-rail.html`
+stays untouched as the comparison record. verify with
+`node /Users/caimlas/git/meept/sketches/composer-modes/verify-spec.mjs`
+(86 / 86 checks passed).
+
+what the spec changes from 01:
+
+- rail: three 30x30 hit boxes (up from 26), 4px gaps, 15px icons, 30px column,
+  98px tall, top-aligned to the entry column's top-left instead of bottom-aligned;
+- entry: mirrors the shipped `_EntryField` - no border at rest, #000 fill,
+  radius 0, padding 10px 8px, 13px / 16.33px Source Code Pro, #00FFAA text,
+  hint 12px #8A93A3; a 1px #FF6600 inset border only on focus;
+- heights: 3 lines = 69px, 16 lines expanded = 281px, maxLines 8 cap = 151px;
+- caret: shipped 44x44 box, 1px #333, 16px chevron left-aligned inside it, above
+  the entry; down while expanded, up while overflowing, click toggles the two;
+- scrollbar: 4px thumb at the right edge, only in the scrollable (capped) band;
+- mic: 44x44 slot, 8px gaps, drawn in all bands (shipped renders it only when
+  `stt.enabled`);
+- on state: accent tint 14% + 1px inset ring 55% + 3px left bar; solid bolt on
+  steer, 1-3 lit bars on verbosity, green accent on tts;
+- tooltips: hover and keyboard focus, 8px next to the button, exact strings:
+  - steer: `steer mode: inject the next message into the running turn (ctrl+s)`
+  - verbosity: `reply verbosity: quiet / normal / verbose - click to cycle (ctrl+v) - current: <level>`
+  - tts: `read aloud: speak assistant replies (ctrl+t)`
+- harness: `entry height: both / 3 lines / 16 lines` toggle (filters the bands),
+  `set rest`, `set all on`, and the live readout.
+
+measured geometry at the 1100px pane: band 1100 wide, padding 8/16, 1px #333
+top border, #000 fill; rail 30x98; entry 926 wide with mic (978 without); send
+and mic 44x44 with 8px gaps; band heights 115 (3-line) / 342 (16-line expanded)
+/ 212 (capped).
+
+brief vs shipped code, found while building:
+
+- the brief said the expand caret sits top-right; shipped `_EntryField` puts the
+  44x44 caret at the top-LEFT above the entry (`Align(alignment: centerLeft)`).
+  the spec draws it where the code does.
+- shipped entry has no focus border (`border: InputBorder.none`) and hides the
+  text caret (`cursorColor: transparent, cursorWidth: 0`); the 1px focus border
+  is spec from this page, not shipped.
+- brief heights ~67px / ~290px: from the shipped type (13px Source Code Pro,
+  ~16.34px line height, 10px vertical padding) they measure 69px for 3 lines and
+  281px for 16 lines; the expanded cap is maxLines 40, not 16.
+- the 30px rail column (98px) is 29px taller than the 69px 3-line entry, so the
+  3-line band grows to 115px (shipped 44x44 chip column is 140px, band 156px).
+  the rail fits inside a 3-line entry only with hit boxes of 20px or less, or
+  the 4px gaps dropped.
+- shipped chip column is ~112px wide (widest pill `verbose:normal`); the 30px
+  rail plus 8px gap gives the entry back ~74px.
+
+shots: `shots/icon-rail-2-spec-rest.png` (rest, both heights),
+`shots/icon-rail-2-spec-active.png` (all on),
+`shots/icon-rail-2-spec-tall.png` (height toggle at 16 lines, rest state).
+
+new files: `01-icon-rail-2-spec.html`, `verify-spec.mjs`,
+`shots/icon-rail-2-spec-*.png`.
