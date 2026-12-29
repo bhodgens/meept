@@ -128,6 +128,95 @@ func (s *MemoryStore) ClearProjectRef(_ context.Context, projectID string) (int,
 	return n, nil
 }
 
+// ProjectRefRebinder is the optional capability a session store exposes to
+// move session rows OFF a merged-and-deleted project id onto the surviving
+// project id. Both *SQLiteStore and *MemoryStore implement it; the archive
+// facade forwards it to the hot store.
+//
+// It exists because the project store's boot-time git-identity backfill merges
+// projects that normalize to the same git_url and deletes the duplicate rows —
+// in a DIFFERENT database (projects.db vs sessions.db), so the merge cannot
+// repoint sessions itself. The merge is recorded as a durable alias and the
+// daemon boot path replays it through this method.
+type ProjectRefRebinder interface {
+	// RebindProjectRef moves every session bound to oldProjectID onto
+	// newProjectID in one transaction, preserving project_path (the session's
+	// own working directory is not implied to move with the project id).
+	// It returns the number of session rows updated. Zero matching rows is
+	// (0, nil), not an error.
+	RebindProjectRef(ctx context.Context, oldProjectID, newProjectID string) (int, error)
+}
+
+// RebindProjectRef moves sessions.project_id from oldProjectID to
+// newProjectID in ONE transaction. project_path is deliberately preserved: a
+// merged duplicate project id may carry a different local_path than the
+// keeper, and the session's own working directory stays where the user had it.
+func (s *SQLiteStore) RebindProjectRef(ctx context.Context, oldProjectID, newProjectID string) (int, error) {
+	if s == nil || s.db == nil {
+		return 0, fmt.Errorf("rebind project ref: session store unavailable")
+	}
+	if oldProjectID == "" || newProjectID == "" {
+		return 0, nil
+	}
+	if oldProjectID == newProjectID {
+		return 0, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.BeginTx(ctx, nil) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		return 0, fmt.Errorf("rebind project ref: begin: %w", err)
+	}
+	res, err := tx.ExecContext(ctx,
+		`UPDATE sessions SET project_id = ? WHERE project_id = ?`,
+		newProjectID, oldProjectID,
+	) //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		if rbErr := tx.Rollback(); rbErr != nil { //nolint:mutexio // mutex serializes sqlite connection access
+			return 0, fmt.Errorf("rebind project ref: exec: %w (rollback: %v)", err, rbErr)
+		}
+		return 0, fmt.Errorf("rebind project ref: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		if rbErr := tx.Rollback(); rbErr != nil { //nolint:mutexio // mutex serializes sqlite connection access
+			return 0, fmt.Errorf("rebind project ref: rows affected: %w (rollback: %v)", err, rbErr)
+		}
+		return 0, fmt.Errorf("rebind project ref: rows affected: %w", err)
+	}
+	if err := tx.Commit(); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
+		return 0, fmt.Errorf("rebind project ref: commit: %w", err)
+	}
+	return int(rows), nil
+}
+
+// RebindProjectRef is the MemoryStore counterpart of
+// SQLiteStore.RebindProjectRef: moves in-memory sessions bound to
+// oldProjectID onto newProjectID, preserving project_path.
+func (s *MemoryStore) RebindProjectRef(_ context.Context, oldProjectID, newProjectID string) (int, error) {
+	if s == nil || oldProjectID == "" || newProjectID == "" || oldProjectID == newProjectID {
+		return 0, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	n := 0
+	for _, sess := range s.sessions {
+		if sess == nil || sess.ProjectID != oldProjectID {
+			continue
+		}
+		sess.ProjectID = newProjectID
+		n++
+	}
+	return n, nil
+}
+
 // UpdateSessionGitContext is the MemoryStore counterpart of
 // SQLiteStore.UpdateSessionGitContext.
 func (s *MemoryStore) UpdateSessionGitContext(_ context.Context, sessionID string, dc *DetectionContext) error {

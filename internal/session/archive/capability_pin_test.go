@@ -152,6 +152,18 @@ func TestArchivedStoreCapabilityPin(t *testing.T) {
 			has:        func(v any) bool { _, ok := v.(session.Store); return ok },
 		},
 		{
+			// ProjectRefRebinder — the project-store git-identity merge replay
+			// (finding M-6). Probed by ProjectManager.RepointMergedProjectSessions
+			// at daemon boot (components_boot_session.go, after SetSessionStore).
+			name:       "session.ProjectRefRebinder",
+			declaredIn: "internal/session/store_project_git.go:131",
+			probes: []string{
+				"internal/project manager merge replay (RepointMergedProjectSessions, boot wiring)",
+			},
+			want: true,
+			has:  func(v any) bool { _, ok := v.(session.ProjectRefRebinder); return ok },
+		},
+		{
 			name:       "session.ProjectRefClearer",
 			declaredIn: "internal/session/store_project_git.go:17",
 			probes: []string{

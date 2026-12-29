@@ -650,6 +650,16 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 			// Wire session store into project manager for bulk path updates on rename.
 			if c.SessionStore != nil {
 				pm.SetSessionStore(c.SessionStore)
+				// Finding M-6: the store's boot git-identity backfill merges
+				// duplicate projects and records each merge as a durable alias
+				// (sessions live in another database, so the merge cannot
+				// repoint them). Replay the aliases now that the session store
+				// is wired, so no session keeps a dangling project_id.
+				if n, merr := pm.RepointMergedProjectSessions(context.Background()); merr != nil {
+					logger.Warn("project-merge session repoint failed", "error", merr)
+				} else if n > 0 {
+					logger.Info("sessions repointed off merged projects", "sessions", n)
+				}
 				// Boot backfill (C-B2): copy project GitRoot/Branch into
 				// legacy bound sessions whose detection_context lacks the
 				// git fields. Idempotent (second boot is a 0-row no-op);
