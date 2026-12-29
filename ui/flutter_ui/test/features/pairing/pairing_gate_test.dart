@@ -201,14 +201,34 @@ void main() {
     return IOOverrides.runZoned(body, createFile: _devKeyAwareCreateFile);
   }
 
+  /// Pumps frames and yields REAL time until [ready] holds, bounded. The
+  /// gate's exchange and its dev-key auto-pair are real loopback/filesystem
+  /// work, so the deterministic signal is an OBSERVABLE OUTCOME (the row
+  /// rendered, the callback fired), never a fixed sleep: a fixed delay is a
+  /// race under load and a fixed `pumpAndSettle` can stop one frame before
+  /// the outcome is built.
+  Future<void> waitForOutcome(
+    WidgetTester tester,
+    bool Function() ready, {
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline)) {
+      await tester.pump();
+      if (ready()) return;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    fail('pairing: the expected outcome never rendered within $timeout');
+  }
+
   Future<void> pumpGate(
     WidgetTester tester, {
     required VoidCallback onPaired,
   }) async {
     // The whole pump window runs inside tester.runAsync (e2e-tier
     // discipline, gui_chat_branch_chip_test.dart): the gate's post-frame
-    // auto-pair read + any real loopback I/O must land in REAL time — under
-    // the widget-test fake clock dio responses never arrive and their
+    // auto-pair read + any real loopback I/O must land in REAL time —
+    // under the widget-test fake clock dio responses never arrive and their
     // timeout Timers stay pending and fail teardown.
     await tester.runAsync(() async {
       await tester.pumpWidget(
@@ -216,7 +236,19 @@ void main() {
           child: MaterialApp(home: PairingGate(onPaired: onPaired)),
         ),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      // Wait for the gate's own idle posture to be rendered (the code form)
+      // instead of sleeping a fixed 100ms and hoping the post-frame
+      // auto-pair read finished first.
+      await waitForOutcome(
+        tester,
+        () => find
+            .widgetWithText(TextFormField, 'pairing code')
+            .evaluate()
+            .isNotEmpty,
+      );
+      // Let the dev-key probe's real filesystem read drain so its
+      // continuation cannot land inside the NEXT test's body.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
     });
     // Flush the widget-side continuations (post-frame callback rendering).
     await tester.pump();
@@ -224,12 +256,15 @@ void main() {
   }
 
   /// Enter [code] into the pairing field and tap `pair`, holding the whole
-  /// interaction inside one real-time runAsync window (see pumpGate). The
-  /// caller then pumps and asserts.
+  /// interaction inside one real-time runAsync window (see pumpGate), and
+  /// wait for the WIDGET-SIDE outcome ([ready]) rather than for the request
+  /// to reach the stub. Waiting on the wire alone leaves the response half
+  /// delivered: the exchange still has to travel back and be rendered, and
+  /// that is precisely the race that flaked under parallel load.
   Future<void> submitCode(
     WidgetTester tester,
     String code, {
-    required bool Function() waitUntil,
+    required bool Function() ready,
   }) async {
     await tester.runAsync(() async {
       await tester.enterText(
@@ -240,7 +275,7 @@ void main() {
       // the button's enabled state are current before the tap.
       await tester.pump();
       await tester.tap(find.text('pair'));
-      await waitForReal(waitUntil);
+      await waitForOutcome(tester, ready);
     });
   }
 
@@ -328,11 +363,7 @@ void main() {
         // The exchange is a real loopback round-trip held inside one
         // real-time window; then pump so the widget-side continuations
         // (setState -> onPaired) flush.
-        await submitCode(
-          tester,
-          '  $_secretCode  ',
-          waitUntil: () => pairedCalled,
-        );
+        await submitCode(tester, '  $_secretCode  ', ready: () => pairedCalled);
         await tester.pumpAndSettle();
 
         // 1. The expected client call was recorded — on the REAL dart:io
@@ -413,7 +444,13 @@ void main() {
         await submitCode(
           tester,
           _secretCode,
-          waitUntil: () => daemon.requestCount > 0,
+          // The rendered daemon message IS the outcome: waiting for the
+          // stub to log the request would return before the response was
+          // decoded and painted.
+          ready: () => find
+              .text('invalid or expired pairing code')
+              .evaluate()
+              .isNotEmpty,
         );
         await tester.pumpAndSettle();
 
@@ -486,7 +523,10 @@ void main() {
         await submitCode(
           tester,
           _secretCode,
-          waitUntil: () => daemon.requestCount > 0,
+          ready: () => find
+              .text('invalid or expired pairing code')
+              .evaluate()
+              .isNotEmpty,
         );
         await tester.pumpAndSettle();
 
@@ -548,7 +588,8 @@ void main() {
       await submitCode(
         tester,
         _secretCode,
-        waitUntil: () => daemon.requestCount > 0,
+        ready: () =>
+            find.textContaining('pairing code expired').evaluate().isNotEmpty,
       );
       await tester.pumpAndSettle();
       return (daemon: daemon, pairedCalled: pairedCalled);
@@ -617,7 +658,10 @@ void main() {
         await submitCode(
           tester,
           _secretCode,
-          waitUntil: () => daemon.requestCount > 0,
+          ready: () => find
+              .textContaining('daemon returned no key')
+              .evaluate()
+              .isNotEmpty,
         );
         await tester.pumpAndSettle();
 
