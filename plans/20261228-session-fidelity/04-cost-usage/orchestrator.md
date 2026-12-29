@@ -129,7 +129,7 @@ In-session review; stage exact files; commit; branch Integration Test Plan; docs
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
 | 00T-cost-usage-tests.md | PENDING | 0 | |
-| 01-call-attribution.md | PENDING | 0 | |
+| 01-call-attribution.md | COMPLETE | 1 | landed 26ca880f7 |
 | 02-task-tokens.md | PENDING | 0 | |
 | 03-cost-provenance-rollup.md | PENDING | 0 | |
 | 04-usage-surfaces.md | PENDING | 0 | |

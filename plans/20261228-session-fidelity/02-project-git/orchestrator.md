@@ -113,9 +113,9 @@ In-session review; run leaf verify commands; stage exact files; commit; update t
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-project-git-tests.md | PENDING | 0 | |
-| 01-project-resolution-identity.md | PENDING | 0 | |
-| 02-session-git-context.md | PENDING | 0 | |
+| 00T-project-git-tests.md | COMPLETE | 1 | landed 26ca880f7 |
+| 01-project-resolution-identity.md | COMPLETE | 1 | landed 26ca880f7 |
+| 02-session-git-context.md | COMPLETE | 1 | landed 26ca880f7 |
 
 ## Execution Budgets
 

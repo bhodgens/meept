@@ -276,9 +276,9 @@ Parent determines completion. Status values: PENDING | TESTS_IN_PROGRESS | TESTS
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
 | 01-timestamps-names | COMPLETE | 1 | landed 5826eb68c |
-| 02-project-git | PENDING | 0 | |
-| 03-reasoning-training | PENDING | 0 | |
-| 04-cost-usage | PENDING | 0 | |
+| 02-project-git | COMPLETE | 1 | landed 26ca880f7 |
+| 03-reasoning-training | COMPLETE | 1 | landed 26ca880f7 |
+| 04-cost-usage | IN_PROGRESS | 0 | leaf 01 landed 26ca880f7; leaves 02-04 pending |
 | 05-lineage-tasks | PENDING | 0 | |
 | 06-verification | PENDING | 0 | |
 | 07-lifecycle-hermes | PENDING | 0 | |

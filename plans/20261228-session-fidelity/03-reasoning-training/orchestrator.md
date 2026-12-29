@@ -134,11 +134,11 @@ In-session review per leaf; stage exact files; commit. Run branch Integration Te
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|--------------|
-| 00T-reasoning-training-tests.md | PENDING | 0 | |
-| 01-reasoning-store.md | PENDING | 0 | |
-| 02-per-iteration-persistence.md | PENDING | 0 | |
-| 03-tool-schema-capture.md | PENDING | 0 | |
-| 04-training-export-fidelity.md | PENDING | 0 | |
+| 00T-reasoning-training-tests.md | COMPLETE | 1 | landed 26ca880f7 |
+| 01-reasoning-store.md | COMPLETE | 1 | landed 26ca880f7 |
+| 02-per-iteration-persistence.md | COMPLETE | 1 | landed 26ca880f7 |
+| 03-tool-schema-capture.md | COMPLETE | 1 | landed 26ca880f7 |
+| 04-training-export-fidelity.md | COMPLETE | 1 | landed 26ca880f7 |
 
 ## Execution Budgets
 
