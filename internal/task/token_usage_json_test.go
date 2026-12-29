@@ -313,3 +313,62 @@ func TestMigration38_39AddTokenUsageJSONColumns(t *testing.T) {
 		t.Errorf("legacy step token_usage_json = %q, want empty default", gotStep.TokenUsageJSON)
 	}
 }
+
+// TestApplyStepTokenUsageDelta_AccruesRetriedAttempt pins B-03 at the store
+// layer: the idempotent ApplyStepTokenUsage intentionally no-ops a repeat, so
+// a RETRIED attempt records its spend through ApplyStepTokenUsageDelta, which
+// adds to the step and task in one transaction and returns the merged step
+// totals.
+func TestApplyStepTokenUsageDelta_AccruesRetriedAttempt(t *testing.T) {
+	store, stepStore := sfUsageJSONStores(t)
+
+	tk := NewTask("usage delta accrual", "b03")
+	tk.State = StateExecuting
+	if err := store.Create(tk); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	step := NewTaskStep(tk.ID, "step", 0)
+	step.State = StepCompleted
+	if err := stepStore.Create(step); err != nil {
+		t.Fatalf("create step: %v", err)
+	}
+
+	first := TokenUsage{InputTokens: 1000, OutputTokens: 200, CachedTokens: 10, CostUSD: 0.01}
+	if err := store.ApplyStepTokenUsage(step.ID, first); err != nil {
+		t.Fatalf("ApplyStepTokenUsage attempt 1: %v", err)
+	}
+	// A repeat of the same completion must stay a no-op (idempotent).
+	if err := store.ApplyStepTokenUsage(step.ID, first); err != nil {
+		t.Fatalf("ApplyStepTokenUsage repeat: %v", err)
+	}
+
+	delta := TokenUsage{InputTokens: 700, OutputTokens: 50, CachedTokens: 5, CostUSD: 0.02}
+	newTotal, newJSON, err := store.ApplyStepTokenUsageDelta(step.ID, delta)
+	if err != nil {
+		t.Fatalf("ApplyStepTokenUsageDelta: %v", err)
+	}
+	if newTotal != 1950 {
+		t.Fatalf("returned step total = %d, want 1950 (1200 + 750)", newTotal)
+	}
+	if got := sfParseStepUsageJSON(t, newJSON); !pfUsageAlmostEqual(got, first.add(delta)) {
+		t.Fatalf("returned step JSON = %+v, want %+v", got, first.add(delta))
+	}
+
+	gotStep, err := stepStore.GetByID(step.ID)
+	if err != nil {
+		t.Fatalf("get step: %v", err)
+	}
+	gotTask, err := store.GetByID(tk.ID)
+	if err != nil {
+		t.Fatalf("get task: %v", err)
+	}
+	if gotStep.TokenUsage != 1950 || gotTask.TokenUsage != 1950 {
+		t.Errorf("integer token_usage step=%d task=%d, want 1950/1950", gotStep.TokenUsage, gotTask.TokenUsage)
+	}
+	if got := sfParseStepUsageJSON(t, gotStep.TokenUsageJSON); !pfUsageAlmostEqual(got, first.add(delta)) {
+		t.Errorf("step JSON = %+v, want %+v", got, first.add(delta))
+	}
+	if got := sfParseStepUsageJSON(t, gotTask.TokenUsageJSON); !pfUsageAlmostEqual(got, first.add(delta)) {
+		t.Errorf("task JSON = %+v, want %+v", got, first.add(delta))
+	}
+}

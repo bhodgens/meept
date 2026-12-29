@@ -1708,15 +1708,44 @@ func (ts *TacticalScheduler) applyEnvelopeTokenUsage(ctx context.Context, step *
 		return nil
 	}
 	usage := env.usage
+	fromMetrics := false
 	if !env.legacyScalar && usage.Total() <= 0 {
 		usage = ts.stepUsageFromMetrics(ctx, step.ID)
+		fromMetrics = true
 	}
 	if usage.Total() <= 0 {
 		return nil
 	}
 	if step.TokenUsage != 0 {
-		// Already recorded by an earlier completion (or a loaded step that
-		// already carries usage): idempotent no-op.
+		// A retried attempt: the step still carries the earlier attempt's
+		// usage (the C-05 attempt reset clears only the timestamps), so the
+		// old blanket "already recorded" no-op silently dropped attempt 2's
+		// spend from the step and task totals (B-03). Record only the
+		// additional spend so the retry lands like a first attempt.
+		delta := usage
+		if fromMetrics {
+			// The metrics sum is cumulative across the step's attempts;
+			// subtract what is already recorded so a repeat is a no-op.
+			recorded := task.TokenUsage{InputTokens: int64(step.TokenUsage)}
+			if parsed, perr := task.ParseTokenUsageJSON(step.TokenUsageJSON); perr == nil && !parsed.IsZero() {
+				recorded = parsed
+			}
+			delta = usage.Subtract(recorded)
+		}
+		if delta.Total() <= 0 {
+			return nil
+		}
+		newTotal, newJSON, derr := ts.taskStore.ApplyStepTokenUsageDelta(step.ID, delta)
+		if derr != nil {
+			return fmt.Errorf("accrue retried step token usage for %s: %w", step.ID, derr)
+		}
+		step.TokenUsage = int(newTotal)
+		step.TokenUsageJSON = newJSON
+		ts.logger.Debug("Accrued retried step token usage",
+			"step_id", step.ID,
+			"delta_tokens", delta.Total(),
+			"tokens", step.TokenUsage,
+		)
 		return nil
 	}
 	if err := ts.taskStore.ApplyStepTokenUsage(step.ID, usage); err != nil {

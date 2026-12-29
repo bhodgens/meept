@@ -339,10 +339,14 @@ func TestTacticalScheduler_AggregateTokens(t *testing.T) {
 	}
 }
 
-// TestTacticalScheduler_LegacyTokenUsageIdempotentOnRetry pins the
-// double-add fix: a retried legacy scalar completion on a step that already
-// recorded token_usage must not add step.TokenUsage to the task again.
-func TestTacticalScheduler_LegacyTokenUsageIdempotentOnRetry(t *testing.T) {
+// TestTacticalScheduler_LegacyTokenUsageAccruesOnRetry pins B-03 on the
+// legacy scalar envelope path: a RETRIED step's completion must record its
+// spend instead of being dropped by a blanket "already recorded" no-op. The
+// C-05 attempt reset clears only the timestamps, so attempt 2 is a real
+// second spend and the totals accrue. Duplicate suppression for a STALE
+// completion of a superseded attempt is the queue's completion guard (wired
+// in production; this rig wires no queue), not the accounting layer.
+func TestTacticalScheduler_LegacyTokenUsageAccruesOnRetry(t *testing.T) {
 	ts, _, cleanup := newTacticalTestSetup(t)
 	defer cleanup()
 
@@ -402,8 +406,8 @@ func TestTacticalScheduler_LegacyTokenUsageIdempotentOnRetry(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("get task after retry: %v", err)
 	}
-	if got.TokenUsage != 750 {
-		t.Errorf("task token_usage after retry = %d, want 750 (retried legacy completion double-added)", got.TokenUsage)
+	if got.TokenUsage != 1500 {
+		t.Errorf("task token_usage after retry = %d, want 1500 (both attempts accrued, B-03)", got.TokenUsage)
 	}
 }
 
