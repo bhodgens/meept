@@ -105,7 +105,9 @@ const Map<GuiSection, String> kSectionHints = {
   // j/k hint would advertise bindings the section dropped. Mirrors the
   // 003 mockup interactions.
   GuiSection.plans: 'project · mode · filter · select plan for detail',
-  GuiSection.tasks: 'j/k navigate · enter select',
+  // 302 tree-outline section: j/k move the selection, enter opens the
+  // inspector, +/- collapse the selected plan / expand all.
+  GuiSection.tasks: 'j/k select · enter open · +/- collapse',
   GuiSection.agents: 'j/k navigate · enter select',
   GuiSection.overwatch: 'j/k navigate · enter select',
   GuiSection.queue: 'j/k navigate · enter select',

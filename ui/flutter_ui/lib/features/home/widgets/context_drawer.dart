@@ -13,7 +13,6 @@ import '../../../widgets/loading.dart' show LoadingNote;
 import '../tools_dropdown.dart' show openToolFromMenu;
 import 'change_card.dart';
 import 'drawer_session_tab.dart' show DrawerSessionTabBody;
-import 'drawer_tasks_tab.dart' show DrawerTasksTabBody;
 import 'drawer_trace_tab.dart' show DrawerTraceTabBody;
 
 /// GUI-C2: drawer width when open. The shell owns the 0-when-closed half of
@@ -24,11 +23,16 @@ const double kContextDrawerWidth = 340;
 ///
 /// Wave B (2026-12-26, session-consolidation owner ruling): the surface is
 /// the 5-tab consolidation shape — `session | plans | trace | tasks |
-/// changes`. `trace` and `tasks` were PROMOTED from session-detail sub-tabs
-/// to top tabs here (no more nesting inside a session body); `tools` folded
-/// away (the tools dropdown stays reachable from the rail/top bar). The
-/// plans/changes bodies are unchanged, re-tabbed.
-enum ContextTab { session, plans, trace, tasks, changes }
+/// changes`. `tools` folded away (the tools dropdown stays reachable from
+/// the rail/top bar).
+///
+/// Owner ruling (302-tree-outline ship): the `tasks` tab is RETIRED. Tasks
+/// have exactly one surface — the full-width rail section
+/// `features/tasks/tasks_section.dart` (`GuiSection.tasks`) — so the drawer
+/// keeps four tabs: `session | plans | trace | changes`. Keeping a second
+/// mounted tasks pane in the drawer duplicated the tree/inspector and split
+/// ownership of the same providers.
+enum ContextTab { session, plans, trace, changes }
 
 /// Stable test handle for the drawer container.
 const Key kContextDrawerKey = ValueKey('context-drawer');
@@ -87,7 +91,6 @@ class ContextDrawer extends ConsumerWidget {
                   ContextTab.session => const DrawerSessionTabBody(),
                   ContextTab.plans => const _PlanBody(),
                   ContextTab.trace => const DrawerTraceTabBody(),
-                  ContextTab.tasks => const DrawerTasksTabBody(),
                   ContextTab.changes => const _ChangesBody(),
                 },
               ),
@@ -123,9 +126,9 @@ class _DrawerHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // Wave B (2026-12-26): five pills (session | plans | trace | tasks
-          // | changes) no longer fit a 340px drawer at the old sizing, so the
-          // pill strip scrolls horizontally instead of overflowing.
+          // Wave B (2026-12-26; four pills since the tasks tab retired):
+          // the pill strip scrolls horizontally instead of overflowing a
+          // 340px drawer.
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,

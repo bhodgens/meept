@@ -13,7 +13,6 @@ import 'package:meept_ui/core/gui_section.dart' show GuiSection, kSectionRoutes;
 import 'package:meept_ui/features/home/gui_shell.dart'
     show GuiShell, kContextColumnWidth;
 import 'package:meept_ui/features/home/widgets/change_card.dart';
-import 'package:meept_ui/features/home/widgets/context_drawer.dart';
 import 'package:meept_ui/features/home/widgets/gui_footer.dart'
     show footerTurnSummary;
 import 'package:meept_ui/features/home/widgets/gui_rail.dart'
@@ -31,11 +30,10 @@ import 'qa_helpers.dart';
 /// Minimal stub client for shell/column/footer tests: every call the shell
 /// chrome can issue answers immediately (no dio timeout timers).
 class _FakeClient extends SdkApiClient {
-  _FakeClient({this.sessionRows = const [], this.taskRows = const []})
+  _FakeClient({this.sessionRows = const []})
     : super(host: 'localhost', port: 65431);
 
   final List<Map<String, dynamic>> sessionRows;
-  final List<Map<String, dynamic>> taskRows;
   static const List<Map<String, dynamic>> planRows = [];
   final List<String> originCalls = [];
 
@@ -55,7 +53,7 @@ class _FakeClient extends SdkApiClient {
   Future<List<Map<String, dynamic>>> listTasks({
     String? sessionId,
     bool includeLineage = false,
-  }) async => taskRows;
+  }) async => const <Map<String, dynamic>>[];
 
   @override
   Future<List<Map<String, dynamic>>> listPlansBySession(
@@ -126,12 +124,6 @@ Session _session(
   lastActivity: DateTime.utc(2026, 12, 20, 11),
   projectId: projectId,
   archived: archived,
-);
-
-Session _datasetSession(String id) => Session.fromJson(
-  (mockDataset['sessions'] as List).cast<Map<String, dynamic>>().firstWhere(
-    (s) => s['id'] == id,
-  ),
 );
 
 Future<ProviderContainer> _pumpShell(
@@ -486,225 +478,17 @@ void main() {
   });
 
   // ---------------------------------------------------------------------
-  // #350 drawer tasks scoping — session-linked only since #486
+  // #350/#486 drawer tasks scoping -- RETIRED with the drawer Tasks tab
   //
-  // #350 originally pinned PROJECT-first scoping: a session with no bound
-  // tasks inherited every task of its project. #486 (owner ruling)
-  // replaced that with session LINKING: the pane renders only the tasks
-  // linked to the active session (linked_sessions / legacy session_id,
-  // matched against the session id and conversation id), and "the
-  // drawer shows ONLY session-linked tasks; project-wide and goal-join
-  // scoping removed". The tests below pin that contract: same-project
-  // tasks that belong to another session stay out, and a session with no
-  // linked tasks shows no task rows even when its project owns tasks.
+  // The drawer Tasks tab (and its include-lineage toggle + session-scoped
+  // fetch) retired with the 302-tree-outline ship: the rail Tasks section
+  // (`features/tasks/tasks_section.dart`) is the only tasks surface and it
+  // is PROJECT-scoped by `project_dir`. The session-link scoping pins moved
+  // with the surface: see test/features/tasks/tasks_section_test.dart
+  // ("switching the active project refetches and re-scopes the tree",
+  // "rows without project_dir are counted, never merged in"). No drawer
+  // tasks pane exists to scope any more.
   // ---------------------------------------------------------------------
-  group('#350/#486 drawer tasks session-linked scoping', () {
-    testWidgets(
-      'a session shows only its linked tasks; same-project tasks from other '
-      'sessions stay out (project fallback removed by #486)',
-      (tester) async {
-        final client = DatasetSdkClient(mockDataset);
-        final container = ProviderContainer(
-          overrides: [
-            sdkClientProvider.overrideWithValue(client),
-            websocketProvider.overrideWithValue(OfflineWebSocket()),
-            activeSessionProvider.overrideWith(
-              (ref) => _datasetSession('qa-chat-short'),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        await container.read(sessionProvider.notifier).loadSessions();
-        await container.read(taskProvider.notifier).loadTasks();
-        await container.read(planProvider.notifier).loadPlans();
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: const MaterialApp(
-              home: Scaffold(
-                body: SizedBox(
-                  width: 340,
-                  child: ContextDrawer(
-                    tab: ContextTab.tasks,
-                    onTab: _noopTab,
-                    onClose: _noopClose,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-
-        // #486 (owner ruling): only session-linked tasks render. qa-chat-short
-        // links task-qa-2 (linked_sessions: [qa-chat-short]); task-qa-1 and
-        // task-qa-3 belong to qa-chat-long even though they share
-        // qa-project-1, and task-qa-4 belongs to qa-chat-voice in
-        // qa-project-2. The project-scope fallback is gone: same-project
-        // tasks from another session must NOT appear.
-        expect(
-          find.byKey(const ValueKey('drawer-task-row-task-qa-2')),
-          findsOneWidget,
-          reason: 'session-linked task renders',
-        );
-        expect(
-          find.byKey(const ValueKey('drawer-task-row-task-qa-1')),
-          findsNothing,
-          reason:
-              'same-project task from another session is out of scope '
-              '(project fallback removed by #486)',
-        );
-        expect(
-          find.byKey(const ValueKey('drawer-task-row-task-qa-3')),
-          findsNothing,
-          reason:
-              'same-project task from another session is out of scope '
-              '(project fallback removed by #486)',
-        );
-        expect(
-          find.byKey(const ValueKey('drawer-task-row-task-qa-4')),
-          findsNothing,
-          reason: 'other project task must stay out of scope',
-        );
-      },
-    );
-
-    testWidgets(
-      'a session with no linked tasks shows no task rows even when its '
-      'project owns tasks',
-      (tester) async {
-        // s-unbound sits in qa-project-1 (which owns task-qa-1..3) but has
-        // no task link at all. Before #486 the project fallback would have
-        // listed the whole project; the session-linked contract renders an
-        // empty pane.
-        final session = _session('s-unbound', projectId: 'qa-project-1');
-        final container = ProviderContainer(
-          overrides: [
-            sdkClientProvider.overrideWithValue(DatasetSdkClient(mockDataset)),
-            websocketProvider.overrideWithValue(OfflineWebSocket()),
-            activeSessionProvider.overrideWith((ref) => session),
-          ],
-        );
-        addTearDown(container.dispose);
-        await container.read(sessionProvider.notifier).loadSessions();
-        await container.read(taskProvider.notifier).loadTasks();
-        await container.read(planProvider.notifier).loadPlans();
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: const MaterialApp(
-              home: Scaffold(
-                body: SizedBox(
-                  width: 340,
-                  child: ContextDrawer(
-                    tab: ContextTab.tasks,
-                    onTab: _noopTab,
-                    onClose: _noopClose,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-
-        expect(
-          find.byKey(const ValueKey('drawer-task-row-task-qa-1')),
-          findsNothing,
-          reason:
-              'project fallback is gone: an unlinked session inherits '
-              'nothing from its project',
-        );
-        expect(
-          find.byKey(const ValueKey('drawer-task-row-task-qa-2')),
-          findsNothing,
-          reason: 'another session\'s linked task never appears',
-        );
-        expect(
-          find.byKey(const ValueKey('drawer-task-row-task-qa-3')),
-          findsNothing,
-          reason: 'no linked tasks, no rows',
-        );
-      },
-    );
-
-    testWidgets(
-      'project-less active session still scopes by its session links',
-      (tester) async {
-        final session = _session('s-active');
-        final client = _FakeClient(
-          sessionRows: [
-            {
-              'id': 's-active',
-              'name': 'active',
-              'created_at': '2026-12-20T10:00:00Z',
-            },
-            {
-              'id': 's-other',
-              'name': 'other',
-              'created_at': '2026-12-20T10:00:00Z',
-            },
-          ],
-          taskRows: [
-            {
-              'id': 't-session',
-              'name': 'session task',
-              'description': '',
-              'state': 'executing',
-              'session_id': 's-active',
-              'created_at': '2026-12-20T10:00:00Z',
-            },
-            {
-              'id': 't-other',
-              'name': 'other task',
-              'description': '',
-              'state': 'executing',
-              'session_id': 's-other',
-              'created_at': '2026-12-20T10:00:00Z',
-            },
-          ],
-        );
-        final container = ProviderContainer(
-          overrides: [
-            sdkClientProvider.overrideWithValue(client),
-            websocketProvider.overrideWithValue(OfflineWebSocket()),
-            activeSessionProvider.overrideWith((ref) => session),
-          ],
-        );
-        addTearDown(container.dispose);
-        await container.read(taskProvider.notifier).loadTasks();
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: const MaterialApp(
-              home: Scaffold(
-                body: SizedBox(
-                  width: 340,
-                  child: ContextDrawer(
-                    tab: ContextTab.tasks,
-                    onTab: _noopTab,
-                    onClose: _noopClose,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-        expect(
-          find.byKey(const ValueKey('drawer-task-row-t-session')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('drawer-task-row-t-other')),
-          findsNothing,
-        );
-      },
-    );
-  });
 
   // ---------------------------------------------------------------------
   // #353 tools hub unknown tool id
@@ -749,6 +533,3 @@ void main() {
     });
   });
 }
-
-void _noopTab(ContextTab _) {}
-void _noopClose() {}

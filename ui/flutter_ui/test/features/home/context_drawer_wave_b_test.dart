@@ -63,7 +63,7 @@ Future<void> pumpDrawer(
 }
 
 void main() {
-  testWidgets('the drawer renders all five tabs in the consolidation order', (
+  testWidgets('the drawer renders all four tabs in the consolidation order', (
     tester,
   ) async {
     await pumpDrawer(tester, tab: ContextTab.session, overrides: const []);
@@ -72,10 +72,10 @@ void main() {
     expect(find.text('session'), findsOneWidget);
     expect(find.text('plans'), findsOneWidget);
     expect(find.text('trace'), findsOneWidget);
-    expect(find.text('tasks'), findsOneWidget);
     expect(find.text('changes'), findsOneWidget);
-    // The retired tools tab is gone.
+    // The retired tabs are gone: tools (wave B) and tasks (302 rail section).
     expect(find.text('tools'), findsNothing);
+    expect(find.byKey(const ValueKey('drawer-tab-tasks')), findsNothing);
     // Body key contract: the switch keyed the session body.
     expect(find.byKey(contextTabBodyKey(ContextTab.session)), findsOneWidget);
   });
@@ -102,81 +102,6 @@ void main() {
       find.byKey(const ValueKey('drawer-session-overview')),
       findsOneWidget,
     );
-  });
-
-  testWidgets('tasks tab empty state when the active session has no tasks', (
-    tester,
-  ) async {
-    await pumpDrawer(
-      tester,
-      tab: ContextTab.tasks,
-      overrides: [
-        activeSessionProvider.overrideWith((ref) => _session('s-wave-b')),
-        sdkClientProvider.overrideWith((ref) => _StubClient()),
-      ],
-    );
-    expect(find.byKey(const ValueKey('drawer-tasks-empty')), findsOneWidget);
-  });
-
-  testWidgets('tasks tab lists session-scoped tasks with status chips', (
-    tester,
-  ) async {
-    final tasks = [
-      Task(
-        id: 't1',
-        title: 'sweep evals',
-        description: '',
-        status: 'completed',
-        sessionId: 's-wave-b',
-        createdAt: DateTime(2026, 12, 20),
-      ),
-      Task(
-        id: 't2',
-        title: 'tune gate',
-        description: '',
-        status: 'executing',
-        sessionId: 's-wave-b',
-        createdAt: DateTime(2026, 12, 20),
-      ),
-      // Another session's task must NOT appear.
-      Task(
-        id: 't3',
-        title: 'other session task',
-        description: '',
-        status: 'queued',
-        sessionId: 's-other',
-        createdAt: DateTime(2026, 12, 20),
-      ),
-    ];
-
-    final client = _SeededClient()..seed(tasks);
-    final container = ProviderContainer(
-      overrides: [
-        activeSessionProvider.overrideWith((ref) => _session('s-wave-b')),
-        sdkClientProvider.overrideWith((ref) => client),
-      ],
-    );
-    addTearDown(container.dispose);
-    // Trigger the one loadTasks fetch the tasks surface owns, then mount the
-    // drawer as a pure consumer.
-    await container.read(taskProvider.notifier).loadTasks();
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const _TaskHost(tab: ContextTab.tasks),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.byKey(const ValueKey('drawer-tasks-body')), findsOneWidget);
-    expect(find.text('sweep evals'), findsOneWidget);
-    expect(find.text('tune gate'), findsOneWidget);
-    expect(find.text('other session task'), findsNothing);
-    // Status chips render the REAL state vocabulary verbatim (drawer tasks
-    // tab chips), not aliases like 'done'/'run'. Each state appears twice:
-    // once on the filter chip, once on the task row's status chip.
-    expect(find.text('completed'), findsNWidgets(2));
-    expect(find.text('executing'), findsNWidgets(2));
   });
 
   testWidgets('trace tab: empty state with no active session', (tester) async {
@@ -222,29 +147,8 @@ void main() {
   });
 }
 
-/// Stub client that answers listTasks from a mutable seed.
-class _SeededClient extends SdkApiClient {
-  _SeededClient() : super(host: 'localhost', port: 8081);
-
-  List<Task> _tasks = const [];
-
-  void seed(List<Task> tasks) => _tasks = tasks;
-
-  @override
-  Future<List<Map<String, dynamic>>> listTasks({
-    String? sessionId,
-    bool includeLineage = false,
-  }) async => [for (final t in _tasks) t.toJson()];
-
-  @override
-  Future<Map<String, dynamic>> getDispatchTrace(String sessionId) async => {
-    'entries': <Map<String, dynamic>>[],
-    'count': 0,
-  };
-}
-
-/// Host that pumps the drawer; its task seeding is done via the stubbed
-/// client before pumping.
+/// Pumps one drawer tab inside a full MaterialApp (the trace case needs the
+/// drawer chrome, not a bare body).
 class _TaskHost extends ConsumerStatefulWidget {
   const _TaskHost({required this.tab});
 

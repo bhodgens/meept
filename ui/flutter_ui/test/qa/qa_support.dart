@@ -131,6 +131,34 @@ class SurfaceSdkClient extends SdkApiClient {
   /// Wire TaskStep rows use description/result. DATASET GAP: the dataset's
   /// task_steps entries use name/output instead.
   @override
+  /// Per-step ledger (IC1 route). The old harness let this fall through to a
+  /// real HTTP call, which the section rendered as the honest
+  /// 'tool calls unavailable' branch; serve the dataset's `tool_calls`
+  /// instead so the timeline path is exercised.
+  @override
+  Future<Map<String, dynamic>> getStepToolCalls(String stepId) async {
+    _hit('getStepToolCalls');
+    for (final entry in (ds['task_steps'] as Map? ?? {}).entries) {
+      for (final s in _list(entry.value)) {
+        if (s['id'] == stepId) {
+          return {
+            'step_id': stepId,
+            'conversation_id': s['conversation_id'] ?? '',
+            'calls': _list(s['tool_calls']),
+            'source': 'step-conversation',
+          };
+        }
+      }
+    }
+    return {
+      'step_id': stepId,
+      'conversation_id': '',
+      'calls': const <Map<String, dynamic>>[],
+      'source': 'step-conversation',
+    };
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> getTaskSteps(String id) async {
     _hit('getTaskSteps');
     final raw = _list((ds['task_steps'] as Map?)?[id]);

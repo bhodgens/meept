@@ -84,7 +84,7 @@ const List<_SurfaceErrorGuard> _surfaceErrorGuards = [
   _SurfaceErrorGuard('plans', 'plans/plans_tab.dart', 'error != null'),
   _SurfaceErrorGuard(
     'tasks',
-    'tasks/tasks_list.dart',
+    'tasks/tasks_section.dart',
     'taskState.error != null',
   ),
   _SurfaceErrorGuard(

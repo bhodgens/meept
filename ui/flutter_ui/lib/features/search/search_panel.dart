@@ -11,7 +11,7 @@ import '../../providers/providers.dart';
 import '../../providers/plans_surface_providers.dart';
 import '../../providers/session_project_provider.dart';
 import '../../providers/status_message_provider.dart';
-import '../tasks/tasks_tab.dart' show activeTaskProvider;
+import '../tasks/tasks_selection.dart' show activeTaskProvider;
 import '../../widgets/tool_panel_shell.dart';
 
 /// SearchPanel provides full-text search across sessions, tasks, memories, and plans.
