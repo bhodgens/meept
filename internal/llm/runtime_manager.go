@@ -1174,7 +1174,14 @@ func (m *RuntimeManager) attemptAutoRestart(endpointKey string) {
 		"max", restartMax)
 	m.logToEndpoint(endpointKey, "restart_attempt", slog.Int("attempt", rs.attempts))
 
-	ctx, cancel := context.WithTimeout(context.Background(), ep.cfg.SpawnTimeout)
+	// The ctx must OUTLAST the health wait's own budget: WaitForHealthy may
+	// extend to healthWaitStallFactor x SpawnTimeout when the probe loop was
+	// visibly starved (stall tolerance), and a ctx pinned at exactly
+	// SpawnTimeout would preempt that and report "context deadline exceeded"
+	// for a live runtime on a loaded host — the exact false verdict the
+	// tolerance exists to prevent. The wait's own error is also the better
+	// diagnostic, so give it the room to produce it.
+	ctx, cancel := context.WithTimeout(context.Background(), healthWaitStallFactor*ep.cfg.SpawnTimeout)
 	defer cancel()
 
 	if err := m.RestartProvider(ctx, providerID); err != nil {

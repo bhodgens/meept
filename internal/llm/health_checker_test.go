@@ -2,6 +2,8 @@ package llm_test
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -162,6 +164,146 @@ func TestHealthChecker_WaitForHealthy_Success(t *testing.T) {
 	err := hc.WaitForHealthy(ctx, 2*time.Second)
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
+	}
+}
+
+// newDeadEndpointURL returns a URL on loopback whose port was just released, so
+// every connection attempt is refused immediately — the shape of a runtime that
+// is genuinely gone (the probe loop keeps its full cadence and earns no stall
+// credit).
+func newDeadEndpointURL(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	url := "http://" + ln.Addr().String()
+	if err := ln.Close(); err != nil {
+		t.Fatalf("close listener: %v", err)
+	}
+	return url
+}
+
+// TestHealthChecker_WaitForHealthy_ToleratesStarvedProbeLoop pins the
+// production-critical direction of the stall tolerance: a LIVE runtime must
+// never be declared unhealthy because the host starved its probe loop. The
+// fake server answers only after a stall LONGER than the whole budget, and
+// every probe issued during the stall burns its client timeout and completes
+// as a failure — exactly the measured -p 2 shape (a live runtime, a probe that
+// lost its scheduling slice, a wall-clock budget exhausted).
+//
+// The wait must credit the stalled window and return nil once the runtime
+// answers. Before the fix the wall-clock deadline expired with the runtime
+// alive and answering, which is what failed StartAll, the F-D8 classifier boot
+// gate and `meept runtime start` under load.
+func TestHealthChecker_WaitForHealthy_ToleratesStarvedProbeLoop(t *testing.T) {
+	const (
+		budget = 1 * time.Second
+		stall  = 1200 * time.Millisecond
+	)
+	started := time.Now()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if elapsed := time.Since(started); elapsed < stall {
+			time.Sleep(stall - elapsed)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	config := makeValidConfig(t)
+	config.HealthInterval = 20 * time.Millisecond
+	config.HealthTimeout = 100 * time.Millisecond
+	config.HealthThreshold = 1
+
+	hc := llm.NewHealthChecker(&config, srv.URL)
+	hc.Start(context.Background())
+	defer hc.Stop()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	begin := time.Now()
+	if err := hc.WaitForHealthy(ctx, budget); err != nil {
+		t.Fatalf("live runtime behind a starved probe loop was declared unhealthy: %v", err)
+	}
+	if elapsed := time.Since(begin); elapsed < budget {
+		t.Fatalf("wait returned after %v, inside the %v budget: the fixture never reached the wall-clock deadline (stall %v), so it proves nothing", elapsed, budget, stall)
+	}
+}
+
+// TestHealthChecker_WaitForHealthy_DeadEndpointStillFailsFast pins the other
+// direction: a runtime that is truly gone must be declared unhealthy in
+// roughly the same wall time as before. A refused connection completes every
+// probe at the loop's full cadence, so no window is credited and the nominal
+// budget decides.
+func TestHealthChecker_WaitForHealthy_DeadEndpointStillFailsFast(t *testing.T) {
+	config := makeValidConfig(t)
+	config.HealthInterval = 20 * time.Millisecond
+	config.HealthTimeout = 100 * time.Millisecond
+	config.HealthThreshold = 1
+
+	hc := llm.NewHealthChecker(&config, newDeadEndpointURL(t))
+	hc.Start(context.Background())
+	defer hc.Stop()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	const budget = 1200 * time.Millisecond
+	begin := time.Now()
+	err := hc.WaitForHealthy(ctx, budget)
+	elapsed := time.Since(begin)
+	if err == nil {
+		t.Fatal("a dead endpoint was declared healthy")
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("caller ctx preempted the wait (%v); the budget must decide, not the test ctx", err)
+	}
+	if elapsed > 2*budget {
+		t.Fatalf("dead endpoint took %v to be declared unhealthy, past twice the %v budget: fail-fast was lost", elapsed, budget)
+	}
+}
+
+// TestHealthChecker_WaitForHealthy_StallCreditIsCapped pins the tolerance's
+// upper bound. The endpoint accepts connections but never answers /health
+// inside the client timeout, so EVERY probe completes slowly and fails: the
+// probe loop is under-delivering, windows get credited, and a naive
+// "never give up" fix would wait forever. The wait must still return an error,
+// within the documented 2x cap (plus one poll of granularity).
+func TestHealthChecker_WaitForHealthy_StallCreditIsCapped(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(2 * time.Second)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	config := makeValidConfig(t)
+	config.HealthInterval = 20 * time.Millisecond
+	config.HealthTimeout = 100 * time.Millisecond
+	config.HealthThreshold = 1
+
+	hc := llm.NewHealthChecker(&config, srv.URL)
+	hc.Start(context.Background())
+	defer hc.Stop()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	const budget = 600 * time.Millisecond
+	// 2x budget plus two polls (one to notice, one of slack).
+	const bound = 2*budget + 2*500*time.Millisecond
+
+	begin := time.Now()
+	err := hc.WaitForHealthy(ctx, budget)
+	elapsed := time.Since(begin)
+	if err == nil {
+		t.Fatal("an endpoint that never answers /health was declared healthy")
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("caller ctx preempted the wait (%v); the stall cap must bound it", err)
+	}
+	if elapsed > bound {
+		t.Fatalf("stall tolerance was not capped: waited %v, bound %v (2x budget %v + 2 polls)", elapsed, bound, 2*budget)
 	}
 }
 

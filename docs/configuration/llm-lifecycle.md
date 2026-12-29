@@ -51,7 +51,7 @@ Add a `lifecycle` section to your provider configuration in `config/models.json5
 | `supervise` | bool | no | Spawn the runtime under the supervisor process, which terminates it when the platform dies hard (default: true). Only an explicit `false` opts out — see [Orphaned Runtimes](#orphaned-runtimes) |
 | `pid_file` | string | yes | Path to PID file for process tracking |
 | `spawn_command` | array | yes | Command and arguments to spawn the runtime |
-| `spawn_timeout_seconds` | int | no | Timeout waiting for runtime to become healthy (default: 60) |
+| `spawn_timeout_seconds` | int | no | Health-wait budget for the runtime (default: 60). The wait charges the budget against the checker's completed-probe cadence, so a host that visibly starves the probe loop gets stalled time credited back — the effective wall time is at most 2x this value, and a runtime that answers `/health` after a long stall is still reported healthy |
 | `health_check.endpoint` | string | no | Health check endpoint (default: /health) |
 | `health_check.interval_seconds` | int | no | Health check polling interval (default: 10) |
 | `health_check.timeout_seconds` | int | no | HTTP request timeout (default: 5) |
