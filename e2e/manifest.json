@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-12-25",
+  "generated": "2026-12-29",
   "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage \u2014 behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
   "path_map": {
     "e2e/suites/smoke": [
@@ -149,11 +149,13 @@
       "state-identity",
       "state-restart",
       "session-origin",
-      "session-import"
+      "session-import",
+      "session-collections"
     ],
     "internal/session/archive/": [
       "session-storage",
-      "session-teardown"
+      "session-teardown",
+      "session-collections"
     ],
     "internal/memory/": [
       "bridges",
@@ -205,7 +207,8 @@
       "harden-completion",
       "harden-durability",
       "harden-routing",
-      "harden-intake"
+      "harden-intake",
+      "session-collections"
     ],
     "internal/daemon/": [
       "daemon-lifecycle"
@@ -613,7 +616,8 @@
       "payload-strip",
       "session-origin",
       "mission-goals",
-      "usage-rollup"
+      "usage-rollup",
+      "session-collections"
     ],
     "internal/comm/web/": [
       "hitl-notifications"
@@ -840,6 +844,9 @@
     ],
     "internal/context/sessionref/": [
       "session-storage"
+    ],
+    "e2e/suites/session-collections": [
+      "session-collections"
     ],
     "e2e/suites/session-storage": [
       "session-storage"
@@ -1133,7 +1140,8 @@
     ],
     "internal/daemon/components_boot_session.go": [
       "harden-durability",
-      "tool-idempotency"
+      "tool-idempotency",
+      "session-collections"
     ],
     "config/models.json5": [
       "naive-user-chat"
@@ -1913,6 +1921,12 @@
     {
       "name": "session-storage",
       "dir": "e2e/suites/session-storage",
+      "status": "implemented"
+    },
+
+    {
+      "name": "session-collections",
+      "dir": "e2e/suites/session-collections",
       "status": "implemented"
     },
     {
@@ -8810,6 +8824,69 @@
         "internal/rpc/proxy.go",
         "cmd/meept/session.go",
         "e2e/suites/session-import"
+      ]
+    },
+    {
+      "id": "session-collections-01",
+      "suite": "session-collections",
+      "diff": "L",
+      "title": "C1 collection store matrix: create/get/list/update/delete, trimmed/empty/duplicate name validation, member add/remove idempotency, position max+1, (position, added_at, session_id) ordering, DeleteSession membership cleanup on SQLiteStore and MemoryStore",
+      "paths": [
+        "internal/session/",
+        "e2e/suites/session-collections"
+      ]
+    },
+    {
+      "id": "session-collections-02",
+      "suite": "session-collections",
+      "diff": "M",
+      "title": "C1 MemoryStore parity and DeleteSession/SQLite row cleanup: membership rows for a deleted session vanish while the collection survives; DeleteCollection cascades member rows and never touches sessions",
+      "paths": [
+        "internal/session/",
+        "e2e/suites/session-collections"
+      ]
+    },
+    {
+      "id": "session-collections-03",
+      "suite": "session-collections",
+      "diff": "S",
+      "title": "C2 aging config: keep_hot_days defaults to 90, never_archive_hot/roll_together nil->true with explicit false honored, prune_instead_of_archive defaults false, ValidateSessionAging rejects negative keep_hot_days",
+      "paths": [
+        "internal/config/",
+        "e2e/suites/session-collections"
+      ]
+    },
+    {
+      "id": "session-collections-04",
+      "suite": "session-collections",
+      "diff": "L",
+      "title": "C3/R5-R6 eligibility and roll-together: never_archive_hot blocks collection members, keep_hot_days override at last_activity+90d with existing exclusions intact, roll_together merges members into the newest member UTC month file, ineligible member skips the whole collection, roll_together off writes one file per member month",
+      "paths": [
+        "internal/session/archive/",
+        "internal/session/",
+        "internal/daemon/components_boot_session.go",
+        "e2e/suites/session-collections"
+      ]
+    },
+    {
+      "id": "session-collections-05",
+      "suite": "session-collections",
+      "diff": "M",
+      "title": "C3/R7 prune_instead_of_archive: RolloverReport.Pruned holds the pruned id, no archive file written, hot row and membership rows removed, never_archive_hot blocks prune for collection members",
+      "paths": [
+        "internal/session/archive/",
+        "e2e/suites/session-collections"
+      ]
+    },
+    {
+      "id": "session-collections-06",
+      "suite": "session-collections",
+      "diff": "M",
+      "title": "C4 RPC session.collection.* topics and HTTP /api/v1/session-collections routes over a live harness daemon: exact Collection/CollectionMember JSON key sets, 404/409/400 error mapping, session.delete clears collection membership",
+      "paths": [
+        "internal/session/",
+        "internal/comm/http/",
+        "e2e/suites/session-collections"
       ]
     }
   ]

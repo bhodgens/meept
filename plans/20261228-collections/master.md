@@ -63,12 +63,16 @@ type Collection struct {
   MemberIDs   []string `json:"member_ids"`
 }
 type CollectionMember struct {
+  CollectionID string `json:"collection_id"`
   SessionID string `json:"session_id"`
   Position  int    `json:"position"`
   Note      string `json:"note"`
   AddedAt   string `json:"added_at"`
   AddedBy   string `json:"added_by"`
 }
+// Addendum 2026-12-29 (gate validation, discovered issue): CollectionMember JSON key set
+// pinned by the backend gate includes collection_id; every member row carries the owning
+// collection id. Store implementations populate it in ListCollectionMembers.
 type CollectionCreateParams struct {
   ID          string   // optional; empty = mint id.Generate("coll-") = "coll-" + 16 hex (pkg/id/id.go:18)
   OwnerID     string
@@ -375,7 +379,7 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-backend/00T-backend-tests | PENDING | 0 | |
+| 01-backend/00T-backend-tests | TESTS_VALIDATED | 1 | gate tests + manifest committed; RED confirmed (compile-RED on C1-C3) |
 | 02-ui/00T-ui-tests | PENDING | 0 | |
 | 01-backend/01-collections-store | PENDING | 0 | |
 | 01-backend/02-aging-policy | PENDING | 0 | |
