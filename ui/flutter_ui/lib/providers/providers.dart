@@ -27,6 +27,8 @@ import '../services/websocket_service.dart';
 import '../services/storage_service.dart';
 import '../services/session_notifier.dart';
 import '../services/daemon_cert_pinner.dart';
+import '../core/json5_ish.dart';
+import '../models/collection.dart';
 import '../models/api_models.dart';
 
 // Storage service — initialized in main() before runApp
@@ -112,6 +114,25 @@ final sessionProvider = StateNotifierProvider<SessionNotifier, SessionState>((
   final client = ref.watch(sdkClientProvider);
   final websocket = ref.watch(websocketProvider);
   return SessionNotifier(sdkClient: client, websocket: websocket);
+});
+
+/// Effective session-aging policy for the collections lane's read-only policy
+/// row and derived state text (master C2/C5). Read through the daemon main
+/// config surface (`GET /api/v1/config/main` -> `session.aging`) with the C2
+/// defaults on any fetch/parse failure (keep_hot_days 90, never_archive_hot
+/// true, roll_together true).
+final sessionAgingPolicyProvider = FutureProvider<SessionAgingPolicy>((
+  ref,
+) async {
+  try {
+    final client = ref.watch(sdkClientProvider);
+    final file = await client.getMainConfig();
+    final decoded = decodeJson5Object(file.content);
+    return SessionAgingPolicy.fromConfig(decoded);
+  } catch (e) {
+    debugPrint('[session-aging] config read failed, using defaults: $e');
+    return const SessionAgingPolicy();
+  }
 });
 
 // Active session state
