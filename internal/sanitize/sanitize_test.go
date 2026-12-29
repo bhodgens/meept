@@ -1,9 +1,11 @@
 package sanitize
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // TestErrMessageStripsPaths pins the core behavior of the shared sanitizer:
@@ -74,6 +76,44 @@ func TestErrMessageTruncates(t *testing.T) {
 	}
 	if !strings.HasSuffix(got, "...(truncated)") {
 		t.Errorf("truncated output missing suffix marker: %q", got[len(got)-32:])
+	}
+}
+
+// TestErrMessageTruncatesOnRuneBoundary pins A9 (bughunt 2026-12-27): the old
+// implementation sliced bytes, so a multi-byte rune straddling MaxMessageLen
+// was cut in half and the JSON encoder rendered the broken tail as U+FFFD.
+// The cap must stay a byte cap (MaxMessageLen) but land on a rune boundary.
+func TestErrMessageTruncatesOnRuneBoundary(t *testing.T) {
+	// 1020 ASCII bytes then 3-byte runes: MaxMessageLen (1024) falls INSIDE
+	// the second "€" (bytes 1023..1025), the exact straddle the byte slice
+	// used to split. The first "€" (bytes 1020..1022) fits and must survive.
+	msg := strings.Repeat("a", 1020) + strings.Repeat("€", 10)
+	got := ErrMessage(msg)
+
+	if !utf8.ValidString(got) {
+		t.Fatalf("sanitized message is not valid UTF-8: %q", got)
+	}
+	if strings.ContainsRune(got, utf8.RuneError) {
+		t.Errorf("sanitized message carries U+FFFD (split rune): %q", got)
+	}
+	if n := strings.Count(got, "€"); n != 1 {
+		t.Errorf("kept %d intact runes before the cut, want 1: %q", n, got)
+	}
+	if !strings.HasSuffix(got, "...(truncated)") {
+		t.Errorf("missing truncation marker: %q", got[len(got)-32:])
+	}
+	if len(got) > MaxMessageLen+len("...(truncated)") {
+		t.Errorf("byte cap exceeded: %d > %d", len(got), MaxMessageLen+len("...(truncated)"))
+	}
+
+	// The wire shape that made this visible: an error body encoded to JSON
+	// must not smuggle the replacement character to the client.
+	encoded, err := json.Marshal(map[string]string{"error": got})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(encoded), `\ufffd`) {
+		t.Errorf("JSON error body contains \\ufffd: %s", encoded)
 	}
 }
 
