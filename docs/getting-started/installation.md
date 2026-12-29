@@ -160,7 +160,8 @@ Binaries are placed in `bin/`:
 | `bin/meept-lite` | Minimalistic TUI client |
 
 `bin/` builds never write `BINDIR` or `APPSDIR`. `make build` includes
-`build-gui`, which provisions `~/.meept/dev_key`.
+`build-gui`, which provisions `~/.meept/dev_key` for desktop auto-pairing
+without embedding the key in the build.
 
 ## Initial Setup and Provider Configuration
 
@@ -262,16 +263,17 @@ handle the details; raw `flutter` commands are for development only.
 ### Build targets
 
 ```bash
-make build-gui          # dev build: embeds this machine's dev key + endpoint
+make build-gui          # desktop dev build: NO embedded key (auto-pairs from local dev_key)
 make build-gui-dist     # distribution build: NO embedded key (first-run pairing)
 ```
 
-The dev build is for local workflows (`make devbuild` embeds the same key).
-Distribution builds must use `build-gui-dist`: a packaged GUI that shipped
-the builder's key would let every recipient authenticate as the builder.
-A key-less GUI pairs with the daemon on first launch (one-time code printed
-by the daemon, exchanged over loopback only) — see
-[flutter_gui.md](../workflows/flutter_gui.md).
+Desktop builds (`build-gui`, `devbuild`) are keyless and auto-pair from
+`$HOME/.meept/dev_key` (or the pairing code). Only the explicit web-dev targets
+`gui-web-run` / `gui-dev-server` embed a key. Distribution builds must use
+`build-gui-dist`: a packaged GUI that shipped the builder's key would let
+every recipient authenticate as the builder. A key-less GUI pairs with the
+daemon on first launch (one-time code printed by the daemon, exchanged over
+loopback only) — see [flutter_gui.md](../workflows/flutter_gui.md).
 
 ### Run in development
 

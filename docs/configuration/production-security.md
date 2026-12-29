@@ -227,9 +227,10 @@ loopback-only pairing handshake:
 
 This is how a `make build-gui-dist` GUI (no embedded key) obtains
 credentials without shipping the builder's secret. Desktop apps on the same
-machine auto-pair from `$MEEPT_HOME/dev_key` when readable; web clients
-always pair explicitly. See
-[flutter_gui.md](../workflows/flutter_gui.md).
+machine auto-pair from `$MEEPT_HOME/dev_key` when readable; desktop
+`make build-gui` / `devbuild` builds are keyless and use the same path. Only
+explicit web-dev targets embed the key; web production clients always pair
+explicitly. See [flutter_gui.md](../workflows/flutter_gui.md).
 
 ### CLI Token Management
 

@@ -35,8 +35,10 @@ through the daemon's loopback-only handshake (`internal/comm/http/pairing.go`):
 a single-use `crypto/rand` code printed to the daemon console, exchanged once
 at `POST /api/v1/pair/exchange`. Pairing arms ONLY when require_auth is on with
 no explicit api_keys and no auth store. Never log the dev key or pairing code
-at info level; the build-time dart-define path (`make build-gui`/`devbuild`)
-remains dev-workflow-only.
+at info level. Desktop builds (`make build-gui` / `devbuild`) are keyless and
+auto-pair from the local dev_key file; only the explicit web-dev targets
+(`gui-web-run` / `gui-dev-server`) embed the key because a browser cannot read
+the local file.
 
 ### WS event classification and bus topics
 

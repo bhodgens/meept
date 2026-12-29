@@ -38,10 +38,12 @@ issue #59). On first launch with no stored key:
    `POST /api/v1/pair/exchange`).
 
 The exchanged key is stored in client storage (keychain on macOS, local
-storage on web) and the connection stack re-creates with it. The dev
-`make build-gui` / `make devbuild` dart-define path keeps working for
-development — it is not the distribution path; the pairing code is never
-logged at info level.
+storage on web) and the connection stack re-creates with it. Desktop builds
+from `make build-gui` and `make devbuild` are also keyless: they use the same
+local `$HOME/.meept/dev_key` read/pairing flow instead of embedding a key.
+Only the explicit web-dev targets (`make gui-web-run` / `make gui-dev-server`)
+embed the key, because a browser cannot read the local file; the pairing code
+is never logged at info level.
 
 ## Surfaces
 

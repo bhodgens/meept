@@ -149,7 +149,7 @@ sed 's/^/      | /' "$WORKDIR/check.log"
 echo
 
 # ---------------------------------------------------------------------------
-# 3. The GUI build must embed this endpoint and this key.
+# 3. Desktop GUI build must NOT embed a key; it reads the local key file.
 # ---------------------------------------------------------------------------
 echo "-- step 3: GUI build-time defines (make -n build-gui) --"
 DEFINES="$(cd "$REPO_ROOT" && make -n build-gui MEEPT_HOME="$MEEPT_HOME" 2>/dev/null | grep -o 'dart-define=[^ ]*' | sort -u)"
@@ -157,7 +157,7 @@ EP_HOST="$(cd "$REPO_ROOT" && MEEPT_HOME="$MEEPT_HOME" python3 scripts/gui-daemo
 EP_PORT="$(cd "$REPO_ROOT" && MEEPT_HOME="$MEEPT_HOME" python3 scripts/gui-daemon-connect.py endpoint --field port)"
 EP_WS="$(cd "$REPO_ROOT" && MEEPT_HOME="$MEEPT_HOME" python3 scripts/gui-daemon-connect.py endpoint --field ws_path)"
 KEY_ON_DISK="$(python3 -c "import sys;print(open(sys.argv[1]).read().strip())" "$MEEPT_HOME/dev_key" 2>/dev/null)"
-KEY_IN_BUILD="$(printf '%s\n' "$DEFINES" | grep -o 'MEEPT_DEV_API_KEY=[^ ]*' | head -1 | sed 's/^MEEPT_DEV_API_KEY=//')"
+KEY_DEFINE="$(printf '%s\n' "$DEFINES" | grep -o 'MEEPT_DEV_API_KEY=[^ ]*' | head -1)"
 # Path the GUI reads at runtime (ui/flutter_ui/lib/services/storage_service.dart
 # -> $HOME/.meept/dev_key) and the path the daemon accepts (pkg/constants).
 GUI_RUNTIME_KEY_FILE="$HOME/.meept/dev_key"
@@ -178,16 +178,12 @@ check_define MEEPT_API_HOST "$EP_HOST"
 check_define MEEPT_API_PORT "$EP_PORT"
 check_define MEEPT_WS_PATH "$EP_WS"
 
-if [ -z "$KEY_IN_BUILD" ]; then
-  fail "GUI embeds the daemon key" "no MEEPT_DEV_API_KEY in the flutter build command"
-elif [ -z "$KEY_ON_DISK" ]; then
-  fail "GUI embeds the daemon key" "no $MEEPT_HOME/dev_key to compare against"
-elif [ "$KEY_IN_BUILD" = "$KEY_ON_DISK" ]; then
-  pass "GUI embeds the daemon key" "matches $MEEPT_HOME/dev_key (${#KEY_IN_BUILD} chars)"
-elif [ "$KEY_IN_BUILD" = "meept_dev_default_key_CHANGE_ME" ]; then
-  fail "GUI embeds the daemon key" "build still uses the banned public legacy default"
+if [ -z "$KEY_DEFINE" ]; then
+  fail "GUI define MEEPT_DEV_API_KEY" "define missing (desktop build must pass an empty MEEPT_DEV_API_KEY)"
+elif [ "$KEY_DEFINE" != "MEEPT_DEV_API_KEY=" ]; then
+  fail "GUI embeds the daemon key" "desktop build-gui must be keyless; got $KEY_DEFINE"
 else
-  fail "GUI embeds the daemon key" "build key differs from the dev_key file"
+  pass "GUI carries no embedded daemon key" "empty MEEPT_DEV_API_KEY define"
 fi
 
 # The GUI also tries to read $HOME/.meept/dev_key at runtime

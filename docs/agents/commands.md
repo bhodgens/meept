@@ -24,7 +24,7 @@ go build -o bin/meept-daemon ./cmd/meept-daemon
 go build -o bin/meept ./cmd/meept
 go build -o bin/meept-voice ./cmd/meept-voice  # voice child (phone sidecar)
 make build              # Everything (daemon + CLI + voice child + gendoc + GUI + lite + graphs)
-make build-gui          # Flutter GUI only
+make build-gui          # Flutter GUI desktop (keyless; auto-pairs from local dev_key)
 make build-gui-dist     # Flutter GUI with NO embedded dev key (distribution; first-run pairing)
 make menubar-install    # macOS MenuBar app
 make install            # Full install: build + bin + config + GUI + menubar (needs Flutter)
@@ -80,7 +80,8 @@ agent-tui ./bin/meept chat      # TUI testing
 ./bin/meept soul show           # Current content + sha256 + size
 ./bin/meept soul path           # Resolved path (honors MEEPT_HOME)
 make config-bootstrap           # Copy missing config templates into $MEEPT_HOME
-make dev-key                    # Provision $MEEPT_HOME/dev_key (0600), shared with the GUI
+make dev-key                    # Provision $MEEPT_HOME/dev_key (0600), read by desktop GUI auto-pair
+make build-gui                  # Flutter GUI desktop (keyless; auto-pairs from local dev_key)
 make build-gui-dist             # Flutter GUI with NO embedded dev key (distribution;
                                 # first-run pairing via the daemon's loopback handshake)
 make gui-connect-setup          # Make an installed home GUI-ready (transport.http + dev key)

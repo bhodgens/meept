@@ -2,17 +2,14 @@
 # ensure-dev-key.sh — print the per-installation dev API key, creating it if absent.
 #
 # WHY THIS EXISTS
-#   The daemon authenticates HTTP/WebSocket clients with the per-installation
-#   key at $MEEPT_HOME/dev_key (pkg/constants/api_key.go DevAPIKey -> 0600 file).
-#   A GUI built without that key compiled in (or built with a guessable
-#   fallback) can never complete the WebSocket handshake: the daemon answers
-#   418 "invalid API key" and the Flutter client retries forever showing
-#   "connecting...".
-#
-#   `make build-gui` therefore calls this script BEFORE invoking flutter build
-#   so --dart-define=MEEPT_DEV_API_KEY=... carries the real key. Never fall back
-#   to a public constant: internal/comm/http/server.go bannedPublicAPIKeys
-#   refuses to start the HTTP server with those values.
+#   The daemon, CLI, and desktop GUI authenticate with the per-installation key
+#   at $MEEPT_HOME/dev_key (pkg/constants/api_key.go DevAPIKey -> 0600 file).
+#   Desktop GUI builds carry NO embedded key: StorageService reads that file
+#   locally (or falls back to the pairing code). Only the explicit web-dev
+#   targets (`make gui-web-run` / `make gui-dev-server`) embed the key through
+#   --dart-define, because a browser cannot read the file. Never fall back to a
+#   public constant: internal/comm/http/server.go bannedPublicAPIKeys refuses
+#   to start the HTTP server with those values.
 #
 # Resolution: $MEEPT_HOME when set, else $HOME/.meept — the same rule as
 # internal/config/home.go MeeptHome().

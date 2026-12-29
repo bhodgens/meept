@@ -15,7 +15,7 @@ help:
 	@echo "  build-daemon     Build only the daemon binary"
 	@echo "  build-cli        Build only the CLI binary"
 	@echo "  build-gendoc     Build only the documentation generator"
-	@echo "  build-gui        Build Flutter GUI (macOS/linux/windows)"
+	@echo "  build-gui        Build Flutter GUI desktop (keyless; auto-pairs from local dev_key)"
 	@echo "  build-gui-dist   Build Flutter GUI with NO embedded dev key (distribution; first-run pairing)"
 	@echo "  check-gui-install-hygiene  Guard that install/package paths never embed the dev key"
 	@echo "  build-release    Build with version info from git"
@@ -231,17 +231,20 @@ else
   GUI_PLATFORM := windows
 endif
 
-# Dev API key for the Flutter release build.
-# The daemon authenticates HTTP/WebSocket clients with the per-installation key
-# at $MEEPT_HOME/dev_key (pkg/constants/api_key.go DevAPIKey). The GUI must
-# embed the SAME key: with a missing or guessable key every WebSocket handshake
-# is rejected with HTTP 418 and the client retries forever showing
-# "connecting...". scripts/ensure-dev-key.sh creates the key file if absent
-# (exactly what the daemon does on first run) and NEVER substitutes a public
-# default — internal/comm/http/server.go refuses to start with those.
+# Explicit web-dev API key: ONLY the browser-dev targets (gui-web-run /
+# gui-dev-server) embed the per-installation key, because a browser cannot read
+# $MEEPT_HOME/dev_key. Desktop builds use FLUTTER_DART_DEFINES_NO_KEY and
+# auto-pair from the local dev_key file (or the pairing code) instead.
+# scripts/ensure-dev-key.sh creates the key file if absent and NEVER
+# substitutes a public default — internal/comm/http/server.go refuses to start
+# with those.
 # Recursive (not :=) so the key is resolved at recipe time, after the file
 # exists, instead of being frozen when make parses the file.
 MEEPT_DEV_API_KEY = $(shell MEEPT_HOME=$(MEEPT_HOME) bash scripts/ensure-dev-key.sh 2>/dev/null)
+# Desktop/dev builds carry NO embedded API key: StorageService reads the local
+# $HOME/.meept/dev_key file on desktop (or shows the pairing gate). Only the
+# explicit web-dev targets below use FLUTTER_DART_DEFINES with a baked key.
+FLUTTER_DART_DEFINES_NO_KEY = --dart-define=MEEPT_DEV_API_KEY= --dart-define=MEEPT_GUI_LAYOUT=$(MEEPT_GUI_LAYOUT) --dart-define=MEEPT_API_HOST=$(MEEPT_API_HOST) --dart-define=MEEPT_API_PORT=$(MEEPT_API_PORT) --dart-define=MEEPT_WS_PATH=$(MEEPT_WS_PATH)
 # GUI layout from client.json5 (web can't read the file at runtime)
 MEEPT_GUI_LAYOUT := $(shell grep -o '"layout"[[:space:]]*:[[:space:]]*"[^"]*"' $(MEEPT_HOME)/client.json5 2>/dev/null | head -1 | sed 's/.*"\([^"]*\)"$$/\1/')
 # Daemon endpoint the GUI must dial. The Flutter client connects to a fixed
@@ -326,8 +329,8 @@ config-bootstrap:
 	fi
 
 # dev-key: provision the per-installation API key the daemon accepts
-# ($MEEPT_HOME/dev_key, 0600). Idempotent; `build-gui` embeds this key in the
-# Flutter bundle so the GUI authenticates out of the box.
+# ($MEEPT_HOME/dev_key, 0600). Idempotent; desktop auto-pair reads this
+# file; explicit web-dev targets embed it via FLUTTER_DART_DEFINES.
 dev-key:
 	@MEEPT_HOME=$(MEEPT_HOME) bash scripts/ensure-dev-key.sh >/dev/null
 	@chmod 600 $(MEEPT_HOME)/dev_key 2>/dev/null || true
@@ -516,8 +519,9 @@ build-release: build-all
 # `build-gui-dist` (empty MEEPT_DEV_API_KEY) — the installation bundle never
 # embeds the per-installation dev key. On first run the distribution GUI
 # pairs via the daemon handshake or auto-pairs from the local
-# `$MEEPT_HOME/dev_key` file. `build-gui` (dev-key embedding) stays the
-# explicit dev command. Guard: `make check-gui-install-hygiene`.
+# `$MEEPT_HOME/dev_key` file. Desktop `build-gui`/`devbuild` are also keyless;
+# explicit web-dev targets are the only ones that embed a key. Guard:
+# `make check-gui-install-hygiene`.
 #
 # `deps-llama-check` gates the whole install (LFM2.5 tool-call floor): an
 # install must not quietly land a llama.cpp whose generic JSON grammar lets a
@@ -816,8 +820,8 @@ devbuild:
 		echo "  copied prompts"; \
 	fi
 ifeq ($(GUI_PLATFORM),macos)
-	@echo "==> Building Flutter GUI (incremental)..."
-	@cd $(FLUTTER_UI_DIR) && flutter build $(GUI_PLATFORM) --release $(FLUTTER_DART_DEFINES) 2>&1 | tail -1
+	@echo "==> Building Flutter GUI (incremental, keyless)..."
+	@cd $(FLUTTER_UI_DIR) && flutter build $(GUI_PLATFORM) --release $(FLUTTER_DART_DEFINES_NO_KEY) 2>&1 | tail -1
 	@echo "==> Installing GUI to $(APPSDIR)..."
 	@mkdir -p "$(APPSDIR)"
 	@rm -rf "$(APPSDIR)/Meept Client GUI.app"
@@ -1415,8 +1419,8 @@ gui-clean:
 
 build-gui: gui-deps dev-key
 	@mkdir -p $(BIN_DIR)
-	@echo "Building meept-gui for $(GUI_PLATFORM)..."
-	cd $(FLUTTER_UI_DIR) && flutter build $(GUI_PLATFORM) --release $(FLUTTER_DART_DEFINES)
+	@echo "Building meept-gui for $(GUI_PLATFORM) (desktop, keyless; auto-pairs from local dev_key)..."
+	cd $(FLUTTER_UI_DIR) && flutter build $(GUI_PLATFORM) --release $(FLUTTER_DART_DEFINES_NO_KEY)
 ifeq ($(GUI_PLATFORM),macos)
 	@echo "Setting version $(VERSION) in macOS Info.plist..."
 	@# Inject version into the built app bundle's Info.plist so the
@@ -1449,8 +1453,8 @@ endif
 # #59). The recipient's GUI dials localhost and pairs on first run through
 # the daemon's one-time handshake (printed on the daemon console); desktop
 # clients auto-pair from their own $HOME/.meept/dev_key when readable.
-# The dev build-gui target above keeps the dart-define path for dev
-# workflows — it is NOT the distribution path.
+# build-gui/devbuild are also keyless desktop builds (same local auto-pair);
+# only the explicit web-dev targets embed a key.
 .PHONY: build-gui-dist
 build-gui-dist: gui-deps
 	@mkdir -p $(BIN_DIR)
@@ -1493,7 +1497,12 @@ check-gui-install-hygiene:
 		grep -nE '^[[:space:]]*@?\$$\(MAKE\)[[:space:]]+.*build-gui([^-A-Za-z0-9_]|$$)' "$$mk"; \
 		exit 1; \
 	fi; \
-	echo "  PASS: install/package build lines use key-free build-gui-dist"; \
+	if grep -nF '&& flutter build' "$$mk" | grep -F '$$(FLUTTER_DART_DEFINES)' | grep -vF 'grep -nF' | grep -q .; then \
+		echo "FAIL: desktop GUI build embeds the dev key (use FLUTTER_DART_DEFINES_NO_KEY or FLUTTER_DART_DEFINES_DIST)"; \
+		grep -nF '&& flutter build' "$$mk" | grep -F '$$(FLUTTER_DART_DEFINES)' | grep -vF 'grep -nF'; \
+		exit 1; \
+	fi; \
+	echo "  PASS: desktop/install GUI builds use key-free defines"; \
 	if [ ! -r "$(MEEPT_HOME)/dev_key" ]; then \
 		echo "  SKIP artifact scan: unreadable $(MEEPT_HOME)/dev_key"; \
 		exit 0; \

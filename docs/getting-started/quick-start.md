@@ -113,9 +113,9 @@ flutter build windows  # Windows
 
 ### API Key Configuration
 
-**Development (default):** `make build-gui` and `make devbuild` embed this
-machine's dev key (`~/.meept/dev_key`, provisioned automatically). No
-configuration needed.
+**Development (default):** desktop `make build-gui` and `make devbuild` are
+keyless: the app auto-pairs from the local `~/.meept/dev_key` file
+(provisioned automatically). Only the explicit web-dev targets embed the key.
 
 **Distribution:** `make build-gui-dist` builds with NO embedded key. On
 first launch the app shows a pairing gate: the daemon prints a one-time
@@ -125,7 +125,8 @@ the same machine auto-pair from `~/.meept/dev_key` when that file is
 readable; web clients always pair explicitly. See
 [flutter_gui.md](../workflows/flutter_gui.md).
 
-Never distribute a dev build: it ships your machine's key and endpoint.
+Never distribute a dev build: explicit web-dev builds still ship your
+machine's key and endpoint.
 
 ### Troubleshooting
 
