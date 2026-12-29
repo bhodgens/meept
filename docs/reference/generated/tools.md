@@ -18,6 +18,7 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 - [func ContextWithAgentID\(ctx context.Context, agentID string\) context.Context](<#ContextWithAgentID>)
 - [func ContextWithAutonomous\(ctx context.Context\) context.Context](<#ContextWithAutonomous>)
 - [func ContextWithConversation\(ctx context.Context, conv any\) context.Context](<#ContextWithConversation>)
+- [func ContextWithLeaseTimeoutCap\(ctx context.Context, cap time.Duration\) context.Context](<#ContextWithLeaseTimeoutCap>)
 - [func ContextWithNetworkClass\(ctx context.Context, class string\) context.Context](<#ContextWithNetworkClass>)
 - [func ContextWithScopeIdentity\(ctx context.Context, id ScopeIdentity\) context.Context](<#ContextWithScopeIdentity>)
 - [func ContextWithSessionID\(ctx context.Context, sessionID string\) context.Context](<#ContextWithSessionID>)
@@ -29,6 +30,8 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 - [func GetMaxResultTokens\(t Tool\) int](<#GetMaxResultTokens>)
 - [func HasRetryPolicy\(toolName string\) bool](<#HasRetryPolicy>)
 - [func IsNoWorkingDir\(err error\) bool](<#IsNoWorkingDir>)
+- [func LeaseShellTimeoutCap\(ttl time.Duration\) time.Duration](<#LeaseShellTimeoutCap>)
+- [func LeaseTimeoutCapFromContext\(ctx context.Context\) time.Duration](<#LeaseTimeoutCapFromContext>)
 - [func NetworkClassFromContext\(ctx context.Context\) string](<#NetworkClassFromContext>)
 - [func NoPathError\(tool string\) error](<#NoPathError>)
 - [func NoWorkingDirError\(tool string\) error](<#NoWorkingDirError>)
@@ -163,6 +166,10 @@ Tools are the primary mechanism by which the LLM agent interacts with the system
 
 	const ErrCodeToolTimeout = "TOOL_TIMEOUT"
 
+<a name="LeaseShellTimeoutMargin"></a>LeaseShellTimeoutMargin is the safety margin subtracted from the C\-G2 turn lease TTL when deriving the shell tool's per\-call timeout cap. A single shell call must never outlive the lease holder: without this cap a caller\-supplied \`timeout\` argument can exceed the lease TTL, the lease expires mid\-call, the next renewal fails, and a second acquirer reclaims the session and starts a concurrent turn. The margin stays well above the heartbeat interval \(TTL/3\) so the lease is renewed several times while a capped call runs, and above the shell tool's 30s default so ordinary calls are untouched.
+
+	const LeaseShellTimeoutMargin = 1 * time.Minute
+
 ## Variables
 
 <a name="ErrNoPath"></a>ErrNoPath is the sentinel error for a filesystem call that requires an explicit path argument and received none, on a tool that does NOT fall back to the session working directory \(read\_file, write\_file, delete\_file, file\_edit\). The session may well have a working directory; the caller simply omitted the argument.
@@ -222,6 +229,13 @@ ContextWithAutonomous marks the context as AUTONOMOUS execution: a job\-driven, 
 	func ContextWithConversation(ctx context.Context, conv any) context.Context
 
 ContextWithConversation returns a new context carrying the calling loop's live conversation \(an \`any\`\-boxed \*agent.Conversation\). A nil value stores nothing.
+
+<a name="ContextWithLeaseTimeoutCap"></a>
+## func ContextWithLeaseTimeoutCap
+
+	func ContextWithLeaseTimeoutCap(ctx context.Context, cap time.Duration) context.Context
+
+ContextWithLeaseTimeoutCap stamps ctx with the per\-turn shell\-timeout cap. A non\-positive cap stores nothing, so turns carrying no lease keep today's uncapped behavior byte\-identically.
 
 <a name="ContextWithNetworkClass"></a>
 ## func ContextWithNetworkClass
@@ -301,6 +315,20 @@ HasRetryPolicy reports whether toolName has an EXPLICIT entry in the registry re
 IsNoWorkingDir reports whether err is, or wraps, ErrNoWorkingDir. This is the detection surface for callers that want to surface a "bind a working directory" hint \(or a distinct user\-language message\) instead of a generic tool failure.
 
 STATUS \(deadcode wave\-3\): available\-but\-unused API surface — zero production callers \(tests only\). The sentinel\-detection contract \(internal/agent/AGENTS.md\) names this as how a CLIENT should detect the unbound\-session refusal, but the TUI/GUI surfaces render the sentinel's message text verbatim today and no RPC/comm layer special\-cases it. First caller \(a client binding hint, a WS event classifier case, etc.\) should keep errors.Is\-compatible semantics.
+
+<a name="LeaseShellTimeoutCap"></a>
+## func LeaseShellTimeoutCap
+
+	func LeaseShellTimeoutCap(ttl time.Duration) time.Duration
+
+LeaseShellTimeoutCap derives the per\-call shell timeout ceiling for a turn holding a lease of ttl. A ttl that does not exceed the safety margin yields no cap \(0\), which the shell tool treats as "no ceiling" \(legacy behavior\).
+
+<a name="LeaseTimeoutCapFromContext"></a>
+## func LeaseTimeoutCapFromContext
+
+	func LeaseTimeoutCapFromContext(ctx context.Context) time.Duration
+
+LeaseTimeoutCapFromContext returns the shell\-timeout cap stamped for this tool call, or 0 when no lease is held \(no cap\).
 
 <a name="NetworkClassFromContext"></a>
 ## func NetworkClassFromContext
