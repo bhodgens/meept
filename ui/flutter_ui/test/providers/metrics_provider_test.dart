@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/providers/metrics_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
@@ -16,6 +17,37 @@ import 'package:meept_ui/models/api_models.dart';
 /// paths against a real (failing) client.
 class _FailingSdkClient extends SdkApiClient {
   _FailingSdkClient() : super(host: 'localhost', port: 12345);
+}
+
+/// Holds every live-metrics fetch open until the test resolves it, so a
+/// second poll tick lands while the first request is still unresolved — the
+/// single-flight pin for delta-audit D-4.
+class _HoldingSdkClient extends SdkApiClient {
+  _HoldingSdkClient() : super(host: 'localhost', port: 12345);
+
+  int liveMetricsCalls = 0;
+  final List<Completer<Map<String, dynamic>>> held = [];
+
+  @override
+  Future<Map<String, dynamic>> getLiveMetrics() {
+    liveMetricsCalls++;
+    final c = Completer<Map<String, dynamic>>();
+    held.add(c);
+    return c.future;
+  }
+
+  // The review fetches are separate endpoints; they stay unresolved too so
+  // they never resolve the metrics latch indirectly.
+  @override
+  Future<Map<String, dynamic>> getReviewMetrics({
+    String window = '30d',
+    String groupBy = 'model',
+  }) => Completer<Map<String, dynamic>>().future;
+
+  @override
+  Future<List<ReviewBreakdownRow>> getReviewBreakdown({
+    String window = '30d',
+  }) => Completer<List<ReviewBreakdownRow>>().future;
 }
 
 class _TestWebSocket extends WebSocketService {
@@ -85,6 +117,52 @@ void main() {
       }
 
       expect(notifier.state.error, isNotNull);
+    });
+
+    test('a 10s poll tick landing on an unresolved fetch is dropped '
+        '(single-flight, delta-audit D-4)', () {
+      fakeAsync((async) {
+        final client = _HoldingSdkClient();
+        final notifier = MetricsNotifier(
+          sdkClient: client,
+          websocket: _TestWebSocket(), // disconnected -> 10s poll armed
+        );
+        async.flushMicrotasks();
+        expect(client.liveMetricsCalls, 1, reason: 'initial fetch runs once');
+        expect(
+          notifier.isFetchInFlight,
+          isTrue,
+          reason: 'the held fetch must leave the latch engaged',
+        );
+
+        // Three poll windows with the request still open: every tick is
+        // dropped instead of stacking another GET (unguarded this is 4).
+        async.elapse(const Duration(seconds: 30));
+        async.flushMicrotasks();
+        expect(
+          client.liveMetricsCalls,
+          1,
+          reason: 'ticks must not stack while a fetch is unresolved',
+        );
+        expect(client.held, hasLength(1));
+
+        // Resolving reopens the latch: the next tick goes through.
+        client.held.single.complete(<String, dynamic>{
+          'timestamp': '2024-01-01T10:00:00Z',
+        });
+        async.flushMicrotasks();
+        expect(notifier.isFetchInFlight, isFalse);
+
+        async.elapse(const Duration(seconds: 10));
+        async.flushMicrotasks();
+        expect(
+          client.liveMetricsCalls,
+          2,
+          reason: 'the latch must reopen after the request resolves',
+        );
+
+        notifier.dispose();
+      });
     });
 
     test('disposes subscriptions', () {

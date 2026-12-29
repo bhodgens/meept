@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/poll_guard.dart';
 import '../models/api_models.dart';
 import '../services/sdk_client.dart';
 import 'providers.dart';
@@ -148,6 +149,17 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
   @visibleForTesting
   bool get isPollingActive => _pollTimer != null;
 
+  /// Single-flight latch for the live-metrics fetch (rl-polls / delta-audit
+  /// D-4): a poll tick that lands while the previous `getLiveMetrics` is
+  /// unresolved is DROPPED instead of stacking another request. `_active`
+  /// gates *visibility*, not overlap — with `receiveTimeout` at 5 min and a
+  /// 10s tick, an unguarded fetch stacks ~30 requests on one wedged socket.
+  final PollGuard _fetchGuard = PollGuard();
+
+  /// True while a live-metrics fetch is unresolved (test pin).
+  @visibleForTesting
+  bool get isFetchInFlight => _fetchGuard.inFlight;
+
   /// Pause/resume the poll timer and WS subscription. Deactivation keeps the
   /// last payload cached so re-entry paints immediately (issue #357: the
   /// provider is not autoDispose, so an unmounted panel must not keep polling
@@ -233,7 +245,14 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
     );
   }
 
+  /// One live-metrics fetch behind the single-flight latch: every caller
+  /// (init, the 10s fallback tick, [setActive], [refresh]) goes through here
+  /// so a stalled request can never be stacked on (delta-audit D-4).
   Future<void> _fetchMetrics() async {
+    await _fetchGuard.run(_fetchMetricsOnce);
+  }
+
+  Future<void> _fetchMetricsOnce() async {
     try {
       _checkMounted();
       final data = await sdkClient.getLiveMetrics();
