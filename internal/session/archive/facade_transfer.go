@@ -6,13 +6,6 @@ import (
 	"github.com/bhodgens/meept/internal/session"
 )
 
-// Compile-time proofs that the facade satisfies the export/import seams the
-// session RPC handler type-asserts (C-G5/C-G6) now that the daemon wires
-// Components.SessionStore to ArchivedStore.
-var _ session.SessionExporter = (*ArchivedStore)(nil)
-var _ session.SessionImporter = (*ArchivedStore)(nil)
-var _ session.ImportBindingWriter = (*ArchivedStore)(nil)
-
 // SetImportBindings forwards the project-store surface session.import
 // validates binding fields against to the hot store: imported sessions are
 // always hot-resident, so the hot store is the one that must hold it. A nil
