@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bhodgens/meept/internal/testhttp"
 )
 
 // --- Task 1: helpers -------------------------------------------------------
@@ -443,9 +445,21 @@ func (w *logWriter) Write(p []byte) (int, error) {
 
 // --- Start / Addr / lifecycle ----------------------------------------------
 
+// TestProxy_StartBindsLoopbackAndShutsDownCleanly pins bind + clean shutdown.
+//
+// The probe runs through a downstream stub, which is load-bearing: with no
+// rewriteTransport the proxy forwards to the request's own Host, and this
+// test's probe names the proxy's OWN listener, so the reverse proxy called
+// itself. That recursion has no bound — every hop opens a fresh loopback
+// connection — and was measured at 16,324 connections in ~2s, enough to park
+// the host's entire 16,384-port ephemeral range in TIME_WAIT (2*MSL = 30s) and
+// fail every other package that dials loopback (`connect: can't assign
+// requested address`). The one-hop stub keeps this test about lifecycle.
 func TestProxy_StartBindsLoopbackAndShutsDownCleanly(t *testing.T) {
 	b := newTestBroker(t)
+	stub := startStub(t, echoAuthHandler)
 	p := NewProxy(b, ProxyConfig{Enabled: true, Listen: "127.0.0.1:0"}, newDiscardLogger())
+	attachStub(t, p, stub.URL)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	addr, err := p.Start(ctx)
@@ -458,7 +472,15 @@ func TestProxy_StartBindsLoopbackAndShutsDownCleanly(t *testing.T) {
 	if p.Addr() != addr {
 		t.Fatalf("Addr() = %q, want %q", p.Addr(), addr)
 	}
-	resp, err := http.Get("http://" + addr + "/")
+	// One bounded client for the probe and the shutdown poll. A fresh
+	// http.Client per poll iteration abandons an idle connection each time,
+	// and the client-side close parks an ephemeral port for 2*MSL; the
+	// shared helper closes with RST (SO_LINGER 0) and retries a dial that
+	// only failed because the loopback range was momentarily full.
+	client := testhttp.Client(time.Second)
+	defer client.CloseIdleConnections()
+
+	resp, err := client.Get("http://" + addr + "/")
 	if err != nil {
 		t.Fatalf("probe failed: %v", err)
 	}
@@ -467,7 +489,6 @@ func TestProxy_StartBindsLoopbackAndShutsDownCleanly(t *testing.T) {
 	cancel()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		client := &http.Client{Timeout: 500 * time.Millisecond}
 		resp, err := client.Get("http://" + addr + "/")
 		if err != nil {
 			return // listener gone — clean shutdown, no leaked listener
