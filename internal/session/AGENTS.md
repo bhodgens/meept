@@ -144,3 +144,20 @@ applies the same user-description substitution to its event payload.
 Clients additionally re-check for an intervening rename before painting
 an async auto-name result (TUI generation counter + placeholder guard,
 GUI description-baseline guard).
+
+## Session collections routing (`session.collection.*`)
+
+Collections live in `collections*.go` (model + sentinels in `collections.go`,
+SQLite in `collections_sqlite.go`, memory in `collections_memory.go`); the RPC
+surface is `collections_handler.go` (handler map entries + dispatch-switch cases
+in `session.go`, proxied in `internal/rpc/proxy.go`). The seven topics
+`session.collection.{list,get,create,update,delete,add_member,remove_member}`
+answer `{collection}` / `{collection, members}` / `{collections}` envelopes and
+wrap store errors with `%w` so `ErrCollectionNotFound` / `ErrCollectionNameTaken`
+stay `errors.Is`-visible. The bus `BusMessage` carries no identity, so RPC
+`owner_id` is EXPLICIT only (`""` = all owners for list). HTTP routes live under
+`/api/v1/session-collections` (`internal/comm/http/collections_handlers.go`) and
+reach the store through `ServiceRegistry.SessionStore`; `IdentityFromContext`
+stamps ownership when present. Never store membership rows in the sessions table
+— `session_collection_members` is cleaned on `DeleteSession`/`Delete` and never
+deletes collections. Docs: `docs/workflows/session.md` "## Collections".
