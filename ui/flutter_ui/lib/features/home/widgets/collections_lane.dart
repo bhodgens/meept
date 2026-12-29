@@ -208,9 +208,19 @@ class _CollectionRow extends StatelessWidget {
   final String derivedState;
   final VoidCallback onTap;
 
+  String _countLabel(Collection collection) {
+    final sessions = collection.memberIds.length;
+    final sessionLabel = sessions == 1 ? '1 session' : '$sessions sessions';
+    final automations = collection.automationIds.length;
+    if (automations == 0) return sessionLabel;
+    final automationLabel = automations == 1
+        ? '1 automation'
+        : '$automations automations';
+    return '$sessionLabel · $automationLabel';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final count = collection.memberIds.length;
     return InkWell(
       key: ValueKey('collection-row-${collection.id}'),
       onTap: onTap,
@@ -229,33 +239,31 @@ class _CollectionRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
+            Text(
+              collection.name.toLowerCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                color: active ? palette.primary : palette.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Wrap(
+              spacing: 6,
+              runSpacing: 2,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: Text(
-                    collection.name.toLowerCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                      color: active ? palette.primary : palette.textPrimary,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
                 Text(
-                  count == 1 ? '1 session' : '$count sessions',
+                  derivedState,
+                  style: TextStyle(fontSize: 11, color: palette.textMuted),
+                ),
+                Text(
+                  _countLabel(collection),
                   style: TextStyle(fontSize: 11, color: palette.textMuted),
                 ),
               ],
-            ),
-            const SizedBox(height: 2),
-            Text(
-              derivedState,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, color: palette.textMuted),
             ),
           ],
         ),

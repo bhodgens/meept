@@ -227,8 +227,12 @@ class StubDaemon {
   final List<Map<String, dynamic>> _collections = [];
 
   /// Bodies received on POST /api/v1/session-collections, in call order
-  /// (`{name, description, session_ids}`).
+  /// (`{name, description, session_ids, automation_ids}`).
   final List<Map<String, dynamic>> _collectionCreateBodies = [];
+
+  /// Rows served by GET /api/v1/scheduler/jobs (`{jobs: [...], count: N}`).
+  /// Empty until a test scripts them.
+  List<Map<String, dynamic>> _schedulerJobs = const [];
 
   /// Bodies received on PATCH /api/v1/session-collections/{id}, in order
   /// (`{name?, description?}`).
@@ -441,11 +445,17 @@ class StubDaemon {
 
   /// Script the collections served by GET /api/v1/session-collections. Each
   /// row is a Collection map in the C4 wire shape (id, owner_id, name,
-  /// description, created_at, updated_at, member_ids).
+  /// description, created_at, updated_at, member_ids, automation_ids).
   void enqueueCollections(List<Map<String, dynamic>> collections) {
     _collections
       ..clear()
       ..addAll(collections);
+  }
+
+  /// Script the scheduler jobs served by GET /api/v1/scheduler/jobs
+  /// (`{jobs: [...], count: N}`). Each row is a scheduler job view map.
+  void enqueueSchedulerJobs(List<Map<String, dynamic>> jobs) {
+    _schedulerJobs = List.of(jobs);
   }
 
   /// Script the raw meept.json5 text served by GET /api/v1/config/main.
@@ -722,13 +732,21 @@ class StubDaemon {
         // handleProjectStatus writes project.ProjectStatus verbatim.
         return _writeJson(req, 200, status);
       }
+      if (req.method == 'GET' && path == '/api/v1/scheduler/jobs') {
+        // handleSchedulerJobs: {jobs: [...], count: N}.
+        return _writeJson(req, 200, {
+          'jobs': _schedulerJobs,
+          'count': _schedulerJobs.length,
+        });
+      }
       if (req.method == 'GET' && path == '/api/v1/session-collections') {
         // handleSessionCollectionList (C4): {"collections": [Collection]}.
         return _writeJson(req, 200, {'collections': _collections});
       }
       if (req.method == 'POST' && path == '/api/v1/session-collections') {
-        // handleSessionCollectionCreate (C4): body {name, description,
-        // session_ids} -> 201 Collection. 400 empty name, 409 duplicate name.
+        // handleSessionCollectionCreate (C4 + gh-541): body {name,
+        // description, session_ids, automation_ids} -> 201 Collection.
+        // 400 empty name, 409 duplicate name.
         final body = await _readJsonBody(req);
         _collectionCreateBodies.add(body);
         final name = '${body['name'] ?? ''}'.trim();
@@ -744,11 +762,16 @@ class StubDaemon {
         final memberIds = rawIds is List
             ? rawIds.map((e) => '$e').toList(growable: false)
             : const <String>[];
+        final rawAutomationIds = body['automation_ids'];
+        final automationIds = rawAutomationIds is List
+            ? rawAutomationIds.map((e) => '$e').toList(growable: false)
+            : const <String>[];
         final created = _stubCollection(
           'coll-${_collections.length + 1}',
           name,
           '${body['description'] ?? ''}',
           memberIds,
+          automationIds: automationIds,
         );
         _collections.add(created);
         return _writeJson(req, 201, created);
@@ -953,8 +976,9 @@ class StubDaemon {
     String id,
     String name,
     String description,
-    List<String> memberIds,
-  ) => <String, dynamic>{
+    List<String> memberIds, {
+    List<String> automationIds = const <String>[],
+  }) => <String, dynamic>{
     'id': id,
     'owner_id': '',
     'name': name,
@@ -962,6 +986,7 @@ class StubDaemon {
     'created_at': '2026-12-29T00:00:00Z',
     'updated_at': '2026-12-29T00:00:00Z',
     'member_ids': List<String>.of(memberIds),
+    'automation_ids': List<String>.of(automationIds),
   };
 
   /// The live collection row for [id], or null when absent (404 path).

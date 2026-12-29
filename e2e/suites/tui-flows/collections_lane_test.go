@@ -134,4 +134,121 @@ func TestCollectionsLane(t *testing.T) {
 			t.Errorf("gh#540: esc left the sessions/collections view:\n%s", view)
 		}
 	})
+
+	// gh#541: the new-collection dialog's automations tab lists scheduler
+	// jobs (scheduler.list_jobs), `space` selects one, and submit carries
+	// automation_ids on session.collection.create.
+	t.Run("automations tab selects a job and submits automation_ids", func(t *testing.T) {
+		// Seed one scheduler job over the RPC surface.
+		addRes := rpc.CallResult("scheduler.add_job", map[string]any{
+			"id":           "job-coll-automations",
+			"name":         "nightly digest",
+			"type":         "shell",
+			"schedule":     "* * * * *",
+			"enabled":      true,
+			"shell_config": map[string]any{"command": "true"},
+		})
+		jobID, _ := addRes["job_id"].(string)
+		if jobID == "" {
+			t.Fatalf("scheduler.add_job returned no job_id: %v", addRes)
+		}
+
+		// First pass: open the dialog, focus the picker tabs row (name ->
+		// description -> search -> tabs via tab), toggle to automations with
+		// space, and assert the job name renders.
+		hp := startTUIAgainst(t, stack)
+		settleAsync()
+		hp.sendKey("ctrl+x")
+		hp.settle()
+		hp.sendKey("s")
+		settleAsync()
+		hp.settle()
+		hp.sendKey("c")
+		settleAsync()
+		hp.settle()
+		hp.sendKey("+")
+		settleAsync()
+		hp.settle()
+		hp.sendKey("tab")
+		hp.settle()
+		hp.sendKey("tab")
+		hp.settle()
+		hp.sendKey("tab")
+		hp.settle()
+		hp.sendKey(" ")
+		hp.settle()
+		view := hp.finish().View().Content
+		lower := strings.ToLower(view)
+		if !strings.Contains(lower, "automations") {
+			t.Errorf("gh#541: dialog does not render the automations tab:\n%s", view)
+		}
+		if !strings.Contains(lower, "nightly digest") {
+			t.Errorf("gh#541: automations tab does not render scheduler job `nightly digest`:\n%s", view)
+		}
+
+		// Second pass: select the job with space and submit; the created
+		// collection carries the job id in automation_ids.
+		hp = startTUIAgainst(t, stack)
+		settleAsync()
+		hp.sendKey("ctrl+x")
+		hp.settle()
+		hp.sendKey("s")
+		settleAsync()
+		hp.settle()
+		hp.sendKey("c")
+		settleAsync()
+		hp.settle()
+		hp.sendKey("+")
+		settleAsync()
+		hp.settle()
+		hp.typeText("automations work")
+		hp.settle()
+		hp.sendKey("tab")
+		hp.settle()
+		hp.sendKey("tab")
+		hp.settle()
+		hp.sendKey("tab")
+		hp.settle()
+		hp.sendKey(" ")
+		hp.settle()
+		hp.sendKey("tab")
+		hp.settle()
+		// Narrow the active source to the seeded job, then select it.
+		hp.typeText("nightly")
+		hp.settle()
+		hp.sendKey(" ")
+		hp.settle()
+		hp.sendKey("enter")
+		settleAsync()
+		hp.settle()
+		hp.finish()
+
+		listRes := rpc.CallResult("session.collection.list", map[string]any{})
+		cols, _ := listRes["collections"].([]any)
+		var found map[string]any
+		for _, raw := range cols {
+			col, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			if name, _ := col["name"].(string); name == "automations work" {
+				found = col
+				break
+			}
+		}
+		if found == nil {
+			t.Fatalf("gh#541: session.collection.create did not create `automations work`: %v", listRes)
+		}
+		ids, _ := found["automation_ids"].([]any)
+		hasJob := false
+		for _, raw := range ids {
+			if id, _ := raw.(string); id == jobID {
+				hasJob = true
+				break
+			}
+		}
+		if !hasJob {
+			t.Fatalf("gh#541: created collection automation_ids = %v, want job id %s", found["automation_ids"], jobID)
+		}
+	})
 }

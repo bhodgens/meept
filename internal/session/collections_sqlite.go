@@ -37,6 +37,17 @@ CREATE TABLE IF NOT EXISTS session_collection_members (
 );
 
 CREATE INDEX IF NOT EXISTS idx_session_collection_members_session ON session_collection_members(session_id);
+
+CREATE TABLE IF NOT EXISTS session_collection_automations (
+	collection_id TEXT NOT NULL REFERENCES session_collections(id) ON DELETE CASCADE,
+	automation_id TEXT NOT NULL,
+	position      INTEGER NOT NULL DEFAULT 0,
+	added_at      TEXT NOT NULL,
+	added_by      TEXT NOT NULL DEFAULT '',
+	UNIQUE(collection_id, automation_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_session_collection_automations_automation ON session_collection_automations(automation_id);
 `
 
 // sqlQueryer is the subset of *sql.DB / *sql.Tx used by the collection read
@@ -79,7 +90,30 @@ func collectionMemberIDsQuery(q sqlQueryer, collectionID string) ([]string, erro
 	return ids, nil
 }
 
-// collectionByIDQuery loads one collection with its ordered MemberIDs.
+// collectionAutomationIDsQuery returns the ordered automation member ids for
+// one collection (position ASC, added_at ASC, automation_id ASC).
+func collectionAutomationIDsQuery(q sqlQueryer, collectionID string) ([]string, error) {
+	rows, err := q.Query(`SELECT automation_id FROM session_collection_automations WHERE collection_id = ? ORDER BY position ASC, added_at ASC, automation_id ASC`, collectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make([]string, 0)
+	for rows.Next() {
+		var automationID string
+		if err := rows.Scan(&automationID); err != nil {
+			return nil, err
+		}
+		ids = append(ids, automationID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
+// collectionByIDQuery loads one collection with its ordered MemberIDs and
+// AutomationIDs.
 func collectionByIDQuery(q sqlQueryer, collectionID string) (*Collection, error) {
 	var c Collection
 	err := q.QueryRow(`SELECT id, owner_id, name, description, created_at, updated_at FROM session_collections WHERE id = ?`, collectionID).
@@ -95,6 +129,11 @@ func collectionByIDQuery(q sqlQueryer, collectionID string) (*Collection, error)
 		return nil, err
 	}
 	c.MemberIDs = ids
+	automationIDs, err := collectionAutomationIDsQuery(q, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	c.AutomationIDs = automationIDs
 	return &c, nil
 }
 
@@ -114,6 +153,7 @@ func (s *SQLiteStore) CreateCollection(ctx context.Context, p CollectionCreatePa
 	}
 	now := migrate.IsoTime(time.Now())
 	memberIDs := normalizeCollectionMemberIDs(p.MemberIDs)
+	automationIDs := normalizeCollectionAutomationIDs(p.AutomationIDs)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -158,18 +198,28 @@ func (s *SQLiteStore) CreateCollection(ctx context.Context, p CollectionCreatePa
 		}
 	}
 
+	for i, automationID := range automationIDs {
+		if _, err := tx.Exec( //nolint:mutexio // mutex serializes sqlite connection access
+			`INSERT INTO session_collection_automations (collection_id, automation_id, position, added_at, added_by) VALUES (?, ?, ?, ?, ?)`,
+			id, automationID, i, now, p.AddedBy,
+		); err != nil {
+			return nil, fmt.Errorf("create collection: insert automation %s: %w", automationID, err)
+		}
+	}
+
 	if err := tx.Commit(); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
 		return nil, fmt.Errorf("create collection: commit: %w", err)
 	}
 
 	return &Collection{
-		ID:          id,
-		OwnerID:     p.OwnerID,
-		Name:        name,
-		Description: p.Description,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		MemberIDs:   memberIDs,
+		ID:            id,
+		OwnerID:       p.OwnerID,
+		Name:          name,
+		Description:   p.Description,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+		MemberIDs:     memberIDs,
+		AutomationIDs: automationIDs,
 	}, nil
 }
 
@@ -258,6 +308,9 @@ func (s *SQLiteStore) DeleteCollection(ctx context.Context, id string) error {
 	if _, err := tx.Exec(`DELETE FROM session_collection_members WHERE collection_id = ?`, id); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
 		return fmt.Errorf("delete collection: members: %w", err)
 	}
+	if _, err := tx.Exec(`DELETE FROM session_collection_automations WHERE collection_id = ?`, id); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
+		return fmt.Errorf("delete collection: automations: %w", err)
+	}
 	res, err := tx.Exec(`DELETE FROM session_collections WHERE id = ?`, id) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return fmt.Errorf("delete collection: delete: %w", err)
@@ -335,6 +388,11 @@ func (s *SQLiteStore) ListCollections(ctx context.Context, ownerID string) ([]*C
 			return nil, fmt.Errorf("list collections: members for %s: %w", c.ID, err)
 		}
 		c.MemberIDs = ids
+		automationIDs, err := collectionAutomationIDsQuery(s.db, c.ID)
+		if err != nil {
+			return nil, fmt.Errorf("list collections: automations for %s: %w", c.ID, err)
+		}
+		c.AutomationIDs = automationIDs
 	}
 	return out, nil
 }
@@ -522,6 +580,166 @@ func (s *SQLiteStore) ListCollectionMembers(ctx context.Context, collectionID st
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list collection members: rows: %w", err)
+	}
+	return out, nil
+}
+
+// AddCollectionAutomation adds an automation to a collection. It is idempotent:
+// an existing pair is a no-op with its position unchanged. A new member gets
+// position = max(position)+1. Empty automation ids are rejected; unknown
+// collections return ErrCollectionNotFound.
+func (s *SQLiteStore) AddCollectionAutomation(ctx context.Context, collectionID, automationID, addedBy string) (*Collection, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("add collection automation: %w", err)
+	}
+	if strings.TrimSpace(automationID) == "" {
+		return nil, fmt.Errorf("add collection automation: automation id must not be empty")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin() //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		return nil, fmt.Errorf("add collection automation: begin: %w", err)
+	}
+	defer func() {
+		if rErr := tx.Rollback(); rErr != nil && !errors.Is(rErr, sql.ErrTxDone) { //nolint:mutexio // mutex serializes sqlite connection access; rollback bound to protected conn
+			s.logger.Warn("add collection automation rollback failed", "error", rErr)
+		}
+	}()
+
+	var one int
+	err = tx.QueryRow(`SELECT 1 FROM session_collections WHERE id = ?`, collectionID).Scan(&one) //nolint:mutexio // mutex serializes sqlite connection access
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrCollectionNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("add collection automation: collection lookup: %w", err)
+	}
+
+	var existing int
+	err = tx.QueryRow(`SELECT 1 FROM session_collection_automations WHERE collection_id = ? AND automation_id = ?`, collectionID, automationID).Scan(&existing) //nolint:mutexio // mutex serializes sqlite connection access
+	alreadyMember := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("add collection automation: membership lookup: %w", err)
+	}
+
+	if !alreadyMember {
+		var maxPosition int
+		if err := tx.QueryRow(`SELECT COALESCE(MAX(position), -1) FROM session_collection_automations WHERE collection_id = ?`, collectionID).Scan(&maxPosition); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
+			return nil, fmt.Errorf("add collection automation: max position: %w", err)
+		}
+		now := migrate.IsoTime(time.Now())
+		if _, err := tx.Exec( //nolint:mutexio // mutex serializes sqlite connection access
+			`INSERT INTO session_collection_automations (collection_id, automation_id, position, added_at, added_by) VALUES (?, ?, ?, ?, ?)`,
+			collectionID, automationID, maxPosition+1, now, addedBy,
+		); err != nil {
+			// A concurrent duplicate (unique pair) is idempotent.
+			if !strings.Contains(err.Error(), "UNIQUE constraint failed") {
+				return nil, fmt.Errorf("add collection automation: insert: %w", err)
+			}
+		}
+	}
+
+	updated, err := collectionByIDQuery(tx, collectionID)
+	if err != nil {
+		if errors.Is(err, ErrCollectionNotFound) {
+			return nil, ErrCollectionNotFound
+		}
+		return nil, fmt.Errorf("add collection automation: reload: %w", err)
+	}
+	if err := tx.Commit(); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
+		return nil, fmt.Errorf("add collection automation: commit: %w", err)
+	}
+	return updated, nil
+}
+
+// RemoveCollectionAutomation removes an automation from a collection. It is
+// idempotent: a missing pair is a no-op returning the current collection.
+func (s *SQLiteStore) RemoveCollectionAutomation(ctx context.Context, collectionID, automationID string) (*Collection, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("remove collection automation: %w", err)
+	}
+	if strings.TrimSpace(automationID) == "" {
+		return nil, fmt.Errorf("remove collection automation: automation id must not be empty")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin() //nolint:mutexio // mutex serializes sqlite connection access
+	if err != nil {
+		return nil, fmt.Errorf("remove collection automation: begin: %w", err)
+	}
+	defer func() {
+		if rErr := tx.Rollback(); rErr != nil && !errors.Is(rErr, sql.ErrTxDone) { //nolint:mutexio // mutex serializes sqlite connection access; rollback bound to protected conn
+			s.logger.Warn("remove collection automation rollback failed", "error", rErr)
+		}
+	}()
+
+	var one int
+	err = tx.QueryRow(`SELECT 1 FROM session_collections WHERE id = ?`, collectionID).Scan(&one) //nolint:mutexio // mutex serializes sqlite connection access
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrCollectionNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("remove collection automation: collection lookup: %w", err)
+	}
+
+	if _, err := tx.Exec(`DELETE FROM session_collection_automations WHERE collection_id = ? AND automation_id = ?`, collectionID, automationID); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
+		return nil, fmt.Errorf("remove collection automation: delete: %w", err)
+	}
+
+	updated, err := collectionByIDQuery(tx, collectionID)
+	if err != nil {
+		return nil, fmt.Errorf("remove collection automation: reload: %w", err)
+	}
+	if err := tx.Commit(); err != nil { //nolint:mutexio // mutex serializes sqlite connection access
+		return nil, fmt.Errorf("remove collection automation: commit: %w", err)
+	}
+	return updated, nil
+}
+
+// ListCollectionAutomations returns one collection's automation members ordered
+// by position ASC, added_at ASC, automation_id ASC. Unknown collection ids
+// return ErrCollectionNotFound.
+func (s *SQLiteStore) ListCollectionAutomations(ctx context.Context, collectionID string) ([]CollectionAutomation, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("list collection automations: %w", err)
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var one int
+	err := s.db.QueryRow(`SELECT 1 FROM session_collections WHERE id = ?`, collectionID).Scan(&one) //nolint:mutexio // mutex serializes sqlite connection access
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrCollectionNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list collection automations: collection lookup: %w", err)
+	}
+
+	rows, err := s.db.Query( //nolint:mutexio // mutex serializes sqlite connection access
+		`SELECT collection_id, automation_id, position, added_at, added_by FROM session_collection_automations WHERE collection_id = ? ORDER BY position ASC, added_at ASC, automation_id ASC`,
+		collectionID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list collection automations: query: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]CollectionAutomation, 0)
+	for rows.Next() {
+		var a CollectionAutomation
+		if err := rows.Scan(&a.CollectionID, &a.AutomationID, &a.Position, &a.AddedAt, &a.AddedBy); err != nil {
+			return nil, fmt.Errorf("list collection automations: scan: %w", err)
+		}
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list collection automations: rows: %w", err)
 	}
 	return out, nil
 }

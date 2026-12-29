@@ -461,12 +461,14 @@ class SessionNotifier extends StateNotifier<SessionState> {
     required String name,
     String description = '',
     List<String> sessionIds = const <String>[],
+    List<String> automationIds = const <String>[],
   }) async {
     try {
       final created = await sdkClient.createCollection(
         name: name,
         description: description,
         sessionIds: sessionIds,
+        automationIds: automationIds,
       );
       if (!mounted) return created;
       state = state.copyWith(

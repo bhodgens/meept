@@ -24,11 +24,15 @@ import (
 )
 
 var surfCollectionKeys = []string{
-	"id", "name", "description", "owner_id", "created_at", "updated_at", "member_ids",
+	"id", "name", "description", "owner_id", "created_at", "updated_at", "member_ids", "automation_ids",
 }
 
 var surfMemberKeys = []string{
 	"collection_id", "session_id", "position", "note", "added_at", "added_by",
+}
+
+var surfAutomationKeys = []string{
+	"collection_id", "automation_id", "position", "added_at", "added_by",
 }
 
 func surfHTTPClient() *http.Client {
@@ -147,6 +151,29 @@ func surfAssertCollection(t *testing.T, what string, obj map[string]any) {
 	if _, ok := obj["member_ids"].([]any); !ok {
 		t.Errorf("%s member_ids is not an array: %v", what, obj["member_ids"])
 	}
+	if _, ok := obj["automation_ids"].([]any); !ok {
+		t.Errorf("%s automation_ids is not an array: %v", what, obj["automation_ids"])
+	}
+}
+
+func surfAssertAutomation(t *testing.T, what string, obj map[string]any, collectionID string) {
+	t.Helper()
+	surfAssertExactKeys(t, what, obj, surfAutomationKeys...)
+	if obj["collection_id"] != collectionID {
+		t.Errorf("%s collection_id = %v, want %s", what, obj["collection_id"], collectionID)
+	}
+	if id, _ := obj["automation_id"].(string); id == "" {
+		t.Errorf("%s automation_id is empty: %v", what, obj["automation_id"])
+	}
+	if _, ok := obj["position"].(float64); !ok {
+		t.Errorf("%s position is not a number: %v", what, obj["position"])
+	}
+	if addedAt, _ := obj["added_at"].(string); addedAt == "" {
+		t.Errorf("%s added_at is empty", what)
+	}
+	if _, ok := obj["added_by"].(string); !ok {
+		t.Errorf("%s added_by is not a string: %v", what, obj["added_by"])
+	}
 }
 
 func TestCollectionSurfaces(t *testing.T) {
@@ -159,9 +186,10 @@ func TestCollectionSurfaces(t *testing.T) {
 	// --- RPC arm (F7) ---
 
 	createRes := rpc.CallResult("session.collection.create", map[string]any{
-		"name":        "work",
-		"description": "work sessions",
-		"session_ids": []string{sidA, sidB},
+		"name":           "work",
+		"description":    "work sessions",
+		"session_ids":    []string{sidA, sidB},
+		"automation_ids": []string{"auto-rpc-1"},
 	})
 	collectionAny, ok := createRes["collection"].(map[string]any)
 	if !ok {
@@ -178,6 +206,9 @@ func TestCollectionSurfaces(t *testing.T) {
 	memberIDs := surfJSONStrings(t, "create member_ids", collectionAny["member_ids"])
 	if strings.Join(memberIDs, ",") != strings.Join([]string{sidA, sidB}, ",") {
 		t.Errorf("create member_ids = %v, want [%s %s] (in order)", memberIDs, sidA, sidB)
+	}
+	if autoIDs := surfJSONStrings(t, "create automation_ids", collectionAny["automation_ids"]); strings.Join(autoIDs, ",") != "auto-rpc-1" {
+		t.Errorf("create automation_ids = %v, want [auto-rpc-1]", autoIDs)
 	}
 
 	// Duplicate name over RPC returns an error envelope.
@@ -208,7 +239,7 @@ func TestCollectionSurfaces(t *testing.T) {
 
 	// get
 	getRes := rpc.CallResult("session.collection.get", map[string]any{"collection_id": collectionID})
-	surfAssertExactKeys(t, "session.collection.get result", getRes, "collection", "members")
+	surfAssertExactKeys(t, "session.collection.get result", getRes, "collection", "members", "automations")
 	gotColl, ok := getRes["collection"].(map[string]any)
 	if !ok {
 		t.Fatalf("session.collection.get collection is not an object: %v", getRes)
@@ -248,6 +279,24 @@ func TestCollectionSurfaces(t *testing.T) {
 	}
 	if ids := surfJSONStrings(t, "get member_ids", gotColl["member_ids"]); strings.Join(ids, ",") != strings.Join([]string{sidA, sidB}, ",") {
 		t.Errorf("get member_ids = %v, want [%s %s]", ids, sidA, sidB)
+	}
+	automationRows, ok := getRes["automations"].([]any)
+	if !ok {
+		t.Fatalf("session.collection.get automations is not an array: %v", getRes)
+	}
+	if len(automationRows) != 1 {
+		t.Fatalf("session.collection.get automations len = %d, want 1: %v", len(automationRows), automationRows)
+	}
+	autoRow, ok := automationRows[0].(map[string]any)
+	if !ok {
+		t.Fatalf("automation[0] is not an object: %v", automationRows[0])
+	}
+	surfAssertAutomation(t, "CollectionAutomation (rpc get)", autoRow, collectionID)
+	if autoRow["automation_id"] != "auto-rpc-1" {
+		t.Errorf("automation[0] automation_id = %v, want auto-rpc-1", autoRow["automation_id"])
+	}
+	if autoIDs := surfJSONStrings(t, "get automation_ids", gotColl["automation_ids"]); strings.Join(autoIDs, ",") != "auto-rpc-1" {
+		t.Errorf("get automation_ids = %v, want [auto-rpc-1]", autoIDs)
 	}
 
 	// Unknown id -> error mentioning not found.
@@ -310,6 +359,57 @@ func TestCollectionSurfaces(t *testing.T) {
 		t.Errorf("remove_member member_ids = %v, still contains %s", ids, sidC)
 	}
 
+	// add/remove automation member over RPC (gh#541).
+	addAutoRes := rpc.CallResult("session.collection.add_member", map[string]any{
+		"collection_id": collectionID,
+		"automation_id": "auto-rpc-2",
+	})
+	addAutoColl, ok := addAutoRes["collection"].(map[string]any)
+	if !ok {
+		t.Fatalf("session.collection.add_member(automation) result = %v, want {collection: Collection}", addAutoRes)
+	}
+	surfAssertCollection(t, "Collection (rpc add automation)", addAutoColl)
+	addAutoIDs := surfJSONStrings(t, "add_member automation_ids", addAutoColl["automation_ids"])
+	if strings.Join(addAutoIDs, ",") != "auto-rpc-1,auto-rpc-2" {
+		t.Errorf("add_member automation_ids = %v, want [auto-rpc-1 auto-rpc-2]", addAutoIDs)
+	}
+	// Both session_id and automation_id -> error.
+	bothRes := rpc.CallError("session.collection.add_member", map[string]any{
+		"collection_id": collectionID,
+		"session_id":    sidC,
+		"automation_id": "auto-rpc-both",
+	})
+	if bothRes["error"] == nil {
+		t.Errorf("add_member with session_id+automation_id returned no error: %v", bothRes)
+	}
+	// Neither -> error.
+	neitherRes := rpc.CallError("session.collection.add_member", map[string]any{
+		"collection_id": collectionID,
+	})
+	if neitherRes["error"] == nil {
+		t.Errorf("add_member with neither id returned no error: %v", neitherRes)
+	}
+	rmAutoRes := rpc.CallResult("session.collection.remove_member", map[string]any{
+		"collection_id": collectionID,
+		"automation_id": "auto-rpc-2",
+	})
+	rmAutoColl, ok := rmAutoRes["collection"].(map[string]any)
+	if !ok {
+		t.Fatalf("session.collection.remove_member(automation) result = %v, want {collection: Collection}", rmAutoRes)
+	}
+	surfAssertCollection(t, "Collection (rpc remove automation)", rmAutoColl)
+	if ids := surfJSONStrings(t, "remove_member automation_ids", rmAutoColl["automation_ids"]); strings.Join(ids, ",") != "auto-rpc-1" {
+		t.Errorf("remove_member automation_ids = %v, want [auto-rpc-1]", ids)
+	}
+	bothRmRes := rpc.CallError("session.collection.remove_member", map[string]any{
+		"collection_id": collectionID,
+		"session_id":    sidC,
+		"automation_id": "auto-rpc-1",
+	})
+	if bothRmRes["error"] == nil {
+		t.Errorf("remove_member with session_id+automation_id returned no error: %v", bothRmRes)
+	}
+
 	// delete (RPC) on a throwaway collection -> {}
 	delTargetRes := rpc.CallResult("session.collection.create", map[string]any{"name": "rpc-delete-target"})
 	delTarget, ok := delTargetRes["collection"].(map[string]any)
@@ -344,9 +444,10 @@ func TestCollectionSurfaces(t *testing.T) {
 	// --- HTTP arm (F8) ---
 
 	status, created, raw := surfDo(t, s, http.MethodPost, "/api/v1/session-collections", map[string]any{
-		"name":        "http-coll",
-		"description": "via http",
-		"session_ids": []string{sidA},
+		"name":           "http-coll",
+		"description":    "via http",
+		"session_ids":    []string{sidA},
+		"automation_ids": []string{"auto-http-1"},
 	})
 	if status != http.StatusCreated {
 		t.Fatalf("POST /api/v1/session-collections = %d, want 201: %s", status, raw)
@@ -358,6 +459,9 @@ func TestCollectionSurfaces(t *testing.T) {
 	}
 	if ids := surfJSONStrings(t, "http create member_ids", created["member_ids"]); !surfContainsString(ids, sidA) {
 		t.Errorf("http create member_ids = %v, missing %s", ids, sidA)
+	}
+	if ids := surfJSONStrings(t, "http create automation_ids", created["automation_ids"]); strings.Join(ids, ",") != "auto-http-1" {
+		t.Errorf("http create automation_ids = %v, want [auto-http-1]", ids)
 	}
 
 	// GET list
@@ -385,7 +489,7 @@ func TestCollectionSurfaces(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/v1/session-collections/%s = %d, want 200: %s", httpID, status, raw)
 	}
-	surfAssertExactKeys(t, "http get result", getBody, "collection", "members")
+	surfAssertExactKeys(t, "http get result", getBody, "collection", "members", "automations")
 	httpColl, ok := getBody["collection"].(map[string]any)
 	if !ok {
 		t.Fatalf("http get collection is not an object: %v", getBody)
@@ -394,6 +498,18 @@ func TestCollectionSurfaces(t *testing.T) {
 	httpMembers, ok := getBody["members"].([]any)
 	if !ok || len(httpMembers) != 1 {
 		t.Fatalf("http get members = %v, want 1 member (%s)", getBody["members"], sidA)
+	}
+	httpAutomations, ok := getBody["automations"].([]any)
+	if !ok || len(httpAutomations) != 1 {
+		t.Fatalf("http get automations = %v, want 1 automation (auto-http-1)", getBody["automations"])
+	}
+	httpAutoRow, ok := httpAutomations[0].(map[string]any)
+	if !ok {
+		t.Fatalf("http get automation is not an object: %v", httpAutomations[0])
+	}
+	surfAssertAutomation(t, "CollectionAutomation (http get)", httpAutoRow, httpID)
+	if httpAutoRow["automation_id"] != "auto-http-1" {
+		t.Errorf("http automation automation_id = %v, want auto-http-1", httpAutoRow["automation_id"])
 	}
 	memberRow, ok := httpMembers[0].(map[string]any)
 	if !ok {
@@ -443,6 +559,35 @@ func TestCollectionSurfaces(t *testing.T) {
 	surfAssertCollection(t, "Collection (http remove member)", rmBody)
 	if ids := surfJSONStrings(t, "http remove member member_ids", rmBody["member_ids"]); surfContainsString(ids, sidC) {
 		t.Errorf("http remove member member_ids = %v, still contains %s", ids, sidC)
+	}
+
+	// Add automation member over HTTP (gh#541).
+	status, addAutoBody, raw := surfDo(t, s, http.MethodPost, "/api/v1/session-collections/"+httpID+"/members", map[string]any{
+		"automation_id": "auto-http-2",
+	})
+	if status != http.StatusOK && status != http.StatusCreated {
+		t.Fatalf("POST /api/v1/session-collections/%s/members (automation) = %d, want 200/201: %s", httpID, status, raw)
+	}
+	surfAssertCollection(t, "Collection (http add automation)", addAutoBody)
+	if ids := surfJSONStrings(t, "http add automation automation_ids", addAutoBody["automation_ids"]); strings.Join(ids, ",") != "auto-http-1,auto-http-2" {
+		t.Errorf("http add automation automation_ids = %v, want [auto-http-1 auto-http-2]", ids)
+	}
+	// Both session_id and automation_id -> 400.
+	status, _, raw = surfDo(t, s, http.MethodPost, "/api/v1/session-collections/"+httpID+"/members", map[string]any{
+		"session_id":    sidC,
+		"automation_id": "auto-http-both",
+	})
+	if status != http.StatusBadRequest {
+		t.Errorf("POST member with session_id+automation_id = %d, want 400: %s", status, raw)
+	}
+	// Delete automation member with ?kind=automation.
+	status, rmAutoBody, raw := surfDo(t, s, http.MethodDelete, "/api/v1/session-collections/"+httpID+"/members/auto-http-2?kind=automation", nil)
+	if status != http.StatusOK {
+		t.Fatalf("DELETE /api/v1/session-collections/%s/members/auto-http-2?kind=automation = %d, want 200: %s", httpID, status, raw)
+	}
+	surfAssertCollection(t, "Collection (http remove automation)", rmAutoBody)
+	if ids := surfJSONStrings(t, "http remove automation automation_ids", rmAutoBody["automation_ids"]); strings.Join(ids, ",") != "auto-http-1" {
+		t.Errorf("http remove automation automation_ids = %v, want [auto-http-1]", ids)
 	}
 
 	// DELETE collection -> 200, then GET -> 404.

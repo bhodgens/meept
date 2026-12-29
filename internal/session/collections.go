@@ -13,16 +13,19 @@ import (
 // SQLite implementation is collections_sqlite.go, the in-memory one is
 // collections_memory.go).
 
-// Collection is a named group of sessions owned by an owner (or unowned when
-// OwnerID is "").
+// Collection is a named group of sessions and automations owned by an owner
+// (or unowned when OwnerID is ""). MemberIDs and AutomationIDs are always
+// non-nil and ordered the same way as ListCollectionMembers /
+// ListCollectionAutomations (position ASC, added_at ASC, id ASC).
 type Collection struct {
-	ID          string   `json:"id"`
-	OwnerID     string   `json:"owner_id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	CreatedAt   string   `json:"created_at"`
-	UpdatedAt   string   `json:"updated_at"`
-	MemberIDs   []string `json:"member_ids"`
+	ID            string   `json:"id"`
+	OwnerID       string   `json:"owner_id"`
+	Name          string   `json:"name"`
+	Description   string   `json:"description"`
+	CreatedAt     string   `json:"created_at"`
+	UpdatedAt     string   `json:"updated_at"`
+	MemberIDs     []string `json:"member_ids"`
+	AutomationIDs []string `json:"automation_ids"`
 }
 
 // CollectionMember is one session's membership row in a collection.
@@ -35,15 +38,26 @@ type CollectionMember struct {
 	AddedBy      string `json:"added_by"`
 }
 
+// CollectionAutomation is one automation's membership row in a collection
+// (issue #541).
+type CollectionAutomation struct {
+	CollectionID string `json:"collection_id"`
+	AutomationID string `json:"automation_id"`
+	Position     int    `json:"position"`
+	AddedAt      string `json:"added_at"`
+	AddedBy      string `json:"added_by"`
+}
+
 // CollectionCreateParams is the input for Store.CreateCollection. ID is
 // optional; an empty ID mints id.Generate("coll-").
 type CollectionCreateParams struct {
-	ID          string
-	OwnerID     string
-	Name        string
-	Description string
-	MemberIDs   []string
-	AddedBy     string
+	ID            string
+	OwnerID       string
+	Name          string
+	Description   string
+	MemberIDs     []string
+	AutomationIDs []string
+	AddedBy       string
 }
 
 // CollectionUpdateParams is the partial update input for
@@ -101,4 +115,34 @@ func collectionMembersLess(a, b CollectionMember) bool {
 		return a.AddedAt < b.AddedAt
 	}
 	return a.SessionID < b.SessionID
+}
+
+// normalizeCollectionAutomationIDs drops empty ids and duplicates while
+// keeping first-seen order (mirrors normalizeCollectionMemberIDs).
+func normalizeCollectionAutomationIDs(ids []string) []string {
+	out := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+// collectionAutomationsLess is the canonical automation-member ordering shared
+// by both stores: position ASC, added_at ASC, automation_id ASC.
+func collectionAutomationsLess(a, b CollectionAutomation) bool {
+	if a.Position != b.Position {
+		return a.Position < b.Position
+	}
+	if a.AddedAt != b.AddedAt {
+		return a.AddedAt < b.AddedAt
+	}
+	return a.AutomationID < b.AutomationID
 }

@@ -47,3 +47,15 @@ func (s *ArchivedStore) CollectionIDsForSession(ctx context.Context, sessionID s
 func (s *ArchivedStore) ListCollectionMembers(ctx context.Context, collectionID string) ([]session.CollectionMember, error) {
 	return s.hot.ListCollectionMembers(ctx, collectionID)
 }
+
+func (s *ArchivedStore) AddCollectionAutomation(ctx context.Context, collectionID, automationID, addedBy string) (*session.Collection, error) {
+	return s.hot.AddCollectionAutomation(ctx, collectionID, automationID, addedBy)
+}
+
+func (s *ArchivedStore) RemoveCollectionAutomation(ctx context.Context, collectionID, automationID string) (*session.Collection, error) {
+	return s.hot.RemoveCollectionAutomation(ctx, collectionID, automationID)
+}
+
+func (s *ArchivedStore) ListCollectionAutomations(ctx context.Context, collectionID string) ([]session.CollectionAutomation, error) {
+	return s.hot.ListCollectionAutomations(ctx, collectionID)
+}

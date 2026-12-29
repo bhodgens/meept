@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +31,7 @@ type memoryCollection struct {
 	createdAt   string
 	updatedAt   string
 	members     []CollectionMember
+	automations []CollectionAutomation
 }
 
 func (s *MemoryStore) collectionsState() *memoryCollectionsState {
@@ -56,26 +58,51 @@ func (mc *memoryCollection) sortedMembers() []CollectionMember {
 	return out
 }
 
+// sortedAutomations returns a copy of the collection's automation members in
+// canonical (position, added_at, automation_id) order.
+func (mc *memoryCollection) sortedAutomations() []CollectionAutomation {
+	out := append([]CollectionAutomation(nil), mc.automations...)
+	sort.SliceStable(out, func(i, j int) bool {
+		return collectionAutomationsLess(out[i], out[j])
+	})
+	return out
+}
+
 func (mc *memoryCollection) snapshot() *Collection {
 	members := mc.sortedMembers()
 	ids := make([]string, 0, len(members))
 	for _, m := range members {
 		ids = append(ids, m.SessionID)
 	}
+	automations := mc.sortedAutomations()
+	automationIDs := make([]string, 0, len(automations))
+	for _, a := range automations {
+		automationIDs = append(automationIDs, a.AutomationID)
+	}
 	return &Collection{
-		ID:          mc.id,
-		OwnerID:     mc.ownerID,
-		Name:        mc.name,
-		Description: mc.description,
-		CreatedAt:   mc.createdAt,
-		UpdatedAt:   mc.updatedAt,
-		MemberIDs:   ids,
+		ID:            mc.id,
+		OwnerID:       mc.ownerID,
+		Name:          mc.name,
+		Description:   mc.description,
+		CreatedAt:     mc.createdAt,
+		UpdatedAt:     mc.updatedAt,
+		MemberIDs:     ids,
+		AutomationIDs: automationIDs,
 	}
 }
 
 func (mc *memoryCollection) hasMember(sessionID string) bool {
 	for _, m := range mc.members {
 		if m.SessionID == sessionID {
+			return true
+		}
+	}
+	return false
+}
+
+func (mc *memoryCollection) hasAutomation(automationID string) bool {
+	for _, a := range mc.automations {
+		if a.AutomationID == automationID {
 			return true
 		}
 	}
@@ -97,6 +124,7 @@ func (s *MemoryStore) CreateCollection(ctx context.Context, p CollectionCreatePa
 	}
 	now := migrate.IsoTime(time.Now())
 	memberIDs := normalizeCollectionMemberIDs(p.MemberIDs)
+	automationIDs := normalizeCollectionAutomationIDs(p.AutomationIDs)
 
 	st := s.collectionsState()
 	st.mu.Lock()
@@ -121,6 +149,16 @@ func (s *MemoryStore) CreateCollection(ctx context.Context, p CollectionCreatePa
 			AddedBy:      p.AddedBy,
 		})
 	}
+	automations := make([]CollectionAutomation, 0, len(automationIDs))
+	for i, automationID := range automationIDs {
+		automations = append(automations, CollectionAutomation{
+			CollectionID: id,
+			AutomationID: automationID,
+			Position:     i,
+			AddedAt:      now,
+			AddedBy:      p.AddedBy,
+		})
+	}
 	mc := &memoryCollection{
 		id:          id,
 		ownerID:     p.OwnerID,
@@ -129,6 +167,7 @@ func (s *MemoryStore) CreateCollection(ctx context.Context, p CollectionCreatePa
 		createdAt:   now,
 		updatedAt:   now,
 		members:     members,
+		automations: automations,
 	}
 	st.collections[id] = mc
 	return mc.snapshot(), nil
@@ -346,6 +385,89 @@ func (s *MemoryStore) ListCollectionMembers(ctx context.Context, collectionID st
 		return nil, ErrCollectionNotFound
 	}
 	return mc.sortedMembers(), nil
+}
+
+// AddCollectionAutomation adds an automation to a collection. Idempotent: an
+// existing pair is a no-op with its position unchanged.
+func (s *MemoryStore) AddCollectionAutomation(ctx context.Context, collectionID, automationID, addedBy string) (*Collection, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("add collection automation: %w", err)
+	}
+	if strings.TrimSpace(automationID) == "" {
+		return nil, fmt.Errorf("add collection automation: automation id must not be empty")
+	}
+
+	st := s.collectionsState()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+
+	mc, exists := st.collections[collectionID]
+	if !exists {
+		return nil, ErrCollectionNotFound
+	}
+	if !mc.hasAutomation(automationID) {
+		maxPosition := -1
+		for _, a := range mc.automations {
+			if a.Position > maxPosition {
+				maxPosition = a.Position
+			}
+		}
+		mc.automations = append(mc.automations, CollectionAutomation{
+			CollectionID: collectionID,
+			AutomationID: automationID,
+			Position:     maxPosition + 1,
+			AddedAt:      migrate.IsoTime(time.Now()),
+			AddedBy:      addedBy,
+		})
+	}
+	return mc.snapshot(), nil
+}
+
+// RemoveCollectionAutomation removes an automation from a collection.
+// Idempotent: a missing pair is a no-op returning the current collection.
+func (s *MemoryStore) RemoveCollectionAutomation(ctx context.Context, collectionID, automationID string) (*Collection, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("remove collection automation: %w", err)
+	}
+	if strings.TrimSpace(automationID) == "" {
+		return nil, fmt.Errorf("remove collection automation: automation id must not be empty")
+	}
+
+	st := s.collectionsState()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+
+	mc, exists := st.collections[collectionID]
+	if !exists {
+		return nil, ErrCollectionNotFound
+	}
+	kept := mc.automations[:0]
+	for _, a := range mc.automations {
+		if a.AutomationID == automationID {
+			continue
+		}
+		kept = append(kept, a)
+	}
+	mc.automations = kept
+	return mc.snapshot(), nil
+}
+
+// ListCollectionAutomations returns one collection's automation members ordered
+// by position ASC, added_at ASC, automation_id ASC.
+func (s *MemoryStore) ListCollectionAutomations(ctx context.Context, collectionID string) ([]CollectionAutomation, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("list collection automations: %w", err)
+	}
+
+	st := s.collectionsState()
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+
+	mc, exists := st.collections[collectionID]
+	if !exists {
+		return nil, ErrCollectionNotFound
+	}
+	return mc.sortedAutomations(), nil
 }
 
 // removeSessionCollectionMembers drops membership rows for a deleted session

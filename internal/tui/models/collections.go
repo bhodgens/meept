@@ -35,13 +35,16 @@ const (
 const defaultSessionsLaneKey = "c"
 
 // Collection mirrors the C4 session.collection row shape for TUI rendering.
+// AutomationIDs lists the scheduler job ids attached to the collection
+// (gh#541): they count toward the lane's member total alongside MemberIDs.
 type Collection struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	MemberIDs   []string `json:"member_ids"`
-	CreatedAt   string   `json:"created_at"`
-	UpdatedAt   string   `json:"updated_at"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Description   string   `json:"description"`
+	MemberIDs     []string `json:"member_ids"`
+	AutomationIDs []string `json:"automation_ids"`
+	CreatedAt     string   `json:"created_at"`
+	UpdatedAt     string   `json:"updated_at"`
 }
 
 // collectionAging is the read-through snapshot of session.aging config used
@@ -94,33 +97,53 @@ type CollectionCreatedMsg struct {
 	Err        error
 }
 
+// CollectionJobsUpdateMsg carries the scheduler.list_jobs result for the
+// new-collection dialog's automations tab (gh#541).
+type CollectionJobsUpdateMsg struct {
+	Jobs []types.Job
+	Err  error
+}
+
 // ClearStatusMessageMsg asks the App to clear its transient status line
 // (e.g. a stale "resumed session: ..." banner) after a deliberate navigation
 // action such as picking a collection filter.
 type ClearStatusMessageMsg struct{}
 
-// New-collection dialog focus indices, in tab order.
+// New-collection dialog focus indices, in tab order. The picker tabs row
+// (sessions | automations) sits between the search field and the picker list.
 const (
 	collDialogFocusName = iota
 	collDialogFocusDescription
 	collDialogFocusSearch
+	collDialogFocusTabs
 	collDialogFocusPicker
 	collDialogFocusSubmit
 	collDialogFocusCount
 )
 
+// New-collection dialog picker sources (gh#541).
+const (
+	collDialogTabSessions = iota
+	collDialogTabAutomations
+)
+
 // newCollectionDialog is the C5 V1a create dialog state: name, description,
-// a searchable multi-select session picker and an `<N> selected` footer.
+// a searchable multi-select picker over two sources (sessions and
+// automations = scheduler jobs), and an `<N> selected` footer counting both.
 type newCollectionDialog struct {
-	active       bool
-	focus        int
-	name         string
-	description  string
-	search       string
-	pickerCursor int
-	selected     map[string]bool
-	submitting   bool
-	errMsg       string
+	active              bool
+	focus               int
+	name                string
+	description         string
+	search              string
+	tab                 int
+	pickerCursor        int
+	selected            map[string]bool
+	selectedAutomations map[string]bool
+	jobs                []types.Job
+	jobsErr             string
+	submitting          bool
+	errMsg              string
 }
 
 // newCollectionTable builds the collections-lane table with the same styling
@@ -372,9 +395,17 @@ func (m *SessionsModel) updateCollectionsTable() {
 	rows := make([]table.Row, 0, len(m.collections))
 	for _, c := range m.collections {
 		name := strings.ToLower(c.Name)
-		members := fmt.Sprintf("%d members", len(c.MemberIDs))
-		if len(c.MemberIDs) == 1 {
-			members = "1 member"
+		total := len(c.MemberIDs) + len(c.AutomationIDs)
+		members := fmt.Sprintf("%d sessions", total)
+		if len(c.AutomationIDs) > 0 {
+			members = fmt.Sprintf("%d items", total)
+		}
+		if total == 1 {
+			if len(c.AutomationIDs) > 0 {
+				members = "1 item"
+			} else {
+				members = "1 session"
+			}
 		}
 		rows = append(rows, table.Row{name, members, m.collectionState(c)})
 	}
@@ -422,8 +453,7 @@ func (m *SessionsModel) toggleLane() tea.Cmd {
 func (m *SessionsModel) updateCollectionsLane(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "+":
-		m.openNewCollectionDialog()
-		return nil
+		return m.openNewCollectionDialog()
 	case "r":
 		m.collectionsLoading = true
 		return m.fetchCollectionsCmd()
@@ -453,12 +483,54 @@ func (m *SessionsModel) updateCollectionsLane(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 // openNewCollectionDialog opens the `+` new-collection dialog with a fresh
-// state.
-func (m *SessionsModel) openNewCollectionDialog() {
+// state and fetches the scheduler jobs for its automations tab.
+func (m *SessionsModel) openNewCollectionDialog() tea.Cmd {
 	m.newCollection = newCollectionDialog{
-		active:   true,
-		focus:    collDialogFocusName,
-		selected: make(map[string]bool),
+		active:              true,
+		focus:               collDialogFocusName,
+		selected:            make(map[string]bool),
+		selectedAutomations: make(map[string]bool),
+	}
+	return m.fetchCollectionJobsCmd()
+}
+
+// fetchCollectionJobsCmd loads the scheduler jobs through the
+// scheduler.list_jobs RPC for the dialog's automations tab.
+func (m *SessionsModel) fetchCollectionJobsCmd() tea.Cmd {
+	return func() tea.Msg {
+		if !m.rpc.IsConnected() {
+			return CollectionJobsUpdateMsg{Err: fmt.Errorf("not connected")}
+		}
+		raw, err := m.rpc.Call("scheduler.list_jobs", nil)
+		if err != nil {
+			return CollectionJobsUpdateMsg{Err: err}
+		}
+		var resp types.JobListResponse
+		if err := json.Unmarshal(raw, &resp); err != nil {
+			return CollectionJobsUpdateMsg{Err: fmt.Errorf("unmarshal jobs: %w", err)}
+		}
+		if resp.Jobs == nil {
+			resp.Jobs = []types.Job{}
+		}
+		return CollectionJobsUpdateMsg{Jobs: resp.Jobs}
+	}
+}
+
+// handleCollectionJobsUpdate applies a landed scheduler.list_jobs result to
+// the open dialog. An error is shown lowercase in the dialog and leaves it
+// usable; a result arriving after the dialog closed is dropped.
+func (m *SessionsModel) handleCollectionJobsUpdate(msg CollectionJobsUpdateMsg) {
+	if !m.newCollection.active {
+		return
+	}
+	if msg.Err != nil {
+		m.newCollection.jobsErr = strings.ToLower(msg.Err.Error())
+		return
+	}
+	m.newCollection.jobsErr = ""
+	m.newCollection.jobs = msg.Jobs
+	if m.newCollection.tab == collDialogTabAutomations {
+		m.clampPickerCursor()
 	}
 }
 
@@ -481,12 +553,60 @@ func (m *SessionsModel) pickerSessions() []types.Session {
 	return out
 }
 
+// pickerJobs returns the scheduler jobs the automations tab lists, narrowed
+// by the shared search query (case-insensitive over job name and id).
+func (m *SessionsModel) pickerJobs() []types.Job {
+	q := strings.ToLower(strings.TrimSpace(m.newCollection.search))
+	if q == "" {
+		return m.newCollection.jobs
+	}
+	out := make([]types.Job, 0, len(m.newCollection.jobs))
+	for _, j := range m.newCollection.jobs {
+		if strings.Contains(strings.ToLower(j.Name), q) ||
+			strings.Contains(strings.ToLower(j.ID), q) {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// pickerItemCount returns the row count of the active picker source.
+func (m *SessionsModel) pickerItemCount() int {
+	if m.newCollection.tab == collDialogTabAutomations {
+		return len(m.pickerJobs())
+	}
+	return len(m.pickerSessions())
+}
+
+// toggleCollectionPickerTab switches the picker source between sessions and
+// automations.
+func (m *SessionsModel) toggleCollectionPickerTab() {
+	if m.newCollection.tab == collDialogTabAutomations {
+		m.newCollection.tab = collDialogTabSessions
+	} else {
+		m.newCollection.tab = collDialogTabAutomations
+	}
+	m.newCollection.pickerCursor = 0
+}
+
 // selectedSessionIDsForCreate returns the selected session ids in feed order.
 func (m *SessionsModel) selectedSessionIDsForCreate() []string {
 	ids := make([]string, 0, len(m.newCollection.selected))
 	for _, s := range m.sessions {
 		if m.newCollection.selected[s.ID] {
 			ids = append(ids, s.ID)
+		}
+	}
+	return ids
+}
+
+// selectedAutomationIDsForCreate returns the selected scheduler job ids in
+// job-list order (always a non-nil slice so the RPC payload sends []).
+func (m *SessionsModel) selectedAutomationIDsForCreate() []string {
+	ids := make([]string, 0, len(m.newCollection.selectedAutomations))
+	for _, j := range m.newCollection.jobs {
+		if m.newCollection.selectedAutomations[j.ID] {
+			ids = append(ids, j.ID)
 		}
 	}
 	return ids
@@ -546,11 +666,20 @@ func (m *SessionsModel) updateNewCollectionDialog(msg tea.KeyPressMsg) tea.Cmd {
 		case collDialogFocusDescription:
 			m.newCollection.focus = collDialogFocusSearch
 		case collDialogFocusSearch:
-			m.newCollection.focus = collDialogFocusPicker
+			m.newCollection.focus = collDialogFocusTabs
 			m.clampPickerCursor()
+		case collDialogFocusTabs:
+			// Enter on the picker tabs row toggles the active source.
+			m.toggleCollectionPickerTab()
 		default: // picker or submit action: create
 			return m.submitNewCollection()
 		}
+		return nil
+	}
+
+	// Space on the picker tabs row also toggles the active source (gh#541).
+	if m.newCollection.focus == collDialogFocusTabs && (key == " " || key == "space") {
+		m.toggleCollectionPickerTab()
 		return nil
 	}
 
@@ -567,6 +696,21 @@ func (m *SessionsModel) updateNewCollectionDialog(msg tea.KeyPressMsg) tea.Cmd {
 			m.clampPickerCursor()
 			return nil
 		case " ", "space":
+			if m.newCollection.tab == collDialogTabAutomations {
+				if m.newCollection.selectedAutomations == nil {
+					m.newCollection.selectedAutomations = make(map[string]bool)
+				}
+				list := m.pickerJobs()
+				if idx := m.newCollection.pickerCursor; idx >= 0 && idx < len(list) {
+					id := list[idx].ID
+					if m.newCollection.selectedAutomations[id] {
+						delete(m.newCollection.selectedAutomations, id)
+					} else {
+						m.newCollection.selectedAutomations[id] = true
+					}
+				}
+				return nil
+			}
 			if m.newCollection.selected == nil {
 				m.newCollection.selected = make(map[string]bool)
 			}
@@ -605,9 +749,10 @@ func (m *SessionsModel) updateNewCollectionDialog(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// clampPickerCursor keeps the picker cursor inside the filtered list.
+// clampPickerCursor keeps the picker cursor inside the active source's
+// filtered list.
 func (m *SessionsModel) clampPickerCursor() {
-	n := len(m.pickerSessions())
+	n := m.pickerItemCount()
 	if n == 0 {
 		m.newCollection.pickerCursor = 0
 		return
@@ -633,9 +778,10 @@ func (m *SessionsModel) submitNewCollection() tea.Cmd {
 	m.newCollection.submitting = true
 	m.newCollection.errMsg = ""
 	params := map[string]any{
-		"name":        name,
-		"description": strings.TrimSpace(m.newCollection.description),
-		"session_ids": m.selectedSessionIDsForCreate(),
+		"name":           name,
+		"description":    strings.TrimSpace(m.newCollection.description),
+		"session_ids":    m.selectedSessionIDsForCreate(),
+		"automation_ids": m.selectedAutomationIDsForCreate(),
 	}
 	return func() tea.Msg {
 		raw, err := m.rpc.Call("session.collection.create", params)
@@ -791,15 +937,61 @@ func (m *SessionsModel) renderNewCollectionDialog() string {
 	content.WriteString("\n")
 	content.WriteString(fieldRow("description:", m.newCollection.description, "(optional)", m.newCollection.focus == collDialogFocusDescription))
 	content.WriteString("\n")
-	content.WriteString(fieldRow("search:", m.newCollection.search, "(filter sessions)", m.newCollection.focus == collDialogFocusSearch))
-	content.WriteString("\n\n")
-
-	content.WriteString(labelStyle.Render("sessions:"))
+	content.WriteString(fieldRow("search:", m.newCollection.search, "(filter sessions / automations)", m.newCollection.focus == collDialogFocusSearch))
 	content.WriteString("\n")
 
-	list := m.pickerSessions()
-	if len(list) == 0 {
-		content.WriteString(mutedStyle.Render("  no sessions"))
+	// Picker tabs row (gh#541): sits between the search field and the list;
+	// space or enter toggles sessions <-> automations.
+	tabsMarker := "  "
+	tabsStyle := valueStyle
+	if m.newCollection.focus == collDialogFocusTabs {
+		tabsMarker = "> "
+		tabsStyle = focusValueStyle
+	}
+	tabLine := "[sessions] | automations"
+	if m.newCollection.tab == collDialogTabAutomations {
+		tabLine = "sessions | [automations]"
+	}
+	content.WriteString(tabsMarker + labelStyle.Render("tabs:") + tabsStyle.Render(tabLine))
+	content.WriteString("\n")
+	if m.newCollection.jobsErr != "" {
+		content.WriteString(errStyle.Render("automations error: " + m.newCollection.jobsErr))
+		content.WriteString("\n")
+	}
+	content.WriteString("\n")
+
+	if m.newCollection.tab == collDialogTabAutomations {
+		content.WriteString(labelStyle.Render("automations:"))
+	} else {
+		content.WriteString(labelStyle.Render("sessions:"))
+	}
+	content.WriteString("\n")
+
+	type dialogPickerRow struct {
+		label    string
+		selected bool
+	}
+	var rows []dialogPickerRow
+	if m.newCollection.tab == collDialogTabAutomations {
+		for _, j := range m.pickerJobs() {
+			label := strings.ToLower(j.Name)
+			if label == "" {
+				label = strings.ToLower(j.ID)
+			}
+			rows = append(rows, dialogPickerRow{label: label, selected: m.newCollection.selectedAutomations[j.ID]})
+		}
+	} else {
+		for _, s := range m.pickerSessions() {
+			rows = append(rows, dialogPickerRow{label: strings.ToLower(s.DisplayTitle()), selected: m.newCollection.selected[s.ID]})
+		}
+	}
+
+	if len(rows) == 0 {
+		empty := "  no sessions"
+		if m.newCollection.tab == collDialogTabAutomations {
+			empty = "  no automations"
+		}
+		content.WriteString(mutedStyle.Render(empty))
 		content.WriteString("\n")
 	} else {
 		m.clampPickerCursor()
@@ -809,18 +1001,18 @@ func (m *SessionsModel) renderNewCollectionDialog() string {
 		if m.newCollection.pickerCursor >= pickerWindow {
 			start = m.newCollection.pickerCursor - pickerWindow + 1
 		}
-		end := min(start+pickerWindow, len(list))
+		end := min(start+pickerWindow, len(rows))
 		for i := start; i < end; i++ {
-			s := list[i]
+			row := rows[i]
 			box := "[ ]"
-			if m.newCollection.selected[s.ID] {
+			if row.selected {
 				box = "[x]"
 			}
 			marker := "  "
 			if m.newCollection.focus == collDialogFocusPicker && i == m.newCollection.pickerCursor {
 				marker = "> "
 			}
-			line := marker + box + " " + types.TruncateString(strings.ToLower(s.DisplayTitle()), max(modalWidth-12, 12))
+			line := marker + box + " " + types.TruncateString(row.label, max(modalWidth-12, 12))
 			if marker == "> " {
 				content.WriteString(focusValueStyle.Render(line))
 			} else {
@@ -830,8 +1022,9 @@ func (m *SessionsModel) renderNewCollectionDialog() string {
 		}
 	}
 
+	selectedCount := len(m.newCollection.selected) + len(m.newCollection.selectedAutomations)
 	content.WriteString("\n")
-	content.WriteString(mutedStyle.Render(fmt.Sprintf("%d selected", len(m.newCollection.selected))))
+	content.WriteString(mutedStyle.Render(fmt.Sprintf("%d selected", selectedCount)))
 	content.WriteString("\n")
 
 	if m.newCollection.errMsg != "" {
@@ -851,7 +1044,7 @@ func (m *SessionsModel) renderNewCollectionDialog() string {
 	footerStyle := lipgloss.NewStyle().
 		Foreground(paletteColor("textMuted")).
 		Italic(true)
-	content.WriteString(footerStyle.Render("tab: next field | space: select | enter: create | esc: cancel"))
+	content.WriteString(footerStyle.Render("tab: next field | space: select | space on tabs: switch source | enter: create | esc: cancel"))
 
 	return modalStyle.Render(content.String())
 }

@@ -446,25 +446,16 @@ void main() {
         findsOneWidget,
       );
 
-      // C5: NO automations tab (deferred, R9).
+      // gh-541: the picker carries a sessions | automations source tab.
       expect(
-        find.descendant(
-          of: dialog,
-          matching: find.textContaining('automations'),
-        ),
-        findsNothing,
-        reason: 'R9: automations membership is deferred — no automations tab',
+        find.byKey(k('collection-picker-tab-sessions')),
+        findsOneWidget,
+        reason: 'the picker source tab offers sessions',
       );
       expect(
-        find.descendant(
-          of: dialog,
-          matching: find.byWidgetPredicate((w) {
-            final key = w.key;
-            return key is ValueKey<String> && key.value.contains('automations');
-          }),
-        ),
-        findsNothing,
-        reason: 'R9: no automations tab control exists in the dialog',
+        find.byKey(k('collection-picker-tab-automations')),
+        findsOneWidget,
+        reason: 'gh-541: the picker source tab offers automations',
       );
 
       final count = find.byKey(k('collection-picker-count'));
@@ -541,6 +532,11 @@ void main() {
         ['sess-alpha'],
         reason: 'the picked session ids travel in the create payload',
       );
+      expect(
+        (body['automation_ids'] as List).map((e) => '$e').toList(),
+        isEmpty,
+        reason: 'gh-541: create always sends automation_ids (empty allowed)',
+      );
 
       // The new collection appears in the lane.
       expect(daemon.collections, hasLength(3));
@@ -555,6 +551,113 @@ void main() {
         contains('reading list'),
       );
     });
+
+    testWidgets(
+      'TestNewCollectionDialogAutomationsTabCreatesWithAutomationIds',
+      (tester) async {
+        daemon.enqueueSchedulerJobs([
+          {
+            'id': 'job-morning',
+            'name': 'morning digest',
+            'schedule': '0 9 * * *',
+            'type': 'agent',
+            'enabled': true,
+          },
+        ]);
+        await pumpChatShell(tester, daemon);
+
+        await pumpUntilFound(tester, find.byKey(k('session-lane-collections')));
+        await tapAndSettle(tester, find.byKey(k('session-lane-collections')));
+        final lane = find.byKey(k('collections-lane'));
+        await pumpUntilFound(tester, find.byKey(k('collection-row-coll-work')));
+
+        await tapAndSettle(tester, plusControl(lane));
+        final dialog = find.byKey(k('new-collection-dialog'));
+        await pumpUntilFound(tester, dialog);
+
+        await tapAndSettle(
+          tester,
+          find.byKey(k('collection-picker-tab-automations')),
+        );
+        final jobRow = find.byKey(
+          k('collection-picker-automation-job-morning'),
+        );
+        await pumpUntilFound(
+          tester,
+          jobRow,
+          reason: 'gh-541: automations tab lists scheduler jobs by id',
+        );
+
+        // Search filters automation jobs by name/id, case-insensitively.
+        await tester.runAsync(() async {
+          await tester.enterText(
+            find.byKey(k('collection-picker-search')),
+            'MORNING',
+          );
+          await tester.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        });
+        await tester.pump();
+        expect(
+          find.byKey(k('collection-picker-automation-job-morning')),
+          findsOneWidget,
+          reason: 'gh-541: the automation search matches the job name',
+        );
+
+        await tapAndSettle(tester, jobRow);
+        final count = find.byKey(k('collection-picker-count'));
+        expect(
+          textsUnder(tester, count),
+          contains('1 selected'),
+          reason: 'gh-541: the footer counts the automation selection',
+        );
+
+        await tester.runAsync(() async {
+          await tester.enterText(
+            find.byKey(k('collection-name-field')),
+            'automation list',
+          );
+          await tester.pump();
+        });
+        await tester.pump();
+
+        await tapAndSettle(tester, find.byKey(k('collection-create-submit')));
+        final deadline = DateTime.now().add(const Duration(seconds: 10));
+        while (DateTime.now().isBefore(deadline) &&
+            daemon.collectionCreateBodies.isEmpty) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+        expect(daemon.collectionCreateBodies, hasLength(1));
+        final body = daemon.collectionCreateBodies.single;
+        expect(body['name'], 'automation list');
+        expect(
+          (body['automation_ids'] as List).map((e) => '$e').toList(),
+          ['job-morning'],
+          reason: 'gh-541: picked automation ids travel in the create payload',
+        );
+        expect(
+          (body['session_ids'] as List).map((e) => '$e').toList(),
+          isEmpty,
+        );
+
+        final newId = '${daemon.collections.last['id']}';
+        await pumpUntilFound(tester, find.byKey(k('collection-row-$newId')));
+        final rowText = textsUnder(
+          tester,
+          find.byKey(k('collection-row-$newId')),
+        );
+        expect(
+          rowText,
+          contains('0 sessions · 1 automation'),
+          reason:
+              'gh-541: the lane row counts session and automation members '
+              '(got: $rowText)',
+        );
+      },
+    );
 
     testWidgets('TestCollectionsChipAppearsOnMemberSessionRow', (tester) async {
       await pumpChatShell(tester, daemon);

@@ -523,6 +523,10 @@ func (m *SessionsModel) Update(msg tea.Msg) tea.Cmd {
 		m.handleCollectionsUpdate(msg)
 		return nil
 
+	case CollectionJobsUpdateMsg:
+		m.handleCollectionJobsUpdate(msg)
+		return nil
+
 	case CollectionCreatedMsg:
 		m.handleCollectionCreated(msg)
 		return nil

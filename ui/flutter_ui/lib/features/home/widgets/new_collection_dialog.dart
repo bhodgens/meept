@@ -1,16 +1,20 @@
 // `+` new-collection dialog (plan 20261228-collections, leaf
-// 02-flutter-sessions-collections; master C5).
+// 02-flutter-sessions-collections; master C5; gh-541 automations membership).
 //
-// Name + description + searchable multi-select picker over sessions with an
-// `<N> selected` footer. Submit POSTs /api/v1/session-collections via
-// SessionNotifier.createCollection, closes on success, and the created row
-// appears in the collections lane. NO automations tab (deferred, R9).
+// Name + description + searchable multi-select picker with a
+// `sessions | automations` source tab. The sessions tab lists sessions; the
+// automations tab lists scheduler jobs from automationProvider (name/id
+// search). The `<N> selected` footer counts both selections. Submit POSTs
+// /api/v1/session-collections via SessionNotifier.createCollection with
+// {name, description, session_ids, automation_ids}, closes on success, and
+// the created row appears in the collections lane.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/api_models.dart';
+import '../../../providers/automation_provider.dart';
 import '../../../providers/providers.dart';
 import '../../../theme/app_palette.dart';
 import '../../../theme/palette_provider.dart';
@@ -24,6 +28,8 @@ Future<void> showNewCollectionDialog(BuildContext context) {
   );
 }
 
+enum _PickerSource { sessions, automations }
+
 class NewCollectionDialog extends ConsumerStatefulWidget {
   const NewCollectionDialog({super.key});
 
@@ -36,9 +42,20 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
   final TextEditingController _searchController = TextEditingController();
-  final List<String> _selectedOrder = <String>[];
+  final List<String> _selectedSessionOrder = <String>[];
+  final List<String> _selectedAutomationOrder = <String>[];
+  _PickerSource _source = _PickerSource.sessions;
   bool _submitting = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(automationProvider.notifier).refresh();
+    });
+  }
 
   @override
   void dispose() {
@@ -60,13 +77,43 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
         .toList(growable: false);
   }
 
-  void _toggle(String sessionId) {
+  List<AutomationJobView> _filteredAutomations(List<AutomationJobView> jobs) {
+    final q = _searchController.text.trim().toLowerCase();
+    if (q.isEmpty) return jobs;
+    return jobs
+        .where(
+          (j) =>
+              j.name.toLowerCase().contains(q) ||
+              j.id.toLowerCase().contains(q),
+        )
+        .toList(growable: false);
+  }
+
+  void _toggleSession(String sessionId) {
     setState(() {
-      if (_selectedOrder.contains(sessionId)) {
-        _selectedOrder.remove(sessionId);
+      if (_selectedSessionOrder.contains(sessionId)) {
+        _selectedSessionOrder.remove(sessionId);
       } else {
-        _selectedOrder.add(sessionId);
+        _selectedSessionOrder.add(sessionId);
       }
+    });
+  }
+
+  void _toggleAutomation(String automationId) {
+    setState(() {
+      if (_selectedAutomationOrder.contains(automationId)) {
+        _selectedAutomationOrder.remove(automationId);
+      } else {
+        _selectedAutomationOrder.add(automationId);
+      }
+    });
+  }
+
+  void _setSource(_PickerSource source) {
+    if (_source == source) return;
+    setState(() {
+      _source = source;
+      _searchController.clear();
     });
   }
 
@@ -86,7 +133,8 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
         .createCollection(
           name: name,
           description: _descriptionController.text.trim(),
-          sessionIds: List<String>.of(_selectedOrder),
+          sessionIds: List<String>.of(_selectedSessionOrder),
+          automationIds: List<String>.of(_selectedAutomationOrder),
         );
     if (!mounted) return;
     if (created != null) {
@@ -103,7 +151,15 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
   Widget build(BuildContext context) {
     final palette = ref.watch(paletteProvider);
     final sessions = ref.watch(sessionProvider).sessions;
-    final filtered = _filteredSessions(sessions);
+    final automationJobs = ref.watch(automationProvider).jobs;
+    final filteredSessions = _filteredSessions(sessions);
+    final filteredAutomations = _filteredAutomations(automationJobs);
+    final selectedCount =
+        _selectedSessionOrder.length + _selectedAutomationOrder.length;
+    final onAutomations = _source == _PickerSource.automations;
+    final emptyList = onAutomations
+        ? filteredAutomations.isEmpty
+        : filteredSessions.isEmpty;
 
     return Dialog(
       key: const ValueKey('new-collection-dialog'),
@@ -147,24 +203,48 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
                 ),
               ),
               const SizedBox(height: 10),
+              Row(
+                children: [
+                  _SourceTab(
+                    key: const ValueKey('collection-picker-tab-sessions'),
+                    palette: palette,
+                    label: 'sessions',
+                    active: !onAutomations,
+                    onTap: () => _setSource(_PickerSource.sessions),
+                  ),
+                  const SizedBox(width: 6),
+                  _SourceTab(
+                    key: const ValueKey('collection-picker-tab-automations'),
+                    palette: palette,
+                    label: 'automations',
+                    active: onAutomations,
+                    onTap: () => _setSource(_PickerSource.automations),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               TextField(
                 key: const ValueKey('collection-picker-search'),
                 controller: _searchController,
                 onChanged: (_) => setState(() {}),
                 style: TextStyle(fontSize: 12, color: palette.textPrimary),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
-                  labelText: 'search sessions',
-                  border: OutlineInputBorder(),
+                  labelText: onAutomations
+                      ? 'search automations'
+                      : 'search sessions',
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 8),
               Expanded(
-                child: filtered.isEmpty
+                child: emptyList
                     ? Padding(
                         padding: const EdgeInsets.all(8),
                         child: Text(
-                          'no sessions match',
+                          onAutomations
+                              ? 'no automations match'
+                              : 'no sessions match',
                           style: TextStyle(
                             fontSize: 11,
                             color: palette.textMuted,
@@ -175,16 +255,34 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
                         primary: false,
                         padding: EdgeInsets.zero,
                         children: [
-                          for (final session in filtered)
-                            _PickerRow(
-                              key: ValueKey(
-                                'collection-picker-session-${session.id}',
+                          if (onAutomations)
+                            for (final job in filteredAutomations)
+                              _PickerRow(
+                                key: ValueKey(
+                                  'collection-picker-automation-${job.id}',
+                                ),
+                                palette: palette,
+                                title: job.name.isEmpty
+                                    ? job.id.toLowerCase()
+                                    : job.name.toLowerCase(),
+                                selected: _selectedAutomationOrder.contains(
+                                  job.id,
+                                ),
+                                onTap: () => _toggleAutomation(job.id),
+                              )
+                          else
+                            for (final session in filteredSessions)
+                              _PickerRow(
+                                key: ValueKey(
+                                  'collection-picker-session-${session.id}',
+                                ),
+                                palette: palette,
+                                title: session.title.toLowerCase(),
+                                selected: _selectedSessionOrder.contains(
+                                  session.id,
+                                ),
+                                onTap: () => _toggleSession(session.id),
                               ),
-                              palette: palette,
-                              title: session.title.toLowerCase(),
-                              selected: _selectedOrder.contains(session.id),
-                              onTap: () => _toggle(session.id),
-                            ),
                         ],
                       ),
               ),
@@ -201,7 +299,7 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
                   Container(
                     key: const ValueKey('collection-picker-count'),
                     child: Text(
-                      '${_selectedOrder.length} selected',
+                      '$selectedCount selected',
                       style: TextStyle(fontSize: 11, color: palette.textMuted),
                     ),
                   ),
@@ -221,6 +319,47 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SourceTab extends StatelessWidget {
+  const _SourceTab({
+    super.key,
+    required this.palette,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final AppPalette palette;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? palette.surfaceAlt : null,
+          border: Border.all(
+            color: active ? palette.primary : palette.border,
+            width: 1,
+          ),
+          borderRadius: BorderRadius.circular(3),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+            color: active ? palette.primary : palette.textMuted,
           ),
         ),
       ),

@@ -265,12 +265,19 @@ collection members are kept hot / roll together by the aging knobs documented in
 ### Data model
 
 - Collection JSON keys: `id` (`coll-` prefix), `owner_id`, `name`, `description`,
-  `created_at`, `updated_at`, `member_ids` (ordered by position).
+  `created_at`, `updated_at`, `member_ids`, `automation_ids` (both ordered by
+  position; always non-nil).
 - CollectionMember JSON keys: `collection_id`, `session_id`, `position`, `note`,
   `added_at`, `added_by`.
+- CollectionAutomation JSON keys: `collection_id`, `automation_id`, `position`,
+  `added_at`, `added_by` (issue #541; `session_collection_automations` table,
+  ordering `position ASC, added_at ASC, automation_id ASC`).
 - Names are trimmed; empty/whitespace names are rejected. Duplicate
   `(owner_id, name)` is an error. Deleting a session removes its membership rows
-  but never deletes collections; deleting a collection never touches sessions.
+  but never deletes collections; deleting a collection never touches sessions
+  and cascades its session and automation membership rows. Automation member
+  adds/removes are idempotent; a new automation gets `position = max+1`; an
+  empty automation id is an error.
 
 ### RPC (`session.collection.*`)
 
@@ -281,12 +288,12 @@ and proxied over `session.result` in `internal/rpc/proxy.go`:
 | topic | params | result |
 |-------|--------|--------|
 | `session.collection.list` | `{owner_id?}` | `{collections: [Collection]}` (`owner_id` `""` = all owners) |
-| `session.collection.get` | `{collection_id}` | `{collection: Collection, members: [CollectionMember]}` |
-| `session.collection.create` | `{name, description?, owner_id?, session_ids?}` | `{collection: Collection}` (members added in order, `added_by` = `owner_id` or `""`, `note` `""`) |
+| `session.collection.get` | `{collection_id}` | `{collection: Collection, members: [CollectionMember], automations: [CollectionAutomation]}` |
+| `session.collection.create` | `{name, description?, owner_id?, session_ids?, automation_ids?}` | `{collection: Collection}` (session members and automation members added in order, `added_by` = `owner_id` or `""`, `note` `""`) |
 | `session.collection.update` | `{collection_id, name?, description?}` | `{collection: Collection}` (absent field left unchanged) |
 | `session.collection.delete` | `{collection_id}` | `{}` |
-| `session.collection.add_member` | `{collection_id, session_id, note?}` | `{collection: Collection}` |
-| `session.collection.remove_member` | `{collection_id, session_id}` | `{collection: Collection}` |
+| `session.collection.add_member` | `{collection_id, session_id, note?}` OR `{collection_id, automation_id}` | `{collection: Collection}` (exactly one of `session_id`/`automation_id`; both or neither is an error) |
+| `session.collection.remove_member` | `{collection_id, session_id}` OR `{collection_id, automation_id}` | `{collection: Collection}` (exactly one of `session_id`/`automation_id`; both or neither is an error) |
 
 Owner scoping rule: the bus `BusMessage` carries no identity, so RPC `owner_id`
 is EXPLICIT only — `list` with `owner_id: ""` returns every owner's collections
@@ -304,12 +311,12 @@ through `ServiceRegistry.SessionStore`:
 | route | body | response |
 |-------|------|----------|
 | `GET /api/v1/session-collections` | — | `200 {collections: [Collection]}` |
-| `POST /api/v1/session-collections` | `{name, description?, session_ids?, owner_id?}` | `201 Collection` |
-| `GET /api/v1/session-collections/{id}` | — | `200 {collection: Collection, members: [CollectionMember]}` |
+| `POST /api/v1/session-collections` | `{name, description?, session_ids?, automation_ids?, owner_id?}` | `201 Collection` |
+| `GET /api/v1/session-collections/{id}` | — | `200 {collection: Collection, members: [CollectionMember], automations: [CollectionAutomation]}` |
 | `PATCH /api/v1/session-collections/{id}` | `{name?, description?}` | `200 Collection` |
 | `DELETE /api/v1/session-collections/{id}` | — | `200 {}` |
-| `POST /api/v1/session-collections/{id}/members` | `{session_id, note?}` | `200 Collection` |
-| `DELETE /api/v1/session-collections/{id}/members/{session_id}` | — | `200 Collection` |
+| `POST /api/v1/session-collections/{id}/members` | `{session_id, note?}` OR `{automation_id}` | `200 Collection` (both or neither id → `400`) |
+| `DELETE /api/v1/session-collections/{id}/members/{member_id}` | `—` (`?kind=automation` removes an automation member; default `session`) | `200 Collection` |
 
 Owner scoping: `IdentityFromContext` stamps/strips ownership when a principal is
 present (list is scoped to the caller's user id; create ignores the body

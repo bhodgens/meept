@@ -79,10 +79,11 @@ func (s *Server) handleSessionCollectionCreate(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var req struct {
-		Name        string   `json:"name"`
-		Description string   `json:"description"`
-		OwnerID     string   `json:"owner_id"`
-		SessionIDs  []string `json:"session_ids"`
+		Name          string   `json:"name"`
+		Description   string   `json:"description"`
+		OwnerID       string   `json:"owner_id"`
+		SessionIDs    []string `json:"session_ids"`
+		AutomationIDs []string `json:"automation_ids"`
 	}
 	if !s.readJSON(w, r, &req) {
 		return
@@ -98,11 +99,12 @@ func (s *Server) handleSessionCollectionCreate(w http.ResponseWriter, r *http.Re
 		ownerID = identityOwner
 	}
 	collection, err := store.CreateCollection(r.Context(), session.CollectionCreateParams{
-		OwnerID:     ownerID,
-		Name:        req.Name,
-		Description: req.Description,
-		MemberIDs:   req.SessionIDs,
-		AddedBy:     ownerID,
+		OwnerID:       ownerID,
+		Name:          req.Name,
+		Description:   req.Description,
+		MemberIDs:     req.SessionIDs,
+		AutomationIDs: req.AutomationIDs,
+		AddedBy:       ownerID,
 	})
 	if err != nil {
 		s.writeCollectionError(w, err)
@@ -135,9 +137,18 @@ func (s *Server) handleSessionCollectionGet(w http.ResponseWriter, r *http.Reque
 	if members == nil {
 		members = []session.CollectionMember{}
 	}
+	automations, err := store.ListCollectionAutomations(r.Context(), id)
+	if err != nil {
+		s.writeCollectionError(w, err)
+		return
+	}
+	if automations == nil {
+		automations = []session.CollectionAutomation{}
+	}
 	s.writeJSON(w, http.StatusOK, map[string]any{
-		"collection": collection,
-		"members":    members,
+		"collection":  collection,
+		"members":     members,
+		"automations": automations,
 	})
 }
 
@@ -205,17 +216,28 @@ func (s *Server) handleSessionCollectionAddMember(w http.ResponseWriter, r *http
 		return
 	}
 	var req struct {
-		SessionID string `json:"session_id"`
-		Note      string `json:"note"`
+		SessionID    string `json:"session_id"`
+		AutomationID string `json:"automation_id"`
+		Note         string `json:"note"`
 	}
 	if !s.readJSON(w, r, &req) {
 		return
 	}
-	if req.SessionID == "" {
-		s.writeError(w, http.StatusBadRequest, "session_id is required")
+	hasSession := req.SessionID != ""
+	hasAutomation := req.AutomationID != ""
+	if hasSession == hasAutomation {
+		s.writeError(w, http.StatusBadRequest, "exactly one of session_id or automation_id is required")
 		return
 	}
-	collection, err := store.AddCollectionMember(r.Context(), id, req.SessionID, req.Note, collectionOwnerFromContext(r))
+	var (
+		collection *session.Collection
+		err        error
+	)
+	if hasAutomation {
+		collection, err = store.AddCollectionAutomation(r.Context(), id, req.AutomationID, collectionOwnerFromContext(r))
+	} else {
+		collection, err = store.AddCollectionMember(r.Context(), id, req.SessionID, req.Note, collectionOwnerFromContext(r))
+	}
 	if err != nil {
 		s.writeCollectionError(w, err)
 		return
@@ -224,7 +246,9 @@ func (s *Server) handleSessionCollectionAddMember(w http.ResponseWriter, r *http
 }
 
 // handleSessionCollectionRemoveMember handles
-// DELETE /api/v1/session-collections/{id}/members/{session_id}.
+// DELETE /api/v1/session-collections/{id}/members/{session_id}. The optional
+// ?kind=automation query selects automation membership removal; any other value
+// (including absent) removes a session member.
 func (s *Server) handleSessionCollectionRemoveMember(w http.ResponseWriter, r *http.Request) {
 	store := s.collectionStore(w)
 	if store == nil {
@@ -235,12 +259,25 @@ func (s *Server) handleSessionCollectionRemoveMember(w http.ResponseWriter, r *h
 		s.writeError(w, http.StatusBadRequest, "collection id is required")
 		return
 	}
-	sessionID := r.PathValue("session_id")
-	if sessionID == "" {
+	memberID := r.PathValue("session_id")
+	if memberID == "" {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
 		return
 	}
-	collection, err := store.RemoveCollectionMember(r.Context(), id, sessionID)
+	kind := r.URL.Query().Get("kind")
+	if kind != "" && kind != "session" && kind != "automation" {
+		s.writeError(w, http.StatusBadRequest, "kind must be session or automation")
+		return
+	}
+	var (
+		collection *session.Collection
+		err        error
+	)
+	if kind == "automation" {
+		collection, err = store.RemoveCollectionAutomation(r.Context(), id, memberID)
+	} else {
+		collection, err = store.RemoveCollectionMember(r.Context(), id, memberID)
+	}
 	if err != nil {
 		s.writeCollectionError(w, err)
 		return

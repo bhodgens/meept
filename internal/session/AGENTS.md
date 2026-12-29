@@ -201,4 +201,11 @@ stay `errors.Is`-visible. The bus `BusMessage` carries no identity, so RPC
 reach the store through `ServiceRegistry.SessionStore`; `IdentityFromContext`
 stamps ownership when present. Never store membership rows in the sessions table
 — `session_collection_members` is cleaned on `DeleteSession`/`Delete` and never
-deletes collections. Docs: `docs/workflows/session.md` "## Collections".
+deletes collections. Automation members (issue #541) live in
+`session_collection_automations` (same shape plus `automation_id`, ordered
+`position ASC, added_at ASC, automation_id ASC`; cascade on `DeleteCollection`);
+`Collection.automation_ids` is always populated on every read/create/update/member
+return, and `add_member`/`remove_member` accept exactly one of `session_id` or
+`automation_id` (both/neither errors; HTTP uses `?kind=automation` on DELETE and
+an `automation_id` body on POST). `get` answers `{collection, members,
+automations}`. Docs: `docs/workflows/session.md` "## Collections".

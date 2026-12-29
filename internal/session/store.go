@@ -447,8 +447,11 @@ type Store interface {
 	ListCollections(ctx context.Context, ownerID string) ([]*Collection, error)
 	AddCollectionMember(ctx context.Context, collectionID, sessionID, note, addedBy string) (*Collection, error)
 	RemoveCollectionMember(ctx context.Context, collectionID, sessionID string) (*Collection, error)
+	AddCollectionAutomation(ctx context.Context, collectionID, automationID, addedBy string) (*Collection, error)
+	RemoveCollectionAutomation(ctx context.Context, collectionID, automationID string) (*Collection, error)
 	CollectionIDsForSession(ctx context.Context, sessionID string) ([]string, error)
 	ListCollectionMembers(ctx context.Context, collectionID string) ([]CollectionMember, error)
+	ListCollectionAutomations(ctx context.Context, collectionID string) ([]CollectionAutomation, error)
 }
 
 // ChildDescriptorRecord is the durable, store-neutral persistence shape for a

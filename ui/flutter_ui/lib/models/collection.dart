@@ -2,7 +2,8 @@
 //
 // Plain Dart (no freezed/build_runner) so the generated api_models.dart stays
 // untouched. Wire keys mirror the daemon Collection JSON:
-//   id, owner_id, name, description, created_at, updated_at, member_ids
+//   id, owner_id, name, description, created_at, updated_at, member_ids,
+//   automation_ids
 // and CollectionMember:
 //   collection_id, session_id, position, note, added_at, added_by
 library;
@@ -17,6 +18,7 @@ class Collection {
     this.createdAt,
     this.updatedAt,
     this.memberIds = const <String>[],
+    this.automationIds = const <String>[],
   });
 
   final String id;
@@ -26,11 +28,20 @@ class Collection {
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final List<String> memberIds;
+  final List<String> automationIds;
 
   factory Collection.fromJson(Map<String, dynamic> json) {
     final rawMembers = json['member_ids'];
     final members = rawMembers is List
         ? rawMembers
+              .where((e) => e != null)
+              .map((e) => '$e')
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false)
+        : const <String>[];
+    final rawAutomations = json['automation_ids'];
+    final automations = rawAutomations is List
+        ? rawAutomations
               .where((e) => e != null)
               .map((e) => '$e')
               .where((e) => e.isNotEmpty)
@@ -44,6 +55,7 @@ class Collection {
       createdAt: _parseTime(json['created_at']),
       updatedAt: _parseTime(json['updated_at']),
       memberIds: members,
+      automationIds: automations,
     );
   }
 
@@ -55,6 +67,7 @@ class Collection {
     'created_at': createdAt?.toUtc().toIso8601String() ?? '',
     'updated_at': updatedAt?.toUtc().toIso8601String() ?? '',
     'member_ids': List<String>.of(memberIds),
+    'automation_ids': List<String>.of(automationIds),
   };
 
   Collection copyWith({
@@ -65,6 +78,7 @@ class Collection {
     DateTime? createdAt,
     DateTime? updatedAt,
     List<String>? memberIds,
+    List<String>? automationIds,
   }) {
     return Collection(
       id: id ?? this.id,
@@ -74,10 +88,14 @@ class Collection {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       memberIds: memberIds ?? this.memberIds,
+      automationIds: automationIds ?? this.automationIds,
     );
   }
 
   bool containsSession(String sessionId) => memberIds.contains(sessionId);
+
+  bool containsAutomation(String automationId) =>
+      automationIds.contains(automationId);
 }
 
 /// One membership row of a collection (C1 CollectionMember).

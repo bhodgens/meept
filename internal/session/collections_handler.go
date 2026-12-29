@@ -86,26 +86,35 @@ func (h *Handler) handleCollectionGet(msg *models.BusMessage) (any, error) {
 	if members == nil {
 		members = []CollectionMember{}
 	}
-	return map[string]any{"collection": collection, "members": members}, nil
+	automations, err := h.store.ListCollectionAutomations(context.Background(), params.CollectionID)
+	if err != nil {
+		return nil, fmt.Errorf("session.collection.get: %w", err)
+	}
+	if automations == nil {
+		automations = []CollectionAutomation{}
+	}
+	return map[string]any{"collection": collection, "members": members, "automations": automations}, nil
 }
 
 // handleCollectionCreate handles session.collection.create.
 func (h *Handler) handleCollectionCreate(msg *models.BusMessage) (any, error) {
 	var params struct {
-		Name        string   `json:"name"`
-		Description string   `json:"description"`
-		OwnerID     string   `json:"owner_id"`
-		SessionIDs  []string `json:"session_ids"`
+		Name          string   `json:"name"`
+		Description   string   `json:"description"`
+		OwnerID       string   `json:"owner_id"`
+		SessionIDs    []string `json:"session_ids"`
+		AutomationIDs []string `json:"automation_ids"`
 	}
 	if err := json.Unmarshal(msg.Payload, &params); err != nil {
 		return nil, fmt.Errorf("session.collection.create: %w", err)
 	}
 	collection, err := h.store.CreateCollection(context.Background(), CollectionCreateParams{
-		OwnerID:     params.OwnerID,
-		Name:        params.Name,
-		Description: params.Description,
-		MemberIDs:   params.SessionIDs,
-		AddedBy:     params.OwnerID,
+		OwnerID:       params.OwnerID,
+		Name:          params.Name,
+		Description:   params.Description,
+		MemberIDs:     params.SessionIDs,
+		AutomationIDs: params.AutomationIDs,
+		AddedBy:       params.OwnerID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session.collection.create: %w", err)
@@ -147,17 +156,32 @@ func (h *Handler) handleCollectionDelete(msg *models.BusMessage) (any, error) {
 	return map[string]any{}, nil
 }
 
-// handleCollectionAddMember handles session.collection.add_member.
+// handleCollectionAddMember handles session.collection.add_member. Exactly one
+// of session_id or automation_id must be set.
 func (h *Handler) handleCollectionAddMember(msg *models.BusMessage) (any, error) {
 	var params struct {
 		CollectionID string `json:"collection_id"`
 		SessionID    string `json:"session_id"`
+		AutomationID string `json:"automation_id"`
 		Note         string `json:"note"`
 	}
 	if err := json.Unmarshal(msg.Payload, &params); err != nil {
 		return nil, fmt.Errorf("session.collection.add_member: %w", err)
 	}
-	collection, err := h.store.AddCollectionMember(context.Background(), params.CollectionID, params.SessionID, params.Note, "")
+	hasSession := params.SessionID != ""
+	hasAutomation := params.AutomationID != ""
+	if hasSession == hasAutomation {
+		return nil, fmt.Errorf("session.collection.add_member: exactly one of session_id or automation_id is required")
+	}
+	var (
+		collection *Collection
+		err        error
+	)
+	if hasAutomation {
+		collection, err = h.store.AddCollectionAutomation(context.Background(), params.CollectionID, params.AutomationID, "")
+	} else {
+		collection, err = h.store.AddCollectionMember(context.Background(), params.CollectionID, params.SessionID, params.Note, "")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("session.collection.add_member: %w", err)
 	}
@@ -165,15 +189,30 @@ func (h *Handler) handleCollectionAddMember(msg *models.BusMessage) (any, error)
 }
 
 // handleCollectionRemoveMember handles session.collection.remove_member.
+// Exactly one of session_id or automation_id must be set.
 func (h *Handler) handleCollectionRemoveMember(msg *models.BusMessage) (any, error) {
 	var params struct {
 		CollectionID string `json:"collection_id"`
 		SessionID    string `json:"session_id"`
+		AutomationID string `json:"automation_id"`
 	}
 	if err := json.Unmarshal(msg.Payload, &params); err != nil {
 		return nil, fmt.Errorf("session.collection.remove_member: %w", err)
 	}
-	collection, err := h.store.RemoveCollectionMember(context.Background(), params.CollectionID, params.SessionID)
+	hasSession := params.SessionID != ""
+	hasAutomation := params.AutomationID != ""
+	if hasSession == hasAutomation {
+		return nil, fmt.Errorf("session.collection.remove_member: exactly one of session_id or automation_id is required")
+	}
+	var (
+		collection *Collection
+		err        error
+	)
+	if hasAutomation {
+		collection, err = h.store.RemoveCollectionAutomation(context.Background(), params.CollectionID, params.AutomationID)
+	} else {
+		collection, err = h.store.RemoveCollectionMember(context.Background(), params.CollectionID, params.SessionID)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("session.collection.remove_member: %w", err)
 	}

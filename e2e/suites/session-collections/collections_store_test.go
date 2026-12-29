@@ -94,6 +94,7 @@ func TestCollectionsStore(t *testing.T) {
 			t.Run("update", func(t *testing.T) { collectionsStoreUpdate(t, impl.make) })
 			t.Run("delete", func(t *testing.T) { collectionsStoreDelete(t, impl.make) })
 			t.Run("members", func(t *testing.T) { collectionsStoreMembers(t, impl.make) })
+			t.Run("automations", func(t *testing.T) { collectionsStoreAutomations(t, impl.make) })
 			t.Run("delete_session_keeps_collection", func(t *testing.T) { collectionsStoreDeleteSession(t, impl.make) })
 		})
 	}
@@ -491,6 +492,180 @@ func collectionsStoreMembers(t *testing.T, makeStore func(*testing.T) session.St
 	}
 }
 
+func collectionsStoreAutomations(t *testing.T, makeStore func(*testing.T) session.Store) {
+	t.Helper()
+	ctx := context.Background()
+	st := makeStore(t)
+
+	// Fresh collection: AutomationIDs is non-nil empty.
+	plain, err := st.CreateCollection(ctx, session.CollectionCreateParams{Name: "plain-automations"})
+	if err != nil {
+		t.Fatalf("CreateCollection(plain): %v", err)
+	}
+	if plain.AutomationIDs == nil || len(plain.AutomationIDs) != 0 {
+		t.Errorf("fresh collection AutomationIDs = %#v, want non-nil empty slice", plain.AutomationIDs)
+	}
+
+	// Create-time automation ids are inserted in order with positions 0..n-1.
+	c, err := st.CreateCollection(ctx, session.CollectionCreateParams{
+		Name:          "automations",
+		AutomationIDs: []string{"auto-a", "auto-b"},
+		AddedBy:       "alice",
+	})
+	if err != nil {
+		t.Fatalf("CreateCollection(automations): %v", err)
+	}
+	if collectionsJoinIDs(c.AutomationIDs) != "auto-a,auto-b" {
+		t.Errorf("create AutomationIDs = %v, want [auto-a auto-b]", c.AutomationIDs)
+	}
+	list, err := st.ListCollectionAutomations(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("ListCollectionAutomations: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("ListCollectionAutomations len = %d, want 2: %+v", len(list), list)
+	}
+	for i, want := range []string{"auto-a", "auto-b"} {
+		if list[i].CollectionID != c.ID || list[i].AutomationID != want || list[i].Position != i {
+			t.Errorf("automation[%d] = %+v, want collection=%s automation=%s position=%d", i, list[i], c.ID, want, i)
+		}
+		if list[i].AddedBy != "alice" {
+			t.Errorf("automation[%d] AddedBy = %q, want alice", i, list[i].AddedBy)
+		}
+		if list[i].AddedAt == "" {
+			t.Errorf("automation[%d] AddedAt is empty", i)
+		} else if _, err := migrate.ParseIsoTime(list[i].AddedAt); err != nil {
+			t.Errorf("automation[%d] AddedAt %q not migrate.IsoTime: %v", i, list[i].AddedAt, err)
+		}
+	}
+
+	// Add is idempotent; new automation gets max(position)+1.
+	added, err := st.AddCollectionAutomation(ctx, c.ID, "auto-c", "bob")
+	if err != nil {
+		t.Fatalf("AddCollectionAutomation(auto-c): %v", err)
+	}
+	if collectionsJoinIDs(added.AutomationIDs) != "auto-a,auto-b,auto-c" {
+		t.Errorf("AutomationIDs after add = %v, want [auto-a auto-b auto-c]", added.AutomationIDs)
+	}
+	dup, err := st.AddCollectionAutomation(ctx, c.ID, "auto-a", "carol")
+	if err != nil {
+		t.Fatalf("idempotent AddCollectionAutomation(auto-a): %v", err)
+	}
+	if collectionsJoinIDs(dup.AutomationIDs) != "auto-a,auto-b,auto-c" {
+		t.Errorf("AutomationIDs after duplicate add = %v, want unchanged", dup.AutomationIDs)
+	}
+	list, err = st.ListCollectionAutomations(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("ListCollectionAutomations after add: %v", err)
+	}
+	if len(list) != 3 || list[2].AutomationID != "auto-c" || list[2].Position != 2 {
+		t.Errorf("automations after add = %+v, want auto-c at position 2", list)
+	}
+
+	// AutomationIDs populated on Get/List and preserved by session member ops.
+	got, err := st.GetCollection(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("GetCollection: %v", err)
+	}
+	if collectionsJoinIDs(got.AutomationIDs) != "auto-a,auto-b,auto-c" {
+		t.Errorf("GetCollection AutomationIDs = %v, want [auto-a auto-b auto-c]", got.AutomationIDs)
+	}
+	all, err := st.ListCollections(ctx, "")
+	if err != nil {
+		t.Fatalf("ListCollections: %v", err)
+	}
+	foundListed := false
+	for _, row := range all {
+		if row.ID != c.ID {
+			continue
+		}
+		foundListed = true
+		if collectionsJoinIDs(row.AutomationIDs) != "auto-a,auto-b,auto-c" {
+			t.Errorf("ListCollections AutomationIDs = %v, want [auto-a auto-b auto-c]", row.AutomationIDs)
+		}
+	}
+	if !foundListed {
+		t.Errorf("ListCollections missing %s", c.ID)
+	}
+	sid := collectionsSeedSession(t, st, "auto-session")
+	withSession, err := st.AddCollectionMember(ctx, c.ID, sid, "", "bob")
+	if err != nil {
+		t.Fatalf("AddCollectionMember: %v", err)
+	}
+	if collectionsJoinIDs(withSession.AutomationIDs) != "auto-a,auto-b,auto-c" {
+		t.Errorf("AutomationIDs after AddCollectionMember = %v, want preserved", withSession.AutomationIDs)
+	}
+	renamed := "automations-renamed"
+	updated, err := st.UpdateCollection(ctx, c.ID, session.CollectionUpdateParams{Name: &renamed})
+	if err != nil {
+		t.Fatalf("UpdateCollection: %v", err)
+	}
+	if collectionsJoinIDs(updated.AutomationIDs) != "auto-a,auto-b,auto-c" {
+		t.Errorf("AutomationIDs after UpdateCollection = %v, want preserved", updated.AutomationIDs)
+	}
+
+	// Remove is idempotent; re-add moves to the end (max(position)+1).
+	removed, err := st.RemoveCollectionAutomation(ctx, c.ID, "auto-a")
+	if err != nil {
+		t.Fatalf("RemoveCollectionAutomation(auto-a): %v", err)
+	}
+	if collectionsJoinIDs(removed.AutomationIDs) != "auto-b,auto-c" {
+		t.Errorf("AutomationIDs after remove = %v, want [auto-b auto-c]", removed.AutomationIDs)
+	}
+	again, err := st.RemoveCollectionAutomation(ctx, c.ID, "auto-a")
+	if err != nil {
+		t.Fatalf("idempotent RemoveCollectionAutomation(auto-a): %v", err)
+	}
+	if collectionsJoinIDs(again.AutomationIDs) != "auto-b,auto-c" {
+		t.Errorf("AutomationIDs after repeat remove = %v, want unchanged", again.AutomationIDs)
+	}
+	readded, err := st.AddCollectionAutomation(ctx, c.ID, "auto-a", "tester")
+	if err != nil {
+		t.Fatalf("AddCollectionAutomation(readd auto-a): %v", err)
+	}
+	if collectionsJoinIDs(readded.AutomationIDs) != "auto-b,auto-c,auto-a" {
+		t.Errorf("AutomationIDs after remove+readd = %v, want [auto-b auto-c auto-a]", readded.AutomationIDs)
+	}
+	list, err = st.ListCollectionAutomations(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("ListCollectionAutomations(ordering): %v", err)
+	}
+	wantPositions := []int{1, 2, 3}
+	if len(list) != 3 {
+		t.Fatalf("ordering automations len = %d, want 3", len(list))
+	}
+	for i, a := range list {
+		if a.Position != wantPositions[i] {
+			t.Errorf("ordering automation[%d] position = %d, want %d", i, a.Position, wantPositions[i])
+		}
+	}
+
+	// Empty automation id and unknown collection errors.
+	if _, err := st.AddCollectionAutomation(ctx, c.ID, "", "bob"); err == nil {
+		t.Error("AddCollectionAutomation(empty) = nil error, want error")
+	}
+	if _, err := st.RemoveCollectionAutomation(ctx, c.ID, ""); err == nil {
+		t.Error("RemoveCollectionAutomation(empty) = nil error, want error")
+	}
+	if _, err := st.AddCollectionAutomation(ctx, "coll-missing", "auto-x", ""); !errors.Is(err, session.ErrCollectionNotFound) {
+		t.Errorf("AddCollectionAutomation(missing) error = %v, want ErrCollectionNotFound", err)
+	}
+	if _, err := st.RemoveCollectionAutomation(ctx, "coll-missing", "auto-x"); !errors.Is(err, session.ErrCollectionNotFound) {
+		t.Errorf("RemoveCollectionAutomation(missing) error = %v, want ErrCollectionNotFound", err)
+	}
+	if _, err := st.ListCollectionAutomations(ctx, "coll-missing"); !errors.Is(err, session.ErrCollectionNotFound) {
+		t.Errorf("ListCollectionAutomations(missing) error = %v, want ErrCollectionNotFound", err)
+	}
+
+	// DeleteCollection drops automation rows; unknown collection is idempotent error.
+	if err := st.DeleteCollection(ctx, c.ID); err != nil {
+		t.Fatalf("DeleteCollection: %v", err)
+	}
+	if _, err := st.ListCollectionAutomations(ctx, c.ID); !errors.Is(err, session.ErrCollectionNotFound) {
+		t.Errorf("ListCollectionAutomations after delete = %v, want ErrCollectionNotFound", err)
+	}
+}
+
 func collectionsStoreDeleteSession(t *testing.T, makeStore func(*testing.T) session.Store) {
 	t.Helper()
 	ctx := context.Background()
@@ -570,6 +745,37 @@ func TestCollectionsStoreSQLiteRows(t *testing.T) {
 	}
 	if st.Get(sid2) == nil {
 		t.Errorf("DeleteCollection removed member session %s", sid2)
+	}
+}
+
+// TestCollectionsStoreSQLiteAutomationRows observes automation membership rows
+// directly in SQLite: DeleteCollection cascades them and the automation table is
+// additive/independent of sessions.
+func TestCollectionsStoreSQLiteAutomationRows(t *testing.T) {
+	ctx := context.Background()
+	st := collectionsNewSQLite(t)
+
+	c, err := st.CreateCollection(ctx, session.CollectionCreateParams{
+		Name:          "sqlite-automations",
+		AutomationIDs: []string{"auto-row-1", "auto-row-2"},
+	})
+	if err != nil {
+		t.Fatalf("CreateCollection: %v", err)
+	}
+	if n := collectionsSQLCount(t, st, `SELECT COUNT(*) FROM session_collection_automations WHERE collection_id = ?`, c.ID); n != 2 {
+		t.Errorf("session_collection_automations rows for %s = %d, want 2", c.ID, n)
+	}
+	if _, err := st.AddCollectionAutomation(ctx, c.ID, "auto-row-3", "tester"); err != nil {
+		t.Fatalf("AddCollectionAutomation: %v", err)
+	}
+	if n := collectionsSQLCount(t, st, `SELECT COUNT(*) FROM session_collection_automations WHERE automation_id = ?`, "auto-row-3"); n != 1 {
+		t.Errorf("session_collection_automations rows for auto-row-3 = %d, want 1", n)
+	}
+	if err := st.DeleteCollection(ctx, c.ID); err != nil {
+		t.Fatalf("DeleteCollection: %v", err)
+	}
+	if n := collectionsSQLCount(t, st, `SELECT COUNT(*) FROM session_collection_automations WHERE collection_id = ?`, c.ID); n != 0 {
+		t.Errorf("session_collection_automations rows for deleted collection %s = %d, want 0 (cascade)", c.ID, n)
 	}
 }
 

@@ -805,6 +805,7 @@ class SdkApiClient {
     required String name,
     String description = '',
     List<String> sessionIds = const <String>[],
+    List<String> automationIds = const <String>[],
   }) async {
     final raw = await _post(
       '/api/v1/session-collections',
@@ -812,6 +813,7 @@ class SdkApiClient {
         'name': name,
         'description': description,
         'session_ids': List<String>.of(sessionIds),
+        'automation_ids': List<String>.of(automationIds),
       },
     );
     return Collection.fromJson(raw);
