@@ -968,23 +968,19 @@ type teardownStoreHook struct {
 	// decisive moment for the deleted session's own project. The
 	// referencer is the Components predicate (any session, live or
 	// archived, bound to the project). Best-effort: a sweep failure is
-	// logged, never propagated to the archive/delete caller.
-	autoProjectSweeper    *project.ProjectManager
+	// logged, never propagated to the archive/delete caller. It runs
+	// ASYNC and bounded (scheduleAutoProjectSweep) — the sweep shells out
+	// to git per candidate, so running it inline on the lifecycle hook
+	// blocked the user's archive/delete RPC on a slow or hung git.
+	autoProjectSweeper    projectAutoSweeper
 	autoProjectReferencer func(projectID string) bool
-}
-
-// sweepAutoProjects runs the lifecycle cleanup tie-in when wired and the
-// auto root is armed (SweepAutoProjects no-ops on an unwired root). Never
-// fails the caller (hook best-effort contract).
-func (h teardownStoreHook) sweepAutoProjects(ctx context.Context) {
-	if h.autoProjectSweeper == nil {
-		return
-	}
-	// Top-level list failure: log-and-continue — best-effort contract.
-	// Per-candidate failures are logged inside SweepAutoProjects.
-	if _, err := h.autoProjectSweeper.SweepAutoProjects(ctx, h.autoProjectReferencer); err != nil {
-		slog.Warn("auto-project sweep failed", "error", err)
-	}
+	// sweepSlots coalesces the async sweep: capacity 1, so at most ONE
+	// sweep is in flight per daemon. A second archive/delete while a
+	// sweep runs is answered by that sweep's own pass (the referencer
+	// re-reads the session store), and a queued duplicate would only
+	// repeat the same work. Nil (hooks built without wiring) spawns one
+	// bounded sweep per event without coalescing.
+	sweepSlots chan struct{}
 }
 
 // OnSessionEvent implements session.SessionLifecycleHook.
@@ -1010,8 +1006,10 @@ func (h teardownStoreHook) dispatch(ctx context.Context, sessionID, alternateID 
 	// archive/delete sweeps auto-minted projects with no remaining
 	// session references and clean trees. Archive is included — an
 	// archived session still references its project (the referencer
-	// scans all sessions), so only true orphans reap here.
-	h.sweepAutoProjects(ctx)
+	// scans all sessions), so only true orphans reap here. The sweep
+	// runs ASYNC and bounded (scheduleAutoProjectSweep), never inline:
+	// it shells out to git and must not block the archive/delete caller.
+	h.scheduleAutoProjectSweep()
 	h.coordinator.OnSessionEvent(ctx, sessionID, string(event))
 	if alternateID != "" && alternateID != sessionID {
 		// Dispatch under the accounting identity too: the sticky/teardown

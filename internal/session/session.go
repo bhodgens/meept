@@ -666,6 +666,15 @@ func (s *MemoryStore) createSession(ctx context.Context, p CreateParams) (*Sessi
 	}
 
 	s.mu.Lock()
+	// Store parity with SQLiteStore.insertSessionLocked: the SQLite create
+	// writes sessions.id as a PRIMARY KEY, so a caller-supplied id that
+	// already exists errors. Silently overwriting here would swap out the
+	// existing session (and its messages) in the map while the same create
+	// against SQLite is refused — same API, opposite outcomes.
+	if _, exists := s.sessions[id]; exists {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("failed to create session: session id %q already exists", id)
+	}
 	s.sessions[id] = sess
 	s.mu.Unlock()
 	s.logger.Info("Session created", "id", id, "name", name, "origin", p.Origin)

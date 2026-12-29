@@ -19,7 +19,10 @@ import (
 //
 //   - Sessions whose project_path equals the OLD path follow the project
 //     to the new path via the same bulk update the rename flow uses
-//     (SessionPathUpdater.UpdateSessionsProjectPath) — best-effort.
+//     (SessionPathUpdater.UpdateSessionsProjectPath). The follow-up is NOT
+//     best-effort: when it fails the project row is rolled back to the old
+//     path and Rebind returns the error, so a caller never sees a successful
+//     rebind whose sessions still resolve to the old directory.
 //   - A session carrying live work (active worktree, foreground, or a
 //     recent user message) must not exist here — the RPC layer refuses
 //     the rebind first, so its on-disk workdir is never repointed out
@@ -97,6 +100,11 @@ func (pm *ProjectManager) Rebind(ctx context.Context, projectID, newPath string)
 	}
 
 	oldPath := p.LocalPath
+	oldName := p.Name
+	oldMode := p.Mode
+	oldGitURL := p.GitURL
+	oldBranch := p.Branch
+	oldGitRoot := p.GitRoot
 	newName := filepath.Base(abs)
 	p.LocalPath = abs
 	p.Name = newName
@@ -108,17 +116,31 @@ func (pm *ProjectManager) Rebind(ctx context.Context, projectID, newPath string)
 		return nil, fmt.Errorf("update project path: %w", err)
 	}
 
-	// Idle sessions bound to the old path follow (best-effort, same as
-	// the rename flow). Live sessions cannot reach this point — the RPC
-	// live-work guard runs first.
+	// Idle sessions bound to the old path follow. Live sessions cannot reach
+	// this point — the RPC live-work guard runs first. A failed follow-up is
+	// NOT reported as a successful rebind: the project row is rolled back to
+	// the old path (so the caller's failure leaves a consistent project, and a
+	// retry re-runs the session update instead of hitting the idempotent
+	// no-op branch at the new path) and the error is returned.
 	if pm.sessionStore != nil && oldPath != abs {
 		if err := pm.sessionStore.UpdateSessionsProjectPath(ctx, oldPath, abs); err != nil {
-			pm.logger.Warn("failed to update sessions after rebind",
+			pm.logger.Warn("failed to update sessions after rebind; rolling project row back",
 				"project_id", projectID,
 				"old_path", oldPath,
 				"new_path", abs,
 				"error", err,
 			)
+			p.LocalPath = oldPath
+			p.Name = oldName
+			p.Mode = oldMode
+			p.GitURL = oldGitURL
+			p.Branch = oldBranch
+			p.GitRoot = oldGitRoot
+			if rbErr := pm.store.UpdateProject(ctx, p); rbErr != nil {
+				return nil, fmt.Errorf("update sessions after rebind: %w (project row rollback FAILED: %v; project stands at %q with sessions at %q)",
+					err, rbErr, abs, oldPath)
+			}
+			return nil, fmt.Errorf("update sessions after rebind: %w (project row rolled back to %q; nothing was rebound)", err, oldPath)
 		}
 	}
 

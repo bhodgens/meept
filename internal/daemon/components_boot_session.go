@@ -218,7 +218,14 @@ func stageS12SessionStore(c *Components, cfg *config.Config, logger *slog.Logger
 		// the map stays bounded). Constructed BEFORE the hook wiring so
 		// both teardownStoreHook instances carry it.
 		activityTracker := session.NewActivityTracker()
-		storeHook := teardownStoreHook{coordinator: coordinator, tracker: activityTracker}
+		storeHook := teardownStoreHook{
+			coordinator: coordinator,
+			tracker:     activityTracker,
+			// Coalescing slot for the async auto-project sweep: at most one
+			// sweep in flight, so a burst of archive/delete events cannot
+			// pile up git-shelling goroutines.
+			sweepSlots: make(chan struct{}, 1),
+		}
 		// AUTO-PROJECT cleanup tie-in (project-model proposal §2.4):
 		// archive/delete events sweep orphaned auto-minted projects.
 		// Wired only when the auto root is armed (opt-in feature).
@@ -652,6 +659,16 @@ func stageS14SessionHandler(c *Components, cfg *config.Config, logger *slog.Logg
 			// Wire session store into project manager for bulk path updates on rename.
 			if c.SessionStore != nil {
 				pm.SetSessionStore(c.SessionStore)
+				// Finding M-6: the store's boot git-identity backfill merges
+				// duplicate projects and records each merge as a durable alias
+				// (sessions live in another database, so the merge cannot
+				// repoint them). Replay the aliases now that the session store
+				// is wired, so no session keeps a dangling project_id.
+				if n, merr := pm.RepointMergedProjectSessions(context.Background()); merr != nil {
+					logger.Warn("project-merge session repoint failed", "error", merr)
+				} else if n > 0 {
+					logger.Info("sessions repointed off merged projects", "sessions", n)
+				}
 				// Boot backfill (C-B2): copy project GitRoot/Branch into
 				// legacy bound sessions whose detection_context lacks the
 				// git fields. Idempotent (second boot is a 0-row no-op);

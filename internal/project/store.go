@@ -163,6 +163,22 @@ func (s *Store) initSchema(ctx context.Context) error {
 		} else if n > 0 {
 			s.logger.Info("project: legacy timestamps padded (worktrees)", "rows", n)
 		}
+		// Project-identity merge aliases (session-ref repair, finding M-6):
+		// backfillGitIdentity below merges projects that normalize to the same
+		// git_url and DELETES the loser rows. Sessions live in a DIFFERENT
+		// database (sessions.db), so this transaction cannot repoint them;
+		// each merge is recorded here durably and the daemon boot path replays
+		// it through the session store's ProjectRefRebinder, then clears the
+		// row. Without the record a session bound to a merged-away project id
+		// keeps a dangling project_id that nothing can repair.
+		if _, err := db.ExecContext(ctx, `
+			CREATE TABLE IF NOT EXISTS project_merge_aliases (
+				dup_id     TEXT PRIMARY KEY,
+				keeper_id  TEXT NOT NULL,
+				created_at TEXT NOT NULL
+			)`); err != nil {
+			return fmt.Errorf("create project_merge_aliases table: %w", err)
+		}
 		// session-fidelity 02/01: idempotent git identity backfill: populate
 		// git_root for legacy rows, normalize legacy git_url, merge rows that
 		// collapse to one normalized git_url (keeping the oldest row), then
@@ -610,6 +626,17 @@ func (s *Store) backfillGitIdentity(ctx context.Context, db *sql.DB) error {
 			m.keeperID, m.dupID); err != nil {
 			return fmt.Errorf("repoint worktrees of %s: %w", m.dupID, err)
 		}
+		// Record the merge BEFORE deleting the loser row so the session-side
+		// repoint survives the information loss. The row is cleared by the
+		// daemon boot replay (ProjectManager.RepointMergedProjectSessions)
+		// once sessions have been moved onto the keeper.
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO project_merge_aliases (dup_id, keeper_id, created_at)
+			 VALUES (?, ?, ?)
+			 ON CONFLICT(dup_id) DO UPDATE SET keeper_id = excluded.keeper_id, created_at = excluded.created_at`,
+			m.dupID, m.keeperID, formatTime(time.Now().UTC())); err != nil {
+			return fmt.Errorf("record merge alias %s: %w", m.dupID, err)
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, m.dupID); err != nil {
 			return fmt.Errorf("delete duplicate project %s: %w", m.dupID, err)
 		}
@@ -626,6 +653,58 @@ func (s *Store) backfillGitIdentity(ctx context.Context, db *sql.DB) error {
 		s.logger.Info("project: git identity backfilled", "updated", len(updates), "merged", len(merges))
 	}
 	return nil
+}
+
+// ProjectMergeAlias is one recorded project-id merge: DupID was merged into
+// (and deleted in favour of) KeeperID by the boot git-identity backfill. The
+// session-side repoint is replayed by ProjectManager.RepointMergedProjectSessions
+// and the alias is then cleared.
+type ProjectMergeAlias struct {
+	DupID    string
+	KeeperID string
+}
+
+// ListProjectMergeAliases returns the merges recorded by the git-identity
+// backfill that have not yet been replayed onto the session store, oldest
+// first (deterministic order for the replay).
+func (s *Store) ListProjectMergeAliases(ctx context.Context) ([]ProjectMergeAlias, error) {
+	var out []ProjectMergeAlias
+	err := s.pool.WithConn(ctx, func(db *sql.DB) error {
+		rows, err := db.QueryContext(ctx,
+			`SELECT dup_id, keeper_id FROM project_merge_aliases ORDER BY created_at, dup_id`)
+		if err != nil {
+			return fmt.Errorf("list project merge aliases: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var a ProjectMergeAlias
+			if err := rows.Scan(&a.DupID, &a.KeeperID); err != nil {
+				return fmt.Errorf("scan project merge alias: %w", err)
+			}
+			out = append(out, a)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ClearProjectMergeAlias removes a replayed merge alias. It is called only
+// after the session-store repoint succeeded, so a failed replay keeps the
+// record for the next boot.
+func (s *Store) ClearProjectMergeAlias(ctx context.Context, dupID string) error {
+	if dupID == "" {
+		return nil
+	}
+	return s.pool.WithConn(ctx, func(db *sql.DB) error {
+		if _, err := db.ExecContext(ctx,
+			`DELETE FROM project_merge_aliases WHERE dup_id = ?`, dupID); err != nil {
+			return fmt.Errorf("clear project merge alias %s: %w", dupID, err)
+		}
+		return nil
+	})
 }
 
 // legacyGitRoot returns the git_root to backfill for a legacy row: the

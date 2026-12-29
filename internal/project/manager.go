@@ -968,14 +968,27 @@ func (pm *ProjectManager) Rename(ctx context.Context, projectID, newName string)
 		return nil, fmt.Errorf("update project path in DB: %w", err)
 	}
 
-	// Update sessions pointing at old path.
+	// Update sessions pointing at old path. A failed follow-up must not be
+	// reported as a successful rename: undo the DB row and move the directory
+	// back, then return the error (the RPC answers the failure, never
+	// "renamed" with sessions still pinned to the old path).
 	if pm.sessionStore != nil {
 		if err := pm.sessionStore.UpdateSessionsProjectPath(ctx, oldPath, newPath); err != nil {
-			pm.logger.Warn("failed to update sessions after rename",
+			pm.logger.Warn("failed to update sessions after rename; rolling rename back",
+				"project_id", projectID,
 				"old_path", oldPath,
 				"new_path", newPath,
 				"error", err,
 			)
+			if rbErr := pm.store.UpdateProjectPath(ctx, projectID, oldPath, p.Name); rbErr != nil {
+				return nil, fmt.Errorf("update sessions after rename: %w (project row rollback FAILED: %v; row stands at %q with sessions at %q)",
+					err, rbErr, newPath, oldPath)
+			}
+			if rbErr := os.Rename(newPath, oldPath); rbErr != nil {
+				return nil, fmt.Errorf("update sessions after rename: %w (directory rollback FAILED, tree still at %q: %v)",
+					err, newPath, rbErr)
+			}
+			return nil, fmt.Errorf("update sessions after rename: %w (rename rolled back; nothing was renamed)", err)
 		}
 	}
 

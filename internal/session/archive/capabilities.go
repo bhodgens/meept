@@ -31,6 +31,16 @@ var (
 	// (C-H2). Every other capability below is additive on top of it.
 	_ session.Store = (*ArchivedStore)(nil)
 
+	// ProjectRefRebinder — the project-store git-identity MERGE replay. The
+	// boot backfill merges duplicate projects (same normalized git_url) and
+	// deletes the loser rows in projects.db; sessions bound to a deleted id
+	// would keep a dangling project_id forever. The merge is recorded as a
+	// durable alias and the daemon boot path replays it onto this facade,
+	// which forwards to the hot store. Archived rows keep the pre-merge id
+	// (immutable snapshots, exactly like ClearProjectRef above); the merge
+	// only ever names ids that were live when the alias was recorded.
+	_ session.ProjectRefRebinder = (*ArchivedStore)(nil)
+
 	// ProjectRefClearer — C-01. Probed by the daemon boot path
 	// (internal/daemon/components_boot_session.go:672, the auto-project
 	// removed hook), the project service
@@ -124,6 +134,16 @@ var (
 // and a thaw restores the snapshot as it was archived.
 func (s *ArchivedStore) ClearProjectRef(ctx context.Context, projectID string) (int, error) {
 	return s.hot.ClearProjectRef(ctx, projectID)
+}
+
+// RebindProjectRef implements session.ProjectRefRebinder: replay a recorded
+// project-merge alias (duplicate id -> surviving id) onto the hot sessions
+// table. Hot-only for the same reason as ClearProjectRef above — the facade
+// creates sessions in the hot store, so every writable session is
+// hot-resident, and archive files are immutable snapshots that keep the id
+// they were rolled over with.
+func (s *ArchivedStore) RebindProjectRef(ctx context.Context, oldProjectID, newProjectID string) (int, error) {
+	return s.hot.RebindProjectRef(ctx, oldProjectID, newProjectID)
 }
 
 // CreateSession implements session.SessionCreator (C-02) so the
