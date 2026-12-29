@@ -15,11 +15,13 @@
 // of TICKS, and a max-jitter window is not one tick: after a fire the next
 // one is armed only `base * 0.85` later, so a single `maxJitteredInterval`
 // pump can carry two ticks and turn `Expected: <2>` into `Actual: <3>`
-// whenever the draw lands the first of them early in the window. Ticks are
-// therefore driven one at a time by [_pumpNextPoll], which steps the fake
-// clock until the panel actually issues its next fetch and then stops. The
-// upper-bound window survives only where extra ticks are HARMLESS (the
-// dropped-while-in-flight pin, where every tick is dropped by the latch).
+// whenever the draw lands the first of them early in the window. A single
+// tick is therefore driven by [_pumpTick], which pumps exactly the interval
+// the ticker armed (its own audit trail, [debugPollIntervals]) and then
+// fails if that tick issued no request - so a ticker that never fires is a
+// red pin, not a silent pass. The upper-bound window survives only where
+// extra ticks are HARMLESS (the dropped-while-in-flight pin, where every
+// tick is dropped by the latch).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -50,6 +52,29 @@ final Duration _slack = Duration(
 /// for it and calling the sleep the assertion.
 final Duration _beforeFirstTick =
     const Duration(seconds: 2) - _slack - const Duration(milliseconds: 1);
+
+/// Fires exactly ONE cadence tick, whatever the jitter drew, by pumping the
+/// interval the ticker armed ([ActivityRecentPanelState.debugPollIntervals]).
+/// A fixed [_window] here carried two ticks whenever it started near a due
+/// boundary, which flaked the post-release count ("Expected: <2> Actual:
+/// <3>"). The client's call counter is the proof the tick landed: a ticker
+/// that never fires fails here with a named message instead of leaving the
+/// caller's count pin to report a misleading `Expected: <2> Actual: <1>`.
+Future<void> _pumpTick(WidgetTester tester, _CountingSdkClient client) async {
+  final panel = tester.state<ActivityRecentPanelState>(
+    find.byType(ActivityRecentPanel),
+  );
+  final armed = panel.debugPollIntervals.last;
+  final before = client.calls;
+  await tester.pump(armed);
+  await tester.pump();
+  if (client.calls == before) {
+    fail(
+      'the activity poller issued no request for its armed $armed: '
+      'the tick never fired',
+    );
+  }
+}
 
 class _CountingSdkClient extends HermeticSdkClient {
   _CountingSdkClient() : super(host: 'localhost', port: 8080);
@@ -89,35 +114,6 @@ Widget _host({required int index, required Widget child}) {
       ),
     ),
   );
-}
-
-/// Drives exactly ONE activity poll tick: steps the fake clock in small
-/// increments until the panel actually issues its next `getActivityRecent`
-/// (its own call counter is the audit trail here - the ticker itself is
-/// private to the panel state), then stops. One call = one tick, whatever
-/// the jitter drew.
-///
-/// WHY THIS EXISTS: a fixed [maxJitteredInterval] window is NOT one tick.
-/// After a fire the ticker re-arms at up to `base * 0.85` = 1.7s, so a
-/// window that starts within ~0.6s of a due boundary delivers a SECOND tick;
-/// the cadence pins then read `Expected: <2> Actual: <3>` under a full
-/// parallel run. The tick COUNT is the contract, so the test advances by
-/// ticks instead of betting a window width against a random draw. It also
-/// bounds the wait: a ticker that never fires fails here, not by hanging.
-Future<void> _pumpNextPoll(
-  WidgetTester tester,
-  _CountingSdkClient client,
-) async {
-  const step = Duration(milliseconds: 50);
-  final before = client.calls;
-  var steps = 0;
-  while (client.calls == before) {
-    await tester.pump(step);
-    if (++steps > 100) {
-      fail('the activity poller issued no request within 5s of fake time');
-    }
-  }
-  await tester.pump();
 }
 
 void main() {
@@ -162,7 +158,7 @@ void main() {
       expect(client.calls, 1);
 
       // Exactly ONE more tick, exactly one more call - counted, not timed.
-      await _pumpNextPoll(tester, client);
+      await _pumpTick(tester, client);
       expect(client.calls, 2);
 
       // Hidden again: the count freezes.
@@ -200,7 +196,7 @@ void main() {
       expect(client.held, hasLength(1));
 
       // Resolving reopens the latch: the next tick goes through - exactly
-      // one tick, exactly one call.
+      // one tick (the armed interval), not a window that may carry two.
       client.hold = false;
       client.held.single.complete(<String, dynamic>{
         'records': const [],
@@ -208,7 +204,7 @@ void main() {
         'total': 0,
       });
       await tester.pump();
-      await _pumpNextPoll(tester, client);
+      await _pumpTick(tester, client);
       expect(client.calls, 2);
     });
 
@@ -231,7 +227,7 @@ void main() {
       // more tick and one more call - counted, not timed.
       await tester.pump(_beforeFirstTick);
       expect(client.calls, 1);
-      await _pumpNextPoll(tester, client);
+      await _pumpTick(tester, client);
       expect(client.calls, 2);
       expect(find.text('no recent events'), findsOneWidget);
     });

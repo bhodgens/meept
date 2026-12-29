@@ -75,7 +75,9 @@ class _FakeSdkClient extends HermeticSdkClient {
 /// interval at 2s +/-15%, so pumping exactly 2s is a coin flip on whether
 /// the tick fired. The upper bound guarantees AT LEAST one tick - use it
 /// only where the assertion tolerates extra ticks (a dropped/baseline
-/// check), never to advance "by one tick".
+/// check), never to advance "by one tick" and never where the count after
+/// it matters: the leftover phase to the next tick is arbitrary. Count
+/// pins drive [_pumpVoiceTick] instead.
 Duration _pollWindow = maxJitteredInterval(_voicePollBase);
 
 /// Drives exactly ONE live-call poll tick: advances the fake clock in small
@@ -84,6 +86,10 @@ Duration _pollWindow = maxJitteredInterval(_voicePollBase);
 /// flipped by the jitter draw - a fixed [maxJitteredInterval] window turns
 /// into TWO ticks whenever it starts on a due boundary, which is what made
 /// the single-flight and pause/resume count pins flake under load.
+///
+/// Use this only where the tick's request actually LANDS. A tick DROPPED by
+/// the single-flight latch issues no request, so nothing here can see it -
+/// that case needs [_pumpVoiceTick].
 Future<void> _pumpNextVoicePoll(
   WidgetTester tester,
   _FakeVoiceService voice,
@@ -97,6 +103,21 @@ Future<void> _pumpNextVoicePoll(
       fail('the live-call poller issued no request within 5s of fake time');
     }
   }
+  await tester.pump();
+}
+
+/// Fires exactly ONE live-call poll tick - even one the single-flight latch
+/// drops - by pumping the interval the ticker actually armed
+/// ([AgentsListTabState.debugVoicePollIntervals], the ticker's own audit
+/// trail). One call = one tick, whatever the jitter drew.
+///
+/// WHY: a fixed window (e.g. 6s at a 2s base) carries a random number of
+/// ticks and leaves the NEXT one due anywhere from "immediately" to 2.3s
+/// out, so a following fixed settle can cross a tick boundary the test did
+/// not budget for. Pumping the armed interval lands the clock ON the tick
+/// and leaves the next tick exactly one armed interval away.
+Future<void> _pumpVoiceTick(WidgetTester tester, AgentsListTabState tab) async {
+  await tester.pump(tab.debugVoicePollIntervals.last);
   await tester.pump();
 }
 
@@ -413,31 +434,56 @@ void main() {
       final voice = _FakeVoiceService()..holdStatus = true;
       await _pumpTab(tester, voice: voice);
       await _settle(tester);
+      final tab = tester.state<AgentsListTabState>(find.byType(AgentsListTab));
 
       // The initial refresh is open on a Completer.
       expect(voice.statusCalls, 1);
       expect(voice.held, hasLength(1));
-
-      // Three timer ticks land while it is still open: all are dropped.
-      // A blind advance here is safe precisely because nothing may happen -
-      // the assertion is "still exactly one request", not a tick count.
-      await tester.pump(const Duration(seconds: 6));
-      expect(voice.statusCalls, 1);
-      expect(voice.held, hasLength(1));
       expect(find.byKey(const ValueKey('agent-live-badge')), findsNothing);
 
-      // Completing the open request applies its rows and lets the next tick
-      // through.
+      // Three ticks land while it is still open: all are DROPPED. Each
+      // advance is exactly ONE armed tick ([_pumpVoiceTick]) - a fixed
+      // window carries a random 2..3 ticks and leaves the next one due
+      // anywhere from immediately to 2.3s out, which is what flaked the
+      // post-release count below ("Expected: <1> Actual: <2>") when the
+      // leftover phase fell inside the following settle.
+      for (var i = 0; i < 3; i++) {
+        await _pumpVoiceTick(tester, tab);
+        expect(voice.statusCalls, 1);
+        expect(voice.held, hasLength(1));
+      }
+      // Exactly one request is in flight and it is unresolved: the dropped
+      // ticks were swallowed by the latch, not queued behind it.
+      expect(voice.held.single.isCompleted, isFalse);
+      expect(tab.debugVoicePollInFlight, isTrue);
+
+      // The ticker is still alive at the CONFIGURED cadence, pinned by the
+      // armed intervals themselves (mount arm + one per tick) rather than
+      // by sleeping a window: every armed interval sits in the +/-15% band
+      // of the unjittered 2s base, which is what makes "one pump = one
+      // tick" true.
+      final armed = tab.debugVoicePollIntervals;
+      expect(armed, hasLength(4));
+      final low = (_voicePollBase.inMicroseconds * 0.85).floor();
+      final high = (_voicePollBase.inMicroseconds * 1.15).ceil();
+      for (final d in armed) {
+        expect(d.inMicroseconds, greaterThanOrEqualTo(low));
+        expect(d.inMicroseconds, lessThanOrEqualTo(high));
+      }
+
+      // Completing the open request applies its rows and reopens the latch.
       voice.held.single.complete([_voiceRow('call-1')]);
       await _settle(tester);
       expect(voice.statusCalls, 1);
+      expect(tab.debugVoicePollInFlight, isFalse);
       expect(find.byKey(const ValueKey('agent-live-badge')), findsOneWidget);
 
-      // Exactly ONE further tick goes through: driven by the poll request
-      // landing, not by a window width (see [_pumpNextVoicePoll]).
-      await _pumpNextVoicePoll(tester, voice);
+      // Exactly ONE further tick goes through: driven by the armed tick
+      // firing (not by a window width), and only after the release.
+      await _pumpVoiceTick(tester, tab);
       expect(voice.statusCalls, 2);
       expect(voice.held, hasLength(2));
+      expect(tab.debugVoicePollInFlight, isTrue);
 
       // Leave no held request or timer behind at teardown.
       voice.holdStatus = false;

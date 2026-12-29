@@ -13,10 +13,13 @@ class ActivityRecentPanel extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<ActivityRecentPanel> createState() =>
-      _ActivityRecentPanelState();
+      ActivityRecentPanelState();
 }
 
-class _ActivityRecentPanelState extends ConsumerState<ActivityRecentPanel> {
+/// Public so the poll-load pins can read the ticker's audit trail: a tick
+/// DROPPED by the single-flight guard issues no request, so the armed
+/// intervals are the only observable a tick-driven pin can key on.
+class ActivityRecentPanelState extends ConsumerState<ActivityRecentPanel> {
   static const Duration _pollInterval = Duration(seconds: 2);
 
   /// Jittered 2s cadence (rl-polls): +/-15% per interval.
@@ -24,6 +27,13 @@ class _ActivityRecentPanelState extends ConsumerState<ActivityRecentPanel> {
     interval: _pollInterval,
     onTick: () => unawaited(_fetchRecent()),
   );
+
+  /// The jittered intervals armed so far, oldest first (the ticker's own
+  /// audit trail). Test seam: pumping `last` fires exactly the tick already
+  /// armed, so a count pin never depends on how many ticks a fixed window
+  /// happens to carry.
+  @visibleForTesting
+  List<Duration> get debugPollIntervals => _ticker.scheduledIntervals;
 
   List<ActivityRecord> _records = [];
   int _dropped = 0;
