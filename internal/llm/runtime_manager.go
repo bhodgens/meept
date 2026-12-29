@@ -837,8 +837,11 @@ func (m *RuntimeManager) Status() []RuntimeStatus {
 		}
 		status.ProcessGroup = endpointKey
 		if ep, ok := m.endpoints[endpointKey]; ok {
-			status.Running = ep.proc.IsRunning()
-			status.PID = ep.proc.PID()
+			// ONE snapshot for both fields: "running" must never pair with a
+			// pid from a different instant (the exit path zeroes pid, so two
+			// reads can report running=true with pid=0 - the
+			// `expected running shared process; got ok=true pid=0` shape).
+			status.PID, status.Running = ep.proc.Snapshot()
 			if ep.hc != nil {
 				status.Healthy = ep.hc.IsHealthy()
 			}
@@ -887,8 +890,9 @@ func (m *RuntimeManager) StatusForProvider(providerID string) (RuntimeStatus, bo
 	}
 	status.ProcessGroup = endpointKey
 	if ep, ok := m.endpoints[endpointKey]; ok {
-		status.Running = ep.proc.IsRunning()
-		status.PID = ep.proc.PID()
+		// Same ONE-snapshot rule as Status(): running and pid must describe
+		// the same instant, so a live verdict never carries pid 0.
+		status.PID, status.Running = ep.proc.Snapshot()
 		if ep.hc != nil {
 			status.Healthy = ep.hc.IsHealthy()
 		}

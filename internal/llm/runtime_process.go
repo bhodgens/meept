@@ -57,6 +57,11 @@ type RuntimeProcess struct {
 	// that FAILS, which must fail closed (audit finding F79) and is otherwise
 	// unreachable without breaking the host's process table.
 	listProcesses RuntimeProcLister
+	// aliveProbe overrides the pid-liveness probe. Nil means the real
+	// zombie-aware sysutil check; tests inject one to land a state change
+	// (the exit path zeroing pid) inside a single status observation without
+	// racing a real child.
+	aliveProbe func(pid int) bool
 }
 
 // runtimeProcesses runs the recovered-pid identity scan through its seam.
@@ -768,15 +773,31 @@ func (p *RuntimeProcess) PID() int {
 	return p.pid
 }
 
-// IsRunning checks if the process is still alive.
-func (p *RuntimeProcess) IsRunning() bool {
+// Snapshot returns the process id and its liveness as ONE consistent
+// observation: the pid is taken under the lock and the liveness probe is run
+// against THAT pid, so a caller can never pair a "running" verdict with a pid
+// from a different instant. The pid is zeroed by the exit path (the wait
+// goroutine), so two independent reads — IsRunning() then PID() — can report
+// running=true with pid=0 when the child dies between them: a status surface
+// then advertises a live runtime with no pid to stop. Deriving both fields
+// from one snapshot makes "running" imply a usable, non-zero pid.
+//
+// The probe runs OUTSIDE p.mu (it shells out to the process table), mirroring
+// IsRunning.
+func (p *RuntimeProcess) Snapshot() (pid int, running bool) {
 	p.mu.Lock()
-	pid := p.pid
+	pid = p.pid
 	p.mu.Unlock()
 	if pid == 0 {
-		return false
+		return 0, false
 	}
-	return p.isProcessRunning(pid)
+	return pid, p.isProcessRunning(pid)
+}
+
+// IsRunning checks if the process is still alive.
+func (p *RuntimeProcess) IsRunning() bool {
+	_, running := p.Snapshot()
+	return running
 }
 
 // clearStalePIDFilesForPid removes the runtime's PID file and its durable spawn
@@ -826,6 +847,9 @@ func (p *RuntimeProcess) clearStalePIDFilesForPid(pid int) {
 }
 
 func (p *RuntimeProcess) isProcessRunning(pid int) bool {
+	if p.aliveProbe != nil {
+		return p.aliveProbe(pid)
+	}
 	return processAlive(pid)
 }
 
