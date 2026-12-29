@@ -371,7 +371,10 @@ func TestRuntimeManager_StartStopProvider(t *testing.T) {
 
 	_ = mgr.RegisterConfig("individual", cfg, server.URL) // fixture setup
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// The start ctx must exceed the fixture's spawn/health budget
+	// (fixtureSpawnTimeout); a 5s ctx would decide the outcome instead and
+	// report "context deadline exceeded" for a merely slow slice.
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureStartCtx)
 	defer cancel()
 
 	// Start individual provider
