@@ -383,22 +383,36 @@ func (r *IdleReaper) reaperTick(ctx context.Context) {
 			}
 		}
 	} else {
-		r.idleFired = make(map[string]struct{})
 		// An idle reaper may be wired WITHOUT a lifecycle hook (hook is
 		// optional); collect newly-idle sessions from the tracker even in
-		// that shape so the end_reason writer still runs.
+		// that shape so the end_reason writer still runs. idleFired is NOT
+		// reset here: emptying it on every tick made every idle session
+		// "newly idle" on every tick, so the once-per-episode contract
+		// (and the C-G1 writer it gates) was defeated (L-1). The episode
+		// state is maintained exactly like the hook path: fresh activity
+		// deletes the entry (re-arm) and sessions the tracker no longer
+		// knows are pruned, so the map stays bounded.
 		if endReasonStore != nil && release > 0 {
 			r.tracker.mu.RLock()
 			now := time.Now()
+			live := make(map[string]struct{}, len(r.tracker.activity))
 			for id, state := range r.tracker.activity {
+				live[id] = struct{}{}
 				if now.Sub(state.LastActivity) >= release {
 					if _, already := r.idleFired[id]; !already {
 						r.idleFired[id] = struct{}{}
 						newlyIdle = append(newlyIdle, id)
 					}
+				} else {
+					delete(r.idleFired, id) // new activity re-arms the episode
 				}
 			}
 			r.tracker.mu.RUnlock()
+			for id := range r.idleFired {
+				if _, ok := live[id]; !ok {
+					delete(r.idleFired, id)
+				}
+			}
 		}
 	}
 	r.mu.Unlock()

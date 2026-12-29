@@ -154,7 +154,9 @@ func (pm *ProjectManager) hasUserContent(ctx context.Context, dir string) bool {
 //     auto-deleted even with zero referencing sessions.
 //   - Otherwise: unregistered from the store, directory removed.
 //
-// Returns the removed project ids.
+// Returns the ids whose project row AND directory were actually removed (a
+// project whose RemoveAll failed is unregistered but not reported — the
+// caller must never be told a tree is gone when only the row was deleted).
 func (pm *ProjectManager) SweepAutoProjects(ctx context.Context, referenced func(projectID string) bool) ([]string, error) {
 	if pm == nil || pm.autoProjectRoot == "" {
 		return nil, nil
@@ -205,12 +207,16 @@ func (pm *ProjectManager) SweepAutoProjects(ctx context.Context, referenced func
 				"path", p.LocalPath,
 				"error", err,
 			)
-		} else {
-			pm.logger.Info("auto-project swept",
-				"project_id", p.ID,
-				"path", p.LocalPath,
-			)
+			// The row is gone but the tree survived: never report the id as
+			// removed — callers would be told the tree is gone when only the
+			// registration was deleted, leaving an orphan directory under
+			// the auto root (L-4). The Warn above is the operator's signal.
+			continue
 		}
+		pm.logger.Info("auto-project swept",
+			"project_id", p.ID,
+			"path", p.LocalPath,
+		)
 		removed = append(removed, p.ID)
 	}
 	return removed, nil

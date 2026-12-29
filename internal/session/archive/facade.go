@@ -212,9 +212,18 @@ func (s *ArchivedStore) ListFiltered(originAny []string) ([]*session.Session, er
 
 // --- session.Store: writes (guarded) ----------------------------------------
 
+// Delete hard-deletes a session. The documented contract is that hard delete
+// works on archived and un-archived sessions alike (docs/workflows/session.md
+// "Archive"): an archived session is thawed back into hot — the thaw drops its
+// archive-file rows — and then deleted there. A thaw failure still reports
+// false: the Store.Delete bool has no error channel (L-5), but the session
+// file is never left half-deleted by the attempt (thaw is crash-safe and
+// idempotent).
 func (s *ArchivedStore) Delete(id string) bool {
 	if s.archivedReadOnly(id) {
-		return false
+		if err := s.Thaw(context.Background(), id); err != nil {
+			return false
+		}
 	}
 	return s.hot.Delete(id)
 }
