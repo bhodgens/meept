@@ -278,8 +278,11 @@ func TestGateRestoreIterations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("conversationRestoreFn: %v", err)
 	}
-	if len(msgs) != 4 {
-		t.Fatalf("RED: restored %d messages, want 4 (user + 2 tool_iteration + final); restore drops tool_iteration rows today; msgs: %+v", len(msgs), msgs)
+	// B-06: each restored tool call is paired with the tool result persisted
+	// on its row, so the history is user, [assistant(calls), tool...] x2,
+	// final assistant — never a bare assistant tool_call with no result.
+	if len(msgs) != 7 {
+		t.Fatalf("RED: restored %d messages, want 7 (user + iteration1 + tool + iteration2 + 2 tools + final); msgs: %+v", len(msgs), msgs)
 	}
 	if msgs[0].Role != llm.RoleUser || msgs[0].Content != "clean the tmp dir" {
 		t.Errorf("restored[0] = %+v, want user question", msgs[0])
@@ -287,14 +290,23 @@ func TestGateRestoreIterations(t *testing.T) {
 	if msgs[1].Role != llm.RoleAssistant || len(msgs[1].ToolCalls) != 1 || msgs[1].ToolCalls[0].ID != "call-1" {
 		t.Errorf("restored[1] = %+v, want iteration-1 assistant with call-1", msgs[1])
 	}
-	if msgs[2].Role != llm.RoleAssistant || len(msgs[2].ToolCalls) != 2 {
-		t.Fatalf("restored[2] = %+v, want iteration-2 assistant with 2 tool calls", msgs[2])
+	if msgs[2].Role != llm.RoleTool || msgs[2].ToolCallID != "call-1" || msgs[2].Content != "x" {
+		t.Errorf("restored[2] = %+v, want call-1's tool result", msgs[2])
 	}
-	if msgs[2].ToolCalls[0].ID != "call-2" || msgs[2].ToolCalls[1].ID != "call-3" {
-		t.Errorf("restored iteration-2 call order = %q,%q, want call-2,call-3", msgs[2].ToolCalls[0].ID, msgs[2].ToolCalls[1].ID)
+	if msgs[3].Role != llm.RoleAssistant || len(msgs[3].ToolCalls) != 2 {
+		t.Fatalf("restored[3] = %+v, want iteration-2 assistant with 2 tool calls", msgs[3])
 	}
-	if msgs[3].Role != llm.RoleAssistant || msgs[3].Content != "done, cleaned /tmp/x" || len(msgs[3].ToolCalls) != 0 {
-		t.Errorf("restored[3] = %+v, want final assistant reply with no tool calls", msgs[3])
+	if msgs[3].ToolCalls[0].ID != "call-2" || msgs[3].ToolCalls[1].ID != "call-3" {
+		t.Errorf("restored iteration-2 call order = %q,%q, want call-2,call-3", msgs[3].ToolCalls[0].ID, msgs[3].ToolCalls[1].ID)
+	}
+	if msgs[4].Role != llm.RoleTool || msgs[4].ToolCallID != "call-2" {
+		t.Errorf("restored[4] = %+v, want call-2's tool result", msgs[4])
+	}
+	if msgs[5].Role != llm.RoleTool || msgs[5].ToolCallID != "call-3" || msgs[5].Content != "/tmp" {
+		t.Errorf("restored[5] = %+v, want call-3's tool result", msgs[5])
+	}
+	if msgs[6].Role != llm.RoleAssistant || msgs[6].Content != "done, cleaned /tmp/x" || len(msgs[6].ToolCalls) != 0 {
+		t.Errorf("restored[6] = %+v, want final assistant reply with no tool calls", msgs[6])
 	}
 
 	// Provider-bound history carries no reasoning field/text.
