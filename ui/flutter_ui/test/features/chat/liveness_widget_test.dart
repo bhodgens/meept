@@ -31,11 +31,12 @@ import 'package:meept_ui/services/websocket_service.dart';
 
 import '../../mocks/mock_websocket_service.dart';
 import '../../mocks/fake_tts_notifier.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// SDK stub with a canned accepted ack and a no-op client-config fetch
 /// (empty body -> parseClientConfig gives no chat key -> the
 /// kTurnLivenessTimeout fallback applies, which is what we drive).
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 
   @override

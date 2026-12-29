@@ -14,6 +14,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 import '../../mocks/mock_websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 Map<String, dynamic> _activeProject() => {
   'id': 'proj-1',
@@ -23,7 +24,7 @@ Map<String, dynamic> _activeProject() => {
   'local_path': '/tmp/qa-project',
 };
 
-class _BranchesSdkClient extends SdkApiClient {
+class _BranchesSdkClient extends HermeticSdkClient {
   _BranchesSdkClient({
     List<Map<String, dynamic>>? projects,
     List<Map<String, dynamic>>? branches,

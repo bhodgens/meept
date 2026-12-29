@@ -29,11 +29,11 @@ import 'package:meept_ui/features/home/widgets/gui_rail.dart'
 import 'package:meept_ui/features/settings/discard_edits_dialog.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/tool_exit_guard.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Offline stub: GuiShell reaches no daemon while it renders.
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 
   @override

@@ -13,12 +13,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/metrics/metrics_panel.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Serves fixed live-metrics + review-grades payloads and records every
 /// reviews request (method + query) for contract assertions.
-class _ReviewsStubClient extends SdkApiClient {
+class _ReviewsStubClient extends HermeticSdkClient {
   _ReviewsStubClient(this._reviewsByGroupBy)
     : super(host: 'localhost', port: 8081);
 

@@ -38,10 +38,11 @@ import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/storage_service.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Offline stub: every fetch the panels issue on first build resolves to
 /// an empty payload (or a benign error), so no test depends on a daemon.
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 
   @override

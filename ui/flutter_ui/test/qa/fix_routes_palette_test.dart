@@ -35,11 +35,12 @@ import 'package:meept_ui/widgets/tool_panel_shell.dart' show ToolPanelShell;
 
 import '../e2e/pump_app.dart';
 import '../e2e/stub_daemon.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// StubDaemon-backed client with local answers for the two endpoints the
 /// palette routes read (so the test never awaits a real HTTP round-trip for
 /// them and leaves no Dio socket timers in the fake-async zone).
-class _StubBackedSdkClient extends SdkApiClient {
+class _StubBackedSdkClient extends HermeticSdkClient {
   _StubBackedSdkClient(String host, int port)
     : super(host: host, port: port, scheme: 'http');
 

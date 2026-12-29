@@ -22,11 +22,11 @@ import 'package:meept_ui/features/home/widgets/session_detail_dialog.dart';
 import 'package:meept_ui/features/metrics/metrics_panel.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import 'support/hermetic_sdk_client.dart';
 
 /// Serves fixed live-metrics and session-usage payloads.
-class _GateStubClient extends SdkApiClient {
+class _GateStubClient extends HermeticSdkClient {
   _GateStubClient(this._payload) : super(host: 'localhost', port: 8081);
 
   final Map<String, dynamic> _payload;

@@ -28,6 +28,7 @@ import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 
 import 'qa_support.dart';
+import '../support/hermetic_sdk_client.dart';
 
 // ===== Shared fixtures =====
 
@@ -45,7 +46,7 @@ Map<String, dynamic> _automationJob(String id, String name) => {
 };
 
 /// SDK double serving a fixed scheduler-job list.
-class _AutomationsClient extends SdkApiClient {
+class _AutomationsClient extends HermeticSdkClient {
   _AutomationsClient(this.jobs) : super(host: '127.0.0.1', port: 65432);
 
   final List<Map<String, dynamic>> jobs;
@@ -72,7 +73,7 @@ class _AutomationsClient extends SdkApiClient {
 }
 
 /// Counting metrics client with no network/timer side effects.
-class _MetricsCountingClient extends SdkApiClient {
+class _MetricsCountingClient extends HermeticSdkClient {
   _MetricsCountingClient() : super(host: '127.0.0.1', port: 65432);
 
   int liveCalls = 0;

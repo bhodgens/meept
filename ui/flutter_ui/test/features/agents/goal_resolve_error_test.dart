@@ -6,6 +6,7 @@ import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// ERR-10 regression pins: goal approve/reject must catch a failed RPC and
 /// SnackBar the failure — before the fix the exception escaped as an
@@ -16,7 +17,7 @@ import 'package:meept_ui/services/websocket_service.dart';
 /// and a SYNCHRONOUS throw would surface "tried to modify a provider while
 /// the widget tree was building" inside the first pump instead of testing
 /// the goal handlers.
-class _FakeSdkClient implements SdkApiClient {
+class _FakeSdkClient extends HermeticSdkClient {
   _FakeSdkClient({this.failApprove = false, this.failReject = false});
 
   final bool failApprove;
@@ -98,9 +99,6 @@ class _FakeSdkClient implements SdkApiClient {
     rejectCalls++;
     return failReject ? _fail('plan gate refused') : Future.value({'ok': true});
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// Fake WS service: the tab subscribes two filters on messageStream at

@@ -8,6 +8,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 import '../mocks/mock_websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
 void main() {
   group('AgentsTab tile sizing', () {
@@ -800,7 +801,7 @@ class _CountingRunsSdkClient extends _FakeSdkClient {
 ///
 /// Implements the full [SdkApiClient] surface via [noSuchMethod] so the
 /// test only needs to override the agent-listing path.
-class _FakeSdkClient implements SdkApiClient {
+class _FakeSdkClient extends HermeticSdkClient {
   final List<Agent> agents;
 
   /// Employee-roster rows returned by listEmployees (acp-employees phase
@@ -862,7 +863,4 @@ class _FakeSdkClient implements SdkApiClient {
       // Old-daemon shape: the roster route 404s, so loadAgents falls back
       // to the legacy listAgents payload these tests seed.
       throw SdkApiException(message: 'not found', statusCode: 404);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

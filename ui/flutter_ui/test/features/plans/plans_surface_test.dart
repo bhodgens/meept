@@ -27,6 +27,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
 import '../../mocks/mock_websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 // ---------------------------------------------------------------------
 // Fixtures
@@ -125,7 +126,7 @@ Map<String, dynamic> _rollupFixture() => {
 /// Stub SDK client: serves the projects feed, per-project plans, and the
 /// usage rollup fixture. Counts plans + rollup calls per project id so
 /// the single-flight discipline is observable.
-class _SurfaceSdkClient extends SdkApiClient {
+class _SurfaceSdkClient extends HermeticSdkClient {
   _SurfaceSdkClient({this.rollupFails = false})
     : super(host: 'localhost', port: 65432);
 

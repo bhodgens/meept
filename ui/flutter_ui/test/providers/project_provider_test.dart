@@ -2,13 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import '../support/hermetic_sdk_client.dart';
 
 // ===== Stub SDK clients =====
 
 /// Stub [SdkApiClient] that returns a fixed projects payload with one
 /// active git project. Overrides only the two endpoint methods used by
 /// [CurrentProjectNotifier.refresh].
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 
   final List<Map<String, dynamic>> _projects = const [
@@ -29,7 +30,7 @@ class _StubSdkClient extends SdkApiClient {
 }
 
 /// Stub that returns no active project.
-class _NoActiveSdkClient extends SdkApiClient {
+class _NoActiveSdkClient extends HermeticSdkClient {
   _NoActiveSdkClient() : super(host: 'localhost', port: 8081);
 
   @override
@@ -41,7 +42,7 @@ class _NoActiveSdkClient extends SdkApiClient {
 }
 
 /// Stub that throws on listProjects, simulating a network failure.
-class _FailingSdkClient extends SdkApiClient {
+class _FailingSdkClient extends HermeticSdkClient {
   _FailingSdkClient() : super(host: 'localhost', port: 8081);
 
   @override
@@ -51,7 +52,7 @@ class _FailingSdkClient extends SdkApiClient {
 }
 
 /// Stub where getProjectStatus throws, to verify best-effort degradation.
-class _StatusFailsSdkClient extends SdkApiClient {
+class _StatusFailsSdkClient extends HermeticSdkClient {
   _StatusFailsSdkClient() : super(host: 'localhost', port: 8081);
 
   @override
@@ -70,7 +71,7 @@ class _StatusFailsSdkClient extends SdkApiClient {
 /// Stub returning an active local-mode (non-git) project. Calling
 /// [getProjectStatus] fails the test — the provider must skip the status
 /// fetch for non-git projects.
-class _LocalModeSdkClient extends SdkApiClient {
+class _LocalModeSdkClient extends HermeticSdkClient {
   _LocalModeSdkClient() : super(host: 'localhost', port: 8081);
 
   @override

@@ -27,6 +27,7 @@ import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Rail-entry seam (same contract as gui_rail_test.dart).
 Key railKey(String name) => ValueKey('rail-$name');
@@ -658,7 +659,7 @@ void main() {
 
 /// Offline SDK: empty scheduler list + the boot calls the shell makes, so
 /// the rail/route assertion runs with zero timers and zero sockets.
-class _RailOfflineClient extends SdkApiClient {
+class _RailOfflineClient extends HermeticSdkClient {
   _RailOfflineClient() : super(host: 'localhost', port: 65531);
 
   @override

@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/providers/chat_provider.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 
 import '../mocks/mock_websocket_service.dart';
 import '../mocks/fake_tts_notifier.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// SDK stub serving 450 total messages in pages of `limit`, oldest first.
-class _PagedSdkClient extends SdkApiClient {
+class _PagedSdkClient extends HermeticSdkClient {
   _PagedSdkClient() : super(host: 'localhost', port: 8081);
 
   static const totalMessages = 450;

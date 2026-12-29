@@ -24,13 +24,13 @@ import 'package:meept_ui/features/memory/memory_panel.dart' show MemoryPanel;
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/models/collection.dart' show Collection;
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 
 import 'qa_helpers.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Minimal stub client for shell/column/footer tests: every call the shell
 /// chrome can issue answers immediately (no dio timeout timers).
-class _FakeClient extends SdkApiClient {
+class _FakeClient extends HermeticSdkClient {
   _FakeClient({this.sessionRows = const []})
     : super(host: 'localhost', port: 65431);
 

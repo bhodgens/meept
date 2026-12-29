@@ -25,11 +25,11 @@ import 'package:meept_ui/features/tasks/tasks_selection.dart'
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/plans_surface_providers.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 
 import '../mocks/mock_websocket_service.dart';
 import '../mocks/fake_tts_notifier.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Pump a bounded number of frames: ChatInput runs an infinite blink
 /// animation, so pumpAndSettle would time out.
@@ -43,7 +43,7 @@ Future<void> _pumpBounded(WidgetTester tester, {int frames = 6}) async {
 // Chat harness
 // ---------------------------------------------------------------------
 
-class _ChatSdkClient extends SdkApiClient {
+class _ChatSdkClient extends HermeticSdkClient {
   _ChatSdkClient() : super(host: 'localhost', port: 65451);
 
   final List<String> steers = <String>[];
@@ -229,7 +229,7 @@ Future<ProviderContainer> _pumpChat(
 // Search -> tasks/plans harness
 // ---------------------------------------------------------------------
 
-class _SearchRouteSdkClient extends SdkApiClient {
+class _SearchRouteSdkClient extends HermeticSdkClient {
   _SearchRouteSdkClient({
     required this.results,
     required this.tasks,

@@ -27,9 +27,10 @@ import 'package:meept_ui/services/websocket_service.dart';
 
 import '../mocks/mock_websocket_service.dart';
 import '../mocks/fake_tts_notifier.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// SDK stub with a canned accepted ack (same shape as the leaf-05 suite).
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient() : super(host: 'localhost', port: 65432);
 
   @override

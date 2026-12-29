@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/project_provider.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Regression tests for session auto-naming.
 ///
@@ -19,7 +19,7 @@ import 'package:meept_ui/services/sdk_client.dart';
 /// Stub that returns several active projects (bob-work-1 first, mirroring
 /// the daemon ordering that caused the bug) plus the project the session is
 /// actually bound to.
-class _ProjectsSdkClient extends SdkApiClient {
+class _ProjectsSdkClient extends HermeticSdkClient {
   _ProjectsSdkClient(this.projects) : super(host: 'localhost', port: 8081);
 
   final List<Map<String, dynamic>> projects;

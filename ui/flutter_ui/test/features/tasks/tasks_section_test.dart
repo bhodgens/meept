@@ -24,7 +24,7 @@ import 'package:meept_ui/features/tasks/tasks_section.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/models/task_step_detail.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 const String _projectPath = '/tmp/meept';
 
@@ -40,7 +40,7 @@ class _Clock {
   void advance(Duration d) => now = now.add(d);
 }
 
-class _StubClient extends SdkApiClient {
+class _StubClient extends HermeticSdkClient {
   _StubClient({List<Map<String, dynamic>>? tasks})
     : tasks = tasks ?? const [],
       super(host: 'localhost', port: 8081);

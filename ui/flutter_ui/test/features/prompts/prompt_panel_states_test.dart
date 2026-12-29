@@ -9,10 +9,11 @@ import 'package:meept_ui/features/prompts/prompt_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Stub SdkApiClient whose listPromptsRaw returns canned data or throws a
 /// canned error. Records the call count so retry can be observed.
-class _PromptsStubClient extends SdkApiClient {
+class _PromptsStubClient extends HermeticSdkClient {
   _PromptsStubClient({this.summaries = const [], this.error})
     : super(host: 'localhost', port: 8081);
 

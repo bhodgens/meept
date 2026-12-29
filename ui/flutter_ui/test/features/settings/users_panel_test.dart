@@ -6,12 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/settings/users_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Stub client for the users panel: answers the single main-config endpoint
 /// it is allowed to read. [getMainConfig] is the ONLY config source the
 /// panel uses, so a [mainConfigCalls] count proves the panel no longer
 /// reaches for a second route.
-class _StubUsersClient extends SdkApiClient {
+class _StubUsersClient extends HermeticSdkClient {
   _StubUsersClient(this.content) : super(host: 'localhost', port: 8081);
 
   final String content;
@@ -34,7 +35,7 @@ class _StubUsersClient extends SdkApiClient {
 
 /// Blocking client: each getMainConfig() waits on its own completer so tests
 /// can hold a load in flight and complete it out of order.
-class _BlockingUsersClient extends SdkApiClient {
+class _BlockingUsersClient extends HermeticSdkClient {
   _BlockingUsersClient() : super(host: 'localhost', port: 8081);
 
   int mainConfigCalls = 0;

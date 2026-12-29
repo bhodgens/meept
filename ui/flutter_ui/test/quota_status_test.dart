@@ -8,6 +8,7 @@ import 'package:meept_ui/providers/agent_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/utils/format_duration.dart';
+import 'support/hermetic_sdk_client.dart';
 
 void main() {
   group('formatDuration', () {
@@ -1096,7 +1097,7 @@ void main() {
 }
 
 /// Fake SdkApiClient for tests.
-class _FakeSdkClient implements SdkApiClient {
+class _FakeSdkClient extends HermeticSdkClient {
   final List<Agent> agents;
 
   _FakeSdkClient({this.agents = const []});
@@ -1125,7 +1126,4 @@ class _FakeSdkClient implements SdkApiClient {
   Future<Map<String, dynamic>> getAgentsRoster() async =>
       // Old-daemon shape: roster 404 -> loadAgents uses listAgents above.
       throw SdkApiException(message: 'not found', statusCode: 404);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

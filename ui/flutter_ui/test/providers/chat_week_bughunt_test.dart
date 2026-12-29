@@ -5,10 +5,11 @@ import 'package:meept_ui/services/websocket_service.dart';
 
 import '../mocks/mock_websocket_service.dart';
 import '../mocks/fake_tts_notifier.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// SDK stub with a SEQUENCE of acks: the i-th submitTurn call returns
 /// acks[i] (the last one repeats). Records submitted messages.
-class _SequencedSdkClient extends SdkApiClient {
+class _SequencedSdkClient extends HermeticSdkClient {
   _SequencedSdkClient(this.acks) : super(host: 'localhost', port: 8081);
 
   final List<ChatSubmitAck> acks;

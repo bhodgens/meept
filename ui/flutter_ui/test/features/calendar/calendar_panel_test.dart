@@ -14,6 +14,7 @@ import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/widgets/error_banner.dart';
 
 import '../../mocks/mock_websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 Map<String, dynamic> _timedEvent() => {
   'id': 'ev-1',
@@ -31,7 +32,7 @@ Map<String, dynamic> _allDayEvent() => {
   'end': {'date': '2026-12-30'},
 };
 
-class _CalendarSdkClient extends SdkApiClient {
+class _CalendarSdkClient extends HermeticSdkClient {
   _CalendarSdkClient({List<Map<String, dynamic>>? events})
     : events = events ?? [_timedEvent(), _allDayEvent()],
       super(host: '127.0.0.1', port: 8081);

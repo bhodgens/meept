@@ -5,7 +5,7 @@ import 'package:meept_ui/features/agents/agents_tab.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/agent_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Gate tests for plan voice-agent-visibility, contract C3 (GUI voice
 /// badge) — leaf 00T-dart. These pin, in executable form, what 03-gui
@@ -58,7 +58,7 @@ const _kVoiceTooltip = 'voice: vc_nicodemus\u00B7local (+haru)';
 
 /// Fake SdkApiClient (the supervisor_mount_test shape) serving RAW roster
 /// rows from the roster path so the production Agent.fromJson decode runs.
-class _FakeSdkClient implements SdkApiClient {
+class _FakeSdkClient extends HermeticSdkClient {
   final List<Map<String, dynamic>> rosterRows;
   _FakeSdkClient({this.rosterRows = const []});
 
@@ -73,9 +73,6 @@ class _FakeSdkClient implements SdkApiClient {
   Future<Map<String, dynamic>> getAgentsRoster() async => <String, dynamic>{
     'agents': rosterRows,
   };
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Future<void> _pumpAgentsTab(

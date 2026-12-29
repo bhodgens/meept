@@ -41,13 +41,13 @@ import 'package:meept_ui/features/home/gui_shell.dart'
 import 'package:meept_ui/features/home/widgets/session_column.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/session_notifier.dart';
 import '../../mocks/mock_websocket_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meept_ui/features/search/search_panel.dart';
+import '../../support/hermetic_sdk_client.dart';
 
-class _StubClient extends SdkApiClient {
+class _StubClient extends HermeticSdkClient {
   _StubClient() : super(host: 'localhost', port: 65441);
 
   @override

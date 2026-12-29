@@ -6,23 +6,46 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 import 'package:meept_ui/models/api_models.dart';
+import '../support/hermetic_sdk_client.dart';
 
 // ===== Mock / Stub Classes =====
 
-/// SDK-backed client pointed at a closed port so network calls fail fast.
+/// SDK client whose reads fail the way a dead daemon does.
 ///
 /// [SdkApiClient] uses private `_get`/`_post` helpers that cannot be overridden
-/// by subclasses; instead, the notifier's happy-path behavior is covered by
-/// integration tests and the unit tests here exercise the error + lifecycle
-/// paths against a real (failing) client.
-class _FailingSdkClient extends SdkApiClient {
+/// by subclasses, so this used to "point at a closed port" and rely on the real
+/// dio path failing fast. That made the error test depend on real socket
+/// timing, and it stopped working at all once the fakes moved onto the hermetic
+/// base (2026-12-29): an un-overridden read now answers empty instead of
+/// issuing a request. Failures are thrown explicitly here so the error and
+/// lifecycle paths stay deterministic - no socket, no clock.
+class _FailingSdkClient extends HermeticSdkClient {
   _FailingSdkClient() : super(host: 'localhost', port: 12345);
+
+  SdkApiException _refused() => SdkApiException(
+    message: 'connection refused (localhost:12345)',
+    statusCode: 503,
+  );
+
+  @override
+  Future<Map<String, dynamic>> getLiveMetrics() async => throw _refused();
+
+  @override
+  Future<Map<String, dynamic>> getReviewMetrics({
+    String window = '30d',
+    String groupBy = 'model',
+  }) async => throw _refused();
+
+  @override
+  Future<List<ReviewBreakdownRow>> getReviewBreakdown({
+    String window = '30d',
+  }) async => throw _refused();
 }
 
 /// Holds every live-metrics fetch open until the test resolves it, so a
 /// second poll tick lands while the first request is still unresolved — the
 /// single-flight pin for delta-audit D-4.
-class _HoldingSdkClient extends SdkApiClient {
+class _HoldingSdkClient extends HermeticSdkClient {
   _HoldingSdkClient() : super(host: 'localhost', port: 12345);
 
   int liveMetricsCalls = 0;

@@ -3,11 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meept_ui/features/reflection/reflection_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Stub SdkApiClient that overrides the reflection methods.
-class _ReflectionStubClient extends SdkApiClient {
+class _ReflectionStubClient extends HermeticSdkClient {
   _ReflectionStubClient(this._proposals) : super(host: 'localhost', port: 8081);
 
   final List<Map<String, dynamic>> _proposals;

@@ -22,6 +22,7 @@ import 'package:meept_ui/providers/tool_exit_guard.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../support/hermetic_sdk_client.dart';
 
 const List<String> _tuiOnlyKeys = <String>[
   'notifications.do_not_disturb',
@@ -97,7 +98,7 @@ const Map<String, dynamic> _fullOrchestrator = <String, dynamic>{
 
 /// Stub daemon covering every config endpoint the settings surface reads or
 /// writes. PATCH failures are switchable so failure/retry flows are real.
-class _FixClient extends SdkApiClient {
+class _FixClient extends HermeticSdkClient {
   _FixClient({
     String? clientJson,
     String? mainText,

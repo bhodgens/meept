@@ -19,6 +19,7 @@ import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 
 import '../mocks/mock_websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Loads tool/mock_daemon/mock_dataset.json relative to the package root.
 Map<String, dynamic> loadMockDataset() {
@@ -40,7 +41,7 @@ Map<String, dynamic> loadMockDataset() {
 ///
 /// Every override serves the dataset in the daemon's wire shape (so the
 /// production widgets/providers parse it) unless marked DATASET GAP.
-class SurfaceSdkClient extends SdkApiClient {
+class SurfaceSdkClient extends HermeticSdkClient {
   SurfaceSdkClient(this.ds, {this.fail = false})
     : super(host: '127.0.0.1', port: 18081);
 

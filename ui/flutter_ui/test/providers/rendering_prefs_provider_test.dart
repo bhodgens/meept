@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/providers/rendering_prefs_provider.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../support/hermetic_sdk_client.dart';
 
-class _StubConfigClient extends SdkApiClient {
+class _StubConfigClient extends HermeticSdkClient {
   _StubConfigClient(this.configText) : super(host: 'localhost', port: 8081);
   final String configText;
 
@@ -55,7 +55,7 @@ void main() {
   });
 }
 
-class _FailingClient implements SdkApiClient {
+class _FailingClient extends HermeticSdkClient {
   @override
   dynamic noSuchMethod(Invocation invocation) => throw Exception('offline');
 }

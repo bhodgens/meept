@@ -6,9 +6,10 @@ import 'package:meept_ui/features/changes/changes_panel.dart';
 import 'package:meept_ui/models/api_models.dart' show Session;
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Stub SdkApiClient that overrides the changes-review methods.
-class _ChangesStubClient extends SdkApiClient {
+class _ChangesStubClient extends HermeticSdkClient {
   _ChangesStubClient({
     List<Map<String, dynamic>>? pending,
     List<Map<String, dynamic>>? journal,

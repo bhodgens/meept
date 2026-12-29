@@ -9,11 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/settings/settings_client_sections.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../support/hermetic_sdk_client.dart';
 
-class _OfflineClient extends SdkApiClient {
+class _OfflineClient extends HermeticSdkClient {
   _OfflineClient() : super(host: 'localhost', port: 8081);
 
   @override

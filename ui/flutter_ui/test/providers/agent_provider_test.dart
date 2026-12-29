@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/providers/agent_provider.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import '../support/hermetic_sdk_client.dart';
 
 // ===== Stub classes =====
 
@@ -15,7 +16,7 @@ SdkApiException _roster404() =>
 /// Overrides the endpoint method (now a regular instance method on
 /// [SdkApiClient]) so the test doesn't need to hit the network. The
 /// roster route 404s (old daemon) — loadAgents falls back to listAgents.
-class _StubSdkClient extends SdkApiClient {
+class _StubSdkClient extends HermeticSdkClient {
   _StubSdkClient() : super(host: 'localhost', port: 8081);
 
   @override
@@ -55,7 +56,7 @@ class _RosterFailingSdkClient extends _StubSdkClient {
 }
 
 /// An SDK client that throws on any call, to simulate failure.
-class _FailingSdkClient extends SdkApiClient {
+class _FailingSdkClient extends HermeticSdkClient {
   _FailingSdkClient() : super(host: 'localhost', port: 8081);
 
   @override
@@ -73,7 +74,7 @@ class _FailingSdkClient extends SdkApiClient {
 }
 
 /// An SDK client that returns an empty agents list.
-class _EmptyAgentsSdkClient extends SdkApiClient {
+class _EmptyAgentsSdkClient extends HermeticSdkClient {
   _EmptyAgentsSdkClient() : super(host: 'localhost', port: 8081);
 
   @override
@@ -89,7 +90,7 @@ class _EmptyAgentsSdkClient extends SdkApiClient {
 }
 
 /// An SDK client that returns one agent with null id, to verify error handling.
-class _NullIdAgentSdkClient extends SdkApiClient {
+class _NullIdAgentSdkClient extends HermeticSdkClient {
   _NullIdAgentSdkClient() : super(host: 'localhost', port: 8081);
 
   @override
@@ -113,7 +114,7 @@ class _NullIdAgentSdkClient extends SdkApiClient {
 /// (executor_agent / drift_score / findings_count / last_invocation,
 /// zero-omitted). listAgents AND listEmployees must NOT be consulted when
 /// the roster succeeds — the roster carries the executor references.
-class _RosterSdkClient extends SdkApiClient {
+class _RosterSdkClient extends HermeticSdkClient {
   _RosterSdkClient() : super(host: 'localhost', port: 8081);
 
   bool legacyListCalled = false;

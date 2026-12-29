@@ -7,9 +7,10 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 import 'package:meept_ui/widgets/tool_panel_shell.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Stub SdkApiClient that overrides the prompt methods.
-class _PromptsStubClient extends SdkApiClient {
+class _PromptsStubClient extends HermeticSdkClient {
   _PromptsStubClient(this._summaries, {this.detailOverride})
     : super(host: 'localhost', port: 8081);
 
@@ -383,7 +384,7 @@ void main() {
 }
 
 /// Client that always throws on listPromptsRaw to exercise the error path.
-class _PromptsErrorClient extends SdkApiClient {
+class _PromptsErrorClient extends HermeticSdkClient {
   _PromptsErrorClient() : super(host: 'localhost', port: 8081);
 
   @override

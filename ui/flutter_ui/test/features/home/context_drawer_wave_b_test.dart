@@ -6,13 +6,13 @@ import 'package:meept_ui/features/home/gui_shell.dart'
 import 'package:meept_ui/features/home/widgets/context_drawer.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Wave B (2026-12-26): the context drawer is the 5-tab consolidation
 /// surface — session | plans | trace | tasks | changes. Pins the tab set,
 /// the per-tab body key contract, the session/tasks empty states and the
 /// trace tab's C-3 race behaviour at the tab level.
-class _StubClient extends SdkApiClient {
+class _StubClient extends HermeticSdkClient {
   _StubClient() : super(host: 'localhost', port: 8081);
 
   @override

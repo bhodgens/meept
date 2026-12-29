@@ -3,13 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/widgets/context_drawer.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// POL-05 regression pin: the drawer's changes tab must not fire the
 /// overwatch feed refresh at mount time (a mount-time HTTP call leaves a
 /// Dio timeout timer pending at teardown — the documented overwatch
 /// activation contract). The refresh now rides a 1s one-shot timer.
-class _RecordingSdkClient implements SdkApiClient {
+class _RecordingSdkClient extends HermeticSdkClient {
   int attentionGets = 0;
   int missionGets = 0;
 

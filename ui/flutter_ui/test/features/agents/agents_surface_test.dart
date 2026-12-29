@@ -12,8 +12,9 @@ import 'package:meept_ui/services/session_notifier.dart';
 import 'package:meept_ui/services/voice_service.dart';
 
 import '../../mocks/mock_websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
-class _FakeSdkClient implements SdkApiClient {
+class _FakeSdkClient extends HermeticSdkClient {
   _FakeSdkClient({required this.roster, this.goals = const {}});
 
   List<Map<String, dynamic>> roster;
@@ -56,9 +57,6 @@ class _FakeSdkClient implements SdkApiClient {
     if (error != null) throw error;
     return <String, dynamic>{'id': body['id'], 'status': 'hired'};
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeVoiceService implements VoiceServiceContract {

@@ -16,7 +16,7 @@
 //                error -> retry -> loaded, asserted at the provider level
 //                and in the widget tree (spinner gating, retry button).
 //
-// Stub pattern: the repo-standard `_StubSdkClient extends SdkApiClient`
+// Stub pattern: the repo-standard `_StubSdkClient extends HermeticSdkClient`
 // overriding the public `getIntakeStatus()` endpoint method (same idiom as
 // test/features/metrics/metrics_grades_panel_test.dart) overridden into
 // sdkClientProvider — no network, no Dio transport touched. All rendered
@@ -30,6 +30,7 @@ import 'package:meept_ui/features/intake/intake_status_view.dart';
 import 'package:meept_ui/features/intake/intake_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Wire shape copied from the frozen cross-surface intake.status contract
 /// (internal/rpc/intake_status.go IntakeStatusView): snake_case keys exactly
@@ -58,7 +59,7 @@ Map<String, dynamic> _statusPayload({
   'note': note,
 };
 
-class _StubIntakeClient extends SdkApiClient {
+class _StubIntakeClient extends HermeticSdkClient {
   _StubIntakeClient(this._payload) : super(host: 'localhost', port: 8081);
 
   final Map<String, dynamic> _payload;
@@ -71,7 +72,7 @@ class _StubIntakeClient extends SdkApiClient {
   }
 }
 
-class _ThrowingIntakeClient extends SdkApiClient {
+class _ThrowingIntakeClient extends HermeticSdkClient {
   _ThrowingIntakeClient() : super(host: 'localhost', port: 8081);
 
   int fetchCount = 0;
@@ -86,7 +87,7 @@ class _ThrowingIntakeClient extends SdkApiClient {
 /// A client that throws only on the FIRST fetch, then serves [payload] —
 /// drives the error -> retry -> loaded transition without re-pumping a
 /// different ProviderScope.
-class _FlakyIntakeClient extends SdkApiClient {
+class _FlakyIntakeClient extends HermeticSdkClient {
   _FlakyIntakeClient(this.payload) : super(host: 'localhost', port: 8081);
 
   final Map<String, dynamic> payload;
@@ -106,7 +107,7 @@ class _FlakyIntakeClient extends SdkApiClient {
 /// test releases it) so the intermediate loading state is observable in
 /// the widget tree: the stubbed clients above resolve inside the first
 /// pump, which is too fast to pin the spinner branch against.
-class _DeferredIntakeClient extends SdkApiClient {
+class _DeferredIntakeClient extends HermeticSdkClient {
   _DeferredIntakeClient(this.payload) : super(host: 'localhost', port: 8081);
 
   final Map<String, dynamic> payload;

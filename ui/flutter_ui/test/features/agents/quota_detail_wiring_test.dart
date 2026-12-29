@@ -6,6 +6,7 @@ import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/agent_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// Adversarial-review tests for the quota detail lines wiring in the agents
 /// tab goals pane (quota-reset-resilience leaf 09 review). Complements
@@ -13,7 +14,7 @@ import 'package:meept_ui/services/sdk_client.dart';
 /// review rules so both files can evolve independently.
 
 /// Fake SdkApiClient for tests.
-class _FakeSdkClient implements SdkApiClient {
+class _FakeSdkClient extends HermeticSdkClient {
   final List<Agent> agents;
 
   _FakeSdkClient({this.agents = const []});
@@ -39,9 +40,6 @@ class _FakeSdkClient implements SdkApiClient {
   Future<Map<String, dynamic>> getAgentsRoster() async =>
       // Old-daemon shape: roster 404 -> loadAgents uses listAgents above.
       throw SdkApiException(message: 'not found', statusCode: 404);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Future<void> _pumpAgentsTab(

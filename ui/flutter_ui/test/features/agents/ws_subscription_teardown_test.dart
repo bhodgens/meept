@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/agents/agents_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../../support/hermetic_sdk_client.dart';
 
 /// POL-01 regression pins: the tab's two WS subscriptions must be canceled
 /// at dispose. Before the fix the listen() results were discarded, so after
@@ -44,7 +44,7 @@ class _FakeWebSocketService extends WebSocketService {
   void emit(Map<String, dynamic> frame) => controller.add(frame);
 }
 
-class _NoopSdkClient implements SdkApiClient {
+class _NoopSdkClient extends HermeticSdkClient {
   @override
   Future<List<Map<String, dynamic>>> listAgents() async => const [];
 
@@ -61,9 +61,6 @@ class _NoopSdkClient implements SdkApiClient {
   @override
   Future<List<Map<String, dynamic>>> listEmployeeGoals(String employeeId) =>
       Future.value(const []);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Future<void> _pumpAndDispose(

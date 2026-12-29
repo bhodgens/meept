@@ -17,6 +17,7 @@ import 'package:meept_ui/providers/providers.dart'
 import 'package:meept_ui/providers/tts_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// Decoded + expanded mock dataset.
 class QaMockDataset {
@@ -129,7 +130,7 @@ class QaMockDataset {
 /// Covers every endpoint the chat pane, session column, new-session modal and
 /// detail dialogs touch, and applies the same in-memory mutations a real
 /// daemon would (rename/archive/delete/create, submit/steer).
-class QaSdkClient extends SdkApiClient {
+class QaSdkClient extends HermeticSdkClient {
   QaSdkClient(this.dataset) : super(host: 'localhost', port: 8081) {
     sessionRows = dataset.rawSessions
         .map((s) => Map<String, dynamic>.from(s))

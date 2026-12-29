@@ -14,15 +14,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 
 import '../mocks/mock_websocket_service.dart';
 import '../mocks/fake_tts_notifier.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// SDK stub: no config persistence needed here; verbosity is driven by the
 /// provider (the same object the Ctrl+V handler cycles). getMessagesPage is
 /// stubbed so the real chatProvider's constructor fetch stays hermetic.
-class _VerbosityStubSdk extends SdkApiClient {
+class _VerbosityStubSdk extends HermeticSdkClient {
   _VerbosityStubSdk() : super(host: 'localhost', port: 8081);
 
   @override
