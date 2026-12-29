@@ -16,7 +16,10 @@ package main
 // local.db). Read-only verification asks the live daemon's session.verify
 // RPC first when a daemon is reachable (identical VerifyReport JSON), then
 // falls back to opening the store directly so offline/scratch-MEEPT_HOME use
-// works without a daemon. --fix always works on the local store.
+// works without a daemon. --fix works on the local store, and REFUSES while a
+// live daemon owns it (delta-C C-04): a repair under the daemon's open handle
+// would leave its projection cache and activity tracker serving stale rows,
+// and session.verify carries no daemon-side fix verb to route to.
 
 import (
 	"context"
@@ -99,6 +102,13 @@ Cycles and cross-session parents are report-only and never auto-repaired.`,
 			)
 
 			if fix {
+				// A repair writes sessions.db in place, so it must never run
+				// behind a live daemon's back: the daemon holds its own SQLite
+				// handle, projection cache and activity tracker, all of which
+				// keep serving (and can re-flush) the pre-repair rows.
+				if err := refuseFixUnderLiveDaemon(); err != nil {
+					return err
+				}
 				store, err := openVerifyStore()
 				if err != nil {
 					return err
@@ -216,6 +226,50 @@ func verifyViaDaemon(sessionID string) (*session.VerifyReport, bool) {
 		rep.Findings = []session.Finding{}
 	}
 	return &rep, true
+}
+
+// refuseFixUnderLiveDaemon returns an error when a live daemon owns this
+// home's session store, so `session verify --fix` can never mutate rows behind
+// the daemon's back.
+//
+// Shape: a PRE-FLIGHT REFUSAL, not a daemon RPC. The session.verify RPC carries
+// only {session_id, include_warnings} (internal/session/session.go
+// handleVerify), so there is no daemon-side fix verb to route a repair to; the
+// operator's path is to stop the daemon, repair offline, then start it again.
+//
+// Detection is the repo's existing liveness signal — the daemon pidfile, read
+// through the read-only probe doctor uses (checkPIDFileClient), so a stale
+// pidfile is left in place for `meept doctor --fix` to clear rather than being
+// removed from a verification command. The pidfile is trustworthy for this
+// purpose because a daemon writes it in Run BEFORE it starts the RPC server or
+// the HTTP listener (internal/daemon/daemon.go writePIDFile precedes
+// registry.StartAll), so any daemon a client can reach has one.
+func refuseFixUnderLiveDaemon() error {
+	pidFile := sessionVerifyPIDFile()
+	alive, exists := checkPIDFileClient(pidFile)
+	if !alive || !exists {
+		return nil
+	}
+	pid := 0
+	if data, err := os.ReadFile(pidFile); err == nil {
+		if parsed, perr := strconv.Atoi(strings.TrimSpace(string(data))); perr == nil {
+			pid = parsed
+		}
+	}
+	return fmt.Errorf("refusing session verify --fix: a daemon is running (pid %d, %s) and owns the session store; "+
+		"repairing sessions.db underneath its open handle, projection cache and activity tracker would leave it serving stale rows. "+
+		"Stop the daemon first (meept daemon stop), or run the read-only `meept session verify`, which asks the live daemon", pid, pidFile)
+}
+
+// sessionVerifyPIDFile resolves the daemon pidfile for the home this command
+// inspects --state-dir when given, else MEEPT_HOME. Same resolution as
+// `meept daemon start` and `meept doctor`, so an isolated MEEPT_HOME rig is
+// guarded by ITS daemon and never by the operator's.
+func sessionVerifyPIDFile() string {
+	if stateDir != "" {
+		return filepath.Join(stateDir, "meept.pid")
+	}
+	return filepath.Join(config.MeeptHome(), "meept.pid")
 }
 
 // openVerifyStore opens the local session store through NewSQLiteStore so the
