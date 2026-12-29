@@ -22,6 +22,7 @@ import 'package:meept_ui/features/tools/tools_hub.dart'
     show ToolsHub, ToolUnavailablePanel, toolPanelFor;
 import 'package:meept_ui/features/memory/memory_panel.dart' show MemoryPanel;
 import 'package:meept_ui/models/api_models.dart';
+import 'package:meept_ui/models/collection.dart' show Collection;
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 
@@ -71,6 +72,13 @@ class _FakeClient extends SdkApiClient {
 
   @override
   Future<List<Map<String, dynamic>>> listAgents() async => const [];
+
+  // loadSessions() rides the collections lane along with every session load
+  // (session_notifier._loadSessionsOnce). Without this override the stub
+  // falls through to the real dio GET, which never completes under the widget
+  // test's fake clock - the whole file hangs before its first assertion.
+  @override
+  Future<List<Collection>> listCollections() async => const <Collection>[];
 
   @override
   Future<String> getClientConfig() async => '';
