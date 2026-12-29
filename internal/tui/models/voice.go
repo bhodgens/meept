@@ -104,7 +104,12 @@ type voiceEventRow struct {
 	Kind   string `json:"kind"`
 	At     string `json:"at"`
 	Text   string `json:"text"`
+	Words  int    `json:"words"`
+	Ms     int64  `json:"ms"`
 	Reason string `json:"reason"`
+	// Source is the additive speaker/voice attribution on said rows
+	// (clip | qwen3 | qwen3/<voice_id>); old daemons omit it.
+	Source string `json:"source"`
 }
 
 // voiceEventsResult mirrors the voice.local.events result envelope.
@@ -118,32 +123,41 @@ type voiceEventsResult struct {
 }
 
 // VoiceHaruEventMsg is the bubbletea message the voice session model
-// emits when a voice.local.events poll returns HARU-kind rows (plan
-// 20261129-haru-voice-leg leaf 06 T3 wiring half; bughunt 2026-11-30
-// H14c residual; wave2 fix W2-A-5 extended the set with the two
-// payload kinds). The fields are the RAW ring row (Kind/At/Text/
-// Reason): the render happens in App.Update through the single
-// parity-pinned renderer (HaruEventLine, internal/tui/haru_status.go —
-// this package cannot import package tui, so no Line rides the
-// message). A haru_leg_attached ring entry reaching the real Update
-// path renders the haru status row in the TUI; removing the haru case
-// from App.Update removes the render (the red-proof contract).
-// Non-engine kinds never produce this message (they are the CLI feed's
-// domain; the TUI status bar has no generic event-stream row).
+// emits for ONE voice.local.events ring row (plan 20261129-haru-voice-leg
+// leaf 06 T3 wiring half; bughunt 2026-11-30 H14c residual; wave2 fix
+// W2-A-5 added the two payload kinds).
+//
+// EVERY ring kind rides this message (delta-audit D-7): the GUI's feed
+// renders all of them, and the TUI status bar renders the last one of any
+// kind — the poll used to drop non-haru kinds, so a TUI operator saw
+// nothing of the turn-taking/heard/said stream the GUI showed. The fields
+// are the RAW ring row; the render happens in App.Update through the
+// parity-pinned renderers (internal/tui/voice_feed.go dispatches to
+// voicetelemetry.Line and the haru/omni family renderers — this package
+// cannot import package tui, so no Line rides the message). Removing the
+// case from App.Update removes the render (the red-proof contract).
 type VoiceHaruEventMsg struct {
-	// Kind is the raw ring kind (haru_leg_attached, haru_duck_start, ...).
+	// Kind is the raw ring kind (heard, turn_final, haru_leg_attached, ...).
 	Kind string
 	// At is the ring stamp (RFC3339Nano; the renderer takes the time part).
 	At string
-	// Text rides haru_said only (Haru's self-text speech segment).
+	// Text rides heard / prompt_dispatch / said / haru_said / the prompt*
+	// kinds (the words the operator needs to see).
 	Text string
-	// Reason rides haru_resume (rendered as the lowercase suffix) and
-	// stt_deaf (the permanent STT-stream open failure's reason).
+	// Words and Ms ride the turn-timing kinds (prompt_dispatch, turn_final,
+	// stt_final, model_final, voice_play) — the CLI/GUI lines print them.
+	Words int
+	Ms    int64
+	// Reason rides haru_resume / omni_leg_closed (lowercase suffix),
+	// stt_deaf (the permanent STT-stream open failure), the floor/park/
+	// backchannel kinds and call_ended.
 	Reason string
+	// Source is the additive speaker attribution on said rows.
+	Source string
 }
 
-// isHaruVoiceEventKind reports whether a ring kind arms the TUI haru
-// status path: the seven name-only haru engine telemetry kinds (leaf
+// isHaruVoiceEventKind reports whether a ring kind belongs to the haru
+// status family (the seven name-only haru engine telemetry kinds, leaf
 // 04 CH5) plus the two payload kinds haru_said (self-text speech) and
 // stt_deaf (permanent STT-stream failure) — the same nine kinds the
 // CLI's voiceEventRender draws (cmd/meept/voice.go) and the Dart
@@ -152,9 +166,10 @@ type VoiceHaruEventMsg struct {
 // the Dart mirror together); the two payload kinds ride the SAME C3
 // additive convention (internal/voiceframe/frame.go) and carry Text /
 // Reason, not card material — C4 governs engine internals, not the
-// model's spoken words. Unknown kinds fall through (the future-proof
-// raw-kind render posture) only inside HaruEventLine — they never arm
-// the status token here.
+// model's spoken words. The predicate drives the poll-side early commit
+// (the leg column flips without waiting for the Update hop); it is NOT a
+// delivery filter — every ring kind is delivered and committed (delta-
+// audit D-7).
 func isHaruVoiceEventKind(kind string) bool {
 	switch kind {
 	case tuiHaruKindAttached, tuiHaruKindDuckStart, tuiHaruKindDuckEnd,
@@ -210,7 +225,10 @@ type VoiceSessionModel struct {
 	lastHaruKind    string
 	lastHaruAt      string
 	lastHaruText    string
+	lastWords       int
+	lastMs          int64
 	lastHaruReason  string
+	lastSource      string
 	// eventsCursor is the voice.local.events poll cursor for the live
 	// call (highest seq already consumed). Reset to 0 by stopLocked
 	// together with the call state.
@@ -349,7 +367,7 @@ func (m *VoiceSessionModel) stopLocked() error {
 
 // PollHaruEvents is the bubbletea Cmd that issues ONE voice.local.events
 // round-trip for the live call and returns a tea.BatchMsg of
-// VoiceHaruEventMsg entries — one per haru-kind row — plus the next
+// VoiceHaruEventMsg entries — one per ring row — plus the next
 // poll tick when the session is still live. App.Update arms the first
 // tick after a successful /voice start; the chain re-arms itself with
 // a PACED tick (500 ms — the CLI poller's cadence) while Active()
@@ -362,8 +380,10 @@ func (m *VoiceSessionModel) stopLocked() error {
 //
 // The cursor persists on the model (per-call, monotonically advancing
 // by assignment — the daemon echoes the request cursor when nothing
-// new was returned). Malformed rows and non-haru kinds are skipped
-// without failing the poll.
+// new was returned). Malformed rows are skipped without failing the
+// poll; EVERY well-formed kind is delivered (delta-audit D-7 — the
+// TUI used to drop every non-haru kind, so the status bar could never
+// show the heard/said/turn-taking lines the GUI feed renders).
 func (m *VoiceSessionModel) PollHaruEvents() tea.Msg {
 	m.mu.Lock()
 	callID := m.callID
@@ -397,13 +417,24 @@ func (m *VoiceSessionModel) PollHaruEvents() tea.Msg {
 
 	var msgs []tea.Msg
 	for _, ev := range res.Events {
-		if !isHaruVoiceEventKind(ev.Kind) {
-			continue
+		msg := VoiceHaruEventMsg{
+			Kind:   ev.Kind,
+			At:     ev.At,
+			Text:   ev.Text,
+			Words:  ev.Words,
+			Ms:     ev.Ms,
+			Reason: ev.Reason,
+			Source: ev.Source,
 		}
-		if ev.Kind == tuiHaruKindAttached {
-			m.ApplyHaruEvent(VoiceHaruEventMsg{Kind: ev.Kind, At: ev.At, Reason: ev.Reason})
+		// Haru-family rows also commit HERE, on the poll goroutine, so the
+		// status-line leg flips without waiting for the Update hop; the
+		// message still rides the batch for the render. Every other kind
+		// commits in ApplyHaruEvent via Update (delta-audit D-7: no kind is
+		// dropped any more — the CLI feed and the GUI render them all).
+		if isHaruVoiceEventKind(ev.Kind) {
+			m.ApplyHaruEvent(msg)
 		}
-		msgs = append(msgs, VoiceHaruEventMsg{Kind: ev.Kind, At: ev.At, Text: ev.Text, Reason: ev.Reason})
+		msgs = append(msgs, msg)
 	}
 
 	// Pace the next tick while the call lives (500 ms — the CLI
@@ -468,29 +499,41 @@ func (m *VoiceSessionModel) HaruStatusLine() string {
 	return m.lastHaruKind
 }
 
-// HaruEventRow returns the last haru ring row this session consumed
-// (nil when none — the status bar renders no haru element). The App
-// renders it through the parity-pinned HaruEventLine helper; the row
-// itself can only reach the model through the real Update path
-// (ApplyHaruEvent <- VoiceHaruEventMsg), so removing the haru case
-// from App.Update removes both the row and the render.
+// HaruEventRow returns the last ring row this session consumed of ANY
+// kind (nil when none — the status bar renders no voice-telemetry
+// element). The App renders it through the parity-pinned renderer family
+// (VoiceTelemetryLine, internal/tui/voice_feed.go); the row itself can
+// only reach the model through the real Update path (ApplyHaruEvent <-
+// VoiceHaruEventMsg), so removing that case from App.Update removes both
+// the row and the render.
 func (m *VoiceSessionModel) HaruEventRow() *VoiceHaruEventMsg {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.lastHaruKind == "" {
 		return nil
 	}
-	return &VoiceHaruEventMsg{Kind: m.lastHaruKind, At: m.lastHaruAt, Text: m.lastHaruText, Reason: m.lastHaruReason}
+	return &VoiceHaruEventMsg{
+		Kind:   m.lastHaruKind,
+		At:     m.lastHaruAt,
+		Text:   m.lastHaruText,
+		Words:  m.lastWords,
+		Ms:     m.lastMs,
+		Reason: m.lastHaruReason,
+		Source: m.lastSource,
+	}
 }
 
 // ApplyHaruEvent is the Update-path entry the App forwards
-// VoiceHaruEventMsg into: it marks the leg attached on a real attach
-// row (the StatusLine leg column switches to "local haru") and records
-// the event so the status row renders. The rendered line itself comes
-// from HaruEventLine in App.Update (single parity-pinned renderer);
-// this method only commits the model state the row derives from.
+// VoiceHaruEventMsg into: it records the row so the status bar renders
+// it, and marks the leg attached on a real attach row (the StatusLine
+// column switches to "local haru"). EVERY kind commits (delta-audit D-7)
+// — the row is the last telemetry line of any kind, exactly the coverage
+// the CLI feed and the GUI's event list have. The rendered line itself
+// comes from the parity-pinned renderer family in App.Update; this method
+// only commits the model state the row derives from. An empty kind is the
+// one rejection: it carries nothing to render.
 func (m *VoiceSessionModel) ApplyHaruEvent(msg VoiceHaruEventMsg) {
-	if !isHaruVoiceEventKind(msg.Kind) {
+	if msg.Kind == "" {
 		return
 	}
 	m.mu.Lock()
@@ -501,7 +544,10 @@ func (m *VoiceSessionModel) ApplyHaruEvent(msg VoiceHaruEventMsg) {
 	m.lastHaruKind = msg.Kind
 	m.lastHaruAt = msg.At
 	m.lastHaruText = msg.Text
+	m.lastWords = msg.Words
+	m.lastMs = msg.Ms
 	m.lastHaruReason = msg.Reason
+	m.lastSource = msg.Source
 }
 
 // Teardown is the app-quit hook: ends a live call if one is active,
@@ -517,6 +563,14 @@ func (m *VoiceSessionModel) Active() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.callID != ""
+}
+
+// LegAttached reports whether a real haru_leg_attached ring row flipped the
+// leg column for the live call (delta-audit D-7 pin: no other kind may).
+func (m *VoiceSessionModel) LegAttached() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.haruLegAttached
 }
 
 // CallID returns the live call id ("" when idle).

@@ -454,6 +454,10 @@
     "internal/tui/": [
       "tui-flows"
     ],
+    "internal/voicetelemetry/": [
+      "tui-gui-consistency",
+      "voice-local"
+    ],
     "internal/util/": [
       "smoke"
     ],
