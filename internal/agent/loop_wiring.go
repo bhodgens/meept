@@ -340,6 +340,14 @@ func (l *AgentLoop) buildConversationRestoreFn() func(id string) ([]llm.ChatMess
 		if limit > 0 && len(out) > limit {
 			out = out[len(out)-limit:]
 		}
+		// B-06 (reverse direction): the tail cap can slice a rebuilt
+		// (assistant tool_call, tool result) pair in half, leaving a leading
+		// tool-role message whose originating call is outside the retained
+		// window — an orphan result, the mirror of an orphan call. Drop the
+		// leading results so the restored history always starts on a call.
+		for len(out) > 0 && out[0].Role == llm.RoleTool {
+			out = out[1:]
+		}
 		return out, nil
 	}
 }

@@ -219,3 +219,36 @@ func TestConversationRestore_NoToolCallCapabilitySkips(t *testing.T) {
 	require.Len(t, msgs, 2)
 	assert.Empty(t, msgs[1].ToolCalls)
 }
+
+// TestConversationRestore_TailCapDropsLeadingOrphanResult pins the reverse
+// B-06 direction: the restore tail cap can cut a rebuilt (assistant call,
+// tool result) pair in half, leaving a tool-role message with no call before
+// it. The retained window must never start on a dangling tool result.
+// Revert probe: removing the leading-result trim starts the history with the
+// tool message and fails the assertion.
+func TestConversationRestore_TailCapDropsLeadingOrphanResult(t *testing.T) {
+	store := &toolCallRestoreStore{fakeRestoreStore: *newFakeRestoreStore(), callsByID: map[int64][]session.ToolCall{}}
+	store.seed("conv-tc-cap",
+		session.Message{ID: 601, SessionID: "conv-tc-cap", Role: "user", Content: "go", EntryType: "message"},
+		session.Message{ID: 602, SessionID: "conv-tc-cap", Role: "assistant", Content: "", EntryType: entryTypeToolIteration},
+		session.Message{ID: 603, SessionID: "conv-tc-cap", Role: "assistant", Content: "done", EntryType: "message"},
+	)
+	store.callsByID[602] = []session.ToolCall{
+		{MessageID: 602, ToolCallID: "call-cap", ToolName: "shell", Arguments: `{"command":"ls"}`, Result: "out", Seq: 0},
+	}
+
+	// Full shape is user, assistant(call), tool, assistant = 4 messages. A
+	// limit of 2 retains only (tool, assistant) — the call is cut off.
+	loop, _ := newToolCallRestoreLoop(t, store, 2, &llm.Response{Content: "ok", Model: "mock"})
+	msgs, err := loop.conversationRestoreFn("conv-tc-cap")
+	require.NoError(t, err)
+	require.NotEmpty(t, msgs)
+	if msgs[0].Role == llm.RoleTool {
+		t.Fatalf("restored history starts with a dangling tool result (B-06 reverse): %+v", msgs)
+	}
+	for _, m := range msgs {
+		if m.Role == llm.RoleTool {
+			t.Fatalf("tool result survived without its originating assistant call: %+v", msgs)
+		}
+	}
+}
