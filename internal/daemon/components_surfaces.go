@@ -1040,14 +1040,15 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 	// Per-turn routing difficulty (sovereign-router-parity leaf 07,
 	// R7): the dispatch's classified level rides the task's
 	// turn_difficulty metadata (written by StrategicPlanner.Plan from
-	// the plan request). Arm the executing loop one-shot — the async
-	// twin of the dispatcher's RouteToAgent arm — so the step's FIRST
-	// alias resolve runs the sticky difficulty predicate. Unset
-	// metadata or a level <= 0 arms nothing (R7 inert). The arm is
-	// one-shot (consumeTurnDifficulty clears it on first use), so a
-	// shared loop never carries a stale level into later jobs. Read
-	// failure is warn-and-continue: routing difficulty must never
-	// block a step job.
+	// the plan request). Stamp it on THIS EXECUTION's context — never a
+	// latch on the loop: the task-scoped loop is shared by every
+	// concurrent step job of one task (GetForTask returns the same
+	// *AgentLoop), so a latch armed or consumed by a sibling silently
+	// zeroed a running step's level (B-11, the same class as the C-01
+	// posture fix below). The async twin of the dispatcher's
+	// RouteToAgent arm; unset metadata or a level <= 0 stamps nothing
+	// (R7 inert). Read failure is warn-and-continue: routing difficulty
+	// must never block a step job.
 	if isStepJob && p.taskStore != nil {
 		if tk, tkErr := p.taskStore.GetByID(job.TaskID); tkErr == nil && tk != nil && len(tk.Metadata) > 0 {
 			var meta map[string]any
@@ -1055,9 +1056,9 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 				if dAny, ok := meta["turn_difficulty"]; ok {
 					switch dVal := dAny.(type) {
 					case float64:
-						agentLoop.ArmTurnDifficulty(int(dVal))
+						ctx = agent.ContextWithTurnDifficulty(ctx, int(dVal))
 					case int:
-						agentLoop.ArmTurnDifficulty(dVal)
+						ctx = agent.ContextWithTurnDifficulty(ctx, dVal)
 					}
 				}
 				// C6 multi-lane posture (leaf 03-unattended-perms

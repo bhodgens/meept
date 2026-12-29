@@ -154,7 +154,7 @@ func (l *AgentLoop) chatWithFailoverRaw(ctx context.Context, messages []llm.Chat
 
 		// Resolve model for this attempt
 		if l.modelRef != "" && l.resolver != nil && l.resolver.HasAlias(l.modelRef) {
-			modelConfig, err := l.resolver.ResolveForAliasDifficulty(l.modelRef, l.sessionID, l.consumeTurnDifficulty())
+			modelConfig, err := l.resolver.ResolveForAliasDifficulty(l.modelRef, l.sessionID, l.consumeTurnDifficulty(ctx))
 			if err != nil {
 				// Endpoint-blocked parking (tree 02 leaf 04 D10 + tree
 				// 03 leaf 02 D9 composition): every alias candidate sits

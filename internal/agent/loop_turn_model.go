@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -111,13 +112,48 @@ func (l *AgentLoop) deriveSessionQueueAliases(conversationID string) []string {
 	return aliases
 }
 
+// turnDifficultyCtxKey carries THIS execution's classified routing difficulty
+// on the turn context — the ctx twin of the one-shot loop latch. The
+// task-scoped loop is SHARED by every concurrent step job of one task, so a
+// latch cannot be authoritative for a running step (B-11, the same class as
+// the C-01 posture fix): the step-job processor stamps the level per Process
+// call and the reader prefers it, so a sibling job's arm/consume never leaks
+// in. The latch stays the fallback for the dispatch lanes, which arm it
+// one-shot and consume it synchronously at the dispatch clock.
+type turnDifficultyCtxKey struct{}
+
+// ContextWithTurnDifficulty stamps a classified difficulty onto the turn ctx.
+// A level <= 0 stores nothing (an unclassified turn keeps R7 inert).
+func ContextWithTurnDifficulty(ctx context.Context, difficulty int) context.Context {
+	if difficulty <= 0 || ctx == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, turnDifficultyCtxKey{}, difficulty)
+}
+
+// TurnDifficultyFromContext reads the ctx-carried difficulty for THIS
+// execution. ok=false when the turn carried none (interactive lanes, or an
+// unclassified dispatch) — the caller then falls back to the loop latch.
+func TurnDifficultyFromContext(ctx context.Context) (int, bool) {
+	if ctx == nil {
+		return 0, false
+	}
+	d, ok := ctx.Value(turnDifficultyCtxKey{}).(int)
+	if !ok || d <= 0 {
+		return 0, false
+	}
+	return d, true
+}
+
 // consumeTurnDifficulty reads and clears the armed per-turn difficulty for
-// this resolve. The one-shot contract mirrors the override pin: the value
-// arms for the turn's FIRST alias resolution (the sticky pin's creation or
-// release decision), then clears so later tool-loop iterations and the next
-// turn stay unclassified (difficulty 0 = inert). Callers on the turn
-// goroutine only.
-func (l *AgentLoop) consumeTurnDifficulty() int {
+// this resolve. The ctx value WINS over the loop latch (B-11): a step-job
+// execution carries its own level on ctx, and the shared loop's latch is only
+// the fallback for the dispatch lanes, which arm it one-shot per turn
+// (dispatcher RouteToAgent) and consume it at the dispatch clock.
+func (l *AgentLoop) consumeTurnDifficulty(ctx context.Context) int {
+	if d, ok := TurnDifficultyFromContext(ctx); ok {
+		return d
+	}
 	l.mu.Lock()
 	d := l.armedTurnDifficulty
 	l.armedTurnDifficulty = 0
@@ -144,7 +180,7 @@ func (l *AgentLoop) ResolveTurnModel() {
 	if ref == "" || l.resolver == nil || !l.resolver.HasAlias(ref) {
 		return
 	}
-	if _, err := l.resolver.ResolveForAliasDifficulty(ref, sid, l.consumeTurnDifficulty()); err != nil {
+	if _, err := l.resolver.ResolveForAliasDifficulty(ref, sid, l.consumeTurnDifficulty(nil)); err != nil {
 		l.logger.Debug("Dispatch-time turn model resolve failed",
 			"alias", ref,
 			"session_id", sid,

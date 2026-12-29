@@ -42,6 +42,11 @@ type postureObservation struct {
 	ctxPosture tools.UnattendedPosture
 	ctxStamped bool
 	loopLatch  tools.UnattendedPosture
+	// ctxDifficulty is the per-execution routing difficulty read from the
+	// turn ctx (B-11: it must ride the execution, like the posture, not a
+	// latch on the task-scoped loop the concurrent step jobs share).
+	ctxDifficulty        int
+	ctxDifficultyStamped bool
 }
 
 // postureStepChatter records what each run sees and answers with plain text
@@ -66,12 +71,20 @@ func (c *postureStepChatter) Chat(ctx context.Context, _ []llm.ChatMessage, _ ..
 		c.onCall(n)
 	}
 	posture, ok := tools.UnattendedPostureFromContext(ctx)
+	diff, diffOK := agent.TurnDifficultyFromContext(ctx)
 	var latch tools.UnattendedPosture
 	if c.loop != nil {
 		latch = c.loop.GetUnattendedPosture()
 	}
 	c.mu.Lock()
-	c.seen = append(c.seen, postureObservation{call: n, ctxPosture: posture, ctxStamped: ok, loopLatch: latch})
+	c.seen = append(c.seen, postureObservation{
+		call:                 n,
+		ctxPosture:           posture,
+		ctxStamped:           ok,
+		loopLatch:            latch,
+		ctxDifficulty:        diff,
+		ctxDifficultyStamped: diffOK,
+	})
 	c.mu.Unlock()
 	return &llm.Response{Content: "step done", Usage: llm.TokenUsage{TotalTokens: 1}}, nil
 }
@@ -408,4 +421,45 @@ func TestStepJobConcurrentPosturesArePerExecution(t *testing.T) {
 				running.ctxPosture, running.ctxStamped)
 		}
 	})
+}
+
+// TestStepJobStampsTurnDifficultyOnExecutionContext is the B-11 pin: the
+// step-job processor must deliver the task's turn_difficulty to THIS
+// execution through the ctx, not by arming the shared task-scoped loop. The
+// ctx is the only carrier that two concurrent jobs of one task cannot
+// clobber (a latch armed/consumed by a sibling zeroed the loser's level and
+// left the sticky difficulty predicate inert).
+//
+// Revert probe: arming the loop latch instead of stamping the ctx leaves
+// ctxDifficulty unstamped and fails here.
+func TestStepJobStampsTurnDifficultyOnExecutionContext(t *testing.T) {
+	p, _, ts := newTestAgentJobProcessor(t)
+
+	const taskID = "task-c11-diff"
+	seedTestTask(t, ts, taskID, nil)
+	stepTaskWithMetadata(t, ts, taskID, map[string]any{"turn_difficulty": 4})
+
+	chatter := &postureStepChatter{}
+	loop := newPostureStepLoop(t, ts, chatter)
+	p.agentLoop = loop
+
+	job := &queue.Job{
+		ID:      "job-c11-diff",
+		TaskID:  taskID,
+		Payload: stepJobPayload(t, "step-c11-1", taskID, "run the R7 probe"),
+	}
+	if _, err := p.Process(context.Background(), job); err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+
+	seen := chatter.observations()
+	if len(seen) == 0 {
+		t.Fatal("chatter never ran")
+	}
+	for i, obs := range seen {
+		if !obs.ctxDifficultyStamped || obs.ctxDifficulty != 4 {
+			t.Errorf("call %d: ctx difficulty = %d (stamped=%v), want 4 on the execution context (B-11)",
+				i, obs.ctxDifficulty, obs.ctxDifficultyStamped)
+		}
+	}
 }
