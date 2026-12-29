@@ -15,6 +15,10 @@ class _ScriptedService implements VoiceServiceContract {
 
   final List<VoiceLocalEventsResult> batches = [];
   final List<int> requestedLimits = [];
+
+  /// Cursor as RECEIVED by the service seam, in call order: the poller
+  /// must thread the cursor it advanced (finding D-2 pin).
+  final List<int?> requestedCursors = [];
   VoiceServiceException? error;
 
   /// When the script is exhausted, polls return an empty cursor echo
@@ -35,8 +39,13 @@ class _ScriptedService implements VoiceServiceContract {
   Future<List<VoiceSessionRow>> status() async => const [];
 
   @override
-  Future<VoiceLocalEventsResult> events(String callId, {int? limit}) async {
+  Future<VoiceLocalEventsResult> events(
+    String callId, {
+    int? cursor,
+    int? limit,
+  }) async {
     requestedLimits.add(limit ?? -1);
+    requestedCursors.add(cursor);
     final err = error;
     if (err != null) throw err;
     if (batches.isNotEmpty) {
@@ -74,7 +83,11 @@ class _SlowEventsService implements VoiceServiceContract {
   Future<List<VoiceSessionRow>> status() async => const [];
 
   @override
-  Future<VoiceLocalEventsResult> events(String callId, {int? limit}) async {
+  Future<VoiceLocalEventsResult> events(
+    String callId, {
+    int? cursor,
+    int? limit,
+  }) async {
     callsStarted++;
     // Longer than voiceEventsCallTimeout: the subscription's own
     // .timeout is what unblocks the tick.
@@ -109,7 +122,11 @@ class _HeldEventsService implements VoiceServiceContract {
   Future<List<VoiceSessionRow>> status() async => const [];
 
   @override
-  Future<VoiceLocalEventsResult> events(String callId, {int? limit}) {
+  Future<VoiceLocalEventsResult> events(
+    String callId, {
+    int? cursor,
+    int? limit,
+  }) {
     calls++;
     final completer = Completer<VoiceLocalEventsResult>();
     held.add(completer);
@@ -118,6 +135,91 @@ class _HeldEventsService implements VoiceServiceContract {
 
   @override
   Future<String> mainConfigRaw() async => '';
+}
+
+/// Ring model mirroring the daemon's voice.local.events handler
+/// (internal/rpc/voice_local.go handleEvents): rows come back only when
+/// `seq > cursor`, and the result cursor echoes the request cursor when
+/// nothing new was returned. The request cursor arrives through the
+/// SERVICE SEAM, so this fake pins the exact value the poller threads
+/// (finding D-2).
+///
+/// [omitCursorKey] simulates an old/foreign daemon whose reply carries no
+/// `cursor` key: the Dart model parses that as 0, which must never rewind
+/// the poller into re-serving rows it already delivered.
+class _RingService implements VoiceServiceContract {
+  /// The ring's seq space, ascending.
+  final List<int> seqs = <int>[];
+
+  /// Cursor received per events() call, in order (null = omitted).
+  final List<int?> cursors = <int?>[];
+
+  /// Also record the call id per request (the poller must bind the
+  /// cursor to ONE call).
+  final List<String> callIds = <String>[];
+
+  bool omitCursorKey = false;
+
+  @override
+  Future<VoiceLocalOpenResult> open(String employeeId, String label) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<bool> end(String callId) async => true;
+
+  @override
+  Future<List<VoiceSessionRow>> status() async => const [];
+
+  @override
+  Future<VoiceLocalEventsResult> events(
+    String callId, {
+    int? cursor,
+    int? limit,
+  }) async {
+    cursors.add(cursor);
+    callIds.add(callId);
+    final from = cursor ?? 0;
+    final fresh = seqs.where((s) => s > from).toList(growable: false);
+    var highest = from;
+    for (final s in fresh) {
+      if (s > highest) highest = s;
+    }
+    return VoiceLocalEventsResult(
+      callId: callId,
+      events: [for (final s in fresh) _ev(s, 'heard', text: 'r$s')],
+      cursor: omitCursorKey ? 0 : highest,
+      found: true,
+    );
+  }
+
+  @override
+  Future<String> mainConfigRaw() async => '';
+}
+
+/// Waits until [recorded] holds at least [n] entries (one poller tick
+/// each), failing loudly instead of hanging when the cadence stalls.
+Future<void> _awaitRecorded(List<Object?> recorded, int n) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 8));
+  while (recorded.length < n && DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  expect(
+    recorded.length,
+    greaterThanOrEqualTo(n),
+    reason: 'poller produced $n requests on its cadence',
+  );
+}
+
+/// Waits until [done] holds. A request is recorded BEFORE its response
+/// is applied, so anything asserted about post-response state (the
+/// poller's own cursor) must wait on the state, not on the request log.
+Future<void> _awaitUntil(bool Function() done, String reason) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 8));
+  while (!done() && DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  expect(done(), isTrue, reason: reason);
 }
 
 VoiceCallEvent _ev(int seq, String kind, {String text = ''}) {
@@ -552,5 +654,124 @@ void main() {
     expect(scheduled.toSet().length, greaterThan(1));
     // And the requests kept flowing on that cadence.
     expect(service.requestedLimits, isNotEmpty);
+  });
+
+  // ---------------------------------------------------------------------
+  // finding D-2: the poller advances a cursor AND sends it.
+  // ---------------------------------------------------------------------
+  group('voice.local.events cursor threading (finding D-2)', () {
+    test('pin 1: the first poll sends NO cursor', () async {
+      final ring = _RingService()..seqs.addAll([1, 2]);
+      final sub = VoiceEventsSubscription(
+        voiceService: ring,
+        callId: 'c1',
+        onRows: (_) {},
+      )..start();
+      addTearDown(sub.stop);
+
+      await _awaitRecorded(ring.cursors, 1);
+      expect(ring.cursors.first, isNull);
+      expect(ring.callIds.first, 'c1');
+      // The seam was handed the from-the-beginning value; the service is
+      // what keeps the key off the wire (pinned in the VoiceService
+      // suite).
+      await _awaitUntil(() => sub.cursor == 2, 'first batch consumed');
+    });
+
+    test(
+      'pin 2: the next poll carries the cursor the response carried',
+      () async {
+        final ring = _RingService()..seqs.addAll([1, 2, 3]);
+        final sub = VoiceEventsSubscription(
+          voiceService: ring,
+          callId: 'c1',
+          onRows: (_) {},
+        )..start();
+        addTearDown(sub.stop);
+
+        await _awaitRecorded(ring.cursors, 2);
+        expect(ring.cursors[0], isNull);
+        expect(ring.cursors[1], 3);
+        // The echoed poll (nothing new) keeps sending it: a poller that
+        // dropped the cursor after an empty batch would re-read the ring.
+        await _awaitRecorded(ring.cursors, 3);
+        expect(ring.cursors[2], 3);
+        expect(sub.cursor, 3);
+      },
+    );
+
+    test('pin 3: switching the call id starts from NO cursor', () async {
+      final ringA = _RingService()..seqs.addAll([1, 2, 3]);
+      final subA = VoiceEventsSubscription(
+        voiceService: ringA,
+        callId: 'c1',
+        onRows: (_) {},
+      )..start();
+      addTearDown(subA.stop);
+      await _awaitRecorded(ringA.cursors, 2);
+      expect(subA.cursor, 3);
+
+      // A call-id switch is a NEW subscription (the voice page keys one
+      // per live call id): the ring's seq space is per-call, so c2's
+      // first poll must not carry c1's cursor.
+      final ringB = _RingService()..seqs.addAll([1, 2]);
+      final subB = VoiceEventsSubscription(
+        voiceService: ringB,
+        callId: 'c2',
+        onRows: (_) {},
+      )..start();
+      addTearDown(subB.stop);
+
+      await _awaitRecorded(ringB.cursors, 1);
+      expect(ringB.cursors.first, isNull);
+      expect(ringB.callIds.first, 'c2');
+      // And c1's poller kept its own progress, untouched by the switch.
+      expect(subA.cursor, 3);
+    });
+
+    test(
+      'pin 4: a response WITHOUT a cursor never rewinds the poller',
+      () async {
+        // Daemon contract at this HEAD (internal/rpc/voice_local.go
+        // handleEvents): the result's `cursor` key has NO omitempty and is
+        // seeded from the request, so a conforming daemon ALWAYS echoes it.
+        // A reply with no key (legacy/foreign peer) parses as 0; advancing
+        // by assignment would drop the poller to 0 and re-read the whole
+        // ring. The poller therefore advances monotonically - the TUI's
+        // `if res.Cursor > m.eventsCursor` rule.
+        final ring = _RingService()..seqs.addAll([1, 2, 3]);
+        final seen = <VoiceEventRow>[];
+        final sub = VoiceEventsSubscription(
+          voiceService: ring,
+          callId: 'c1',
+          onRows: seen.addAll,
+        )..start();
+        addTearDown(sub.stop);
+
+        // Phase 1: a conforming daemon - the cursor advances to 3.
+        await _awaitRecorded(ring.cursors, 2);
+        expect(ring.cursors[1], 3);
+
+        // Phase 2: the peer starts omitting the key mid-call.
+        ring.omitCursorKey = true;
+        await _awaitRecorded(ring.cursors, 4);
+
+        // The request cursor never moved backwards, so the ring never
+        // resent rows 1..3.
+        expect(
+          ring.cursors.skip(1).every((c) => c == 3),
+          isTrue,
+          reason: 'request cursors after the first = ${ring.cursors}',
+        );
+        expect(sub.cursor, 3);
+        for (final seq in [1, 2, 3]) {
+          expect(
+            seen.where((r) => r.line.contains('heard: r$seq')).length,
+            1,
+            reason: 'row $seq must be consumed exactly once',
+          );
+        }
+      },
+    );
   });
 }

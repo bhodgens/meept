@@ -121,8 +121,11 @@ class _FakeVoiceService implements VoiceServiceContract {
       throw UnimplementedError();
 
   @override
-  Future<VoiceLocalEventsResult> events(String callId, {int? limit}) =>
-      throw UnimplementedError();
+  Future<VoiceLocalEventsResult> events(
+    String callId, {
+    int? cursor,
+    int? limit,
+  }) => throw UnimplementedError();
 
   @override
   Future<String> mainConfigRaw() async => '';

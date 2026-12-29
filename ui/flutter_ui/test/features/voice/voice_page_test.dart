@@ -45,6 +45,10 @@ class _FakeVoiceService implements VoiceServiceContract {
   final List<String> endedCallIds = <String>[];
   final List<String> eventsCallIds = <String>[];
 
+  /// Cursor received by the seam per events() call (null = key omitted).
+  /// The poller must send the cursor it advanced (finding D-2).
+  final List<int?> eventsCursors = <int?>[];
+
   @override
   Future<VoiceLocalOpenResult> open(String employeeId, String label) async {
     openCalls++;
@@ -80,9 +84,14 @@ class _FakeVoiceService implements VoiceServiceContract {
   }
 
   @override
-  Future<VoiceLocalEventsResult> events(String callId, {int? limit}) async {
+  Future<VoiceLocalEventsResult> events(
+    String callId, {
+    int? cursor,
+    int? limit,
+  }) async {
     eventsCalls++;
     eventsCallIds.add(callId);
+    eventsCursors.add(cursor);
     final batches = eventBatches[callId];
     if (batches == null || batches.isEmpty) {
       return VoiceLocalEventsResult(
@@ -432,6 +441,59 @@ void main() {
       expect(find.text('12:00:03 >> barge-in'), findsOneWidget);
       // The attention marker rides the row: a bolt icon next to it.
       expect(find.byIcon(Icons.bolt), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('finding D-2: the telemetry poll sends its cursor and a new '
+        'call id starts from none', (tester) async {
+      final service = _FakeVoiceService()
+        ..statusRows = [_row('c1')]
+        ..eventBatches['c1'] = [
+          const VoiceLocalEventsResult(
+            callId: 'c1',
+            events: [
+              VoiceCallEvent(
+                seq: 4,
+                kind: 'heard',
+                at: '2026-11-07T12:00:04Z',
+                text: 'cursor probe',
+              ),
+            ],
+            cursor: 4,
+            found: true,
+          ),
+        ];
+      await tester.pumpWidget(_host(service: service));
+      await _settle(tester);
+
+      // First poll for c1: the key is absent at the seam, so the service
+      // puts nothing on the wire (byte-identical to the pre-cursor
+      // client).
+      await tester.pump(_tick(voiceEventsPollInterval));
+      await tester.pump();
+      expect(service.eventsCallIds, contains('c1'));
+      expect(service.eventsCursors.first, isNull);
+
+      // Second poll: it carries the cursor the response gave (4) - the
+      // value the pre-D-2 client advanced and then threw away.
+      await tester.pump(_tick(voiceEventsPollInterval));
+      await tester.pump();
+      expect(service.eventsCursors.whereType<int>(), contains(4));
+
+      // The live set switches to a different call: its poller is fresh,
+      // so its first poll sends NO cursor (ring seq spaces are per-call).
+      service.statusRows = [_row('c2')];
+      await tester.pump(_tick(voiceStatusPollInterval));
+      await tester.pump();
+      final c2Index = service.eventsCallIds.indexOf('c2');
+      expect(c2Index, isNot(-1), reason: 'c2 poller started');
+      expect(
+        service.eventsCursors[c2Index],
+        isNull,
+        reason: 'a new call id must not inherit the old call cursor',
+      );
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
