@@ -79,6 +79,12 @@ class HermeticSdkClient extends SdkApiClient {
   }) async => const Collection(id: '', name: '');
 
   @override
+  Future<Collection> addCollectionAutomation(
+    String collectionId,
+    String automationId,
+  ) async => const Collection(id: '', name: '');
+
+  @override
   Future<Map<String, dynamic>> applyReflectionProposal(String id) async =>
       const <String, dynamic>{};
 
@@ -662,6 +668,12 @@ class HermeticSdkClient extends SdkApiClient {
   Future<Collection> removeCollectionMember(
     String collectionId,
     String sessionId,
+  ) async => const Collection(id: '', name: '');
+
+  @override
+  Future<Collection> removeCollectionAutomation(
+    String collectionId,
+    String automationId,
   ) async => const Collection(id: '', name: '');
 
   @override

@@ -197,7 +197,7 @@ void main() {
   testWidgets(
     'an invalid or missing background file falls back to the built-in',
     (tester) async {
-      final root = _useTempBackgroundHome();
+      _useTempBackgroundHome();
       for (final bad in ['notes.txt', '../escape.png', 'missing.png']) {
         final client = _StubConfigClient(
           _configWithBackground(show: true, file: bad),

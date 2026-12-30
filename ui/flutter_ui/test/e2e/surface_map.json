@@ -5,20 +5,30 @@
       "route": "/",
       "files": [
         "test/e2e/gui_conversation_test.dart",
-        "test/features/chat/chat_message_list_test.dart"
+        "test/features/chat/chat_message_list_test.dart",
+        "test/e2e/surface_chat_shell_e2e_test.dart"
       ]
     },
     "section:plans": {
       "route": "/plans",
-      "files": ["test/features/plans/plans_surface_test.dart"]
+      "files": [
+        "test/features/plans/plans_surface_test.dart",
+        "test/e2e/surface_plans_tasks_e2e_test.dart"
+      ]
     },
     "section:tasks": {
       "route": "/tasks",
-      "files": ["test/features/tasks/tasks_section_test.dart"]
+      "files": [
+        "test/features/tasks/tasks_section_test.dart",
+        "test/e2e/surface_plans_tasks_e2e_test.dart"
+      ]
     },
     "section:agents": {
       "route": "/agents",
-      "files": ["test/features/agents/agents_surface_test.dart"]
+      "files": [
+        "test/features/agents/agents_surface_test.dart",
+        "test/e2e/surface_agents_memory_e2e_test.dart"
+      ]
     },
     "section:overwatch": {
       "route": "/overwatch",
@@ -26,7 +36,10 @@
     },
     "section:queue": {
       "route": "/queue",
-      "files": ["test/features/queue/queue_tab_test.dart"]
+      "files": [
+        "test/features/queue/queue_tab_test.dart",
+        "test/e2e/surface_queue_kanban_e2e_test.dart"
+      ]
     },
     "section:automations": {
       "route": "/automations",
@@ -37,7 +50,10 @@
     },
     "tool:memory": {
       "route": "/tools/memory",
-      "files": ["test/features/memory/memory_panel_test.dart"]
+      "files": [
+        "test/features/memory/memory_panel_test.dart",
+        "test/e2e/surface_agents_memory_e2e_test.dart"
+      ]
     },
     "tool:memory-review": {
       "route": "/tools/memory-review",
@@ -93,7 +109,8 @@
       "route": "/kanban",
       "files": [
         "test/kanban/board_view_test.dart",
-        "test/kanban/kanban_nav_test.dart"
+        "test/kanban/kanban_nav_test.dart",
+        "test/e2e/surface_queue_kanban_e2e_test.dart"
       ]
     },
     "tool:settings": {

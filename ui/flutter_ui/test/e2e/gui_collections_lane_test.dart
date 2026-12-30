@@ -808,6 +808,11 @@ void main() {
         find.byKey(k('collection-row-coll-work')),
         reason: 'lane must render before the + control can be tapped',
       );
+      expect(
+        lane,
+        findsOneWidget,
+        reason: 'the collections lane is the container those rows live in',
+      );
 
       await tapAndSettle(tester, find.byKey(k('session-new')));
       final dialog = find.byKey(k('new-collection-dialog'));

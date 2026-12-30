@@ -31,7 +31,8 @@ class BackgroundImage extends StatefulWidget {
 }
 
 class _BackgroundImageState extends State<BackgroundImage> {
-  BackgroundPrefs _prefs = const BackgroundPrefs();
+  // ignore: prefer_const_constructors
+  BackgroundPrefs _prefs = BackgroundPrefs();
   ProviderSubscription<BackgroundPrefs>? _subscription;
 
   @override
@@ -51,7 +52,8 @@ class _BackgroundImageState extends State<BackgroundImage> {
     } catch (_) {
       // No ProviderScope ancestor (for example a bare widget test): keep the
       // defaults (show, palette from CyberpunkColors.active).
-      _prefs = const BackgroundPrefs();
+      // ignore: prefer_const_constructors
+      _prefs = BackgroundPrefs();
     }
   }
 
@@ -114,7 +116,8 @@ class TintedBackgroundImage extends StatefulWidget {
 }
 
 class _TintedBackgroundImageState extends State<TintedBackgroundImage> {
-  BackgroundPrefs _prefs = const BackgroundPrefs();
+  // ignore: prefer_const_constructors
+  BackgroundPrefs _prefs = BackgroundPrefs();
   ProviderSubscription<BackgroundPrefs>? _subscription;
 
   @override
@@ -132,7 +135,8 @@ class _TintedBackgroundImageState extends State<TintedBackgroundImage> {
         },
       );
     } catch (_) {
-      _prefs = const BackgroundPrefs();
+      // ignore: prefer_const_constructors
+      _prefs = BackgroundPrefs();
     }
   }
 

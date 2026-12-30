@@ -88,7 +88,7 @@ String? _meeptHomePath() {
 /// Per-palette backgrounds folder: `<meept home>/<dirName>/<palette>`.
 String _meeptBackgroundsDirPath(String dirName, String palette) {
   if (!isSafeBackgroundPaletteName(palette)) {
-    throw FileSystemException('unsafe background palette name');
+    throw const FileSystemException('unsafe background palette name');
   }
   return '${_meeptHomePath()}/$dirName/$palette';
 }

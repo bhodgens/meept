@@ -46,7 +46,7 @@ import 'package:meept_ui/features/home/widgets/context_drawer.dart'
     show ContextTab, contextTabBodyKey, contextTabKey;
 import 'package:meept_ui/features/home/widgets/gui_rail.dart'
     show kRailContainerKey;
-import 'package:meept_ui/models/api_models.dart' show SearchScope, Session;
+import 'package:meept_ui/models/api_models.dart' show Session;
 import 'package:meept_ui/providers/chat_provider.dart' show chatProvider;
 import 'package:meept_ui/providers/providers.dart'
     show
@@ -94,6 +94,14 @@ class _UpstreamProxy {
   final int _upstreamPort;
   final List<_Rule> _rules;
   final List<String> seen = [];
+
+  /// `METHOD /path <body>` for every rule-matched request.
+  ///
+  /// [seen] deliberately records only the route (most assertions are about
+  /// which endpoint was hit). Rule-matched requests are drained here anyway,
+  /// so the body is free to keep: it lets a test prove what the client SENT
+  /// as well as where it sent it - e.g. the scope a scoped search carried.
+  final List<String> bodies = [];
   HttpServer? _server;
 
   static Future<_UpstreamProxy> start({
@@ -120,10 +128,13 @@ class _UpstreamProxy {
     seen.add(key);
     for (final rule in _rules) {
       if (rule.method == req.method && rule.path.hasMatch(req.uri.path)) {
-        // Drain the request body FIRST: replying to a POST whose body has not
-        // been read kills the keep-alive connection mid-write and the client
-        // never sees the status.
-        await req.drain<void>();
+        // Consume the request body FIRST: replying to a POST whose body has
+        // not been read kills the keep-alive connection mid-write and the
+        // client never sees the status. Decoding (rather than draining) also
+        // records what the client sent, which is how a test proves a search
+        // carried its scope.
+        final raw = await utf8.decodeStream(req);
+        bodies.add('$key $raw');
         req.response.statusCode = rule.status;
         req.response.headers.contentType = ContentType.json;
         req.response.write(jsonEncode(rule.body));
@@ -1084,7 +1095,20 @@ void main() {
           'archived': false,
         },
       ]);
-      final proxy = await fedProxy(tester);
+      final proxy = await fedProxy(
+        tester,
+        extra: [
+          // The column search posts to the semantic endpoint; answer it so the
+          // request is rule-matched (and therefore body-recorded) instead of
+          // being relayed into a 404.
+          _Rule(
+            'POST',
+            RegExp(r'^/api/v1/search/semantic$'),
+            200,
+            const <String, dynamic>{},
+          ),
+        ],
+      );
       final p = await _pumpShell(
         tester,
         daemon: daemon,
@@ -1103,36 +1127,39 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('session-search')));
       await _pumpUntilFound(
         tester,
-        find.text('search query...'),
-        reason: 'the column search button must open the search panel',
+        find.byKey(const ValueKey('session-search-field')),
+        reason:
+            'owner correction 2026-12-29: the column search button opens the '
+            'inline search box, it does not navigate away',
       );
 
       expect(
         p.router.state.uri.path,
-        '/tools/search',
-        reason: 'the scoped hand-off goes to the registered search route',
+        isNot('/tools/search'),
+        reason:
+            'the column search narrows the column in place; the /tools/search '
+            'hand-off was dropped with the inline search',
       );
-      // The hand-off carries its scope: the panel opens on 'sessions', not
-      // 'all' — that is the whole point of the button.
-      final scopePicker = tester
-          .widgetList<DropdownButton<SearchScope>>(
-            find.byType(DropdownButton<SearchScope>),
-          )
-          .single;
-      expect(
-        scopePicker.value,
-        SearchScope.sessions,
-        reason: 'the panel must open scoped to sessions',
+
+      // The hand-off is gone but the SCOPE is not: the sessions lane asks the
+      // daemon for a session-scoped semantic search, never an unscoped one.
+      await tester.enterText(
+        find.byKey(const ValueKey('session-search-field')),
+        'alpha',
+      );
+      await tester.pump();
+      await _awaitState(
+        tester,
+        () => proxy.bodies.any((b) => b.contains('/api/v1/search/semantic')),
+        reason: 'typing in the column search must issue a semantic search',
+      );
+      final semantic = proxy.bodies.firstWhere(
+        (b) => b.contains('/api/v1/search/semantic'),
       );
       expect(
-        _showsText(tester, 'scope:'),
-        isTrue,
-        reason: 'the scope picker is on screen',
-      );
-      expect(
-        _showsText(tester, 'search query...'),
-        isTrue,
-        reason: 'the search panel is usable (its query field is there)',
+        semantic,
+        contains('"scope":"sessions"'),
+        reason: 'the column search is scoped to sessions, not all surfaces',
       );
       await _settle(tester);
     });
