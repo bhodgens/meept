@@ -1,0 +1,589 @@
+// Modal palette editor dialog (contracts C2 + C3, plan 20261230-palette-editor).
+//
+// Edits the 19 frozen palette roles with a hex field, a swatch colour picker
+// and a clickable miniature shell preview painted from LOCAL edits only:
+// the active theme is never touched while the dialog is open (palette_app.dart
+// pops PopupRoutes and re-keys MaterialApp on a theme-name change). Save writes
+// the variant through [saveUserThemeVariant] (C1) and pops the saved name.
+// No export textarea, no download button, no how-to panel.
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../theme/app_palette.dart';
+import '../../theme/colors.dart';
+import '../../theme/contrast.dart';
+import '../../theme/theme_default.dart';
+import '../../theme/user_tokens.dart';
+import 'palette_picker.dart';
+import 'palette_preview.dart';
+
+/// Preview element -> palette roles map (contract C3). Every one of the 19
+/// frozen roles appears at least once; clicking an element selects its FIRST
+/// role (highlights the row and scrolls it into view).
+const Map<String, List<String>> kPreviewElementRoles = {
+  'bg': ['background', 'backgroundTint'],
+  'rail-active': ['primary', 'background'],
+  'glow-ring': ['primaryGlow', 'surface'],
+  'bright-accent': ['primaryBright', 'primaryDark'],
+  'accent-chip': ['accent', 'background'],
+  'tab-active': ['primary', 'textMuted'],
+  'bubble': ['surface', 'textPrimary'],
+  'bubble-user': ['surfaceAlt', 'primary'],
+  'primary-button': ['primary', 'background'],
+  'secondary-badge': ['secondary', 'surface'],
+  'success-text': ['success', 'background'],
+  'warning-text': ['warning', 'background'],
+  'error-text': ['error', 'background'],
+  'info-text': ['info', 'background'],
+  'muted-text': ['textMuted', 'surface'],
+  'divider': ['border', 'surface'],
+  'terminal': ['terminalGreen', 'terminalAmber', 'background'],
+};
+
+/// C1 variant-name rule (same regex as `saveUserThemeVariant`).
+final RegExp _variantNameRe = RegExp(r'^[a-z0-9][a-z0-9-]{0,31}$');
+
+/// `#RRGGBB` — the only hex form the palette roles accept.
+final RegExp _hexRe = RegExp(r'^#[0-9a-fA-F]{6}$');
+
+/// Opens the modal palette editor seeded from [baseVariantName].
+///
+/// Returns the saved variant name on save, null on cancel or Esc close.
+Future<String?> showPaletteEditorDialog(
+  BuildContext context, {
+  required String baseVariantName,
+}) {
+  return showDialog<String>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _PaletteEditorDialog(baseVariantName: baseVariantName),
+  );
+}
+
+class _PaletteEditorDialog extends StatefulWidget {
+  const _PaletteEditorDialog({required this.baseVariantName});
+
+  final String baseVariantName;
+
+  @override
+  State<_PaletteEditorDialog> createState() => _PaletteEditorDialogState();
+}
+
+class _PaletteEditorDialogState extends State<_PaletteEditorDialog> {
+  late final TextEditingController _nameController;
+  final Map<String, TextEditingController> _hexControllers = {};
+  final Map<String, GlobalKey> _rowKeys = {};
+  final ScrollController _scrollController = ScrollController();
+
+  late Map<String, String> _base;
+  late Map<String, String> _values;
+
+  String? _selectedRole;
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final resolved = mergedTokensData.containsKey(widget.baseVariantName)
+        ? widget.baseVariantName
+        : kDefaultPaletteName;
+    _base = Map<String, String>.of(mergedTokensData[resolved]!);
+    _values = Map<String, String>.of(_base);
+    _nameController = TextEditingController(
+      text: _variantNameRe.hasMatch(widget.baseVariantName)
+          ? widget.baseVariantName
+          : kDefaultPaletteName,
+    );
+    for (final role in kPaletteRoles) {
+      _hexControllers[role] = TextEditingController(text: _values[role]!);
+      _rowKeys[role] = GlobalKey();
+    }
+    _selectedRole = kPaletteRoles.first;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    for (final controller in _hexControllers.values) {
+      controller.dispose();
+    }
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  bool get _nameValid => _variantNameRe.hasMatch(_nameController.text.trim());
+
+  bool get _allHexValid =>
+      kPaletteRoles.every((role) => _hexRe.hasMatch(_values[role] ?? ''));
+
+  bool get _canSave => !kIsWeb && _nameValid && _allHexValid && !_saving;
+
+  int get _dirtyCount {
+    var count = 0;
+    for (final role in kPaletteRoles) {
+      final value = _values[role] ?? '';
+      if (value.toUpperCase() != (_base[role] ?? '').toUpperCase()) count++;
+    }
+    return count;
+  }
+
+  Map<String, Color> get _previewColors => {
+    for (final role in kPaletteRoles)
+      role: parseHexColor(_values[role] ?? '') ?? const Color(0xFF000000),
+  };
+
+  void _selectRole(String role, {bool scroll = true}) {
+    setState(() => _selectedRole = role);
+    if (!scroll) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _rowKeys[role]?.currentContext;
+      if (ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.4,
+        duration: const Duration(milliseconds: 150),
+      );
+    });
+  }
+
+  void _onHexChanged(String role, String text) {
+    setState(() => _values[role] = text.trim());
+  }
+
+  Future<void> _openPicker(String role) async {
+    final current = _values[role] ?? '';
+    final picked = await showPaletteColorPicker(
+      context,
+      role: role,
+      initialHex: _hexRe.hasMatch(current) ? current : '#000000',
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _values[role] = picked;
+      _hexControllers[role]!.text = picked;
+      _selectedRole = role;
+    });
+  }
+
+  Future<void> _save() async {
+    final name = _nameController.text.trim();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final status = await saveUserThemeVariant(
+      name: name,
+      roles: {for (final role in kPaletteRoles) role: _values[role]!},
+    );
+    if (!mounted) return;
+    if (status == PaletteSaveStatus.saved) {
+      Navigator.of(context).pop(name);
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _error = switch (status) {
+        PaletteSaveStatus.saved => null,
+        PaletteSaveStatus.unsupportedWeb =>
+          'saving is not available in this build',
+        PaletteSaveStatus.invalidName =>
+          'name must be lowercase a-z, 0-9 and hyphens, up to 32 chars',
+        PaletteSaveStatus.invalidRoles =>
+          'every role needs a #rrggbb hex value',
+        PaletteSaveStatus.ioError => 'could not write the theme file',
+      };
+    });
+  }
+
+  double? _worstRatio(String value) {
+    if (!_hexRe.hasMatch(value)) return null;
+    double? worst;
+    for (final bed in kContrastBeds) {
+      final bedHex = _values[bed];
+      if (bedHex == null || !_hexRe.hasMatch(bedHex)) continue;
+      final ratio = contrastRatio(value, bedHex);
+      if (worst == null || ratio < worst) worst = ratio;
+    }
+    return worst;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = CyberpunkColors.active;
+    return Shortcuts(
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+      },
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          DismissIntent: CallbackAction<DismissIntent>(
+            onInvoke: (_) {
+              if (!_saving) Navigator.of(context).pop();
+              return null;
+            },
+          ),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Dialog(
+            key: const ValueKey('palette-editor-dialog'),
+            insetPadding: const EdgeInsets.all(24),
+            backgroundColor: p.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: BorderSide(color: p.border),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 720),
+              child: SizedBox(
+                width: 1100,
+                height: 720,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _header(p),
+                      if (kIsWeb) _webNotice(p),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(flex: 5, child: _rolesPane(p)),
+                            const SizedBox(width: 12),
+                            Expanded(flex: 6, child: _previewPane(p)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _footer(p),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header(AppPalette p) {
+    return Row(
+      children: [
+        Text(
+          'palette editor',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: p.primary,
+          ),
+        ),
+        const SizedBox(width: 16),
+        Text(
+          'variant name',
+          style: TextStyle(fontSize: 11, color: p.textMuted),
+        ),
+        const SizedBox(width: 6),
+        SizedBox(
+          width: 240,
+          child: TextField(
+            key: const ValueKey('palette-editor-name'),
+            controller: _nameController,
+            style: TextStyle(fontSize: 12, color: p.textPrimary),
+            decoration: InputDecoration(
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 8,
+              ),
+              border: const OutlineInputBorder(),
+              hintText: 'lowercase a-z, 0-9 and hyphens',
+              hintStyle: TextStyle(fontSize: 11, color: p.textMuted),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        const Spacer(),
+        Text(
+          '$_dirtyCount of ${kPaletteRoles.length} roles changed',
+          style: TextStyle(fontSize: 11, color: p.textMuted),
+        ),
+      ],
+    );
+  }
+
+  Widget _webNotice(AppPalette p) {
+    return Container(
+      key: const ValueKey('palette-editor-web-notice'),
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: p.surfaceAlt,
+        border: Border.all(color: p.warning),
+      ),
+      child: Text(
+        'palette editing is read-only on web - saving needs the desktop app',
+        style: TextStyle(fontSize: 11, color: p.warning),
+      ),
+    );
+  }
+
+  Widget _rolesPane(AppPalette p) {
+    return Container(
+      decoration: BoxDecoration(
+        color: p.background,
+        border: Border.all(color: p.border),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              children: [
+                Text(
+                  'roles',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  'contrast on bg / sf / alt',
+                  style: TextStyle(fontSize: 10, color: p.textMuted),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Scrollbar(
+              controller: _scrollController,
+              child: SingleChildScrollView(
+                controller: _scrollController,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final role in kPaletteRoles) _rowFor(role, p),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _rowFor(String role, AppPalette p) {
+    final value = _values[role] ?? '';
+    final valid = _hexRe.hasMatch(value);
+    final color = parseHexColor(value) ?? const Color(0xFF000000);
+    final dirty =
+        valid && value.toUpperCase() != (_base[role] ?? '').toUpperCase();
+    final selected = _selectedRole == role;
+
+    final row = Container(
+      key: ValueKey('palette-role-$role'),
+      child: InkWell(
+        onTap: () => _selectRole(role),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+          child: Row(
+            children: [
+              Semantics(
+                button: true,
+                label: '$role swatch',
+                child: GestureDetector(
+                  key: ValueKey('palette-role-swatch-$role'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _openPicker(role),
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: color,
+                      border: Border.all(color: p.border),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 102,
+                child: Text(
+                  role,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                    color: selected ? p.primary : p.textPrimary,
+                    fontWeight: dirty ? FontWeight.w700 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 92,
+                child: TextField(
+                  key: ValueKey('palette-role-hex-$role'),
+                  controller: _hexControllers[role],
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                    color: p.textPrimary,
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 6,
+                    ),
+                    border: const OutlineInputBorder(),
+                    enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: valid ? p.border : p.error),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderSide: BorderSide(
+                        color: valid ? p.primary : p.error,
+                      ),
+                    ),
+                  ),
+                  onChanged: (text) => _onHexChanged(role, text),
+                ),
+              ),
+              const SizedBox(width: 6),
+              _contrastBadge(_worstRatio(value), p),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final keyed = KeyedSubtree(key: _rowKeys[role], child: row);
+    if (!selected) return keyed;
+    return Container(
+      key: const ValueKey('palette-role-selected'),
+      decoration: BoxDecoration(
+        color: p.surfaceAlt,
+        border: Border(left: BorderSide(color: p.primary, width: 2)),
+      ),
+      child: keyed,
+    );
+  }
+
+  Widget _contrastBadge(double? ratio, AppPalette p) {
+    if (ratio == null) {
+      return SizedBox(
+        width: 44,
+        child: Text(
+          '-',
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 10, color: p.textMuted),
+        ),
+      );
+    }
+    final Color color;
+    if (ratio >= kAaTextFloor) {
+      color = p.success;
+    } else if (ratio >= kAaUiFloor) {
+      color = p.warning;
+    } else {
+      color = p.error;
+    }
+    return SizedBox(
+      width: 44,
+      child: Text(
+        '${ratio.toStringAsFixed(1)}:1',
+        textAlign: TextAlign.right,
+        style: TextStyle(fontSize: 9, fontFamily: 'monospace', color: color),
+      ),
+    );
+  }
+
+  Widget _previewPane(AppPalette p) {
+    return Container(
+      decoration: BoxDecoration(
+        color: p.background,
+        border: Border.all(color: p.border),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      padding: const EdgeInsets.all(6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              children: [
+                Text(
+                  'live preview',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  'tap an element to select its role',
+                  style: TextStyle(fontSize: 10, color: p.textMuted),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: PalettePreview(
+              colors: _previewColors,
+              selectedRole: _selectedRole,
+              onSelect: _selectRole,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _footer(AppPalette p) {
+    final hint =
+        _error ??
+        (_nameValid ? '' : 'name must be lowercase a-z, 0-9 and hyphens');
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            hint,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, color: p.error),
+          ),
+        ),
+        TextButton(
+          key: const ValueKey('palette-editor-cancel'),
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          style: TextButton.styleFrom(foregroundColor: p.textPrimary),
+          child: const Text('cancel'),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          key: const ValueKey('palette-editor-save'),
+          onPressed: _canSave ? _save : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: p.primary,
+            foregroundColor: p.background,
+            disabledBackgroundColor: p.surfaceAlt,
+            disabledForegroundColor: p.textMuted,
+          ),
+          child: Text(_saving ? 'saving...' : 'save'),
+        ),
+      ],
+    );
+  }
+}
