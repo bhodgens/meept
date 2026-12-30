@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -205,6 +206,8 @@ func (h *CommandHandler) executeBuiltin(cmd *SlashCommand) *CommandResult {
 		return h.executeHelp(cmd.Args)
 	case "new":
 		return h.executeNew()
+	case "fork":
+		return h.executeFork(cmd.Args)
 	case "clear":
 		return h.executeClear()
 	case "retry":
@@ -291,6 +294,7 @@ func (h *CommandHandler) executeHelp(args []string) *CommandResult {
 	sb.WriteString("available commands:\n\n")
 	sb.WriteString("  /help [command]     show help for commands\n")
 	sb.WriteString("  /new                create a new session (kept history)\n")
+	sb.WriteString("  /fork [message-id] [name] fork the session at a message (default: leaf)\n")
 	sb.WriteString("  /clear              clear the current conversation in place\n")
 	sb.WriteString("  /retry              retry last response\n")
 	sb.WriteString("  /undo               remove last exchange\n")
@@ -342,6 +346,18 @@ with a command name, shows detailed help for that command.`,
 create a brand-new session. the current session's history is kept
 under its own session; you switch to an empty one. same as the
 gui's /new. use /clear to wipe the current conversation in place.`,
+
+		"fork": `usage: /fork [message-id] [name]
+
+fork the current session into a new session. without arguments, forks
+at the current leaf message (the latest message in the session). with a
+message id, forks at that message instead. an optional name labels the
+new session.
+
+examples:
+  /fork                  fork at the leaf message
+  /fork 9                fork at message 9
+  /fork 9 my-branch      fork at message 9 with name "my-branch"`,
 
 		"clear": `usage: /clear
 
@@ -593,6 +609,77 @@ func (h *CommandHandler) executeNew() *CommandResult {
 	return &CommandResult{
 		Output:     "creating new session...",
 		NewSession: true,
+	}
+}
+
+// executeFork forks the current session into a new session via the
+// session.fork RPC. Bare /fork forks at the session's leaf message (resolved
+// from a single session.get); /fork <message-id> [name] forks at that message
+// with an optional session name.
+func (h *CommandHandler) executeFork(args []string) *CommandResult {
+	if h.rpc == nil || !h.rpc.IsConnected() {
+		return &CommandResult{
+			Output:  ErrNotConnected,
+			IsError: true,
+		}
+	}
+
+	sessionID := ""
+	if h.getSessionID != nil {
+		sessionID = h.getSessionID()
+	}
+	if sessionID == "" && h.getChatModel != nil {
+		if chat := h.getChatModel(); chat != nil {
+			sessionID = chat.SessionID()
+		}
+	}
+	if sessionID == "" {
+		return &CommandResult{
+			Output:  "no active session",
+			IsError: true,
+		}
+	}
+
+	var fromMessageID int64
+	var name string
+	if len(args) == 0 {
+		sess, err := h.rpc.GetSession(sessionID)
+		if err != nil {
+			return &CommandResult{
+				Output:  fmt.Sprintf("failed to get session: %v", err),
+				IsError: true,
+			}
+		}
+		if sess == nil || sess.LeafMessageID == nil || *sess.LeafMessageID == 0 {
+			return &CommandResult{
+				Output:  "no messages to fork",
+				IsError: true,
+			}
+		}
+		fromMessageID = *sess.LeafMessageID
+	} else {
+		id, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil || id <= 0 {
+			return &CommandResult{
+				Output:  fmt.Sprintf("invalid message id: %s", args[0]),
+				IsError: true,
+			}
+		}
+		fromMessageID = id
+		if len(args) > 1 {
+			name = strings.Join(args[1:], " ")
+		}
+	}
+
+	newSessionID, err := h.rpc.ForkSession(sessionID, fromMessageID, name)
+	if err != nil {
+		return &CommandResult{
+			Output:  fmt.Sprintf("failed to fork session: %v", err),
+			IsError: true,
+		}
+	}
+	return &CommandResult{
+		Output: fmt.Sprintf("forked session %s", newSessionID),
 	}
 }
 

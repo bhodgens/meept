@@ -2,7 +2,6 @@
 package types
 
 import (
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -244,10 +243,6 @@ type Session struct {
 	WorkerIDs          []string `json:"worker_ids,omitempty"`
 	LeafMessageID      *int64   `json:"leaf_message_id,omitempty"`
 
-	// Thread-based context partitioning (NEW)
-	Threads        map[string]Thread `json:"threads,omitempty"`
-	ActiveThreadID string            `json:"active_thread_id,omitempty"`
-
 	// Session designation (Plan 4.1)
 	Designation *SessionDesignation `json:"designation,omitempty"`
 
@@ -334,19 +329,6 @@ type SessionDesignation struct {
 	UpdatedAt      time.Time  `json:"updated_at"`
 	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
 	Priority       string     `json:"priority"` // low, normal, high, urgent
-}
-
-// Thread represents a topic-based conversation partition for TUI display.
-// Mirrors internal/session.Thread but as a value type for slice storage.
-type Thread struct {
-	ID             string    `json:"id"`
-	SessionID      string    `json:"session_id"`
-	TopicLabel     string    `json:"topic_label"`
-	ConversationID string    `json:"conversation_id"`
-	CreatedAt      time.Time `json:"created_at"`
-	LastActivityAt time.Time `json:"last_activity_at"`
-	Summary        string    `json:"summary,omitempty"`
-	IsActive       bool      `json:"is_active"`
 }
 
 // GenerateDescriptionResult is the result of LLM-based session description generation.
@@ -728,21 +710,6 @@ type PlanStateCounts struct {
 	Confirmed       int `json:"confirmed"`
 	Failed          int `json:"failed"`
 	Cancelled       int `json:"cancelled"`
-}
-
-// ThreadSwitchMsg signals a user-initiated thread switch in the chat view.
-// When sent from UI to server (Initiator): only ThreadID is set.
-// When returned from RPC call (Response): ThreadID, Err, or Reply are set.
-type ThreadSwitchMsg struct {
-	ThreadID string
-	Err      error
-	Reply    json.RawMessage
-}
-
-// ThreadListChangedMsg carries updated thread data after a switch or refresh.
-type ThreadListChangedMsg struct {
-	Threads  []Thread
-	ActiveID string
 }
 
 // UsageTotals is the C-D4 per-session usage totals block returned by the

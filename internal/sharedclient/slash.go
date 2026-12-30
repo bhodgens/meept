@@ -100,6 +100,11 @@ var builtinCommands = map[string]struct{}{
 	// Session: show current session info (id/title/workdir).
 	"session": {},
 
+	// Session fork: /fork and /fork <message-id> [name] fork the current
+	// session via the session.fork RPC (routes to executeFork in
+	// internal/tui/command_handler.go).
+	"fork": {},
+
 	// Intake status (read-only view over the intake.status RPC; issue #109
 	// TUI/GUI parity for the github-intake pipeline; CLI `meept intake
 	// status` already exists). Routed to executeIntake in
