@@ -813,6 +813,24 @@ func (s *SessionService) ForkSession(ctx context.Context, req ForkSessionRequest
 	return newSession, nil
 }
 
+// ForkSessionViewable forks a session only when it is visible to viewer.
+// A session that is missing or owned by another user is refused with
+// ErrNotFound (no existence oracle). A nil viewer (single-user legacy mode)
+// forks normally.
+func (s *SessionService) ForkSessionViewable(ctx context.Context, req ForkSessionRequest, viewer *session.Viewer) (*session.Session, error) {
+	if req.SessionID == "" {
+		return nil, wrapError("session", "ForkSession", ErrInvalidInput)
+	}
+	if s.store == nil {
+		return nil, wrapError("session", "ForkSession", ErrUnavailable)
+	}
+	sess := s.store.Get(req.SessionID)
+	if sess == nil || !viewerMatches(sess, viewer) {
+		return nil, wrapError("session", "ForkSession", ErrNotFound)
+	}
+	return s.ForkSession(ctx, req)
+}
+
 // ResumeSessionRequest contains resume parameters.
 type ResumeSessionRequest struct {
 	ID string `json:"id"`

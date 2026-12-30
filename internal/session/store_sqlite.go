@@ -3102,12 +3102,19 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 	// A fork is a continuation of the source conversation, so the copy
 	// inherits the source's origin (session-origin-views C1): forking a
 	// cli-origin session must not mint the fork as legacy ('').
+	// The fork also inherits all 8 source bindings (fork audit gap G2,
+	// contract C1): project_id, project_path, worktree_id, worktree_path,
+	// owner_id, employee_id, goal_id, no_fence.
 	_, err = tx.Exec(`
-		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, no_fence, schema_version, origin, parent_session_id, parent_kind, parent_message_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, '', '', false, ?, ?, ?, ?, ?)`,
+		INSERT INTO sessions (id, name, conversation_id, created_at, last_activity, attached_clients, worker_ids, description, leaf_message_id, project_id, project_path, worktree_id, worktree_path, owner_id, employee_id, goal_id, no_fence, schema_version, origin, parent_session_id, parent_kind, parent_message_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		newID, newName, newConvID,
 		recencyTime(now), recencyTime(now),
 		string(attachedJSON), string(workersJSON),
+		source.ProjectID, source.ProjectPath,
+		source.WorktreeID, source.WorktreePath,
+		source.OwnerID, source.EmployeeID, source.GoalID,
+		source.NoFence,
 		SessionFormatVersion,
 		source.Origin,
 		sourceSessionID, ParentKindFork, fromMessageID,
@@ -3121,16 +3128,16 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 	// form a tree, we use a recursive CTE to collect all ancestors.
 	rows, err := tx.Query(`
 		WITH RECURSIVE ancestors AS (
-			SELECT id, session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata, reasoning
+			SELECT id, session_id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata, reasoning
 			FROM session_messages
 			WHERE id = ? AND session_id = ?
 			UNION ALL
-			SELECT m.id, m.session_id, m.role, m.content, m.timestamp, m.parent_id, m.entry_type, m.branch_id, m.model, m.agent_id, m.name, m.tool_call_id, m.metadata, m.reasoning
+			SELECT m.id, m.session_id, m.role, m.content, m.timestamp, m.parent_id, m.entry_type, m.branch_id, m.model, m.agent_id, m.name, m.tool_call_id, m.parts, m.metadata, m.reasoning
 			FROM session_messages m
 			INNER JOIN ancestors a ON m.id = a.parent_id
 			WHERE m.session_id = ?
 		)
-		SELECT id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata, reasoning
+		SELECT id, role, content, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata, reasoning
 		FROM ancestors
 		ORDER BY id`, fromMessageID, sourceSessionID, sourceSessionID) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
@@ -3150,6 +3157,7 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		agentID    sql.NullString
 		name       sql.NullString
 		toolCallID sql.NullString
+		parts      sql.NullString
 		metadata   sql.NullString
 		reasoning  sql.NullString
 	}
@@ -3158,7 +3166,7 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		var sm sourceMsg
 		var parentID sql.NullInt64
 		if err := rows.Scan(&sm.oldID, &sm.role, &sm.content, &sm.timestamp, &parentID,
-			&sm.entryType, &sm.branchID, &sm.model, &sm.agentID, &sm.name, &sm.toolCallID, &sm.metadata, &sm.reasoning); err != nil {
+			&sm.entryType, &sm.branchID, &sm.model, &sm.agentID, &sm.name, &sm.toolCallID, &sm.parts, &sm.metadata, &sm.reasoning); err != nil {
 			return nil, fmt.Errorf("failed to scan source message: %w", err)
 		}
 		if parentID.Valid {
@@ -3180,8 +3188,8 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 	var newLeafID int64
 
 	insertStmt, err := tx.Prepare(`
-		INSERT INTO session_messages (session_id, role, content, reasoning, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, metadata)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		INSERT INTO session_messages (session_id, role, content, reasoning, timestamp, parent_id, entry_type, branch_id, model, agent_id, name, tool_call_id, parts, metadata)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to prepare message insert: %w", err)
 	}
@@ -3232,9 +3240,16 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 			metadata = sm.metadata.String
 		}
 
+		// Copy the source parts JSON verbatim (fork audit gap G1, contract C1):
+		// forked multimodal messages keep their content parts.
+		var partsJSON any
+		if sm.parts.Valid && sm.parts.String != "" {
+			partsJSON = sm.parts.String
+		}
+
 		result, err := insertStmt.Exec(newID, sm.role, sm.content, reasoning, normalizeMessageTimestamp(sm.timestamp),
 			newParentID, entryType, branchID, model, agentID, name, toolCallID,
-			metadata) //nolint:mutexio // mutex serializes sqlite connection access
+			partsJSON, metadata) //nolint:mutexio // mutex serializes sqlite connection access
 		if err != nil {
 			return nil, fmt.Errorf("failed to insert copied message: %w", err)
 		}
@@ -3331,6 +3346,15 @@ func (s *SQLiteStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		WorkerIDs:       []string{},
 		LeafMessageID:   &newLeafID,
 		Origin:          source.Origin, // matches the INSERT above (fork inherits origin)
+		// Bindings (fork audit gap G2, contract C1): matches the INSERT above.
+		ProjectID:    source.ProjectID,
+		ProjectPath:  source.ProjectPath,
+		WorktreeID:   source.WorktreeID,
+		WorktreePath: source.WorktreePath,
+		OwnerID:      source.OwnerID,
+		EmployeeID:   source.EmployeeID,
+		GoalID:       source.GoalID,
+		NoFence:      source.NoFence,
 		// Lineage (C-E1): matches the INSERT above.
 		ParentSessionID: sourceSessionID,
 		ParentKind:      ParentKindFork,

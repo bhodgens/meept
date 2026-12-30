@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 )
@@ -134,5 +135,93 @@ func TestMemoryStore_ForkSession_InheritsOrigin(t *testing.T) {
 	}
 	if forked.Origin != OriginCLI {
 		t.Errorf("memory fork Origin = %q, want %q", forked.Origin, OriginCLI)
+	}
+}
+
+// TestMemoryStore_ForkSession_InheritsBindings pin fork audit gap G2 (contract
+// C1, ruling 2a) for the in-memory store: the fork copies all 8 source
+// bindings — project_id, project_path, worktree_id, worktree_path, owner_id,
+// employee_id, goal_id, no_fence. MemoryStore.ForkSession currently builds
+// newSession without them.
+func TestMemoryStore_ForkSession_InheritsBindings(t *testing.T) {
+	s := NewMemoryStore(testLoggerOrNil())
+	ctx := context.Background()
+
+	src, err := s.CreateForOwner(ctx, CreateForOwnerRequest{Name: "memory-fork-bindings-source", OwnerID: "user-owner-a"})
+	if err != nil {
+		t.Fatalf("CreateForOwner: %v", err)
+	}
+	if err := s.SetProject(src.ID, "proj-1", "/work/proj-one"); err != nil {
+		t.Fatalf("SetProject: %v", err)
+	}
+	if err := s.SetWorktree(src.ID, "wt-1", "/work/proj-one-wt"); err != nil {
+		t.Fatalf("SetWorktree: %v", err)
+	}
+	if err := s.SetGoalID(src.ID, "goal-1"); err != nil {
+		t.Fatalf("SetGoalID: %v", err)
+	}
+	if err := s.SetEmployeeID(src.ID, "employee-1"); err != nil {
+		t.Fatalf("SetEmployeeID: %v", err)
+	}
+	if err := s.SetNoFence(src.ID, true); err != nil {
+		t.Fatalf("SetNoFence: %v", err)
+	}
+
+	pre := s.Get(src.ID)
+	if pre == nil {
+		t.Fatalf("source session %s missing", src.ID)
+	}
+	if pre.ProjectID != "proj-1" || pre.ProjectPath != "/work/proj-one" ||
+		pre.WorktreeID != "wt-1" || pre.WorktreePath != "/work/proj-one-wt" ||
+		pre.OwnerID != "user-owner-a" || pre.EmployeeID != "employee-1" ||
+		pre.GoalID != "goal-1" || !pre.NoFence {
+		t.Fatalf("source bindings not set: %+v", pre)
+	}
+
+	if err := s.SaveMessages(src.ID, []Message{{
+		SessionID: src.ID,
+		Role:      "user",
+		Content:   "fork me",
+		EntryType: "message",
+		BranchID:  "main",
+	}}); err != nil {
+		t.Fatalf("SaveMessages: %v", err)
+	}
+	msgs, err := s.GetMessages(src.ID, 0, 10)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("GetMessages(source) = (%d, %v), want 1, nil", len(msgs), err)
+	}
+
+	forked, err := s.ForkSession(src.ID, msgs[0].ID, "memory fork bindings pin")
+	if err != nil {
+		t.Fatalf("ForkSession: %v", err)
+	}
+	got := s.Get(forked.ID)
+	if got == nil {
+		t.Fatalf("forked session %s missing", forked.ID)
+	}
+	if got.ProjectID != "proj-1" {
+		t.Errorf("memory fork ProjectID = %q, want proj-1", got.ProjectID)
+	}
+	if got.ProjectPath != "/work/proj-one" {
+		t.Errorf("memory fork ProjectPath = %q, want /work/proj-one", got.ProjectPath)
+	}
+	if got.WorktreeID != "wt-1" {
+		t.Errorf("memory fork WorktreeID = %q, want wt-1", got.WorktreeID)
+	}
+	if got.WorktreePath != "/work/proj-one-wt" {
+		t.Errorf("memory fork WorktreePath = %q, want /work/proj-one-wt", got.WorktreePath)
+	}
+	if got.OwnerID != "user-owner-a" {
+		t.Errorf("memory fork OwnerID = %q, want user-owner-a", got.OwnerID)
+	}
+	if got.EmployeeID != "employee-1" {
+		t.Errorf("memory fork EmployeeID = %q, want employee-1", got.EmployeeID)
+	}
+	if got.GoalID != "goal-1" {
+		t.Errorf("memory fork GoalID = %q, want goal-1", got.GoalID)
+	}
+	if !got.NoFence {
+		t.Error("memory fork NoFence = false, want true (inherited from source)")
 	}
 }

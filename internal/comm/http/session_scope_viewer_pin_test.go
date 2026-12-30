@@ -296,3 +296,104 @@ func containsSessionPayload(body []byte) bool {
 	}
 	return false
 }
+
+// TestHandleSessionFork_ViewerRefusal pins contract C2 (fork audit gap G3) on
+// the HTTP surface: POST /api/v1/sessions/{id}/fork refuses a session the
+// request's viewer cannot read with the route's 404 missing-session shape
+// (no existence oracle, no fork row created). The owner and the legacy
+// no-identity caller keep the 201 + session JSON success shape.
+func TestHandleSessionFork_ViewerRefusal(t *testing.T) {
+	quiet := slog.New(slog.DiscardHandler)
+	dir := t.TempDir()
+
+	sessStore, err := session.NewSQLiteStore(filepath.Join(dir, "sessions.db"), quiet)
+	if err != nil {
+		t.Fatalf("session store: %v", err)
+	}
+	t.Cleanup(func() {
+		if cerr := sessStore.Close(); cerr != nil {
+			t.Errorf("close session store: %v", cerr)
+		}
+	})
+
+	owned, err := sessStore.CreateForOwner(context.Background(), session.CreateForOwnerRequest{
+		Name:    "fork-viewer-owned",
+		OwnerID: scopePinOwner,
+		Origin:  session.OriginGUI,
+	})
+	if err != nil {
+		t.Fatalf("CreateForOwner: %v", err)
+	}
+	if err := sessStore.SaveMessages(owned.ID, []session.Message{{
+		Role:      "user",
+		Content:   "fork me",
+		EntryType: "message",
+		BranchID:  "main",
+		Timestamp: time.Now().UTC(),
+	}}); err != nil {
+		t.Fatalf("SaveMessages: %v", err)
+	}
+	msgs, err := sessStore.GetMessages(owned.ID, 0, 10)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("GetMessages = (%d, %v), want 1, nil", len(msgs), err)
+	}
+	body, err := json.Marshal(map[string]any{"from_message_id": msgs[0].ID, "name": "viewer fork"})
+	if err != nil {
+		t.Fatalf("marshal fork body: %v", err)
+	}
+	route := "/api/v1/sessions/" + owned.ID + "/fork"
+
+	reg, err := services.NewRegistry(services.Config{SessionStore: sessStore}, quiet)
+	if err != nil {
+		t.Fatalf("services.NewRegistry: %v", err)
+	}
+	srv := NewServer(ServerConfig{}, nil, nil, nil, reg, quiet)
+	mux := http.NewServeMux()
+	srv.setupRESTRoutes(mux)
+
+	// Cross-viewer: 404 with the plain missing-session body.
+	before, err := sessStore.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	code, refusedBody := scopePinDo(t, mux, http.MethodPost, route, scopePinOtherViewer, string(body))
+	if code != http.StatusNotFound {
+		t.Fatalf("cross-viewer fork status = %d, want 404: %s", code, refusedBody)
+	}
+	if got := decodeScopePinMap(t, refusedBody)["error"]; got != "session not found: "+owned.ID {
+		t.Errorf("cross-viewer fork error = %v, want %q", got, "session not found: "+owned.ID)
+	}
+	after, err := sessStore.List()
+	if err != nil {
+		t.Fatalf("List(after refusal): %v", err)
+	}
+	if len(after) != len(before) {
+		t.Errorf("refused HTTP fork created a session: before=%d after=%d", len(before), len(after))
+	}
+
+	// Unknown id produces the identical refusal shape (no existence oracle).
+	unknownCode, unknownBody := scopePinDo(t, mux, http.MethodPost,
+		"/api/v1/sessions/session-never-existed/fork", scopePinOtherViewer, string(body))
+	if unknownCode != http.StatusNotFound {
+		t.Fatalf("unknown-id fork status = %d, want 404: %s", unknownCode, unknownBody)
+	}
+	wantUnknown := "session not found: session-never-existed"
+	if got := decodeScopePinMap(t, unknownBody)["error"]; got != wantUnknown {
+		t.Errorf("unknown-id fork error = %v, want %q", got, wantUnknown)
+	}
+
+	// Owner: 201 + session JSON.
+	code, ownerBody := scopePinDo(t, mux, http.MethodPost, route, scopePinOwner, string(body))
+	if code != http.StatusCreated {
+		t.Fatalf("owner fork status = %d, want 201: %s", code, ownerBody)
+	}
+	if id, _ := decodeScopePinMap(t, ownerBody)["id"].(string); id == "" {
+		t.Errorf("owner fork body missing new session id: %s", ownerBody)
+	}
+
+	// Legacy no-identity caller: still allowed.
+	code, legacyBody := scopePinDo(t, mux, http.MethodPost, route, "", string(body))
+	if code != http.StatusCreated {
+		t.Fatalf("legacy (no identity) fork status = %d, want 201: %s", code, legacyBody)
+	}
+}

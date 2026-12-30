@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/project"
@@ -527,5 +528,71 @@ func TestSessionServiceList_EndReasonFilter(t *testing.T) {
 
 	if _, err := svc.List(ctx, ListSessionsRequest{EndReason: "nonsense"}); err == nil {
 		t.Fatal("List with an unknown end_reason returned nil error, want validation error")
+	}
+}
+
+// TestForkSession_ViewerRefusal pins contract C2 (fork audit gap G3): the
+// viewable fork entry point refuses a session the viewer cannot read with the
+// same ErrNotFound a missing session produces (no existence oracle), while the
+// owner and the legacy nil viewer fork normally. ForkSessionViewable must exist
+// on SessionService (compile RED until 02-fork-auth).
+func TestForkSession_ViewerRefusal(t *testing.T) {
+	svc := NewSessionService(newOwnerServiceTestStore(t))
+	ctx := context.Background()
+
+	owned, err := svc.CreateSession(ctx, CreateSessionRequest{Name: "fork-viewer-owned", OwnerID: "user-a"})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	if err := svc.store.SaveMessages(owned.ID, []session.Message{{
+		Role:      "user",
+		Content:   "fork me",
+		Timestamp: time.Now().UTC(),
+		EntryType: "message",
+		BranchID:  "main",
+	}}); err != nil {
+		t.Fatalf("SaveMessages: %v", err)
+	}
+	msgs, err := svc.store.GetMessages(owned.ID, 0, 10)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("GetMessages = (%d, %v), want 1, nil", len(msgs), err)
+	}
+	req := ForkSessionRequest{SessionID: owned.ID, FromMessageID: msgs[0].ID, Name: "viewer fork"}
+
+	before, err := svc.store.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+
+	// A viewer who does not own the session is refused with ErrNotFound.
+	if got, err := svc.ForkSessionViewable(ctx, req, session.NewViewer("user-b")); err == nil {
+		t.Fatalf("viewer B forked user A's session: %v", got)
+	} else if !isServiceError(err, ErrNotFound) {
+		t.Fatalf("refusal error = %v, want wrapped ErrNotFound", err)
+	}
+	after, err := svc.store.List()
+	if err != nil {
+		t.Fatalf("List(after refusal): %v", err)
+	}
+	if len(after) != len(before) {
+		t.Errorf("refused fork created a session: before=%d after=%d", len(before), len(after))
+	}
+
+	// Owner forks normally.
+	ownerFork, err := svc.ForkSessionViewable(ctx, req, session.NewViewer("user-a"))
+	if err != nil || ownerFork == nil {
+		t.Fatalf("owner ForkSessionViewable = (%v, %v), want a fork", ownerFork, err)
+	}
+	// Legacy nil viewer (single-user mode) stays allowed.
+	legacyFork, err := svc.ForkSessionViewable(ctx, req, nil)
+	if err != nil || legacyFork == nil {
+		t.Fatalf("nil-viewer ForkSessionViewable = (%v, %v), want a fork", legacyFork, err)
+	}
+	// Unknown session is ErrNotFound for any viewer.
+	missing := ForkSessionRequest{SessionID: "session-never-existed", FromMessageID: msgs[0].ID}
+	if _, err := svc.ForkSessionViewable(ctx, missing, session.NewViewer("user-a")); err == nil {
+		t.Error("ForkSessionViewable on a missing session returned nil error")
+	} else if !isServiceError(err, ErrNotFound) {
+		t.Errorf("missing-session error = %v, want wrapped ErrNotFound", err)
 	}
 }

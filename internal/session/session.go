@@ -1758,6 +1758,16 @@ func (s *MemoryStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		AttachedClients: []string{},
 		WorkerIDs:       []string{},
 		Origin:          source.Origin, // fork inherits the source's origin (C1)
+		// Bindings (fork audit gap G2, contract C1): the fork inherits all 8
+		// source session bindings.
+		ProjectID:    source.ProjectID,
+		ProjectPath:  source.ProjectPath,
+		WorktreeID:   source.WorktreeID,
+		WorktreePath: source.WorktreePath,
+		OwnerID:      source.OwnerID,
+		EmployeeID:   source.EmployeeID,
+		GoalID:       source.GoalID,
+		NoFence:      source.NoFence,
 		// Lineage (C-E1): the fork points at its source session and the
 		// source message the fork was taken from.
 		ParentSessionID: sourceSessionID,
@@ -3408,6 +3418,7 @@ func (h *Handler) handleForkMsg(msg *models.BusMessage) (any, error) {
 		SessionID     string `json:"session_id"`
 		FromMessageID int64  `json:"from_message_id"`
 		Name          string `json:"name"`
+		ViewerUserID  string `json:"viewer_user_id,omitempty"`
 	}
 	if err := json.Unmarshal(msg.Payload, &params); err != nil {
 		return nil, err
@@ -3417,6 +3428,16 @@ func (h *Handler) handleForkMsg(msg *models.BusMessage) (any, error) {
 	}
 	if params.FromMessageID == 0 {
 		return nil, fmt.Errorf("from_message_id is required")
+	}
+	// The bus carries no caller identity; the optional explicit viewer_user_id
+	// mirrors session.collection.*'s explicit owner_id. A foreign viewer is
+	// refused with the same not-found error a missing session produces.
+	// Empty/absent stays allowed (legacy single-user callers).
+	if params.ViewerUserID != "" {
+		sess := h.store.Get(params.SessionID)
+		if sess == nil || !VisibleTo(sess, &Viewer{UserID: params.ViewerUserID}) {
+			return nil, fmt.Errorf("session not found: %s", params.SessionID)
+		}
 	}
 
 	newSession, err := h.store.ForkSession(params.SessionID, params.FromMessageID, params.Name)
