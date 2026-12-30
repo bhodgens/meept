@@ -69,7 +69,18 @@ class PlatformService {
     return native.readFileNative(path);
   }
 
-  Future<String?> readDevKeyFile(String path) => readFile(path);
+  /// Reads the daemon dev key file and strips surrounding whitespace.
+  ///
+  /// `~/.meept/dev_key` is written with a trailing newline; an untrimmed key
+  /// becomes an invalid HTTP header value (`Bearer <key>\n`), so every request
+  /// fails with "Invalid HTTP header field value" and the desktop client sits
+  /// on `connecting`. Trim here so every consumer gets a clean key.
+  Future<String?> readDevKeyFile(String path) async {
+    final raw = await readFile(path);
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
+  }
 
   String get defaultLeaderKey {
     if (isMacOS) return 'cmd+x';
