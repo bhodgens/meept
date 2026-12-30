@@ -12,6 +12,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/models/api_models.dart';
+import 'package:meept_ui/core/client_config_parse.dart' show parseClientConfig;
 import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider, ttsProvider;
 import 'package:meept_ui/providers/tts_provider.dart';
@@ -150,6 +151,11 @@ class QaSdkClient extends HermeticSdkClient {
   final List<String> originCalls = [];
   final List<Map<String, dynamic>> clientConfigWrites = [];
 
+  /// Patches applied through setClientConfig, overlaid on the dataset config
+  /// so a write -> re-read round-trip behaves like the real daemon (the
+  /// client-config store re-reads after every PATCH).
+  final Map<String, dynamic> _configOverlay = {};
+
   bool failMessages = false;
   Completer<void>? messagesGate;
   int createCounter = 0;
@@ -189,10 +195,26 @@ class QaSdkClient extends HermeticSdkClient {
   @override
   Future<String> getClientConfig() async {
     final config = dataset.raw['config'];
-    if (config is Map && config['client_json5'] is String) {
-      return config['client_json5'] as String;
-    }
-    return '';
+    final base = (config is Map && config['client_json5'] is String)
+        ? parseClientConfig(config['client_json5'] as String)
+        : <String, dynamic>{};
+    _mergeOverlay(base, _configOverlay);
+    return jsonEncode(base);
+  }
+
+  static void _mergeOverlay(
+    Map<String, dynamic> target,
+    Map<dynamic, dynamic> patch,
+  ) {
+    patch.forEach((key, value) {
+      final k = key.toString();
+      final existing = target[k];
+      if (value is Map && existing is Map) {
+        _mergeOverlay(existing.cast<String, dynamic>(), value);
+      } else {
+        target[k] = value;
+      }
+    });
   }
 
   @override
@@ -200,6 +222,7 @@ class QaSdkClient extends HermeticSdkClient {
     Map<String, dynamic> patch,
   ) async {
     clientConfigWrites.add(Map<String, dynamic>.from(patch));
+    _mergeOverlay(_configOverlay, Map<String, dynamic>.from(patch));
     return <String, dynamic>{'status': 'ok'};
   }
 

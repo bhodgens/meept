@@ -271,7 +271,7 @@ void main() {
           (r) =>
               r.width == 22 &&
               r.right <= kRailWidthCompact + kContextColumnWidth &&
-              r.height > 100,
+              r.height == 48,
         ),
         isTrue,
         reason:
@@ -296,7 +296,7 @@ void main() {
           (r) =>
               r.width == 22 &&
               r.right <= kRailWidthExpanded + kContextColumnWidth &&
-              r.height > 100,
+              r.height == 48,
         ),
         isTrue,
         reason: 'rects=$rects',
@@ -491,7 +491,11 @@ void main() {
         22,
         reason: 'the reopen chevron hit strip is narrowed to 22px (C3)',
       );
-      expect(reopenRect.height, greaterThan(100));
+      expect(
+        reopenRect.height,
+        48,
+        reason: 'the handle is a header-height tab (C3, 2026-12-29)',
+      );
 
       await tester.tap(reopen.last);
       await tester.pump();

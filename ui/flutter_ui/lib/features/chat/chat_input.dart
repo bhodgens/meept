@@ -2638,12 +2638,23 @@ class _ChatInputState extends ConsumerState<ChatInput>
                             : roles.textMuted,
                       ),
                       onTap: () async {
-                        await ttsNotifier.toggleTts();
+                        // One store: client.json5 (tts.enabled). The shared
+                        // client-config store optimistically applies the
+                        // value, mirrors it into ttsProvider, and PATCHes the
+                        // daemon; a failed PATCH rolls back. Prefs are only a
+                        // mirror written by ttsProvider.setEnabled.
+                        final next = !ttsNotifier.enabled;
+                        try {
+                          await ref
+                              .read(clientConfigProvider.notifier)
+                              .setValue('tts.enabled', next);
+                          if (!mounted) return;
+                          showStatusMessage(ref, 'tts: ${next ? 'on' : 'off'}');
+                        } catch (_) {
+                          if (!mounted) return;
+                          showStatusMessage(ref, 'tts: change failed');
+                        }
                         if (!mounted) return;
-                        showStatusMessage(
-                          ref,
-                          'tts: ${ttsNotifier.enabled ? 'on' : 'off'}',
-                        );
                         setState(() {});
                       },
                     ),

@@ -419,7 +419,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                                       Positioned(
                                         left: 0,
                                         top: 0,
-                                        bottom: 0,
+                                        height: _ReopenStrip.tabHeight,
                                         child: _ReopenStrip(
                                           key: const ValueKey(
                                             'context-drawer-collapse',
@@ -428,9 +428,6 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                                           icon: Icons.chevron_right,
                                           semanticLabel:
                                               'collapse context panel',
-                                          edge: BorderSide(
-                                            color: palette.border,
-                                          ),
                                         ),
                                       ),
                                     ],
@@ -448,13 +445,12 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                       Positioned(
                         right: 0,
                         top: 0,
-                        height: _ReopenStrip.reopenHeight,
+                        height: _ReopenStrip.tabHeight,
                         child: _ReopenStrip(
                           key: const ValueKey('context-drawer-reopen'),
                           onOpen: _openDrawer,
                           icon: Icons.chevron_left,
                           semanticLabel: 'open context panel',
-                          edge: BorderSide(color: palette.border),
                           alignEnd: true,
                         ),
                       ),
@@ -473,13 +469,12 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                             kContextColumnWidth -
                             _ReopenStrip.hitWidth,
                         top: 0,
-                        bottom: 0,
+                        height: _ReopenStrip.tabHeight,
                         child: _ReopenStrip(
                           key: const ValueKey('session-column-collapse'),
                           onOpen: _closeColumn,
                           icon: Icons.chevron_left,
                           semanticLabel: 'collapse sessions sidebar',
-                          edge: BorderSide(color: palette.border),
                           alignEnd: true,
                         ),
                       ),
@@ -494,13 +489,12 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                       Positioned(
                         left: railWidth,
                         top: 0,
-                        height: _ReopenStrip.reopenHeight,
+                        height: _ReopenStrip.tabHeight,
                         child: _ReopenStrip(
                           key: const ValueKey('session-column-reopen'),
                           onOpen: _openColumn,
                           icon: Icons.chevron_right,
                           semanticLabel: 'open sessions sidebar',
-                          edge: BorderSide(color: palette.border),
                           alignEnd: true,
                         ),
                       ),
@@ -727,12 +721,19 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   }
 
   Future<void> _toggleTts() async {
-    await ref.read(ttsProvider.notifier).toggleTts();
-    if (!mounted) return;
-    showStatusMessage(
-      ref,
-      'tts ${ref.read(ttsProvider.notifier).enabled ? 'on' : 'off'}',
-    );
+    // One store: client.json5 (tts.enabled), same path as the composer rail
+    // button and the Settings toggle. Prefs are only a mirror.
+    final next = !ref.read(ttsProvider.notifier).enabled;
+    try {
+      await ref
+          .read(clientConfigProvider.notifier)
+          .setValue('tts.enabled', next);
+      if (!mounted) return;
+      showStatusMessage(ref, 'tts ${next ? 'on' : 'off'}');
+    } catch (_) {
+      if (!mounted) return;
+      showStatusMessage(ref, 'tts change failed');
+    }
   }
 
   /// Ctrl+C (TUI parity): stop the active turn; the GUI has no quit semantics,
@@ -919,46 +920,52 @@ class _GuiShellState extends ConsumerState<GuiShell> {
 /// strip with a chevron, overlaid so it never consumes layout width.
 /// Used for the context drawer's collapse/reopen pair and the sessions
 /// sidebar's collapse/reopen pair.
+///
+/// Owner ruling 2026-12-29: a small themed (primary-coloured) tab, only as
+/// tall as the session header, with the chevron visible (< left, > right).
+/// Exposed panels get a tab half the old 18px visual width.
 class _ReopenStrip extends StatelessWidget {
   const _ReopenStrip({
     super.key,
     required this.onOpen,
     required this.icon,
     required this.semanticLabel,
-    required this.edge,
     this.alignEnd = false,
   });
 
   final VoidCallback onOpen;
   final IconData icon;
   final String semanticLabel;
-  final BorderSide edge;
 
-  /// Whether the 12px visual strip hugs the END (right) edge of the 22px hit
-  /// area instead of the start (left) edge, putting the 10px slack on the
-  /// side away from the centre pane.
+  /// Whether the 9px visual tab hugs the END (right) edge of the 22px hit
+  /// area instead of the start (left) edge, putting the slack on the side
+  /// away from the centre pane.
   final bool alignEnd;
 
-  /// Visual strip width (pinned shell geometry, C3).
-  static const double visualWidth = 12;
+  /// Visual tab width (half the old 18px strip).
+  static const double visualWidth = 9;
 
-  /// Pointer/touch hit target width (C3: narrowed to 22px; the slack is
-  /// placed away from the centre pane so the rect never reaches it).
+  /// Pointer/touch hit target width (22px; slack placed away from the pane).
   static const double hitWidth = 22;
 
-  /// Height of the collapsed-panel reopen handles. Bounded to the top of the
-  /// row so the hit rect never reaches the bottom composer band (the pinned
-  /// right-edge strip is wider than the composer's 16px side inset).
-  static const double reopenHeight = 120;
+  /// Tab height: exactly the session header height, so the tab reads as a
+  /// header-aligned handle and never reaches the composer band.
+  static const double tabHeight = 48;
 
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
     final visual = Container(
       width: visualWidth,
-      decoration: BoxDecoration(border: Border(left: edge)),
+      decoration: BoxDecoration(
+        color: palette.primary.withValues(alpha: 0.16),
+        border: Border.all(color: palette.primary.withValues(alpha: 0.75)),
+        borderRadius: alignEnd
+            ? const BorderRadius.horizontal(left: Radius.circular(3))
+            : const BorderRadius.horizontal(right: Radius.circular(3)),
+      ),
       alignment: Alignment.center,
-      child: Icon(icon, size: 14, color: palette.textMuted),
+      child: Icon(icon, size: 14, color: palette.primary),
     );
     const slack = SizedBox(width: hitWidth - visualWidth);
     return Semantics(
@@ -970,6 +977,7 @@ class _ReopenStrip extends StatelessWidget {
           onTap: onOpen,
           child: SizedBox(
             width: hitWidth,
+            height: tabHeight,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [if (alignEnd) slack, visual, if (!alignEnd) slack],

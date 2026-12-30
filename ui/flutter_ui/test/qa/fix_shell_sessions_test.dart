@@ -462,7 +462,7 @@ void main() {
           of: collapse,
           matching: find.byType(Container),
         );
-        expect(tester.getSize(collapseVisual.first).width, 12);
+        expect(tester.getSize(collapseVisual.first).width, 9);
 
         // C3: with the drawer open a drawer collapse strip sits at the
         // drawer slot's left edge (22 hit / 12 visual).
@@ -481,7 +481,7 @@ void main() {
           of: drawerCollapse,
           matching: find.byType(Container),
         );
-        expect(tester.getSize(drawerCollapseVisual.first).width, 12);
+        expect(tester.getSize(drawerCollapseVisual.first).width, 9);
 
         // Tap drawer close -> reopen strip appears with 22 hit width and a
         // 12px visual strip hugging the right edge.
@@ -495,7 +495,7 @@ void main() {
         final reopenVisual = tester.getRect(
           find.descendant(of: reopen, matching: find.byType(Container)).first,
         );
-        expect(reopenVisual.width, 12);
+        expect(reopenVisual.width, 9);
         expect(reopenVisual.right, reopenRect.right);
         // The narrowed hit area still opens the drawer on tap.
         await tester.tap(reopen);
