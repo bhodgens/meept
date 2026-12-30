@@ -62,15 +62,34 @@ void main() {
       reason: 'GUI-C6: the 18 frozen roles are a floor, never fewer',
     );
 
-    // Registry parity with the Go side (TestVariantSet 9 -> 10).
+    // Registry parity with the Go side (TestVariantSet 10 -> 11).
     expect(
       kTokensData.length,
-      10,
+      11,
       reason:
-          'GUI-C6: the tenth variant is `meept` — the Dart mirror must '
+          'GUI-C6: the tenth variant is `meept` and the eleventh is '
+          '`meept-clean` (no built-in background) — the Dart mirror must '
           'match the Go registry count',
     );
     expect(AppPalette.palettes.containsKey('meept'), isTrue);
+    expect(AppPalette.palettes.containsKey('meept-clean'), isTrue);
+  });
+
+  test('TestMeeptCleanDuplicatesMeept: meept-clean roles equal meept exactly '
+      '(all 19 roles)', () {
+    final clean = kTokensData['meept-clean'];
+    final house = kTokensData['meept'];
+    expect(clean, isNotNull, reason: 'meept-clean variant missing');
+    expect(house, isNotNull, reason: 'meept variant missing');
+    expect(clean!.keys.toSet(), equals(house!.keys.toSet()));
+    expect(clean.length, 19);
+    for (final role in house.keys) {
+      expect(
+        clean[role],
+        house[role],
+        reason: 'meept-clean.$role must equal meept.$role byte-for-byte',
+      );
+    }
   });
 
   test('TestHouseVariantHasNoBlue: no role has a blue channel that beats red '

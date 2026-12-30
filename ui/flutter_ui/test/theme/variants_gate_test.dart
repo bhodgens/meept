@@ -22,11 +22,12 @@ import 'package:meept_ui/theme/tokens_data.dart';
 /// already pins mirror-vs-tokens.json5 equality; this file covers the NEW
 /// contract assertions only.
 void main() {
-  // The ten variants pinned by the plan (C4, plus the `meept` house variant
-  // from GUI-C6 / leaf 04-02).
+  // The eleven variants pinned by the plan (C4, plus the `meept` house variant
+  // from GUI-C6 / leaf 04-02 and its `meept-clean` colour twin).
   const variants = <String>[
     'cyberpunk',
     'meept',
+    'meept-clean',
     'midnight',
     'solarized',
     'nord',
@@ -68,13 +69,13 @@ void main() {
   double relLum(String hex) => relativeLuminance(hex);
 
   group('C4 mirror + registry', () {
-    test('tokens_data mirror contains all ten variants', () {
+    test('tokens_data mirror contains all eleven variants', () {
       expect(
         kTokensData.keys.toSet(),
         containsAll(variants),
-        reason: 'tokens_data.dart must mirror the 10-variant registry',
+        reason: 'tokens_data.dart must mirror the 11-variant registry',
       );
-      expect(kTokensData.length, 10);
+      expect(kTokensData.length, 11);
     });
 
     test('every variant defines all 19 frozen roles incl backgroundTint', () {
@@ -146,7 +147,7 @@ void main() {
         // Proxy for the C4 `paletteVariantNames` helper (a static top-level
         // getter, not expressible without the symbol): the registry the
         // dropdown must render from.
-        expect(AppPalette.palettes.length, 10);
+        expect(AppPalette.palettes.length, 11);
         expect(
           AppPalette.palettes.keys.toSet(),
           kTokensData.keys.toSet(),
@@ -288,7 +289,7 @@ void main() {
       );
     });
 
-    test('all eight dark variants keep Brightness.dark', () {
+    test('all ten dark variants keep Brightness.dark', () {
       for (final name in variants.where((v) => v != 'sociopath')) {
         final palette = AppPalette.forName(name);
         expect(

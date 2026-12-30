@@ -9,9 +9,9 @@
 │      ember                              │
 │      gruvbox                            │
 │  > * meept                              │
+│      meept-clean                        │
 │      midnight                           │
-│      nord                               │
-│  (2 more below)                         │
+│  (3 more below)                         │
 │                                         │
 │  [enter select | esc cancel]            │
 ╰─────────────────────────────────────────╯

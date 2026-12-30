@@ -7,12 +7,14 @@
 //   #346 a partial orchestrator payload hydrates daemon defaults, clean,
 //   #347 a non-schema stored choice value renders with an explicit hint.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/core/client_config_parse.dart';
+import 'package:meept_ui/core/platform/platform_helpers.dart';
 import 'package:meept_ui/features/settings/settings_client_sections.dart';
 import 'package:meept_ui/features/settings/settings_daemon_sections.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
@@ -486,6 +488,22 @@ void main() {
 
     testWidgets('a failed background select clear retries through the save '
         'bar', (tester) async {
+      // Palette-scoped backgrounds: 'sunset.png' must exist in the active
+      // palette's folder (~/.meept/backgrounds/meept/) to resolve, so point
+      // the native helpers at an isolated temp home.
+      final root = Directory.systemTemp.createTempSync('meept-fix-bg-');
+      debugBackgroundsHomeOverride = '${root.path}/.meept';
+      addTearDown(() {
+        debugBackgroundsHomeOverride = null;
+        try {
+          root.deleteSync(recursive: true);
+        } catch (_) {
+          // best effort temp cleanup
+        }
+      });
+      final bgDir = Directory('${root.path}/.meept/backgrounds/meept')
+        ..createSync(recursive: true);
+      File('${bgDir.path}/sunset.png').writeAsBytesSync(<int>[1]);
       final config = jsonDecode(jsonEncode(_defaultClientConfig)) as Map;
       (config['rendering'] as Map)['background_image_file'] = 'sunset.png';
       final client = _FixClient(clientJson: jsonEncode(config))

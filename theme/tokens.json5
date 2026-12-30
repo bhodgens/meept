@@ -1,9 +1,11 @@
 {
   // Unified meept color tokens — single source of truth for TUI + GUI.
   // Roles are frozen: both consumers must define exactly these 19 keys.
-  // Variants: 10 (3 required baselines + 7 registry variants, plan
+  // Variants: 11 (3 required baselines + 8 registry variants, plan
   // 20261219-theme-variants; plan 20261219-gui-rail-shell added the `meept`
-  // house palette). Any extra variant key matching
+  // house palette; `meept-clean` duplicates `meept` without the background
+  // picture — see the palette-scoped built-in background map in the GUI).
+  // Any extra variant key matching
   // ^[a-z0-9][a-z0-9-]{0,31}$ with the full role set is legal — theme.Parse
   // is data-driven; adding a theme = editing this file + regenerating the
   // Dart mirror, no Go changes.
@@ -60,6 +62,31 @@
     "textPrimary": "#E0E0E0",
     // was #6B7280 in cyberpunk (4.34:1 on black, 3.60:1 on surface); #8A93A3
     // clears 4.5:1 on both.
+    "textMuted": "#8A93A3",
+    "terminalGreen": "#33FF33",
+    "terminalAmber": "#FFB000",
+    "backgroundTint": "#33200A"
+  },
+  // meept-clean — byte-identical colour duplicate of `meept`, shipped without
+  // the bundled gui-bg.png background picture. Only `meept` owns that
+  // built-in background asset; backgrounds added by the user are stored per
+  // palette under ~/.meept/backgrounds/<palette>/.
+  "meept-clean": {
+    "primary": "#FF6600",
+    "primaryBright": "#FF8800",
+    "primaryDark": "#CC5500",
+    "primaryGlow": "#FFAA33",
+    "accent": "#FF9933",
+    "secondary": "#00FFAA",
+    "success": "#00FFAA",
+    "warning": "#FFCC00",
+    "error": "#FF4F7B",
+    "info": "#FFAA33",
+    "background": "#000000",
+    "surface": "#1A1A1A",
+    "surfaceAlt": "#2A2A2A",
+    "border": "#333333",
+    "textPrimary": "#E0E0E0",
     "textMuted": "#8A93A3",
     "terminalGreen": "#33FF33",
     "terminalAmber": "#FFB000",

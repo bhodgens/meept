@@ -7,6 +7,7 @@ import '../../providers/background_prefs_provider.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
+import '../../theme/palette_provider.dart';
 import '../../theme/typography.dart';
 import 'background_picker.dart';
 import 'settings_hub.dart';
@@ -148,9 +149,10 @@ List<SettingsSection> clientSettingsSections() {
               key: 'rendering.background_image_file',
               label: 'background image',
               help:
-                  'picks the picture painted behind the app. choose image '
-                  'file lets you point at your own png, jpg or webp picture '
-                  'on this computer',
+                  'picks the picture painted behind the app. the built in '
+                  'picture belongs to the meept palette only; each palette '
+                  'keeps its own images. choose image file lets you point at '
+                  'your own png, jpg or webp picture on this computer',
               hint: 'built in picture or one of your own image files',
               kind: SettingKind.choice,
               options: <String>[
@@ -165,7 +167,8 @@ List<SettingsSection> clientSettingsSections() {
               label: 'image path',
               help:
                   'full path to your own background picture. it is copied '
-                  'into the meept backgrounds folder when you confirm it',
+                  'into the active palette folder under meept backgrounds '
+                  'when you confirm it',
               hint: 'path to a png, jpg or webp picture on this computer',
               kind: SettingKind.text,
               initial: '',
@@ -617,24 +620,32 @@ class _BackgroundSelectRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = CyberpunkColors.active;
+    final paletteName = ref.watch(paletteProvider).name;
     final prefs = ref.watch(backgroundPrefsProvider);
     final customVisible = ref.watch(backgroundPathVisibleProvider);
     final binding = SettingsRowScope.maybeOf(context);
     final hasPending = binding?.hasPending ?? false;
+    final hasBuiltIn = hasBuiltInBackground(paletteName);
+    // User files are palette-scoped: list only the active palette folder.
+    final userFiles = listUserBackgroundFiles(palette: paletteName);
     // A pending edit (optimistic or failed) drives the shown selection so a
     // failed write stays visible until retried or discarded.
     final pendingValue = hasPending ? binding!.pendingValue : null;
     final stored = pendingValue is String ? pendingValue : prefs.file;
     final selected = stored.isNotEmpty
         ? stored
-        : (customVisible
+        : (customVisible || !hasBuiltIn
               ? _kChooseBackgroundOption
               : _kBuiltInBackgroundOption);
     final options = <String>[
-      _kBuiltInBackgroundOption,
+      if (hasBuiltIn) _kBuiltInBackgroundOption,
+      ...userFiles,
+      if (stored.isNotEmpty && !userFiles.contains(stored)) stored,
       _kChooseBackgroundOption,
-      if (stored.isNotEmpty) stored,
     ];
+    final fallbackOption = hasBuiltIn
+        ? _kBuiltInBackgroundOption
+        : _kChooseBackgroundOption;
     final optionStyle = CyberpunkTypography.bodySmall.copyWith(
       color: palette.textPrimary,
       fontSize: 11,
@@ -642,8 +653,10 @@ class _BackgroundSelectRow extends ConsumerWidget {
     return SettingsRow(
       label: 'background image',
       help:
-          'picks the picture painted behind the app. choose image file lets '
-          'you point at your own png, jpg or webp picture on this computer',
+          'picks the picture painted behind the app. the built in picture '
+          'belongs to the meept palette only; each palette keeps its own '
+          'images. choose image file lets you point at your own png, jpg or '
+          'webp picture on this computer',
       hint: 'built in picture or one of your own image files',
       dirty: hasPending,
       trailing: LayoutBuilder(
@@ -651,9 +664,7 @@ class _BackgroundSelectRow extends ConsumerWidget {
           // Expanded when the bounded trailing slot is narrower than the
           // option text (D-06: narrow panes must ellipsize, not overflow).
           isExpanded: constraints.maxWidth < 320,
-          value: options.contains(selected)
-              ? selected
-              : _kBuiltInBackgroundOption,
+          value: options.contains(selected) ? selected : fallbackOption,
           dropdownColor: palette.surfaceAlt,
           style: optionStyle,
           // Selected item renders as RichText so the closed dropdown does not
@@ -686,6 +697,11 @@ class _BackgroundSelectRow extends ConsumerWidget {
                   } else if (value == _kChooseBackgroundOption) {
                     ref.read(backgroundPathVisibleProvider.notifier).state =
                         true;
+                  } else if (value != stored) {
+                    // Selecting a stored user file for this palette.
+                    ref.read(backgroundPathVisibleProvider.notifier).state =
+                        false;
+                    await binding.apply(value);
                   }
                 }
               : null,
@@ -717,9 +733,10 @@ class _BackgroundPathRowState extends ConsumerState<_BackgroundPathRow> {
   }
 
   Future<void> _applyPath(String path) async {
+    final paletteName = ref.read(paletteProvider).name;
     String? stored;
     try {
-      stored = await storeBackgroundImagePath(path);
+      stored = await storeBackgroundImagePath(path, palette: paletteName);
     } catch (_) {
       stored = null;
     }
@@ -746,9 +763,14 @@ class _BackgroundPathRowState extends ConsumerState<_BackgroundPathRow> {
 
   Future<void> _browse() async {
     final current = ref.read(backgroundPrefsProvider).file;
+    final paletteName = ref.read(paletteProvider).name;
     String? stored;
     try {
-      stored = await pickBackgroundImage(context, current: current);
+      stored = await pickBackgroundImage(
+        context,
+        current: current,
+        palette: paletteName,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(
@@ -781,7 +803,7 @@ class _BackgroundPathRowState extends ConsumerState<_BackgroundPathRow> {
     if (!visible) return const SizedBox.shrink();
     const help =
         'full path to your own background picture. it is copied into the '
-        'meept backgrounds folder when you confirm it';
+        'active palette folder under meept backgrounds when you confirm it';
     if (kIsWeb) {
       return SettingsRow(
         label: 'image path',

@@ -129,8 +129,11 @@ The terminal tool is not part of the GUI: there is no `/tools/terminal` route, n
 
 Two client.json5 keys under the `appearance` -> `palette` topic:
 
-- `rendering.background_image` (bool, default `true`) — `show background image` switch; `false` renders the app without the background picture.
-- `rendering.background_image_file` (string, default `""` = bundled `gui-bg.png`) — `background image` select: built-in picture or `choose image file...`, which opens a path dialog and copies a png/jpg/webp into `~/.meept/backgrounds` (stored by file name). The select is disabled while the show switch is off; the `image path` row appears only after choosing a file (or when a custom file is already stored). `backgroundPrefsProvider` derives both values from the client config store and `BackgroundImage` honours them on every mount.
+- `rendering.background_image` (bool, default `true`) — `show background image` switch (global, not per palette); `false` renders the app without the background picture.
+- `rendering.background_image_file` (string, default `""`) — `background image` select. Background pictures are **palette-scoped**:
+  - The bundled `gui-bg.png` asset belongs exclusively to the `meept` palette. `meept-clean` (a colour-identical duplicate of `meept`) and every other palette ship **no** built-in background picture; under them `BackgroundImage` renders its child only (no image, no tint matte) until the user adds a file for that palette.
+  - User files are stored per palette at `~/.meept/backgrounds/<palette>/<file>`. The select offers `gui-bg (built in)` only when the active palette has a built-in asset, and always lists the active palette's own user files plus `choose image file...` (which opens a path dialog and copies a png/jpg/webp into the active palette folder). The select is disabled while the show switch is off; the `image path` row appears only after choosing a file (or when a custom file is already stored). Reflected live on palette switches.
+  - `backgroundPrefsProvider` derives `show`, the resolved `file`, and the active palette from the client config store and palette registry; a stored file name that does not exist in the active palette's directory resolves to `""`, so rendering falls back to that palette's built-in asset (only `meept`) or none. `BackgroundImage` / `TintedBackgroundImage` honour this on every mount and palette change.
 
 #### Session aging card
 
@@ -372,6 +375,7 @@ Geometry (GUI-C2, frozen):
 | drawer | 340, collapsing to exactly 0 (no gap) |
 | footer | 32 tall |
 | composer | 100% of the centre pane; conversation column 100% with a 16px side inset (no fractional cap) |
+| chat transcript | 16px left inset (matches the composer); on the right the list keeps the same 16px text gutter plus the 8px scrollbar thumb, and the scrollbar itself sits 6px off the pane edge (so the right side no longer reads tighter than the left) |
 | composer mode rail | three 30x30 icon buttons (steer / verbose / tts) top-aligned left of the entry; entry auto-expands to 16 lines |
 | collapse handles | 22px hit / 12px visual strips; right-drawer outward handle inside the drawer slot |
 | session header | tabs row + one filter row (status/origin/grouping in a popover); three-lane tabs only in three-lanes mode |

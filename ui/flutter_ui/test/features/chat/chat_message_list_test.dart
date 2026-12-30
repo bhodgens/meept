@@ -454,6 +454,73 @@ void main() {
     );
 
     testWidgets(
+      'transcript scrollbar is inset from the pane edge and the list right '
+      'padding leaves room for it',
+      (tester) async {
+        final many = List.generate(
+          40,
+          (i) => ChatMessage(
+            id: 'gutter$i',
+            role: i.isEven ? 'user' : 'assistant',
+            content: 'scrollbar gutter line $i\n' * 6,
+            timestamp: DateTime.utc(2024, 1, 1).add(Duration(minutes: i)),
+          ),
+        );
+        await tester.pumpWidget(
+          _buildTestApp(
+            child: const SizedBox(
+              width: 600,
+              height: 500,
+              child: ChatMessageList(sessionId: 'test-session'),
+            ),
+            initialChatState: ChatState(messages: many),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Left inset is unchanged (16px, matching the composer); the right
+        // padding adds the scrollbar's 8px thumb on top of that 16px gutter
+        // so message content never sits under the thumb.
+        final list = tester.widget<ListView>(find.byType(ListView));
+        final padding = list.padding! as EdgeInsets;
+        expect(padding.left, 16.0);
+        expect(padding.right, 16.0 + 8.0);
+        expect(
+          padding.right - padding.left,
+          8.0,
+          reason: 'right padding carries the scrollbar thickness allowance',
+        );
+
+        // The scrollbar itself gets a 6px trailing gap: its box (and therefore
+        // its thumb) is inset from the conversation column's right edge while
+        // still spanning the transcript height.
+        final column = tester.getRect(
+          find.byKey(const ValueKey('conversation-column')),
+        );
+        final scrollbarRect = tester.getRect(find.byType(Scrollbar));
+        expect(scrollbarRect.right, closeTo(column.right - 6.0, 0.01));
+        expect(scrollbarRect.top, closeTo(column.top, 0.01));
+        expect(scrollbarRect.bottom, closeTo(column.bottom, 0.01));
+        expect(scrollbarRect.width, greaterThan(8.0));
+
+        final scrollbar = tester.widget<Scrollbar>(find.byType(Scrollbar));
+        expect(scrollbar.thumbVisibility, isTrue);
+        expect(scrollbar.trackVisibility, isTrue);
+        expect(scrollbar.interactive, isTrue);
+        expect(scrollbar.thickness, 8.0);
+
+        // Scroll geometry still works: starts at the bottom (offset 0 on the
+        // reversed list), can scroll back, and has a live attached position.
+        final controller = list.controller!;
+        expect(controller.offset, 0.0);
+        expect(controller.position.maxScrollExtent, greaterThan(0));
+        await tester.drag(find.byType(ListView), const Offset(0, 300));
+        await tester.pumpAndSettle();
+        expect(controller.offset, greaterThan(0));
+      },
+    );
+
+    testWidgets(
       'late history arrival shows the list at the bottom without a blank frame',
       (tester) async {
         final many = List.generate(

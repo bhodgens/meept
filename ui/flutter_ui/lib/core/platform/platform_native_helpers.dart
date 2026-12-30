@@ -59,13 +59,38 @@ const List<String> _kBackgroundExtensions = <String>[
   'webp',
 ];
 
-String _meeptBackgroundsDirPath(String dirName) {
+/// Test seam: when set, background files resolve under this directory instead
+/// of `$HOME/.meept`. Tests point it at a temp dir so they never touch the
+/// developer's real `~/.meept`; production code leaves it null.
+String? debugBackgroundsHomeOverride;
+
+/// Palette directory names must be plain variant names (same rule as the
+/// theme registry) so a palette name can never traverse out of the
+/// backgrounds folder.
+final RegExp _paletteDirNameRe = RegExp(r'^[a-z0-9][a-z0-9-]{0,31}$');
+
+/// True when [palette] is a safe single path segment to use as a background
+/// folder name.
+bool isSafeBackgroundPaletteName(String palette) =>
+    _paletteDirNameRe.hasMatch(palette);
+
+String? _meeptHomePath() {
+  final override = debugBackgroundsHomeOverride;
+  if (override != null && override.isNotEmpty) return override;
   final home =
       Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
   if (home == null || home.isEmpty) {
     throw const FileSystemException('home directory is not set');
   }
-  return '$home/.meept/$dirName';
+  return '$home/.meept';
+}
+
+/// Per-palette backgrounds folder: `<meept home>/<dirName>/<palette>`.
+String _meeptBackgroundsDirPath(String dirName, String palette) {
+  if (!isSafeBackgroundPaletteName(palette)) {
+    throw FileSystemException('unsafe background palette name');
+  }
+  return '${_meeptHomePath()}/$dirName/$palette';
 }
 
 bool _isSupportedBackgroundPath(String path) {
@@ -92,21 +117,26 @@ String? _safeBackgroundNameFromPath(String path) {
   return '$stem.$ext';
 }
 
-/// Returns a file image provider for `~/.meept/<dirName>/<fileName>` when the
-/// file exists, else null so callers fall back to the bundled asset.
+bool _isSafeBackgroundFileName(String fileName) =>
+    fileName.isNotEmpty &&
+    !fileName.contains('/') &&
+    !fileName.contains('\\') &&
+    !fileName.contains('..') &&
+    _isSupportedBackgroundPath(fileName);
+
+/// Returns a file image provider for
+/// `~/.meept/<dirName>/<palette>/<fileName>` when the file exists, else null
+/// so callers fall back to the palette's built-in asset or no picture.
 ImageProvider? backgroundFileImageProviderNative(
   String fileName,
-  String dirName,
-) {
+  String dirName, {
+  required String palette,
+}) {
   try {
-    if (fileName.isEmpty ||
-        fileName.contains('/') ||
-        fileName.contains('\\') ||
-        fileName.contains('..') ||
-        !_isSupportedBackgroundPath(fileName)) {
-      return null;
-    }
-    final file = File('${_meeptBackgroundsDirPath(dirName)}/$fileName');
+    if (!_isSafeBackgroundFileName(fileName)) return null;
+    final file = File(
+      '${_meeptBackgroundsDirPath(dirName, palette)}/$fileName',
+    );
     if (!file.existsSync()) return null;
     return FileImage(file);
   } catch (e) {
@@ -115,19 +145,63 @@ ImageProvider? backgroundFileImageProviderNative(
   }
 }
 
-/// Copies [sourcePath] into `~/.meept/<dirName>/<safe-name>.<ext>` and
-/// returns the stored file name. Returns null when the path is missing or not
-/// a png/jpg/webp picture.
+/// True when [fileName] exists inside the palette's backgrounds folder.
+bool backgroundFileExistsNative(
+  String fileName,
+  String dirName, {
+  required String palette,
+}) {
+  try {
+    if (!_isSafeBackgroundFileName(fileName)) return false;
+    final file = File(
+      '${_meeptBackgroundsDirPath(dirName, palette)}/$fileName',
+    );
+    return file.existsSync();
+  } catch (e) {
+    debugPrint('[background] native existence check failed: $e');
+    return false;
+  }
+}
+
+/// Lists the supported image file names stored for [palette] (sorted).
+/// Missing folders and read errors return an empty list.
+List<String> listBackgroundFilesNative(
+  String dirName, {
+  required String palette,
+}) {
+  try {
+    final dir = Directory(_meeptBackgroundsDirPath(dirName, palette));
+    if (!dir.existsSync()) return const <String>[];
+    final names = <String>[];
+    for (final entity in dir.listSync(followLinks: false)) {
+      if (entity is! File) continue;
+      final normalized = entity.path.replaceAll('\\', '/');
+      final name = normalized.substring(normalized.lastIndexOf('/') + 1);
+      if (_isSafeBackgroundFileName(name)) names.add(name);
+    }
+    names.sort();
+    return names;
+  } catch (e) {
+    debugPrint('[background] native list failed: $e');
+    return const <String>[];
+  }
+}
+
+/// Copies [sourcePath] into `~/.meept/<dirName>/<palette>/<safe-name>.<ext>`
+/// and returns the stored file name. Returns null when the path is missing,
+/// the palette name is unsafe, or the source is not a png/jpg/webp picture.
 Future<String?> copyBackgroundFileNative(
   String sourcePath,
-  String dirName,
-) async {
+  String dirName, {
+  required String palette,
+}) async {
   try {
+    if (!isSafeBackgroundPaletteName(palette)) return null;
     final safeName = _safeBackgroundNameFromPath(sourcePath);
     if (safeName == null) return null;
     final source = File(sourcePath);
     if (!await source.exists()) return null;
-    final dir = Directory(_meeptBackgroundsDirPath(dirName));
+    final dir = Directory(_meeptBackgroundsDirPath(dirName, palette));
     await dir.create(recursive: true);
     final target = File('${dir.path}/$safeName');
     if (source.absolute.path != target.absolute.path) {

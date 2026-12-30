@@ -62,6 +62,31 @@ const Map<String, Map<String, String>> kTokensData = {
     'terminalAmber': '#FFB000',
     'backgroundTint': '#33200A',
   },
+  // meept-clean — byte-identical colour duplicate of `meept`, shipped without
+  // the bundled gui-bg.png background picture. Only `meept` owns that
+  // built-in background asset; backgrounds added by the user are stored per
+  // palette under ~/.meept/backgrounds/<palette>/.
+  'meept-clean': {
+    'primary': '#FF6600',
+    'primaryBright': '#FF8800',
+    'primaryDark': '#CC5500',
+    'primaryGlow': '#FFAA33',
+    'accent': '#FF9933',
+    'secondary': '#00FFAA',
+    'success': '#00FFAA',
+    'warning': '#FFCC00',
+    'error': '#FF4F7B',
+    'info': '#FFAA33',
+    'background': '#000000',
+    'surface': '#1A1A1A',
+    'surfaceAlt': '#2A2A2A',
+    'border': '#333333',
+    'textPrimary': '#E0E0E0',
+    'textMuted': '#8A93A3',
+    'terminalGreen': '#33FF33',
+    'terminalAmber': '#FFB000',
+    'backgroundTint': '#33200A',
+  },
   'midnight': {
     'primary': '#7DC4FF',
     'primaryBright': '#A5D8FF',

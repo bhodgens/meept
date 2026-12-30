@@ -20,14 +20,21 @@ void main() {
   // matteColor() expected dracula — unsatisfiable by any correct
   // implementation. Activating the stated precondition; zero assertions
   // changed.
-  setUp(() => CyberpunkColors.setActive(AppPalette.forName('dracula')));
+  //
+  // Palette-scoped background amendment (2026-12-29): background pictures
+  // are now palette-scoped and ONLY the `meept` palette ships the built-in
+  // gui-bg.png asset — dracula (and every other palette) paints no image and
+  // no matte unless the user adds a file for that palette. The C5 matte
+  // contract is unchanged, so the precondition moves to `meept`, the palette
+  // that has the built-in asset this widget test exercises.
+  setUp(() => CyberpunkColors.setActive(AppPalette.forName('meept')));
   tearDown(() => CyberpunkColors.setActive(AppPalette.forName('cyberpunk')));
 
   Color? matteColor() {
     // backgroundTint doesn't exist on AppPalette yet (04 adds it). Read via
     // a dynamic-typed receiver so this fails at RUNTIME in the RED test,
     // not at analyze or compile.
-    final dynamic p = AppPalette.forName('dracula');
+    final dynamic p = AppPalette.forName('meept');
     final dynamic tint = p.backgroundTint;
     return (tint as Color).withAlpha(0x33);
   }

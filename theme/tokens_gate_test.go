@@ -2,7 +2,7 @@ package theme
 
 // 20261219-theme-variants TEST-GATE T1 (leaf 00TG, matrix F1/F2/F3; master C1).
 //
-// Pins the 10-variant registry, the 19-role set incl. backgroundTint, the
+// Pins the 11-variant registry, the 19-role set incl. backgroundTint, the
 // data-driven Parse rule (extra variants legal iff complete), and the WCAG
 // AA contrast floors. RED at HEAD: theme.Names does not exist (compile
 // failure), so the whole file is excluded behind the gate_pending build tag
@@ -20,14 +20,40 @@ import (
 
 // wantVariants is the shipped variant set after leaf 01 (master ruling (c):
 // 3 existing + 3 community + 2 in-house neon + 1 light "sociopath"), plus the
-// "meept" house palette added by plan 20261219-gui-rail-shell (10 total).
+// "meept" house palette added by plan 20261219-gui-rail-shell and its
+// colour-identical "meept-clean" twin without the built-in background (11 total).
 var wantVariants = []string{
-	"cyberpunk", "meept", "midnight", "solarized",
+	"cyberpunk", "meept", "meept-clean", "midnight", "solarized",
 	"nord", "gruvbox", "dracula",
 	"acid", "ember", "sociopath",
 }
 
-// TestVariantSet pins F1: the embedded tokens file carries exactly the 10
+// TestMeeptCleanDuplicatesMeept pins the meept-clean palette: a byte-identical
+// colour duplicate of meept (it differs only in shipping no built-in bg).
+func TestMeeptCleanDuplicatesMeept(t *testing.T) {
+	tokens, err := Parse(TokensJSON5)
+	if err != nil {
+		t.Fatalf("Parse(TokensJSON5): %v", err)
+	}
+	clean, ok := tokens["meept-clean"]
+	if !ok {
+		t.Fatal("meept-clean variant missing from tokens.json5")
+	}
+	meept, ok := tokens["meept"]
+	if !ok {
+		t.Fatal("meept variant missing from tokens.json5")
+	}
+	if len(clean) != len(meept) {
+		t.Fatalf("meept-clean has %d roles, want %d (meept)", len(clean), len(meept))
+	}
+	for _, role := range FrozenRoles {
+		if clean[role] != meept[role] {
+			t.Errorf("meept-clean.%s = %q, want byte-identical to meept %q", role, clean[role], meept[role])
+		}
+	}
+}
+
+// TestVariantSet pins F1: the embedded tokens file carries exactly the 11
 // planned variants, listed by the new data-driven theme.Names API.
 // cyberpunk/midnight/solarized remain the required baselines.
 func TestVariantSet(t *testing.T) {

@@ -18,16 +18,19 @@
 // background_picker.dart and adds the palette rows.
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/core/client_config_parse.dart';
+import 'package:meept_ui/core/platform/platform_helpers.dart';
 import 'package:meept_ui/features/settings/background_picker.dart';
 import 'package:meept_ui/features/settings/settings_client_sections.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/features/settings/settings_row.dart';
 import 'package:meept_ui/providers/providers.dart';
+import 'package:meept_ui/theme/palette_provider.dart';
 import 'package:meept_ui/widgets/background_image.dart';
 import '../../support/hermetic_sdk_client.dart';
 
@@ -84,10 +87,36 @@ ProviderContainer _containerWith(_StubConfigClient client) {
   return container;
 }
 
+/// Creates an isolated meept home and points the native background helpers at
+/// it so file-backed tests never touch the developer's real ~/.meept.
+Directory _useTempBackgroundHome() {
+  final root = Directory.systemTemp.createTempSync('meept-bg-test-');
+  debugBackgroundsHomeOverride = '${root.path}/.meept';
+  addTearDown(() {
+    debugBackgroundsHomeOverride = null;
+    try {
+      root.deleteSync(recursive: true);
+    } catch (_) {
+      // best effort temp cleanup
+    }
+  });
+  return root;
+}
+
+/// Writes a dummy png into `~/.meept/backgrounds/<palette>/<name>` under an
+/// isolated root returned by [_useTempBackgroundHome].
+String _writeBackgroundFile(Directory root, String palette, String name) {
+  final dir = Directory('${root.path}/.meept/backgrounds/$palette')
+    ..createSync(recursive: true);
+  final file = File('${dir.path}/$name')..writeAsBytesSync(<int>[1]);
+  return file.path;
+}
+
 Future<ProviderContainer> _pumpPalette(
   WidgetTester tester,
-  String configText,
-) async {
+  String configText, {
+  String palette = 'meept',
+}) async {
   tester.view.physicalSize = const Size(1500, 1400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -95,6 +124,7 @@ Future<ProviderContainer> _pumpPalette(
   final client = _StubConfigClient(configText);
   final container = _containerWith(client);
   await container.read(clientConfigProvider.notifier).load();
+  container.read(themeNameProvider.notifier).state = palette;
 
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -150,6 +180,8 @@ void main() {
   });
 
   testWidgets('prefs parse explicit background values', (tester) async {
+    final root = _useTempBackgroundHome();
+    _writeBackgroundFile(root, 'meept', 'sunset.png');
     final client = _StubConfigClient(
       _configWithBackground(show: false, file: 'sunset.png'),
     );
@@ -159,26 +191,30 @@ void main() {
     final prefs = container.read(backgroundPrefsProvider);
     expect(prefs.show, isFalse);
     expect(prefs.file, 'sunset.png');
+    expect(prefs.palette, 'meept');
   });
 
-  testWidgets('an invalid background file falls back to the built-in', (
-    tester,
-  ) async {
-    for (final bad in ['notes.txt', '../escape.png']) {
-      final client = _StubConfigClient(
-        _configWithBackground(show: true, file: bad),
-      );
-      final container = _containerWith(client);
-      await container.read(clientConfigProvider.notifier).load();
+  testWidgets(
+    'an invalid or missing background file falls back to the built-in',
+    (tester) async {
+      final root = _useTempBackgroundHome();
+      for (final bad in ['notes.txt', '../escape.png', 'missing.png']) {
+        final client = _StubConfigClient(
+          _configWithBackground(show: true, file: bad),
+        );
+        final container = _containerWith(client);
+        await container.read(clientConfigProvider.notifier).load();
 
-      expect(
-        container.read(backgroundPrefsProvider).file,
-        '',
-        reason:
-            '"$bad" is not a png/jpg/webp file name in ~/.meept/backgrounds',
-      );
-    }
-  });
+        expect(
+          container.read(backgroundPrefsProvider).file,
+          '',
+          reason:
+              '"$bad" is not a png/jpg/webp file name present in '
+              '~/.meept/backgrounds/meept',
+        );
+      }
+    },
+  );
 
   testWidgets('BackgroundImage returns only its child when show is false', (
     tester,
@@ -206,12 +242,12 @@ void main() {
   });
 
   testWidgets('BackgroundImage paints the bundled asset when show is true '
-      'and file is empty', (tester) async {
+      'and file is empty under the meept palette', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           backgroundPrefsProvider.overrideWithValue(
-            const BackgroundPrefs(show: true, file: ''),
+            const BackgroundPrefs(show: true, file: '', palette: 'meept'),
           ),
         ],
         child: const MaterialApp(
@@ -229,7 +265,179 @@ void main() {
     expect(
       (provider as AssetImage).assetName,
       'assets/images/gui-bg.png',
-      reason: 'file "" paints the bundled gui-bg.png asset',
+      reason: 'file "" under meept paints the bundled gui-bg.png asset',
+    );
+  });
+
+  testWidgets('BackgroundImage paints no image for a palette with no built-in '
+      'and no user file (meept-clean)', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          backgroundPrefsProvider.overrideWithValue(
+            const BackgroundPrefs(show: true, file: '', palette: 'meept-clean'),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: BackgroundImage(child: Text('content marker'))),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('content marker'), findsOneWidget);
+    expect(
+      find.byType(Image),
+      findsNothing,
+      reason: 'meept-clean has no built-in background asset',
+    );
+    expect(
+      find.descendant(
+        of: find.byType(BackgroundImage),
+        matching: find.byType(ColoredBox),
+      ),
+      findsNothing,
+      reason: 'no image means no backgroundTint matte either',
+    );
+  });
+
+  testWidgets('TintedBackgroundImage paints no image for meept-clean without a '
+      'user file', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          backgroundPrefsProvider.overrideWithValue(
+            const BackgroundPrefs(show: true, file: '', palette: 'meept-clean'),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: TintedBackgroundImage(child: Text('content marker')),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('content marker'), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
+  });
+
+  testWidgets('a user background file is palette-scoped and painted only '
+      'for its palette', (tester) async {
+    final root = _useTempBackgroundHome();
+    _writeBackgroundFile(root, 'meept-clean', 'custom.png');
+    final client = _StubConfigClient(
+      _configWithBackground(show: true, file: 'custom.png'),
+    );
+    final container = _containerWith(client);
+    await container.read(clientConfigProvider.notifier).load();
+    container.read(themeNameProvider.notifier).state = 'meept-clean';
+    await tester.pumpAndSettle();
+
+    final prefs = container.read(backgroundPrefsProvider);
+    expect(prefs.palette, 'meept-clean');
+    expect(prefs.file, 'custom.png');
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: BackgroundImage(child: Text('content marker'))),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final images = find.byType(Image);
+    expect(images, findsOneWidget);
+    final provider = tester.widget<Image>(images).image;
+    expect(provider, isA<FileImage>());
+    expect(
+      (provider as FileImage).file.path.replaceAll('\\', '/'),
+      endsWith('backgrounds/meept-clean/custom.png'),
+    );
+
+    // Switching to meept: the meept-clean file does not resolve there, so the
+    // palette falls back to its own built-in asset (never the meept-clean one).
+    container.read(themeNameProvider.notifier).state = 'meept';
+    await tester.pumpAndSettle();
+    expect(container.read(backgroundPrefsProvider).file, '');
+    final meeptProvider = tester.widget<Image>(find.byType(Image)).image;
+    expect(meeptProvider, isA<AssetImage>());
+    expect((meeptProvider as AssetImage).assetName, 'assets/images/gui-bg.png');
+
+    // Switching to dracula (no built-in, no user file): child only.
+    container.read(themeNameProvider.notifier).state = 'dracula';
+    await tester.pumpAndSettle();
+    expect(container.read(backgroundPrefsProvider).file, '');
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('content marker'), findsOneWidget);
+  });
+
+  testWidgets('the background select offers the built-in option only for '
+      'meept and lists the active palette user files', (tester) async {
+    final root = _useTempBackgroundHome();
+    _writeBackgroundFile(root, 'meept-clean', 'clean-one.png');
+
+    await _pumpPalette(
+      tester,
+      _configWithBackground(show: true, file: ''),
+      palette: 'meept',
+    );
+    var dd = _dropdownWidget(tester, _backgroundSelect());
+    var values = dd.items!.map((item) => item.value).toList();
+    expect(values, contains('gui-bg (built in)'));
+    expect(values, isNot(contains('clean-one.png')));
+
+    await _pumpPalette(
+      tester,
+      _configWithBackground(show: true, file: ''),
+      palette: 'meept-clean',
+    );
+    dd = _dropdownWidget(tester, _backgroundSelect());
+    values = dd.items!.map((item) => item.value).toList();
+    expect(
+      values,
+      isNot(contains('gui-bg (built in)')),
+      reason: 'meept-clean ships no built-in background picture',
+    );
+    expect(values, contains('choose image file...'));
+    expect(
+      values,
+      contains('clean-one.png'),
+      reason: 'active palette user files are listed in the select',
+    );
+    expect(dd.value, 'choose image file...');
+  });
+
+  test('storeBackgroundImagePath copies into the palette subfolder and '
+      'rejects unsafe palette names', () async {
+    final root = _useTempBackgroundHome();
+    final source = File('${root.path}/source.png')..writeAsBytesSync([1]);
+    final stored = await storeBackgroundImagePath(
+      source.path,
+      palette: 'meept-clean',
+    );
+    expect(stored, 'source.png');
+    expect(
+      File(
+        '${root.path}/.meept/backgrounds/meept-clean/source.png',
+      ).existsSync(),
+      isTrue,
+    );
+    expect(
+      File('${root.path}/.meept/backgrounds/meept/source.png').existsSync(),
+      isFalse,
+    );
+    expect(
+      listUserBackgroundFiles(palette: 'meept-clean'),
+      contains('source.png'),
+    );
+    expect(listUserBackgroundFiles(palette: 'meept'), isEmpty);
+    expect(
+      await storeBackgroundImagePath(source.path, palette: '../escape'),
+      isNull,
     );
   });
 
@@ -322,6 +530,8 @@ void main() {
 
   testWidgets('the config store PATCHes the string rendering.'
       'background_image_file and the prefs follow', (tester) async {
+    final root = _useTempBackgroundHome();
+    _writeBackgroundFile(root, 'meept', 'sunset.png');
     final client = _StubConfigClient(
       _configWithBackground(show: true, file: ''),
     );

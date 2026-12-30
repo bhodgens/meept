@@ -147,8 +147,10 @@ func TestThemeCurrentFallsBackToSharedDefault(t *testing.T) {
 	}
 }
 
-// builtinThemeVariantNames returns the 10 shipped built-in variant names
-// (parse order is map/sorted, so callers compare as a set).
+// builtinThemeVariantNames returns the shipped built-in variant names
+// (parse order is map/sorted, so callers compare as a set). The count is
+// registry-driven (11 with meept-clean); pin only that every frozen baseline
+// and the house palette are present so adding a palette needs no test edit.
 func builtinThemeVariantNames(t *testing.T) []string {
 	t.Helper()
 	tokens, err := theme.Parse(theme.TokensJSON5)
@@ -156,8 +158,16 @@ func builtinThemeVariantNames(t *testing.T) []string {
 		t.Fatalf("parse embedded tokens: %v", err)
 	}
 	names := tokens.Names()
-	if len(names) != 10 {
-		t.Fatalf("built-in registry has %d variants, want 10: %v", len(names), names)
+	if len(names) <= len(theme.FrozenVariants) {
+		t.Fatalf("built-in registry has %d variants, want more than the %d frozen baselines: %v", len(names), len(theme.FrozenVariants), names)
+	}
+	for _, want := range theme.FrozenVariants {
+		if !containsThemeName(names, want) {
+			t.Fatalf("built-in registry %v missing frozen variant %q", names, want)
+		}
+	}
+	if !containsThemeName(names, "meept") {
+		t.Fatalf("built-in registry %v missing house palette \"meept\"", names)
 	}
 	return names
 }

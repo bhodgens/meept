@@ -7,7 +7,8 @@ the repo root is the single source of truth.
 
 | Variant    | Look |
 |------------|------|
-| meept      | **default** — the house palette: the original GUI orange and green, no blue role (`info` is amber `#FFAA33`), muted text lifted to `#8A93A3` for 4.5:1 |
+| meept      | **default** — the house palette: the original GUI orange and green, no blue role (`info` is amber `#FFAA33`), muted text lifted to `#8A93A3` for 4.5:1; the ONLY palette with a bundled background image (`assets/images/gui-bg.png`) |
+| meept-clean| exact colour duplicate of `meept`, with NO bundled background image (background images are palette-scoped; see flutter_gui.md) |
 | cyberpunk  | orange-on-black, matches the historical GUI palette exactly |
 | midnight   | tokyo-night style blues/greens on deep indigo |
 | solarized  | classic solarized dark tones |

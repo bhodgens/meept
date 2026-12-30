@@ -2,19 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/platform/platform_helpers.dart';
-import '../features/settings/background_picker.dart';
 import '../providers/background_prefs_provider.dart';
 import '../theme/colors.dart';
 
 /// Background image widget for the app theme.
 ///
-/// Watches [backgroundPrefsProvider] (C6): when `show` is false only [child]
-/// is returned (no image, no matte); when `file` is '' the bundled
-/// `assets/images/gui-bg.png` asset is painted; when `file` names a stored
-/// picture under `~/.meept/backgrounds` it is painted on native (web falls
-/// back to the bundled asset). A theme-matched matte (a [ColoredBox] of the
-/// active palette's `backgroundTint` at alpha 0x33) sits between the image
-/// and the content layer so the background reads as part of the theme (C5).
+/// Watches [backgroundPrefsProvider] (C6 + palette-scoped backgrounds): when
+/// `show` is false only [child] is returned (no image, no matte). Otherwise
+/// the picture is resolved for the active palette:
+///   1. a custom file selected for this palette
+///      (`~/.meept/backgrounds/<palette>/<file>`) when present;
+///   2. else the palette's built-in asset — ONLY the house `meept` palette
+///      ships `assets/images/gui-bg.png`, so `meept-clean` and every other
+///      palette have none;
+///   3. else [child] only (no image, no matte).
+///
+/// A theme-matched matte (a [ColoredBox] of the active palette's
+/// `backgroundTint` at alpha 0x33) sits between the image and the content
+/// layer so the background reads as part of the theme (C5).
 class BackgroundImage extends StatefulWidget {
   final Widget child;
   final double opacity;
@@ -45,7 +50,7 @@ class _BackgroundImageState extends State<BackgroundImage> {
       );
     } catch (_) {
       // No ProviderScope ancestor (for example a bare widget test): keep the
-      // defaults (show, built-in asset).
+      // defaults (show, palette from CyberpunkColors.active).
       _prefs = const BackgroundPrefs();
     }
   }
@@ -59,12 +64,17 @@ class _BackgroundImageState extends State<BackgroundImage> {
   @override
   Widget build(BuildContext context) {
     if (!_prefs.show) return widget.child;
+    final imageProvider = _resolveBackgroundImage(_prefs);
+    if (imageProvider == null) return widget.child;
     return Stack(
       fit: StackFit.expand,
       children: [
         // Background image
         Positioned.fill(
-          child: _BackgroundImageLayer(prefs: _prefs, opacity: widget.opacity),
+          child: _BackgroundImageLayer(
+            provider: imageProvider,
+            opacity: widget.opacity,
+          ),
         ),
         // Theme matte (C5): backgroundTint at alpha 0x33 over the image.
         Positioned.fill(
@@ -135,6 +145,8 @@ class _TintedBackgroundImageState extends State<TintedBackgroundImage> {
   @override
   Widget build(BuildContext context) {
     if (!_prefs.show) return widget.child;
+    final imageProvider = _resolveBackgroundImage(_prefs);
+    if (imageProvider == null) return widget.child;
     final effectiveTint = widget.tintColor ?? CyberpunkColors.backgroundTint;
     return Stack(
       fit: StackFit.expand,
@@ -142,7 +154,7 @@ class _TintedBackgroundImageState extends State<TintedBackgroundImage> {
         // Background image
         Positioned.fill(
           child: _BackgroundImageLayer(
-            prefs: _prefs,
+            provider: imageProvider,
             opacity: widget.imageOpacity,
           ),
         ),
@@ -159,29 +171,39 @@ class _TintedBackgroundImageState extends State<TintedBackgroundImage> {
   }
 }
 
-/// The image layer shared by [BackgroundImage] and [TintedBackgroundImage].
-/// Paints a stored custom picture on native when it exists, else the bundled
-/// gui-bg.png asset.
-class _BackgroundImageLayer extends StatelessWidget {
-  const _BackgroundImageLayer({required this.prefs, required this.opacity});
+/// Palette name the prefs were resolved against; the bare construction
+/// default (empty palette) falls back to the static active palette.
+String _effectivePaletteName(BackgroundPrefs prefs) =>
+    prefs.palette.isNotEmpty ? prefs.palette : CyberpunkColors.active.name;
 
-  final BackgroundPrefs prefs;
+/// Resolves the image provider painted for [prefs]'s palette: the palette's
+/// selected user file when present, else its built-in asset, else null.
+ImageProvider? _resolveBackgroundImage(BackgroundPrefs prefs) {
+  final paletteName = _effectivePaletteName(prefs);
+  if (prefs.file.isNotEmpty) {
+    final fileProvider = backgroundFileImageProviderNative(
+      prefs.file,
+      kBackgroundsDirName,
+      palette: paletteName,
+    );
+    if (fileProvider != null) return fileProvider;
+  }
+  final assetPath = builtInBackgroundAssetForPalette(paletteName);
+  if (assetPath != null) return AssetImage(assetPath);
+  return null;
+}
+
+/// The image layer shared by [BackgroundImage] and [TintedBackgroundImage].
+class _BackgroundImageLayer extends StatelessWidget {
+  const _BackgroundImageLayer({required this.provider, required this.opacity});
+
+  final ImageProvider provider;
   final double opacity;
 
   @override
   Widget build(BuildContext context) {
-    final fileProvider = prefs.file.isEmpty
-        ? null
-        : backgroundFileImageProviderNative(prefs.file, kBackgroundsDirName);
-    if (fileProvider != null) {
-      return Image(
-        image: fileProvider,
-        fit: BoxFit.cover,
-        opacity: AlwaysStoppedAnimation(opacity),
-      );
-    }
-    return Image.asset(
-      kBackgroundAssetPath,
+    return Image(
+      image: provider,
       fit: BoxFit.cover,
       opacity: AlwaysStoppedAnimation(opacity),
     );

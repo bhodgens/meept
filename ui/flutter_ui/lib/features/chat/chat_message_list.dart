@@ -22,6 +22,23 @@ import 'scroll_state.dart';
 /// itself (C1) fills the centre pane; the inset lives on the list padding.
 const double _kChatColumnInset = 16.0;
 
+/// Thickness of the transcript's scrollbar track and thumb.
+const double _kChatScrollbarThickness = 8.0;
+
+/// Breathing room held between the transcript scrollbar and the centre pane's
+/// right edge.
+///
+/// The scrollbar used to sit flush on the pane's right border, which made the
+/// right side read tighter than the 16px left inset. This gap gives the thumb
+/// its own trailing margin instead of letting it hug the pane edge.
+///
+/// The transcript's right reservation is therefore [_kChatColumnInset] (text
+/// gutter) + [_kChatScrollbarThickness] (thumb) + this gap = 30px: the
+/// [ListView]'s right padding carries the 16px text gutter plus the thumb
+/// width, and the `Padding` wrapped around the [Scrollbar] carries this gap.
+/// The left inset stays [_kChatColumnInset].
+const double _kChatScrollbarGap = 6.0;
+
 /// Chat message list - displays chat messages as a reversed, bottom-anchored
 /// transcript with a visible scrollbar, a scroll-to-latest arrow, and a
 /// persistent per-session scroll position.
@@ -541,99 +558,118 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
                             trackBorderColor: WidgetStatePropertyAll(
                               CyberpunkColors.active.border,
                             ),
-                            thickness: const WidgetStatePropertyAll(8.0),
+                            thickness: const WidgetStatePropertyAll(
+                              _kChatScrollbarThickness,
+                            ),
                             radius: const Radius.circular(4),
                             interactive: true,
                           ),
-                          child: Scrollbar(
-                            controller: _scrollController,
-                            thumbVisibility: true,
-                            trackVisibility: true,
-                            interactive: true,
-                            thickness: 8,
-                            radius: const Radius.circular(4),
-                            child: ListView.builder(
-                              key: ValueKey('chat-list-$sessionId'),
+                          // Give the scrollbar its own trailing margin so its
+                          // thumb does not sit flush on the pane's right
+                          // border. Only the right side is padded: padding on
+                          // the left would shift the ListView's box and break
+                          // the transcript's 16px left alignment with the
+                          // composer.
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              right: _kChatScrollbarGap,
+                            ),
+                            child: Scrollbar(
                               controller: _scrollController,
-                              padding: EdgeInsets.fromLTRB(
-                                _kChatColumnInset,
-                                findVisible ? 56 : 16,
-                                _kChatColumnInset,
-                                chatState.error != null ? 100 : 16,
-                              ),
-                              reverse: true,
-                              physics: const ClampingScrollPhysics(),
-                              itemCount: chatState.messages.length + trailing,
-                              itemBuilder: (context, index) {
-                                if (trailing == 1 && index == 0) {
-                                  return _buildTrailingSlot(chatState);
-                                }
-                                final messageIndex =
-                                    chatState.messages.length -
-                                    1 -
-                                    (index - trailing);
-                                final message =
-                                    chatState.messages[messageIndex];
-                                _messageIndexById[message.id] = messageIndex;
-                                // Find matches belonging to this
-                                // message, with their absolute index so
-                                // we can mark the current one.
-                                final localMatches = <int>[];
-                                for (
-                                  var i = 0;
-                                  i < findResult.matches.length;
-                                  i++
-                                ) {
-                                  if (findResult.matches[i].messageIndex ==
-                                      messageIndex) {
-                                    localMatches.add(i);
+                              thumbVisibility: true,
+                              trackVisibility: true,
+                              interactive: true,
+                              thickness: _kChatScrollbarThickness,
+                              radius: const Radius.circular(4),
+                              child: ListView.builder(
+                                key: ValueKey('chat-list-$sessionId'),
+                                controller: _scrollController,
+                                // Right padding = 16px text gutter +
+                                // scrollbar thickness so message content keeps
+                                // the same gutter as the left inset and never
+                                // sits under the thumb. The trailing
+                                // _kChatScrollbarGap comes from the Padding
+                                // wrapped around this scrollbar.
+                                padding: EdgeInsets.fromLTRB(
+                                  _kChatColumnInset,
+                                  findVisible ? 56 : 16,
+                                  _kChatColumnInset + _kChatScrollbarThickness,
+                                  chatState.error != null ? 100 : 16,
+                                ),
+                                reverse: true,
+                                physics: const ClampingScrollPhysics(),
+                                itemCount: chatState.messages.length + trailing,
+                                itemBuilder: (context, index) {
+                                  if (trailing == 1 && index == 0) {
+                                    return _buildTrailingSlot(chatState);
                                   }
-                                }
-                                // Assign a GlobalKey so scroll-to-
-                                // message can measure this bubble's
-                                // actual rendered position.
-                                final key = _messageKeys.putIfAbsent(
-                                  message.id,
-                                  () => GlobalKey(),
-                                );
-                                // Leaf 03: plan lifecycle
-                                // notifications render as structured
-                                // bubbles, not plain text (TUI parity
-                                // with the plan cards). The parsed data
-                                // lives in chatState.planNotifications
-                                // keyed by message id.
-                                final planData =
-                                    chatState.planNotifications[message.id];
-                                if (planData != null) {
+                                  final messageIndex =
+                                      chatState.messages.length -
+                                      1 -
+                                      (index - trailing);
+                                  final message =
+                                      chatState.messages[messageIndex];
+                                  _messageIndexById[message.id] = messageIndex;
+                                  // Find matches belonging to this
+                                  // message, with their absolute index so
+                                  // we can mark the current one.
+                                  final localMatches = <int>[];
+                                  for (
+                                    var i = 0;
+                                    i < findResult.matches.length;
+                                    i++
+                                  ) {
+                                    if (findResult.matches[i].messageIndex ==
+                                        messageIndex) {
+                                      localMatches.add(i);
+                                    }
+                                  }
+                                  // Assign a GlobalKey so scroll-to-
+                                  // message can measure this bubble's
+                                  // actual rendered position.
+                                  final key = _messageKeys.putIfAbsent(
+                                    message.id,
+                                    () => GlobalKey(),
+                                  );
+                                  // Leaf 03: plan lifecycle
+                                  // notifications render as structured
+                                  // bubbles, not plain text (TUI parity
+                                  // with the plan cards). The parsed data
+                                  // lives in chatState.planNotifications
+                                  // keyed by message id.
+                                  final planData =
+                                      chatState.planNotifications[message.id];
+                                  if (planData != null) {
+                                    return KeyedSubtree(
+                                      key: key,
+                                      child: PlanNotificationBubble(
+                                        data: planData,
+                                      ),
+                                    );
+                                  }
                                   return KeyedSubtree(
                                     key: key,
-                                    child: PlanNotificationBubble(
-                                      data: planData,
+                                    child: ChatMessageBubble(
+                                      message: message,
+                                      highlightQuery:
+                                          findVisible && findQuery.isNotEmpty
+                                          ? findQuery
+                                          : null,
+                                      caseSensitive: findCase,
+                                      isRegex: findRegex,
+                                      highlightRanges: localMatches
+                                          .map(
+                                            (absIdx) =>
+                                                findResult.matches[absIdx],
+                                          )
+                                          .toList(),
+                                      currentRangeAbsIndex: effectiveFindCursor,
+                                      rangeAbsIndices: localMatches,
+                                      regexError: findResult.regexError,
                                     ),
                                   );
-                                }
-                                return KeyedSubtree(
-                                  key: key,
-                                  child: ChatMessageBubble(
-                                    message: message,
-                                    highlightQuery:
-                                        findVisible && findQuery.isNotEmpty
-                                        ? findQuery
-                                        : null,
-                                    caseSensitive: findCase,
-                                    isRegex: findRegex,
-                                    highlightRanges: localMatches
-                                        .map(
-                                          (absIdx) =>
-                                              findResult.matches[absIdx],
-                                        )
-                                        .toList(),
-                                    currentRangeAbsIndex: effectiveFindCursor,
-                                    rangeAbsIndices: localMatches,
-                                    regexError: findResult.regexError,
-                                  ),
-                                );
-                              },
+                                },
+                              ),
                             ),
                           ),
                         )

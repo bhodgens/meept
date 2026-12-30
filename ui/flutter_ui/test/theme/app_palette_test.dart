@@ -45,6 +45,7 @@ void main() {
       expect(AppPalette.palettes.keys.toSet(), {
         'cyberpunk',
         'meept',
+        'meept-clean',
         'midnight',
         'solarized',
         'nord',
