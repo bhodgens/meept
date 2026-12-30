@@ -102,9 +102,9 @@ Run e2e suite + CLI/TUI unit tests; commit; report COMPLETE to parent.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-e2e-fork-suite | REVIEWED | 1 | Gate validated 2026-12-30: suite GREEN (17.6s, 5 tests), manifest path_map/suites/scenarios registered, e2e-affected selects session-fork. Deviation: TestForkAuth uses multiuser rig + direct owner_id SQL seed (discovered gaps D1/D2). |
-| 01-cli-session-fork | IN_PROGRESS | 0 | dispatched 2026-12-30 |
-| 02-tui-fork-and-thread-ui-removal | PENDING | 0 | |
+| 00T-e2e-fork-suite | REVIEWED | 1 | Gate validated 2026-12-30: suite GREEN (17.6s, 5 tests), manifest registered. |
+| 01-cli-session-fork | REVIEWED | 1 | Committed db32312fb. |
+| 02-tui-fork-and-thread-ui-removal | REVIEWED | 1 | Reviewed + committed e5df77fa1: /fork (leaf + message-id + help/autocomplete), thread indicator/switching/types removed; grep zero; TUI + sharedclient tests GREEN (42s); go build ./... OK. |
 
 ## Execution Budgets
 

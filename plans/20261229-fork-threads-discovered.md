@@ -36,6 +36,13 @@ Suggested issue: "bug(session): session.lineage empty because ArchivedStore does
 
 ## Issue filing
 
+Filed 2026-12-30:
+- D1 -> https://github.com/bhodgens/meept/issues/543
+- D2 -> https://github.com/bhodgens/meept/issues/544
+- D3 -> https://github.com/bhodgens/meept/issues/545
+
+Reference commands (already run):
+
 ```
 gh issue create --repo bhodgens/meept --title "bug(session): owner_id never persisted on HTTP session create (multiuser)" --body-file /tmp/issue-d1.md
 gh issue create --repo bhodgens/meept --title "bug(session): session.import owner_id validation always refuses on non-clustered daemons" --body-file /tmp/issue-d2.md

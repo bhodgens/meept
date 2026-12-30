@@ -189,10 +189,10 @@ After all children REVIEWED: run the full gate set in Integration Test Plan; ver
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-fork-core | COMPLETE | 1 | Stage S1 complete 2026-12-30: 00T REVIEWED, 01 store fidelity REVIEWED, 02 auth REVIEWED; pins green. Commit parked (owner-gated). Next: S2 (02-fork-surfaces + 04-gui-fork) |
-| 02-fork-surfaces | IN_PROGRESS | 0 | S2 gates validated 2026-12-30 (00T e2e suite GREEN); 01-cli-session-fork dispatched |
-| 03-threads-backend-removal | PENDING | 0 | |
-| 04-gui-fork | IN_PROGRESS | 0 | S2 gates validated 2026-12-30 (6 RED GUI gates); 01-remove-thread-ui dispatched |
+| 01-fork-core | COMPLETE | 1 | Stage S1 complete 2026-12-30: commits 11d43243f (plan), e3ecc1ca3 (code). |
+| 02-fork-surfaces | COMPLETE | 1 | S2 complete 2026-12-30: commits 3760aa122 (e2e gates), db32312fb (CLI), e5df77fa1 (TUI). |
+| 03-threads-backend-removal | IN_PROGRESS | 0 | S3 gate leaf dispatched 2026-12-30 |
+| 04-gui-fork | COMPLETE | 1 | S2 complete 2026-12-30: commits 3760aa122 (gates), 6cf77d3b8 (remove thread UI), 36a6e64d7 (fork actions). |
 | 05-docs-gates | PENDING | 0 | |
 
 ## Execution Budgets

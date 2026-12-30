@@ -101,9 +101,9 @@ Run `flutter test`; verify C5; report COMPLETE.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gui-fork-tests | REVIEWED | 1 | Gate validated 2026-12-30: 12 pass / 6 expected RED (2 bubble, 2 row-menu, 2 status-bar fork/removal). Thread selector tests deleted; gui_provider_dispose_cancel updated. |
-| 01-remove-thread-ui | IN_PROGRESS | 0 | dispatched 2026-12-30 (with Addendum: gui_footer.dart) |
-| 02-fork-thread-actions | PENDING | 0 | |
+| 00T-gui-fork-tests | REVIEWED | 1 | Gate validated 2026-12-30: 5 RED fork gates remain after removal leaf. |
+| 01-remove-thread-ui | REVIEWED | 1 | Committed 6cf77d3b8. |
+| 02-fork-thread-actions | REVIEWED | 1 | Reviewed + committed 36a6e64d7: sdk/notifier forkSession, fork_thread_dialog, bubble + row menu fork thread, status-bar fork-of label, HermeticSdkClient override; non-gate QA count 4->5. flutter test full suite GREEN (1910 pass); analyze 1 pre-existing info. |
 
 ## Execution Budgets
 
