@@ -6,12 +6,13 @@
 // 04-02 (Dart mirror + Flutter fallback) turns them GREEN; the Go half is
 // pinned by `theme.TestVariantSet` (10 variants).
 //
-// Contract values are quoted from GUI-C6, not recomputed:
+// Contract values:
 //   info:      #FFAA33   (was #3399FF blueInfo; #FFAA33 is cyberpunk's
 //                          orangeGlow)
-//   textMuted: #8A93A3   (was #6B7280; 6.78:1 on black, 5.62:1 on surface)
-// Everything else must equal `cyberpunk`, because GUI-C6 states the pre-theme
-// CyberpunkColors constants are byte-identical to today's cyberpunk variant.
+//   surface, surfaceAlt, border, textPrimary, textMuted: the 2026-12-30
+//   mockup-grey retune (#101014 / #16161C / #2A2A32 / #E8E8EC / #8A8A94).
+// Everything else must equal `cyberpunk`: the house palette keeps cyberpunk's
+// accent ramp and only owns its own neutral grey ramp.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,8 +21,16 @@ import 'package:meept_ui/theme/palette_provider.dart';
 import 'package:meept_ui/theme/tokens_data.dart';
 
 void main() {
-  /// Roles that GUI-C6 changes; every other role must match `cyberpunk`.
-  const changedRoles = <String>{'info', 'textMuted'};
+  /// Roles whose house value intentionally differs from `cyberpunk`: amber
+  /// `info` (GUI-C6) plus the 2026-12-30 mockup-grey neutral ramp.
+  const changedRoles = <String>{
+    'info',
+    'surface',
+    'surfaceAlt',
+    'border',
+    'textPrimary',
+    'textMuted',
+  };
 
   Map<String, String>? house() => kTokensData['meept'];
   Map<String, String>? cyber() => kTokensData['cyberpunk'];
@@ -119,8 +128,8 @@ void main() {
     );
   });
 
-  test('TestHouseVariantMatchesCyberpunkExceptTwo: only info and textMuted '
-      'differ from cyberpunk', () {
+  test('TestHouseVariantMatchesCyberpunkExceptListing: only the amber `info` '
+      'and the mockup-grey neutral ramp differ from cyberpunk', () {
     final houseRoles = house();
     final cyberRoles = cyber();
     expect(houseRoles, isNotNull, reason: 'meept variant missing');
@@ -142,8 +151,8 @@ void main() {
       diffs,
       isEmpty,
       reason:
-          'GUI-C6: the pre-theme constants are byte-identical to '
-          'cyberpunk, so the new variant differs in exactly two roles',
+          'the house palette keeps cyberpunk\'s accent ramp and diverges '
+          'only in info plus its own neutral grey ramp',
     );
 
     expect(
@@ -151,10 +160,34 @@ void main() {
       '#FFAA33',
       reason: 'GUI-C6: info is the orange orangeGlow value, not #3399FF blue',
     );
+    // 2026-12-30 mockup-grey retune: the house neutral ramp is pinned here
+    // so a silent drift can never reintroduce the old #1A1A1A/#2A2A2A beds.
+    expect(
+      meept['surface'],
+      '#101014',
+      reason: '2026-12-30 mockup retune: house card bed',
+    );
+    expect(
+      meept['surfaceAlt'],
+      '#16161C',
+      reason: '2026-12-30 mockup retune: house raised-tile bed',
+    );
+    expect(
+      meept['border'],
+      '#2A2A32',
+      reason: '2026-12-30 mockup retune: house hairline',
+    );
+    expect(
+      meept['textPrimary'],
+      '#E8E8EC',
+      reason: '2026-12-30 mockup retune: house body-text white',
+    );
     expect(
       meept['textMuted'],
-      '#8A93A3',
-      reason: 'GUI-C6: textMuted clears 6.78:1 on black / 5.62:1 on surface',
+      '#8A8A94',
+      reason:
+          '2026-12-30 mockup retune: muted grey measured 5.55:1 on surface '
+          'and 5.27:1 on surfaceAlt (both AA body text)',
     );
   });
 
