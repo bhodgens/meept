@@ -227,7 +227,8 @@ class _SearchAffordance extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                const _KbdChip(text: 'cmd k'),
+                // ignore: prefer_const_constructors
+                _KbdChip(text: 'cmd k'),
               ],
             ),
           ),

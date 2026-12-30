@@ -2395,7 +2395,8 @@ class _ChatInputState extends ConsumerState<ChatInput>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const TransientStatusLine(),
+            // ignore: prefer_const_constructors
+            TransientStatusLine(),
             if (_showSlashAutocomplete)
               Align(
                 alignment: Alignment.centerLeft,

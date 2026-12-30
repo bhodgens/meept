@@ -413,7 +413,8 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
                     const SizedBox(height: 12),
                     const EvalRunsPanel(),
                     const SizedBox(height: 12),
-                    const ExecutionRunsPanel(),
+                    // ignore: prefer_const_constructors
+                    ExecutionRunsPanel(),
                     const SizedBox(height: 12),
                     const FactsPanel(),
                     const SizedBox(height: 12),
@@ -641,7 +642,8 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
                               ),
                             ),
                             if (executorAgent.isNotEmpty)
-                              const _AcpExecutorBadge(),
+                              // ignore: prefer_const_constructors
+                              _AcpExecutorBadge(),
                             // C3 mic badge (plan voice-agent-visibility):
                             // voice-bound employees only, tooltip carries
                             // the shared C2 token format.

@@ -663,10 +663,13 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
                               ),
                             )
                           : (chatState.isLoading
-                                ? const _SessionLoadingPlaceholder()
+                                // ignore: prefer_const_constructors
+                                ? _SessionLoadingPlaceholder()
                                 : chatState.error != null
-                                ? const _TranscriptUnavailablePlaceholder()
-                                : const MessagePlaceholder()),
+                                // ignore: prefer_const_constructors
+                                ? _TranscriptUnavailablePlaceholder()
+                                // ignore: prefer_const_constructors
+                                : MessagePlaceholder()),
                     ),
                   ),
                 ),

@@ -577,7 +577,8 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const InlineSpinner(size: 14),
+            // ignore: prefer_const_constructors
+            InlineSpinner(size: 14),
             const SizedBox(width: 8),
             Text(
               'loading orchestrator settings...',
@@ -1126,7 +1127,8 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
             if (_loading)
               Row(
                 children: [
-                  const InlineSpinner(size: 12),
+                  // ignore: prefer_const_constructors
+                  InlineSpinner(size: 12),
                   const SizedBox(width: 8),
                   Text(
                     'loading ${widget.name}...',
@@ -1376,7 +1378,8 @@ class _UsersStatusRowState extends ConsumerState<_UsersStatusRow> {
           ),
           const SizedBox(width: 6),
           if (_loading)
-            const InlineSpinner(size: 12)
+            // ignore: prefer_const_constructors
+            InlineSpinner(size: 12)
           else
             IconButton(
               visualDensity: VisualDensity.compact,

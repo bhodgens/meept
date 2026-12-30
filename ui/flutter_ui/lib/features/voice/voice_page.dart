@@ -605,17 +605,19 @@ class _VoiceBody extends ConsumerWidget {
             ),
           ),
         const SizedBox(height: 8),
-        const _VoiceZoneCard(
+        // ignore: prefer_const_constructors
+        _VoiceZoneCard(
           title: 'capture',
           help:
               'record microphone audio in the browser for this call; unavailable on desktop builds',
-          child: _VoiceAudioRow(),
+          child: const _VoiceAudioRow(),
         ),
-        const _VoiceZoneCard(
+        // ignore: prefer_const_constructors
+        _VoiceZoneCard(
           title: 'start a local call',
           help:
               'pick the employee that answers this call, then start a local voice leg on the sidecar',
-          child: _VoiceStartRow(),
+          child: const _VoiceStartRow(),
         ),
         const SizedBox(height: 8),
         Expanded(

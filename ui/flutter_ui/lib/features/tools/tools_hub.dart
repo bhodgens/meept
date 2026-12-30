@@ -61,7 +61,8 @@ Widget toolPanelFor(String toolId) {
         child: SingleChildScrollView(child: UsersPanel()),
       );
     case 'kanban':
-      return const KanbanTab();
+      // ignore: prefer_const_constructors
+      return KanbanTab();
   }
   // #353: an unknown tool id must be visible as unavailable instead of
   // silently rendering a different tool's panel (the old MemoryPanel

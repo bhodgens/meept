@@ -366,7 +366,8 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const InlineSpinner(size: 14),
+                  // ignore: prefer_const_constructors
+                  InlineSpinner(size: 14),
                   const SizedBox(width: 8),
                   Text(
                     'loading session aging settings...',

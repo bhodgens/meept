@@ -248,7 +248,8 @@ class ConnectionStatusButton extends ConsumerWidget {
           ),
           // Rate-limit absorb: visible only while a 429/busy response is
           // being retried in the background; clears itself on success.
-          const ReconnectingIndicator(),
+          // ignore: prefer_const_constructors
+          ReconnectingIndicator(),
         ],
       ),
     );

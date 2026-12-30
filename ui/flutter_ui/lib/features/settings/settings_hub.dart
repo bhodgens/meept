@@ -765,7 +765,8 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
             ),
             child: Row(
               children: [
-                const InlineSpinner(size: 11),
+                // ignore: prefer_const_constructors
+                InlineSpinner(size: 11),
                 const SizedBox(width: 8),
                 Text(
                   'loading saved settings...',
