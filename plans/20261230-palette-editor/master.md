@@ -219,8 +219,8 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-theme-runtime-tests | PENDING | 0 | |
-| 00T-dialog-settings-tests | PENDING | 0 | |
+| 00T-theme-runtime-tests | TESTS_VALIDATED | 1 | RED confirmed in worktree: undefined kPaletteRoles/PaletteSaveStatus/saveUserThemeVariant |
+| 00T-dialog-settings-tests | TESTS_VALIDATED | 1 | RED confirmed: dialog file missing (load error), method not found |
 | 01-theme-save-runtime | PENDING | 0 | |
 | 02-palette-editor-dialog | PENDING | 0 | |
 | 03-settings-entry | PENDING | 0 | |
