@@ -12,6 +12,7 @@ import '../../../theme/typography.dart';
 import '../../../widgets/loading.dart' show LoadingNote;
 import '../tools_dropdown.dart' show openToolFromMenu;
 import 'change_card.dart';
+import 'drawer_branches_tab.dart' show DrawerBranchesTabBody;
 import 'drawer_session_tab.dart' show DrawerSessionTabBody;
 import 'drawer_trace_tab.dart' show DrawerTraceTabBody;
 
@@ -21,10 +22,10 @@ const double kContextDrawerWidth = 340;
 
 /// Drawer tabs, in render order.
 ///
-/// Wave B (2026-12-26, session-consolidation owner ruling): the surface is
-/// the 5-tab consolidation shape — `session | plans | trace | tasks |
-/// changes`. `tools` folded away (the tools dropdown stays reachable from
-/// the rail/top bar).
+/// Wave B (2026-12-26, session-consolidation owner ruling): the surface
+/// started as the 5-tab consolidation shape — `session | plans | trace |
+/// tasks | changes`. `tools` folded away (the tools dropdown stays reachable
+/// from the rail/top bar).
 ///
 /// Owner ruling (302-tree-outline ship): the `tasks` tab is RETIRED. Tasks
 /// have exactly one surface — the full-width rail section
@@ -32,7 +33,11 @@ const double kContextDrawerWidth = 340;
 /// keeps four tabs: `session | plans | trace | changes`. Keeping a second
 /// mounted tasks pane in the drawer duplicated the tree/inspector and split
 /// ownership of the same providers.
-enum ContextTab { session, plans, trace, changes }
+///
+/// `branches` (2026-12-30) slots in where `tasks` used to sit — after
+/// `plans`, before `trace`: branches are project-scoped, so they belong next
+/// to the plan whose project they describe.
+enum ContextTab { session, plans, branches, trace, changes }
 
 /// Stable test handle for the drawer container.
 const Key kContextDrawerKey = ValueKey('context-drawer');
@@ -91,6 +96,10 @@ class ContextDrawer extends ConsumerWidget {
                   ContextTab.session => const DrawerSessionTabBody(),
                   // ignore: prefer_const_constructors
                   ContextTab.plans => _PlanBody(),
+                  // Palette-repaint law: this body reads CyberpunkColors.*, so
+                  // a const instance would freeze its colours.
+                  // ignore: prefer_const_constructors
+                  ContextTab.branches => DrawerBranchesTabBody(),
                   ContextTab.trace => const DrawerTraceTabBody(),
                   ContextTab.changes => const _ChangesBody(),
                 },
@@ -375,7 +384,6 @@ class _PlanBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = CyberpunkColors.active;
     final planState = ref.watch(planProvider);
-    final session = ref.watch(activeSessionProvider);
     final tasks = ref.watch(taskProvider).tasks;
 
     if (planState.isLoading) {
@@ -390,7 +398,9 @@ class _PlanBody extends ConsumerWidget {
       );
     }
 
-    final plan = _activePlan(planState.plans, session?.id);
+    // The selection is shared with the branches tab (one derivation, so the
+    // two panes can never describe different plans).
+    final plan = ref.watch(drawerActivePlanProvider);
     if (plan == null) {
       return Text('no active plan', style: _note(palette.textMuted));
     }
@@ -454,21 +464,10 @@ class _PlanBody extends ConsumerWidget {
   }
 }
 
-/// The plan the drawer describes: a live plan wins, then the newest
-/// session-bound plan, then the newest plan at all.
-Plan? _activePlan(List<Plan> plans, String? sessionId) {
-  if (plans.isEmpty) return null;
-  const live = {'executing', 'approved', 'pending_approval', 'completed'};
-  for (final plan in plans) {
-    if (live.contains(plan.state) && plan.phases.isNotEmpty) return plan;
-  }
-  if (sessionId != null && sessionId.isNotEmpty) {
-    for (final plan in plans) {
-      if (plan.sourceSession == sessionId) return plan;
-    }
-  }
-  return plans.first;
-}
+/// The plan the drawer describes (live plan first, then the session-bound
+/// plan, then the newest) now lives in `plan_provider.dart` as
+/// [activeDrawerPlan] / [drawerActivePlanProvider] — the branches tab reads
+/// the same selection.
 
 /// First phase that has not finished, else the last one.
 PlanPhase? _activePhase(Plan plan) {

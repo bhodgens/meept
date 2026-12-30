@@ -152,3 +152,32 @@ final planProvider = StateNotifierProvider<PlanNotifier, PlanState>((ref) {
   final ws = ref.watch(websocketProvider);
   return PlanNotifier(sdkClient: client, webSocketService: ws);
 });
+
+/// The plan the context drawer describes.
+///
+/// ONE derivation for every drawer tab that needs "the selected plan"
+/// (plans, branches): the drawer has no row-selection state of its own, so
+/// the selection is the [planProvider] roster narrowed by the active
+/// session. Extracted from the plans tab's local helper so the branches tab
+/// can never name a different plan than the pane above it.
+final drawerActivePlanProvider = Provider<Plan?>((ref) {
+  final plans = ref.watch(planProvider).plans;
+  final sessionId = ref.watch(activeSessionProvider)?.id;
+  return activeDrawerPlan(plans, sessionId);
+});
+
+/// The plan the drawer describes: a live plan wins, then the newest
+/// session-bound plan, then the newest plan at all.
+Plan? activeDrawerPlan(List<Plan> plans, String? sessionId) {
+  if (plans.isEmpty) return null;
+  const live = {'executing', 'approved', 'pending_approval', 'completed'};
+  for (final plan in plans) {
+    if (live.contains(plan.state) && plan.phases.isNotEmpty) return plan;
+  }
+  if (sessionId != null && sessionId.isNotEmpty) {
+    for (final plan in plans) {
+      if (plan.sourceSession == sessionId) return plan;
+    }
+  }
+  return plans.first;
+}
