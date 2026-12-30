@@ -1,0 +1,129 @@
+{
+  "_comment": "Surface -> test-file map for the GUI e2e coverage gate (test/e2e/surface_coverage_test.dart). This map is the ONLY place a surface's coverage is declared, and the gate fails when a live surface has no entry, an entry names a file that does not exist, an entry's file never mentions the surface, or an entry's route drifts from the code. Surfaces are enumerated from the app itself: every GuiSection.values member (key 'section:<enum name>') plus every tool panel the tools surface can open (key 'tool:<id>', from toolRoutePaths = kToolEntries + the rail-only 'settings'). 'files' are relative to ui/flutter_ui. A surface may list several files: the gate requires EVERY listed file to exist and to mention the surface (so a typo or a deleted test is caught, not tolerated). Routes are pinned against kSectionRoutes / toolRouteFor, so a surface that moves route fails here as well as in its own tests.",
+  "surfaces": {
+    "section:chat": {
+      "route": "/",
+      "files": [
+        "test/e2e/gui_conversation_test.dart",
+        "test/features/chat/chat_message_list_test.dart"
+      ]
+    },
+    "section:plans": {
+      "route": "/plans",
+      "files": ["test/features/plans/plans_surface_test.dart"]
+    },
+    "section:tasks": {
+      "route": "/tasks",
+      "files": ["test/features/tasks/tasks_section_test.dart"]
+    },
+    "section:agents": {
+      "route": "/agents",
+      "files": ["test/features/agents/agents_surface_test.dart"]
+    },
+    "section:overwatch": {
+      "route": "/overwatch",
+      "files": ["test/e2e/overwatch_shell_test.dart"]
+    },
+    "section:queue": {
+      "route": "/queue",
+      "files": ["test/features/queue/queue_tab_test.dart"]
+    },
+    "section:automations": {
+      "route": "/automations",
+      "files": [
+        "test/features/automations/automations_tab_test.dart",
+        "test/e2e/automations_list_test.dart"
+      ]
+    },
+    "tool:memory": {
+      "route": "/tools/memory",
+      "files": ["test/features/memory/memory_panel_test.dart"]
+    },
+    "tool:memory-review": {
+      "route": "/tools/memory-review",
+      "files": ["test/features/memory/memory_review_panel_test.dart"]
+    },
+    "tool:search": {
+      "route": "/tools/search",
+      "files": ["test/e2e/search_flow_test.dart"]
+    },
+    "tool:reflection": {
+      "route": "/tools/reflection",
+      "files": ["test/features/reflection/reflection_panel_test.dart"]
+    },
+    "tool:prompts": {
+      "route": "/tools/prompts",
+      "files": ["test/features/prompts/prompt_panel_test.dart"]
+    },
+    "tool:calendar": {
+      "route": "/tools/calendar",
+      "files": [
+        "test/features/calendar/calendar_panel_test.dart",
+        "test/e2e/surface_settings_misc_e2e_test.dart"
+      ]
+    },
+    "tool:changes": {
+      "route": "/tools/changes",
+      "files": ["test/features/changes/changes_panel_test.dart"]
+    },
+    "tool:branches": {
+      "route": "/tools/branches",
+      "files": ["test/features/projects/branches_panel_test.dart"]
+    },
+    "tool:skills": {
+      "route": "/tools/skills",
+      "files": ["test/features/skills/skill_panel_test.dart"]
+    },
+    "tool:metrics": {
+      "route": "/tools/metrics",
+      "files": [
+        "test/e2e/metrics_grades_flow_test.dart",
+        "test/e2e/surface_settings_misc_e2e_test.dart"
+      ]
+    },
+    "tool:voice": {
+      "route": "/tools/voice",
+      "files": ["test/e2e/surface_settings_misc_e2e_test.dart"]
+    },
+    "tool:users": {
+      "route": "/tools/users",
+      "files": ["test/features/settings/users_panel_test.dart"]
+    },
+    "tool:kanban": {
+      "route": "/kanban",
+      "files": [
+        "test/kanban/board_view_test.dart",
+        "test/kanban/kanban_nav_test.dart"
+      ]
+    },
+    "tool:settings": {
+      "route": "/settings",
+      "files": [
+        "test/features/settings/settings_hub_test.dart",
+        "test/e2e/surface_settings_misc_e2e_test.dart"
+      ]
+    }
+  },
+  "pending_parallel_e2e": {
+    "_comment": "Deeper e2e files being authored by the parallel e2e units. They cannot exist in this branch's worktree, so the gate treats an ABSENT pending file as a known, reported gap rather than a failure (the surfaces above already own real coverage at this HEAD). The moment one lands it MUST also be listed under 'surfaces' for each surface it covers, or the gate fails with the exact line to add - that keeps this list from rotting.",
+    "test/e2e/surface_chat_shell_e2e_test.dart": ["section:chat"],
+    "test/e2e/surface_plans_tasks_e2e_test.dart": [
+      "section:plans",
+      "section:tasks"
+    ],
+    "test/e2e/surface_agents_memory_e2e_test.dart": [
+      "section:agents",
+      "tool:memory"
+    ],
+    "test/e2e/surface_queue_kanban_e2e_test.dart": [
+      "section:queue",
+      "tool:kanban"
+    ],
+    "test/e2e/surface_settings_misc_e2e_test.dart": [
+      "tool:settings",
+      "tool:voice",
+      "tool:metrics",
+      "tool:calendar"
+    ]
+  }
+}

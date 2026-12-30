@@ -97,6 +97,164 @@
         "voice.local.enabled"
       ],
       "gui": true
+    },
+    "chat": {
+      "route": "/",
+      "surface": "sessions home (chat section; renamed 'sessions' in the UI by the 2026-12-26 wave B ruling, key stays 'c', route stays '/')",
+      "description": "session column + conversation pane: send a turn (submit), stream the turn's events over the WS relay, render the message list with markdown, find bar, verbosity chip and the pending-turn/progress indicators; the session column carries rename/archive/delete, run dots and needs-review pills, so the retired sessions TAB's capabilities live here",
+      "endpoints": [
+        "GET /api/v1/sessions",
+        "GET /api/v1/sessions/{id}/messages",
+        "POST /api/v1/chat/submit",
+        "GET /ws"
+      ],
+      "gui": true
+    },
+    "tasks": {
+      "route": "/tasks",
+      "surface": "tree-outline tasks section (302 surface, owner-decided replacement for the retired drawer Tasks tab)",
+      "description": "full-width plan tree + inspector: j/k move the selection, enter opens the inspector, +/- collapse the selected plan or expand all; the inspector shows the selected leaf's detail (status, gates, evidence)",
+      "gui": true
+    },
+    "agents": {
+      "route": "/agents",
+      "surface": "employees/agents section",
+      "description": "agent roster with live state, quota status, supervisor strip, facts and execution-run panels, eval runs and the new-employee dialog; j/k navigate, enter select",
+      "gui": true
+    },
+    "overwatch": {
+      "route": "/overwatch",
+      "surface": "project mission board",
+      "description": "board + mission panes + attention pane over the all-scope mission poll and the OW-C2 attention feed: per-mission progress/cost, attention items with resolve (rpc envelope dispatched through the bus/call bridge), budget-cap and cost-breakdown views",
+      "endpoints": [
+        "GET /api/v1/missions",
+        "GET /api/v1/projects/{id}/missions",
+        "GET /api/v1/attention",
+        "POST /api/v1/bus/call"
+      ],
+      "gui": true
+    },
+    "queue": {
+      "route": "/queue",
+      "surface": "queue section",
+      "description": "queue list + detail: pending/claimed work items with their state, the item detail pane and the list's keyboard navigation (j/k, enter)",
+      "gui": true
+    },
+    "automations": {
+      "route": "/automations",
+      "surface": "automations section (GUI-only rail entry, key 'a'; the TUI reaches the same scheduler plane through the tasks view's JOBS mode - see deviations 'sections:automations')",
+      "description": "scheduler job list + job detail: name, schedule, enabled state, last/next run and the run history; j/k navigate, enter opens, 'a' actions",
+      "gui": true
+    },
+    "memory": {
+      "route": "/tools/memory",
+      "surface": "memory tool panel (tools directory, group 'recall')",
+      "description": "episodic/task memory search and browse: query with category filter, result rows with provenance, and the memory review entry point",
+      "gui": true
+    },
+    "memory-review": {
+      "route": "/tools/memory-review",
+      "surface": "memory review tool panel (tools directory, group 'recall'; issue #355 gave it a route and a directory entry)",
+      "description": "queued auto-claim review: pending memory claims with their evidence, and per-claim apply or reject",
+      "gui": true
+    },
+    "search": {
+      "route": "/tools/search",
+      "surface": "global search tool panel (palette '/' and directory, group 'recall')",
+      "description": "one search box over sessions, messages, tasks, memories and plans with scope chips, keyword vs semantic mode, and result rows that jump to their session/message",
+      "endpoints": [
+        "POST /api/v1/search",
+        "POST /api/v1/search/semantic"
+      ],
+      "gui": true
+    },
+    "reflection": {
+      "route": "/tools/reflection",
+      "surface": "reflection tool panel (tools directory, group 'recall')",
+      "description": "proposal queue: each self-improvement proposal with its rationale, and apply or skip per proposal",
+      "gui": true
+    },
+    "prompts": {
+      "route": "/tools/prompts",
+      "surface": "prompt library tool panel (tools directory, group 'work')",
+      "description": "prompt list + detail: the library's prompts with their variables, the raw list view and the per-prompt detail/edit states",
+      "gui": true
+    },
+    "calendar": {
+      "route": "/tools/calendar",
+      "surface": "calendar tool panel (tools directory, group 'work')",
+      "description": "today's agenda with create-event dialog; a daemon that booted with calendar.enabled = false answers 503 'calendar service not available', which renders an explicit not-configured state (calendar-not-configured, no error banner, no retry affordance) instead of a transient 'daemon is busy' banner, and the 503 is not retried (branch fix/error-honesty-503)",
+      "endpoints": [
+        "GET /api/v1/calendar/today",
+        "POST /api/v1/calendar/events"
+      ],
+      "gui": true
+    },
+    "changes": {
+      "route": "/tools/changes",
+      "surface": "changes tool panel (tools directory, group 'work')",
+      "description": "pending changes with their diffs and the change journal: per-change accept/reject, the diff pane, and the journal's resolved history",
+      "endpoints": [
+        "GET /api/v1/sessions/{id}/pending-changes",
+        "POST /api/v1/pending-changes/{id}/accept",
+        "POST /api/v1/pending-changes/{id}/reject"
+      ],
+      "gui": true
+    },
+    "branches": {
+      "route": "/tools/branches",
+      "surface": "branches tool panel (tools directory, group 'work'; gated by the branches_enabled config key, default off)",
+      "description": "project branch list with the checked-out branch, ahead/behind and dirty state, plus checkout",
+      "gui": true
+    },
+    "skills": {
+      "route": "/tools/skills",
+      "surface": "skills tool panel (tools directory, group 'work')",
+      "description": "installed skill list and the selected skill's dynamic argument form, with the run/submit path",
+      "gui": true
+    },
+    "metrics": {
+      "route": "/tools/metrics",
+      "surface": "metrics tool panel (tools directory, group 'observe'; also renders as the compact sidebar strip)",
+      "description": "live snapshot tiles (active agents, queue depth, running/pending/total jobs, req/sec), usage totals, model and agent usage tables, review grades by model and by judge, and the model x category breakdown; a FAILED grades or breakdown fetch renders an explicit 'unavailable' note with the daemon's cause, never the factual claim 'no reviews recorded in this window' (bughunt E-8 / delta-audit D-6)",
+      "endpoints": [
+        "GET /api/v1/metrics/live",
+        "GET /api/v1/metrics/reviews?window=&group_by="
+      ],
+      "gui": true
+    },
+    "users": {
+      "route": "/tools/users",
+      "surface": "users awareness tool panel (tools directory, group 'observe'; issue #498/FQ-5 made it a directory entry, a route target and a panel)",
+      "description": "multi-user awareness: the known users with their status and identity scoping; read-only (management stays on the CLI)",
+      "gui": true
+    },
+    "kanban": {
+      "route": "/kanban",
+      "surface": "kanban board (palette 'b', directory group 'board'; a distinct route, not a /tools/* panel)",
+      "description": "work-item board: columns with WIP limits, cards with their assignee/state, tap-to-move, comment box, card detail sheet, timeline and takeover; mouse/touch-first (see deviations 'kanban:interaction-model')",
+      "endpoints": [
+        "GET /api/v1/board/list",
+        "GET /api/v1/column/list",
+        "GET /api/v1/card/list",
+        "POST /api/v1/card/move",
+        "POST /api/v1/card/comment",
+        "POST /api/v1/card/takeover"
+      ],
+      "gui": true
+    },
+    "settings": {
+      "route": "/settings",
+      "surface": "settings command hub (rail-only; deliberately NOT a tools directory entry)",
+      "description": "left section list + right topic-card pane: connection, appearance, chat, speech, notifications, keybindings (client.json5 via the shared client config store) and orchestrator, session aging, config files, users (daemon plane); every row and control carries a plain-words tooltip, configuration syntax stays hidden, a save bar appears only for unsaved edits, and a REFUSED write names the failure in a banner while keeping the attempted value on screen (no silent revert) - see deviations 'settings:command-hub'",
+      "endpoints": [
+        "GET /api/v1/config/client",
+        "PATCH /api/v1/config/client",
+        "GET /api/v1/config/main",
+        "POST /api/v1/config/main"
+      ],
+      "gui": true
     }
   }
 }
+
