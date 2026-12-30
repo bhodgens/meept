@@ -135,6 +135,9 @@ class _SurfaceStub {
   List<Map<String, dynamic>> queueJobs = [];
   Map<String, dynamic> queueStats = const {};
   List<Map<String, dynamic>> schedulerJobs = [];
+
+  /// Delivery receipts served by `GET /api/v1/scheduler/jobs/{id}/history`.
+  List<Map<String, dynamic>> schedulerHistory = [];
   Map<String, dynamic> intakeStatus = const {};
   List<Map<String, dynamic>> searchResults = [];
   String searchErr = '';
@@ -224,19 +227,27 @@ class _SurfaceStub {
       return _json(req, 200, {
         'success': true,
         'job_id': historyMatch.group(1),
-        'deliveries': const <Map<String, dynamic>>[],
+        'deliveries': schedulerHistory,
       });
     }
     final jobActionMatch = RegExp(
       r'^/api/v1/scheduler/jobs/([^/]+)/(run|pause|resume)$',
     ).firstMatch(path);
     if (req.method == 'POST' && jobActionMatch != null) {
-      if (jobActionMatch.group(2) == 'run') {
-        return _json(req, 200, {
-          'job_id': jobActionMatch.group(1),
-          ...runAnswer,
-        });
+      final jobId = jobActionMatch.group(1)!;
+      final verb = jobActionMatch.group(2);
+      if (verb == 'run') {
+        return _json(req, 200, {'job_id': jobId, ...runAnswer});
       }
+      // pause / resume mutate the served list, so the reload the surface
+      // issues afterwards reflects the new enabled state (the toggle and the
+      // pill-count assertions read the reload, not the RPC's reply).
+      schedulerJobs = [
+        for (final job in schedulerJobs)
+          job['id'] == jobId
+              ? <String, dynamic>{...job, 'enabled': verb == 'resume'}
+              : job,
+      ];
       return _json(req, 200, {'success': true});
     }
     final jobIdMatch = RegExp(
@@ -1109,44 +1120,64 @@ void main() {
   // AUTOMATIONS
   // =========================================================================
   group('automations surface', () {
-    surfaceTest('renders scheduler rules with schedule, pill and next run', (
-      tester,
-    ) async {
-      stub.schedulerJobs = [_dailyJob(), _pausedJob(), _endedJob()];
+    surfaceTest(
+      'renders the shared topbar, pills, every rule and its humanised schedule',
+      (tester) async {
+        stub.schedulerJobs = [_dailyJob(), _pausedJob(), _endedJob()];
 
-      await _pumpSurface(tester, stub, const AutomationsTab());
-      await _settle(
-        tester,
-        () => find.text('daily standup').evaluate().isNotEmpty,
-        reason: 'automation rows',
-      );
+        await _pumpSurface(tester, stub, const AutomationsTab());
+        await _settle(
+          tester,
+          () => find.text('daily standup').evaluate().isNotEmpty,
+          reason: 'automation rows',
+        );
 
-      expect(find.text('automations'), findsOneWidget);
-      // The default bucket is `enabled`: one recurring, un-ended rule.
-      expect(find.text('daily standup'), findsOneWidget);
-      expect(find.text('daily at 09:00'), findsOneWidget);
-      expect(
-        _automationRow('j-daily', find.text('enabled')),
-        findsOneWidget,
-        reason: 'the enabled rule carries its own status pill',
-      );
-      expect(find.textContaining('next run: 2026-12-'), findsOneWidget);
-      expect(
-        find.text('paused'),
-        findsOneWidget,
-        reason: 'only the filter chip spells "paused" here',
-      );
-      expect(find.text('nothing matches this filter'), findsNothing);
-      expect(find.textContaining('error:'), findsNothing);
+        // Topbar (shared kit): eyebrow, title, the three mockup pills.
+        expect(find.text('automations'), findsOneWidget);
+        expect(find.text('RAIL › AUTOMATIONS'), findsOneWidget);
+        // enabled / paused counts cover the live rules only (the ended
+        // one-shot is neither); next run is humanised, not a timestamp.
+        expect(_pillValue(tester, 'enabled'), '1');
+        expect(_pillValue(tester, 'paused'), '1');
+        expect(_pillValue(tester, 'next-run'), isNot('-'));
+        // The default chip is `all` (the mockup's strip), so every rule shows.
+        expect(find.text('daily standup'), findsOneWidget);
+        expect(find.text('weekly digest'), findsOneWidget);
+        expect(find.text('one shot reminder'), findsOneWidget);
+        // Humanised schedules (mockup vocabulary).
+        expect(find.text('daily at 09:00'), findsOneWidget);
+        expect(find.text('mon 08:00'), findsOneWidget);
+        expect(find.text('one-shot'), findsOneWidget);
+        // The state word rides the row (never colour-only): the ended rule
+        // spells `ended` in its next-run column, the live rule counts down.
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('automation-j-ended-next')),
+              )
+              .data,
+          'ended',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('automation-j-daily-next')),
+              )
+              .data,
+          matches(RegExp(r'^(in |\d+[smhd] ago)')),
+        );
+        expect(find.text('no automations match this filter'), findsNothing);
+        expect(find.textContaining('error:'), findsNothing);
 
-      // The list only knows what the wire gave it.
-      expect(
-        stub.count('/api/v1/scheduler/jobs'),
-        greaterThanOrEqualTo(1),
-        reason: 'the tab refreshes the scheduler list on mount',
-      );
-      expect(tester.takeException(), isNull);
-    });
+        // The list only knows what the wire gave it.
+        expect(
+          stub.count('/api/v1/scheduler/jobs'),
+          greaterThanOrEqualTo(1),
+          reason: 'the tab refreshes the scheduler list on mount',
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     surfaceTest('filter chips and the search field narrow the rules', (
       tester,
@@ -1160,7 +1191,8 @@ void main() {
         reason: 'automation rows',
       );
 
-      await tester.tap(find.byKey(const ValueKey('automation-filter-all')));
+      // Shared strip chips (`surface-chip-<id>`), not local ChoiceChips.
+      await tester.tap(find.byKey(const ValueKey('surface-chip-all')));
       await _settle(
         tester,
         () => find.text('one shot reminder').evaluate().isNotEmpty,
@@ -1170,27 +1202,27 @@ void main() {
       expect(find.text('weekly digest'), findsOneWidget);
       expect(find.text('one shot reminder'), findsOneWidget);
       expect(
-        _automationRow('j-ended', find.text('ended')),
+        _automationRow('j-ended', find.text('one shot reminder')),
         findsOneWidget,
-        reason: 'the ended rule carries its own status pill',
+        reason: 'the ended rule carries its own row',
       );
 
-      await tester.tap(find.byKey(const ValueKey('automation-filter-ended')));
+      await tester.tap(find.byKey(const ValueKey('surface-chip-ended')));
       await tester.pump();
       expect(find.text('one shot reminder'), findsOneWidget);
       expect(find.text('daily standup'), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('automation-filter-paused')));
+      await tester.tap(find.byKey(const ValueKey('surface-chip-paused')));
       await tester.pump();
       expect(find.text('weekly digest'), findsOneWidget);
       expect(find.text('one shot reminder'), findsNothing);
-      expect(find.text('weekly mon at 08:00'), findsOneWidget);
+      expect(find.text('mon 08:00'), findsOneWidget);
 
-      // dsh search rule: lowercase substring over name/tags/prompt.
-      await tester.tap(find.byKey(const ValueKey('automation-filter-all')));
+      // Search rule (mockup set: name / target / schedule).
+      await tester.tap(find.byKey(const ValueKey('surface-chip-all')));
       await tester.pump();
       await tester.enterText(
-        find.byKey(const ValueKey('automation-search')),
+        find.byKey(const ValueKey('surface-filter-search')),
         'standup',
       );
       await tester.pump();
@@ -1198,12 +1230,21 @@ void main() {
       expect(find.text('weekly digest'), findsNothing);
       expect(find.text('one shot reminder'), findsNothing);
 
+      // Target text reaches the search too (j-daily targets session sess-7).
       await tester.enterText(
-        find.byKey(const ValueKey('automation-search')),
+        find.byKey(const ValueKey('surface-filter-search')),
+        'sess-7',
+      );
+      await tester.pump();
+      expect(find.text('daily standup'), findsOneWidget);
+      expect(find.text('weekly digest'), findsNothing);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('surface-filter-search')),
         'no-such-rule',
       );
       await tester.pump();
-      expect(find.text('nothing matches this filter'), findsOneWidget);
+      expect(find.text('no automations match this filter'), findsOneWidget);
       expect(find.textContaining('no automations yet'), findsNothing);
       expect(tester.takeException(), isNull);
     });
@@ -1231,7 +1272,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('no automations yet'), findsNothing);
-      expect(find.text('nothing matches this filter'), findsNothing);
+      expect(find.text('no automations match this filter'), findsNothing);
 
       // ... and a retry that succeeds replaces the error with rows.
       stub.fail.remove('/api/v1/scheduler/jobs');
@@ -1263,14 +1304,16 @@ void main() {
         reason: 'automation row',
       );
 
+      // The shared kebab renders `⋯` (no icon): open it from its row key, then
+      // pick the shared menu item (`surface-menu-<id>`).
       await tester.tap(
         find.descendant(
           of: find.byKey(const ValueKey('automation-j-daily-actions')),
-          matching: find.byIcon(Icons.more_horiz),
+          matching: find.text('⋯'),
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('automation-j-daily-run')));
+      await tester.tap(find.byKey(const ValueKey('surface-menu-run')));
       await _settle(
         tester,
         () => find
@@ -1286,11 +1329,280 @@ void main() {
         reason: 'the row action must POST the run endpoint for THAT job id',
       );
       expect(
-        find.textContaining('run refused: floor ends in 4m'),
+        _automationRow('j-daily', find.textContaining('run refused')),
         findsOneWidget,
+        reason: 'the refusal is pinned on the row that owns the rule',
       );
       // The row survives the reload, still naming the rule.
       expect(find.text('daily standup'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    surfaceTest('the inline toggle flips enabled and updates the pill count', (
+      tester,
+    ) async {
+      stub.schedulerJobs = [_dailyJob(), _pausedJob(), _endedJob()];
+
+      await _pumpSurface(tester, stub, const AutomationsTab());
+      await _settle(
+        tester,
+        () => find.text('daily standup').evaluate().isNotEmpty,
+        reason: 'automation rows',
+      );
+      expect(_pillValue(tester, 'enabled'), '1');
+      expect(_pillValue(tester, 'paused'), '1');
+
+      await tester.tap(find.byKey(const ValueKey('automation-j-daily-toggle')));
+      // The reload is what carries the new state: settle on the pill count
+      // moving, not on the row simply still being there.
+      await _settle(
+        tester,
+        () => _pillValue(tester, 'enabled') == '0',
+        reason: 'the pause to land and the enabled pill to drop',
+      );
+
+      expect(
+        stub.count('/api/v1/scheduler/jobs/j-daily/pause', method: 'POST'),
+        1,
+        reason: 'the toggle must POST the pause endpoint for THAT job id',
+      );
+      expect(_pillValue(tester, 'paused'), '2');
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('automation-j-daily-next')))
+            .data,
+        'paused',
+        reason: 'the row says `paused` in words, not just by colour',
+      );
+
+      // Flip it back: resume, and the count returns.
+      await tester.tap(find.byKey(const ValueKey('automation-j-daily-toggle')));
+      await _settle(
+        tester,
+        () => _pillValue(tester, 'enabled') == '1',
+        reason: 'the resume to land and the pill to recover',
+      );
+      expect(
+        stub.count('/api/v1/scheduler/jobs/j-daily/resume', method: 'POST'),
+        1,
+      );
+      expect(_pillValue(tester, 'paused'), '1');
+      expect(tester.takeException(), isNull);
+    });
+
+    surfaceTest('row select retargets the detail pane', (tester) async {
+      stub.schedulerJobs = [_dailyJob(), _pausedJob(), _endedJob()];
+
+      await _pumpSurface(tester, stub, const AutomationsTab());
+      await _settle(
+        tester,
+        () => find.text('daily standup').evaluate().isNotEmpty,
+        reason: 'automation rows',
+      );
+
+      // Nothing selected on mount.
+      expect(find.text('select an automation'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('automation-j-daily')));
+      await _settle(
+        tester,
+        () => find
+            .byKey(const ValueKey('automation-detail-j-daily'))
+            .evaluate()
+            .isNotEmpty,
+        reason: 'the detail pane to follow the row',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('automation-detail-title')))
+            .data,
+        'daily standup',
+      );
+      // The RULE block reads the wire only.
+      expect(
+        (tester.widget<SelectableText>(
+          find.byKey(const ValueKey('automation-detail-rule-trigger')),
+        )).data,
+        'daily at 09:00',
+      );
+      expect(
+        (tester.widget<SelectableText>(
+          find.byKey(const ValueKey('automation-detail-rule-target')),
+        )).data,
+        'session sess-7',
+      );
+      expect(
+        (tester.widget<SelectableText>(
+          find.byKey(const ValueKey('automation-detail-rule-permissions')),
+        )).data,
+        'read-only',
+      );
+      // No retry-policy field exists on the scheduler wire: `-`, never a
+      // plausible invention.
+      expect(
+        (tester.widget<SelectableText>(
+          find.byKey(const ValueKey('automation-detail-rule-on failure')),
+        )).data,
+        '-',
+      );
+      // The history route the detail pane reads (settled on, because the page
+      // is issued in a post-frame callback and lands asynchronously).
+      await _settle(
+        tester,
+        () => stub.count('/api/v1/scheduler/jobs/j-daily/history') >= 1,
+        reason: 'the first history page for the selected rule',
+      );
+
+      await tester.tap(find.byKey(const ValueKey('automation-j-paused')));
+      await _settle(
+        tester,
+        () => find
+            .byKey(const ValueKey('automation-detail-j-paused'))
+            .evaluate()
+            .isNotEmpty,
+        reason: 'the detail pane to retarget',
+      );
+      expect(
+        find.byKey(const ValueKey('automation-detail-j-daily')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('automation-detail-title')))
+            .data,
+        'weekly digest',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    surfaceTest('the detail pane renders the recent records from the wire', (
+      tester,
+    ) async {
+      stub.schedulerJobs = [_dailyJob()];
+      // Receipts as the daemon writes them (internal/scheduler/receipts.go):
+      // scheduled_at / delivered_at / status / prompt / message_id.
+      stub.schedulerHistory = [
+        {
+          'message_id': 'msg-1',
+          'schedule_id': 'j-daily',
+          'scheduled_at': '2026-12-29T09:00:00-07:00',
+          'delivered_at': '2026-12-29T09:00:07-07:00',
+          'status': 'delivered',
+          'target_session_id': 'sess-7',
+          'prompt': 'post the standup summary',
+        },
+        {
+          'message_id': 'msg-2',
+          'schedule_id': 'j-daily',
+          'scheduled_at': '2026-12-29T08:00:00-07:00',
+          'status': 'in_flight',
+          'target_session_id': 'sess-7',
+          'prompt': 'post the standup summary',
+          'recovery_note': 'redelivered after crash',
+        },
+      ];
+
+      await _pumpSurface(tester, stub, const AutomationsTab());
+      await _settle(
+        tester,
+        () => find.text('daily standup').evaluate().isNotEmpty,
+        reason: 'automation rows',
+      );
+      await tester.tap(find.byKey(const ValueKey('automation-j-daily')));
+      await _settle(
+        tester,
+        () => find
+            .byKey(const ValueKey('automation-record-msg-2'))
+            .evaluate()
+            .isNotEmpty,
+        reason: 'the receipts page to render in the detail pane',
+      );
+
+      // Row 1: delivered -> the ok word, the 7s delivery latency, and the
+      // prompt's first line as the result.
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('automation-record-outcome-msg-1')),
+            )
+            .data,
+        'ok',
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('automation-detail-j-daily')),
+          matching: find.textContaining('7s'),
+        ),
+        findsOneWidget,
+        reason: 'the duration column is the delivery latency (7s here)',
+      );
+      expect(
+        find.text('post the standup summary'),
+        findsWidgets,
+        reason: 'the receipt prompt is the records result column',
+      );
+      // Row 2: in flight -> its word (never colour-only) + the recovery note.
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('automation-record-outcome-msg-2')),
+            )
+            .data,
+        'in flight',
+      );
+      expect(find.text('redelivered after crash'), findsOneWidget);
+      // The section says what its duration column really is.
+      expect(
+        find.byKey(const ValueKey('automation-records-note')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    surfaceTest('show all clears both the chip filter and the search text', (
+      tester,
+    ) async {
+      stub.schedulerJobs = [_dailyJob(), _pausedJob(), _endedJob()];
+
+      await _pumpSurface(tester, stub, const AutomationsTab());
+      await _settle(
+        tester,
+        () => find.text('daily standup').evaluate().isNotEmpty,
+        reason: 'automation rows',
+      );
+
+      // A chip FILTER plus a SEARCH that match nothing together.
+      await tester.tap(find.byKey(const ValueKey('surface-chip-paused')));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('surface-filter-search')),
+        'no-such-rule',
+      );
+      await tester.pump();
+      expect(find.text('no automations match this filter'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('surface-empty-escape')));
+      await _settle(
+        tester,
+        () => find.text('daily standup').evaluate().isNotEmpty,
+        reason: 'the escape to restore the rows',
+      );
+
+      // The search field is cleared, not just the chip...
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('surface-filter-search')),
+            )
+            .controller
+            ?.text,
+        isEmpty,
+        reason: 'show all clears the search field too',
+      );
+      // ...and every rule is back.
+      expect(find.text('weekly digest'), findsOneWidget);
+      expect(find.text('one shot reminder'), findsOneWidget);
+      expect(find.text('no automations match this filter'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

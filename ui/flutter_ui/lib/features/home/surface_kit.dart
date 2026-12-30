@@ -576,16 +576,23 @@ class SurfaceKebab extends StatelessWidget {
     required this.items,
     required this.onSelected,
     this.tooltip = 'more actions',
+    this.menuStateKey,
   });
 
   final List<SurfaceMenuItem> items;
   final ValueChanged<String> onSelected;
   final String tooltip;
 
+  /// Optional state key on the underlying [PopupMenuButton], so a surface can
+  /// open the SAME menu the pointer opens from a keyboard binding (the
+  /// automations `a actions` footer hint). Null for pointer-only kebabs.
+  final GlobalKey<PopupMenuButtonState<String>>? menuStateKey;
+
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
     return PopupMenuButton<String>(
+      key: menuStateKey,
       tooltip: tooltip,
       padding: EdgeInsets.zero,
       splashRadius: 12,

@@ -483,9 +483,7 @@ void main() {
         GuiSection.agents => find.text('activity'),
         GuiSection.overwatch => find.text('no projects on board'),
         GuiSection.queue => find.text('job queue'),
-        GuiSection.automations => find.byKey(
-          const ValueKey('automation-search'),
-        ),
+        GuiSection.automations => find.text('RAIL › AUTOMATIONS'),
       };
       // Waited, not just sampled: several sections fire their own daemon read
       // on mount and paint a loading note first.

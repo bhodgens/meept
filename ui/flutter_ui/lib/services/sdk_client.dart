@@ -1519,6 +1519,36 @@ class SdkApiClient {
     }
   }
 
+  /// `POST /api/v1/scheduler/jobs` -> the created job (`AddJobResponse`).
+  ///
+  /// The daemon's create path (`handleSchedulerAddJob` + `AddJobRequest`)
+  /// requires `name`, `schedule` and `type`; `agent_config.prompt` is
+  /// mandatory for `type: agent` and `shell_config` for `type: shell`. Today
+  /// the automations surface's `+ new automation` dialog only creates agent
+  /// jobs, so only that branch is exposed here.
+  Future<Map<String, dynamic>> addSchedulerJob({
+    required String name,
+    required String schedule,
+    required String prompt,
+    String type = 'agent',
+    bool enabled = true,
+  }) async {
+    try {
+      return await _post(
+        '/api/v1/scheduler/jobs',
+        body: {
+          'name': name,
+          'schedule': schedule,
+          'type': type,
+          'enabled': enabled,
+          if (type == 'agent') 'agent_config': {'prompt': prompt},
+        },
+      );
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
   /// `GET /api/v1/scheduler/jobs/{id}` -> `{job, config}` (C5 single GET).
   Future<Map<String, dynamic>> getSchedulerJob(String id) async {
     try {
