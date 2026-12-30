@@ -7,10 +7,13 @@
 // the variant through [saveUserThemeVariant] (C1) and pops the saved name.
 // No export textarea, no download button, no how-to panel.
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../providers/providers.dart';
+import '../../services/sdk_client.dart';
 import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 import '../../theme/contrast.dart';
@@ -51,27 +54,41 @@ final RegExp _hexRe = RegExp(r'^#[0-9a-fA-F]{6}$');
 /// Opens the modal palette editor seeded from [baseVariantName].
 ///
 /// Returns the saved variant name on save, null on cancel or Esc close.
+///
+/// [useDaemonThemes] selects the save path: true saves through the daemon
+/// (`POST /api/v1/themes`) and refreshes the registry from
+/// `GET /api/v1/themes`, false writes `~/.meept/theme.json5`. Defaults to
+/// [kIsWeb]; tests can pass it explicitly to exercise either path.
 Future<String?> showPaletteEditorDialog(
   BuildContext context, {
   required String baseVariantName,
+  bool? useDaemonThemes,
 }) {
   return showDialog<String>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _PaletteEditorDialog(baseVariantName: baseVariantName),
+    builder: (_) => _PaletteEditorDialog(
+      baseVariantName: baseVariantName,
+      useDaemonThemes: useDaemonThemes ?? kIsWeb,
+    ),
   );
 }
 
-class _PaletteEditorDialog extends StatefulWidget {
-  const _PaletteEditorDialog({required this.baseVariantName});
+class _PaletteEditorDialog extends ConsumerStatefulWidget {
+  const _PaletteEditorDialog({
+    required this.baseVariantName,
+    required this.useDaemonThemes,
+  });
 
   final String baseVariantName;
+  final bool useDaemonThemes;
 
   @override
-  State<_PaletteEditorDialog> createState() => _PaletteEditorDialogState();
+  ConsumerState<_PaletteEditorDialog> createState() =>
+      _PaletteEditorDialogState();
 }
 
-class _PaletteEditorDialogState extends State<_PaletteEditorDialog> {
+class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
   late final TextEditingController _nameController;
   final Map<String, TextEditingController> _hexControllers = {};
   final Map<String, GlobalKey> _rowKeys = {};
@@ -119,7 +136,7 @@ class _PaletteEditorDialogState extends State<_PaletteEditorDialog> {
   bool get _allHexValid =>
       kPaletteRoles.every((role) => _hexRe.hasMatch(_values[role] ?? ''));
 
-  bool get _canSave => !kIsWeb && _nameValid && _allHexValid && !_saving;
+  bool get _canSave => _nameValid && _allHexValid && !_saving;
 
   int get _dirtyCount {
     var count = 0;
@@ -172,14 +189,37 @@ class _PaletteEditorDialogState extends State<_PaletteEditorDialog> {
 
   Future<void> _save() async {
     final name = _nameController.text.trim();
+    final roles = {for (final role in kPaletteRoles) role: _values[role]!};
     setState(() {
       _saving = true;
       _error = null;
     });
-    final status = await saveUserThemeVariant(
-      name: name,
-      roles: {for (final role in kPaletteRoles) role: _values[role]!},
-    );
+    if (widget.useDaemonThemes) {
+      try {
+        final client = ref.read(sdkClientProvider);
+        await client.saveUserTheme(name: name, roles: roles);
+        try {
+          final themes = await client.listUserThemes();
+          mergeUserVariants(themes);
+        } catch (e) {
+          // The save already succeeded; refresh the registry from the local
+          // values so the saved variant resolves even if the list call fails.
+          debugPrint('[theme] refresh after daemon save failed: $e');
+          mergeUserVariants({name: roles});
+        }
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _saving = false;
+          _error = e is SdkApiException ? e.message : 'could not save theme';
+        });
+        return;
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop(name);
+      return;
+    }
+    final status = await saveUserThemeVariant(name: name, roles: roles);
     if (!mounted) return;
     if (status == PaletteSaveStatus.saved) {
       Navigator.of(context).pop(name);
@@ -249,7 +289,6 @@ class _PaletteEditorDialogState extends State<_PaletteEditorDialog> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _header(p),
-                      if (kIsWeb) _webNotice(p),
                       const SizedBox(height: 8),
                       Expanded(
                         child: Row(
@@ -316,22 +355,6 @@ class _PaletteEditorDialogState extends State<_PaletteEditorDialog> {
           style: TextStyle(fontSize: 11, color: p.textMuted),
         ),
       ],
-    );
-  }
-
-  Widget _webNotice(AppPalette p) {
-    return Container(
-      key: const ValueKey('palette-editor-web-notice'),
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: p.surfaceAlt,
-        border: Border.all(color: p.warning),
-      ),
-      child: Text(
-        'palette editing is read-only on web - saving needs the desktop app',
-        style: TextStyle(fontSize: 11, color: p.warning),
-      ),
     );
   }
 

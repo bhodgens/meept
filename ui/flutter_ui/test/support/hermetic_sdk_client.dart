@@ -565,6 +565,17 @@ class HermeticSdkClient extends SdkApiClient {
     bool includeLineage = false,
   }) async => const <Map<String, dynamic>>[];
 
+  /// In-memory store of user palette variants saved through
+  /// [saveUserTheme]; subclasses can pre-seed it to test the web palette
+  /// sync and read it after a save to assert what landed.
+  final Map<String, Map<String, String>> userThemes = {};
+
+  @override
+  Future<Map<String, Map<String, String>>> listUserThemes() async => {
+    for (final entry in userThemes.entries)
+      entry.key: Map<String, String>.of(entry.value),
+  };
+
   @override
   Future<Map<String, dynamic>> markResolved({
     required String predictionId,
@@ -729,6 +740,14 @@ class HermeticSdkClient extends SdkApiClient {
   Future<Map<String, dynamic>> saveOrchestratorConfig(
     Map<String, dynamic> oc,
   ) async => const <String, dynamic>{};
+
+  @override
+  Future<void> saveUserTheme({
+    required String name,
+    required Map<String, String> roles,
+  }) async {
+    userThemes[name] = Map<String, String>.of(roles);
+  }
 
   @override
   Future<Map<String, dynamic>> sealTask(String id) async =>

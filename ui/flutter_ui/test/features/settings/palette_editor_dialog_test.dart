@@ -24,6 +24,7 @@ import 'package:meept_ui/features/settings/palette_editor_dialog.dart';
 import 'package:meept_ui/features/settings/settings_client_sections.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/providers/providers.dart';
+import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/theme/tokens_data.dart';
 import 'package:meept_ui/theme/user_tokens.dart';
 import '../../support/hermetic_sdk_client.dart';
@@ -31,6 +32,17 @@ import '../../support/hermetic_sdk_client.dart';
 /// The 19 frozen palette roles in tokens.json5 order (C1), derived from the
 /// built-in mirror so the list tracks the frozen role set.
 final List<String> _roles = kTokensData['meept']!.keys.toList();
+
+/// Hermetic client whose daemon save always rejects with a 400 envelope.
+class _RejectingThemeClient extends HermeticSdkClient {
+  @override
+  Future<void> saveUserTheme({
+    required String name,
+    required Map<String, String> roles,
+  }) async {
+    throw SdkApiException(message: 'name rejected by daemon', statusCode: 400);
+  }
+}
 
 /// Stub client copied from test/features/settings/settings_client_sections_test.dart:
 /// serves a JSON5 client config, records every PATCH and applies the
@@ -108,9 +120,15 @@ class _StubConfigClient extends HermeticSdkClient {
 
 /// Pumps a bare MaterialApp with a button that opens the palette editor
 /// dialog for [baseVariantName], then taps it so the dialog is on screen.
+///
+/// [useDaemonThemes] is forwarded to [showPaletteEditorDialog] so tests can
+/// exercise the daemon-backed save path on the VM; [sdkClient] overrides
+/// [sdkClientProvider] for that path.
 Future<void> _openDialog(
   WidgetTester tester, {
   required String baseVariantName,
+  bool? useDaemonThemes,
+  SdkApiClient? sdkClient,
 }) async {
   tester.view.physicalSize = const Size(1400, 1200);
   tester.view.devicePixelRatio = 1.0;
@@ -118,6 +136,9 @@ Future<void> _openDialog(
 
   await tester.pumpWidget(
     ProviderScope(
+      overrides: [
+        if (sdkClient != null) sdkClientProvider.overrideWithValue(sdkClient),
+      ],
       child: MaterialApp(
         home: Scaffold(
           body: Builder(
@@ -127,6 +148,7 @@ Future<void> _openDialog(
                 onPressed: () => showPaletteEditorDialog(
                   context,
                   baseVariantName: baseVariantName,
+                  useDaemonThemes: useDaemonThemes,
                 ),
                 child: const Text('open'),
               ),
@@ -304,5 +326,55 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('palette-editor-dialog')), findsOneWidget);
+  });
+
+  // Web save path: saves through the daemon client and refreshes the registry.
+  testWidgets('daemon save path calls saveUserTheme, merges, and pops', (
+    tester,
+  ) async {
+    final client = HermeticSdkClient();
+    await _openDialog(
+      tester,
+      baseVariantName: 'meept',
+      useDaemonThemes: true,
+      sdkClient: client,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('palette-editor-name')),
+      'my-web-theme',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('palette-editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('palette-editor-dialog')), findsNothing);
+    expect(client.userThemes.containsKey('my-web-theme'), isTrue);
+    expect(client.userThemes['my-web-theme'], kTokensData['meept']);
+    expect(mergedTokensData.containsKey('my-web-theme'), isTrue);
+  });
+
+  // Daemon rejection: inline error, dialog stays open, no pop.
+  testWidgets('daemon save rejection shows inline error and stays open', (
+    tester,
+  ) async {
+    await _openDialog(
+      tester,
+      baseVariantName: 'meept',
+      useDaemonThemes: true,
+      sdkClient: _RejectingThemeClient(),
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('palette-editor-name')),
+      'my-web-theme',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('palette-editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('palette-editor-dialog')), findsOneWidget);
+    expect(find.textContaining('name rejected by daemon'), findsOneWidget);
+    expect(mergedTokensData.containsKey('my-web-theme'), isFalse);
   });
 }

@@ -772,6 +772,16 @@ class _InertBackdropSdkClient extends SdkApiClient {
     int limit = 50,
     int offset = 0,
   }) async => {'auto_claims': const [], 'total': 0};
+
+  @override
+  Future<Map<String, Map<String, String>>> listUserThemes() async =>
+      const <String, Map<String, String>>{};
+
+  @override
+  Future<void> saveUserTheme({
+    required String name,
+    required Map<String, String> roles,
+  }) async {}
 }
 
 /// Users awareness panel mounted behind the shared tool-panel chrome

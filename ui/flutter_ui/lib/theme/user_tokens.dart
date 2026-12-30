@@ -215,6 +215,72 @@ Future<void> loadUserTokens(String dir) async {
   _merged = merged;
 }
 
+/// Merge [variants] into [mergedTokensData] with the same validation rules
+/// as [loadUserTokens]: variant name regex, exactly the 19 frozen roles and
+/// `#RRGGBB` hex values. Valid variants replace an existing entry of the same
+/// name; invalid variants are skipped with a debugPrint. Never throws and
+/// never clears the built-ins or previously merged variants (used by the web
+/// registry sync, which folds `/api/v1/themes` into the registry).
+void mergeUserVariants(Map<String, Map<String, String>> variants) {
+  try {
+    final merged = Map<String, Map<String, String>>.of(_merged);
+    for (final entry in variants.entries) {
+      final name = entry.key;
+      if (!_variantNameRe.hasMatch(name)) {
+        debugPrint(
+          '[theme] daemon variant "$name" rejected: name violates '
+          '^[a-z0-9][a-z0-9-]{0,31}\$ — skipped',
+        );
+        continue;
+      }
+      final roles = entry.value;
+      if (roles.length != _frozenRoles.length ||
+          !roles.keys.every(_frozenRoles.contains)) {
+        debugPrint(
+          '[theme] daemon variant "$name" skipped: role set must be '
+          'exactly the ${_frozenRoles.length} frozen roles',
+        );
+        continue;
+      }
+      final hexes = <String, String>{};
+      String? badRole;
+      for (final role in roles.entries) {
+        final value = role.value;
+        if (!_hexValueRe.hasMatch(value)) {
+          badRole = role.key;
+          break;
+        }
+        hexes[role.key] = value;
+      }
+      if (badRole != null) {
+        debugPrint(
+          '[theme] daemon variant "$name" skipped: role "$badRole" is '
+          'not a #RRGGBB hex',
+        );
+        continue;
+      }
+      final issues = contrastViolations(hexes);
+      if (issues.isNotEmpty) {
+        debugPrint(
+          '[theme] daemon variant "$name" has low-contrast pairs (merged '
+          'anyway per C6; contrast is advisory): '
+          '${issues.map((v) => v.toString()).join(', ')}',
+        );
+      }
+      if (kTokensData.containsKey(name)) {
+        debugPrint(
+          '[theme] daemon variant "$name" overrides the built-in palette '
+          'of the same name',
+        );
+      }
+      merged[name] = hexes;
+    }
+    _merged = merged;
+  } catch (e) {
+    debugPrint('[theme] mergeUserVariants failed: $e');
+  }
+}
+
 /// Remove `//` line comments outside JSON string literals. String-aware:
 /// a `//` inside a quoted value (e.g. a variant name "u//rl") is data, not
 /// a comment, and must survive verbatim so hex values are never corrupted.

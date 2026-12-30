@@ -674,8 +674,6 @@ class _PaletteEditorOpenRow extends ConsumerWidget {
   static const String _help =
       'opens the palette editor. change the colour roles, give the variant '
       'a name and save it to your theme file';
-  static const String _webHint =
-      'palette editing is available in the desktop app';
 
   Future<void> _open(BuildContext context, WidgetRef ref) async {
     final current = ref.read(paletteProvider).name;
@@ -703,12 +701,10 @@ class _PaletteEditorOpenRow extends ConsumerWidget {
     return SettingsRow(
       label: 'edit palette',
       help: _help,
-      hint: kIsWeb
-          ? _webHint
-          : 'open the palette editor for the current variant',
+      hint: 'open the palette editor for the current variant',
       trailing: OutlinedButton(
         key: const ValueKey('palette-editor-open'),
-        onPressed: kIsWeb ? null : () => _open(context, ref),
+        onPressed: () => _open(context, ref),
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(120, 44),
           foregroundColor: palette.textPrimary,

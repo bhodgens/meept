@@ -2626,6 +2626,53 @@ class SdkApiClient {
     return _put('/api/v1/config/orchestrator', body: oc);
   }
 
+  // ===== Themes =====
+
+  /// GET /api/v1/themes — user palette variants saved on the daemon.
+  ///
+  /// Response shape: `{"themes": {"<variant>": {"<role>": "#RRGGBB", ...}}}`.
+  /// Malformed entries (non-map role maps, non-string role names or values,
+  /// empty variant names) are dropped; an absent `themes` key returns `{}`.
+  Future<Map<String, Map<String, String>>> listUserThemes() async {
+    final raw = await _get('/api/v1/themes');
+    final themes = raw['themes'];
+    if (themes is! Map) return <String, Map<String, String>>{};
+    final out = <String, Map<String, String>>{};
+    for (final entry in themes.entries) {
+      final name = entry.key;
+      final value = entry.value;
+      if (name is! String || name.isEmpty || value is! Map) continue;
+      final roles = <String, String>{};
+      var valid = true;
+      for (final role in value.entries) {
+        final roleKey = role.key;
+        final hex = role.value;
+        if (roleKey is! String || hex is! String) {
+          valid = false;
+          break;
+        }
+        roles[roleKey] = hex;
+      }
+      if (valid) out[name] = roles;
+    }
+    return out;
+  }
+
+  /// POST /api/v1/themes — save a user palette variant on the daemon.
+  ///
+  /// Body: `{"name": "<variant>", "roles": {"<role>": "#RRGGBB", ...}}`.
+  /// A 400 validation error surfaces as an [SdkApiException] carrying the
+  /// daemon's error message (via [_handleError]).
+  Future<void> saveUserTheme({
+    required String name,
+    required Map<String, String> roles,
+  }) async {
+    await _post(
+      '/api/v1/themes',
+      body: <String, dynamic>{'name': name, 'roles': roles},
+    );
+  }
+
   // ===== Terminal =====
 
   Future<sdk.CommandHistory?> getTerminalHistory() async {

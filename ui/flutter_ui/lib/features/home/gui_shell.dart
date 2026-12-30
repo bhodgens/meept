@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,7 +13,11 @@ import '../../providers/automation_provider.dart' show automationProvider;
 import '../../providers/providers.dart';
 import '../../providers/status_message_provider.dart';
 import '../../providers/tool_exit_guard.dart';
+import '../../services/storage_service.dart';
 import '../../theme/colors.dart';
+import '../../theme/palette_provider.dart';
+import '../../theme/theme_registry_sync.dart';
+import '../../theme/user_tokens.dart';
 import '../../widgets/background_image.dart';
 import '../../widgets/command_palette.dart' show CommandPalette;
 
@@ -189,6 +194,11 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   @override
   void initState() {
     super.initState();
+    // Web: fold user themes saved in the daemon into the palette registry so
+    // saved variants resolve and appear in the palette dropdown. Best-effort:
+    // the fetch never blocks the shell (the daemon may not be reachable yet)
+    // and failures are swallowed inside syncUserThemesFromDaemon.
+    if (kIsWeb) unawaited(_syncWebUserThemes());
     _leaderController = LeaderKeyController();
     _leaderController.onTabSelected = _onSectionIndex;
     _leaderController.onShowCommandPalette = _openCommandPalette;
@@ -222,6 +232,32 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     _leaderController.dispose();
     _drawerFocusNode.dispose();
     super.dispose();
+  }
+
+  /// Web only: pull user themes from the daemon and publish them to the
+  /// registry. After merging, bump [paletteRevisionProvider] and re-apply the
+  /// current theme name through [activatePaletteName] so an active user theme
+  /// paints immediately. The stored ui theme wins when it names a variant
+  /// that only became resolvable after the merge (cold start on web with a
+  /// saved user theme: startup resolution fell back to the default before the
+  /// daemon was queried).
+  Future<void> _syncWebUserThemes() async {
+    await syncUserThemesFromDaemon(
+      ref.read(sdkClientProvider),
+      onMerged: () {
+        if (!mounted) return;
+        ref.read(paletteRevisionProvider.notifier).state++;
+        final current = ref.read(themeNameProvider);
+        final stored = StorageService.instance.getUiTheme();
+        final desired = stored != null && mergedTokensData.containsKey(stored)
+            ? stored
+            : current;
+        activatePaletteName(
+          desired,
+          setThemeName: (n) => ref.read(themeNameProvider.notifier).state = n,
+        );
+      },
+    );
   }
 
   /// When the active session changes (session-pane pick, keyboard selection,

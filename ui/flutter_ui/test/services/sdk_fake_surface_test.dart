@@ -251,6 +251,9 @@ void main() {
         final probe = <String, Future<void> Function()>{
           'listSessions': () => client.listSessions(),
           'listCollections': () => client.listCollections(),
+          'listUserThemes': () async {
+            await client.listUserThemes();
+          },
           'listTasks': () => client.listTasks(),
           'listPlans': () => client.listPlans(),
           'listPlansBySession': () => client.listPlansBySession('s'),

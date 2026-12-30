@@ -1724,6 +1724,10 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/config/agents/{id}", s.handleSaveAgent)
 	mux.HandleFunc("DELETE /api/v1/config/agents/{id}", s.handleDeleteAgent)
 
+	// Theme endpoints (user variants in <MEEPT_HOME>/theme.json5)
+	mux.HandleFunc("GET /api/v1/themes", s.handleThemesGet)
+	mux.HandleFunc("POST /api/v1/themes", s.handleThemesPost)
+
 	// Daemon control
 	mux.HandleFunc("GET /api/v1/daemon/status", s.handleDaemonStatus)
 	mux.HandleFunc("POST /api/v1/daemon/restart", s.handleDaemonRestart)
