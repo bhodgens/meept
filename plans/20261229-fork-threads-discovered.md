@@ -40,6 +40,7 @@ Filed 2026-12-30:
 - D1 -> https://github.com/bhodgens/meept/issues/543
 - D2 -> https://github.com/bhodgens/meept/issues/544
 - D3 -> https://github.com/bhodgens/meept/issues/545
+- D4 (vestigial `-thread-` queue-key suffix matching; filed after S3) -> https://github.com/bhodgens/meept/issues/546
 
 Reference commands (already run):
 

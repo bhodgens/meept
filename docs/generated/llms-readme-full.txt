@@ -37,7 +37,6 @@ Source: https://github.com/bhodgens/meept
   - Security Architecture
   - Sessions
   - Skills
-  - Thread-Based Context Partitioning
   - Token Caching
   - Tools
 - Configuration
@@ -8067,11 +8066,11 @@ Meept separates the two.
 ```
 Session (session-abc)                  backend state (keyed by session id)
   ├─→ message tree (branchable)         plan store: phases / steps / tasks
-  ├─→ threads (topic partitions)        goal store: mandates, gates
-  ├─→ LeafMessageID (live path)         delegate registry: child agents
-  ├─→ ProjectID / WorktreePath          park/queue: suspended turns
-  ├─→ GoalID / EmployeeID               budget + evidence: per-turn accounting
-  └─→ ConversationID                    LLM session affinity + teardown snapshot
+  ├─→ LeafMessageID (live path)         goal store: mandates, gates
+  ├─→ ProjectID / WorktreePath          delegate registry: child agents
+  ├─→ GoalID / EmployeeID               park/queue: suspended turns
+  └─→ ConversationID                    budget + evidence: per-turn accounting
+                                        LLM session affinity + teardown snapshot
 ```
 
 The orchestration shape is a tree, but the tree nodes are plan steps and
@@ -8087,10 +8086,6 @@ alternate histories. `session.LeafMessageID` names the live path.
 (`internal/session/tree.go`) flattens that path into LLM messages, injecting
 `[Compacted Context]` entries for compacted spans and `[Branch Summary]`
 entries for abandoned sibling branches.
-
-Threads (`internal/session/thread.go`) are a coarser partition inside a
-session: topic-labeled sub-conversations, each with its own conversation ID
-and summary. Exactly one thread is active per session.
 
 ### The work tree
 
@@ -8124,7 +8119,7 @@ turn and routes it: chat, plan, delegate, tool, or park.
 | Subagent output as chat paste | Child context bleeds into parent; no depth control | Children get their own conversation ID; depth cap; async settlement |
 | "Which plan is this window working on?" lost on resume | User must track plan-to-session mapping by hand | Session carries `GoalID`, `EmployeeID`, `ProjectID`, `WorktreePath` |
 | Client disconnect kills the run | Work in progress is lost | Daemon owns the session; clients reattach |
-| Branching via git-like conversation fork only | Heavyweight for simple topic switches | Threads for topic isolation; branches kept but disabled by default |
+| Topic switch needs a fresh conversation | One transcript mixes unrelated topics; a plain new session loses the prior context | `meept session fork <message-id>` forks the session at any message into its own session |
 
 ## Session identity
 
@@ -8150,7 +8145,6 @@ quiet period.
 - `internal/session/session.go` - Session struct
 - `internal/session/store.go` - message/branch/tree store interface
 - `internal/session/tree.go` - AssembleBranch
-- `internal/session/thread.go` - threads
 - `internal/session/branch.go` - branch navigation (disabled by default)
 - `internal/session/working_dir.go` - per-session workdir precedence
 - `internal/session/AGENTS.md` - lifecycle hooks and idle reaper
@@ -8250,286 +8244,6 @@ The agent detects the trigger keyword or explicit `/skill-name` invocation and l
 ```
 
 See [Skill System](../workflows/skills.md) for the full feature specification.
-
----
-
-## Thread-Based Context Partitioning
-
-> Source: `concepts/threads.md`
-
-## Overview
-
-Threads provide isolated conversation contexts within a session, preventing context bloat when conversations switch between unrelated topics.
-
-## Problem
-
-Without threads, all agents operating on a `conversationID` share the SAME `Conversation` object containing the full message history. This causes:
-
-- Context pollution when switching from work → lunch → work
-- Increased token usage (models read irrelevant history)
-- Confused agents seeing unrelated prior conversations
-
-## Solution
-
-Each thread has its own `Conversation` object, isolating messages by topic:
-
-```
-Session (session-abc)
-  ├─→ Thread "work" (conv-work-001)
-  │   └─→ Messages: ["Build API", "Fix bug", "Deploy"]
-  ├─→ Thread "food" (conv-food-001)
-  │   └─→ Messages: ["Lunch ideas", "Recipe for pasta"]
-  └─→ Thread "personal" (conv-personal-001)
-      └─→ Messages: ["Weekend plans"]
-```
-
-## How It Works
-
-### 1. Topic Detection
-
-When a user sends a message, the `TopicDetector` analyzes input:
-
-```go
-input := "I need to fix this database bug"
-topic := detector.Detect(input)  // Returns: "code"
-threadID := fmt.Sprintf("thread-code-%s", sessionID[len(sessionID)-4:])
-```
-
-Keyword categories (configurable):
-- `work`: task, feature, bug, code, build, deploy, api
-- `code`: debug, error, panic, compile, test
-- `food`: lunch, dinner, food, eat, recipe, restaurant
-- `personal`: weekend, vacation, hobby, shopping
-- `general`: default fallback
-
-### 2. Thread Routing
-
-The `ThreadRouter` maps topics to conversation IDs:
-
-```go
-conversationID, err := router.GetThreadConversationID(ctx, sessionID, input)
-// Returns: "conv-code-001" for code topic
-```
-
-### 3. Cross-Thread Summary Injection
-
-When switching threads, inactive thread summaries provide context:
-
-```
-[Context from work thread]: API endpoint debugging, fixed connection pool bug
-[Context from food thread]: Italian restaurant recommendations
-```
-
-## CLI Usage
-
-```bash
-# Create new thread
-meept thread new "work"
-
-# List threads
-meept thread list
-
-# Switch thread
-meept thread switch thread-work-001
-
-# Show current thread
-meept thread current
-```
-
-## TUI Usage
-
-- Press `T` to show thread list
-- Use `←/→` or `h/l` to navigate
-- Press `enter` to switch
-
-## Configuration
-
-```json5
-{
-  session: {
-    // Thread feature: enabled by default (context isolation)
-    threads_enabled: true,
-    min_messages_for_summary: 5,  // Cross-thread summary injection threshold
-
-    // Branch feature: legacy, disabled by default; superseded by threads
-    // Enable only if you need git-like conversation forking
-    branching: false,
-    branch_summary_threshold: 5,
-  }
-}
-```
-
-## Threads vs. Branches
-
-| Feature | Threads | Branches |
-|---------|---------|----------|
-| Purpose | Topic isolation | Alternative histories |
-| Analogy | Browser tabs | Git branches |
-| Default | Enabled | Disabled |
-| Use case | Work vs. lunch vs. weekend | "What if I tried X?" |
-
-## Implementation Details
-
-### Database Schema
-
-```sql
-CREATE TABLE IF NOT EXISTS session_threads (
-    id              TEXT PRIMARY KEY,
-    session_id      TEXT REFERENCES sessions(id),
-    topic_label     TEXT DEFAULT 'general',
-    conversation_id TEXT NOT NULL,
-    created_at      TEXT NOT NULL,
-    last_activity   TEXT NOT NULL,
-    summary         TEXT,
-    is_active       INTEGER DEFAULT 0
-);
-
-CREATE INDEX idx_session_threads_session ON session_threads(session_id);
-CREATE INDEX idx_session_threads_active ON session_threads(session_id, is_active);
-```
-
-### Thread id shape and the resolve fail-safe contract
-
-A thread's conversation id is the session's conversation id with the thread id
-appended: `<base conv id>-thread-<slug>-<hex>`. That composite id is NOT a key
-the session store indexes, so anything that has to get from such an id back to
-its owning session goes through
-`session.ResolveThreadConversationID`
-(`internal/session/thread_resolve.go`).
-
-**The unwrap is fail-safe, and that is load-bearing.** It runs only after two
-DIRECT lookups (by conversation id, then by session primary id) have missed,
-and it trims at the LAST `-thread-` before re-looking the base. So:
-
-- An id that merely CONTAINS `-thread-` can never shadow a real session — the
-  direct lookups already had their chance.
-- A false trigger (a base that is not a real conversation id) resolves to
-  `nil` — a clean miss, **never** a wrong-session binding.
-- The residual cost is a LOST binding, not a mis-binding: callers degrade the
-  way they do for any unknown id (e.g. a step job with no session working dir).
-
-**Mint paths must slug-sanitize.** Because the unwrap keys on `-thread-`, every
-thread-id mint site runs the topic label through `session.ThreadSlug` first, so
-the separator — plus `.`, `/` and every other non-alphanumeric rune — cannot
-appear in a thread id. Mint sites: `session.CreateThreadInSession`,
-`services.CreateThread` (`internal/services/thread_service.go`), and
-`TopicDetector.GenerateThreadID` (`internal/agent/topic_detector.go`). A label
-reaching any of those unsanitized is a latent lost-binding even though it cannot
-mis-bind. Display code must render `thread.TopicLabel`, never the slug — the
-slug is lossy by design.
-
-### Key Files
-
-| File | Purpose |
-|------|---------|
-| `internal/session/thread.go` | Thread struct, ThreadRouter |
-| `internal/session/thread_store.go` | Thread CRUD interface |
-| `internal/session/thread_resolve.go` | Thread-id → owning-session unwrap, `ThreadSlug` |
-| `internal/session/thread_summary.go` | Cross-thread summary injection |
-| `internal/session/thread_migration.go` | Schema migration |
-| `internal/agent/topic_detector.go` | Keyword-based topic detection, thread-id minting |
-| `cmd/meept/thread.go` | CLI commands |
-| `internal/tui/thread_indicator.go` | TUI thread display |
-
-## Migration Path for Existing Sessions
-
-### Option A: Silent Migration (Recommended)
-
-Existing sessions continue using single conversation ID. Threads are created on-demand when new messages arrive:
-
-```go
-// First message after upgrade
-session := store.Get(sessionID)
-if session.ConversationID != "" && session.Threads == nil {
-    // Migrate: create "general" thread with existing conversation
-    session.Threads = map[string]*Thread{
-        "thread-general-xxxx": {
-            ID:             "thread-general-xxxx",
-            TopicLabel:     "general",
-            ConversationID: session.ConversationID,
-            CreatedAt:      session.CreatedAt,
-            IsActive:       true,
-        },
-    }
-    session.ActiveThreadID = "thread-general-xxxx"
-}
-```
-
-### Option B: Manual Thread Creation
-
-Users manually create threads for existing sessions via CLI:
-```bash
-meept thread new "general"  # Creates first thread
-```
-
-## API Reference
-
-### Session Methods
-
-```go
-// GetActiveThread returns the currently active thread
-func (s *Session) GetActiveThread() *Thread
-
-// GetOrCreateThread returns existing thread or creates new one
-func (s *Session) GetOrCreateThread(threadID, topicLabel string) *Thread
-```
-
-### ThreadRouter Methods
-
-```go
-// Detect identifies topic from user input
-func (tr *ThreadRouter) Detect(input string) string
-
-// GenerateThreadID creates unique thread ID
-func (tr *ThreadRouter) GenerateThreadID(sessionID, topic string) string
-
-// SetActiveThread/GetActiveThread track active thread per session
-func (tr *ThreadRouter) SetActiveThread(sessionID, threadID string)
-func (tr *ThreadRouter) GetActiveThread(sessionID string) (string, bool)
-```
-
-### ThreadStore Interface
-
-```go
-type ThreadStore interface {
-    CreateThread(ctx context.Context, thread *Thread) error
-    GetThread(ctx context.Context, threadID string) (*Thread, error)
-    ListThreadsBySession(ctx context.Context, sessionID string) ([]*Thread, error)
-    UpdateThread(ctx context.Context, thread *Thread) error
-    DeleteThread(ctx context.Context, threadID string) error
-    GetActiveThread(ctx context.Context, sessionID string) (*Thread, error)
-    SetActiveThread(ctx context.Context, sessionID, threadID string) error
-}
-```
-
-## Testing
-
-```bash
-# Unit tests
-go test ./internal/session/... -v -run TestThread
-
-# Build verification
-go build ./internal/session/...
-go build ./cmd/meept/...
-
-# CLI testing
-meept thread --help
-```
-
-## Future Enhancements
-
-1. **Embedding-based topic detection** - More accurate than keyword matching
-2. **Per-thread message persistence** - Store messages with thread_id
-3. **Thread-aware conversation compaction** - Compact per-thread, not global
-4. **Thread export/import** - Share individual conversation threads
-5. **Thread merging** - Combine related threads
-
-## References
-
-- `~/.claude/skills/meept-subagent-context-architecture/SKILL.md` - Original architecture gap analysis
-- `internal/agent/loop.go:1188` - AgentLoop conversation lookup
-- `internal/agent/dispatcher.go:1194` - RouteToAgent implementation
-- `docs/concepts/multi-agent.md` - Multi-agent system documentation
 
 ---
 
@@ -19490,7 +19204,7 @@ recovery; readers open them read-only.
 - Created by `session.MigrateDB(db, embeddingDim)` so the schema is identical
   to the hot store (`internal/session/store_sqlite.go` migrate DDL), including
   FTS5 (`session_messages_fts`, `session_messages_fts_trigram`), vec0
-  (`session_message_vectors`), threads, designation history, projection
+  (`session_message_vectors`), designation history, projection
   cache, message edges, child descriptors, and turn leases.
 - `archive_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)` carries
   `embedding_dim`, `format_version`, `created_at`, and `source`. Opening an
@@ -19595,7 +19309,7 @@ Per session, in order:
    schema-intersected column lists (`PRAGMA table_info` intersection, never
    `SELECT *`): `sessions`, `session_messages`, `session_tool_calls`,
    `session_messages_fts`, `session_messages_fts_trigram` (rowid preserved),
-   `session_message_vectors`, `session_threads`, `designation_history`,
+   `session_message_vectors`, `designation_history`,
    `session_projection_cache`, `session_message_edges`. The message INSERT
    triggers are dropped inside the transaction and recreated before commit so
    the explicit FTS copy is the single source of rows.
@@ -19603,7 +19317,7 @@ Per session, in order:
    before committing the archive transaction.
 4. One hot transaction deletes the aggregate (explicit FTS, vector, tool
    call, edge, projection, designation-history, lease deletes plus
-   `session_messages`/`threads`/`sessions`) and flips the ledger row to
+   `session_messages`/`sessions`) and flips the ledger row to
    `done`.
 
 `DryRun` computes the plan (including planned archive counts) without writing
@@ -25809,11 +25523,11 @@ When no transient message is set, segments render in code order, joined by `' ·
 |---|---------|--------|-------|
 | 1 | connection | `connectionStateProvider` + `connectionStatusProvider` | `● connected` or `○ disconnected` followed by the status string |
 | 2 | session | `activeSessionProvider` | `session: <title.lowercase>`; **omitted entirely** when no session active or title is empty or `"default"` |
-| 3 | keybind hint | derived from `selectedTabIndex` (constructor param) | tab-specific: chat=`^k focus · / cmd · ^f find · ^v verbosity`, sessions=`dbl-click open · ⌫ archive`, other=`j/k navigate · enter select`. plans->projects overview redesign (2026-12-26): the GUI plans section dropped list keyboard nav, so its footer hint (the `kSectionHints` copy of this mapping, `gui_section.dart`) reads `project · mode · filter · select plan for detail`; the status-bar legacy-tab fallback is unchanged because the tabbed bar predates the rebuilt section |
-| 4 | project | `currentProjectProvider` | `[name branch*]` (git mode, `*` appended when dirty) or `[local:name]`; **omitted entirely** when project is not active |
-| 5 | verbosity | `verbosityProvider` | `verbosity: quiet\|normal\|verbose` — see [verbosity](#verbosity) below |
-| 6 | acp | `acpStatusProvider` | `acp:<n>` live agents; omitted when 0 |
-| 7 | branch | `sessionBranchProvider` (status_bar.dart) | `branch: <topic.lowercase>` — active thread topic label, fetched via `GET /api/v1/sessions/{id}/threads/active` only when the session has a `leaf_message_id`; **conditional** (TUI parity with app.go's `branch: <name>` span) |
+| 3 | fork lineage | `activeSessionProvider` + `sessionProvider` | `fork of <parent title.lowercase>` when the active session has `parentKind == 'fork'` and the parent row is loaded; bare `fork` when the parent is unloaded/archived; **conditional** (TUI parity with app.go's fork-lineage span) |
+| 4 | keybind hint | derived from `selectedTabIndex` (constructor param) | tab-specific: chat=`^k focus · / cmd · ^f find · ^v verbosity`, sessions=`dbl-click open · ⌫ archive`, other=`j/k navigate · enter select`. plans->projects overview redesign (2026-12-26): the GUI plans section dropped list keyboard nav, so its footer hint (the `kSectionHints` copy of this mapping, `gui_section.dart`) reads `project · mode · filter · select plan for detail`; the status-bar legacy-tab fallback is unchanged because the tabbed bar predates the rebuilt section |
+| 5 | project | `currentProjectProvider` | `[name branch*]` (git mode, `*` appended when dirty) or `[local:name]`; **omitted entirely** when project is not active |
+| 6 | verbosity | `verbosityProvider` | `verbosity: quiet\|normal\|verbose` — see [verbosity](#verbosity) below |
+| 7 | acp | `acpStatusProvider` | `acp:<n>` live agents; omitted when 0 |
 | 8 | pending changes | `sessionPendingChangesProvider` (status_bar.dart) | `<n> pending changes` in warning color via `SdkApiClient.listPendingChanges` for the active session; **conditional**, only while > 0 (TUI parity) |
 | 9 | claims to review | `memoryReviewPendingProvider` (status_bar.dart) | `<n> claims to review` in warning color via `GET /api/v1/memory/review-queue` (the REST bridge to the same `memory.reviewQueue` RPC the TUI uses); **conditional**, only while > 0 (TUI parity) |
 | 10 | acp permissions pending | `acpPermissionProvider` (status_bar.dart) | `<n> acp permissions pending` in warning color while the human relay has pending requests (TUI parity: `acp perms: N pending` — the label strings differ deliberately per surface, see [acp](acp.md) "Surface label parity note"); **conditional**, only while > 0; relay-global, not session-gated |
@@ -25875,6 +25589,10 @@ The terminal tool is not part of the GUI: there is no `/tools/terminal` route, n
 - Hidden syntax: structured settings never render dotted keys, JSON5 snippets or patch text. Raw JSON5 appears only under `config files`, behind a collapsed `edit raw` disclosure (client.json5, models.json5, menubar.json5, meept.json5).
 - Save bar: appears only when the section has unsaved edits (`discard` / `save`); leaving with unsaved edits asks `discard and exit` through the open-panel exit guard. Back and esc return to the origin route.
 
+#### Palette editor
+
+Under `appearance` -> `palette`, the `rendering.ui_theme` row is registry-driven (every merged variant: built-ins plus `~/.meept/theme.json5`). An `edit palette` button opens the palette editor modal (`ui/flutter_ui/lib/features/settings/palette_editor_dialog.dart`): 19 role rows with hex fields and an HSV picker, a clickable miniature shell preview where tapping an element selects the role that styles it, and Save, which writes the variant into `~/.meept/theme.json5` via `saveUserThemeVariant` (`lib/theme/user_tokens.dart`) and applies it; the variant list refreshes through `paletteRevisionProvider`. Desktop only: on web the dialog shows a notice and save is disabled.
+
 #### Background image
 
 Two client.json5 keys under the `appearance` -> `palette` topic:
@@ -25883,7 +25601,7 @@ Two client.json5 keys under the `appearance` -> `palette` topic:
 - `rendering.background_image_file` (string, default `""`) — `background image` select. Background pictures are **palette-scoped**:
   - The bundled `gui-bg.png` asset belongs exclusively to the `meept` palette. `meept-clean` (a colour-identical duplicate of `meept`) and every other palette ship **no** built-in background picture; under them `BackgroundImage` renders its child only (no image, no tint matte) until the user adds a file for that palette.
   - User files are stored per palette at `~/.meept/backgrounds/<palette>/<file>`. The select offers `gui-bg (built in)` only when the active palette has a built-in asset, and always lists the active palette's own user files plus `choose image file...` (which opens a path dialog and copies a png/jpg/webp into the active palette folder). The select is disabled while the show switch is off; the `image path` row appears only after choosing a file (or when a custom file is already stored). Reflected live on palette switches.
-  - `backgroundPrefsProvider` derives `show`, the resolved `file`, and the active palette from the client config store and palette registry; a stored file name that does not exist in the active palette's directory resolves to `""`, so rendering falls back to that palette's built-in asset (only `meept`) or none. `BackgroundImage` / `TintedBackgroundImage` honour this on every mount and palette change.
+  - `backgroundPrefsProvider` derives `show`, the resolved `file`, and the active palette from the client config store and palette registry; a stored file name that does not exist in the active palette's directory resolves to `""`, so rendering falls back to that palette's built-in asset (only `meept`) or none. Legacy flat files stored directly under `~/.meept/backgrounds/<file>` (the pre-palette-scoping layout) belong to the `meept` palette: under `meept` they still resolve and paint (after `~/.meept/backgrounds/meept/<file>` is checked first) and they appear in `meept`'s image select; under `meept-clean` and every other palette they neither resolve nor are listed. New uploads/copies always go to the active palette's folder. `BackgroundImage` / `TintedBackgroundImage` honour this on every mount and palette change.
 
 #### Session aging card
 
@@ -25992,9 +25710,7 @@ The contract, uniformly: create a `CancelToken`, register `ref.onDispose(cancel.
 | surface | provider | cancel seam |
 |---------|----------|-------------|
 | status bar `N claims to review` | `memoryReviewPendingProvider` (`widgets/status_bar.dart`) | `ref.onDispose` → `client.dio.get(..., cancelToken:)` |
-| status bar `branch: <label>` | `sessionBranchProvider` (`widgets/status_bar.dart`) | `ref.onDispose` → `ThreadService.getActiveThread(..., cancelToken:)` |
 | status bar / drawer / footer pending count | `sessionPendingChangeEntriesProvider` (`providers/session_pending_changes.dart`) | `ref.onDispose` → `SdkApiClient.listPendingChanges(..., cancelToken:)` |
-| thread selector | `ThreadSelectorNotifier` (`widgets/thread_selector.dart`) | `dispose()` cancels; every method passes the token, and post-await state writes are `mounted`-guarded |
 
 `SdkApiClient._getList` rethrows dio's own cancellation instead of wrapping it in `SdkApiException`, so a caller can tell "cancelled" from "the daemon rejected this" (`CancelToken.isCancel`). `test/e2e/gui_provider_dispose_cancel_test.dart` is the gate: it parks one real request per surface on a daemon that never answers, unmounts the tree, disposes the container, and asserts no dio timer is still armed.
 
@@ -26053,7 +25769,7 @@ keep the last data behind the stale banner. Theme follows AppPalette via
 `ChatView` (`ui/flutter_ui/lib/features/chat/chat_view.dart`) renders a 48px
 surface band with the session title on the left and, when the session's bound
 project is a git repo with a live branch, a branch chip (`chat-header-branch`,
-lowercase branch name) before the thread selector.
+lowercase branch name).
 
 The chip is **session-scoped**: `session.projectId` →
 `projectStatusProvider(projectId)` (`lib/providers/project_provider.dart`,
@@ -26067,6 +25783,29 @@ it would label an unbound session after whichever project sorted first.
 Branch switches through the projects panel invalidate the project-status
 provider, so the chip and the status bar's project part pick up the new
 branch instead of a cached one.
+
+### Fork thread action (threads-removal 04-gui-fork)
+
+The GUI's session fork action lives on two surfaces and hits the same HTTP
+endpoint (`POST /api/v1/sessions/{id}/fork`, `SdkApiClient.forkSession`) via
+`SessionNotifier.forkSession` (which appends the new row to the local session
+list and makes it the active session):
+
+- **Message bubble** (`ui/flutter_ui/lib/features/chat/chat_message_bubble.dart`):
+  secondary tap or long-press opens a one-item context menu with `fork thread`,
+  enabled only when the bubble carries a persisted (int-parseable) message id;
+  live turn bubbles with synthetic ids show it disabled. The shared
+  `fork thread` dialog (`ui/flutter_ui/lib/dialogs/fork_thread_dialog.dart`)
+  prefills `fork of <session title>`; on submit the fork is anchored at that
+  message id.
+- **Session row** (`ui/flutter_ui/lib/features/home/widgets/session_column.dart`):
+  the row context menu carries `fork thread`, enabled only when the session
+  has a `leaf_message_id`; it forks at the leaf with the same dialog.
+
+On success the fork becomes the active session and the status line shows
+`forked: <title.lowercase>`; a failure shows `fork failed: <error>` and never
+navigates. A forked session's status bar then carries the `fork of <parent>`
+lineage segment (segment 3 above).
 
 ### Automations tab (dsh-autoparity 04, 2026-12)
 
@@ -42519,7 +42258,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
 - **Overwatch view (gui-rail-shell TUI-C2)** (`internal/tui/overwatch_view.go`): the seventh rail section (default key `o`). The header names the project and the mission count; one row per mission from `project.missions` (OW-C1) shows the current phase, step progress `done/total`, an `asks N` badge when the project-scoped attention feed (OW-C2) has open items, and a state colour; the empty state is the literal lowercase text `no missions for this project`, never a blank pane. `r` re-fetches. Keys come from `keybindings.command_palette`: the TUI-C2 owner remap put plans on `l`, projects on `p` and overwatch on `o`, while memory/search/activity/kanban stay palette-only (`m`/`/`/`a`/`b`). The command palette (`ctrl+x`) lists every rail key read from config plus those palette-only entries.
 - **Changes panel (gui-rail-shell TUI-C3 / leaf 05-03)** (`internal/tui/change_card.go`, `changes.go`, `panel.go`): `ctrl+d` opens the context panel on its changes tab (unhiding the panel first, and saying `context panel needs 120 columns` under the 120-column breakpoint), listing the session's staged changes as GUI-C4 decision cards — one card per directory, each a bordered box with 1-cell padding: dim `file change` tag and age row, the question at `textPrimary` (wrapped, never truncated), a `why:` line behind a 2-cell border-coloured left rule, the recommendation in `secondary` when the data supports one (small, additive-only group), and option rows `A approve all` / `B review one by one` with the recommendation marked `apply`. A destructive accept takes two keystrokes — `a` arms the option, `enter` activates it — so `enter` alone never accepts anything. Option `A` accepts every change the card owns through the same `changes.accept` path the HTTP/Flutter surfaces use; option `B` opens a per-file list (`j`/`k` move, `a` accept, `r` reject, `esc` back). `j`/`k` move between cards and `esc` releases focus. After a resolve the card disappears and the status chip count drops, because one `changes.list` fetch feeds both. The older pending-changes modal is gone. Zero changes renders the literal `nothing pending.` See [change review](change-review.md).
 - **ACP permission relay modal** (`internal/tui/acp_permission.go`, acp-human-permission-relay leaf 04): when the daemon's human relay publishes `acp.permission.requested` (permission_mode "human" or decision-lane escalation), the TUI opens a modal showing agent id, session id, bounded summary, created time, and request id. Keys reuse the destructive-confirm precedent's vocabulary — `y` allow, `a` always (acp-always-allow leaf 02: resolves decision `always`, echoing the agent's own `allow_always` option; the modal footer advertises `[a] always` ONLY when the pending head carries an `allow_always`-kind option in the frame's additive `options` key, otherwise the 3-key footer stays), `n` deny, `esc` dismiss without answering (the request stays pending and the daemon's `relay_timeout` fails it closed). No new global keybinding, so the palette manifest (`gui_inventory.json`) and parity test are untouched. `y`/`a`/`n` answer via RPC `acp.permissions.resolve`; the modal auto-dismisses (or walks to the next queued head, FIFO) when the `acp.permission.resolved` frame lands — including when another client (GUI/CLI) or the timeout answered it — and toasts the decision. A failed resolve keeps the modal open and allows retry (press `y`/`n` again). Pending count line "acp perms: N pending" shows in the modal footer while open and in the status bar after an esc-dismiss.
-- **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting.
+- **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting. `/fork [message-id] [name]` forks the current session into a new session (no arguments: fork at the leaf message; `/help fork` shows the usage) and switches to the fork.
 - **Sessions view** (`internal/tui/models/sessions.go`): list sessions, switch, delete. Press `i` to open the session detail modal (plans + lineage auto-fetched; `esc`/`q` closes); `enter` switches to chat. Press `f` to open global search. Press `t` fetches the dispatch trace and the session lineage summary (`session.lineage`); the detail pane shows a `parent:` row (parent id + link kind) when `parent_session_id` is set and a `children:` summary after a lineage fetch. Origin filter + grouping (session-origin-views C4): `o` cycles the origin filter `all -> human -> voice -> employee -> agent -> other` (default `human` = origins `tui`/`cli`/`gui`; `other` is the client-side complement — an unfiltered fetch with the known origins dropped, so legacy `''` rows and any future origin value land there instead of vanishing). `g` cycles the tree group mode `project -> employee -> agent` (project buckets from `project_id`/`project_path`/`unbound`; employee from `employee_id` with an `unassigned` catch-all; agent fans a session out under every id in its `agents` array). Each bucket shows the newest 20 sessions; the remainder collapses into a `show more (N)` row that `Enter`/`Right` extends by another 20 per press (per-bucket caps, reset on refresh, no refetch — the full filtered list is cached). The header carries a lowercase `filter: <mode>  group: <mode>` readout. The explicit human/voice/employee/agent modes are server-side: the fetch sends `session.list` `origin_any` (`ListSessionsFiltered`); `all`/`other` fetch unfiltered. Keys are overridable via `keybindings.sessions.origin_filter` / `keybindings.sessions.group_mode` in `~/.meept/client.json5` (defaults `o`/`g`).
 - **Sessions view - collections lane (session-collections C5)** (`internal/tui/models/sessions.go`, `internal/tui/models/collections.go`): the sessions view has two lanes, `sessions | collections`; `c` toggles the lane (overridable via `keybindings.sessions.lane` in `~/.meept/client.json5`, default `c`) and switching lane clears the picked-collection filter. The collections lane reloads `session.collection.list` and lists each collection with its name, member count and derived hot state, read through the live config: `hot · never archived` when `session.aging.never_archive_hot` is effectively true (the default), else `hot until <YYYY-MM-DD>` computed from the most recently active member's `last_activity` + `keep_hot_days` (UTC date). Above the table sits the read-only aging policy row `keep hot <N>d  never archive  rolls together` (the last two chips render only when their effective knobs are on) plus the settings hint `settings: meept gui settings` - the TUI has no retention toggle; the settings live in the Flutter GUI session aging card. `enter` on a collection row picks it and filters the session feed to its members (picking the active collection again or switching lane clears the filter); rows in the feed carry a lowercase `[<collection name>]` chip for every collection containing that session (no extra RPC per row). `+` in the collections lane opens the `new collection` dialog: name (required), description, a searchable multi-select picker with a `tabs: [sessions] | automations` row between the search field and the picker list (`tab`/`shift+tab` move focus through name -> description -> search -> tabs -> picker, typing in the picker searches the active source case-insensitively over session title/name/id or job name/id, `space` or `enter` on the tabs row toggles `sessions` <-> `automations`, `space` on a picker row toggles that session/job, `up`/`down` move), an `<N> selected` footer counting selected sessions plus selected automations, and `enter` submits `session.collection.create {name, description, session_ids, automation_ids}` (from the picker or the submit row); `esc` cancels. Opening the dialog fetches the automations source through `scheduler.list_jobs`; an RPC error renders lowercase inside the dialog and leaves it usable. On create the collection appears in the lane, its member count is the total of session and automation members (`N sessions` when session-only, `N items` once automations are attached), and member session rows get the chip. There is no per-collection retention control.
 - **Search view** (`internal/tui/models/search.go`): debounced semantic search (250ms) across all scopes. Scope cycling via `tab`, navigate via `up`/`down`/`j`/`k`, open via `enter`, close via `esc`.
@@ -46768,7 +46507,10 @@ meept session export <session-id>            # meept-session-v1 JSON to stdout
 meept session export <session-id> --out FILE # atomic file write (temp + rename)
 meept session import <file> [--id-policy new|preserve] [--json] # validated, idempotent import
 
-# Thread management within a session (see also: meept thread)
+# Fork a session from a specific message (new session, root..message)
+meept session fork <message-id>                # defaults to most recent session
+meept session fork <message-id> --session <id> --name <name>
+
 meept session needs-attention
 ```
 
@@ -47135,7 +46877,7 @@ Verified against the binary. Run `meept <command> --help` for flags.
 | `meept backup` | list, push | Database backups |
 | `meept benchmark` | — | SWE-bench-style regression benchmarks |
 | `meept bots` | — | Removed; see `meept agents` |
-| `meept branch` | fork, list, navigate, tree, summary | Session branches (disabled by default) |
+| `meept branch` | list, navigate, tree, summary | Session branches (disabled by default; fork with `meept session fork`) |
 | `meept cache` | clear, inspect, invalidate, status | Token cache management |
 | `meept calendar` | auth, today | Google Calendar integration |
 | `meept changes` | list, revert | Pending-change staging review |
@@ -47167,14 +46909,13 @@ Verified against the binary. Run `meept <command> --help` for flags.
 | `meept routing` | by-model, recent | Inspect model routing decisions |
 | `meept runtime` | restart, start, status, stop | Local LLM runtime processes |
 | `meept selfimprove` | analyze, apply, detect, full-cycle, generate-fixes, reject, status, validate | Self-improvement cycle |
-| `meept session` | attach, create, delete, detach, get, lineage, list, messages, needs-attention, trace | Chat sessions (alias: `sessions`) |
+| `meept session` | attach, create, delete, detach, fork, get, lineage, list, messages, needs-attention, trace | Chat sessions (alias: `sessions`) |
 | `meept shadow` | adapters, examples, export, export-db, status | Shadow training |
 | `meept skills` | archive, evolve, gaps, history, list, restore, run, show, stats | Skill system + closed-loop evolution (wiki layer + trace store; no new verbs — see docs/workflows/skills.md) |
 | `meept status` | — | Platform health |
 | `meept sync` | pull, status | Peer backup sync |
 | `meept task` | create, delete, get, link, list, unlink | Background tasks |
 | `meept templates` | clear, invoke, list, show | Prompt templates |
-| `meept thread` | current, delete, list, new, switch | Conversation threads in a session |
 | `meept token` | generate, list, revoke | API tokens |
 | `meept tts` | voices | Text-to-speech voices |
 | `meept users` | add, list, remove | Manage daemon users (multi-user mode) |
@@ -47937,7 +47678,6 @@ Package agent provides the agent loop and related components.
 - [func UnattendedPostureFromDispatchContext\(ctx context.Context\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromDispatchContext>)
 - [func UnattendedPostureFromTaskMetadata\(metadata json.RawMessage\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromTaskMetadata>)
 - [func UnionFence\(a, b security.FenceStage\) security.FenceStage](<#UnionFence>)
-- [func UnwrapThreadConversationID\(key string\) string](<#UnwrapThreadConversationID>)
 - [func UserFacingError\(err error\) string](<#UserFacingError>)
 - [func ValidateSoul\(content \[\]byte\) error](<#ValidateSoul>)
 - [func VerifyFromToolResults\(results \[\]tools.ToolResult\) bool](<#VerifyFromToolResults>)
@@ -48649,7 +48389,6 @@ Package agent provides the agent loop and related components.
   - [func \(d \*Dispatcher\) SetPlanModeController\(ctrl PlanModeController\)](<#Dispatcher.SetPlanModeController>)
   - [func \(d \*Dispatcher\) SetSessionFenceFactory\(factory sessionFenceFactory\)](<#Dispatcher.SetSessionFenceFactory>)
   - [func \(d \*Dispatcher\) SetSessionStore\(s SessionStoreReader\)](<#Dispatcher.SetSessionStore>)
-  - [func \(d \*Dispatcher\) SetThreadRouter\(tr \*ThreadRouter\)](<#Dispatcher.SetThreadRouter>)
   - [func \(d \*Dispatcher\) SetToolRegistry\(reg \*DepthToolRegistry\)](<#Dispatcher.SetToolRegistry>)
   - [func \(d \*Dispatcher\) SetTrivialFastLane\(enabled bool\)](<#Dispatcher.SetTrivialFastLane>)
   - [func \(d \*Dispatcher\) ShouldDispatchAsync\(result \*DispatchResult\) bool](<#Dispatcher.ShouldDispatchAsync>)
@@ -49706,17 +49445,6 @@ Package agent provides the agent loop and related components.
   - [func \(te \*TelemetryEmitter\) IsEnabled\(\) bool](<#TelemetryEmitter.IsEnabled>)
   - [func \(te \*TelemetryEmitter\) Path\(\) string](<#TelemetryEmitter.Path>)
 - [type ThinkingLevelSelectData](<#ThinkingLevelSelectData>)
-- [type ThreadRoutable](<#ThreadRoutable>)
-- [type ThreadRouter](<#ThreadRouter>)
-  - [func NewThreadRouter\(opts ...ThreadRouterOption\) \*ThreadRouter](<#NewThreadRouter>)
-  - [func \(tr \*ThreadRouter\) CrossThreadContext\(sessionID, activeThreadID string\) string](<#ThreadRouter.CrossThreadContext>)
-  - [func \(tr \*ThreadRouter\) GetActiveThread\(sessionID string\) \(\*session.Thread, error\)](<#ThreadRouter.GetActiveThread>)
-  - [func \(tr \*ThreadRouter\) GetThreadConversationID\(ctx context.Context, sessionID, input string\) \(string, error\)](<#ThreadRouter.GetThreadConversationID>)
-  - [func \(tr \*ThreadRouter\) RouteThread\(sessionID, input string\) \(threadID, topic string\)](<#ThreadRouter.RouteThread>)
-  - [func \(tr \*ThreadRouter\) SetActiveThread\(sessionID, threadID string\) error](<#ThreadRouter.SetActiveThread>)
-- [type ThreadRouterOption](<#ThreadRouterOption>)
-  - [func WithThreadRouterLogger\(l \*slog.Logger\) ThreadRouterOption](<#WithThreadRouterLogger>)
-  - [func WithThreadRouterSessionStore\(store ThreadRoutable\) ThreadRouterOption](<#WithThreadRouterSessionStore>)
 - [type ToolConcurrencyProfile](<#ToolConcurrencyProfile>)
   - [func \(p ToolConcurrencyProfile\) String\(\) string](<#ToolConcurrencyProfile.String>)
 - [type ToolDefinitionInfo](<#ToolDefinitionInfo>)
@@ -49751,14 +49479,6 @@ Package agent provides the agent loop and related components.
 - [type ToolRetryBreaker](<#ToolRetryBreaker>)
   - [func NewToolRetryBreaker\(\) \*ToolRetryBreaker](<#NewToolRetryBreaker>)
   - [func \(b \*ToolRetryBreaker\) Observe\(name string, args map\[string\]any, failed bool\) bool](<#ToolRetryBreaker.Observe>)
-- [type TopicDetector](<#TopicDetector>)
-  - [func NewTopicDetector\(opts ...TopicDetectorOption\) \*TopicDetector](<#NewTopicDetector>)
-  - [func \(td \*TopicDetector\) Detect\(input string\) string](<#TopicDetector.Detect>)
-  - [func \(td \*TopicDetector\) GenerateThreadID\(sessionID, topic string\) string](<#TopicDetector.GenerateThreadID>)
-- [type TopicDetectorOption](<#TopicDetectorOption>)
-  - [func WithDefaultTopic\(topic string\) TopicDetectorOption](<#WithDefaultTopic>)
-  - [func WithLogger\(l \*slog.Logger\) TopicDetectorOption](<#WithLogger>)
-  - [func WithTopicKeywords\(topic string, keywords \[\]string\) TopicDetectorOption](<#WithTopicKeywords>)
 - [type TraceQueryTool](<#TraceQueryTool>)
   - [func AllTraceTools\(store TraceStoreReader, llmClient \*llm.Client\) \[\]TraceQueryTool](<#AllTraceTools>)
 - [type TraceRecordPayload](<#TraceRecordPayload>)
@@ -50520,9 +50240,9 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 
 	var ErrACPExecutorNotWired = errors.New("acp executor not wired")
 
-<a name="ErrAmbiguousQueue"></a>ErrAmbiguousQueue is returned when a session\-level conversation id matches more than one live thread\-scoped queue. Steering must then target the full thread conversation id; silently picking one thread would inject into the wrong work stream.
+<a name="ErrAmbiguousQueue"></a>ErrAmbiguousQueue is returned when a session\-level conversation id matches more than one live queue. Steering must then target the full conversation id; silently picking one would inject into the wrong work stream.
 
-	var ErrAmbiguousQueue = errors.New("ambiguous active queue: multiple live thread queues match; steer with the full thread conversation id")
+	var ErrAmbiguousQueue = errors.New("ambiguous active queue: multiple live queues match; steer with the full conversation id")
 
 <a name="ErrBudgetExceeded"></a>ErrBudgetExceeded is returned when a sub\-session exceeds available token budget.
 
@@ -51726,13 +51446,6 @@ UnionFence composes the session fence stage with the additive group fence stage 
 - CheckCommand — SESSION\-STAGE\-DECISIVE \(owner ruling 4a, aligning with the CheckPath union shape\): the command verdict is the session stage's alone. The session FenceChecker's substitution refusal and command token scan therefore stay strict exactly as before, while the group stage no longer double\-gates commands the session stage admits \(the old first\-denial\-wins shape let a group\-root\-external workdir deny a session\-admitted command — the same widening the path union already grants\). The group fs\_roots path bounds still bind via CheckPath: an explicit command workdir outside every group root AND the session root is denied there, because the shell arms consult the path surface with the real dir \(H2/M3 executor injection\) alongside the command check. The group stage's own CheckCommand keeps governing the GROUP\-ONLY lanes \(InjectGroupFence step\-job posture\), where no session stage exists.
 
 Either side may be nil \(the other stage's verdict applies verbatim — byte\-identical to the single\-fence postures\).
-
-<a name="UnwrapThreadConversationID"></a>
-## func UnwrapThreadConversationID
-
-	func UnwrapThreadConversationID(key string) string
-
-UnwrapThreadConversationID is the exported view of unwrapThreadConversationID for surfaces that key off the session\-level conversation base \- the task store's session\_tasks join is written with session ids, so an RPC that receives a thread\-scoped conversation id must strip the thread suffix before a session\-scoped lookup \(chat.queue\_status task\_states, leaf 05\-navigation/03 T2\).
 
 <a name="UserFacingError"></a>
 ## func UserFacingError
@@ -53740,22 +53453,22 @@ ReleaseTaskLoops removes all loops for the given taskID across all agents. Calle
 
 	func (r *AgentRegistry) ResolveActiveQueue(conversationID string) (*MessageQueue, error)
 
-ResolveActiveQueue resolves the live queue for a conversation id using the C3 resolution order: exact key \-\> thread\-unwrapped base \-\> session\-owned base\+"\-thread\-\*" keys. A single thread match remaps; multiple live thread matches return ErrAmbiguousQueue \(never a silent pick\); no match returns ErrQueueNotFound \(the HTTP layer maps it to 404\).
+ResolveActiveQueue resolves the live queue for a conversation id using the C3 resolution order: exact key \-\> session\-owned base\+"\-thread\-\*" keys. A single match remaps; multiple live matches return ErrAmbiguousQueue \(never a silent pick\); no match returns ErrQueueNotFound \(the HTTP layer maps it to 404\).
 
-Identity canonicalization \(leaf 01, 20261121\-interactive\-usability C\-1\): the registry cannot reach the session store \(import direction \- the session package does not know agent\), so the SESSION\-\>CONVERSATION half of the resolution lives in ResolveActiveQueueWithSession. The bare resolver keeps the queue\-key\-only order \(exact \-\> unwrapped base \-\> thread keys\).
+Identity canonicalization \(leaf 01, 20261121\-interactive\-usability C\-1\): the registry cannot reach the session store \(import direction \- the session package does not know agent\), so the SESSION\-\>CONVERSATION half of the resolution lives in ResolveActiveQueueWithSession. The bare resolver keeps the queue\-key\-only order \(exact \-\> suffixed keys\).
 
 <a name="AgentRegistry.ResolveActiveQueueWithSession"></a>
 ### func \(\*AgentRegistry\) ResolveActiveQueueWithSession
 
 	func (r *AgentRegistry) ResolveActiveQueueWithSession(conversationID string, byConversationID func(conversationID string) *session.Session, byID func(id string) *session.Session) (*MessageQueue, error)
 
-ResolveActiveQueueWithSession resolves the live queue accepting ANY of the session's identity shapes: the primary session id \(session\-abc123 \- the shape the Flutter GUI sends as conversation\_id\), the session's own conversation id, a thread\-scoped conversation id, or a queue key already registered by the loop. Read\-only: no registration or store mutation.
+ResolveActiveQueueWithSession resolves the live queue accepting ANY of the session's identity shapes: the primary session id \(session\-abc123 \- the shape the Flutter GUI sends as conversation\_id\), the session's own conversation id, or a queue key already registered by the loop. Read\-only: no registration or store mutation.
 
-Resolution order \(matches the submit path's Get\-then\-GetByConversationID precedence, then the C3 thread keys\):
+Resolution order \(matches the submit path's GetByConversationID\-then\-Get precedence, then the C3 keys\):
 
 1. exact queue key \(a live registration under the id as given\)
-2. session\-\>conversation resolution via session.ResolveThreadConversationID \(session id \-\> owning conversation id; thread\-scoped id \-\> owning session \-\> its conversation id\), probing each candidate queue key
-3. thread\-unwrapped base \+ session\-owned thread keys \(C3\)
+2. session\-\>conversation resolution: GetByConversationID, then Get \(the session primary id\), probing the session's OWN conversation id
+3. session\-owned base\+"\-thread\-\*" keys \(C3\)
 
 byConversationID/byID are the session store's GetByConversationID/Get. A nil store \(either func nil\) keeps the bare C3 behavior \- test registries without a store are unaffected.
 
@@ -55888,15 +55601,6 @@ ChatRequest is the expected payload for chat.request messages.
 	    // TurnRegistry (Register/Touch/Complete); the legacy `chat` path
 	    // leaves it empty and stays UNTRACKED.
 	    TurnID string `json:"turn_id,omitempty"`
-	    // ThreadSessionID is the ORIGINAL thread-scoped id ('<conv>-thread-
-	    // <topic>-<n>') the submit carried, stamped by rpc.chat.submit when
-	    // either input id contained the thread separator (bughunt 11-24 H9).
-	    // The canonical conversation_id/session_id fields carry the RESOLVED
-	    // (base) shapes — the thread id would otherwise never reach the
-	    // 2026-11-23 exemption below and thread submits collapsed onto the
-	    // parent conversation's continuity lane. Additive + omitempty: legacy
-	    // publishers and non-thread submits leave it empty (unchanged shape).
-	    ThreadSessionID string `json:"thread_session_id,omitempty"`
 	
 	    // C6 unattended posture keys (leaf 03-unattended-perms/01): the
 	    // scheduler's deliver() stamps "source":"scheduler" + "job_id" on
@@ -57757,18 +57461,6 @@ DispatchResult is the result of dispatching a request.
 	type DispatchResult struct {
 	    // Task is the created task if any.
 	    Task *task.Task `json:"task,omitempty"`
-	    // ThreadConversationID is the turn's thread-scoped conversation ID,
-	    // resolved ONCE in ClassifyAndRoute from the FULL input (02-routing/03
-	    // T3). RouteToAgent and every downstream key (memory, queue) reuse it
-	    // instead of re-resolving from the truncated Intent.Summary. Empty
-	    // means no thread router is wired or resolution failed (session id
-	    // remains the key).
-	    ThreadConversationID string `json:"thread_conversation_id,omitempty"`
-	    // CrossThreadContext is the cross-thread continuity block captured
-	    // ONCE in ClassifyAndRoute (02-routing/03 T3). buildContextMessage
-	    // renders it verbatim instead of re-consulting the thread router /
-	    // session store inside RouteToAgent. Operational metadata.
-	    CrossThreadContext string `json:"-"`
 	    // AgentID is the agent that will handle the request.
 	    AgentID string `json:"agent_id"`
 	    // Intent is the classified intent.
@@ -58073,7 +57765,7 @@ RecordDispatchCtx is the live\-dispatch entry point: the request context supplie
 
 	func (d *Dispatcher) ResolveActiveQueue(conversationID string) (*MessageQueue, error)
 
-ResolveActiveQueue resolves the live queue for ANY of the session's identity shapes \(primary session id, conversation id, thread\-scoped conversation id, or a registered queue key\). Read\-only lookups only. Returns ErrQueueNotFound when nothing live matches; ambiguous multi\-thread matches surface agent.ErrAmbiguousQueue to the caller.
+ResolveActiveQueue resolves the live queue for ANY of the session's identity shapes \(primary session id, conversation id, or a registered queue key\). Read\-only lookups only. Returns ErrQueueNotFound when nothing live matches; multiple live queue matches under one base surface agent.ErrAmbiguousQueue to the caller.
 
 C\-1 export \(20261121\-interactive\-usability leaf 01\): steer/followup surfaces route through this instead of a single\-key GetActiveQueue, so a GUI\-shaped id \(the raw session\-... id sent as conversation\_id\) finds the queue the loop registered under its RESOLVED conversation id.
 
@@ -58212,13 +57904,6 @@ SetSessionFenceFactory wires the factory that mints a FRESH, session\-owned fenc
 
 SetSessionStore wires a session store for project\-path lookup in SetSessionStore wires the session store used to resolve a dispatched turn's working directory. Nil is a no\-op.
 
-<a name="Dispatcher.SetThreadRouter"></a>
-### func \(\*Dispatcher\) SetThreadRouter
-
-	func (d *Dispatcher) SetThreadRouter(tr *ThreadRouter)
-
-SetThreadRouter wires a ThreadRouter onto the dispatcher, enabling thread\-aware routing. Pass nil to disable thread routing \(legacy mode\). Nil guard at top of setter prevents typed\-nil interface panics per CLAUDE.md Setter methods rule.
-
 <a name="Dispatcher.SetToolRegistry"></a>
 ### func \(\*Dispatcher\) SetToolRegistry
 
@@ -58261,7 +57946,7 @@ ShouldRouteToPair returns true if the dispatch result should use channel\-based 
 
 SteerActiveAgent sends a steering message to an active agent for the given conversation. This interrupts the current flow. Returns ErrQueueNotFound if no active queue exists.
 
-Identity canonicalization \(C\-1, 20261121\-interactive\-usability leaf 01\): the id may be the session's PRIMARY id, its conversation id, a thread\-scoped conversation id, or the queue key itself \- resolution mirrors the submit path's precedence instead of missing the conv\-keyed registration with a raw session id \(the steer/followup 404 class\).
+Identity canonicalization \(C\-1, 20261121\-interactive\-usability leaf 01\): the id may be the session's PRIMARY id, its conversation id, or the queue key itself \- resolution mirrors the submit path's precedence instead of missing the conv\-keyed registration with a raw session id \(the steer/followup 404 class\).
 
 <a name="Dispatcher.Stop"></a>
 ### func \(\*Dispatcher\) Stop
@@ -68446,90 +68131,6 @@ ThinkingLevelSelectData is emitted when a thinking level is chosen.
 	    Reason string `json:"reason"`
 	}
 
-<a name="ThreadRoutable"></a>
-## type ThreadRoutable
-
-ThreadRoutable is the minimal interface the ThreadRouter needs from a session store to perform migration and thread lookups.
-
-	type ThreadRoutable interface {
-	    Get(id string) *session.Session
-	    GetByConversationID(conversationID string) *session.Session
-	    GetActiveThread(ctx context.Context, sessionID string) (*session.Thread, error)
-	    ListThreadsBySession(ctx context.Context, sessionID string) ([]*session.Thread, error)
-	}
-
-<a name="ThreadRouter"></a>
-## type ThreadRouter
-
-ThreadRouter manages thread creation, migration, and routing. It is safe for concurrent use.
-
-	type ThreadRouter struct {
-	    // contains filtered or unexported fields
-	}
-
-<a name="NewThreadRouter"></a>
-### func NewThreadRouter
-
-	func NewThreadRouter(opts ...ThreadRouterOption) *ThreadRouter
-
-NewThreadRouter creates a thread router with the default topic detector.
-
-<a name="ThreadRouter.CrossThreadContext"></a>
-### func \(\*ThreadRouter\) CrossThreadContext
-
-	func (tr *ThreadRouter) CrossThreadContext(sessionID, activeThreadID string) string
-
-CrossThreadContext returns a context string assembled from inactive thread summaries so the active thread has continuity with prior topics. Returns empty string when there are no threads or no session store.
-
-<a name="ThreadRouter.GetActiveThread"></a>
-### func \(\*ThreadRouter\) GetActiveThread
-
-	func (tr *ThreadRouter) GetActiveThread(sessionID string) (*session.Thread, error)
-
-GetActiveThread returns the active thread for the session.
-
-<a name="ThreadRouter.GetThreadConversationID"></a>
-### func \(\*ThreadRouter\) GetThreadConversationID
-
-	func (tr *ThreadRouter) GetThreadConversationID(ctx context.Context, sessionID, input string) (string, error)
-
-GetThreadConversationID returns the conversation id for the thread that best matches the input. It performs silent migration \(creating a "general" thread from the session's existing conversation id\) when needed. If no session store is available, it falls back to using the session id directly \(no thread isolation\).
-
-<a name="ThreadRouter.RouteThread"></a>
-### func \(\*ThreadRouter\) RouteThread
-
-	func (tr *ThreadRouter) RouteThread(sessionID, input string) (threadID, topic string)
-
-RouteThread determines which thread \(if any\) should handle the given input for a session. It returns the thread ID and the detected topic label. If the session's active thread already matches the detected topic, it returns the active thread's ID. Otherwise, it creates \(or returns\) a new thread for the detected topic.
-
-<a name="ThreadRouter.SetActiveThread"></a>
-### func \(\*ThreadRouter\) SetActiveThread
-
-	func (tr *ThreadRouter) SetActiveThread(sessionID, threadID string) error
-
-SetActiveThread marks the given thread as active for the session.
-
-<a name="ThreadRouterOption"></a>
-## type ThreadRouterOption
-
-ThreadRouterOption configures a ThreadRouter.
-
-	type ThreadRouterOption func(*ThreadRouter)
-
-<a name="WithThreadRouterLogger"></a>
-### func WithThreadRouterLogger
-
-	func WithThreadRouterLogger(l *slog.Logger) ThreadRouterOption
-
-WithThreadRouterLogger sets the logger.
-
-<a name="WithThreadRouterSessionStore"></a>
-### func WithThreadRouterSessionStore
-
-	func WithThreadRouterSessionStore(store ThreadRoutable) ThreadRouterOption
-
-WithThreadRouterSessionStore sets the session store.
-
 <a name="ToolConcurrencyProfile"></a>
 ## type ToolConcurrencyProfile
 
@@ -68905,79 +68506,6 @@ NewToolRetryBreaker returns a breaker with default thresholds \(warn 3, veto 5\)
 	func (b *ToolRetryBreaker) Observe(name string, args map[string]any, failed bool) bool
 
 Observe records one tool outcome. failed=true increments the key's consecutive\-failure counter and returns veto=true once it reaches VetoAt \(a one\-time warn logs at WarnAt\). failed=false resets the key.
-
-<a name="TopicDetector"></a>
-## type TopicDetector
-
-TopicDetector identifies conversation topics from user input using keyword\-scoring heuristics. It is safe for concurrent use.
-
-	type TopicDetector struct {
-	    // contains filtered or unexported fields
-	}
-
-<a name="NewTopicDetector"></a>
-### func NewTopicDetector
-
-	func NewTopicDetector(opts ...TopicDetectorOption) *TopicDetector
-
-NewTopicDetector creates a TopicDetector with the default keyword categories used by the thread\-based context partitioning system.
-
-The default categories are:
-
-	"work"      – task, feature, bug, code, build, deploy, api
-	"code"      – debug, error, panic, compile, test
-	"food"      – lunch, dinner, food, eat, recipe, restaurant
-	"personal"  – weekend, vacation, hobby, shopping
-	"health"    – workout, gym, exercise, running, diet, sleep
-	
-
-The default fallback topic is "general".
-
-<a name="TopicDetector.Detect"></a>
-### func \(\*TopicDetector\) Detect
-
-	func (td *TopicDetector) Detect(input string) string
-
-Detect returns the topic label that best matches the given input. It scores every topic by the number of keyword matches \(after lower\-casing the input\) and returns the topic with the highest score. When two topics tie, the earlier topic in declaration order wins \- deterministically, never by map iteration order, so the same input always routes to the same thread. The default topic is returned when all scores are zero.
-
-Detect is safe for concurrent use.
-
-<a name="TopicDetector.GenerateThreadID"></a>
-### func \(\*TopicDetector\) GenerateThreadID
-
-	func (td *TopicDetector) GenerateThreadID(sessionID, topic string) string
-
-GenerateThreadID creates a deterministic thread ID from a session ID and topic label, using the last 4 runes of sessionID \(or the full string if shorter than 4 characters\).
-
-The topic is slug\-sanitized \(session.ThreadSlug\) so a label carrying "\-thread\-", a '.' or a path separator cannot mint a thread id whose unwrapped base \(see session.ResolveThreadConversationID\) is not a real conversation id. Determinism is preserved: the same topic always yields the same slug.
-
-<a name="TopicDetectorOption"></a>
-## type TopicDetectorOption
-
-TopicDetectorOption configures a TopicDetector.
-
-	type TopicDetectorOption func(*TopicDetector)
-
-<a name="WithDefaultTopic"></a>
-### func WithDefaultTopic
-
-	func WithDefaultTopic(topic string) TopicDetectorOption
-
-WithDefaultTopic sets the default topic returned when no keywords match.
-
-<a name="WithLogger"></a>
-### func WithLogger
-
-	func WithLogger(l *slog.Logger) TopicDetectorOption
-
-WithLogger sets the logger used for debug\-level topic scoring output.
-
-<a name="WithTopicKeywords"></a>
-### func WithTopicKeywords
-
-	func WithTopicKeywords(topic string, keywords []string) TopicDetectorOption
-
-WithTopicKeywords adds keywords for the given topic.
 
 <a name="TraceQueryTool"></a>
 ## type TraceQueryTool
@@ -77923,10 +77451,6 @@ SessionConfig holds session persistence and branching settings.
 	    // BranchManager.NavigateToBranch returns an error. Tests that exercise
 	    // branching must opt in by setting this to true.
 	    BranchesEnabled bool `json:"branches_enabled" toml:"branches_enabled"`
-	
-	    // ThreadsEnabled controls whether the thread feature is available.
-	    // Default true (threads replace branches).
-	    ThreadsEnabled bool `json:"threads_enabled" toml:"threads_enabled"`
 	
 	    // SQLiteBusyTimeoutMs is the busy timeout (in milliseconds) for the SQLite
 	    // session store's _busy_timeout PRAGMA. Default 5000.
@@ -103709,12 +103233,6 @@ Response: `{"status": "queued"}`
 | POST | `/api/v1/sessions/{id}/acknowledge` | Acknowledge a designated session, clearing its designation |
 | GET | `/api/v1/sessions/designated` | List designated sessions |
 | PUT | `/api/v1/sessions/designated/{id}` | Acknowledge a designated session by id |
-| GET | `/api/v1/sessions/{id}/threads` | List conversation threads of a session |
-| POST | `/api/v1/sessions/{id}/threads` | Create a thread |
-| GET | `/api/v1/sessions/{id}/threads/active` | Get the session's active thread |
-| PUT | `/api/v1/sessions/{id}/threads/active` | Set the session's active thread |
-| GET | `/api/v1/sessions/{id}/threads/{threadID}` | Get one thread |
-| DELETE | `/api/v1/sessions/{id}/threads/{threadID}` | Delete a thread |
 | GET | `/api/v1/sessions/{sid}/pending-changes` | List pending changes staged for human review in a session |
 
 **List (session rows):**

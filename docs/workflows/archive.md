@@ -17,7 +17,7 @@ recovery; readers open them read-only.
 - Created by `session.MigrateDB(db, embeddingDim)` so the schema is identical
   to the hot store (`internal/session/store_sqlite.go` migrate DDL), including
   FTS5 (`session_messages_fts`, `session_messages_fts_trigram`), vec0
-  (`session_message_vectors`), threads, designation history, projection
+  (`session_message_vectors`), designation history, projection
   cache, message edges, child descriptors, and turn leases.
 - `archive_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)` carries
   `embedding_dim`, `format_version`, `created_at`, and `source`. Opening an
@@ -122,7 +122,7 @@ Per session, in order:
    schema-intersected column lists (`PRAGMA table_info` intersection, never
    `SELECT *`): `sessions`, `session_messages`, `session_tool_calls`,
    `session_messages_fts`, `session_messages_fts_trigram` (rowid preserved),
-   `session_message_vectors`, `session_threads`, `designation_history`,
+   `session_message_vectors`, `designation_history`,
    `session_projection_cache`, `session_message_edges`. The message INSERT
    triggers are dropped inside the transaction and recreated before commit so
    the explicit FTS copy is the single source of rows.
@@ -130,7 +130,7 @@ Per session, in order:
    before committing the archive transaction.
 4. One hot transaction deletes the aggregate (explicit FTS, vector, tool
    call, edge, projection, designation-history, lease deletes plus
-   `session_messages`/`threads`/`sessions`) and flips the ledger row to
+   `session_messages`/`sessions`) and flips the ledger row to
    `done`.
 
 `DryRun` computes the plan (including planned archive counts) without writing

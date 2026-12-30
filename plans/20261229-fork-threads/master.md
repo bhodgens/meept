@@ -193,7 +193,7 @@ After all children REVIEWED: run the full gate set in Integration Test Plan; ver
 | 02-fork-surfaces | COMPLETE | 1 | S2 complete 2026-12-30: commits 3760aa122 (e2e gates), db32312fb (CLI), e5df77fa1 (TUI). |
 | 03-threads-backend-removal | COMPLETE | 1 | S3 complete 2026-12-30: all 4 removal leaves + 6 absence gates GREEN; go build GREEN; deadcode gate PASS; C6 grep zero. |
 | 04-gui-fork | COMPLETE | 1 | S2 complete 2026-12-30: commits 3760aa122 (gates), 6cf77d3b8 (remove thread UI), 36a6e64d7 (fork actions). |
-| 05-docs-gates | IN_PROGRESS | 0 | S4 dispatched 2026-12-30 |
+| 05-docs-gates | COMPLETE | 1 | Reviewed 2026-12-30: live thread docs scrubbed + docs/concepts/threads.md deleted; generated docs regenerated (make docs-generate, llmdoc, make graphs); docs-check + graphs-check GREEN; go build GREEN; 6 absence gates + e2e session-fork GREEN; stale TUI branch-help wording fixed. |
 
 ## Execution Budgets
 

@@ -94,7 +94,10 @@ meept session export <session-id>            # meept-session-v1 JSON to stdout
 meept session export <session-id> --out FILE # atomic file write (temp + rename)
 meept session import <file> [--id-policy new|preserve] [--json] # validated, idempotent import
 
-# Thread management within a session (see also: meept thread)
+# Fork a session from a specific message (new session, root..message)
+meept session fork <message-id>                # defaults to most recent session
+meept session fork <message-id> --session <id> --name <name>
+
 meept session needs-attention
 ```
 
@@ -461,7 +464,7 @@ Verified against the binary. Run `meept <command> --help` for flags.
 | `meept backup` | list, push | Database backups |
 | `meept benchmark` | — | SWE-bench-style regression benchmarks |
 | `meept bots` | — | Removed; see `meept agents` |
-| `meept branch` | fork, list, navigate, tree, summary | Session branches (disabled by default) |
+| `meept branch` | list, navigate, tree, summary | Session branches (disabled by default; fork with `meept session fork`) |
 | `meept cache` | clear, inspect, invalidate, status | Token cache management |
 | `meept calendar` | auth, today | Google Calendar integration |
 | `meept changes` | list, revert | Pending-change staging review |
@@ -493,14 +496,13 @@ Verified against the binary. Run `meept <command> --help` for flags.
 | `meept routing` | by-model, recent | Inspect model routing decisions |
 | `meept runtime` | restart, start, status, stop | Local LLM runtime processes |
 | `meept selfimprove` | analyze, apply, detect, full-cycle, generate-fixes, reject, status, validate | Self-improvement cycle |
-| `meept session` | attach, create, delete, detach, get, lineage, list, messages, needs-attention, trace | Chat sessions (alias: `sessions`) |
+| `meept session` | attach, create, delete, detach, fork, get, lineage, list, messages, needs-attention, trace | Chat sessions (alias: `sessions`) |
 | `meept shadow` | adapters, examples, export, export-db, status | Shadow training |
 | `meept skills` | archive, evolve, gaps, history, list, restore, run, show, stats | Skill system + closed-loop evolution (wiki layer + trace store; no new verbs — see docs/workflows/skills.md) |
 | `meept status` | — | Platform health |
 | `meept sync` | pull, status | Peer backup sync |
 | `meept task` | create, delete, get, link, list, unlink | Background tasks |
 | `meept templates` | clear, invoke, list, show | Prompt templates |
-| `meept thread` | current, delete, list, new, switch | Conversation threads in a session |
 | `meept token` | generate, list, revoke | API tokens |
 | `meept tts` | voices | Text-to-speech voices |
 | `meept users` | add, list, remove | Manage daemon users (multi-user mode) |

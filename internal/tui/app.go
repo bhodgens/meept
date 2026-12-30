@@ -1297,7 +1297,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Check for Ctrl+B to show branch picker (only if branches are enabled)
 		if msg.String() == "ctrl+b" {
 			if !a.branchesEnabled {
-				a.statusMessage = "branches disabled (use threads instead)"
+				a.statusMessage = "branches disabled (use session fork instead)"
 				a.statusMessageTime = time.Now()
 				return a, tea.Tick(3*time.Second, func(t time.Time) tea.Msg {
 					return StatusMessageClearMsg{}
