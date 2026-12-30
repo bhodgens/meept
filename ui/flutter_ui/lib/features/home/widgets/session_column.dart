@@ -1405,9 +1405,11 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           // Create-failure feedback channel (repo convention): the chat pane
           // mounts no StatusBar, so the `+ new` menu's `create failed: …`
           // messages render here or nowhere.
-          const TransientStatusLine(),
+          // ignore: prefer_const_constructors
+          TransientStatusLine(),
           _header(context, ref, palette, viewLane),
-          if (loading) const LoadBar(),
+          // ignore: prefer_const_constructors
+          if (loading) LoadBar(),
           Expanded(
             child: viewLane == SessionColumnViewLane.collections
                 ? Column(
@@ -2174,7 +2176,8 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         // list still fetching renders the in-flight marker, never a bare
         // 'no sessions' that reads as data loss.
         if (loading)
-          const InlineSpinner(size: 16)
+          // ignore: prefer_const_constructors
+          InlineSpinner(size: 16)
         else
           Text(
             'no sessions',

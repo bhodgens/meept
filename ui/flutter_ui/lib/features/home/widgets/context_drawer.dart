@@ -89,7 +89,8 @@ class ContextDrawer extends ConsumerWidget {
                 key: contextTabBodyKey(tab),
                 child: switch (tab) {
                   ContextTab.session => const DrawerSessionTabBody(),
-                  ContextTab.plans => const _PlanBody(),
+                  // ignore: prefer_const_constructors
+                  ContextTab.plans => _PlanBody(),
                   ContextTab.trace => const DrawerTraceTabBody(),
                   ContextTab.changes => const _ChangesBody(),
                 },
@@ -378,7 +379,8 @@ class _PlanBody extends ConsumerWidget {
     final tasks = ref.watch(taskProvider).tasks;
 
     if (planState.isLoading) {
-      return const LoadingNote('loading plans');
+      // ignore: prefer_const_constructors
+      return LoadingNote('loading plans');
     }
     if (planState.error != null) {
       return Text(
@@ -619,7 +621,8 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     final cards = ref.watch(changeCardsProvider);
     final feed = ref.watch(overwatchProvider);
     if (cards.isEmpty && feed.isLoading) {
-      return const LoadingNote('loading changes');
+      // ignore: prefer_const_constructors
+      return LoadingNote('loading changes');
     }
     if (cards.isEmpty && feed.error != null) {
       return Text(

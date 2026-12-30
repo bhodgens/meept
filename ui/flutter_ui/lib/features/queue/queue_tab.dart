@@ -290,7 +290,8 @@ class _QueueTabState extends ConsumerState<QueueTab> {
       color: CyberpunkColors.blackTransparent(0.0),
       child: Column(
         children: [
-          const _QueueStatsHeader(),
+          // ignore: prefer_const_constructors
+          _QueueStatsHeader(),
           Divider(height: 1, color: CyberpunkColors.midGray),
           const Expanded(
             child: Row(

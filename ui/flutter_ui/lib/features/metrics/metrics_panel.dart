@@ -106,9 +106,11 @@ class _MetricsPanelState extends ConsumerState<MetricsPanel> {
   Widget _buildContent(MetricsState state, {required bool compact}) {
     // Loading only takes over the panel before the first payload arrives.
     if (state.current == null) {
-      if (state.isLoading) return const _MetricsLoading();
+      // ignore: prefer_const_constructors
+      if (state.isLoading) return _MetricsLoading();
       if (state.error != null) return _MetricsError(message: state.error!);
-      return const _MetricsEmpty(message: 'no metrics reported yet');
+      // ignore: prefer_const_constructors
+      return _MetricsEmpty(message: 'no metrics reported yet');
     }
 
     if (compact) {
@@ -370,9 +372,11 @@ class _MetricsContent extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionLabel('totals'),
+        // ignore: prefer_const_constructors
+        _SectionLabel('totals'),
         if (totals == null)
-          const _SectionNote('usage totals not reported by this daemon')
+          // ignore: prefer_const_constructors
+          _SectionNote('usage totals not reported by this daemon')
         else
           Wrap(
             spacing: 8,
@@ -401,11 +405,14 @@ class _MetricsContent extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionLabel('model usage'),
+        // ignore: prefer_const_constructors
+        _SectionLabel('model usage'),
         if (models == null)
-          const _SectionNote('model usage not reported by this daemon')
+          // ignore: prefer_const_constructors
+          _SectionNote('model usage not reported by this daemon')
         else if (models.isEmpty)
-          const _SectionNote('no model usage in the last 24h')
+          // ignore: prefer_const_constructors
+          _SectionNote('no model usage in the last 24h')
         else
           _UsageTable(
             headers: const [
@@ -438,11 +445,14 @@ class _MetricsContent extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionLabel('agent usage'),
+        // ignore: prefer_const_constructors
+        _SectionLabel('agent usage'),
         if (agents == null)
-          const _SectionNote('agent usage not reported by this daemon')
+          // ignore: prefer_const_constructors
+          _SectionNote('agent usage not reported by this daemon')
         else if (agents.isEmpty)
-          const _SectionNote('no agents reported')
+          // ignore: prefer_const_constructors
+          _SectionNote('no agents reported')
         else
           _UsageTable(
             headers: const ['agent', 'state', 'completed', 'failed'],
@@ -480,9 +490,11 @@ class _MetricsContent extends StatelessWidget {
             color: CyberpunkColors.redAlert,
           )
         else if (grades == null)
-          const _SectionNote('fetching grades...')
+          // ignore: prefer_const_constructors
+          _SectionNote('fetching grades...')
         else if (grades.rows.isEmpty)
-          const _SectionNote('no reviews recorded in this window')
+          // ignore: prefer_const_constructors
+          _SectionNote('no reviews recorded in this window')
         else
           _UsageTable(
             headers: const ['group', 'verdicts', 'defects', 'pass rate'],
@@ -513,16 +525,19 @@ class _MetricsContent extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionLabel('model x category breakdown'),
+        // ignore: prefer_const_constructors
+        _SectionLabel('model x category breakdown'),
         if (error != null)
           _SectionNote(
             'breakdown unavailable: $error',
             color: CyberpunkColors.redAlert,
           )
         else if (rows == null)
-          const _SectionNote('fetching breakdown...')
+          // ignore: prefer_const_constructors
+          _SectionNote('fetching breakdown...')
         else if (rows.isEmpty)
-          const _SectionNote('no breakdown'),
+          // ignore: prefer_const_constructors
+          _SectionNote('no breakdown'),
         // Preserve daemon order - do not re-sort. Rows stay visible under a
         // failure note (last known good data).
         for (final r in fetched)

@@ -168,7 +168,8 @@ class _BoardViewState extends ConsumerState<BoardView> {
             // Refresh-in-place marker: a poll over existing data paints the
             // thin bar instead of blanking or freezing the board (owner ask:
             // explicit in-flight states on every fetch-driven surface).
-            if (state.isLoading && projectIds.isNotEmpty) const LoadBar(),
+            // ignore: prefer_const_constructors
+            if (state.isLoading && projectIds.isNotEmpty) LoadBar(),
             if (state.stale && state.error != null) _staleBanner(state),
             Expanded(
               child: projectIds.isEmpty

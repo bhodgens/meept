@@ -130,7 +130,8 @@ class GuiFooter extends ConsumerWidget {
               // Session-scoped chips: the footer describes the open session, so
               // it stays quiet (and network-free) until one is active. The
               // always-on daemon-wide counters remain the status bar's job.
-              if (sessionOpen) const _AcpChip(),
+              // ignore: prefer_const_constructors
+              if (sessionOpen) _AcpChip(),
               if (sessionOpen) _BranchChip(sessionId: sessionId),
               _ChangesChip(sessionId: sessionId),
             ],

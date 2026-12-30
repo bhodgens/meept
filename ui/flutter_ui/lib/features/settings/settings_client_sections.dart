@@ -572,7 +572,8 @@ List<SettingsSection> clientSettingsSections() {
 }
 
 /// Row builder for the palette topic's `show background image` switch.
-Widget _backgroundShowRow(BuildContext context) => const _BackgroundShowRow();
+// ignore: prefer_const_constructors
+Widget _backgroundShowRow(BuildContext context) => _BackgroundShowRow();
 
 class _BackgroundShowRow extends ConsumerWidget {
   const _BackgroundShowRow();
@@ -612,7 +613,8 @@ class _BackgroundShowRow extends ConsumerWidget {
 
 /// Row builder for the palette topic's `background image` select.
 Widget _backgroundSelectRow(BuildContext context) =>
-    const _BackgroundSelectRow();
+    // ignore: prefer_const_constructors
+    _BackgroundSelectRow();
 
 class _BackgroundSelectRow extends ConsumerWidget {
   const _BackgroundSelectRow();

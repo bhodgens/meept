@@ -176,7 +176,8 @@ class QuotaStatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (quotaState.quotaBlocked) {
-      return const _BlockedBadge();
+      // ignore: prefer_const_constructors
+      return _BlockedBadge();
     }
     // Leaf 04 label + I-M8 give-up override: "quota_wait · reset HH:MM" /
     // "quota_wait · throttle retry HH:MM" / "throttle gave up · action

@@ -94,7 +94,8 @@ class LoadingNote extends StatelessWidget {
       key: const ValueKey('loading-note'),
       mainAxisSize: MainAxisSize.min,
       children: [
-        const InlineSpinner(),
+        // ignore: prefer_const_constructors
+        InlineSpinner(),
         const SizedBox(width: 6),
         Text(
           label,

@@ -829,9 +829,10 @@ class _SessionDetailDialogState extends ConsumerState<_SessionDetailDialog>
     required bool failed,
   }) {
     if (_tasksLoading) {
-      return const LoadingNote(
+      // ignore: prefer_const_constructors
+      return LoadingNote(
         'loading tasks',
-        key: ValueKey('session-detail-tasks-loading'),
+        key: const ValueKey('session-detail-tasks-loading'),
       );
     }
     if (failed) {

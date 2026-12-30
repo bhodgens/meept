@@ -134,7 +134,8 @@ class _DrawerTraceTabBodyState extends ConsumerState<DrawerTraceTabBody> {
       _scheduleResetFor(session.id);
     }
 
-    if (_loading) return const LoadingNote('loading dispatch trace');
+    // ignore: prefer_const_constructors
+    if (_loading) return LoadingNote('loading dispatch trace');
     if (_error != null) {
       return ErrorText(
         key: const ValueKey('drawer-trace-error'),

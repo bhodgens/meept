@@ -321,7 +321,8 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
 
     final palette = CyberpunkColors.active;
     if (taskState.isLoading && taskState.tasks.isEmpty) {
-      return const LoadingNote('loading tasks');
+      // ignore: prefer_const_constructors
+      return LoadingNote('loading tasks');
     }
     if (taskState.error != null && taskState.tasks.isEmpty) {
       return Column(
@@ -434,7 +435,8 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(14, 12, 14, 40),
                         child: selected == null
-                            ? const _EmptyDetail()
+                            // ignore: prefer_const_constructors
+                            ? _EmptyDetail()
                             : _TaskInspectorPane(
                                 key: const ValueKey('tasks-inspector'),
                                 task: selected,
@@ -1848,7 +1850,8 @@ class _TaskInspectorPane extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         if (stepsLoading)
-          const LoadingNote('loading steps')
+          // ignore: prefer_const_constructors
+          LoadingNote('loading steps')
         else if (stepsError != null)
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2325,7 +2328,8 @@ class _StepInspectBlockState extends ConsumerState<_StepInspectBlock> {
 
   Widget _buildToolCalls(AppPalette palette) {
     if (_toolsLoading) {
-      return const LoadingNote('loading tool calls');
+      // ignore: prefer_const_constructors
+      return LoadingNote('loading tool calls');
     }
     if (_toolsError != null) {
       return Column(

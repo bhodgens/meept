@@ -154,7 +154,8 @@ class _PlansTopbar extends ConsumerWidget {
           Flexible(
             fit: FlexFit.loose,
             child: projects.when(
-              loading: () => const InlineSpinner(size: 12),
+              // ignore: prefer_const_constructors
+              loading: () => InlineSpinner(size: 12),
               error: (e, _) => Text(
                 'projects unavailable',
                 style: CyberpunkTypography.bodySmall.copyWith(
@@ -235,7 +236,8 @@ class _PlansTopbar extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: 12),
-          const _ModeToggleGroup(),
+          // ignore: prefer_const_constructors
+          _ModeToggleGroup(),
           const SizedBox(width: 12),
           // State filter dropdown (all states / hide completed / in flight
           // only / needs gate). PopupMenuButton — same pattern as the
@@ -1832,7 +1834,8 @@ class _DetailPaneBody extends ConsumerWidget {
           ],
           const SizedBox(height: 12),
           // progress
-          const _DetailLabel('progress'),
+          // ignore: prefer_const_constructors
+          _DetailLabel('progress'),
           _DetailProgressBar(pct: row.percentComplete()),
           _kv('completion', '${row.percentComplete()}%'),
           _kv(
@@ -1841,7 +1844,8 @@ class _DetailPaneBody extends ConsumerWidget {
           ),
           _kv('duration', '${row.spanDays()}d'),
           // tokens / cost split
-          const _DetailLabel('tokens / cost split'),
+          // ignore: prefer_const_constructors
+          _DetailLabel('tokens / cost split'),
           if (rollup != null && rollup.available) ...[
             _kv('tokens', _fmtTok(rollup.tokensFor(row.plan.id))),
             _kv('cost', '\$${rollup.costFor(row.plan.id).toStringAsFixed(2)}'),
@@ -1872,19 +1876,22 @@ class _DetailPaneBody extends ConsumerWidget {
           _kv('phases', '${row.plan.phases.length}'),
           // produces / consumes artifacts
           if (row.plan.phases.any((p) => p.produces.isNotEmpty)) ...[
-            const _DetailLabel('produces'),
+            // ignore: prefer_const_constructors
+            _DetailLabel('produces'),
             for (final phase in row.plan.phases)
               for (final artifact in phase.produces)
                 _ArtifactLine(artifact: artifact, produces: true),
           ],
           if (row.plan.phases.any((p) => p.consumes.isNotEmpty)) ...[
-            const _DetailLabel('consumes'),
+            // ignore: prefer_const_constructors
+            _DetailLabel('consumes'),
             for (final phase in row.plan.phases)
               for (final artifact in phase.consumes)
                 _ArtifactLine(artifact: artifact, produces: false),
           ],
           // phases with expand/collapse
-          const _DetailLabel('phases'),
+          // ignore: prefer_const_constructors
+          _DetailLabel('phases'),
           for (var i = 0; i < row.plan.phases.length; i++)
             _PhaseAccordion(phase: row.plan.phases[i], index: i),
         ],

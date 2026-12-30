@@ -315,7 +315,8 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                     // Brand cell: the rail column's head (mockup
                     // grid-area `brand`) — brand text lives here, not in
                     // the top bar (F-04, 2026-12-25).
-                    SizedBox(width: railWidth, child: const GuiBrandCell()),
+                    // ignore: prefer_const_constructors
+                    SizedBox(width: railWidth, child: GuiBrandCell()),
                     Expanded(
                       // The 48px top bar spans ctx + main + drawer
                       // (mockup grid-area `topbar`). Brand text moved OUT
