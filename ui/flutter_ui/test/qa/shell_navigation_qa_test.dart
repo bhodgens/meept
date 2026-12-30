@@ -496,6 +496,13 @@ void main() {
         48,
         reason: 'the handle is a header-height tab (C3, 2026-12-29)',
       );
+      expect(
+        reopenRect.right,
+        kRailWidthExpanded,
+        reason:
+            'the closed-sidebar reopen tab sits left of the rail/sidebar '
+            'border (owner correction 2026-12-30)',
+      );
 
       await tester.tap(reopen.last);
       await tester.pump();

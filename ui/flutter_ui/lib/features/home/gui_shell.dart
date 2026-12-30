@@ -489,7 +489,12 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                         widget.section == GuiSection.chat &&
                         !columnOpen)
                       Positioned(
-                        left: railWidth,
+                        // Owner correction 2026-12-30: the closed-sidebar
+                        // reopen tab sits on the panel side of the rail/sidebar
+                        // border (left of x=railWidth), mirroring the right
+                        // drawer tab which sits at the window edge on the
+                        // drawer side of its border.
+                        left: railWidth - _ReopenStrip.hitWidth,
                         top: 0,
                         height: _ReopenStrip.tabHeight,
                         child: _ReopenStrip(
@@ -497,6 +502,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                           onOpen: _openColumn,
                           icon: Icons.chevron_right,
                           semanticLabel: 'open sessions sidebar',
+                          alignEnd: true,
                         ),
                       ),
                   ],
