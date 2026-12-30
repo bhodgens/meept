@@ -394,7 +394,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                             // mainhead bar is ChatView's own 48px chat
                             // header (breadcrumb/search/find/drawer/
                             // connection moved up to the shell top bar row
-                            // above; title/branch/thread stay in the chat
+                            // above; title/branch stay in the chat
                             // header).
                             child:
                                 widget.body ??
