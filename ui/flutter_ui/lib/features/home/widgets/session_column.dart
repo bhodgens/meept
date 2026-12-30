@@ -376,12 +376,11 @@ const String kSessionColumnViewLanePref = 'gui_session_column_view_lane';
 final sessionColumnViewLaneProvider = StateProvider<SessionColumnViewLane>((
   ref,
 ) {
-  final storage = ref.read(storageProvider);
-  // Legacy fallback: before the key split the view lane lived under
-  // kSessionColumnLanePref; an existing 'collections' value migrates here.
-  final raw =
-      storage.getString(kSessionColumnViewLanePref) ??
-      storage.getString(kSessionColumnLanePref);
+  // View lane defaults to sessions. The old shared key
+  // (kSessionColumnLanePref) is NOT read here: it can hold a lane value
+  // ('projects'/'employees'/'agents') or a stale 'collections' from before
+  // the key split, and either would reopen the column on the wrong tab.
+  final raw = ref.read(storageProvider).getString(kSessionColumnViewLanePref);
   return raw == 'collections'
       ? SessionColumnViewLane.collections
       : SessionColumnViewLane.sessions;
