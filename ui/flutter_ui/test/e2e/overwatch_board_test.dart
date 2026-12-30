@@ -16,8 +16,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meept_ui/features/overwatch/board_view.dart';
 import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
+import 'package:meept_ui/models/api_models.dart' show Project;
 import 'package:meept_ui/providers/providers.dart'
-    show activeProjectProvider, sdkClientProvider;
+    show
+        ProjectScope,
+        activeProjectProvider,
+        projectScopeProvider,
+        sdkClientProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 
 /// Route-table fake adapter: path -> JSON body (200), or throws a Dio 500
@@ -321,9 +326,11 @@ void main() {
       expect(container.read(selectedProjectProvider), isNull);
       expect(container.read(selectedMissionProvider), isNull);
       expect(container.read(activeProjectProvider)?.id, 'alpha');
+      expect(container.read(projectScopeProvider), ProjectScope.project);
+      expect(container.read(overwatchAllProjectsViewProvider), isFalse);
 
-      // ALL stays a local view: it widens the grid again but keeps the
-      // app-wide active project (no global mode invented).
+      // ALL = app-wide global scope: it widens the grid again, keeps the
+      // active project pick, and stays coherent with the top-bar toggle.
       await tester.tap(find.byKey(const ValueKey('overwatch-all-bucket-all')));
       await tester.pump();
       expect(
@@ -331,6 +338,55 @@ void main() {
         findsOneWidget,
       );
       expect(container.read(activeProjectProvider)?.id, 'alpha');
+      expect(container.read(projectScopeProvider), ProjectScope.global);
+      expect(container.read(overwatchAllProjectsViewProvider), isTrue);
+      expect(container.read(overwatchScopeProjectIdProvider), isNull);
+
+      // Picking a project card flips the app-wide scope back to project.
+      await tester.tap(
+        find.byKey(const ValueKey('overwatch-project-card-alpha')),
+      );
+      await tester.pump();
+      expect(container.read(projectScopeProvider), ProjectScope.project);
+      expect(container.read(overwatchAllProjectsViewProvider), isFalse);
+      expect(container.read(overwatchScopeProjectIdProvider), 'alpha');
+    });
+
+    testWidgets('top-bar global scope makes overwatch show the ALL view', (
+      tester,
+    ) async {
+      final adapter = _BoardAdapter();
+      final container = await _pumpBoard(tester, adapter);
+      await tester.runAsync(
+        () => container.read(overwatchProvider.notifier).refresh(),
+      );
+      await tester.pump();
+      container.read(activeProjectProvider.notifier).state = const Project(
+        id: 'alpha',
+        name: 'alpha',
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('overwatch-mission-card-g-a1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('overwatch-mission-card-g-b1')),
+        findsNothing,
+      );
+
+      // Switching the app-wide scope to global widens overwatch to ALL.
+      container.read(projectScopeProvider.notifier).state = ProjectScope.global;
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('overwatch-mission-card-g-a1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('overwatch-mission-card-g-b1')),
+        findsOneWidget,
+      );
+      expect(container.read(overwatchScopeProjectIdProvider), isNull);
     });
 
     testWidgets('unassigned missions sort last', (tester) async {

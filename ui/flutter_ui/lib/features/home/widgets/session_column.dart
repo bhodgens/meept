@@ -1416,7 +1416,9 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     // Provider: resolving would fire a projects GET from inside the widget
     // build, and the column only needs the binding to name the
     // no-project bucket and to merge path-only sessions under it.
-    final activeProject = ref.watch(activeProjectProvider);
+    // In global scope no project is highlighted/aliased (all groups show).
+    final global = ref.watch(projectScopeProvider) == ProjectScope.global;
+    final activeProject = global ? null : ref.watch(activeProjectProvider);
     final filter = ref.watch(sessionFilterProvider);
     final runStates = ref.watch(sessionRunStatusProvider);
     final viewLane = ref.watch(sessionColumnViewLaneProvider);

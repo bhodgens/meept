@@ -6,6 +6,8 @@ import '../../../models/api_models.dart' show Session;
 import '../../../providers/providers.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
+import '../../overwatch/overwatch_provider.dart'
+    show overwatchAllProjectsViewProvider;
 import 'project_picker.dart';
 
 /// GUI-C2: frozen top bar height.
@@ -146,6 +148,17 @@ class GuiTopBar extends ConsumerWidget {
                     ),
                   ),
                   const Flexible(child: ProjectPicker()),
+                  const SizedBox(width: 6),
+                  // Flexible + scale-down so the toggle never overflows the
+                  // breadcrumb on narrow windows (it keeps its 44px hit area
+                  // whenever the bar has room).
+                  const Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: _ProjectScopeToggle(),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -186,6 +199,74 @@ class GuiTopBar extends ConsumerWidget {
     final override = breadcrumbLabel;
     if (override != null && override.isNotEmpty) return override;
     return kSectionLabels[section]!;
+  }
+}
+
+/// Compact `project | global` scope toggle beside the project picker.
+///
+/// `project` scopes every surface to the picked project; `global` means
+/// "all projects". Both sides are 44px tall hit targets and the active side
+/// paints primary. Switching back to `project` keeps the existing
+/// [activeProjectProvider] selection untouched.
+class _ProjectScopeToggle extends ConsumerWidget {
+  const _ProjectScopeToggle();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = CyberpunkColors.active;
+    final scope = ref.watch(projectScopeProvider);
+
+    Widget side(String key, String label, ProjectScope value) {
+      final active = scope == value;
+      return Semantics(
+        button: true,
+        selected: active,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: ValueKey(key),
+            borderRadius: BorderRadius.circular(4),
+            onTap: () {
+              ref.read(projectScopeProvider.notifier).state = value;
+              // Keep overwatch's ALL bucket coherent with the app-wide scope.
+              ref.read(overwatchAllProjectsViewProvider.notifier).state =
+                  value == ProjectScope.global;
+            },
+            child: Container(
+              height: 44,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: active
+                    ? palette.primary.withValues(alpha: 0.12)
+                    : Colors.transparent,
+                border: Border.all(
+                  color: active ? palette.primary : palette.border,
+                ),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                label,
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: active ? palette.primary : palette.textMuted,
+                  fontSize: 11,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        side('project-scope-project', 'project', ProjectScope.project),
+        const SizedBox(width: 4),
+        side('project-scope-global', 'global', ProjectScope.global),
+      ],
+    );
   }
 }
 

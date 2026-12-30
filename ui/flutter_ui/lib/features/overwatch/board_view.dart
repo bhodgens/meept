@@ -28,6 +28,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' as intl;
 
+import '../../providers/providers.dart' show ProjectScope, projectScopeProvider;
 import '../../theme/typography.dart';
 import '../../widgets/loading.dart' show LoadBar;
 import 'overwatch_models.dart';
@@ -311,8 +312,11 @@ class _BoardViewState extends ConsumerState<BoardView> {
             asks: attention.length,
             costUsd: _totalCost(state, projectIds, null),
             onTap: () {
-              // ALL is a local view; the app-wide active project is kept.
+              // ALL = app-wide global scope, and the local all-projects view
+              // stays coherent with the top-bar toggle.
               ref.read(overwatchAllProjectsViewProvider.notifier).state = true;
+              ref.read(projectScopeProvider.notifier).state =
+                  ProjectScope.global;
               setState(() => _cursor = -1);
             },
           ),
@@ -333,6 +337,8 @@ class _BoardViewState extends ConsumerState<BoardView> {
                 // top bar, plans, tasks and sessions all agree.
                 ref.read(overwatchAllProjectsViewProvider.notifier).state =
                     false;
+                ref.read(projectScopeProvider.notifier).state =
+                    ProjectScope.project;
                 adoptOverwatchActiveProject(
                   ref,
                   id: id,

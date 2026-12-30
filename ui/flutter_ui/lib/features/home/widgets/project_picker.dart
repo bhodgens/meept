@@ -21,6 +21,7 @@ class ProjectPicker extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = CyberpunkColors.active;
+    final global = ref.watch(projectScopeProvider) == ProjectScope.global;
     final explicit = ref.watch(activeProjectProvider);
     final current = ref.watch(currentProjectProvider);
     final effective =
@@ -34,7 +35,12 @@ class ProjectPicker extends ConsumerWidget {
                 localPath: current.localPath,
               )
             : null);
-    final label = (effective?.name ?? 'no project').toLowerCase();
+    final label = global
+        ? 'all projects'
+        : (effective?.name ?? 'no project').toLowerCase();
+    // Global scope disables the picker: the dropdown cannot pick a project
+    // scope while every surface shows all projects.
+    final muted = global || effective == null;
 
     return Builder(
       builder: (buttonContext) => Material(
@@ -42,7 +48,9 @@ class ProjectPicker extends ConsumerWidget {
         child: InkWell(
           key: const ValueKey('topbar-project-picker'),
           borderRadius: BorderRadius.circular(4),
-          onTap: () => _openPicker(buttonContext, ref, effective?.id),
+          onTap: global
+              ? null
+              : () => _openPicker(buttonContext, ref, effective?.id),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
             child: Row(
@@ -51,9 +59,7 @@ class ProjectPicker extends ConsumerWidget {
                 Icon(
                   Icons.folder_outlined,
                   size: 14,
-                  color: effective == null
-                      ? palette.textMuted
-                      : palette.primary,
+                  color: muted ? palette.textMuted : palette.primary,
                 ),
                 const SizedBox(width: 5),
                 Flexible(
@@ -63,16 +69,16 @@ class ProjectPicker extends ConsumerWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: CyberpunkTypography.bodySmall.copyWith(
-                      color: effective == null
-                          ? palette.textMuted
-                          : palette.textPrimary,
+                      color: muted ? palette.textMuted : palette.textPrimary,
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                const SizedBox(width: 2),
-                Icon(Icons.expand_more, size: 15, color: palette.textMuted),
+                if (!global) ...[
+                  const SizedBox(width: 2),
+                  Icon(Icons.expand_more, size: 15, color: palette.textMuted),
+                ],
               ],
             ),
           ),

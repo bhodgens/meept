@@ -220,7 +220,13 @@ Task _task(
   completedJobs: completedJobs,
 );
 
-Plan _plan(String id, {String? goalId, String? taskID, String? title}) => Plan(
+Plan _plan(
+  String id, {
+  String? goalId,
+  String? taskID,
+  String? title,
+  String? projectId,
+}) => Plan(
   id: id,
   title: title ?? 'plan $id',
   state: 'executing',
@@ -228,6 +234,7 @@ Plan _plan(String id, {String? goalId, String? taskID, String? title}) => Plan(
   updatedAt: DateTime.utc(2026, 12, 21),
   goalId: goalId,
   taskID: taskID,
+  projectID: projectId,
 );
 
 /// Full-width centre-pane harness (the rail section, not a drawer).
@@ -769,6 +776,85 @@ void main() {
     expect(find.text('task t2'), findsNothing);
     expect(find.byKey(const ValueKey('tasks-unattributed')), findsOneWidget);
     expect(find.text('1 task(s) without project_dir hidden'), findsOneWidget);
+  });
+
+  testWidgets('global scope shows every task including unattributed rows', (
+    tester,
+  ) async {
+    final client =
+        _StubClient(
+            tasks: [
+              _task(
+                'a1',
+                status: 'executing',
+                goalId: 'g-a',
+                projectDir: '/tmp/meept',
+              ).toJson(),
+              _task(
+                'b1',
+                status: 'executing',
+                goalId: 'g-b',
+                projectDir: '/tmp/strategist-usa',
+              ).toJson(),
+              _task(
+                'u1',
+                status: 'executing',
+                goalId: 'g-b',
+                projectDir: '',
+              ).toJson(),
+              _task(
+                'o1',
+                status: 'executing',
+                goalId: 'g-o',
+                projectDir: '/tmp/other',
+              ).toJson(),
+            ],
+          )
+          ..plans = [
+            _plan('p-other', goalId: 'g-o', projectId: 'proj-other').toJson(),
+            _plan('p-a', goalId: 'g-a', projectId: 'proj-a').toJson(),
+          ];
+    final container = await _seedAndPump(
+      tester,
+      client,
+      project: _project('proj-a', path: '/tmp/meept'),
+    );
+
+    // Project scope: only proj-a rows, unattributed note, foreign plan hidden.
+    expect(find.text('task a1'), findsOneWidget);
+    expect(find.text('task b1'), findsNothing);
+    expect(find.text('task u1'), findsNothing);
+    expect(find.text('plan p-other'), findsNothing);
+    expect(find.byKey(const ValueKey('tasks-unattributed')), findsOneWidget);
+
+    // Global scope: no project filter, unattributed rows shown, no note.
+    container.read(projectScopeProvider.notifier).state = ProjectScope.global;
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('task a1'), findsOneWidget);
+    expect(find.text('task b1'), findsOneWidget);
+    expect(find.text('task u1'), findsOneWidget);
+    expect(find.text('task o1'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('tasks-unattributed')),
+      findsNothing,
+      reason: 'the unattributed-hidden note is meaningless in global scope',
+    );
+    // Plans from another project group instead of being filtered out.
+    expect(find.text('plan p-other'), findsOneWidget);
+    expect(find.text('plan p-a'), findsOneWidget);
+
+    // Back to project scope: the filter returns and rows re-scope.
+    container.read(projectScopeProvider.notifier).state = ProjectScope.project;
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('task b1'), findsNothing);
+    expect(find.text('task u1'), findsNothing);
+    expect(find.text('plan p-other'), findsNothing);
+    expect(find.byKey(const ValueKey('tasks-unattributed')), findsOneWidget);
+
+    await _drain(tester);
   });
 
   testWidgets('POL-05: no steps fetch at mount, only on open', (tester) async {

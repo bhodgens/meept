@@ -37,7 +37,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/api_models.dart' show Project;
 import '../../providers/providers.dart'
-    show activeProjectProvider, currentProjectProvider, sdkClientProvider;
+    show
+        ProjectScope,
+        activeProjectProvider,
+        currentProjectProvider,
+        projectScopeProvider,
+        sdkClientProvider;
 import '../../services/sdk_client.dart';
 import 'overwatch_models.dart';
 
@@ -439,6 +444,8 @@ final overwatchAllProjectsViewProvider = StateProvider<bool>((ref) => false);
 final overwatchScopeProjectIdProvider = Provider<String?>((ref) {
   final drilled = ref.watch(selectedProjectProvider);
   if (drilled != null && drilled.isNotEmpty) return drilled;
+  // Global app-wide scope = ALL projects (coherent with the top-bar toggle).
+  if (ref.watch(projectScopeProvider) == ProjectScope.global) return null;
   if (ref.watch(overwatchAllProjectsViewProvider)) return null;
   final explicit = ref.watch(activeProjectProvider);
   if (explicit != null) return explicit.id;

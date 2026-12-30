@@ -70,6 +70,11 @@ class TasksSection extends ConsumerStatefulWidget {
   ConsumerState<TasksSection> createState() => _TasksSectionState();
 }
 
+/// Sentinel [_TasksSectionState._projectKey] for global scope ("all
+/// projects"): distinct from the '' no-project key so a scope switch always
+/// clears per-project caches and re-groups every plan.
+const String _kGlobalProjectKey = '__global__';
+
 class _TasksSectionState extends ConsumerState<TasksSection> {
   /// State filter ('all' + the real task-state vocabulary, mockup `#filters`).
   String _filter = 'all';
@@ -297,12 +302,15 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
 
     final taskState = ref.watch(taskProvider);
     final planState = ref.watch(planProvider);
-    final project = _activeProject();
+    // Global scope = every task across all projects, including rows without
+    // a project_dir (no project scope filter, no unattributed-hidden note).
+    final global = ref.watch(projectScopeProvider) == ProjectScope.global;
+    final project = global ? null : _activeProject();
 
     // Cross-project safety: a project switch clears every per-project cache
     // and re-reads the task list, so the previous project's tree can never
     // be shown under the new project's head.
-    final projectKey = project?.id ?? '';
+    final projectKey = global ? _kGlobalProjectKey : (project?.id ?? '');
     if (_projectKey != projectKey) {
       final previousKey = _projectKey;
       _projectKey = projectKey;
@@ -339,13 +347,18 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
       );
     }
 
-    _scopedTasks = _scopeTasks(
-      taskState.tasks,
-      project,
-      out: (skipped) {
-        _unattributedTasks = skipped;
-      },
-    );
+    if (global) {
+      _scopedTasks = taskState.tasks;
+      _unattributedTasks = 0;
+    } else {
+      _scopedTasks = _scopeTasks(
+        taskState.tasks,
+        project,
+        out: (skipped) {
+          _unattributedTasks = skipped;
+        },
+      );
+    }
 
     // The tree groups the FULL project scope; the state filter only narrows
     // the rows, so a filter can never skew a plan's done count or hide a
@@ -407,7 +420,9 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
                           inspectedStepId: _inspectedStepId,
                           rowFocusNodes: _taskRowFocusNodes,
                           now: _now(),
-                          emptyLabel: project == null
+                          emptyLabel: global
+                              ? 'no tasks'
+                              : project == null
                               ? 'no active project'
                               : 'no tasks in this project',
                           unattributed: _unattributedTasks,
@@ -610,12 +625,16 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
   /// get a synthetic plan block; the rest land in a trailing 'ungrouped'
   /// block so no task silently disappears.
   List<_GoalGroup> _groupGoals(List<Task> tasks, List<Plan> plans) {
-    final projectId = _projectKey ?? '';
+    // Global scope groups every plan (no project filter); project scope
+    // keeps plans scoped to this project (or joined to one of its tasks).
+    final isGlobal = _projectKey == _kGlobalProjectKey;
+    final projectId = isGlobal ? '' : (_projectKey ?? '');
     final planBlocks = <_PlanGroupData>[];
     final claimed = <String>{};
     for (final plan in plans) {
       final planProject = plan.projectID;
-      if (planProject != null &&
+      if (!isGlobal &&
+          planProject != null &&
           planProject.isNotEmpty &&
           planProject != projectId) {
         continue;

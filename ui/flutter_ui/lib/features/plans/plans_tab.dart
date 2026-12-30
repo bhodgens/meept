@@ -86,6 +86,13 @@ class _PlansTabState extends ConsumerState<PlansTab> {
       ref.read(selectedPlanIdProvider.notifier).state = null;
       ref.read(planCollapsedProvider.notifier).state = {};
     });
+    // A project | global scope switch re-points the plans list the same way
+    // a project switch does: clear selection + phase collapse.
+    ref.listen<ProjectScope>(projectScopeProvider, (previous, next) {
+      if (previous == null || previous == next) return;
+      ref.read(selectedPlanIdProvider.notifier).state = null;
+      ref.read(planCollapsedProvider.notifier).state = {};
+    });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -121,6 +128,7 @@ class _PlansTopbar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final projects = ref.watch(projectsListProvider);
+    final global = ref.watch(projectScopeProvider) == ProjectScope.global;
     final explicit = ref.watch(activeProjectProvider);
     final selected = ref.watch(effectivePlansProjectIdProvider);
     final filter = ref.watch(planStateFilterProvider);
@@ -130,6 +138,16 @@ class _PlansTopbar extends ConsumerWidget {
     // is the ONE project selector). Keeps the 'projects unavailable' /
     // 'no projects' states honest when the catalog cannot be read.
     Widget projectLabel() {
+      if (global) {
+        return Text(
+          'all projects',
+          key: const ValueKey('plans-project-context'),
+          overflow: TextOverflow.ellipsis,
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: CyberpunkColors.orangePrimary,
+          ),
+        );
+      }
       if (explicit != null) {
         return Text(
           explicit.name.toLowerCase(),
@@ -710,6 +728,28 @@ class _PlanTable extends ConsumerWidget {
                                 ),
                               ),
                             ),
+                            // Global scope: tag each row with its project so
+                            // the all-projects table stays attributable.
+                            if (row.projectName != null) ...[
+                              const SizedBox(width: 6),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 120,
+                                ),
+                                child: Text(
+                                  row.projectName!.toLowerCase(),
+                                  key: ValueKey(
+                                    'plans-row-project-${row.plan.id}',
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: CyberpunkTypography.bodySmall.copyWith(
+                                    color: CyberpunkColors.midGray,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -1807,6 +1847,8 @@ class _DetailPaneBody extends ConsumerWidget {
           _DetailLabel('progress'),
           _DetailProgressBar(pct: row.percentComplete()),
           _kv('completion', '${row.percentComplete()}%'),
+          if (row.projectName != null)
+            _kv('project', row.projectName!.toLowerCase()),
           _kv(
             'window',
             '${_fmtDate(row.plan.createdAt)} -> ${_fmtDate(row.endOfWindow())}',

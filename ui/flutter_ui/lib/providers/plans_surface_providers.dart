@@ -24,7 +24,7 @@ library;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../models/api_models.dart' show Plan;
+import '../models/api_models.dart' show Plan, Project;
 import '../models/usage_rollup.dart';
 import 'providers.dart';
 
@@ -56,26 +56,54 @@ final planCollapsedProvider = StateProvider<Map<String, bool>>((ref) => {});
 
 /// The effective selected project id: the app-wide project context
 /// (explicit [activeProjectProvider], else [resolveActiveProjectProvider]'s
-/// first active-status project). null when no project resolves.
+/// first active-status project). null when no project resolves OR when the
+/// app-wide scope is global ("all projects" — consumers must check
+/// [projectScopeProvider] to tell the two apart).
 ///
 /// E-4 (bughunt 2026-12-27): this surface used to default to "the first
 /// project in the daemon's list", ignoring the app-wide active-project
 /// resolution. Plans now follow the SAME single source the shell top bar
 /// writes — there is no plans-local project dropdown or override.
 final effectivePlansProjectIdProvider = Provider<String?>((ref) {
+  if (ref.watch(projectScopeProvider) == ProjectScope.global) return null;
   // valueOrNull (not value): an async error in the projects list must render
   // the topbar's 'projects unavailable' branch, not throw during build.
   return ref.watch(resolveActiveProjectProvider).valueOrNull?.id;
 });
 
 /// Plans for the effective project: ONE `GET /api/v1/plans?project_id=`
-/// request per project switch.
+/// request per project switch. In global scope the request omits
+/// `project_id` (`listPlans(projectId: null)`) and returns plans across
+/// every project, each row tagged with its project name when the catalog
+/// resolves one.
 final plansForProjectProvider = FutureProvider.autoDispose<List<PlanRow>>((
   ref,
 ) async {
+  final global = ref.watch(projectScopeProvider) == ProjectScope.global;
+  final client = ref.watch(sdkClientProvider);
+  if (global) {
+    // Resolve project names when the catalog is readable; a failed catalog
+    // never blocks the all-projects plans fetch (rows fall back to the id).
+    var projects = const <Project>[];
+    try {
+      projects = await ref.read(projectsListProvider.future);
+    } catch (_) {
+      projects = const <Project>[];
+    }
+    final raw = await client.listPlans(projectId: null);
+    final names = <String, String>{for (final p in projects) p.id: p.name};
+    return raw.map((json) {
+      final row = PlanRow.fromJson(json);
+      final pid = row.plan.projectID;
+      final name = (pid == null || pid.isEmpty) ? null : names[pid];
+      return PlanRow(
+        plan: row.plan,
+        projectName: name ?? (pid == null || pid.isEmpty ? null : pid),
+      );
+    }).toList();
+  }
   final projectId = ref.watch(effectivePlansProjectIdProvider);
   if (projectId == null) return const <PlanRow>[];
-  final client = ref.watch(sdkClientProvider);
   final raw = await client.listPlans(projectId: projectId);
   return raw.map(PlanRow.fromJson).toList();
 });
@@ -83,10 +111,14 @@ final plansForProjectProvider = FutureProvider.autoDispose<List<PlanRow>>((
 /// The usage rollup: ONE batched request per project switch
 /// (`GET /api/v1/usage/rollup?project_id=&days=30`). A 404 (leaf 01 not
 /// deployed) degrades to [UsageRollup.unavailable] — visible zeros plus the
-/// 'usage data unavailable' note, never a fabricated shape.
+/// 'usage data unavailable' note, never a fabricated shape. In global scope
+/// the rollup is per-project, so it is honestly unavailable (no request).
 final planUsageRollupProvider = FutureProvider.autoDispose<UsageRollup>((
   ref,
 ) async {
+  if (ref.watch(projectScopeProvider) == ProjectScope.global) {
+    return UsageRollup.unavailable;
+  }
   final projectId = ref.watch(effectivePlansProjectIdProvider);
   if (projectId == null) return UsageRollup.unavailable;
   final client = ref.watch(sdkClientProvider);
@@ -111,11 +143,16 @@ class PlanRow {
   final double costUsd;
   final List<UsageDay> days;
 
+  /// Project name tag resolved in global scope (null in project scope,
+  /// where every row belongs to the single active project).
+  final String? projectName;
+
   const PlanRow({
     required this.plan,
     this.tokens = 0,
     this.costUsd = 0,
     this.days = const [],
+    this.projectName,
   });
 
   static PlanRow fromJson(Map<String, dynamic> json) =>

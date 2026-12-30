@@ -303,6 +303,37 @@ void main() {
     expect(find.byKey(const ValueKey('agent-tile-eve')), findsOneWidget);
   });
 
+  testWidgets('global scope labels the agents context all projects', (
+    tester,
+  ) async {
+    final h = await _pumpSurface(tester);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('agents-project-context')))
+          .data,
+      contains('daemon-wide'),
+    );
+
+    h.container.read(projectScopeProvider.notifier).state = ProjectScope.global;
+    await _settle(tester);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('agents-project-context')))
+          .data,
+      'context: global · all projects',
+    );
+
+    h.container.read(projectScopeProvider.notifier).state =
+        ProjectScope.project;
+    await _settle(tester);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('agents-project-context')))
+          .data,
+      isNot('context: global · all projects'),
+    );
+  });
+
   testWidgets('roster rows select an agent and the dashboard follows', (
     tester,
   ) async {

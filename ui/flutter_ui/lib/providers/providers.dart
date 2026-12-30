@@ -30,6 +30,7 @@ import '../services/daemon_cert_pinner.dart';
 import '../core/json5_ish.dart';
 import '../models/collection.dart';
 import '../models/api_models.dart';
+import 'project_provider.dart' show currentProjectProvider;
 
 // Storage service — initialized in main() before runApp
 final storageProvider = Provider<StorageService>(
@@ -143,6 +144,38 @@ final activeAgentProvider = StateProvider<Agent?>((ref) => null);
 
 // Active project state.
 final activeProjectProvider = StateProvider<Project?>((ref) => null);
+
+/// App-wide project scope: `project` follows the active project picker,
+/// `global` means "all projects" for every surface (sessions, tasks, plans,
+/// overwatch, agents).
+enum ProjectScope { project, global }
+
+/// The app-wide scope toggle state (see [ProjectScope]).
+final projectScopeProvider = StateProvider<ProjectScope>(
+  (ref) => ProjectScope.project,
+);
+
+/// The project every scoped surface should show, or null in
+/// [ProjectScope.global] ("all projects").
+///
+/// In project scope this is the explicit [activeProjectProvider] pick, else
+/// the daemon-active project mirrored by [currentProjectProvider] (the same
+/// pair the top-bar picker renders). Async paths that already used
+/// [resolveActiveProjectProvider] keep using it.
+final scopedProjectProvider = Provider<Project?>((ref) {
+  if (ref.watch(projectScopeProvider) == ProjectScope.global) return null;
+  final explicit = ref.watch(activeProjectProvider);
+  if (explicit != null) return explicit;
+  final current = ref.watch(currentProjectProvider);
+  if (!current.isActive) return null;
+  return Project(
+    id: current.id,
+    name: current.name,
+    mode: current.mode,
+    branch: current.branch,
+    localPath: current.localPath,
+  );
+});
 
 /// All projects for the app-wide project picker: ONE list fetch.
 ///
