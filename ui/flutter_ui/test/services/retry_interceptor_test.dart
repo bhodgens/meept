@@ -160,8 +160,11 @@ void main() {
       t.client.dispose();
     });
 
-    test('503 exhaustion also reads calm', () async {
-      final t = _client([_Reply(503, _busy)]);
+    test('503 with an empty body also reads calm', () async {
+      // Error honesty (2026-12-29): a 503 that CARRIES a message now surfaces
+      // it (see sdk_client_service_unavailable_test.dart); the calm wording is
+      // the fallback for a body-less busy/restarting 503 only.
+      final t = _client([_Reply(503, '')]);
       Object? thrown;
       try {
         await t.client.getDaemonStatusRaw();
@@ -172,6 +175,7 @@ void main() {
       expect(e.statusCode, 503);
       expect(e.message, 'daemon is busy -- try again in a moment');
       expect(e.message, isNot(contains('503')));
+      expect(e.isBusy, isTrue);
       t.client.dispose();
     });
 

@@ -5,6 +5,13 @@
 // ("Rate limited (HTTP 429) -- slow down"). The same holds for the transient
 // gateway/overload family 502/503/504.
 //
+// One 503 is NOT transient: a feature whose config gate is off (e.g.
+// `calendar.enabled = false`) answers `{"error": "<feature> service not
+// available"}` on every request, forever. Retrying it burns three backoffs
+// and returns the same permanent answer, so this interceptor refuses to retry
+// it (see `isServiceUnavailableBody` in api_error_envelope.dart) and the
+// client surfaces the server text as `SdkApiFailureKind.serviceUnavailable`.
+//
 // Two pieces live here:
 //
 //  * [RetryInterceptor] - a dio [Interceptor] that retries the failed request
@@ -31,6 +38,8 @@ import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+
+import 'api_error_envelope.dart';
 
 /// Observable state of the daemon retry ("reconnecting") machinery.
 ///
@@ -148,6 +157,11 @@ class RetryInterceptor extends Interceptor {
         status != null &&
         retryStatusCodes.contains(status) &&
         !CancelToken.isCancel(err) &&
+        // A 503 that says a feature service is switched off is permanent
+        // (the daemon booted with that feature's config gate false). Retrying
+        // it just holds the caller for three backoffs to return the same
+        // answer, so it fails straight through as a typed service-unavailable.
+        !isServiceUnavailableBody(status, err.response?.data) &&
         // Multipart bodies are one-shot streams: a retry would throw while
         // re-finalizing them, which is worse than surfacing the status.
         options.data is! FormData;

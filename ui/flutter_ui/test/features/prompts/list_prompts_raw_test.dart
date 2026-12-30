@@ -46,7 +46,13 @@ SdkApiClient _clientWith(
   String body, {
   String contentType = 'application/json',
 }) {
-  final client = SdkApiClient(host: 'localhost', port: 8081);
+  final client = SdkApiClient(
+    host: 'localhost',
+    port: 8081,
+    // Recorded-and-skipped backoff: a retried busy 503 must not make the suite
+    // wait out its real retry budget.
+    retrySleep: (_) async {},
+  );
   client.dio.httpClientAdapter = _FakeAdapter(
     status,
     body,
@@ -116,21 +122,51 @@ void main() {
     client.dispose();
   });
 
-  // Rate-limit retry contract (2026-12-29): a 503 is retried in place and,
-  // after the retry budget, surfaces with the calm "daemon is busy" wording
-  // instead of echoing the daemon's raw 503 body.
-  test('503 surfaces as SdkApiException with the calm busy text', () async {
-    final client = _clientWith(
-      503,
-      jsonEncode({'error': 'prompt service not available'}),
-    );
+  // Error honesty (2026-12-29): the retry wave used to replace a 503's own
+  // message with the calm "daemon is busy" wording. That is only right for a
+  // body-less busy 503 - a permanent "prompt service not available" 503 is a
+  // switched-off feature, so the server text must survive (and the request is
+  // not retried at all: see sdk_client_service_unavailable_test.dart).
+  test(
+    '503 switch-off body surfaces its own text as a permanent failure',
+    () async {
+      final client = _clientWith(
+        503,
+        jsonEncode({'error': 'prompt service not available'}),
+      );
+
+      await expectLater(
+        client.listPromptsRaw(),
+        throwsA(
+          isA<SdkApiException>()
+              .having((e) => e.statusCode, 'statusCode', 503)
+              .having(
+                (e) => e.message,
+                'message',
+                'prompt service not available',
+              )
+              .having(
+                (e) => e.isServiceUnavailable,
+                'isServiceUnavailable',
+                true,
+              )
+              .having((e) => e.isBusy, 'isBusy', false),
+        ),
+      );
+      client.dispose();
+    },
+  );
+
+  test('a body-less 503 still reads as the calm busy text', () async {
+    final client = _clientWith(503, '', contentType: 'text/plain');
 
     await expectLater(
       client.listPromptsRaw(),
       throwsA(
         isA<SdkApiException>()
             .having((e) => e.statusCode, 'statusCode', 503)
-            .having((e) => e.message, 'message', contains('daemon is busy')),
+            .having((e) => e.message, 'message', contains('daemon is busy'))
+            .having((e) => e.isBusy, 'isBusy', true),
       ),
     );
     client.dispose();

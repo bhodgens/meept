@@ -20,6 +20,7 @@ import '../models/api_models.dart'
         SemanticSearchResults,
         SearchScope,
         SearchScopeX;
+import 'api_error_envelope.dart';
 import 'daemon_cert_pinner.dart';
 import 'retry_interceptor.dart';
 import 'storage_service.dart';
@@ -216,38 +217,24 @@ class SdkApiClient {
   /// client already retried in the background.
   static const String _busyMessage = 'daemon is busy -- try again in a moment';
 
-  /// Extracts the human message from the `error` field of a server error
-  /// envelope: a plain String passes through (legacy shape), the RPC map
-  /// envelope `{code, message}` yields its `message`, anything else is null.
-  static String? _errorEnvelopeMessage(Object? error) {
-    if (error is String && error.isNotEmpty) return error;
-    if (error is Map) {
-      final nested = error['message'];
-      if (nested is String && nested.isNotEmpty) return nested;
-    }
-    return null;
-  }
-
   SdkApiException _handleError(DioException e) {
     final statusCode = e.response?.statusCode;
     final rawResponse = e.response?.data;
-    String? serverMessage;
-    if (rawResponse is Map) {
-      // Two server error shapes: {"message": "..."} (flat), and
-      // {"error": "..." } (legacy) / {"error": {code, message}} (the RPC
-      // error envelope — error is a MAP, never cast it to String; that
-      // cast threw inside the error path itself and replaced the server
-      // message with a _TypeError). Type-test instead, mirroring
-      // overwatch_provider._describe. `message` gets the same treatment:
-      // a route that answers {"message": {code, message}} or
-      // {"message": 42} must not re-throw out of the error handler and
-      // replace the real server text (D-02, 2026-12-27).
-      serverMessage =
-          _errorEnvelopeMessage(rawResponse['message']) ??
-          _errorEnvelopeMessage(rawResponse['error']);
-    }
+    // Two server error shapes: {"message": "..."} (flat), and
+    // {"error": "..." } (legacy) / {"error": {code, message}} (the RPC
+    // error envelope — error is a MAP, never cast it to String; that
+    // cast threw inside the error path itself and replaced the server
+    // message with a _TypeError). `errorBodyMessage` type-tests every
+    // field instead of casting (`message` gets the same treatment: a route
+    // that answers {"message": {code, message}} or {"message": 42} must not
+    // re-throw out of the error handler and replace the real server text
+    // (D-02, 2026-12-27).
+    final serverMessage = errorBodyMessage(rawResponse);
 
     String message;
+    // Typed classification of the failure, so widgets never have to
+    // string-match the human message.
+    var kind = SdkApiFailureKind.failure;
     switch (e.type) {
       case DioExceptionType.connectionTimeout:
         message = 'Connection timeout -- is the daemon running?';
@@ -273,8 +260,12 @@ class SdkApiClient {
             // Owner contract (rate-limit absorb, 2026-12-29): a 429 must read
             // as a short in-UI delay, never as "slow down". Reaching this
             // branch means the retry interceptor already burned its
-            // attempts, so keep the wording calm and free of status codes.
+            // attempts, so keep the wording calm and free of status codes -
+            // and keep it even when the limiter's body carries text: a rate
+            // limit genuinely is transient and the calm wording is the whole
+            // point of the retry wave.
             message = _busyMessage;
+            kind = SdkApiFailureKind.busy;
             break;
           case 418:
             message = serverMessage ?? 'invalid API token (HTTP 418)';
@@ -285,10 +276,33 @@ class SdkApiClient {
           case 502:
           case 503:
           case 504:
-            // Same transient "daemon is busy/restarting" family as 429: the
-            // retry interceptor exhausted its budget, the wording stays calm
+            // Owner contract (rate-limit absorb, 2026-12-29): this family is
+            // *normally* "daemon restarting / gateway busy" and the retry
+            // interceptor already spent its budget, so the wording stays calm
             // and carries no raw status code.
-            message = _busyMessage;
+            //
+            // What that intent must NOT do is swallow a message the server
+            // actually wrote (error-honesty fix, 2026-12-29). A permanent
+            // 503 - the daemon booted with a feature switched off and every
+            // route answers {"error": "calendar service not available"} -
+            // reported as "daemon is busy -- try again in a moment" is
+            // simply false: nothing is busy and retrying will never help, so
+            // the operator retries a broken loop instead of switching the
+            // feature on. Use the server text whenever the body carries one;
+            // fall back to the calm wording only when the body is
+            // empty/unparseable. 429 keeps the calm wording above.
+            if (serverMessage != null) {
+              message = serverMessage;
+              if (isServiceUnavailableBody(statusCode, rawResponse)) {
+                // Typed marker (never a widget-side string match): the
+                // feature is off, so the UI renders a not-configured state
+                // and no retry.
+                kind = SdkApiFailureKind.serviceUnavailable;
+              }
+            } else {
+              message = _busyMessage;
+              kind = SdkApiFailureKind.busy;
+            }
             break;
           default:
             message = serverMessage ?? 'Server error: $statusCode';
@@ -308,6 +322,8 @@ class SdkApiClient {
       message: message,
       statusCode: statusCode ?? 0,
       response: rawResponse,
+      kind: kind,
+      serverMessage: serverMessage,
     );
   }
 
@@ -2914,17 +2930,58 @@ class MainConfigFile {
   final bool writable;
 }
 
+/// What kind of failure an [SdkApiException] represents.
+///
+/// Widgets branch on this instead of string-matching [SdkApiException.message]:
+/// two different conditions (a transient rate limit and a switched-off feature)
+/// can both arrive as an HTTP 503, and only the typed marker tells them apart
+/// without depending on the server's exact wording.
+enum SdkApiFailureKind {
+  /// A specific failure: [SdkApiException.message] is the server's own text
+  /// (or the transport's), and retrying may or may not help.
+  failure,
+
+  /// Transient "daemon is busy" after the retry budget was spent (429, or a
+  /// 502/503/504 with no usable body). [SdkApiException.message] is the calm
+  /// wording; the client already retried, so the UI should not nag.
+  busy,
+
+  /// The daemon answered 503 for a feature service it never initialised
+  /// because its config gate is off (`calendar.enabled = false`).
+  /// [SdkApiException.message] is the server's "… service not available"
+  /// text. PERMANENT: retrying cannot help, so the UI renders a
+  /// not-configured state rather than an error banner plus a retry button.
+  serviceUnavailable,
+}
+
 /// Exception thrown by [SdkApiClient].
 class SdkApiException implements Exception {
   final String message;
   final int statusCode;
   final dynamic response;
 
+  /// Typed classification of the failure (see [SdkApiFailureKind]).
+  final SdkApiFailureKind kind;
+
+  /// The message the response body carried, or null when the body was
+  /// empty/unparseable. Kept separate from [message] because a transient
+  /// status deliberately reports calm wording even when the body has text.
+  final String? serverMessage;
+
   SdkApiException({
     required this.message,
     required this.statusCode,
     this.response,
+    this.kind = SdkApiFailureKind.failure,
+    this.serverMessage,
   });
+
+  /// The daemon has this feature switched off (`calendar.enabled = false`).
+  /// Permanent - a retry button cannot succeed.
+  bool get isServiceUnavailable => kind == SdkApiFailureKind.serviceUnavailable;
+
+  /// A transient busy/rate-limit signal whose retries were already spent.
+  bool get isBusy => kind == SdkApiFailureKind.busy;
 
   @override
   String toString() => 'SdkApiException: $message (HTTP $statusCode)';
