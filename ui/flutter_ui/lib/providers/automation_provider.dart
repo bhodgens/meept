@@ -98,6 +98,29 @@ class AutomationNotifier extends StateNotifier<AutomationState> {
     }
     await refresh();
   }
+
+  /// Creates a rule (`POST /api/v1/scheduler/jobs`, the `+ new automation`
+  /// path) and reloads. Failures surface through [state]'s error, like every
+  /// other mutation.
+  Future<void> create({
+    required String name,
+    required String schedule,
+    required String prompt,
+  }) async {
+    try {
+      await sdkClient.addSchedulerJob(
+        name: name,
+        schedule: schedule,
+        prompt: prompt,
+      );
+      state = state.copyWith(error: null);
+    } catch (e) {
+      state = state.copyWith(error: e.toString());
+      rethrow;
+    } finally {
+      await refresh();
+    }
+  }
 }
 
 /// Automations (scheduler jobs) state provider.
@@ -285,6 +308,9 @@ class AutomationDetailNotifier extends StateNotifier<AutomationDetailState> {
         if (!_seenKeys.add(key)) continue;
         added.add(record);
       }
+      // The provider is autoDispose and the detail pane can unmount while the
+      // page is in flight: never touch `state` after dispose.
+      if (!mounted) return;
       state = state.copyWith(
         records: [...state.records, ...added],
         isLoadingHistory: false,
@@ -293,6 +319,7 @@ class AutomationDetailNotifier extends StateNotifier<AutomationDetailState> {
         hasMore: page.length >= pageLimit && added.isNotEmpty,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoadingHistory: false,
         historyError: e.toString(),

@@ -479,17 +479,30 @@ void main() {
 
       expect(find.text('nightly qa'), findsOneWidget);
       expect(find.textContaining('0 3 * * *'), findsWidgets);
-      expect(find.textContaining('next run:'), findsOneWidget);
+      // The shared topbar carries the mockup's `next run` pill, and each row's
+      // next column is humanised (`in 4m` / `paused` / `ended`).
+      expect(
+        find.byKey(const ValueKey('surface-pill-value-next-run')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('automation-sched-qa-1-next')),
+            )
+            .data,
+        isNotEmpty,
+      );
 
-      // search narrows the list.
+      // search narrows the list (shared strip field).
       await tester.enterText(
-        find.byKey(const ValueKey('automation-search')),
+        find.byKey(const ValueKey('surface-filter-search')),
         'nomatch',
       );
       await tester.pump();
-      expect(find.text('nothing matches this filter'), findsOneWidget);
+      expect(find.text('no automations match this filter'), findsOneWidget);
       await tester.enterText(
-        find.byKey(const ValueKey('automation-search')),
+        find.byKey(const ValueKey('surface-filter-search')),
         'nightly',
       );
       await tester.pump();
@@ -497,7 +510,10 @@ void main() {
 
       // row actions menu: run now calls runSchedulerJob.
       await tester.tap(
-        find.byKey(const ValueKey('automation-sched-qa-1-actions')),
+        find.descendant(
+          of: find.byKey(const ValueKey('automation-sched-qa-1-actions')),
+          matching: find.text('⋯'),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('run now'));
@@ -506,7 +522,10 @@ void main() {
 
       // pause calls pauseSchedulerJob.
       await tester.tap(
-        find.byKey(const ValueKey('automation-sched-qa-1-actions')),
+        find.descendant(
+          of: find.byKey(const ValueKey('automation-sched-qa-1-actions')),
+          matching: find.text('⋯'),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('pause'));

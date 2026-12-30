@@ -22,6 +22,7 @@ import 'package:go_router/go_router.dart';
 import 'package:meept_ui/core/router.dart';
 import 'package:meept_ui/features/automations/automation_detail.dart';
 import 'package:meept_ui/features/automations/automations_tab.dart';
+import 'package:meept_ui/models/api_models.dart' show AutomationJobView;
 import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider, activeSessionProvider;
 import 'package:meept_ui/services/sdk_client.dart';
@@ -309,6 +310,7 @@ Future<(GoRouter, ProviderContainer)> _pumpAutomations(
   );
   addTearDown(container.dispose);
   final router = buildRouter(initialLocation: initialLocation);
+  _lastRouter = router;
   addTearDown(router.dispose);
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -324,6 +326,32 @@ Future<(GoRouter, ProviderContainer)> _pumpAutomations(
   await tester.pump(const Duration(milliseconds: 50));
   await tester.pump();
   return (router, container);
+}
+
+/// The router the last [_pumpAutomations] mounted.
+late GoRouter _lastRouter;
+
+/// Open one rule's FULL-SCREEN detail page through the production seam —
+/// `go('/automations/detail', extra: job)`, exactly what the session column's
+/// automation rows do.
+///
+/// The automations surface itself no longer routes on row tap: it retargets
+/// its inline detail pane (master/detail, mockup 02-automations). This page's
+/// own suite therefore enters it the way the app's other entry point does,
+/// instead of through the collection row that used to own the navigation.
+Future<void> _openDetail(
+  WidgetTester tester,
+  _DetailAdapter adapter,
+  String id,
+) async {
+  final job = AutomationJobView.fromJson(
+    Map<String, dynamic>.from(adapter.jobs.firstWhere((j) => j['id'] == id)),
+  );
+  _lastRouter.go('/automations/detail', extra: job);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
 }
 
 /// Tap and settle one fake-adapter round trip (popup close + dio) and
@@ -366,10 +394,7 @@ void main() {
     ) async {
       final adapter = _DetailAdapter(jobs: [_floorJob()]);
       await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor')),
-      );
+      await _openDetail(tester, adapter, 'j-floor');
       expect(find.byType(AutomationDetailPage), findsOneWidget);
       // friendly label + raw cron in its own muted row.
       expect(find.text('daily at 03:00'), findsOneWidget);
@@ -400,10 +425,7 @@ void main() {
     ) async {
       final adapter = _DetailAdapter(jobs: [_expiredFloorJob(), _legacyJob()]);
       await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor-old')),
-      );
+      await _openDetail(tester, adapter, 'j-floor-old');
       expect(
         find.byKey(const ValueKey('automation-detail-floor-hint')),
         findsNothing,
@@ -417,10 +439,7 @@ void main() {
         find.byKey(const ValueKey('automation-detail-back')),
       );
       expect(find.byType(AutomationsTab), findsOneWidget);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-legacy')),
-      );
+      await _openDetail(tester, adapter, 'j-legacy');
       expect(find.byType(AutomationDetailPage), findsOneWidget);
       // No target/floor/permission keys at all: the page still paints,
       // cron label shows, no floor hint, no null leakage.
@@ -439,10 +458,7 @@ void main() {
         jobs: [_pendingOnceJob(), _mintedOnceJob()],
       );
       await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-once-pending')),
-      );
+      await _openDetail(tester, adapter, 'j-once-pending');
       expect(
         find.byKey(const ValueKey('automation-detail-pending-creation')),
         findsOneWidget,
@@ -453,10 +469,7 @@ void main() {
         tester,
         find.byKey(const ValueKey('automation-detail-back')),
       );
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-once-minted')),
-      );
+      await _openDetail(tester, adapter, 'j-once-minted');
       expect(
         find.byKey(const ValueKey('automation-detail-pending-creation')),
         findsNothing,
@@ -497,10 +510,7 @@ void main() {
         },
       );
       await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor')),
-      );
+      await _openDetail(tester, adapter, 'j-floor');
       await openTab(tester, 'records');
       expect(
         _callsInclude(adapter, 'GET /api/v1/scheduler/jobs/j-floor/history'),
@@ -537,10 +547,7 @@ void main() {
     testWidgets('empty history -> lowercase empty state', (tester) async {
       final adapter = _DetailAdapter(jobs: [_floorJob()], historyPages: {});
       await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor')),
-      );
+      await _openDetail(tester, adapter, 'j-floor');
       await openTab(tester, 'records');
       expect(find.text('no deliveries yet'), findsOneWidget);
     });
@@ -564,10 +571,7 @@ void main() {
         },
       );
       await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor')),
-      );
+      await _openDetail(tester, adapter, 'j-floor');
       await openTab(tester, 'records');
       // Full first page -> the load-more button shows (after scrolling to
       // the end — off-screen rows are never built).
@@ -620,10 +624,7 @@ void main() {
         historyPages: {'': page1, 'm1': page1},
       );
       await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor')),
-      );
+      await _openDetail(tester, adapter, 'j-floor');
       await openTab(tester, 'records');
       await scrollToRecordsEnd(tester);
       expect(
@@ -666,10 +667,7 @@ void main() {
         },
       );
       final (router, container) = await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor')),
-      );
+      await _openDetail(tester, adapter, 'j-floor');
       await openTab(tester, 'records');
       await tapAndSettle(
         tester,
@@ -692,10 +690,7 @@ void main() {
         session: null, // every getSession answers 404
       );
       final (router, _) = await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor')),
-      );
+      await _openDetail(tester, adapter, 'j-floor');
       await openTab(tester, 'records');
       await tapAndSettle(
         tester,
@@ -720,10 +715,7 @@ void main() {
     ) async {
       final adapter = _DetailAdapter(jobs: [_floorJob()]);
       await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor')),
-      );
+      await _openDetail(tester, adapter, 'j-floor');
       await tapAndSettle(
         tester,
         find.byKey(const ValueKey('automation-j-floor-detail-actions')),
@@ -746,10 +738,7 @@ void main() {
       final adapter = _DetailAdapter(jobs: [_floorJob()]);
       adapter.runRefusal = 'delivery floor active until 2026-12-25T05:00:00Z';
       await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor')),
-      );
+      await _openDetail(tester, adapter, 'j-floor');
       await tapAndSettle(
         tester,
         find.byKey(const ValueKey('automation-j-floor-detail-actions')),
@@ -769,10 +758,7 @@ void main() {
     ) async {
       final adapter = _DetailAdapter(jobs: [_floorJob()]);
       final (router, _) = await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor')),
-      );
+      await _openDetail(tester, adapter, 'j-floor');
       await tester.tap(
         find.byKey(const ValueKey('automation-j-floor-detail-actions')),
       );
@@ -796,7 +782,7 @@ void main() {
       expect(find.byKey(const ValueKey('automation-j-floor')), findsNothing);
     });
 
-    testWidgets('route is registered and the tab hook opens it', (
+    testWidgets('route is registered and serves the full detail page', (
       tester,
     ) async {
       final r = buildRouter(initialLocation: '/');
@@ -807,15 +793,29 @@ void main() {
           .toSet();
       expect(paths, contains('/automations/detail'));
 
-      // Row tap -> AutomationDetailPage mounted (02's hook now navigates).
+      // The session column's automation rows still open the page through the
+      // route; the collection surface keeps its master/detail pane instead.
       final adapter = _DetailAdapter(jobs: [_floorJob()]);
       await _pumpAutomations(tester, adapter);
       expect(find.byType(AutomationDetailPage), findsNothing);
+      await _openDetail(tester, adapter, 'j-floor');
+      expect(find.byType(AutomationDetailPage), findsOneWidget);
+
+      // ...and the row tap that used to navigate now retargets the surface's
+      // own detail pane (no route change).
+      await tapAndSettle(
+        tester,
+        find.byKey(const ValueKey('automation-detail-back')),
+      );
       await tapAndSettle(
         tester,
         find.byKey(const ValueKey('automation-j-floor')),
       );
-      expect(find.byType(AutomationDetailPage), findsOneWidget);
+      expect(find.byType(AutomationDetailPage), findsNothing);
+      expect(
+        find.byKey(const ValueKey('automation-detail-j-floor')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('detail back control returns to the automations tab', (
@@ -823,10 +823,7 @@ void main() {
     ) async {
       final adapter = _DetailAdapter(jobs: [_floorJob()]);
       final (router, _) = await _pumpAutomations(tester, adapter);
-      await tapAndSettle(
-        tester,
-        find.byKey(const ValueKey('automation-j-floor')),
-      );
+      await _openDetail(tester, adapter, 'j-floor');
       await tapAndSettle(
         tester,
         find.byKey(const ValueKey('automation-detail-back')),

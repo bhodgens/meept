@@ -445,6 +445,15 @@ class HermeticSdkClient extends SdkApiClient {
   }) async => const <Map<String, dynamic>>[];
 
   @override
+  Future<Map<String, dynamic>> addSchedulerJob({
+    required String name,
+    required String schedule,
+    required String prompt,
+    String type = 'agent',
+    bool enabled = true,
+  }) async => const <String, dynamic>{};
+
+  @override
   Future<Map<String, dynamic>> getSession(String id) async =>
       const <String, dynamic>{};
 

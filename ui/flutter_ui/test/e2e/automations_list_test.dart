@@ -298,18 +298,25 @@ void main() {
       );
     });
 
-    test('every timing -> every n minutes/hours', () {
+    test('every timing -> the compact every n<unit> form', () {
       expect(
         friendlyScheduleLabel({
           'timing': {'kind': 'every', 'every': '30m0s'},
         }),
-        'every 30 minutes',
+        'every 30m',
       );
       expect(
         friendlyScheduleLabel({
           'timing': {'kind': 'every', 'every': '1h0m0s'},
         }),
-        'every 1 hour',
+        'every 1h',
+      );
+      // Multi-part Go durations keep their non-zero parts, drop the zeros.
+      expect(
+        friendlyScheduleLabel({
+          'timing': {'kind': 'every', 'every': '1h30m0s'},
+        }),
+        'every 1h30m',
       );
     });
 
@@ -327,11 +334,34 @@ void main() {
       );
     });
 
-    test('at timing -> at <local datetime>', () {
+    test('weekly timing -> <days> HH:mm (mockup vocabulary)', () {
+      expect(
+        friendlyScheduleLabel({
+          'timing': {
+            'kind': 'weekly',
+            'time': '08:00:00',
+            'weekdays': [1],
+          },
+        }),
+        'mon 08:00',
+      );
+      expect(
+        friendlyScheduleLabel({
+          'timing': {
+            'kind': 'weekly',
+            'time': '08:00:00',
+            'weekdays': [1, 3],
+          },
+        }),
+        'mon,wed 08:00',
+      );
+    });
+
+    test('at timing -> one-shot at <local datetime>', () {
       final label = friendlyScheduleLabel({
         'timing': {'kind': 'at', 'at': '2026-12-20T15:00:00Z'},
       });
-      expect(label, startsWith('at 2026-'));
+      expect(label, startsWith('one-shot at 2026-'));
     });
   });
 
@@ -369,7 +399,7 @@ void main() {
       expect(applyAutomationFilters(jobs, AutomationFilter.all, ''), jobs);
     });
 
-    test('search filters title, prompt, and tags case-insensitively', () {
+    test('search filters name, target and schedule case-insensitively', () {
       final jobs = [
         AutomationJobView.fromJson(_dailyJob()),
         AutomationJobView.fromJson(_pausedJob()),
@@ -390,13 +420,23 @@ void main() {
         ).map((j) => j.id),
         ['j-paused'],
       );
+      // Target line (mockup search set: name / target / schedule).
       expect(
         applyAutomationFilters(
           jobs,
           AutomationFilter.all,
-          'standup summary',
+          'sess-7',
         ).map((j) => j.id),
         ['j-daily'],
+      );
+      // Humanised schedule.
+      expect(
+        applyAutomationFilters(
+          jobs,
+          AutomationFilter.all,
+          'mon 08:00',
+        ).map((j) => j.id),
+        ['j-paused'],
       );
       expect(
         applyAutomationFilters(jobs, AutomationFilter.all, 'nope'),
@@ -406,7 +446,7 @@ void main() {
   });
 
   group('tab + list widget (02c/02d/02e)', () {
-    testWidgets('renders rows under the default enabled filter', (
+    testWidgets('renders every row and its schedule under the shared topbar', (
       tester,
     ) async {
       final adapter = _SchedulerAdapter(
@@ -414,13 +454,32 @@ void main() {
       );
       await _pumpTab(tester, adapter);
 
+      // The shared kit's topbar + strip replaced the ad-hoc header/chips.
+      expect(find.byKey(const ValueKey('surface-topbar')), findsOneWidget);
+      expect(find.text('RAIL › AUTOMATIONS'), findsOneWidget);
+      expect(find.byKey(const ValueKey('surface-filter')), findsOneWidget);
       expect(find.byKey(const ValueKey('automation-j-daily')), findsOneWidget);
       expect(find.text('daily at 09:00'), findsOneWidget);
-      expect(find.textContaining('next run: 2026-12-25'), findsNWidgets(2));
-      // paused/ended rows are out of the enabled bucket.
-      expect(find.byKey(const ValueKey('automation-j-paused')), findsNothing);
-      expect(find.byKey(const ValueKey('automation-j-ended')), findsNothing);
-      // legacy job: enabled + cron schedule -> enabled bucket via recurring.
+      // Next run is humanised now (`in 4m` / `3d ago`), not a timestamp; the
+      // paused rule says `paused` in words.
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('automation-j-paused-next')),
+            )
+            .data,
+        'paused',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('automation-j-daily-next')))
+            .data,
+        matches(RegExp(r'^(in |\d+[smhd] ago)')),
+      );
+      // The default bucket is `all` (mockup strip), so every rule renders.
+      expect(find.byKey(const ValueKey('automation-j-paused')), findsOneWidget);
+      expect(find.byKey(const ValueKey('automation-j-ended')), findsOneWidget);
+      // legacy job: enabled + cron schedule -> the enabled bucket via recurring.
       expect(find.byKey(const ValueKey('automation-j-legacy')), findsOneWidget);
       expect(find.text('cron: @every 1h'), findsOneWidget);
     });
@@ -431,25 +490,29 @@ void main() {
       );
       await _pumpTab(tester, adapter);
 
-      await tester.tap(find.byKey(const ValueKey('automation-filter-paused')));
+      // Shared strip chips: `surface-chip-<id>`.
+      await tester.tap(find.byKey(const ValueKey('surface-chip-paused')));
       await tester.pump();
       await tester.pump();
       expect(find.byKey(const ValueKey('automation-j-paused')), findsOneWidget);
       expect(find.byKey(const ValueKey('automation-j-daily')), findsNothing);
       expect(find.byKey(const ValueKey('automation-j-ended')), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('automation-filter-ended')));
+      await tester.tap(find.byKey(const ValueKey('surface-chip-ended')));
       await tester.pump();
       await tester.pump();
       expect(find.byKey(const ValueKey('automation-j-ended')), findsOneWidget);
-      // ended pill renders on the row.
+      // The ended rule spells its state in the row's next-run column (state is
+      // never colour-only); the old status pill is gone.
       expect(
-        find.byKey(const ValueKey('automation-j-ended-status')),
-        findsOneWidget,
+        tester
+            .widget<Text>(find.byKey(const ValueKey('automation-j-ended-next')))
+            .data,
+        'ended',
       );
       expect(find.text('ended'), findsWidgets);
 
-      await tester.tap(find.byKey(const ValueKey('automation-filter-all')));
+      await tester.tap(find.byKey(const ValueKey('surface-chip-all')));
       await tester.pump();
       await tester.pump();
       expect(find.byKey(const ValueKey('automation-j-daily')), findsOneWidget);
@@ -463,10 +526,8 @@ void main() {
       );
       await _pumpTab(tester, adapter);
 
-      await tester.tap(find.byKey(const ValueKey('automation-filter-all')));
-      await tester.pump();
       await tester.enterText(
-        find.byKey(const ValueKey('automation-search')),
+        find.byKey(const ValueKey('surface-filter-search')),
         'digest',
       );
       await tester.pump();
@@ -481,22 +542,29 @@ void main() {
       await _pumpTab(tester, adapter);
 
       await tester.tap(
-        find.byKey(const ValueKey('automation-j-daily-actions')),
+        find.descendant(
+          of: find.byKey(const ValueKey('automation-j-daily-actions')),
+          matching: find.text('⋯'),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tapAndSettle(
         tester,
-        find.byKey(const ValueKey('automation-j-daily-pause')),
+        find.byKey(const ValueKey('surface-menu-pause')),
       );
 
       expect(
         adapter.calls,
         contains('POST /api/v1/scheduler/jobs/j-daily/pause'),
       );
-      // The fake flipped enabled=false; after the reload the row leaves the
-      // enabled bucket — the paused filter now shows it.
-      await tester.tap(find.byKey(const ValueKey('automation-filter-paused')));
+      // The fake flipped enabled=false; the row leaves the enabled bucket —
+      // the paused filter now shows it.
+      await tester.tap(find.byKey(const ValueKey('surface-chip-enabled')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('automation-j-daily')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('surface-chip-paused')));
       await tester.pump();
       await tester.pump();
       expect(find.byKey(const ValueKey('automation-j-daily')), findsOneWidget);
@@ -510,13 +578,16 @@ void main() {
       final container = await _pumpTab(tester, adapter);
 
       await tester.tap(
-        find.byKey(const ValueKey('automation-j-daily-actions')),
+        find.descendant(
+          of: find.byKey(const ValueKey('automation-j-daily-actions')),
+          matching: find.text('⋯'),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tapAndSettle(
         tester,
-        find.byKey(const ValueKey('automation-j-daily-run')),
+        find.byKey(const ValueKey('surface-menu-run')),
       );
 
       // The 409 refusal text reaches the UI (lowercase rule) and is pinned
@@ -541,16 +612,19 @@ void main() {
       final adapter = _SchedulerAdapter(jobs: [_dailyJob()]);
       await _pumpTab(tester, adapter);
 
+      // Open the shared kebab, then pick the destructive item: the confirm
+      // dialog must be up before anything mutates (no DELETE call yet).
       await tester.tap(
-        find.byKey(const ValueKey('automation-j-daily-actions')),
+        find.descendant(
+          of: find.byKey(const ValueKey('automation-j-daily-actions')),
+          matching: find.text('⋯'),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.byKey(const ValueKey('automation-j-daily-delete')));
+      await tester.tap(find.byKey(const ValueKey('surface-menu-delete')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-
-      // Confirm dialog is up before anything mutates (no DELETE call yet).
       expect(find.text('delete automation'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('automation-delete-cancel')));
       await tester.pump();
@@ -560,11 +634,14 @@ void main() {
 
       // Second pass: confirm deletes.
       await tester.tap(
-        find.byKey(const ValueKey('automation-j-daily-actions')),
+        find.descendant(
+          of: find.byKey(const ValueKey('automation-j-daily-actions')),
+          matching: find.text('⋯'),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.byKey(const ValueKey('automation-j-daily-delete')));
+      await tester.tap(find.byKey(const ValueKey('surface-menu-delete')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tapAndSettle(

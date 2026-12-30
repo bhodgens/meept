@@ -264,7 +264,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(
-          find.byKey(const ValueKey('automation-j-1-pause')),
+          find.byKey(const ValueKey('surface-menu-pause')),
           findsOneWidget,
         );
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
