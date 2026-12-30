@@ -17,10 +17,13 @@ Map<String, dynamic> _jobJson({
   String state = 'pending',
   String error = '',
   int retryCount = 0,
+  String agentId = '',
+  String claimedBy = '',
 }) {
   return {
     'id': id,
     'task_id': 'task-1',
+    'agent_id': agentId,
     'type': 'one_off',
     'priority': 3,
     'state': state,
@@ -28,6 +31,7 @@ Map<String, dynamic> _jobJson({
     'max_retries': 3,
     'retry_count': retryCount,
     'error': error,
+    'claimed_by': claimedBy,
     'created_at': '2026-10-15T10:00:00Z',
   };
 }
@@ -39,18 +43,39 @@ Map<String, dynamic> _jobJson({
 class _QueueSdkClient extends HermeticSdkClient {
   final List<Map<String, dynamic>> jobs;
 
+  /// Every write the surface fired, in order (`retry:<id>`, `fail:<id>`,
+  /// `enqueue:<prompt>`), so a test can prove the buttons reach the wire.
+  final List<String> writes = [];
+
   _QueueSdkClient(this.jobs) : super(host: 'localhost', port: 65450);
 
   @override
   Future<List<Map<String, dynamic>>> listJobs({String? agentId}) async => jobs;
 
   @override
-  Future<Map<String, dynamic>> getQueueStats() async {
-    return {
-      'ByState': {'pending': 2, 'processing': 1, 'completed': 5},
-      'DeadCount': 0,
-    };
+  Future<Map<String, dynamic>> getQueueStats() async => {
+    'ByState': {'pending': 2, 'processing': 1, 'completed': 5},
+    'DeadCount': 0,
+  };
+
+  @override
+  Future<Map<String, dynamic>> enqueueQueueJob({
+    required String type,
+    required String prompt,
+    String? taskId,
+    String? sessionId,
+    int? priority,
+  }) async {
+    writes.add('enqueue:$type:$prompt');
+    return const {};
   }
+
+  @override
+  Future<void> retryQueueJob(String jobId) async => writes.add('retry:$jobId');
+
+  @override
+  Future<void> failQueueJob(String jobId, {required String error}) async =>
+      writes.add('fail:$jobId:$error');
 }
 
 /// Client that throws on every call.
@@ -108,9 +133,16 @@ Widget _wrap(List<Override> overrides, {Widget child = const QueueTab()}) {
   );
 }
 
+/// The rendered value of one topbar pill, or null when the pill is absent.
+String? _pillValue(WidgetTester tester, String slug) {
+  final finder = find.byKey(ValueKey('surface-pill-value-$slug'));
+  if (finder.evaluate().isEmpty) return null;
+  return tester.widget<Text>(finder).data;
+}
+
 void main() {
   group('QueueTab widget', () {
-    testWidgets('renders stats header counts from queue stats', (tester) async {
+    testWidgets('renders the topbar pills from queue stats', (tester) async {
       await tester.pumpWidget(
         _wrap([
           queueViewProvider.overrideWith(
@@ -120,15 +152,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('depth: 3'), findsOneWidget);
-      expect(find.text('pending: 2'), findsOneWidget);
-      expect(find.text('processing: 1'), findsOneWidget);
-      expect(find.text('completed: 5'), findsOneWidget);
-      // Dead count of 0 is hidden, matching the TUI stats panel.
-      expect(find.textContaining('dead:'), findsNothing);
+      // Shared topbar: eyebrow + title.
+      expect(find.byKey(const ValueKey('surface-topbar')), findsOneWidget);
+      expect(find.text('RAIL › QUEUE'), findsOneWidget);
+      expect(find.text('job queue'), findsOneWidget);
+
+      // The stats band became topbar pills. depth folds pending+claimed+
+      // processing (2+1), running is claimed+processing (1), done is the
+      // cumulative completed count.
+      expect(_pillValue(tester, 'depth'), '3');
+      expect(_pillValue(tester, 'running'), '1');
+      expect(_pillValue(tester, 'pending'), '2');
+      expect(_pillValue(tester, 'done'), '5');
+      expect(_pillValue(tester, 'failed'), '0');
+      // Dead count of 0 renders no pill (TUI parity).
+      expect(find.text('dead'), findsNothing);
     });
 
-    testWidgets('renders jobs list with id, state and retries', (tester) async {
+    testWidgets('renders jobs list with id, state and attempts', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _wrap([
           queueViewProvider.overrideWith(
@@ -151,9 +194,28 @@ void main() {
       // Long ids are truncated like the TUI (17 chars + '...').
       expect(find.text('aaaaaaaaaaaaaaaaa...'), findsOneWidget);
       expect(find.text('job-2'), findsOneWidget);
-      expect(find.text('pending'), findsWidgets);
-      expect(find.text('failed'), findsWidgets);
-      expect(find.text('retries: 2/3'), findsOneWidget);
+      // State is never colour-only: the word sits beside the dot.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('queue-row-aaaaaaaaaaaaaaaaaaaaaaaaa')),
+          matching: find.text('pending'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('queue-row-job-2')),
+          matching: find.text('failed'),
+        ),
+        findsOneWidget,
+      );
+      // Attempts live in their own column (`n/m`, no `retries:` prefix).
+      expect(
+        find.byKey(const ValueKey('queue-row-attempts-job-2')),
+        findsOneWidget,
+      );
+      expect(find.text('2/3'), findsOneWidget);
+      expect(find.text('0/3'), findsOneWidget);
     });
 
     testWidgets('tapping a job opens the detail pane', (tester) async {
@@ -173,7 +235,9 @@ void main() {
       await tester.tap(find.text('job-9'));
       await tester.pumpAndSettle();
 
-      expect(find.text('job-9'), findsNWidgets(2)); // list row + detail title
+      expect(find.text('select a job'), findsNothing);
+      // The detail header renders `id · kind`.
+      expect(find.text('job-9 · one_off'), findsOneWidget);
       expect(find.text('payload'), findsOneWidget);
       expect(find.textContaining('hello world'), findsOneWidget);
     });
@@ -189,7 +253,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(QueueList), findsOneWidget);
+      expect(find.byKey(const ValueKey('surface-empty')), findsOneWidget);
       expect(find.text('no jobs'), findsOneWidget);
+      // Nothing to escape to: no "show all" on a genuinely empty queue.
+      expect(find.text('show all'), findsNothing);
     });
 
     testWidgets('shows error state when fetch fails', (tester) async {
@@ -202,7 +269,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('error:'), findsOneWidget);
+      expect(find.textContaining('failed to load queue'), findsOneWidget);
+      // A failed load never reads as an empty queue.
+      expect(find.text('no jobs'), findsNothing);
     });
 
     testWidgets('filter chips narrow the jobs list', (tester) async {
@@ -223,11 +292,95 @@ void main() {
       expect(find.text('job-p'), findsOneWidget);
       expect(find.text('job-f'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'failed'));
+      // The chips moved into the shared filter strip.
+      await tester.tap(find.byKey(const ValueKey('surface-chip-failed')));
       await tester.pumpAndSettle();
 
       expect(find.text('job-f'), findsOneWidget);
       expect(find.text('job-p'), findsNothing);
+    });
+
+    testWidgets('search narrows by id, kind and agent', (tester) async {
+      await tester.pumpWidget(
+        _wrap([
+          queueViewProvider.overrideWith(
+            (ref) => QueueViewController(
+              _QueueSdkClient([
+                _jobJson(id: 'job-alpha', state: 'pending'),
+                _jobJson(
+                  id: 'job-beta',
+                  state: 'pending',
+                  agentId: 'deploy-lane',
+                ),
+              ]),
+            ),
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('surface-filter-search')),
+        'deploy',
+      );
+      await tester.pumpAndSettle();
+
+      // Matched on the agent column, not the id.
+      expect(find.text('job-beta'), findsOneWidget);
+      expect(find.text('job-alpha'), findsNothing);
+    });
+
+    testWidgets('empty filter offers the inline show-all escape', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap([
+          queueViewProvider.overrideWith(
+            (ref) => QueueViewController(
+              _QueueSdkClient([_jobJson(id: 'job-p', state: 'pending')]),
+            ),
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('surface-chip-failed')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('no jobs match this filter'), findsOneWidget);
+      expect(find.text('show all'), findsOneWidget);
+
+      await tester.tap(find.text('show all'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('job-p'), findsOneWidget);
+      expect(find.text('no jobs match this filter'), findsNothing);
+    });
+
+    testWidgets('+ enqueue posts the prompt to the queue', (tester) async {
+      final sdk = _QueueSdkClient([]);
+      await tester.pumpWidget(
+        _wrap([
+          queueViewProvider.overrideWith((ref) => QueueViewController(sdk)),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('surface-topbar-action')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('queue-enqueue-dialog')),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('queue-enqueue-prompt')),
+        'summarize the inbox',
+      );
+      await tester.tap(find.byKey(const ValueKey('queue-enqueue-submit')));
+      await tester.pumpAndSettle();
+
+      expect(sdk.writes, ['enqueue:one_off:summarize the inbox']);
     });
   });
 
@@ -356,6 +509,12 @@ void main() {
       );
       expect(job.shortId, '01234567890123456...');
       expect(job.shortId.length, 20);
+    });
+
+    test('dead jobs read as a two-word state and are terminal', () {
+      final job = QueueJobView.fromJson(_jobJson(state: 'dead'));
+      expect(job.stateWord, 'dead letter');
+      expect(job.isTerminal, isTrue);
     });
   });
 }

@@ -392,20 +392,25 @@ void main() {
 
       expect(find.text('job-qa-1'), findsOneWidget);
       expect(find.text('job-qa-2'), findsOneWidget);
-      // depth = pending(1) + processing(running=1) = 2.
-      expect(find.text('depth: 2'), findsOneWidget);
-      expect(find.text('pending: 1'), findsOneWidget);
-      expect(find.text('processing: 1'), findsOneWidget);
-      expect(find.text('completed: 10'), findsOneWidget);
+      // The stats band became shared-topbar pills: depth = pending(1) +
+      // processing/running(1) = 2, and the completed count rides `done`.
+      expect(find.text('RAIL › QUEUE'), findsOneWidget);
+      expect(_pillValue(tester, 'depth'), '2');
+      expect(_pillValue(tester, 'running'), '1');
+      expect(_pillValue(tester, 'pending'), '1');
+      expect(_pillValue(tester, 'done'), '10');
 
       await tester.tap(find.text('job-qa-1'));
       await tester.pump();
       expect(find.text('payload'), findsOneWidget);
       expect(find.textContaining('fixture'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'failed'));
+      // Chips moved into the shared filter strip; a filter with no matches
+      // says so AND offers the inline escape.
+      await tester.tap(find.byKey(const ValueKey('surface-chip-failed')));
       await tester.pump();
-      expect(find.text('no jobs'), findsOneWidget);
+      expect(find.text('no jobs match this filter'), findsOneWidget);
+      expect(find.text('show all'), findsOneWidget);
     });
 
     testWidgets('daemon-down error copy is lowercase and explicit', (
@@ -415,17 +420,21 @@ void main() {
       await pumpSurface(tester, const QueueTab(), client: client);
       await _pumpFetches(tester);
 
+      // The error moved from a centred label into the surface error band; the
+      // provider's message is the whole copy now (no duplicated `error:`
+      // prefix), and it still names the failure instead of a blank state.
       final errorTexts = tester
           .widgetList<Text>(find.byType(Text))
           .map((t) => t.data ?? '')
-          .where((s) => s.startsWith('error:'))
+          .where((s) => s.startsWith('failed to load queue'))
           .toList();
       expect(errorTexts, isNotEmpty);
       expect(
         errorTexts.first,
-        startsWith('error: failed to load queue'),
+        startsWith('failed to load queue'),
         reason: 'UI copy prefix must be lowercase',
       );
+      expect(find.byKey(const ValueKey('queue-error')), findsOneWidget);
     });
 
     testWidgets('j/k keyboard navigation selects jobs and detail follows', (
@@ -439,20 +448,20 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
       await tester.pump();
       expect(find.text('select a job'), findsNothing);
-      expect(find.text('job-qa-1'), findsNWidgets(2));
+      expect(_detailTitle(tester), contains('job-qa-1'));
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
       await tester.pump();
-      expect(find.text('job-qa-2'), findsNWidgets(2));
+      expect(_detailTitle(tester), contains('job-qa-2'));
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
       await tester.pump();
-      expect(find.text('job-qa-1'), findsNWidgets(2));
+      expect(_detailTitle(tester), contains('job-qa-1'));
 
       // Enter selects the current cursor row (no-op selection stays valid).
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
-      expect(find.text('job-qa-1'), findsNWidgets(2));
+      expect(_detailTitle(tester), contains('job-qa-1'));
     });
   });
 
@@ -1402,4 +1411,23 @@ class _VoiceStubWebSocket extends WebSocketService {
   @override
   Stream<Map<String, dynamic>> subscribeToExecutionResults() =>
       const Stream.empty();
+}
+
+/// The value rendered inside one shared-topbar pill, or null when absent.
+///
+/// The queue's stats band became pills in the surface-kit rebuild, so the QA
+/// assertions scope each number to its own pill key instead of matching a
+/// bare `find.text('1')` page-wide.
+String? _pillValue(WidgetTester tester, String slug) {
+  final finder = find.byKey(ValueKey('surface-pill-value-$slug'));
+  if (finder.evaluate().isEmpty) return null;
+  return tester.widget<Text>(finder).data;
+}
+
+/// The selected job's detail title (`<id> · <kind>`), or '' when the detail
+/// pane is showing its empty state.
+String _detailTitle(WidgetTester tester) {
+  final finder = find.byKey(const ValueKey('queue-detail-title'));
+  if (finder.evaluate().isEmpty) return '';
+  return tester.widget<Text>(finder).data ?? '';
 }

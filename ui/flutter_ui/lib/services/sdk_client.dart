@@ -1449,6 +1449,57 @@ class SdkApiClient {
     return raw;
   }
 
+  /// Enqueues a job (`POST /api/v1/queue/jobs`) and returns the created job.
+  ///
+  /// The daemon requires a non-empty prompt (`services.EnqueueRequest`);
+  /// `type`, `task_id`, `session_id` and `priority` are optional.
+  Future<Map<String, dynamic>> enqueueQueueJob({
+    required String type,
+    required String prompt,
+    String? taskId,
+    String? sessionId,
+    int? priority,
+  }) async {
+    try {
+      final body = <String, dynamic>{'type': type, 'prompt': prompt};
+      if (taskId != null && taskId.isNotEmpty) {
+        body['task_id'] = taskId;
+      }
+      if (sessionId != null && sessionId.isNotEmpty) {
+        body['session_id'] = sessionId;
+      }
+      if (priority != null) {
+        body['priority'] = priority;
+      }
+      return await _post('/api/v1/queue/jobs', body: body);
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  /// Re-queues a failed / dead job (`POST /api/v1/queue/jobs/{id}/retry`).
+  Future<void> retryQueueJob(String jobId) async {
+    try {
+      await _post('/api/v1/queue/jobs/$jobId/retry');
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  /// Force-terminates a job (`POST /api/v1/queue/jobs/{id}/fail`).
+  ///
+  /// The queue state machine has no `cancelled` state and the HTTP surface has
+  /// no cancel verb (routes: enqueue/list/get/claim/complete/fail/retry), so
+  /// the queue surface's "cancel" is this fail with an operator reason. The
+  /// store refuses terminal jobs (completed / dead) with 409.
+  Future<void> failQueueJob(String jobId, {required String error}) async {
+    try {
+      await _post('/api/v1/queue/jobs/$jobId/fail', body: {'error': error});
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
   // ===== Automations (scheduler) =====
 
   /// Returns the raw scheduler job array from

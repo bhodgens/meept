@@ -144,7 +144,10 @@ const List<_SurfaceErrorGuard> _surfaceErrorGuards = [
     'overwatch/attention_pane.dart',
     'state.error != null',
   ),
-  _SurfaceErrorGuard('queue', 'queue/queue_list.dart', 'view.error != null'),
+  // The queue's explicit error branch moved into the surface root when the
+  // surface was rebuilt on the shared kit: the tab renders the error band and
+  // passes `hasError` down, so the guard follows the branch.
+  _SurfaceErrorGuard('queue', 'queue/queue_tab.dart', 'view.error != null'),
   _SurfaceErrorGuard(
     'automations',
     'automations/automations_list.dart',
