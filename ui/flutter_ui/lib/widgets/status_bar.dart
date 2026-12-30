@@ -98,6 +98,29 @@ class StatusBar extends ConsumerWidget {
       spans.add(TextSpan(text: sessionPart, style: _orangeStyle));
     }
 
+    // Fork lineage label (ruling 4a): a forked session names its parent
+    // title, resolved from the loaded session list by parentSessionId.
+    // An unloaded/archived parent falls back to `fork` alone.
+    final activeSession = ref.watch(activeSessionProvider);
+    if (activeSession != null && activeSession.parentKind == 'fork') {
+      String? parentTitle;
+      for (final s in ref.watch(sessionProvider).sessions) {
+        if (s.id == activeSession.parentSessionId && s.title.isNotEmpty) {
+          parentTitle = s.title;
+          break;
+        }
+      }
+      spans.add(_separator());
+      spans.add(
+        TextSpan(
+          text: parentTitle == null
+              ? 'fork'
+              : 'fork of ${parentTitle.toLowerCase()}',
+          style: _lightStyle,
+        ),
+      );
+    }
+
     // Keybind hint (very light gray)
     spans.add(_separator());
     spans.add(

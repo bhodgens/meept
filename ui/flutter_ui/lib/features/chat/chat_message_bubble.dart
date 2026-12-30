@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../providers/providers.dart';
 import '../../features/tasks/tasks_selection.dart' show activeTaskProvider;
+import '../../dialogs/fork_thread_dialog.dart' show showForkThreadDialog;
+import '../../providers/status_message_provider.dart' show showStatusMessage;
+import '../../theme/palette_provider.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../theme/markdown_style.dart';
@@ -288,148 +291,239 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
     // gutter is already removed by the list's padding). The user bubble
     // takes 92% of that measure and stays right-aligned; the assistant
     // bubble may use the whole measure because it carries the content.
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columnWidth = constraints.maxWidth;
-        final measure = isUser ? columnWidth * 0.92 : columnWidth;
-        return Align(
-          alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            constraints: BoxConstraints(maxWidth: measure),
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isUser
-                  ? CyberpunkColors.orangePrimary.withValues(alpha: 0.6)
-                  : CyberpunkColors.midGray.withValues(alpha: 0.6),
-              border: Border.all(
+    // Bubble context menu (fork contract C5, ruling 3a): secondary tap or
+    // long-press opens a one-item menu. `fork thread` is enabled only when
+    // the message carries a persisted (int-parseable) backend id; live turn
+    // bubbles with synthetic ids show it disabled rather than hidden.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onSecondaryTapDown: (details) =>
+          unawaited(_showMessageMenu(details.globalPosition)),
+      onLongPressStart: (details) =>
+          unawaited(_showMessageMenu(details.globalPosition)),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final columnWidth = constraints.maxWidth;
+          final measure = isUser ? columnWidth * 0.92 : columnWidth;
+          return Align(
+            alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+              constraints: BoxConstraints(maxWidth: measure),
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
                 color: isUser
-                    ? CyberpunkColors.orangePrimary
-                    : CyberpunkColors.lightGray,
-                width: 1,
-              ),
-              borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(8),
-                topRight: const Radius.circular(8),
-                bottomLeft: Radius.circular(isUser ? 8 : 2),
-                bottomRight: Radius.circular(isUser ? 2 : 8),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Highlight overlay: when a find query is active we render a
-                // RichText-on-plaintext below the markdown rendering so matches
-                // stay visible. MarkdownBody keeps selectable text intact, but
-                // highlighting inside MarkdownBody requires a custom builder
-                // delegate which is out of scope for the MVP.
-                //
-                if (prefs.markdown)
-                  // GUI-C2 task 3: an unbroken 300-character URL must wrap or
-                  // scroll inside the column, never paint past it. word_wrap on
-                  // (the default) soft-wraps; word_wrap off keeps long tokens on
-                  // one line, so it gets the horizontal scroll that mode has
-                  // always promised instead of overflowing.
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final body = _markdownBody(
-                        isUser: isUser,
-                        softLineBreak: prefs.wordWrap,
-                      );
-                      if (prefs.wordWrap) return body;
-                      return SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minWidth: constraints.maxWidth,
-                          ),
-                          child: body,
-                        ),
-                      );
-                    },
-                  )
-                else
-                  SelectableText(
-                    message.content,
-                    style: isUser
-                        ? CyberpunkTypography.bodyMedium.copyWith(
-                            color: CyberpunkColors.orangeGlow,
-                          )
-                        : CyberpunkTypography.bodyMedium,
-                  ),
-                if (highlightQuery != null && highlightRanges.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  _highlightedText(
-                    content: message.content,
-                    baseStyle: CyberpunkTypography.bodySmall.copyWith(
-                      color: isUser ? CyberpunkColors.orangeGlow : null,
-                    ),
-                    maxLines: 3,
-                  ),
-                ],
-                // Inline persisted tool-call evidence carried directly on
-                // the message (history payloads like the mock dataset's
-                // smoke-test reply). Rendered compactly here so a
-                // tool-call bubble actually shows its calls without
-                // requiring the correlated trace-expand affordance.
-                if (message.role == 'assistant' &&
-                    (message.toolCalls?.isNotEmpty ?? false)) ...[
-                  const SizedBox(height: 6),
-                  _inlineToolCalls(message.toolCalls!),
-                ],
-                // Multimodal image attachment chips.  The backend sends the
-                // user's message content as plain text plus structured `parts`
-                // for images; render the image parts here as removable chips.
-                if (imageParts.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 2,
-                    children: [
-                      for (final part in imageParts)
-                        Text(
-                          '[${_labelForImagePart(part)}]',
-                          style: CyberpunkTypography.bodySmall.copyWith(
-                            color: isUser
-                                ? CyberpunkColors.orangeGlow
-                                : CyberpunkColors.greenSuccess,
-                            fontSize: 11,
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 4),
-                Text(
-                  _formatTime(message.timestamp),
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.lightGray,
-                    fontSize: 10,
-                  ),
+                    ? CyberpunkColors.orangePrimary.withValues(alpha: 0.6)
+                    : CyberpunkColors.midGray.withValues(alpha: 0.6),
+                border: Border.all(
+                  color: isUser
+                      ? CyberpunkColors.orangePrimary
+                      : CyberpunkColors.lightGray,
+                  width: 1,
                 ),
-                // C1 correlation chips + C4/C5 expand affordances (rendered
-                // below the timestamp so long transcripts keep scanning).
-                if (!isUser && _hasCorrelationSurface)
-                  _correlationChips(context),
-                // Degraded-classifier footer (leaf 05, degraded-signals): a
-                // reply routed by a fallback classification lane discloses the
-                // method in the bubble footer instead of silently downgrading.
-                if (!isUser && _degradedMethodLabel != null)
+                borderRadius: BorderRadius.only(
+                  topLeft: const Radius.circular(8),
+                  topRight: const Radius.circular(8),
+                  bottomLeft: Radius.circular(isUser ? 8 : 2),
+                  bottomRight: Radius.circular(isUser ? 2 : 8),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Highlight overlay: when a find query is active we render a
+                  // RichText-on-plaintext below the markdown rendering so matches
+                  // stay visible. MarkdownBody keeps selectable text intact, but
+                  // highlighting inside MarkdownBody requires a custom builder
+                  // delegate which is out of scope for the MVP.
+                  //
+                  if (prefs.markdown)
+                    // GUI-C2 task 3: an unbroken 300-character URL must wrap or
+                    // scroll inside the column, never paint past it. word_wrap on
+                    // (the default) soft-wraps; word_wrap off keeps long tokens on
+                    // one line, so it gets the horizontal scroll that mode has
+                    // always promised instead of overflowing.
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final body = _markdownBody(
+                          isUser: isUser,
+                          softLineBreak: prefs.wordWrap,
+                        );
+                        if (prefs.wordWrap) return body;
+                        return SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minWidth: constraints.maxWidth,
+                            ),
+                            child: body,
+                          ),
+                        );
+                      },
+                    )
+                  else
+                    SelectableText(
+                      message.content,
+                      style: isUser
+                          ? CyberpunkTypography.bodyMedium.copyWith(
+                              color: CyberpunkColors.orangeGlow,
+                            )
+                          : CyberpunkTypography.bodyMedium,
+                    ),
+                  if (highlightQuery != null && highlightRanges.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    _highlightedText(
+                      content: message.content,
+                      baseStyle: CyberpunkTypography.bodySmall.copyWith(
+                        color: isUser ? CyberpunkColors.orangeGlow : null,
+                      ),
+                      maxLines: 3,
+                    ),
+                  ],
+                  // Inline persisted tool-call evidence carried directly on
+                  // the message (history payloads like the mock dataset's
+                  // smoke-test reply). Rendered compactly here so a
+                  // tool-call bubble actually shows its calls without
+                  // requiring the correlated trace-expand affordance.
+                  if (message.role == 'assistant' &&
+                      (message.toolCalls?.isNotEmpty ?? false)) ...[
+                    const SizedBox(height: 6),
+                    _inlineToolCalls(message.toolCalls!),
+                  ],
+                  // Multimodal image attachment chips.  The backend sends the
+                  // user's message content as plain text plus structured `parts`
+                  // for images; render the image parts here as removable chips.
+                  if (imageParts.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 2,
+                      children: [
+                        for (final part in imageParts)
+                          Text(
+                            '[${_labelForImagePart(part)}]',
+                            style: CyberpunkTypography.bodySmall.copyWith(
+                              color: isUser
+                                  ? CyberpunkColors.orangeGlow
+                                  : CyberpunkColors.greenSuccess,
+                              fontSize: 11,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 4),
                   Text(
-                    'routed by $_degradedMethodLabel',
+                    _formatTime(message.timestamp),
                     style: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.orangeGlow,
+                      color: CyberpunkColors.lightGray,
                       fontSize: 10,
                     ),
                   ),
-                if (_traceExpanded) _tracePanel(),
-                if (_routeExpanded) _routePanel(),
-              ],
+                  // C1 correlation chips + C4/C5 expand affordances (rendered
+                  // below the timestamp so long transcripts keep scanning).
+                  if (!isUser && _hasCorrelationSurface)
+                    _correlationChips(context),
+                  // Degraded-classifier footer (leaf 05, degraded-signals): a
+                  // reply routed by a fallback classification lane discloses the
+                  // method in the bubble footer instead of silently downgrading.
+                  if (!isUser && _degradedMethodLabel != null)
+                    Text(
+                      'routed by $_degradedMethodLabel',
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: CyberpunkColors.orangeGlow,
+                        fontSize: 10,
+                      ),
+                    ),
+                  if (_traceExpanded) _tracePanel(),
+                  if (_routeExpanded) _routePanel(),
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
+  }
+
+  /// Open the bubble context menu at [globalPosition] and fork the thread
+  /// when `fork thread` is chosen.
+  Future<void> _showMessageMenu(Offset globalPosition) async {
+    final fromMessageId = int.tryParse(message.id);
+    var position = RelativeRect.fromLTRB(
+      globalPosition.dx,
+      globalPosition.dy,
+      globalPosition.dx,
+      globalPosition.dy,
+    );
+    final overlay = Overlay.maybeOf(context)?.context.findRenderObject();
+    if (overlay is RenderBox && overlay.hasSize) {
+      final local = overlay.globalToLocal(globalPosition);
+      final size = overlay.size;
+      position = RelativeRect.fromLTRB(
+        local.dx,
+        local.dy,
+        (size.width - local.dx).clamp(0.0, size.width),
+        (size.height - local.dy).clamp(0.0, size.height),
+      );
+    }
+    final palette = ref.read(paletteProvider);
+    final selected = await showMenu<String>(
+      context: context,
+      position: position,
+      color: palette.surfaceAlt,
+      items: [
+        PopupMenuItem<String>(
+          value: 'fork-thread',
+          enabled: fromMessageId != null,
+          height: 32,
+          child: const Text('fork thread'),
+        ),
+      ],
+    );
+    if (selected != 'fork-thread' || fromMessageId == null || !mounted) return;
+    await _forkFromMessage(fromMessageId);
+  }
+
+  /// Fork the message's session at [fromMessageId] and make the fork active.
+  /// Failure shows a status message and never navigates.
+  Future<void> _forkFromMessage(int fromMessageId) async {
+    final messageSession = message.sessionId;
+    final sessionId = (messageSession != null && messageSession.isNotEmpty)
+        ? messageSession
+        : ref.read(activeSessionProvider)?.id;
+    if (sessionId == null || sessionId.isEmpty) {
+      showStatusMessage(ref, 'fork failed: no session');
+      return;
+    }
+    var title = '';
+    for (final s in ref.read(sessionProvider).sessions) {
+      if (s.id == sessionId) {
+        title = s.title;
+        break;
+      }
+    }
+    if (title.isEmpty) {
+      final active = ref.read(activeSessionProvider);
+      if (active != null && active.id == sessionId) title = active.title;
+    }
+    if (title.isEmpty) title = 'session';
+    final name = await showForkThreadDialog(
+      context,
+      defaultName: 'fork of $title',
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    final forked = await ref
+        .read(sessionProvider.notifier)
+        .forkSession(sessionId, fromMessageId, name: name.trim());
+    if (!mounted) return;
+    if (forked == null) {
+      final error = ref.read(sessionProvider).error;
+      showStatusMessage(ref, 'fork failed: ${error ?? 'unknown'}');
+      return;
+    }
+    ref.read(activeSessionProvider.notifier).state = forked;
+    showStatusMessage(ref, 'forked: ${forked.title.toLowerCase()}');
   }
 
   /// The markdown render of this message's content.

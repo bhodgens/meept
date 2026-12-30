@@ -53,6 +53,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/router.dart';
 import '../../../core/session_steer.dart';
+import '../../../dialogs/fork_thread_dialog.dart' show showForkThreadDialog;
 import '../../../dialogs/rename_session_dialog.dart'
     show showRenameSessionDialog;
 import '../../../models/api_models.dart';
@@ -1598,6 +1599,12 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           height: 32,
           child: Text('copy id'),
         ),
+        PopupMenuItem(
+          value: 'fork-thread',
+          height: 32,
+          enabled: session.leafMessageId != null,
+          child: const Text('fork thread'),
+        ),
         const PopupMenuItem(
           value: 'delete',
           height: 32,
@@ -1621,6 +1628,9 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         case 'copy-id':
           unawaited(_copySessionId(session.id));
           break;
+        case 'fork-thread':
+          unawaited(_showForkDialog(context, ref, session));
+          break;
         case 'delete':
           unawaited(
             _showDeleteConfirmation(context, ref, session.id, session.title),
@@ -1628,6 +1638,36 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           break;
       }
     });
+  }
+
+  /// Fork the session at its leaf message (ruling 3a/4a): prompt for a name
+  /// prefilled `fork of <title>`, POST /api/v1/sessions/{id}/fork through the
+  /// notifier, then make the new fork the active session. A failed fork shows
+  /// a status message and never navigates.
+  Future<void> _showForkDialog(
+    BuildContext context,
+    WidgetRef ref,
+    Session session,
+  ) async {
+    final leaf = session.leafMessageId;
+    if (leaf == null) return;
+    final value = await showForkThreadDialog(
+      context,
+      defaultName: 'fork of ${session.title}',
+    );
+    if (value == null || value.isEmpty) return;
+    if (!mounted) return;
+    final forked = await ref
+        .read(sessionProvider.notifier)
+        .forkSession(session.id, leaf, name: value);
+    if (!mounted) return;
+    if (forked == null) {
+      final error = ref.read(sessionProvider).error;
+      showStatusMessage(ref, 'fork failed: ${error ?? 'unknown'}');
+      return;
+    }
+    ref.read(activeSessionProvider.notifier).state = forked;
+    showStatusMessage(ref, 'forked: ${forked.title.toLowerCase()}');
   }
 
   /// Rename dialog: mirrors the TUI rename modal (default key 'r').
