@@ -1,0 +1,648 @@
+// Shared surface primitives — the one header / filter-strip / empty-state /
+// row grammar every collection surface renders.
+//
+// The three surfaces that must agree (queue, automations, tools — see
+// `.scratch/sketches/queue-automations-tools/README.md`) were built ad hoc and
+// drifted: no shared top bar, each surface its own chip row, different row
+// column order, and empty states printed as bare strings. This file is the
+// single implementation the next surfaces are written against, so keep it
+// SMALL: four widgets, one tone enum, one pill/one chip/one menu-item type.
+//
+// Palette roles, not literals (mockup hex in parentheses):
+//   textMuted (--faint / --muted), textPrimary (--text), surface (--panel),
+//   surfaceAlt (--panel2), border (--border), accent (--accent),
+//   success (--pos), warning (--run), error (--err).
+
+import 'package:flutter/material.dart';
+
+import '../../theme/colors.dart';
+import '../../theme/typography.dart';
+
+/// The shared tone vocabulary: pills, state dots and state words all take a
+/// tone, never a colour. Four tones are the whole vocabulary — a surface that
+/// needs a sixth meaning adds a WORD, not a hue (design principle 4: state is
+/// never carried by colour alone).
+enum SurfaceTone { neutral, ok, warn, bad }
+
+extension SurfaceToneColors on SurfaceTone {
+  /// The colour this tone paints with, resolved from the ACTIVE palette.
+  Color get color {
+    switch (this) {
+      case SurfaceTone.neutral:
+        return CyberpunkColors.active.textMuted;
+      case SurfaceTone.ok:
+        return CyberpunkColors.active.success;
+      case SurfaceTone.warn:
+        return CyberpunkColors.active.warning;
+      case SurfaceTone.bad:
+        return CyberpunkColors.active.error;
+    }
+  }
+}
+
+/// One topbar count: `label` in muted text, `value` in the tone colour,
+/// rendered as `label value` inside a bordered pill.
+///
+/// `label` doubles as the key segment: `SurfacePill('done 24h', '148')`
+/// renders the findable `ValueKey('surface-pill-done-24h')`, so e2e suites can
+/// scope a numeric assertion to its pill instead of matching the number
+/// page-wide.
+class SurfacePill {
+  const SurfacePill(this.label, this.value, {this.tone = SurfaceTone.neutral});
+
+  final String label;
+  final String value;
+  final SurfaceTone tone;
+
+  /// Key segment: lowercased, spaces to dashes (`dead letter` → `dead-letter`).
+  String get slug {
+    final slug = label.toLowerCase().trim().replaceAll(
+      RegExp(r'[^a-z0-9]+'),
+      '-',
+    );
+    return slug.replaceAll(RegExp(r'^-+|-+$'), '');
+  }
+}
+
+/// Surface header: eyebrow (`RAIL › SECTION`), title, count pills, one primary
+/// action.
+///
+/// The eyebrow is UPPERCASE 10px with .8 letter spacing, as every surface's
+/// does; pass the bare section name (`'queue'`) and the kit prefixes
+/// `RAIL › `, or pass a full eyebrow (anything containing `›`) and it is used
+/// verbatim (uppercased). The title is 15px. Pills and the action sit on the
+/// right, baseline-aligned to the title block.
+class SurfaceTopbar extends StatelessWidget {
+  const SurfaceTopbar({
+    super.key,
+    required this.eyebrow,
+    required this.title,
+    this.pills = const <SurfacePill>[],
+    this.primaryAction,
+  });
+
+  /// Section name (`'queue'`) or a full eyebrow (`'RAIL › QUEUE'`).
+  final String eyebrow;
+
+  /// Surface title, 15px lowercase (`'job queue'`).
+  final String title;
+
+  /// Right-aligned counts, left to right in the order given.
+  final List<SurfacePill> pills;
+
+  /// Optional single primary action — normally a [SurfaceTopbarAction].
+  final Widget? primaryAction;
+
+  /// `RAIL › <SECTION>`, uppercasing whatever it is handed.
+  String get eyebrowText {
+    final text = eyebrow.trim().toUpperCase();
+    if (text.contains('›')) return text;
+    return 'RAIL › $text';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Container(
+      key: const ValueKey('surface-topbar'),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 9),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        border: Border(bottom: BorderSide(color: palette.border)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                eyebrowText,
+                key: const ValueKey('surface-topbar-eyebrow'),
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  fontSize: 10,
+                  letterSpacing: .8,
+                  color: palette.textMuted,
+                ),
+              ),
+              Text(
+                title,
+                key: const ValueKey('surface-topbar-title'),
+                style: CyberpunkTypography.bodyMedium.copyWith(
+                  fontSize: 15,
+                  letterSpacing: .2,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(width: 16),
+          const Spacer(),
+          if (pills.isNotEmpty)
+            Flexible(
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final pill in pills) _SurfacePillChip(pill: pill),
+                ],
+              ),
+            ),
+          if (primaryAction != null) ...[
+            const SizedBox(width: 12),
+            primaryAction!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SurfacePillChip extends StatelessWidget {
+  const _SurfacePillChip({required this.pill});
+
+  final SurfacePill pill;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Container(
+      key: ValueKey('surface-pill-${pill.slug}'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: palette.surfaceAlt,
+        border: Border.all(color: palette.border),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            pill.label,
+            key: ValueKey('surface-pill-label-${pill.slug}'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              fontSize: 11,
+              color: palette.textMuted,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            pill.value,
+            key: ValueKey('surface-pill-value-${pill.slug}'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              fontSize: 11,
+              color: pill.tone == SurfaceTone.neutral
+                  ? palette.textPrimary
+                  : pill.tone.color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The one primary action a surface header carries (`+ enqueue`,
+/// `+ new automation`). Accent border + accent text, 11px, 4/10 padding —
+/// the same button the plans topbar renders.
+class SurfaceTopbarAction extends StatelessWidget {
+  const SurfaceTopbarAction({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.enabled = true,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    final accent = enabled ? palette.accent : palette.textMuted;
+    return TextButton(
+      key: const ValueKey('surface-topbar-action'),
+      onPressed: enabled ? onPressed : null,
+      style: TextButton.styleFrom(
+        foregroundColor: accent,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        minimumSize: const Size(0, 28),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: CyberpunkColors.blackTransparent(0.0),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(6),
+          side: BorderSide(color: enabled ? palette.accent : palette.border),
+        ),
+      ),
+      child: Text(
+        label,
+        style: CyberpunkTypography.bodySmall.copyWith(
+          fontSize: 11,
+          color: accent,
+        ),
+      ),
+    );
+  }
+}
+
+/// One filter-strip chip. [id] is the value handed back through
+/// `SurfaceFilterStrip.onPick` and the key segment
+/// (`ValueKey('surface-chip-$id')`); [label] is what the user reads.
+class SurfaceFilterChip {
+  const SurfaceFilterChip(this.id, this.label);
+
+  final String id;
+  final String label;
+}
+
+/// The filter strip: state chips on the left, search on the right, trailing
+/// widgets after that. Same geometry as the tasks strip — `surfaceAlt`
+/// background, 14/7 padding, bottom border — so every surface's filters line
+/// up to the pixel.
+///
+/// Chips paint accent border + accent text when active and muted text
+/// otherwise (the tasks `_FilterStrip` grammar, not a Material ChoiceChip).
+/// When [searchHint] is non-null a search field renders; [searchController]
+/// lets the surface clear the field (the queue's "show all" escape does),
+/// and defaults to a strip-owned controller otherwise.
+class SurfaceFilterStrip extends StatelessWidget {
+  const SurfaceFilterStrip({
+    super.key,
+    required this.chips,
+    required this.active,
+    required this.onPick,
+    this.searchHint,
+    this.onSearch,
+    this.searchController,
+    this.trailing = const <Widget>[],
+  });
+
+  final List<SurfaceFilterChip> chips;
+
+  /// The id of the active chip.
+  final String active;
+  final ValueChanged<String> onPick;
+
+  /// Placeholder for the search field; null renders no field at all.
+  final String? searchHint;
+  final ValueChanged<String>? onSearch;
+  final TextEditingController? searchController;
+
+  /// Extra right-aligned widgets (refresh, key hints, …) after the search.
+  final List<Widget> trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Container(
+      key: const ValueKey('surface-filter'),
+      padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
+      decoration: BoxDecoration(
+        color: palette.surfaceAlt,
+        border: Border(bottom: BorderSide(color: palette.border)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final chip in chips)
+                  _SurfaceChip(
+                    key: ValueKey('surface-chip-${chip.id}'),
+                    chip: chip,
+                    active: chip.id == active,
+                    onTap: () => onPick(chip.id),
+                  ),
+              ],
+            ),
+          ),
+          if (searchHint != null) ...[
+            const SizedBox(width: 8),
+            _SurfaceSearch(
+              hint: searchHint!,
+              controller: searchController,
+              onChanged: onSearch,
+            ),
+          ],
+          for (final widget in trailing) ...[const SizedBox(width: 8), widget],
+        ],
+      ),
+    );
+  }
+}
+
+class _SurfaceChip extends StatelessWidget {
+  const _SurfaceChip({
+    super.key,
+    required this.chip,
+    required this.active,
+    required this.onTap,
+  });
+
+  final SurfaceFilterChip chip;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    final color = active ? palette.accent : palette.textMuted;
+    return Semantics(
+      button: true,
+      selected: active,
+      label: 'filter ${chip.label}',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(6),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: active
+                  ? palette.accent.withValues(alpha: 0.12)
+                  : CyberpunkColors.blackTransparent(0.0),
+              border: Border.all(
+                color: active ? palette.accent : palette.border,
+              ),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              chip.label,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 11,
+                color: color,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SurfaceSearch extends StatefulWidget {
+  const _SurfaceSearch({
+    required this.hint,
+    required this.controller,
+    required this.onChanged,
+  });
+
+  final String hint;
+  final TextEditingController? controller;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  State<_SurfaceSearch> createState() => _SurfaceSearchState();
+}
+
+class _SurfaceSearchState extends State<_SurfaceSearch> {
+  TextEditingController? _own;
+
+  TextEditingController get _controller =>
+      widget.controller ?? (_own ??= TextEditingController());
+
+  @override
+  void dispose() {
+    _own?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return SizedBox(
+      width: 220,
+      child: TextField(
+        key: const ValueKey('surface-filter-search'),
+        controller: _controller,
+        onChanged: widget.onChanged,
+        style: CyberpunkTypography.bodySmall.copyWith(
+          fontSize: 11,
+          color: palette.textPrimary,
+        ),
+        cursorColor: palette.accent,
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: palette.background,
+          hintText: widget.hint,
+          hintStyle: CyberpunkTypography.bodySmall.copyWith(
+            fontSize: 11,
+            color: palette.textMuted,
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: 6,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: BorderSide(color: palette.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: BorderSide(color: palette.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: BorderSide(color: palette.accent),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Empty / nothing-matches grammar: ONE line of muted text plus an inline
+/// accent-labelled escape hatch, never a bare string in a padded box.
+///
+/// `no jobs match this filter · show all` — the escape is the same line, not a
+/// button underneath it. Omit [escapeLabel]/[onEscape] when there is nothing
+/// to escape to (a genuinely empty collection).
+class SurfaceEmptyState extends StatelessWidget {
+  const SurfaceEmptyState({
+    super.key,
+    required this.message,
+    this.escapeLabel,
+    this.onEscape,
+  });
+
+  final String message;
+  final String? escapeLabel;
+  final VoidCallback? onEscape;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    final label = escapeLabel;
+    final hasEscape = label != null && onEscape != null;
+    return Row(
+      key: const ValueKey('surface-empty'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            message,
+            key: const ValueKey('surface-empty-message'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              fontSize: 11,
+              color: palette.textMuted,
+            ),
+          ),
+        ),
+        if (hasEscape) ...[
+          Text(
+            ' · ',
+            style: CyberpunkTypography.bodySmall.copyWith(
+              fontSize: 11,
+              color: palette.textMuted,
+            ),
+          ),
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: const ValueKey('surface-empty-escape'),
+              onTap: onEscape,
+              child: Text(
+                label,
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  fontSize: 11,
+                  color: palette.accent,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A state dot. Always pair it with the state WORD (in the row or the detail
+/// pane) — the dot alone never carries state (principle 4).
+class SurfaceStateDot extends StatelessWidget {
+  const SurfaceStateDot({super.key, required this.tone, this.glow = false});
+
+  final SurfaceTone tone;
+
+  /// A halo for the one "live" state (running): the mockup's box-shadow.
+  final bool glow;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = tone.color;
+    return Container(
+      width: 7,
+      height: 7,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        boxShadow: glow
+            ? [
+                BoxShadow(
+                  color: color.withValues(alpha: 0.6),
+                  blurRadius: 6,
+                  spreadRadius: 1,
+                ),
+              ]
+            : null,
+      ),
+    );
+  }
+}
+
+/// One row-menu entry. [destructive] entries (cancel, delete) must be
+/// confirmed by the surface; reversible ones (retry, run now) fire straight
+/// from the menu (principle 6).
+class SurfaceMenuItem {
+  const SurfaceMenuItem(this.id, this.label, {this.destructive = false});
+
+  final String id;
+  final String label;
+  final bool destructive;
+}
+
+/// The row kebab (`⋯`) and its menu. The surface supplies the actions; this
+/// widget only owns the hit target, the item styling and the keys
+/// (`ValueKey('surface-menu-<id>')` per item).
+class SurfaceKebab extends StatelessWidget {
+  const SurfaceKebab({
+    super.key,
+    required this.items,
+    required this.onSelected,
+    this.tooltip = 'more actions',
+  });
+
+  final List<SurfaceMenuItem> items;
+  final ValueChanged<String> onSelected;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return PopupMenuButton<String>(
+      tooltip: tooltip,
+      padding: EdgeInsets.zero,
+      splashRadius: 12,
+      color: palette.surfaceAlt,
+      position: PopupMenuPosition.under,
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        for (final item in items)
+          PopupMenuItem<String>(
+            key: ValueKey('surface-menu-${item.id}'),
+            value: item.id,
+            height: 34,
+            child: Text(
+              item.label,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 11,
+                color: item.destructive ? palette.error : palette.textPrimary,
+              ),
+            ),
+          ),
+      ],
+      child: Text(
+        '⋯',
+        style: CyberpunkTypography.bodyMedium.copyWith(
+          fontSize: 13,
+          color: palette.textMuted,
+        ),
+      ),
+    );
+  }
+}
+
+/// NOT a widget — the shared row anatomy documentation every surface follows.
+///
+/// A collection row is one line, left to right:
+///
+///  1. **state dot** ([SurfaceStateDot], 7px) — tone only, never the meaning.
+///  2. **state word** — the dot's meaning in text (`running`, `failed`,
+///     `dead letter`). Never omit it: a colour-only dot is a design bug.
+///  3. **primary** — the row's identity (`job-8f21`, the automation's name).
+///  4. **secondary** — kind / target (`agent.turn`, `intake.poll`). Ellipsised,
+///     never wrapped, and dropped first when the pane narrows.
+///  5. **meta** — the one extra qualifier that keeps its own column
+///     (`deploy-lane` for queue, the humanised schedule for automations).
+///  6. **fixed-width counters** — `n/m` attempts, `2/3` records. A column, not
+///     a flexible cell: it must never wrap or reflow, so it is
+///     [SizedBox]-boxed and `maxLines: 1`.
+///  7. **right-aligned time/state** — `42s ago`, `next 09:00`, right-aligned
+///     and single-line.
+///  8. **kebab** ([SurfaceKebab]) — the row menu, last, fixed 26px.
+///
+/// Geometry: `EdgeInsets.symmetric(horizontal: 14, vertical: 9)`, 10px gaps,
+/// a hairline bottom divider between rows, `surfaceAlt` on hover and
+/// `accent @ 0.12` + a 2px left accent bar when selected.
+///
+/// The row is the same width as the filter strip's content (14px inset), so
+/// scanning down the surface the columns line up with the strip above.
+abstract final class SurfaceRow {
+  const SurfaceRow._();
+}

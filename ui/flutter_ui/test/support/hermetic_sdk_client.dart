@@ -187,6 +187,15 @@ class HermeticSdkClient extends SdkApiClient {
   Future<void> deleteTask(String id) async {}
 
   @override
+  Future<Map<String, dynamic>> enqueueQueueJob({
+    required String type,
+    required String prompt,
+    String? taskId,
+    String? sessionId,
+    int? priority,
+  }) async => const <String, dynamic>{};
+
+  @override
   Future<sdk.ExecuteResult?> executeCommand(String command) async => null;
 
   @override
@@ -210,6 +219,9 @@ class HermeticSdkClient extends SdkApiClient {
     required String slug,
     required Map<String, dynamic> params,
   }) async => const <String, dynamic>{};
+
+  @override
+  Future<void> failQueueJob(String jobId, {required String error}) async {}
 
   @override
   Future<Map<String, dynamic>> generateSessionDescription({
@@ -708,6 +720,9 @@ class HermeticSdkClient extends SdkApiClient {
 
   @override
   Future<void> resumeSchedulerJob(String id) async {}
+
+  @override
+  Future<void> retryQueueJob(String jobId) async {}
 
   @override
   Future<Map<String, dynamic>> revertJournalEntry(String id) async =>

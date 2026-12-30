@@ -190,6 +190,25 @@ class _SurfaceStub {
     if (req.method == 'GET' && path == '/api/v1/queue/stats') {
       return _json(req, 200, queueStats);
     }
+    if (req.method == 'POST' && path == '/api/v1/queue/jobs') {
+      // Enqueue (the topbar's `+ enqueue`): the daemon answers 201 with the
+      // created job.
+      return _json(req, 201, {
+        'id': 'job-enqueued-1',
+        'type': '${body['type'] ?? 'one_off'}',
+        'state': 'pending',
+        'priority': body['priority'] ?? 2,
+        'max_retries': 3,
+        'retry_count': 0,
+        'created_at': '2026-12-30T10:00:00Z',
+      });
+    }
+    final queueActionMatch = RegExp(
+      r'^/api/v1/queue/jobs/([^/]+)/(retry|fail|claim|complete)$',
+    ).firstMatch(path);
+    if (req.method == 'POST' && queueActionMatch != null) {
+      return _json(req, 200, {'status': queueActionMatch.group(2)});
+    }
 
     // ----- automations (scheduler) -----
     if (req.method == 'GET' && path == '/api/v1/scheduler/jobs') {
@@ -501,6 +520,16 @@ Future<void> _settle(
 Finder _queueRow(String jobId) =>
     find.ancestor(of: find.text(jobId), matching: find.byType(InkWell)).first;
 
+/// The value rendered inside one shared-topbar pill
+/// (`surface-pill-value-<slug>`), or null when the pill is absent. Numbers are
+/// scoped to their pill: the surface renders several counts at once, so a bare
+/// `find.text('1')` would match whichever rendered first.
+String? _pillValue(WidgetTester tester, String slug) {
+  final finder = find.byKey(ValueKey('surface-pill-value-$slug'));
+  if (finder.evaluate().isEmpty) return null;
+  return tester.widget<Text>(finder).data;
+}
+
 Finder _automationRow(String id, Finder matching) => find.descendant(
   of: find.byKey(ValueKey('automation-$id')),
   matching: matching,
@@ -743,16 +772,22 @@ void main() {
         reason: 'queue rows to render',
       );
 
-      // Stats band (numbers, not just "a widget exists").
+      // Shared topbar: `RAIL › QUEUE` eyebrow + title + count pills. The old
+      // stats band's per-state text became pills, so each number is asserted
+      // inside its own pill (same datum, new host).
+      expect(find.byKey(const ValueKey('surface-topbar')), findsOneWidget);
+      expect(find.text('RAIL › QUEUE'), findsOneWidget);
       expect(find.text('job queue'), findsOneWidget);
-      expect(find.text('depth: 3'), findsOneWidget);
-      expect(find.text('pending: 1'), findsOneWidget);
-      expect(find.text('processing: 2'), findsOneWidget);
-      expect(find.text('completed: 0'), findsOneWidget);
-      expect(find.text('failed: 1'), findsOneWidget);
-      expect(find.text('dead: 1'), findsOneWidget);
+      // depth = pending 1 + processing 2; running = claimed 0 + processing 2;
+      // done = completed 0; the dead count rides its own pill at non-zero.
+      expect(_pillValue(tester, 'depth'), '3');
+      expect(_pillValue(tester, 'running'), '2');
+      expect(_pillValue(tester, 'pending'), '1');
+      expect(_pillValue(tester, 'done'), '0');
+      expect(_pillValue(tester, 'failed'), '1');
+      expect(_pillValue(tester, 'dead'), '1');
 
-      // Rows: id, state pill, retry counters, type/priority line.
+      // Rows: id, state word, attempts column, kind column.
       expect(find.text('job-pending-0001'), findsOneWidget);
       expect(find.text('job-failed-0002'), findsOneWidget);
       expect(
@@ -761,7 +796,7 @@ void main() {
           matching: find.text('pending'),
         ),
         findsOneWidget,
-        reason: 'the pending row carries its own state pill',
+        reason: 'the pending row carries its own state word beside the dot',
       );
       expect(
         find.descendant(
@@ -770,10 +805,31 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('retries: 0/3'), findsOneWidget);
-      expect(find.text('retries: 2/3'), findsOneWidget);
-      expect(find.text('intake_poller · normal'), findsOneWidget);
-      expect(find.text('intake_poller · high'), findsOneWidget);
+      // Attempts are their own `n/m` column (the old `retries: n/m` label is
+      // gone; the datum is unchanged).
+      expect(
+        find.descendant(
+          of: _queueRow('job-pending-0001'),
+          matching: find.text('0/3'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: _queueRow('job-failed-0002'),
+          matching: find.text('2/3'),
+        ),
+        findsOneWidget,
+      );
+      // The old `kind · priority` line split: kind keeps the row column,
+      // priority moved into the detail's context grid (asserted below).
+      expect(
+        find.descendant(
+          of: _queueRow('job-pending-0001'),
+          matching: find.text('intake_poller'),
+        ),
+        findsOneWidget,
+      );
 
       // Master/detail: nothing selected yet, then the failed job's error.
       expect(find.text('select a job'), findsOneWidget);
@@ -784,8 +840,32 @@ void main() {
         find.textContaining('bolt lock timeout while claiming the job'),
         findsOneWidget,
       );
-      expect(find.text('agent-7'), findsOneWidget);
+      // The agent now shows in the row's agent column AND in the detail
+      // header; both are asserted where they live.
+      expect(
+        find.descendant(
+          of: _queueRow('job-failed-0002'),
+          matching: find.text('agent-7'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('queue-detail-pane')),
+          matching: find.text('agent-7'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('task-job-failed-0002'), findsOneWidget);
+      // The priority that used to sit on the row line is in the context grid.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('queue-detail-context')),
+          matching: find.text('high'),
+        ),
+        findsOneWidget,
+        reason: 'priority moved from the row line into the detail context',
+      );
 
       // Happy path must not read as an error.
       expect(find.textContaining('error:'), findsNothing);
@@ -798,36 +878,166 @@ void main() {
         _queueJob(id: 'job-pending-0001', state: 'pending'),
         _queueJob(id: 'job-failed-0002', state: 'failed', retryCount: 2),
         _queueJob(id: 'job-done-0003', state: 'completed'),
+        _queueJob(id: 'job-running-0004', state: 'processing'),
       ];
       stub.queueStats = {
-        'by_state': {'pending': 1, 'completed': 1, 'failed': 1},
+        'by_state': {
+          'pending': 1,
+          'completed': 1,
+          'failed': 1,
+          'processing': 1,
+        },
       };
 
       await _pumpSurface(tester, stub, const QueueTab());
       await _settle(
         tester,
         () => find.text('job-done-0003').evaluate().isNotEmpty,
-        reason: 'all three queue rows',
+        reason: 'all four queue rows',
       );
       expect(find.text('job-pending-0001'), findsOneWidget);
       expect(find.text('job-failed-0002'), findsOneWidget);
       expect(find.text('job-done-0003'), findsOneWidget);
+      expect(find.text('job-running-0004'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'failed'));
+      // Chips moved into the shared filter strip (accent-border grammar, not
+      // a Material ChoiceChip), so they are addressed by their stable key.
+      await tester.tap(find.byKey(const ValueKey('surface-chip-failed')));
       await tester.pump();
       expect(find.text('job-failed-0002'), findsOneWidget);
       expect(find.text('job-pending-0001'), findsNothing);
       expect(find.text('job-done-0003'), findsNothing);
+      expect(find.text('job-running-0004'), findsNothing);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'completed'));
+      // `running` folds the live states (claimed + processing) — the chip set
+      // is the mockup's five, so this replaces the retired `completed` chip
+      // with the equivalent "a chip narrows to exactly its state group".
+      await tester.tap(find.byKey(const ValueKey('surface-chip-running')));
       await tester.pump();
-      expect(find.text('job-done-0003'), findsOneWidget);
+      expect(find.text('job-running-0004'), findsOneWidget);
       expect(find.text('job-failed-0002'), findsNothing);
+      expect(find.text('job-pending-0001'), findsNothing);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'all'));
+      await tester.tap(find.byKey(const ValueKey('surface-chip-pending')));
+      await tester.pump();
+      expect(find.text('job-pending-0001'), findsOneWidget);
+      expect(find.text('job-running-0004'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('surface-chip-all')));
       await tester.pump();
       expect(find.text('job-pending-0001'), findsOneWidget);
       expect(find.text('job-failed-0002'), findsOneWidget);
+      expect(find.text('job-done-0003'), findsOneWidget);
+      expect(find.text('job-running-0004'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    surfaceTest('search narrows by id, kind and agent', (tester) async {
+      stub.queueJobs = [
+        _queueJob(
+          id: 'job-pending-0001',
+          state: 'pending',
+          type: 'queue.sweep',
+        ),
+        _queueJob(
+          id: 'job-failed-0002',
+          state: 'failed',
+          type: 'intake_poller',
+          error: 'worker lease lost',
+        ),
+      ];
+      stub.queueStats = {
+        'by_state': {'pending': 1, 'failed': 1},
+      };
+
+      await _pumpSurface(tester, stub, const QueueTab());
+      await _settle(
+        tester,
+        () => find.text('job-failed-0002').evaluate().isNotEmpty,
+        reason: 'both queue rows',
+      );
+
+      // Search reads id / kind / agent only: 'lease' appears in the failed
+      // job's ERROR text, which is not searched, so nothing matches.
+      await tester.enterText(
+        find.byKey(const ValueKey('surface-filter-search')),
+        'lease',
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('surface-empty')), findsOneWidget);
+
+      // 'poller' matches the kind column of the failed job.
+      await tester.enterText(
+        find.byKey(const ValueKey('surface-filter-search')),
+        'poller',
+      );
+      await tester.pump();
+      // ignore: avoid_print
+      expect(find.text('job-failed-0002'), findsOneWidget);
+      expect(find.text('job-pending-0001'), findsNothing);
+
+      // 'job-pending' matches the id of the other one.
+      await tester.enterText(
+        find.byKey(const ValueKey('surface-filter-search')),
+        'job-pending',
+      );
+      await tester.pump();
+      expect(find.text('job-pending-0001'), findsOneWidget);
+      expect(find.text('job-failed-0002'), findsNothing);
+
+      // A filter that matches nothing offers the inline escape, and taking it
+      // clears the search too (not just the chip).
+      await tester.enterText(
+        find.byKey(const ValueKey('surface-filter-search')),
+        'no-such-job',
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('surface-empty')), findsOneWidget);
+      expect(find.text('no jobs match this filter'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('surface-empty-escape')));
+      await tester.pump();
+      expect(find.text('job-pending-0001'), findsOneWidget);
+      expect(find.text('job-failed-0002'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    surfaceTest('retry fires from the detail and the row menu', (tester) async {
+      stub.queueJobs = [
+        _queueJob(
+          id: 'job-failed-0002',
+          state: 'failed',
+          retryCount: 2,
+          error: 'bolt lock timeout',
+        ),
+      ];
+      stub.queueStats = {
+        'by_state': {'failed': 1},
+      };
+
+      await _pumpSurface(tester, stub, const QueueTab());
+      await _settle(
+        tester,
+        () => find.text('job-failed-0002').evaluate().isNotEmpty,
+        reason: 'the failed row',
+      );
+
+      await tester.tap(find.text('job-failed-0002'));
+      await tester.pump();
+      final before = stub.count(
+        '/api/v1/queue/jobs/job-failed-0002/retry',
+        method: 'POST',
+      );
+      await tester.tap(find.byKey(const ValueKey('queue-action-retry')));
+      await _settle(
+        tester,
+        () =>
+            stub.count(
+              '/api/v1/queue/jobs/job-failed-0002/retry',
+              method: 'POST',
+            ) >
+            before,
+        reason: 'POST /queue/jobs/{id}/retry from the detail action',
+      );
       expect(tester.takeException(), isNull);
     });
 

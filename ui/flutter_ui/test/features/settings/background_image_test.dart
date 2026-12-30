@@ -544,8 +544,9 @@ void main() {
     _writeBackgroundFile(root, 'meept', 'dup.png');
     _writeBackgroundFile(root, 'meept-clean', 'clean-one.png');
     // A subdirectory directly under backgrounds/ must never be listed.
-    Directory('${root.path}/.meept/backgrounds/not-a-file.png')
-      ..createSync(recursive: true);
+    Directory(
+      '${root.path}/.meept/backgrounds/not-a-file.png',
+    ).createSync(recursive: true);
 
     final meeptFiles = listUserBackgroundFiles(palette: 'meept');
     expect(
