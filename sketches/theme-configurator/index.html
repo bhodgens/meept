@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>meept · palette configurator</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#000;--surface:#1A1A1A;--alt:#2A2A2A;--border:#333;--text:#E0E0E0;
+  --muted:#8A93A3;--primary:#FF6600;--pdim:#CC5500;--pglow:#FFAA33;
+  --ok:#00FFAA;--warn:#FFCC00;--err:#FF4F7B;--info:#FFAA33;
+}
+html,body{height:100%}
+body{background:#050403;color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Source Code Pro",Menlo,monospace;
+  font-size:12px;line-height:1.35;-webkit-font-smoothing:antialiased}
+.strip{height:30px;display:flex;align-items:center;gap:12px;padding:0 12px;
+  background:#120d08;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted)}
+.strip b{color:var(--primary);font-weight:600}
+.strip .stance{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip .grow{flex:1}
+.strip .meta{white-space:nowrap}
+.wrap{display:grid;grid-template-columns:320px minmax(0,1fr);gap:12px;padding:12px;max-width:1480px;margin:0 auto;align-items:start}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.right{display:flex;flex-direction:column;gap:12px;min-width:0}
+.card{border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:12px;min-width:0}
+.cardhead{display:flex;align-items:baseline;gap:8px;margin-bottom:8px;min-width:0}
+h2{font-size:13px;color:var(--primary);font-weight:600;letter-spacing:.3px}
+.cardhead .meta{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lbl{display:block;font-size:10px;color:var(--muted);margin:8px 0 3px}
+select.text,input.text{width:100%;height:26px;background:#111;border:1px solid var(--border);border-radius:4px;
+  color:var(--text);font-family:inherit;font-size:11px;padding:0 6px}
+select.text:focus,input.text:focus{outline:none;border-color:var(--primary)}
+input.text.bad{border-color:var(--err);color:var(--err)}
+.hint{font-size:9.5px;color:var(--muted);margin-top:4px;line-height:1.4}
+.hint.bad{color:var(--err)}
+.rowbtns{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.changed{font-size:10px;color:var(--muted);border:1px solid var(--border);border-radius:10px;padding:1px 8px}
+.changed.on{color:var(--primary);border-color:var(--primary);background:rgba(255,102,0,.12)}
+.btn{border:1px solid var(--primary);color:var(--primary);background:transparent;border-radius:4px;
+  padding:5px 10px;font-size:11px;font-family:inherit;cursor:pointer}
+.btn:hover{background:rgba(255,102,0,.12)}
+.btn.solid{background:var(--primary);color:#000;font-weight:600}
+.btn.ghost{border-color:var(--border);color:var(--muted)}
+.btn.ghost:hover{border-color:var(--muted);background:rgba(255,255,255,.04)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.solid:disabled:hover{background:var(--primary)}
+.howto ol{padding-left:16px;display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--text)}
+.howto li::marker{color:var(--primary)}
+.howto code{font-family:"Source Code Pro",Menlo,monospace;font-size:10.5px;color:var(--pglow);
+  background:#111;border:1px solid var(--border);border-radius:3px;padding:0 3px}
+.howto .note{margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:10px;color:var(--muted);line-height:1.45}
+.howto .note b{color:var(--warn);font-weight:600}
+/* preview shell */
+.shell{display:grid;grid-template-columns:68px 288px minmax(0,1fr);height:372px;border:1px solid var(--border);
+  border-radius:6px;overflow:hidden;background:var(--bg);color:var(--text);font-size:11px;position:relative;
+  --bg:#000000;--sf:#1A1A1A;--alt:#2A2A2A;--border:#333333;--text:#E0E0E0;--muted:#8A93A3;
+  --primary:#FF6600;--pbr:#FF8800;--pd:#CC5500;--pglow:#FFAA33;--accent:#FF9933;--sec:#00FFAA;
+  --ok:#00FFAA;--warn:#FFCC00;--err:#FF4F7B;--info:#FFAA33;--tg:#33FF33;--ta:#FFB000;--tint:#33200A}
+.pv-rail{border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--pd) 26%,var(--bg)),var(--bg) 62%)}
+.pv-brand{height:40px;display:flex;align-items:center;justify-content:center;color:var(--pbr);font-size:15px;
+  font-weight:700;width:100%;border-bottom:1px solid var(--border);letter-spacing:.5px}
+.pv-item{width:58px;height:42px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:2px;color:var(--muted);font-size:9px;position:relative;border-radius:4px;flex:none}
+.pv-item.on{color:var(--primary);background:color-mix(in srgb,var(--primary) 12%,transparent)}
+.pv-item.on:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--primary);border-radius:0 2px 2px 0}
+.pv-ico{font-size:13px;line-height:1}
+.pv-grow{flex:1}
+.pv-sessions{border-right:1px solid var(--border);display:flex;flex-direction:column;min-width:0;overflow:hidden;background:var(--bg)}
+.pv-colhead{display:flex;align-items:center;gap:6px;padding:9px 10px 6px}
+.pv-colhead h3{font-size:13px;font-weight:600;color:var(--primary);letter-spacing:.3px}
+.pv-count{background:var(--alt);color:var(--muted);border-radius:8px;padding:0 5px;font-size:9px}
+.pv-link{color:var(--pbr);font-size:9.5px;white-space:nowrap}
+.pv-pills{display:flex;gap:5px;padding:0 10px 6px}
+.pv-pill{font-size:9.5px;color:var(--muted);border:1px solid var(--border);border-radius:9px;padding:1px 7px}
+.pv-pill.on{color:var(--primary);border-color:var(--primary);background:color-mix(in srgb,var(--primary) 12%,transparent)}
+.pv-lanes{display:flex;border-bottom:1px solid var(--border);margin-bottom:4px}
+.pv-lane{flex:1;text-align:center;padding:5px 0;font-size:10px;color:var(--muted);border-bottom:2px solid transparent}
+.pv-lane.on{color:var(--primary);border-bottom-color:var(--primary)}
+.pv-list{flex:1;overflow:hidden;padding-bottom:6px}
+.pv-row{display:flex;align-items:center;gap:6px;height:40px;padding:0 8px;border-left:3px solid transparent}
+.pv-row.sel{background:var(--alt);border-left-color:var(--primary)}
+.pv-dot{width:6px;height:6px;border-radius:50%;flex:none}
+.pv-dot.ok{background:var(--ok)}
+.pv-dot.warn{background:var(--warn)}
+.pv-dot.err{background:var(--err)}
+.pv-dot.sec{background:var(--sec)}
+.pv-rbody{flex:1;min-width:0}
+.pv-rtop{display:flex;align-items:center;gap:5px;min-width:0}
+.pv-title{font-size:11px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-rmeta{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-badge{font-size:8.5px;border-radius:3px;padding:0 4px;white-space:nowrap;border:1px solid transparent;flex:none}
+.pv-badge.b-agent{color:var(--pglow);background:color-mix(in srgb,var(--pglow) 16%,transparent)}
+.pv-badge.b-live{color:var(--bg);background:var(--ok);font-weight:600}
+.pv-badge.b-info{color:var(--info);background:color-mix(in srgb,var(--info) 16%,transparent)}
+.pv-badge.b-acc{color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.pv-badge.b-sec{color:var(--sec);background:color-mix(in srgb,var(--sec) 14%,transparent)}
+.pv-badge.b-err{color:var(--err);background:color-mix(in srgb,var(--err) 16%,transparent)}
+.pv-badge.b-plain{color:var(--muted);background:var(--alt)}
+.pv-main{display:flex;flex-direction:column;min-width:0;overflow:hidden;background:var(--bg);position:relative}
+.pv-main:before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(520px 190px at 88% -30px,color-mix(in srgb,var(--tint) 90%,transparent),transparent 72%)}
+.pv-topbar{height:44px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border);position:relative}
+.pv-crumb{flex:1;color:var(--muted);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-kbd{border:1px solid var(--border);border-radius:3px;padding:0 4px;font-size:9px;color:var(--muted);background:var(--alt)}
+.pv-conn{height:22px;border:1px solid var(--border);border-radius:4px;display:flex;align-items:center;gap:5px;padding:0 7px;font-size:9.5px}
+.pv-conn i{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
+.pv-pane{flex:1;overflow:hidden;padding:10px 14px;display:flex;flex-direction:column;gap:7px;position:relative}
+.pv-msg{border:1px solid var(--border);background:var(--sf);border-radius:6px;padding:7px 9px;max-width:88%;flex:none}
+.pv-msg.pv-user{align-self:flex-end;border-color:var(--pd);background:color-mix(in srgb,var(--sf) 78%,var(--tint))}
+.pv-who{font-size:9px;color:var(--muted);margin-bottom:2px}
+.pv-txt{font-size:11px;white-space:pre-wrap;color:var(--text)}
+.pv-txt b{color:var(--pbr);font-weight:600}
+.pv-term{border:1px solid var(--border);border-radius:6px;background:color-mix(in srgb,var(--bg) 72%,var(--sf));
+  padding:6px 9px;font-family:"Source Code Pro",Menlo,monospace;font-size:10px;flex:none}
+.pv-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.pv-tg{color:var(--tg);font-weight:600}
+.pv-ta{color:var(--ta);font-weight:600}
+.pv-fe{color:var(--err);font-weight:600}
+.pv-statusline{display:flex;align-items:center;gap:6px;font-size:9.5px;white-space:nowrap;overflow:hidden;flex:none}
+.pv-warn{color:var(--warn)}
+.pv-warn b,.pv-fe b{font-weight:600}
+.pv-composer{border-top:1px solid var(--border);padding:8px 12px;display:flex;gap:7px;align-items:center;position:relative}
+.pv-iconrail{display:flex;gap:4px}
+.pv-icbtn{width:22px;height:22px;border:1px solid var(--border);border-radius:4px;color:var(--muted);
+  display:flex;align-items:center;justify-content:center;font-size:10px}
+.pv-input{flex:1;height:28px;background:var(--sf);border:1px solid var(--pbr);border-radius:4px;color:var(--muted);
+  padding:0 9px;display:flex;align-items:center;min-width:0;overflow:hidden;white-space:nowrap;
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--pglow) 30%,transparent)}
+.pv-btn{height:26px;border-radius:4px;font-family:inherit;font-size:10px;padding:0 9px;cursor:default;white-space:nowrap;flex:none}
+.pv-btn.solid{background:var(--primary);color:var(--bg);border:1px solid var(--primary);font-weight:600}
+.pv-btn.sec{background:transparent;color:var(--sec);border:1px solid var(--sec)}
+/* role editor */
+.roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:2px 16px}
+.role{display:grid;grid-template-columns:14px 102px 74px 24px minmax(0,1fr);gap:6px;align-items:center;
+  height:30px;padding:0 4px;border-radius:4px;min-width:0}
+.role:hover{background:var(--alt)}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,.2);display:block}
+.rname{font-size:11px;color:var(--text);font-family:"Source Code Pro",Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.role.dirty .rname{color:var(--primary)}
+.hex{width:74px;height:22px;background:#111;border:1px solid var(--border);border-radius:4px;color:var(--text);
+  font-family:"Source Code Pro",Menlo,monospace;font-size:11px;padding:0 5px}
+.hex:focus{outline:none;border-color:var(--primary)}
+.hex.bad{border-color:var(--err);color:var(--err)}
+.pick{width:24px;height:22px;padding:0;border:1px solid var(--border);border-radius:4px;background:#111;cursor:pointer;display:block}
+.badges{display:flex;gap:3px;justify-content:flex-end;min-width:0}
+.badge{font-size:9px;border-radius:4px;padding:1px 4px;border:1px solid transparent;white-space:nowrap;
+  font-family:"Source Code Pro",Menlo,monospace;font-variant-numeric:tabular-nums}
+.badge.pass{color:var(--ok);background:rgba(0,255,170,.12)}
+.badge.part{color:var(--warn);background:rgba(255,204,0,.12)}
+.badge.fail{color:var(--err);background:rgba(255,79,123,.16)}
+/* export */
+#exportBox{width:100%;height:452px;background:#0b0b0b;border:1px solid var(--border);border-radius:4px;color:var(--text);
+  font-family:"Source Code Pro",Menlo,monospace;font-size:11px;line-height:1.45;padding:8px 10px;resize:vertical;
+  white-space:pre;overflow:auto;display:block}
+#exportBox:focus{outline:none;border-color:var(--border)}
+</style>
+</head><body>
+<div class="strip">
+  <b>sketch</b>
+  <span class="stance">palette configurator - tune the 19 roles, preview the shell, export theme.json5</span>
+  <span class="grow"></span>
+  <span class="meta" id="stripMeta">base meept</span>
+</div>
+
+<div class="wrap">
+  <aside class="side">
+    <section class="card">
+      <h2>variant</h2>
+      <label class="lbl" for="baseSel">base variant</label>
+      <select class="text" id="baseSel"></select>
+      <label class="lbl" for="nameInput">variant name</label>
+      <input class="text" id="nameInput" type="text" spellcheck="false" autocomplete="off" value="meept">
+      <div class="hint" id="nameHint">lowercase a-z, 0-9 and hyphens, up to 32 chars</div>
+      <div class="rowbtns">
+        <button id="resetBtn" class="btn ghost" type="button">reset to base</button>
+        <span class="changed" id="changedCount">0 of 19 roles changed vs meept</span>
+      </div>
+    </section>
+
+    <section class="card howto">
+      <h2>how to use the export</h2>
+      <ol>
+        <li>download <code>theme.json5</code> and save it as <code>~/.meept/theme.json5</code> (or under <code>$MEEPT_HOME</code> when set). if the file already exists, paste this one variant into it.</li>
+        <li>restart the gui, then pick the variant name under <code>settings &gt; appearance &gt; palette</code>. the dropdown lists every merged variant.</li>
+        <li>tui: restart it, then <code>/theme &lt;name&gt;</code> applies the palette live and persists <code>rendering.ui_theme</code>.</li>
+      </ol>
+      <p class="note"><b>limits:</b> the gui merges <code>~/.meept/theme.json5</code> once at startup, so a restart is required. a name that matches a built-in overrides it (the user file wins). the gui web build cannot read a local theme.json5 at all. low contrast is advisory: the variant still loads, a warning is logged.</p>
+    </section>
+  </aside>
+
+  <main class="right">
+    <section class="card">
+      <div class="cardhead"><h2>live preview</h2><span class="meta">meept shell painted from the edited tokens - every role is on screen</span></div>
+      <div class="shell" id="shell">
+        <nav class="pv-rail">
+          <div class="pv-brand">m</div>
+          <div class="pv-item on"><span class="pv-ico">&#9635;</span>chat</div>
+          <div class="pv-item"><span class="pv-ico">&#8962;</span>plans</div>
+          <div class="pv-item"><span class="pv-ico">&#9633;</span>tasks</div>
+          <div class="pv-item"><span class="pv-ico">&#10022;</span>agents</div>
+          <div class="pv-item"><span class="pv-ico">&#9673;</span>overwatch</div>
+          <div class="pv-item"><span class="pv-ico">&#9776;</span>queue</div>
+          <div class="pv-grow"></div>
+          <div class="pv-item"><span class="pv-ico">&#9881;</span>settings</div>
+        </nav>
+        <div class="pv-sessions">
+          <div class="pv-colhead"><h3>sessions</h3><span class="pv-count">37</span><span class="pv-grow"></span><span class="pv-link">+ new</span></div>
+          <div class="pv-pills"><span class="pv-pill on">all</span><span class="pv-pill">active</span><span class="pv-pill">mine</span></div>
+          <div class="pv-lanes"><div class="pv-lane on">chats</div><div class="pv-lane">calls</div></div>
+          <div class="pv-list">
+            <div class="pv-row sel"><span class="pv-dot ok"></span><div class="pv-rbody"><div class="pv-rtop"><span class="pv-title">palette configurator sketch</span><span class="pv-badge b-agent">agent</span></div><div class="pv-rmeta">meept - 2m ago</div></div></div>
+            <div class="pv-row"><span class="pv-dot warn"></span><div class="pv-rbody"><div class="pv-rtop"><span class="pv-title">flaky gate triage</span><span class="pv-badge b-plain">bot</span></div><div class="pv-rmeta">meept - 14m ago</div></div></div>
+            <div class="pv-row"><span class="pv-dot err"></span><div class="pv-rbody"><div class="pv-rtop"><span class="pv-title">nightly ingest failure</span><span class="pv-badge b-err">failed</span></div><div class="pv-rmeta">scheduler - 1h ago</div></div></div>
+            <div class="pv-row"><span class="pv-dot sec"></span><div class="pv-rbody"><div class="pv-rtop"><span class="pv-title">voice call recap</span><span class="pv-badge b-live">live</span></div><div class="pv-rmeta">voice - 3h ago</div></div></div>
+            <div class="pv-row"><span class="pv-dot ok"></span><div class="pv-rbody"><div class="pv-rtop"><span class="pv-title">theme parity check</span><span class="pv-badge b-sec">tts</span></div><div class="pv-rmeta">meept - 5h ago</div></div></div>
+            <div class="pv-row"><span class="pv-dot warn"></span><div class="pv-rbody"><div class="pv-rtop"><span class="pv-title">plan tree closeout</span><span class="pv-badge b-plain">plan</span></div><div class="pv-rmeta">meept - yesterday</div></div></div>
+          </div>
+        </div>
+        <div class="pv-main">
+          <div class="pv-topbar">
+            <span class="pv-crumb">sessions / palette configurator sketch</span>
+            <span class="pv-kbd">cmd k</span>
+            <span class="pv-conn"><i></i>daemon</span>
+          </div>
+          <div class="pv-pane">
+            <div class="pv-msg"><div class="pv-who">meept - 2m ago</div><div class="pv-txt">palette sketch is ready. edit the 19 roles, download <b>theme.json5</b>, then restart the gui.</div></div>
+            <div class="pv-msg pv-user"><div class="pv-txt">does the export keep the variant name?</div></div>
+            <div class="pv-term">
+              <div class="pv-line"><span class="pv-tg">ok</span> parse theme/tokens.json5 - 11 variants, 19 roles each</div>
+              <div class="pv-line"><span class="pv-ta">warn</span> contrast advisory on 1 pair, merged anyway</div>
+              <div class="pv-line"><span class="pv-fe">fail</span> provider timeout on turn 7 - retry queued</div>
+            </div>
+            <div class="pv-statusline">
+              <span class="pv-badge b-info">info</span>
+              <span class="pv-badge b-acc">accent</span>
+              <span class="pv-warn">warning: context 84% - compaction soon</span>
+            </div>
+          </div>
+          <div class="pv-composer">
+            <div class="pv-iconrail"><span class="pv-icbtn">+</span><span class="pv-icbtn">&#8984;</span><span class="pv-icbtn">@</span></div>
+            <div class="pv-input">message meept</div>
+            <button class="pv-btn solid" type="button">send</button>
+            <button class="pv-btn sec" type="button">tts on</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="cardhead"><h2>roles</h2><span class="meta">wcag contrast on bg / sf / alt - green &gt;= 4.5 (aa text), amber 3.0-4.5 (ui-only), red &lt; 3.0</span></div>
+      <div class="roles" id="roles"></div>
+    </section>
+
+    <section class="card">
+      <div class="cardhead"><h2>export</h2><span class="meta" id="exportMeta"></span></div>
+      <textarea id="exportBox" readonly spellcheck="false" wrap="off" aria-label="theme.json5 export"></textarea>
+      <div class="rowbtns">
+        <button id="dlBtn" class="btn solid" type="button">download theme.json5</button>
+        <span class="hint" id="dlHint"></span>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+'use strict';
+// built-in variants injected from theme/tokens.json5 by build.py - file order preserved
+const BUILTIN = {"cyberpunk":{"primary":"#FF6600","primaryBright":"#FF8800","primaryDark":"#CC5500","primaryGlow":"#FFAA33","accent":"#FF9933","secondary":"#00FFAA","success":"#00FFAA","warning":"#FFCC00","error":"#FF4F7B","info":"#3399FF","background":"#000000","surface":"#1A1A1A","surfaceAlt":"#2A2A2A","border":"#333333","textPrimary":"#E0E0E0","textMuted":"#8A93A3","terminalGreen":"#33FF33","terminalAmber":"#FFB000","backgroundTint":"#33200A"},"meept":{"primary":"#FF6600","primaryBright":"#FF8800","primaryDark":"#CC5500","primaryGlow":"#FFAA33","accent":"#FF9933","secondary":"#00FFAA","success":"#00FFAA","warning":"#FFCC00","error":"#FF4F7B","info":"#FFAA33","background":"#000000","surface":"#1A1A1A","surfaceAlt":"#2A2A2A","border":"#333333","textPrimary":"#E0E0E0","textMuted":"#8A93A3","terminalGreen":"#33FF33","terminalAmber":"#FFB000","backgroundTint":"#33200A"},"meept-clean":{"primary":"#FF6600","primaryBright":"#FF8800","primaryDark":"#CC5500","primaryGlow":"#FFAA33","accent":"#FF9933","secondary":"#00FFAA","success":"#00FFAA","warning":"#FFCC00","error":"#FF4F7B","info":"#FFAA33","background":"#000000","surface":"#1A1A1A","surfaceAlt":"#2A2A2A","border":"#333333","textPrimary":"#E0E0E0","textMuted":"#8A93A3","terminalGreen":"#33FF33","terminalAmber":"#FFB000","backgroundTint":"#33200A"},"midnight":{"primary":"#7DC4FF","primaryBright":"#A5D8FF","primaryDark":"#4B79A8","primaryGlow":"#9ECE6A","accent":"#C0CAF5","secondary":"#9ECE6A","success":"#9ECE6A","warning":"#E0AF68","error":"#F7768E","info":"#7AA2F7","background":"#1A1B26","surface":"#24283B","surfaceAlt":"#2F334D","border":"#414868","textPrimary":"#C0CAF5","textMuted":"#979CB2","terminalGreen":"#73DACA","terminalAmber":"#E0AF68","backgroundTint":"#292E42"},"solarized":{"primary":"#D3A001","primaryBright":"#CB4B16","primaryDark":"#839496","primaryGlow":"#DC322F","accent":"#2AA198","secondary":"#9CB302","success":"#9CB302","warning":"#D3A001","error":"#FF8482","info":"#268ED7","background":"#002B36","surface":"#073642","surfaceAlt":"#0E4449","border":"#586E75","textPrimary":"#9BABAB","textMuted":"#8FADB7","terminalGreen":"#859900","terminalAmber":"#B58900","backgroundTint":"#0A4250"},"nord":{"primary":"#8BC5D5","primaryBright":"#8FBCBB","primaryDark":"#5E81AC","primaryGlow":"#81A1C1","accent":"#B48EAD","secondary":"#A6C68B","success":"#A6C68B","warning":"#EBCB8B","error":"#F3A8AF","info":"#81A1C1","background":"#2E3440","surface":"#3B4252","surfaceAlt":"#434C5E","border":"#4C566A","textPrimary":"#ECEFF4","textMuted":"#B3BDC9","terminalGreen":"#A3BE8C","terminalAmber":"#EBCB8B","backgroundTint":"#3E4F63"},"gruvbox":{"primary":"#FFA55C","primaryBright":"#FABD2F","primaryDark":"#AF600A","primaryGlow":"#FEAE54","accent":"#D3869B","secondary":"#92C87E","success":"#B8BB26","warning":"#FABD2F","error":"#FFA196","info":"#83A598","background":"#282828","surface":"#3C3836","surfaceAlt":"#504945","border":"#665C54","textPrimary":"#EBDBB2","textMuted":"#C9B89C","terminalGreen":"#B8BB26","terminalAmber":"#FABD2F","backgroundTint":"#4A3F33"},"dracula":{"primary":"#CAA6FF","primaryBright":"#D6ACFF","primaryDark":"#9A75D6","primaryGlow":"#E3CDFF","accent":"#FF79C6","secondary":"#8BE9FD","success":"#50FA7B","warning":"#F1FA8C","error":"#FF9C9C","info":"#8BE9FD","background":"#282A36","surface":"#343746","surfaceAlt":"#44475A","border":"#6272A4","textPrimary":"#F8F8F2","textMuted":"#A9B5DE","terminalGreen":"#50FA7B","terminalAmber":"#FFB86C","backgroundTint":"#3E405C"},"acid":{"primary":"#B6FF3C","primaryBright":"#D2FF7A","primaryDark":"#7ACC1F","primaryGlow":"#E0FF9E","accent":"#3CFFD2","secondary":"#3CFFD2","success":"#66FF66","warning":"#F5E663","error":"#FF4D6D","info":"#4DD2FF","background":"#0A0F0A","surface":"#141B14","surfaceAlt":"#1E281E","border":"#2E3D2E","textPrimary":"#DDF5DD","textMuted":"#79937C","terminalGreen":"#66FF66","terminalAmber":"#F5E663","backgroundTint":"#14290F"},"ember":{"primary":"#FF5C33","primaryBright":"#FF8A66","primaryDark":"#CC3A1F","primaryGlow":"#FFB199","accent":"#FFAA33","secondary":"#FFC300","success":"#B8E986","warning":"#FFC300","error":"#FF3D62","info":"#58A6FF","background":"#120D0B","surface":"#1F1712","surfaceAlt":"#2B211A","border":"#43342A","textPrimary":"#F2E8E1","textMuted":"#9A8878","terminalGreen":"#B8E986","terminalAmber":"#FFC300","backgroundTint":"#33150A"},"sociopath":{"primary":"#B42318","primaryBright":"#D92D20","primaryDark":"#7A271A","primaryGlow":"#F97066","accent":"#93370D","secondary":"#067647","success":"#067647","warning":"#B24608","error":"#C9261A","info":"#175CD3","background":"#FAFAF8","surface":"#F2F1EE","surfaceAlt":"#E9E8E4","border":"#C9C7C0","textPrimary":"#161616","textMuted":"#686864","terminalGreen":"#067647","terminalAmber":"#B54708","backgroundTint":"#F3E9DC"}};
+
+const ROLES = [
+  'primary', 'primaryBright', 'primaryDark', 'primaryGlow', 'accent', 'secondary',
+  'success', 'warning', 'error', 'info', 'background', 'surface', 'surfaceAlt',
+  'border', 'textPrimary', 'textMuted', 'terminalGreen', 'terminalAmber', 'backgroundTint'
+];
+const TEXT_ROLES = ['primary', 'secondary', 'success', 'warning', 'error', 'info', 'textPrimary', 'textMuted'];
+const BEDS = ['background', 'surface', 'surfaceAlt'];
+const BED_SHORT = { background: 'bg', surface: 'sf', surfaceAlt: 'alt' };
+const NAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+const NAME_HINT = 'lowercase a-z, 0-9 and hyphens, up to 32 chars';
+
+const $ = (s) => document.querySelector(s);
+const state = { base: 'meept', tokens: {}, baseTokens: {}, name: 'meept', lastValidName: 'meept' };
+
+// wcag 2.x math mirroring ui/flutter_ui/lib/theme/contrast.dart
+function luminance(hex) {
+  const v = parseInt(hex.slice(1), 16);
+  const ch = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * ch((v >> 16) & 255) + 0.7152 * ch((v >> 8) & 255) + 0.0722 * ch(v & 255);
+}
+function contrastRatio(a, b) {
+  const la = luminance(a), lb = luminance(b);
+  const hi = Math.max(la, lb), lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+function verdict(r) {
+  if (r >= 4.5) return 'pass';
+  if (r >= 3.0) return 'part';
+  return 'fail';
+}
+
+function buildSelect() {
+  const sel = $('#baseSel');
+  Object.keys(BUILTIN).forEach((name) => {
+    const opt = document.createElement('option');
+    opt.value = name;
+    opt.textContent = name;
+    sel.appendChild(opt);
+  });
+}
+
+function buildRows() {
+  const wrap = $('#roles');
+  ROLES.forEach((role) => {
+    const row = document.createElement('div');
+    row.className = 'role';
+    row.dataset.role = role;
+    let badges = '';
+    if (TEXT_ROLES.indexOf(role) !== -1) {
+      badges = BEDS.map((bed) => '<span class="badge" data-bed="' + bed + '"></span>').join('');
+    }
+    row.innerHTML =
+      '<span class="sw"></span>' +
+      '<span class="rname">' + role + '</span>' +
+      '<input class="hex" type="text" spellcheck="false" autocomplete="off" maxlength="7" aria-label="' + role + ' hex">' +
+      '<input class="pick" type="color" aria-label="' + role + ' colour picker">' +
+      '<span class="badges">' + badges + '</span>';
+    wrap.appendChild(row);
+
+    const hex = row.querySelector('.hex');
+    const pick = row.querySelector('.pick');
+
+    hex.addEventListener('input', () => {
+      const v = hex.value.trim();
+      if (HEX_RE.test(v)) {
+        hex.classList.remove('bad');
+        applyRole(role, v.toUpperCase(), 'hex');
+      } else {
+        hex.classList.add('bad');
+      }
+    });
+    hex.addEventListener('blur', () => {
+      if (hex.classList.contains('bad')) {
+        hex.classList.remove('bad');
+        hex.value = state.tokens[role];
+      }
+    });
+    hex.addEventListener('keydown', (e) => { if (e.key === 'Enter') hex.blur(); });
+    pick.addEventListener('input', () => {
+      hex.classList.remove('bad');
+      hex.value = pick.value.toUpperCase();
+      applyRole(role, pick.value.toUpperCase(), 'pick');
+    });
+  });
+}
+
+function applyRole(role, hexUpper, src) {
+  state.tokens[role] = hexUpper;
+  const row = document.querySelector('.role[data-role="' + role + '"]');
+  if (src !== 'hex') row.querySelector('.hex').value = hexUpper;
+  row.querySelector('.sw').style.background = hexUpper;
+  row.querySelector('.pick').value = hexUpper.toLowerCase();
+  row.classList.toggle('dirty', hexUpper !== state.baseTokens[role].toUpperCase());
+  syncPreview();
+  syncBadges();
+  syncExport();
+  syncChanged();
+  syncStrip();
+}
+
+function loadBase(v) {
+  if (!BUILTIN[v]) v = 'meept';
+  state.base = v;
+  state.baseTokens = Object.assign({}, BUILTIN[v]);
+  state.tokens = Object.assign({}, BUILTIN[v]);
+  state.name = v;
+  state.lastValidName = v;
+  $('#baseSel').value = v;
+  const nameInput = $('#nameInput');
+  nameInput.value = v;
+  nameInput.classList.remove('bad');
+  const hint = $('#nameHint');
+  hint.textContent = NAME_HINT;
+  hint.classList.remove('bad');
+  ROLES.forEach((role) => {
+    const row = document.querySelector('.role[data-role="' + role + '"]');
+    const hex = row.querySelector('.hex');
+    hex.value = state.tokens[role];
+    hex.classList.remove('bad');
+    row.querySelector('.sw').style.background = state.tokens[role];
+    row.querySelector('.pick').value = state.tokens[role].toLowerCase();
+    row.classList.remove('dirty');
+  });
+  syncPreview();
+  syncBadges();
+  syncExport();
+  syncChanged();
+  syncStrip();
+}
+
+function syncPreview() {
+  const t = state.tokens;
+  const shell = $('#shell');
+  const vars = {
+    '--bg': t.background, '--sf': t.surface, '--alt': t.surfaceAlt, '--border': t.border,
+    '--text': t.textPrimary, '--muted': t.textMuted, '--primary': t.primary,
+    '--pbr': t.primaryBright, '--pd': t.primaryDark, '--pglow': t.primaryGlow,
+    '--accent': t.accent, '--sec': t.secondary, '--ok': t.success, '--warn': t.warning,
+    '--err': t.error, '--info': t.info, '--tg': t.terminalGreen, '--ta': t.terminalAmber,
+    '--tint': t.backgroundTint
+  };
+  Object.keys(vars).forEach((k) => shell.style.setProperty(k, vars[k]));
+}
+
+function syncBadges() {
+  document.querySelectorAll('.role').forEach((row) => {
+    const role = row.dataset.role;
+    const fg = state.tokens[role];
+    row.querySelectorAll('.badge').forEach((b) => {
+      const bed = b.dataset.bed;
+      const r = contrastRatio(fg, state.tokens[bed]);
+      const v = verdict(r);
+      b.className = 'badge ' + v;
+      b.textContent = BED_SHORT[bed] + ' ' + r.toFixed(2);
+      b.title = role + ' on ' + bed + ': ' + r.toFixed(2) + ':1 - ' +
+        (v === 'pass' ? 'aa text pass (>= 4.5)' :
+         v === 'part' ? 'ui-only floor met (3.0-4.5), fails aa text 4.5' : 'fail (< 3.0)');
+    });
+  });
+}
+
+function changedRoles() {
+  return ROLES.filter((r) => state.tokens[r].toUpperCase() !== state.baseTokens[r].toUpperCase());
+}
+
+function syncChanged() {
+  const n = changedRoles().length;
+  const el = $('#changedCount');
+  el.textContent = n + ' of 19 roles changed vs ' + state.base;
+  el.classList.toggle('on', n > 0);
+  const nameOk = NAME_RE.test(state.name);
+  if (nameOk && state.name !== state.base) el.textContent += ', renamed to ' + state.name;
+}
+
+function syncStrip() {
+  const nameOk = NAME_RE.test(state.name);
+  $('#stripMeta').textContent = 'base ' + state.base + ' -> ' + (nameOk ? state.name : state.lastValidName);
+}
+
+function exportText() {
+  const name = state.lastValidName || state.base;
+  const lines = [];
+  lines.push('// meept palette variant generated by sketches/theme-configurator');
+  lines.push('// save as ~/.meept/theme.json5 (merge into an existing file if present)');
+  lines.push('// gui: restart, then settings > appearance > palette > ' + name);
+  lines.push('// tui: restart, then /theme ' + name);
+  lines.push('{');
+  lines.push('  "' + name + '": {');
+  ROLES.forEach((role, i) => {
+    const hex = (state.tokens[role] || state.baseTokens[role]).toUpperCase();
+    lines.push('    "' + role + '": "' + hex + '"' + (i < ROLES.length - 1 ? ',' : ''));
+  });
+  lines.push('  }');
+  lines.push('}');
+  return lines.join('\n') + '\n';
+}
+
+function syncExport() {
+  const nameOk = NAME_RE.test(state.name);
+  const name = state.lastValidName || state.base;
+  const n = changedRoles().length;
+  $('#exportBox').value = exportText();
+  $('#exportMeta').textContent = nameOk
+    ? '"' + name + '" - all 19 roles, ' + n + ' changed vs ' + state.base + ' - only this variant'
+    : 'invalid variant name - showing last valid name "' + name + '"';
+  const btn = $('#dlBtn');
+  btn.disabled = !nameOk;
+  $('#dlHint').textContent = nameOk
+    ? 'writes a file named theme.json5 containing the "' + name + '" variant only'
+    : 'fix the variant name to enable download';
+}
+
+function download() {
+  if (!NAME_RE.test(state.name)) return;
+  const blob = new Blob([exportText()], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'theme.json5';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function init() {
+  buildSelect();
+  buildRows();
+  $('#baseSel').addEventListener('change', (e) => loadBase(e.target.value));
+  $('#resetBtn').addEventListener('click', () => loadBase(state.base));
+  $('#nameInput').addEventListener('input', (e) => {
+    const v = e.target.value.trim();
+    state.name = v;
+    const ok = NAME_RE.test(v);
+    e.target.classList.toggle('bad', !ok);
+    const hint = $('#nameHint');
+    if (ok) {
+      state.lastValidName = v;
+      hint.textContent = NAME_HINT;
+      hint.classList.remove('bad');
+    } else {
+      hint.textContent = 'invalid - name must match ^[a-z0-9][a-z0-9-]{0,31}$';
+      hint.classList.add('bad');
+    }
+    syncExport();
+    syncChanged();
+    syncStrip();
+  });
+  $('#dlBtn').addEventListener('click', download);
+  loadBase('meept');
+}
+
+window.__paletteCfg = {
+  state: state,
+  BUILTIN: BUILTIN,
+  ROLES: ROLES,
+  TEXT_ROLES: TEXT_ROLES,
+  contrastRatio: contrastRatio,
+  verdict: verdict,
+  exportText: exportText,
+  loadBase: loadBase
+};
+
+init();
+</script>
+</body></html>
