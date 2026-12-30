@@ -14,7 +14,7 @@ func newBranchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "branch",
 		Short: "Manage session branches (disabled by default)",
-		Long: `List, navigate, and fork conversation branches within sessions.
+		Long: `List, navigate, and inspect conversation branches within sessions.
 
 Branches are DISABLED by default. Use threads (meept thread) instead —
 threads isolate different topics within a session without the complexity
@@ -23,22 +23,21 @@ of git-style forking.
 To enable branches, add to ~/.meept/meept.json5:
   { session: { branches_enabled: true } }
 
-Branches let you explore alternative responses or fork a conversation
-from a prior point without losing the original context.
+Branches let you explore alternative responses from a prior point
+without losing the original context. To fork a session from a message,
+use ` + "`meept session fork <message-id>`" + `.
 
 Examples:
   meept branch list                          # List branches for the most recent session
   meept branch list --session <id>           # List branches for a specific session
   meept branch navigate <message-id>         # Navigate to a prior message, starting a new branch
-  meept branch fork <message-id>             # Fork a session from a specific message
-  meept branch fork <message-id> --name my-fork  # Fork with a custom name
-  meept branch tree                          # Show the conversation tree for the most recent session`,
+  meept branch tree                          # Show the conversation tree for the most recent session
+  meept session fork <message-id>            # Fork a session from a specific message`,
 	}
 
 	cmd.AddCommand(newBranchListCmd())
 	cmd.AddCommand(newBranchSummaryCmd())
 	cmd.AddCommand(newBranchNavigateCmd())
-	cmd.AddCommand(newBranchForkCmd())
 	cmd.AddCommand(newBranchTreeCmd())
 
 	return cmd
@@ -104,32 +103,6 @@ from that point. The abandoned branch may be automatically summarized.`,
 	}
 
 	cmd.Flags().StringVar(&sessionID, "session", "", "Session ID (defaults to most recent)")
-
-	return cmd
-}
-
-func newBranchForkCmd() *cobra.Command {
-	var sessionID string
-	var forkName string
-
-	cmd := &cobra.Command{
-		Use:   "fork <message-id>",
-		Short: "fork a session from a specific message",
-		Long: `Create a new session by copying messages from root to the specified
-message from the source session. The new session can then evolve
-independently.`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			messageID, err := strconv.ParseInt(args[0], 10, 64)
-			if err != nil {
-				return fmt.Errorf("invalid message id: %s", args[0])
-			}
-			return runBranchFork(sessionID, messageID, forkName)
-		},
-	}
-
-	cmd.Flags().StringVar(&sessionID, "session", "", "Session ID (defaults to most recent)")
-	cmd.Flags().StringVar(&forkName, "name", "", "Name for the forked session")
 
 	return cmd
 }
@@ -330,51 +303,6 @@ func runBranchNavigate(sessionID string, targetMessageID int64) error {
 			summaryPreview = string([]rune(summaryPreview)[:97]) + "..."
 		}
 		fmt.Printf("  summary:         %s\n", summaryPreview)
-	}
-
-	return nil
-}
-
-func runBranchFork(sessionID string, fromMessageID int64, forkName string) error {
-	client, err := connectDaemon()
-	if err != nil {
-		return fmt.Errorf("failed to connect to daemon: %w\n\nMake sure the daemon is running:\n  meept daemon start", err)
-	}
-	defer client.Close()
-
-	if sessionID == "" {
-		sessionID, err = resolveMostRecentSessionID(client)
-		if err != nil {
-			return err
-		}
-	}
-
-	params := map[string]any{
-		paramSessionID:    sessionID,
-		"from_message_id": fromMessageID,
-		paramName:         forkName,
-	}
-
-	result, err := client.Call("session.fork", params)
-	if err != nil {
-		return fmt.Errorf("failed to fork session: %w", err)
-	}
-
-	var forkResult struct {
-		NewSessionID string `json:"new_session_id"`
-		Session      struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"session"`
-	}
-	if err := json.Unmarshal(result, &forkResult); err != nil {
-		return fmt.Errorf("failed to parse fork result: %w", err)
-	}
-
-	fmt.Printf("forked session from message %d\n", fromMessageID)
-	fmt.Printf("  new session id:  %s\n", forkResult.NewSessionID)
-	if forkResult.Session.Name != "" {
-		fmt.Printf("  name:            %s\n", forkResult.Session.Name)
 	}
 
 	return nil
