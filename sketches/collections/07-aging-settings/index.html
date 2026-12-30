@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>V1s · settings — session aging</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#000;--surface:#1A1A1A;--alt:#2A2A2A;--border:#333;--text:#E0E0E0;--muted:#8A93A3;
+  --primary:#FF6600;--pdim:#CC5500;--pglow:#FFAA33;--ok:#00FFAA;--warn:#FFCC00;--err:#FF3366}
+html,body{height:100%}
+body{background:#050403;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Source Code Pro",Menlo,monospace;
+  font-size:12px;line-height:1.35;-webkit-font-smoothing:antialiased}
+.strip{height:30px;display:flex;align-items:center;gap:12px;padding:0 12px;background:#120d08;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted)}
+.strip b{color:var(--primary);font-weight:600}
+.strip .stance{color:var(--text)}
+.app{display:grid;grid-template-columns:68px 250px 1fr;height:calc(100vh - 30px)}
+/* rail */
+.rail{border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;background:linear-gradient(180deg,#0b0806,#070504)}
+.rail .brand{height:48px;display:flex;align-items:center;justify-content:center;color:var(--primary);font-size:13px;font-weight:600;letter-spacing:.5px;border-bottom:1px solid var(--border);width:100%}
+.rail .item{width:60px;height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--muted);font-size:9.5px;cursor:pointer;position:relative}
+.rail .item:hover{color:var(--text)}
+.rail .item.on{color:var(--primary);background:rgba(255,102,0,.12);border-radius:4px}
+.rail .item.on:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--primary);border-radius:0 2px 2px 0}
+.rail .ico{font-size:15px;line-height:1}
+.rail .grow{flex:1}
+/* section nav */
+.nav{border-right:1px solid var(--border);display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.navhead{padding:10px 12px 8px;border-bottom:1px solid var(--border)}
+.navhead .t{font-size:10px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;font-weight:600}
+.navfilter{margin-top:8px;display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;background:var(--surface);border:1px solid var(--border);border-radius:4px}
+.navfilter input{flex:1;background:none;border:0;outline:0;color:var(--text);font-family:inherit;font-size:11px}
+.navlist{flex:1;overflow:auto;padding:6px}
+.navgroup{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:10px 8px 4px}
+.navitem{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border-radius:4px;color:var(--text);cursor:pointer;font-size:11.5px}
+.navitem:hover{background:var(--surface)}
+.navitem.active{background:rgba(255,102,0,.12);color:var(--primary)}
+.navitem .c{margin-left:auto;font-size:9.5px;color:var(--muted)}
+/* main */
+.main{display:flex;flex-direction:column;min-width:0;overflow:hidden;position:relative}
+.topbar{height:48px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--border)}
+.crumb{flex:1;color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.savedtag{font-size:10px;color:var(--ok);border:1px solid rgba(0,255,170,.3);border-radius:4px;padding:2px 7px}
+.savedtag.dirty{color:var(--warn);border-color:rgba(255,204,0,.35)}
+.content{flex:1;overflow:auto;padding:14px 18px 80px}
+.cards{display:flex;flex-direction:column;gap:12px;max-width:860px}
+#card-defaults{order:1} #card-retention{order:2} #card-preview{order:3}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.cardhead{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)}
+.cardhead .ct{font-size:11.5px;font-weight:600;letter-spacing:.02em}
+.cardhead .cd{color:var(--muted);font-size:10.5px;margin-top:2px}
+.cardhead .cg{margin-left:auto;color:var(--muted);font-size:10px}
+.row{display:flex;align-items:center;gap:14px;padding:10px 14px;border-bottom:1px solid rgba(51,51,51,.55)}
+.row:last-child{border-bottom:0}
+.row .meta{flex:1;min-width:0}
+.row .lbl{font-size:12px;color:var(--text)}
+.row .hint{font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.35}
+.row .ctl{flex:0 0 auto;display:flex;align-items:center;gap:8px}
+.row.off .lbl{color:var(--muted)}
+.tg{position:relative;width:34px;height:18px;border-radius:99px;background:var(--alt);border:1px solid var(--border);cursor:pointer}
+input.ck{appearance:none;-webkit-appearance:none;width:15px;height:15px;border:1px solid #555;border-radius:3px;background:#111;position:relative;cursor:pointer;margin:0}
+input.ck:checked{background:var(--primary);border-color:var(--primary)}
+input.ck:checked::after{content:"\2713";position:absolute;left:2px;top:-2px;color:#000;font-size:12px;font-weight:700;line-height:1}
+.tg::after{content:"";position:absolute;top:1px;left:1px;width:14px;height:14px;border-radius:50%;background:var(--muted);transition:transform .12s,background .12s}
+.tg[aria-checked="true"]{background:rgba(255,102,0,.25);border-color:var(--primary)}
+.tg[aria-checked="true"]::after{transform:translateX(16px);background:var(--primary)}
+.tgstate{font-size:10px;color:var(--muted);width:22px}
+.tgstate.on{color:var(--primary)}
+input.num{height:28px;width:84px;text-align:right;padding:0 8px;background:#111;border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:inherit;font-size:11px}
+input.num:focus,input.txt:focus,select.ctlsel:focus{outline:none;border-color:var(--primary)}
+input.txt{height:28px;width:190px;padding:0 8px;background:#111;border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:inherit;font-size:11px}
+select.ctlsel{height:28px;min-width:190px;padding:0 8px;background:#111;border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:inherit;font-size:11px}
+.unit{font-size:10.5px;color:var(--muted);min-width:170px}
+.chip{font-size:9px;border-radius:4px;padding:1px 5px;background:rgba(255,255,255,.06);color:var(--muted);white-space:nowrap;border:1px solid transparent}
+.chip.hot{color:var(--pglow);background:rgba(255,170,51,.14)}
+.chip.together{color:var(--ok);background:rgba(0,255,170,.1)}
+.chip.offc{color:var(--muted);background:rgba(255,255,255,.06)}
+.preview{padding:10px 14px;font-size:11px;display:flex;flex-direction:column;gap:6px}
+.preview .pline{display:flex;gap:8px;align-items:baseline}
+.preview .pk{color:var(--muted);min-width:150px}
+.preview .pv{color:var(--text)}
+.preview .pv.ok{color:var(--ok)}
+.preview .pv.warn{color:var(--pglow)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:11px;font-family:inherit;cursor:pointer;background:transparent}
+.btn:hover{border-color:var(--primary);color:var(--primary)}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:#000;font-weight:600}
+.btn.pri:hover{background:var(--pglow);color:#000}
+.savebar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;padding:9px 18px;background:rgba(26,26,26,.97);border-top:1px solid var(--primary);transform:translateY(120%);transition:transform .15s;z-index:5}
+.savebar.show{transform:none}
+.savebar .msg{font-size:11px;color:var(--primary)}
+.savebar .sp{flex:1}
+#tip{position:fixed;z-index:60;max-width:290px;background:#1A1A1A;border:1px solid var(--pdim);color:var(--text);
+  border-radius:6px;padding:6px 8px;font-size:10px;line-height:1.45;display:none;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.55)}
+#tip b{color:var(--primary)}
+.toast{position:fixed;bottom:16px;right:16px;background:var(--surface);border:1px solid var(--primary);border-radius:6px;padding:8px 12px;font-size:11px;display:none;z-index:30}
+.toast.show{display:block}
+</style></head>
+<body>
+<div class="strip"><b>V1s</b> <span class="stance">settings &rarr; session aging — keep hot and rolls together are daemon settings: never archive hot sessions (default), a keep hot override in days after last activity, and a roll-together toggle</span><span style="margin-left:auto">global policy</span></div>
+<div class="app">
+<div class="rail">
+  <div class="brand">meept</div>
+  <div class="item"><span class="ico">&#128172;</span>chat</div>
+  <div class="item"><span class="ico">&#9776;</span>plans</div>
+  <div class="item"><span class="ico">&#10003;</span>tasks</div>
+  <div class="item"><span class="ico">&#129302;</span>agents</div>
+  <div class="item"><span class="ico">&#128065;</span>overwatch</div>
+  <div class="item"><span class="ico">&#9719;</span>automations</div>
+  <div class="grow"></div>
+  <div class="item"><span class="ico">&#128295;</span>tools</div>
+  <div class="item on"><span class="ico">&#9881;</span>settings</div>
+</div>
+
+<div class="nav">
+  <div class="navhead">
+    <div class="t">settings</div>
+    <div class="navfilter"><input placeholder="filter settings" readonly></div>
+  </div>
+  <div class="navlist">
+    <div class="navgroup">daemon</div>
+    <div class="navitem">general</div>
+    <div class="navitem">llm</div>
+    <div class="navitem">models</div>
+    <div class="navitem active">session aging <span class="c">policy</span></div>
+    <div class="navitem">voices</div>
+    <div class="navitem">memory</div>
+    <div class="navgroup">surfaces</div>
+    <div class="navitem">tui</div>
+    <div class="navitem">gui</div>
+    <div class="navitem">mcp</div>
+    <div class="navitem">telegram</div>
+    <div class="navgroup">system</div>
+    <div class="navitem">tools</div>
+    <div class="navitem">security</div>
+    <div class="navitem">backup</div>
+  </div>
+</div>
+
+<div class="main">
+  <div class="topbar">
+    <div class="crumb">settings / daemon / session aging</div>
+    <span class="savedtag" id="savedtag">saved</span>
+  </div>
+  <div class="content">
+    <div class="cards">
+
+      <div class="card" id="card-retention">
+        <div class="cardhead">
+          <div><div class="ct">collection retention</div>
+          <div class="cd">one daemon policy for every collection. the keep hot period overrides archived grace and cold grace for members. collections carry no retention flag of their own.</div></div>
+          <span class="cg">[session.aging]</span>
+        </div>
+        <div class="row" id="row-keephot">
+          <div class="meta">
+            <div class="lbl" data-tip="<b>keep collection members hot</b> — a session in any collection stays in the hot sessions.db while it is active or within the keep-hot period. Applies to all collections.">keep collection members hot</div>
+            <div class="hint">Members of any collection stay in the hot sessions.db while active, and for the keep hot period after last activity.</div>
+          </div>
+          <div class="ctl"><span class="tgstate on" id="st-keephot">on</span>
+            <button class="tg" id="tg-keephot" aria-checked="true" onclick="draft.keepHot=!draft.keepHot; sync()"></button></div>
+        </div>
+        <div class="row" id="row-never">
+          <div class="meta">
+            <div class="lbl" data-tip="<b>never archive hot sessions</b> — collection members stay in the hot sessions.db permanently. Rollover and prune skip them.">never archive hot sessions</div>
+            <div class="hint">Collection members are never archived or pruned. They stay in the hot sessions.db. Uncheck to let the keep hot period apply instead.</div>
+          </div>
+          <div class="ctl"><label style="display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--muted);cursor:pointer"><input type="checkbox" class="ck" id="ck-never" checked onchange="draft.neverArchiveHot=this.checked; sync()"><span id="lbl-never">on</span></label></div>
+        </div>
+        <div class="row" id="row-days">
+          <div class="meta">
+            <div class="lbl" data-tip="<b>keep hot period</b> — override for collection members: days after last activity after which a member becomes eligible to roll. Archived grace and cold grace do not apply. Used when never archive hot sessions is unchecked.">keep hot period</div>
+            <div class="hint">Days after last activity before a collection member may roll. This overrides archived grace and cold grace. Used only when "never archive hot sessions" is unchecked.</div>
+          </div>
+          <div class="ctl"><input class="num" id="in-days" type="number" min="0" max="365" value="90" oninput="draft.keepHotDays=+this.value; sync()"><span class="unit">days after last activity</span></div>
+        </div>
+        <div class="row" id="row-together">
+          <div class="meta">
+            <div class="lbl" data-tip="<b>roll collection sessions together</b> — on: all members of a collection move into ONE archive file, bucketed by the month of the most recently active member. off: each member rolls by its own last activity month.">roll collection sessions together</div>
+            <div class="hint">All members of a collection move into one archive file: the bucket is the month of the most recently active member. Off: each member rolls by its own last activity month.</div>
+          </div>
+          <div class="ctl"><span class="tgstate on" id="st-together">on</span>
+            <button class="tg" id="tg-together" aria-checked="true" onclick="draft.rollTogether=!draft.rollTogether; sync()"></button></div>
+        </div>
+      </div>
+
+      <div class="card" id="card-defaults">
+        <div class="cardhead">
+          <div><div class="ct">rollover defaults</div>
+          <div class="cd">unchanged aging knobs. collection retention adds to these; it does not replace them.</div></div>
+          <span class="cg">[session.aging]</span>
+        </div>
+        <div class="row">
+          <div class="meta"><div class="lbl" data-tip="<b>archived grace</b> — the wait for a session you archived with the soft-archive flag. A row is eligible when archived=1 AND last activity is older than this many days.">archived grace</div>
+            <div class="hint">The wait for sessions you archived (soft-archive flag). At 45 days after last activity, the session may leave the hot file. Example: archived 20 days ago &rarr; still hot; archived 46 days ago &rarr; eligible.</div></div>
+          <div class="ctl"><input class="num" type="number" value="45" oninput="draft.grace=+this.value; sync()"><span class="unit">days after last activity</span></div>
+        </div>
+        <div class="row">
+          <div class="meta"><div class="lbl" data-tip="<b>cold grace</b> — the wait for a session you never archived. A row is eligible when last activity is older than this many days.">cold grace</div>
+            <div class="hint">The wait for sessions you never archived. They stay in the hot file until 365 days after last activity. Example: last active 300 days ago &rarr; still hot; 400 days ago &rarr; eligible.</div></div>
+          <div class="ctl"><input class="num" type="number" value="365" oninput="draft.cold=+this.value; sync()"><span class="unit">days after last activity</span></div>
+        </div>
+        <div class="row">
+          <div class="meta"><div class="lbl">check interval</div>
+            <div class="hint">How often the aging tick runs.</div></div>
+          <div class="ctl"><input class="num" type="number" value="24" oninput="draft.interval=+this.value; sync()"><span class="unit">hours</span></div>
+        </div>
+        <div class="row">
+          <div class="meta"><div class="lbl">archive directory</div>
+            <div class="hint">Monthly archive files sessions-YYYYMM.db live here.</div></div>
+          <div class="ctl"><input class="txt" value="data_dir/archive" oninput="sync()"></div>
+        </div>
+        <div class="row" id="row-prune">
+          <div class="meta">
+            <div class="lbl" data-tip="<b>prune instead of archive</b> — eligible sessions are deleted instead of moved to monthly archive files. keep hot still blocks prune for collection members.">prune instead of archive</div>
+            <div class="hint">Eligible sessions are deleted instead of moved to monthly archive files. No archive file is written. keep hot still applies.</div>
+          </div>
+          <div class="ctl"><span class="tgstate" id="st-prune">off</span>
+            <button class="tg" id="tg-prune" aria-checked="false" onclick="draft.prune=!draft.prune; sync()"></button></div>
+        </div>
+      </div>
+
+      <div class="card" id="card-preview">
+        <div class="cardhead">
+          <div><div class="ct">effective policy · preview</div>
+          <div class="cd">what the current draft does to one collection. updates as you edit.</div></div>
+          <span class="cg">read only</span>
+        </div>
+        <div class="preview">
+          <div class="pline"><span class="pk">collection</span>
+            <select class="ctlsel" id="pv-coll" onchange="sync()">
+              <option value="n8n">n8n promoter</option>
+              <option value="fidelity">session-fidelity plan</option>
+              <option value="bughunt">bughunt 2026-12-27</option>
+              <option value="voice">voice duplex</option>
+            </select></div>
+          <div class="pline"><span class="pk">keep hot</span><span class="pv" id="pv-hot"></span></div>
+          <div class="pline"><span class="pk">rollover</span><span class="pv" id="pv-roll"></span></div>
+          <div class="pline"><span class="pk">policy</span><span class="pv" id="pv-policy"></span></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  <div class="savebar" id="savebar">
+    <span class="msg" id="savemsg"></span>
+    <span class="sp"></span>
+    <button class="btn" onclick="reset()">reset</button>
+    <button class="btn pri" onclick="apply()">apply</button>
+  </div>
+</div>
+</div>
+
+<div id="tip"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const NOW = new Date(Date.UTC(2026,11,28,9,0,0)); // 2026-12-28T09:00Z
+const COLLS = {
+  n8n:      {name:'n8n promoter', newestHoursAgo:2,  members:4, months:{'2026-12':2,'2026-11':1,'2026-08':1}},
+  fidelity: {name:'session-fidelity plan', newestHoursAgo:1, members:3, months:{'2026-12':2,'2026-11':1}},
+  bughunt:  {name:'bughunt 2026-12-27', newestHoursAgo:72, members:2, months:{'2026-12':1,'2026-10':1}},
+  voice:    {name:'voice duplex', newestHoursAgo:144, members:2, months:{'2026-12':1,'2026-06':1}},
+};
+const SAVED = {keepHot:true, keepHotDays:90, neverArchiveHot:true, rollTogether:true, prune:false, grace:45, cold:365, interval:24};
+let draft = {...SAVED};
+
+const TIP = document.getElementById('tip');
+document.addEventListener('mouseover', e=>{
+  const t = e.target.closest && e.target.closest('[data-tip]');
+  if(!t) return;
+  TIP.innerHTML = t.getAttribute('data-tip');
+  TIP.style.display = 'block';
+  const r = t.getBoundingClientRect(), tw = TIP.offsetWidth, th = TIP.offsetHeight;
+  let left, top;
+  if(r.right + 8 + tw <= window.innerWidth - 6){ left = r.right + 8; top = r.top; }
+  else if(r.left - 8 - tw >= 6){ left = r.left - 8 - tw; top = r.top; }
+  else {
+    left = Math.max(6, Math.min(window.innerWidth - tw - 6, r.left));
+    top = r.bottom + 6;
+    if(top + th > window.innerHeight - 6) top = Math.max(6, r.top - th - 6);
+  }
+  TIP.style.left = left + 'px'; TIP.style.top = top + 'px';
+});
+document.addEventListener('mouseout', e=>{
+  const t = e.target.closest && e.target.closest('[data-tip]');
+  if(t) TIP.style.display = 'none';
+});
+
+function isoDate(d){
+  const y=d.getUTCFullYear(), m=String(d.getUTCMonth()+1).padStart(2,'0'), dd=String(d.getUTCDate()).padStart(2,'0');
+  return y+'-'+m+'-'+dd;
+}
+function monthKey(d){
+  return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0');
+}
+function fmtDuration(hours){
+  if(hours<1) return Math.round(hours*60)+'m';
+  if(hours<24) return Math.round(hours)+'h';
+  return Math.round(hours/24)+'d';
+}
+function sync(){
+  // toggles
+  document.getElementById('tg-keephot').setAttribute('aria-checked', String(draft.keepHot));
+  document.getElementById('st-keephot').textContent = draft.keepHot ? 'on' : 'off';
+  document.getElementById('st-keephot').classList.toggle('on', draft.keepHot);
+  document.getElementById('row-keephot').classList.toggle('off', !draft.keepHot);
+  document.getElementById('row-days').classList.toggle('off', !draft.keepHot || draft.neverArchiveHot);
+  document.getElementById('in-days').disabled = !draft.keepHot || draft.neverArchiveHot;
+  document.getElementById('in-days').style.opacity = draft.keepHot && !draft.neverArchiveHot ? '1' : '.45';
+  document.getElementById('ck-never').checked = draft.neverArchiveHot;
+  document.getElementById('lbl-never').textContent = draft.neverArchiveHot ? 'on' : 'off';
+  document.getElementById('tg-together').setAttribute('aria-checked', String(draft.rollTogether));
+  document.getElementById('st-together').textContent = draft.rollTogether ? 'on' : 'off';
+  document.getElementById('st-together').classList.toggle('on', draft.rollTogether);
+  document.getElementById('row-together').classList.toggle('off', !draft.rollTogether);
+  document.getElementById('tg-prune').setAttribute('aria-checked', String(draft.prune));
+  document.getElementById('st-prune').textContent = draft.prune ? 'on' : 'off';
+  document.getElementById('st-prune').classList.toggle('on', draft.prune);
+
+  // preview
+  const c = COLLS[document.getElementById('pv-coll').value] || COLLS.n8n;
+  const newest = new Date(NOW.getTime() - c.newestHoursAgo*3600*1000);
+  const hotLine = document.getElementById('pv-hot');
+  if(draft.keepHot && draft.neverArchiveHot){
+    hotLine.textContent = `${c.members} members kept hot · newest last activity ${fmtDuration(c.newestHoursAgo)} ago · never archived or pruned`;
+    hotLine.className = 'pv ok';
+  } else if(draft.keepHot){
+    const until = new Date(newest.getTime() + draft.keepHotDays*86400*1000);
+    hotLine.textContent = `${c.members} members kept hot · newest last activity ${fmtDuration(c.newestHoursAgo)} ago · eligible ${isoDate(until)} (last activity + ${draft.keepHotDays} days; grace rules skipped)`;
+    hotLine.className = 'pv ok';
+  } else {
+    hotLine.textContent = `not kept hot · members follow rollover defaults (archived ${draft.grace} days, cold ${draft.cold} days after last activity)`;
+    hotLine.className = 'pv warn';
+  }
+  const rollLine = document.getElementById('pv-roll');
+  if(draft.keepHot && draft.neverArchiveHot){
+    rollLine.textContent = `none · collection members skipped by aging`;
+    rollLine.className = 'pv';
+  } else if(draft.prune){
+    rollLine.textContent = `prune · ${c.members} members deleted when eligible · no archive file`;
+    rollLine.className = 'pv warn';
+  } else if(draft.rollTogether){
+    rollLine.textContent = `one archive file · sessions-${monthKey(newest).replace('-','')}.db · ${c.members} members (bucket = month of newest member)`;
+    rollLine.className = 'pv ok';
+  } else {
+    const parts = Object.entries(c.months).map(([m,n])=>`sessions-${m.replace('-','')}.db: ${n}`).join(' · ');
+    rollLine.textContent = `per-member buckets · ${Object.keys(c.months).length} files · ${parts}`;
+    rollLine.className = 'pv';
+  }
+  const keepPart = draft.keepHot ? (draft.neverArchiveHot ? 'never archive hot sessions' : `keep hot ${draft.keepHotDays} days after last activity (override)`) : 'keep hot off';
+  const rollPart = draft.prune ? 'prune instead of archive' : 'roll together '+(draft.rollTogether?'on':'off');
+  document.getElementById('pv-policy').textContent = `${keepPart} · ${rollPart} · applies to every collection`;
+
+  // dirty
+  const dirty = JSON.stringify(draft) !== JSON.stringify(SAVED);
+  document.getElementById('savedtag').textContent = dirty ? 'unsaved changes' : 'saved';
+  document.getElementById('savedtag').classList.toggle('dirty', dirty);
+  document.getElementById('savebar').classList.toggle('show', dirty);
+  document.getElementById('savemsg').textContent = dirty ? 'unsaved: ' + diffText() : '';
+  document.getElementById('in-days').value = draft.keepHotDays;
+}
+function diffText(){
+  const parts = [];
+  if(draft.keepHot !== SAVED.keepHot) parts.push('keep hot ' + (SAVED.keepHot?'on':'off') + ' → ' + (draft.keepHot?'on':'off'));
+  if(draft.keepHotDays !== SAVED.keepHotDays) parts.push('keep hot period ' + SAVED.keepHotDays + ' → ' + draft.keepHotDays + ' days');
+  if(draft.rollTogether !== SAVED.rollTogether) parts.push('roll together ' + (SAVED.rollTogether?'on':'off') + ' → ' + (draft.rollTogether?'on':'off'));
+  if(draft.neverArchiveHot !== SAVED.neverArchiveHot) parts.push('never archive hot sessions ' + (SAVED.neverArchiveHot?'on':'off') + ' → ' + (draft.neverArchiveHot?'on':'off'));
+  if(draft.prune !== SAVED.prune) parts.push('prune instead of archive ' + (SAVED.prune?'on':'off') + ' → ' + (draft.prune?'on':'off'));
+  if(draft.grace !== SAVED.grace) parts.push('archived grace ' + SAVED.grace + ' → ' + draft.grace);
+  if(draft.cold !== SAVED.cold) parts.push('cold grace ' + SAVED.cold + ' → ' + draft.cold);
+  if(draft.interval !== SAVED.interval) parts.push('interval ' + SAVED.interval + ' → ' + draft.interval);
+  return parts.join(' · ');
+}
+function reset(){ draft = {...SAVED}; sync(); toast('draft reset to saved values'); }
+function apply(){
+  Object.assign(SAVED, draft);
+  sync();
+  toast('applied · next aging tick in ' + SAVED.interval + 'h');
+}
+let tmr;
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(tmr); tmr=setTimeout(()=>t.classList.remove('show'),2000); }
+
+sync();
+</script>
+</body></html>

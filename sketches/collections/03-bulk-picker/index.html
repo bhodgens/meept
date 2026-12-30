@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>V3 · bulk select + palette picker</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#000;--surface:#1A1A1A;--alt:#2A2A2A;--border:#333;--text:#E0E0E0;--muted:#8A93A3;
+  --primary:#FF6600;--pdim:#CC5500;--pglow:#FFAA33;--ok:#00FFAA;--warn:#FFCC00;--err:#FF3366}
+html,body{height:100%}
+body{background:#050403;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Source Code Pro",Menlo,monospace;
+  font-size:12px;line-height:1.35;-webkit-font-smoothing:antialiased}
+.strip{height:30px;display:flex;align-items:center;gap:12px;padding:0 12px;background:#120d08;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted)}
+.strip b{color:var(--primary);font-weight:600}
+.strip .stance{color:var(--text)}
+.app{display:grid;grid-template-columns:68px 310px 1fr;height:calc(100vh - 30px)}
+.rail{border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;background:linear-gradient(180deg,#0b0806,#070504)}
+.rail .brand{height:48px;display:flex;align-items:center;justify-content:center;color:var(--primary);font-size:13px;font-weight:600;letter-spacing:.5px;border-bottom:1px solid var(--border);width:100%}
+.rail .item{width:60px;height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--muted);font-size:9.5px;cursor:pointer;position:relative}
+.rail .item:hover{color:var(--text)}
+.rail .item.on{color:var(--primary);background:rgba(255,102,0,.12);border-radius:4px}
+.rail .item.on:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--primary);border-radius:0 2px 2px 0}
+.rail .ico{font-size:15px;line-height:1}
+.rail .grow{flex:1}
+.col{border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+.col-head{display:flex;align-items:center;gap:8px;padding:12px 12px 8px}
+.col-head h2{color:var(--primary);font-size:16px;font-weight:600;letter-spacing:.3px}
+.col-head .count{background:var(--alt);color:var(--muted);border-radius:8px;padding:1px 6px;font-size:10px}
+.col-head .grow{flex:1}
+.iconbtn{width:24px;height:24px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:4px;color:var(--primary);cursor:pointer;font-size:13px}
+.iconbtn:hover{border-color:var(--primary)}
+.pills{display:flex;gap:6px;padding:0 12px 8px;flex-wrap:wrap;align-items:center}
+.pill{font-size:10px;color:var(--muted);border:1px solid var(--border);border-radius:10px;padding:2px 8px;cursor:pointer;background:transparent}
+.pill.on{color:var(--primary);border-color:var(--primary);background:rgba(255,102,0,.12)}
+.ctrl{display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:10px;color:var(--muted)}
+.sel-native{font-size:10px;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:2px 4px;font-family:inherit;flex:1}
+.feedwrap{flex:1;overflow:auto;padding-bottom:6px}
+.ghead{display:flex;align-items:center;gap:6px;padding:8px 12px 4px;font-size:10.5px;color:var(--muted)}
+.ghead .gname{color:var(--text);font-weight:600}
+.ghead .gcount{color:var(--muted);font-size:10px}
+.ghead .chip{margin-left:auto}
+.row{display:flex;align-items:center;gap:7px;min-height:46px;padding:5px 8px 5px 6px;border-left:3px solid transparent;cursor:pointer}
+.row:hover{background:var(--alt)}
+.row.sel{background:var(--alt);border-left-color:var(--primary)}
+.row.checked{background:rgba(255,102,0,.08)}
+.ck{width:13px;height:13px;accent-color:var(--primary);flex:none;cursor:pointer}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--muted);flex:none}
+.dot.run{background:var(--ok)}
+.r-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.r-top{display:flex;align-items:center;gap:5px;min-width:0}
+.r-title{font-size:11.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-meta{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-chips{display:flex;gap:4px;flex-wrap:wrap}
+.chip{font-size:9px;border-radius:4px;padding:1px 5px;background:rgba(255,255,255,.06);color:var(--muted);white-space:nowrap;border:1px solid transparent;display:inline-block}
+.chip.hot{color:var(--pglow);background:rgba(255,170,51,.14)}
+.chip.together{color:var(--ok);background:rgba(0,255,170,.1)}
+.chip.coll{color:var(--primary);background:rgba(255,102,0,.12)}
+.chip.arch{color:var(--muted);border-color:var(--border)}
+/* bulk bar */
+.bulk{display:none;align-items:center;gap:6px;padding:7px 10px;border-top:1px solid var(--pdim);background:#17110b;font-size:10.5px}
+.bulk.show{display:flex}
+.bulk b{color:var(--primary)}
+.bulk .grow{flex:1}
+/* main */
+.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.topbar{height:48px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border)}
+.crumb{flex:1;color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sbox{height:28px;border:1px solid var(--border);border-radius:4px;display:flex;align-items:center;gap:6px;padding:0 8px;color:var(--muted);font-size:11px;max-width:240px;overflow:hidden}
+.kbd{border:1px solid var(--border);border-radius:3px;padding:0 4px;font-size:9px;color:var(--muted)}
+.pane{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.head h1{font-size:16px;color:var(--primary);font-weight:600}
+.head p{font-size:11px;color:var(--muted);margin-top:2px}
+.msg{border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:9px 11px;max-width:82%}
+.msg.user{border-color:#4a3826;background:#17110b;align-self:flex-end}
+.msg .who{font-size:9.5px;color:var(--muted);margin-bottom:3px}
+.msg .txt{font-size:12px;white-space:pre-wrap}
+.coll-banner{border:1px solid var(--pdim);background:rgba(255,102,0,.07);border-radius:6px;padding:8px 11px;display:flex;align-items:center;gap:8px;font-size:11px;flex-wrap:wrap}
+.coll-banner .grow{flex:1}
+.composer{border-top:1px solid var(--border);padding:10px 16px;display:flex;gap:8px;align-items:center}
+.composer input{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--muted);padding:8px 10px;font-family:inherit;font-size:11px}
+.btn{border:1px solid var(--primary);color:var(--primary);background:transparent;border-radius:4px;padding:5px 10px;font-size:11px;font-family:inherit;cursor:pointer}
+.btn:hover{background:rgba(255,102,0,.12)}
+.btn.solid{background:var(--primary);color:#000;font-weight:600}
+.btn.ghost{border-color:var(--border);color:var(--muted)}
+.btn.sm{padding:2px 7px;font-size:10px}
+/* palette */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:flex-start;justify-content:center;padding-top:12vh;z-index:20}
+.overlay.open{display:flex}
+.palette{width:520px;background:var(--surface);border:1px solid var(--primary);border-radius:8px;overflow:hidden}
+.palette input{width:100%;background:#111;border:0;border-bottom:1px solid var(--border);color:var(--text);padding:11px 12px;font-family:inherit;font-size:12px;outline:none}
+.palette .ctx{padding:6px 12px;font-size:10px;color:var(--muted);border-bottom:1px solid var(--border);display:flex;gap:6px;align-items:center}
+.palette .ctx b{color:var(--primary)}
+.plist{max-height:300px;overflow:auto}
+.pitem{display:flex;align-items:center;gap:8px;padding:8px 12px;cursor:pointer;font-size:11px;border-left:2px solid transparent}
+.pitem:hover,.pitem.sel{background:var(--alt);border-left-color:var(--primary)}
+.pitem .pname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pitem .pmeta{font-size:9.5px;color:var(--muted)}
+.pitem .tag{font-size:9px;border-radius:4px;padding:1px 5px;background:rgba(255,255,255,.06);color:var(--muted)}
+.pitem.new .pname{color:var(--ok)}
+.palette .foot{padding:6px 12px;border-top:1px solid var(--border);font-size:9.5px;color:var(--muted);display:flex;gap:10px}
+.toast{position:fixed;bottom:16px;right:16px;background:var(--surface);border:1px solid var(--primary);border-radius:6px;padding:8px 12px;font-size:11px;display:none;z-index:30}
+.toast.show{display:block}
+.hidden{display:none !important}
+</style></head>
+<body data-section="chat">
+<div class="strip"><b>V3</b> <span class="stance">bulk select + command palette — check rows, then one keystroke files them into a collection; "collection" is a grouping mode too</span><span style="margin-left:auto">power-user model</span></div>
+<div class="app">
+<div class="rail">
+  <div class="brand">meept</div>
+  <div class="item on"><span class="ico">&#128172;</span>chat</div>
+  <div class="item"><span class="ico">&#9776;</span>plans</div>
+  <div class="item"><span class="ico">&#10003;</span>tasks</div>
+  <div class="item"><span class="ico">&#129302;</span>agents</div>
+  <div class="item"><span class="ico">&#128065;</span>overwatch</div>
+  <div class="item"><span class="ico">&#9776;</span>queue</div>
+  <div class="item"><span class="ico">&#9719;</span>automations</div>
+  <div class="grow"></div>
+  <div class="item"><span class="ico">&#128295;</span>tools</div>
+  <div class="item"><span class="ico">&#9881;</span>settings</div>
+</div>
+
+<div class="col">
+  <div class="col-head"><h2>sessions</h2><span class="count" id="hcount">7</span><span class="grow"></span>
+    <div class="iconbtn" title="collection palette (&#8984;K)" onclick="openPalette()">&#8984;</div>
+    <div class="iconbtn" title="new session">+</div></div>
+  <div class="pills"><span class="pill on">all</span><span class="pill">active</span><span class="pill">needs review</span></div>
+  <div class="ctrl">
+    <span>grouping</span>
+    <select class="sel-native" id="gm" onchange="setGrouping(this.value)">
+      <option value="feed">identity feed (default)</option>
+      <option value="coll" selected>collection</option>
+      <option value="project">project only</option>
+    </select>
+  </div>
+
+  <div class="feedwrap" id="feed-coll"></div>
+  <div class="feedwrap hidden" id="feed"></div>
+
+  <div class="bulk" id="bulk">
+    <b id="bulkn">0</b><span>selected</span><span class="grow"></span>
+    <button class="btn sm solid" onclick="openPalette()">add to collection</button>
+    <button class="btn sm ghost" onclick="clearCk()">clear</button>
+  </div>
+</div>
+
+<div class="main">
+  <div class="topbar">
+    <div class="crumb">meept / sessions / n8n promoter T6 outage drill</div>
+    <div class="sbox">search sessions <span class="kbd">&#8984;K</span></div>
+  </div>
+  <div class="pane">
+    <div class="head"><h1>n8n promoter T6 outage drill</h1><p>session session-8c1d0e44 · origin cli · 12 messages</p></div>
+    <div class="coll-banner">
+      <span class="chip coll">n8n promoter</span>
+      <span style="color:var(--muted)">4 sessions in this collection</span>
+      <span class="chip hot">keep hot</span><span class="chip together">rolls together</span>
+      <span class="grow"></span>
+      <span style="color:var(--muted);font-size:10px">filed by: you · 2h ago</span>
+    </div>
+    <div class="msg user"><div class="who">you · 09:12</div><div class="txt">Run the T6 outage drill against the promoter. Kill the engine, confirm T3-T4 replay, then bring it back.</div></div>
+    <div class="msg"><div class="who">meept · 09:13</div><div class="txt">Promotion engine is up. T0-T4 replay order verified. Round-trip passes. T6 outage is the only open cell.</div></div>
+    <div class="msg user"><div class="who">you · 09:20</div><div class="txt">Keep this session hot until the T6 cell closes. The whole n8n thread should archive as one file later.</div></div>
+  </div>
+  <div class="composer"><input placeholder="message n8n promoter T6 outage drill..." disabled><button class="btn solid">send</button></div>
+</div>
+</div>
+
+<!-- palette -->
+<div class="overlay" id="palette" onclick="if(event.target===this)closePalette()">
+  <div class="palette">
+    <input id="pq" placeholder="add to collection… or type a new name" oninput="renderPalette()" onkeydown="keyPalette(event)">
+    <div class="ctx" id="pctx"></div>
+    <div class="plist" id="plist"></div>
+    <div class="foot"><span>&#8629; pick</span><span>&#8679;&#8629; new collection</span><span>esc close</span><span style="margin-left:auto">&#8984;K opens</span></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const ROWS = [
+  {id:'s1', project:'meept', title:'session-fidelity leaf 05 lineage', meta:'22 msgs · 1h', colls:['session-fidelity plan'], state:'run'},
+  {id:'s2', project:'meept', title:'n8n promoter T6 outage drill', meta:'12 msgs · 2h', colls:['n8n promoter'], state:'run', sel:true},
+  {id:'s3', project:'meept', title:'n8n promoter round-trip check', meta:'9 msgs · 5h', colls:['n8n promoter'], state:''},
+  {id:'s4', project:'meept', title:'fix session column grouping', meta:'8 msgs · 3m', colls:[], state:''},
+  {id:'s5', project:'antipythony', title:'session-fidelity branch 08 aging', meta:'31 msgs · 4h', colls:['session-fidelity plan'], state:''},
+  {id:'s6', project:'antipythony', title:'bughunt 2026-12-27 fix wave', meta:'18 msgs · 3d', colls:['bughunt 2026-12-27'], state:'', archived:true},
+  {id:'s7', project:'scratch', title:'voice leg: gemini duplex timeout', meta:'7 msgs · 6d', colls:['voice duplex'], state:''},
+];
+const COLLS = [
+  {name:'n8n promoter', hot:true, together:true},
+  {name:'session-fidelity plan', hot:true, together:true},
+  {name:'bughunt 2026-12-27', hot:false, together:false},
+  {name:'voice duplex', hot:false, together:true},
+];
+let paletteFor = null; // null = checked rows; else row id list
+let currentMode = 'coll';
+
+function rowHTML(r){
+  const chips = r.colls.map(c=>`<span class="chip coll">${c}</span>`).join('');
+  const arch = r.archived ? '<span class="chip arch">archived</span>' : '';
+  return `<div class="row" data-id="${r.id}" onclick="rowClick('${r.id}')">
+    <input type="checkbox" class="ck" onclick="event.stopPropagation();ckChange('${r.id}')">
+    <span class="dot ${r.state==='run'?'run':''}"></span>
+    <div class="r-body">
+      <div class="r-top"><span class="r-title">${r.title}</span>${arch}</div>
+      <div class="r-meta">${r.meta}</div>
+      <div class="r-chips">${chips}</div>
+    </div>
+  </div>`;
+}
+function renderFeed(){
+  const order = ['meept','antipythony','scratch'];
+  const el = document.getElementById('feed');
+  el.innerHTML = order.map(p=>{
+    const rows = ROWS.filter(r=>r.project===p);
+    return `<div class="ghead"><span class="gname">${p}</span><span class="gcount">${rows.length}</span></div>` + rows.map(rowHTML).join('');
+  }).join('');
+  // preserve checked visual state
+  ROWS.filter(r=>r.ck).forEach(r=>{
+    const el2 = el.querySelector(`.row[data-id="${r.id}"]`);
+    if(el2){ el2.classList.add('checked'); el2.querySelector('.ck').checked = true; }
+  });
+}
+function renderCollFeed(){
+  const el = document.getElementById('feed-coll');
+  const groups = [];
+  COLLS.forEach(c=>{
+    const rows = ROWS.filter(r=>r.colls.includes(c.name));
+    if(rows.length) groups.push({name:c.name, rows, hot:c.hot, together:c.together, count:rows.length});
+  });
+  const unfiled = ROWS.filter(r=>r.colls.length===0);
+  let html = groups.map(g=>`
+    <div class="ghead"><span class="gname">${g.name}</span><span class="gcount">${g.count}</span>
+      ${g.hot?'<span class="chip hot">keep hot</span>':''}${g.together?'<span class="chip together">rolls together</span>':''}
+    </div>` + g.rows.map(rowHTML).join('')).join('');
+  if(unfiled.length){
+    html += `<div class="ghead"><span class="gname" style="color:var(--muted)">unfiled</span><span class="gcount">${unfiled.length}</span></div>` + unfiled.map(rowHTML).join('');
+  }
+  el.innerHTML = html;
+  ROWS.filter(r=>r.ck).forEach(r=>{
+    const el2 = el.querySelector(`.row[data-id="${r.id}"]`);
+    if(el2){ el2.classList.add('checked'); el2.querySelector('.ck').checked = true; }
+  });
+}
+function setGrouping(mode){
+  currentMode = mode;
+  document.getElementById('feed-coll').classList.toggle('hidden', mode!=='coll');
+  document.getElementById('feed').classList.toggle('hidden', mode!=='feed');
+  if(mode==='project'){ renderProjectFeed(); }
+  else if(mode==='coll'){ renderCollFeed(); }
+  else { renderFeed(); }
+}
+function renderProjectFeed(){
+  // project-only: one flat list ordered by project, no collection headers
+  const order = ['meept','antipythony','scratch'];
+  const el = document.getElementById('feed');
+  el.innerHTML = order.map(p=>ROWS.filter(r=>r.project===p).map(rowHTML).join('')).join('');
+  document.getElementById('feed').classList.remove('hidden');
+  document.getElementById('feed-coll').classList.add('hidden');
+}
+function rowClick(id){
+  const r = ROWS.find(x=>x.id===id);
+  document.querySelectorAll('.row').forEach(e=>e.classList.remove('sel'));
+  document.querySelectorAll(`.row[data-id="${id}"]`).forEach(e=>e.classList.add('sel'));
+}
+function ckChange(id){
+  const r = ROWS.find(x=>x.id===id);
+  r.ck = !r.ck;
+  document.querySelectorAll(`.row[data-id="${id}"]`).forEach(e=>{
+    e.classList.toggle('checked', !!r.ck);
+    e.querySelector('.ck').checked = !!r.ck;
+  });
+  updateBulk();
+}
+function updateBulk(){
+  const n = ROWS.filter(r=>r.ck).length;
+  document.getElementById('bulkn').textContent = n;
+  document.getElementById('bulk').classList.toggle('show', n>0);
+}
+function clearCk(){
+  ROWS.forEach(r=>r.ck=false);
+  document.querySelectorAll('.row').forEach(e=>{ e.classList.remove('checked'); e.querySelector('.ck').checked=false; });
+  updateBulk();
+}
+function openPalette(){
+  const picked = ROWS.filter(r=>r.ck);
+  paletteFor = picked.length ? picked.map(r=>r.id) : [ROWS.find(r=>r.id==='s2').id];
+  document.getElementById('pctx').innerHTML =
+    `<b>${paletteFor.length}</b> session${paletteFor.length>1?'s':''} · <span>${paletteFor.map(id=>ROWS.find(r=>r.id===id).title).join(', ')}</span>`;
+  document.getElementById('pq').value='';
+  document.getElementById('palette').classList.add('open');
+  renderPalette();
+  document.getElementById('pq').focus();
+}
+function closePalette(){ document.getElementById('palette').classList.remove('open'); }
+function renderPalette(){
+  const q = document.getElementById('pq').value.trim().toLowerCase();
+  const hits = COLLS.filter(c=>c.name.toLowerCase().includes(q));
+  const n = paletteFor.length;
+  let html = hits.map(c=>{
+    const count = ROWS.filter(r=>paletteFor.includes(r.id) && r.colls.includes(c.name)).length;
+    const tags = `${c.hot?'<span class="tag">keep hot</span>':''}${c.together?'<span class="tag">rolls together</span>':''}`;
+    return `<div class="pitem" onclick="assignTo('${c.name}')">
+      <span class="pname">${c.name}</span><span class="pmeta">${count} of ${n} already in</span>${tags}</div>`;
+  }).join('');
+  if(q && !COLLS.some(c=>c.name.toLowerCase()===q)){
+    html += `<div class="pitem new" onclick="assignTo(document.getElementById('pq').value.trim())">
+      <span class="pname">+ new collection: ${document.getElementById('pq').value.trim()}</span><span class="pmeta">creates collection, keep hot + roll together</span></div>`;
+  }
+  document.getElementById('plist').innerHTML = html || '<div style="padding:12px;color:var(--muted);font-size:11px">type a name to create a collection</div>';
+}
+function assignTo(name){
+  name = name.trim(); if(!name) return;
+  if(!COLLS.some(c=>c.name===name)) COLLS.push({name, hot:true, together:true});
+  paletteFor.forEach(id=>{
+    const r = ROWS.find(x=>x.id===id);
+    if(!r.colls.includes(name)) r.colls.push(name);
+  });
+  closePalette();
+  renderCollFeed(); if(currentMode!=='coll') renderFeed();
+  toast(`added ${paletteFor.length} session${paletteFor.length>1?'s':''} to "${name}"`);
+  clearCk();
+}
+function keyPalette(e){
+  if(e.key==='Enter'){ 
+    const first = document.querySelector('#plist .pitem');
+    if(first) first.click();
+  }
+  if(e.key==='Escape') closePalette();
+}
+document.addEventListener('keydown', e=>{
+  if((e.metaKey||e.ctrlKey) && e.key.toLowerCase()==='k'){ e.preventDefault(); document.getElementById('palette').classList.contains('open') ? closePalette() : openPalette(); }
+  if(e.key==='Escape') closePalette();
+});
+function sel(row){}
+let tmr;
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(tmr); tmr=setTimeout(()=>t.classList.remove('show'),1800); }
+
+renderCollFeed();
+renderFeed();
+setGrouping('coll');
+updateBulk();
+</script>
+</body></html>

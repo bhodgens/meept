@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>V1 · collections lane</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#000;--surface:#1A1A1A;--alt:#2A2A2A;--border:#333;--text:#E0E0E0;--muted:#8A93A3;
+  --primary:#FF6600;--pdim:#CC5500;--pglow:#FFAA33;--ok:#00FFAA;--warn:#FFCC00;--err:#FF3366}
+html,body{height:100%}
+body{background:#050403;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Source Code Pro",Menlo,monospace;
+  font-size:12px;line-height:1.35;-webkit-font-smoothing:antialiased}
+.strip{height:30px;display:flex;align-items:center;gap:12px;padding:0 12px;background:#120d08;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted)}
+.strip b{color:var(--primary);font-weight:600}
+.strip .stance{color:var(--text)}
+.app{display:grid;grid-template-columns:68px 300px 1fr;height:calc(100vh - 30px)}
+.rail{border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;background:linear-gradient(180deg,#0b0806,#070504)}
+.rail .brand{height:48px;display:flex;align-items:center;justify-content:center;color:var(--primary);font-size:13px;font-weight:600;letter-spacing:.5px;border-bottom:1px solid var(--border);width:100%}
+.rail .item{width:60px;height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--muted);font-size:9.5px;cursor:pointer;position:relative}
+.rail .item:hover{color:var(--text)}
+.rail .item.on{color:var(--primary);background:rgba(255,102,0,.12);border-radius:4px}
+.rail .item.on:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--primary);border-radius:0 2px 2px 0}
+.rail .ico{font-size:15px;line-height:1}
+.rail .grow{flex:1}
+.col{border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+.col-head{display:flex;align-items:center;gap:8px;padding:12px 12px 8px}
+.col-head h2{color:var(--primary);font-size:16px;font-weight:600;letter-spacing:.3px}
+.col-head .count{background:var(--alt);color:var(--muted);border-radius:8px;padding:1px 6px;font-size:10px}
+.col-head .grow{flex:1}
+.iconbtn{width:24px;height:24px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:4px;color:var(--primary);cursor:pointer;font-size:13px}
+.iconbtn:hover{border-color:var(--primary)}
+.lanes{display:flex;border-bottom:1px solid var(--border);margin:0 0 6px}
+.lane{flex:1;text-align:center;padding:7px 0;font-size:10.5px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.lane:hover{color:var(--text)}
+.lane.on{color:var(--primary);border-bottom-color:var(--primary)}
+.pills{display:flex;gap:6px;padding:0 12px 8px;flex-wrap:wrap;align-items:center}
+.pill{font-size:10px;color:var(--muted);border:1px solid var(--border);border-radius:10px;padding:2px 8px;cursor:pointer;background:transparent}
+.pill.on{color:var(--primary);border-color:var(--primary);background:rgba(255,102,0,.12)}
+.sel-native{font-size:10px;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:2px 4px;font-family:inherit}
+.policy{display:flex;align-items:center;gap:5px;padding:0 12px 8px;flex-wrap:wrap}
+.policy .plbl{font-size:10px;color:var(--muted)}
+.policy .plink{margin-left:auto;font-size:10px;color:var(--primary);cursor:pointer}
+.policy .plink:hover{text-decoration:underline}
+.list{flex:1;overflow:auto;padding-bottom:12px}
+.ghead{display:flex;align-items:center;gap:6px;padding:8px 12px 4px;font-size:10.5px;color:var(--muted)}
+.ghead .gname{color:var(--text);font-weight:600}
+.ghead .gcount{color:var(--muted);font-size:10px}
+.row{display:flex;align-items:center;gap:8px;min-height:46px;padding:5px 8px 5px 9px;border-left:3px solid transparent;cursor:pointer}
+.row:hover{background:var(--alt)}
+.row.sel{background:var(--alt);border-left-color:var(--primary)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--muted);flex:none}
+.dot.run{background:var(--ok)}
+.r-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.r-top{display:flex;align-items:center;gap:5px;min-width:0}
+.r-title{font-size:11.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-meta{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-chips{display:flex;gap:4px;flex-wrap:wrap}
+.addcoll{opacity:0;font-size:10px;color:var(--primary);border:1px solid var(--border);border-radius:4px;padding:1px 5px;cursor:pointer;background:transparent;font-family:inherit;flex:none}
+.row:hover .addcoll{opacity:1}
+.addcoll:hover{border-color:var(--primary)}
+.clrow{padding:8px 12px;border-left:3px solid transparent;cursor:pointer;display:flex;flex-direction:column;gap:5px}
+.clrow:hover{background:var(--alt)}
+.clrow.sel{background:var(--alt);border-left-color:var(--primary)}
+.cl-top{display:flex;align-items:center;gap:6px}
+.cl-name{font-size:11.5px;font-weight:600;color:var(--text);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cl-count{font-size:10px;color:var(--muted)}
+.cl-meta{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.cl-dots{display:flex;gap:3px}
+.cl-dots i{width:5px;height:5px;border-radius:50%;background:var(--pdim);display:block}
+.chip{font-size:9px;border-radius:4px;padding:1px 5px;background:rgba(255,255,255,.06);color:var(--muted);white-space:nowrap;border:1px solid transparent}
+.chip.hot{color:var(--pglow);background:rgba(255,170,51,.14)}
+.chip.together{color:var(--ok);background:rgba(0,255,170,.1)}
+.chip.coll{color:var(--primary);background:rgba(255,102,0,.12)}
+.chip.arch{color:var(--muted);border-color:var(--border)}
+.filterbar{display:none;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid var(--border);background:#17110b;font-size:10.5px}
+.filterbar.show{display:flex}
+.filterbar .fname{color:var(--primary);font-weight:600}
+.filterbar .grow{flex:1}
+.x{cursor:pointer;color:var(--muted);border:1px solid var(--border);border-radius:3px;padding:0 4px;font-size:10px}
+.x:hover{color:var(--text);border-color:var(--primary)}
+.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.topbar{height:48px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border)}
+.crumb{flex:1;color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sbox{height:28px;border:1px solid var(--border);border-radius:4px;display:flex;align-items:center;gap:6px;padding:0 8px;color:var(--muted);font-size:11px;max-width:280px;overflow:hidden}
+.kbd{border:1px solid var(--border);border-radius:3px;padding:0 4px;font-size:9px;color:var(--muted)}
+.pane{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.head h1{font-size:16px;color:var(--primary);font-weight:600}
+.head p{font-size:11px;color:var(--muted);margin-top:2px}
+.msg{border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:9px 11px;max-width:82%}
+.msg.user{border-color:#4a3826;background:#17110b;align-self:flex-end}
+.msg .who{font-size:9.5px;color:var(--muted);margin-bottom:3px}
+.msg .txt{font-size:12px;white-space:pre-wrap}
+.coll-banner{border:1px solid var(--pdim);background:rgba(255,102,0,.07);border-radius:6px;padding:8px 11px;display:flex;align-items:center;gap:8px;font-size:11px;flex-wrap:wrap}
+.coll-banner .grow{flex:1}
+.composer{border-top:1px solid var(--border);padding:10px 16px;display:flex;gap:8px;align-items:center}
+.composer input{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--muted);padding:8px 10px;font-family:inherit;font-size:11px}
+.btn{border:1px solid var(--primary);color:var(--primary);background:transparent;border-radius:4px;padding:5px 10px;font-size:11px;font-family:inherit;cursor:pointer}
+.btn:hover{background:rgba(255,102,0,.12)}
+.btn.solid{background:var(--primary);color:#000;font-weight:600}
+.btn.ghost{border-color:var(--border);color:var(--muted)}
+.modal-back{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:20}
+.modal-back.open{display:flex}
+.modal{width:520px;max-height:88vh;overflow:auto;background:var(--surface);border:1px solid var(--primary);border-radius:8px;padding:16px}
+.modal h3{font-size:14px;color:var(--primary);margin-bottom:10px}
+.field{margin-bottom:9px}
+.field label{display:block;font-size:10px;color:var(--muted);margin-bottom:3px}
+.field input,.field textarea{width:100%;background:#111;border:1px solid var(--border);border-radius:4px;color:var(--text);padding:6px 8px;font-family:inherit;font-size:11px}
+.field input:focus,.field textarea:focus{outline:none;border-color:var(--primary)}
+.field .hint{font-size:9.5px;color:var(--muted);margin-top:2px}
+.check{display:flex;align-items:center;gap:6px;font-size:11px;padding:4px 0;cursor:pointer}
+.modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+#tip{position:fixed;z-index:60;max-width:270px;background:#1A1A1A;border:1px solid var(--pdim);color:var(--text);
+  border-radius:6px;padding:6px 8px;font-size:10px;line-height:1.45;display:none;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.55)}
+#tip b{color:var(--primary)}
+.toast{position:fixed;bottom:16px;right:16px;background:var(--surface);border:1px solid var(--primary);border-radius:6px;padding:8px 12px;font-size:11px;display:none;z-index:30}
+.toast.show{display:block}
+.empty{color:var(--muted);font-size:11px;padding:8px 12px}
+.hidden{display:none !important}
+</style></head>
+<body data-section="chat">
+<div class="strip"><b>V1</b> <span class="stance">collections lane — a second lane in the sessions column; pick a collection to filter the feed. aging is one daemon policy; collections carry no retention flag</span><span style="margin-left:auto">lane switch model · winner</span></div>
+<div class="app">
+<div class="rail">
+  <div class="brand">meept</div>
+  <div class="item on"><span class="ico">&#128172;</span>chat</div>
+  <div class="item"><span class="ico">&#9776;</span>plans</div>
+  <div class="item"><span class="ico">&#10003;</span>tasks</div>
+  <div class="item"><span class="ico">&#129302;</span>agents</div>
+  <div class="item"><span class="ico">&#128065;</span>overwatch</div>
+  <div class="item"><span class="ico">&#9776;</span>queue</div>
+  <div class="item"><span class="ico">&#9719;</span>automations</div>
+  <div class="grow"></div>
+  <div class="item"><span class="ico">&#128295;</span>tools</div>
+  <div class="item"><span class="ico">&#9881;</span>settings</div>
+</div>
+
+<div class="col">
+  <div class="col-head"><h2>sessions</h2><span class="count" id="hcount">7</span><span class="grow"></span>
+    <div class="iconbtn" title="new collection" onclick="openModal('m-new')">+</div></div>
+  <div class="lanes">
+    <div class="lane on" id="lanesessions" onclick="setLane('sessions')">sessions</div>
+    <div class="lane" id="lanecolls" onclick="setLane('collections')">collections</div>
+  </div>
+
+  <div id="pane-sessions" style="flex:1;overflow:auto;display:flex;flex-direction:column">
+    <div class="pills"><span class="pill on">all</span><span class="pill">active</span><span class="pill">needs review</span></div>
+    <div style="padding:0 12px 8px;display:flex;align-items:center;gap:6px">
+      <span style="font-size:10px;color:var(--muted)">grouping</span>
+      <select class="sel-native" style="flex:1">
+        <option>identity feed (default)</option><option>collection</option><option>project only</option>
+      </select>
+    </div>
+    <div class="filterbar" id="filterbar">
+      <span style="color:var(--muted)">collection</span><span class="fname" id="fname">n8n promoter</span>
+      <span style="color:var(--muted)" id="fmeta">4 sessions</span>
+      <span class="grow"></span><span class="x" id="fclear" onclick="clearFilter()">clear</span>
+    </div>
+    <div class="feed" id="feed">
+      <div class="group">
+        <div class="ghead"><span class="gname">meept</span><span class="gcount">4</span></div>
+        <div class="row" data-title="session-fidelity leaf 05 lineage" data-coll="session-fidelity plan" onclick="sel(this)">
+          <span class="dot run"></span>
+          <div class="r-body"><div class="r-top"><span class="r-title">session-fidelity leaf 05 lineage</span></div>
+            <div class="r-meta">22 msgs · 1h</div><div class="r-chips"><span class="chip coll">session-fidelity plan</span></div></div>
+          <button class="addcoll" onclick="stop(event);openAdd(this)">+ coll</button>
+        </div>
+        <div class="row" data-title="n8n promoter T6 outage drill" data-coll="n8n promoter" onclick="sel(this)">
+          <span class="dot run"></span>
+          <div class="r-body"><div class="r-top"><span class="r-title">n8n promoter T6 outage drill</span></div>
+            <div class="r-meta">12 msgs · 2h</div><div class="r-chips"><span class="chip coll">n8n promoter</span></div></div>
+          <button class="addcoll" onclick="stop(event);openAdd(this)">+ coll</button>
+        </div>
+        <div class="row" data-title="n8n promoter round-trip check" data-coll="n8n promoter" onclick="sel(this)">
+          <span class="dot"></span>
+          <div class="r-body"><div class="r-top"><span class="r-title">n8n promoter round-trip check</span></div>
+            <div class="r-meta">9 msgs · 5h</div><div class="r-chips"><span class="chip coll">n8n promoter</span></div></div>
+          <button class="addcoll" onclick="stop(event);openAdd(this)">+ coll</button>
+        </div>
+        <div class="row" data-title="fix session column grouping" data-coll="" onclick="sel(this)">
+          <span class="dot"></span>
+          <div class="r-body"><div class="r-top"><span class="r-title">fix session column grouping</span></div>
+            <div class="r-meta">8 msgs · 3m</div><div class="r-chips"></div></div>
+          <button class="addcoll" onclick="stop(event);openAdd(this)">+ coll</button>
+        </div>
+      </div>
+      <div class="group">
+        <div class="ghead"><span class="gname">antipythony</span><span class="gcount">2</span></div>
+        <div class="row" data-title="session-fidelity branch 08 aging" data-coll="session-fidelity plan" onclick="sel(this)">
+          <span class="dot"></span>
+          <div class="r-body"><div class="r-top"><span class="r-title">session-fidelity branch 08 aging</span></div>
+            <div class="r-meta">31 msgs · 4h</div><div class="r-chips"><span class="chip coll">session-fidelity plan</span></div></div>
+          <button class="addcoll" onclick="stop(event);openAdd(this)">+ coll</button>
+        </div>
+        <div class="row" data-title="bughunt 2026-12-27 fix wave" data-coll="bughunt 2026-12-27" onclick="sel(this)">
+          <span class="dot"></span>
+          <div class="r-body"><div class="r-top"><span class="r-title">bughunt 2026-12-27 fix wave</span><span class="chip arch">archived</span></div>
+            <div class="r-meta">18 msgs · 3d</div><div class="r-chips"><span class="chip coll">bughunt 2026-12-27</span></div></div>
+          <button class="addcoll" onclick="stop(event);openAdd(this)">+ coll</button>
+        </div>
+      </div>
+      <div class="group">
+        <div class="ghead"><span class="gname">scratch</span><span class="gcount">1</span></div>
+        <div class="row" data-title="voice leg: gemini duplex timeout" data-coll="voice duplex" onclick="sel(this)">
+          <span class="dot"></span>
+          <div class="r-body"><div class="r-top"><span class="r-title">voice leg: gemini duplex timeout</span></div>
+            <div class="r-meta">7 msgs · 6d</div><div class="r-chips"><span class="chip coll">voice duplex</span></div></div>
+          <button class="addcoll" onclick="stop(event);openAdd(this)">+ coll</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- collections lane -->
+  <div id="pane-coll" class="hidden" style="flex:1;overflow:auto;display:flex;flex-direction:column">
+    <div class="pills"><span class="pill on">all</span><span class="pill">rolling soon</span></div>
+    <div class="policy">
+      <span class="plbl">aging policy</span>
+      <span class="chip hot" data-tip="<b>keep hot 90 days</b> — a daemon setting. A collection member stays hot 90 days after last activity. The keep hot period overrides archived grace and cold grace. Edit in settings &rarr; session aging.">keep hot 90d</span> <span class="chip hot" data-tip="<b>never archive hot sessions</b> — a daemon setting, on by default. Collection members stay in the hot sessions.db permanently. Rollover and prune skip them.">never archive</span>
+      <span class="chip together" data-tip="<b>rolls together</b> — a daemon setting. When a collection rolls, all members move into ONE archive file: the bucket is the month of the most recently active member.">rolls together</span>
+      <span class="plink" onclick="toast('opens settings → session aging')">settings &rarr;</span>
+    </div>
+    <div class="list" id="coll-list"></div>
+    <div class="empty">a collection names a set of related sessions and automations. retention follows the daemon aging policy above; a collection has no retention flag of its own.</div>
+  </div>
+</div>
+
+<div class="main">
+  <div class="topbar">
+    <div class="crumb">meept / sessions / n8n promoter T6 outage drill</div>
+    <div class="sbox">search sessions <span class="kbd">&#8984;K</span></div>
+  </div>
+  <div class="pane">
+    <div class="head"><h1>n8n promoter T6 outage drill</h1><p>session session-8c1d0e44 · origin cli · 12 messages</p></div>
+    <div class="coll-banner">
+      <span class="chip coll">n8n promoter</span>
+      <span style="color:var(--muted)">4 sessions in this collection · never archived while hot</span>
+      <span class="grow"></span>
+      <span class="chip together" data-tip="<b>rolls together</b> — a daemon setting. When a collection rolls, all members move into ONE archive file: the bucket is the month of the most recently active member.">rolls together</span>
+      <span class="chip hot" data-tip="<b>keep hot 90 days</b> — a daemon setting. A collection member stays hot 90 days after last activity. The keep hot period overrides archived grace and cold grace.">keep hot 90d</span> <span class="chip hot" data-tip="<b>never archive hot sessions</b> — a daemon setting, on by default. Collection members stay in the hot sessions.db permanently. Rollover and prune skip them.">never archive</span>
+    </div>
+    <div class="msg user"><div class="who">you · 09:12</div><div class="txt">Run the T6 outage drill against the promoter. Kill the engine, confirm T3-T4 replay, then bring it back.</div></div>
+    <div class="msg"><div class="who">meept · 09:13</div><div class="txt">Promotion engine is up. T0-T4 replay order verified. Round-trip passes. T6 outage is the only open cell.</div></div>
+    <div class="msg user"><div class="who">you · 09:20</div><div class="txt">Keep this session hot until the T6 cell closes. The whole n8n thread should archive as one file later.</div></div>
+  </div>
+  <div class="composer"><input placeholder="message n8n promoter T6 outage drill..." disabled><button class="btn solid">send</button></div>
+</div>
+</div>
+
+<!-- new collection modal -->
+<div class="modal-back" id="m-new">
+  <div class="modal">
+    <h3>new collection</h3>
+    <div class="field"><label>name</label><input id="nc-name" placeholder="e.g. n8n promoter"></div>
+    <div class="field"><label>description</label><textarea id="nc-desc" placeholder="why these sessions belong together"></textarea></div>
+    <div class="hint" style="font-size:9.5px;color:var(--muted)">aging follows the daemon policy: collection members are never archived or pruned by default; the keep hot period is 90 days after last activity; collections roll together. change it in settings &rarr; session aging.</div>
+    <div class="modal-foot"><button class="btn ghost" onclick="closeModal('m-new')">cancel</button><button class="btn solid" onclick="createColl()">create collection</button></div>
+  </div>
+</div>
+
+<!-- add to collection modal -->
+<div class="modal-back" id="m-add">
+  <div class="modal">
+    <h3>add to collection</h3>
+    <div class="field"><label>session</label><div id="add-sess" style="font-size:11px"></div></div>
+    <div class="field"><label>collections</label><div id="add-list"></div></div>
+    <div class="field"><label>or create new</label><input id="add-new" placeholder="new collection name"></div>
+    <div class="modal-foot"><button class="btn ghost" onclick="closeModal('m-add')">cancel</button><button class="btn solid" onclick="saveAdd()">save</button></div>
+  </div>
+</div>
+
+<div id="tip"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const COLLS = [
+  {name:'n8n promoter', updated:'2h ago', desc:'promotion engine rollout, T6 outage drill, round-trip', hotUntil:'2027-01-27',
+   members:['n8n promoter T6 outage drill','n8n promoter round-trip check','n8n #328 close-out','promoter engine merge review']},
+  {name:'session-fidelity plan', updated:'yesterday', desc:'plan tree 20261228-session-fidelity, all branches', hotUntil:'2027-01-27',
+   members:['session-fidelity leaf 05 lineage','session-fidelity branch 08 aging','session-fidelity master review']},
+  {name:'bughunt 2026-12-27', updated:'3d ago', desc:'2026-12-27 bughunt fix wave, fguichat surface', hotUntil:'2027-01-24',
+   members:['bughunt 2026-12-27 fix wave','bughunt wave-2 verification']},
+  {name:'voice duplex', updated:'6d ago', desc:'gemini duplex timeout investigation', hotUntil:'2027-01-21',
+   members:['voice leg: gemini duplex timeout','voice media path probe']},
+];
+let activeColl = null;
+let addRow = null;
+
+const TIP = document.getElementById('tip');
+document.addEventListener('mouseover', e=>{
+  const t = e.target.closest && e.target.closest('[data-tip]');
+  if(!t) return;
+  TIP.innerHTML = t.getAttribute('data-tip');
+  TIP.style.display = 'block';
+  const r = t.getBoundingClientRect(), tw = TIP.offsetWidth, th = TIP.offsetHeight;
+  let left, top;
+  if(r.right + 8 + tw <= window.innerWidth - 6){ left = r.right + 8; top = r.top; }
+  else if(r.left - 8 - tw >= 6){ left = r.left - 8 - tw; top = r.top; }
+  else {
+    left = Math.max(6, Math.min(window.innerWidth - tw - 6, r.left));
+    top = r.bottom + 6;
+    if(top + th > window.innerHeight - 6) top = Math.max(6, r.top - th - 6);
+  }
+  TIP.style.left = left + 'px'; TIP.style.top = top + 'px';
+});
+document.addEventListener('mouseout', e=>{
+  const t = e.target.closest && e.target.closest('[data-tip]');
+  if(t) TIP.style.display = 'none';
+});
+
+function renderCollList(){
+  const el = document.getElementById('coll-list');
+  el.innerHTML = COLLS.map(c=>{
+    const dots = c.members.slice(0,8).map(m=>`<i title="${m}"></i>`).join('');
+    return `<div class="clrow${activeColl===c.name?' sel':''}" onclick="pickColl('${c.name}')">
+      <div class="cl-top"><span class="cl-name">${c.name}</span><span class="cl-count">${c.members.length} sessions</span></div>
+      <div class="cl-meta"><span class="cl-dots">${dots}</span><span style="font-size:9.5px;color:var(--muted)">hot · never archived</span><span style="margin-left:auto;font-size:9.5px;color:var(--muted)">${c.updated}</span></div>
+      <div class="r-meta">${c.desc||''}</div>
+    </div>`;
+  }).join('');
+}
+function setLane(which){
+  document.getElementById('pane-sessions').classList.toggle('hidden', which!=='sessions');
+  document.getElementById('pane-coll').classList.toggle('hidden', which!=='collections');
+  document.getElementById('lanesessions').classList.toggle('on', which==='sessions');
+  document.getElementById('lanecolls').classList.toggle('on', which==='collections');
+  document.querySelector('.col-head h2').textContent = which==='sessions' ? 'sessions' : 'collections';
+  document.getElementById('hcount').textContent = which==='sessions' ? '7' : COLLS.length;
+}
+function pickColl(name){
+  activeColl = name;
+  setLane('sessions');
+  const c = COLLS.find(x=>x.name===name) || {members:[]};
+  document.getElementById('fname').textContent = name;
+  document.getElementById('fmeta').textContent = c.members.length + ' sessions';
+  document.getElementById('filterbar').classList.add('show');
+  applyFilter();
+  renderCollList();
+}
+function clearFilter(){
+  activeColl = null;
+  document.getElementById('filterbar').classList.remove('show');
+  document.querySelectorAll('#feed .row').forEach(r=>r.style.display='');
+  document.querySelectorAll('#feed .group').forEach(g=>g.style.display='');
+  renderCollList();
+}
+function applyFilter(){
+  if(!activeColl) return;
+  document.querySelectorAll('#feed .group').forEach(g=>{
+    let vis = 0;
+    g.querySelectorAll('.row').forEach(r=>{
+      const m = (r.dataset.coll||'').split('|').includes(activeColl);
+      r.style.display = m ? '' : 'none';
+      if(m) vis++;
+    });
+    g.style.display = vis ? '' : 'none';
+    g.querySelector('.gcount').textContent = vis;
+  });
+}
+function createColl(){
+  const name = document.getElementById('nc-name').value.trim();
+  if(!name){ toast('name is required'); return; }
+  COLLS.push({name, updated:'now', desc:document.getElementById('nc-desc').value.trim(), hotUntil:'2027-01-27', members:[]});
+  document.getElementById('nc-name').value=''; document.getElementById('nc-desc').value='';
+  closeModal('m-new'); setLane('collections'); renderCollList();
+  toast('collection "'+name+'" created');
+}
+function openAdd(btn){
+  addRow = btn.closest('.row');
+  document.getElementById('add-sess').textContent = addRow.dataset.title;
+  const cur = (addRow.dataset.coll||'').split('|').filter(Boolean);
+  document.getElementById('add-list').innerHTML = COLLS.map(c=>
+    `<label class="check"><input type="checkbox" value="${c.name}" ${cur.includes(c.name)?'checked':''}> ${c.name}</label>`).join('');
+  document.getElementById('add-new').value='';
+  openModal('m-add');
+}
+function saveAdd(){
+  if(!addRow) return;
+  const picks = [...document.querySelectorAll('#add-list input:checked')].map(x=>x.value);
+  const nw = document.getElementById('add-new').value.trim();
+  if(nw){ picks.push(nw); if(!COLLS.some(c=>c.name===nw)) COLLS.push({name:nw, updated:'now', desc:'', hotUntil:'2027-01-27', members:[]}); }
+  addRow.dataset.coll = picks.join('|');
+  addRow.querySelector('.r-chips').innerHTML = picks.map(p=>`<span class="chip coll">${p}</span>`).join('');
+  COLLS.forEach(c=>{
+    const has = c.members.includes(addRow.dataset.title);
+    if(picks.includes(c.name) && !has) c.members.push(addRow.dataset.title);
+    if(!picks.includes(c.name) && has) c.members = c.members.filter(m=>m!==addRow.dataset.title);
+  });
+  closeModal('m-add'); renderCollList();
+  if(activeColl) applyFilter();
+  toast('membership updated');
+}
+function openModal(id){ document.getElementById(id).classList.add('open'); }
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+function sel(row){ document.querySelectorAll('.row').forEach(r=>r.classList.remove('sel')); row.classList.add('sel'); }
+function stop(e){ e.stopPropagation(); }
+let tmr;
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(tmr); tmr=setTimeout(()=>t.classList.remove('show'),2000); }
+
+renderCollList();
+</script>
+</body></html>

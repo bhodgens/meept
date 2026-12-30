@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept — collection mockups</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#000;--surface:#1A1A1A;--alt:#2A2A2A;--border:#333;--text:#E0E0E0;--muted:#8A93A3;
+  --p:#FF6600;--pd:#CC5500;--pglow:#FFAA33;--ok:#00FFAA;--warn:#FFCC00;--err:#FF3366;
+  --mono:ui-monospace,"SF Code Pro","SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{background:#000;color:var(--text);font:12px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--p);text-decoration:none}
+a:hover{text-decoration:underline}
+header{position:sticky;top:0;z-index:5;background:rgba(0,0,0,.92);backdrop-filter:blur(6px);
+  border-bottom:1px solid var(--border);padding:10px 18px;display:flex;align-items:center;gap:14px}
+header .brand{color:var(--p);font-weight:600;font-size:14px;letter-spacing:.5px}
+header h1{font-size:13px;font-weight:600;color:var(--text)}
+header .meta{color:var(--muted);font-size:11px}
+header nav{margin-left:auto;display:flex;gap:6px}
+header nav a{border:1px solid var(--border);border-radius:4px;padding:3px 8px;font:11px var(--mono);color:var(--muted)}
+header nav a:hover{border-color:var(--p);color:var(--p);text-decoration:none}
+.decision{margin:14px 18px 0;border:1px solid var(--border);background:var(--surface);border-radius:6px;
+  padding:10px 12px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:11px}
+.decision b{color:var(--p)}
+.chip{font:10px var(--mono);border-radius:4px;padding:1px 6px;background:rgba(255,255,255,.06);color:var(--muted)}
+.chip.on{color:var(--p);background:rgba(255,102,0,.14)}
+main{padding:8px 18px 40px}
+section{margin-top:22px}
+.shead{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.shead .letter{color:var(--p);font:600 14px var(--mono)}
+.shead h2{font-size:14px;font-weight:600}
+.shead p{color:var(--muted);font-size:11px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:1100px){.cards{grid-template-columns:1fr}}
+.card{border:1px solid var(--border);background:var(--surface);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
+.card .shot{position:relative;display:block;border-bottom:1px solid var(--border);background:#050403}
+.card .shot img{display:block;width:100%;height:auto}
+.card .shot .open{position:absolute;right:8px;bottom:8px;background:var(--p);color:#000;font-weight:600;
+  font-size:10px;padding:3px 7px;border-radius:4px;opacity:.95}
+.card .shot:hover .open{background:var(--pglow)}
+.card .body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:5px}
+.card .vname{display:flex;gap:8px;align-items:baseline}
+.card .vname .l{color:var(--p);font:600 12px var(--mono)}
+.card .vname .n{font-weight:600;font-size:12px}
+.card .stance{color:var(--text);font-size:11px}
+.card .row{display:flex;gap:6px;font-size:10.5px;color:var(--muted)}
+.card .row b{color:var(--muted);font-weight:600;min-width:52px}
+.card .links{display:flex;gap:8px;margin-top:4px;font:10px var(--mono)}
+table{border-collapse:collapse;width:100%;margin-top:10px;font-size:11px}
+th,td{border:1px solid var(--border);padding:4px 8px;text-align:left}
+th{background:var(--alt);color:var(--muted);font-weight:600}
+td:first-child{color:var(--muted)}
+footer{margin-top:28px;color:var(--muted);font-size:10.5px}
+</style></head>
+<body>
+<header>
+  <span class="brand">meept</span>
+  <h1>collection mockups</h1>
+  <span class="meta">4 variants · one entity: a user-named collection of sessions · click a screenshot to open the live mockup</span>
+  <nav><a href="#v1">V1 lane</a><a href="#v1s">V1s settings</a><a href="#v1a">V1a picker</a><a href="#v1b">V1b select</a><a href="#v2">V2 drawer</a><a href="#v3">V3 bulk</a><a href="#v4">V4 shelf</a><a href="#compare">compare</a></nav>
+</header>
+
+<div class="decision">
+  <span><b>shared model</b></span>
+  <span class="chip on">collection = named set of session ids</span>
+  <span class="chip on">global: keep hot 90d override · never archive default</span>
+  <span class="chip on">global: collections roll together (newest bucket)</span>
+  <span class="chip on">archived member lists and opens read-only</span>
+  <span class="chip on">chosen: V1 lane + V1a dialog picker</span>
+  <span class="chip on">settings mockup: V1s (prune option in rollover defaults)</span>
+  <span class="chip">name: collection (not group)</span>
+</div>
+
+<main>
+
+  <section id="v1">
+    <div class="shead"><span class="letter">V1</span><h2>collections lane</h2><p>a second lane in the sessions column; pick a collection to filter the feed</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="01-collections-lane/index.html">
+          <img src="shots/01-collections-lane.png" alt="V1 collections lane">
+          <span class="open">open live →</span>
+        </a>
+        <div class="body">
+          <div class="vname"><span class="l">V1</span><span class="n">collections lane</span></div>
+          <div class="stance">the feed stays primary; collections are saved filters; retention chips sit on the collection</div>
+          <div class="row"><b>strong</b><span>low interface cost</span></div>
+          <div class="row"><b>weak</b><span>no overview of all collections</span></div>
+          <div class="links"><a href="01-collections-lane/index.html">live mockup</a><a href="01-collections-lane/README.md">readme</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v1s">
+    <div class="shead"><span class="letter">V1s</span><h2>settings — session aging</h2><p>the global policy: days after inactivity to keep hot, and roll together on/off, with a live preview</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="07-aging-settings/index.html">
+          <img src="shots/07-aging-settings.png" alt="V1s session aging settings">
+          <span class="open">open live →</span>
+        </a>
+        <div class="body">
+          <div class="vname"><span class="l">V1s</span><span class="n">aging settings</span></div>
+          <div class="stance">one daemon policy: never archive hot collection members (default on); else keep hot 90 days after last activity (override, grace skipped); roll together or prune instead of archive</div>
+          <div class="row"><b>strong</b><span>preview shows hot-until date and archive bucket before save</span></div>
+          <div class="row"><b>weak</b><span>no per-collection override</span></div>
+          <div class="links"><a href="07-aging-settings/index.html">live mockup</a><a href="07-aging-settings/README.md">readme</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v1a">
+    <div class="shead"><span class="letter">V1a</span><h2>new collection dialog with searchable picker</h2><p>V1 lane model; "+" opens a dialog that names the collection and picks sessions and automations</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="05-new-collection-picker/index.html">
+          <img src="shots/05-new-collection-picker.png" alt="V1a new collection dialog with picker">
+          <span class="open">open live →</span>
+        </a>
+        <div class="body">
+          <div class="vname"><span class="l">V1a</span><span class="n">dialog picker</span></div>
+          <div class="stance">name, description, retention, and a searchable multi-select over sessions and automations in one dialog</div>
+          <div class="row"><b>strong</b><span>one flow; members chosen before create</span></div>
+          <div class="row"><b>weak</b><span>hides the feed; long lists scroll inside the dialog</span></div>
+          <div class="links"><a href="05-new-collection-picker/index.html">live mockup</a><a href="05-new-collection-picker/README.md">readme</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v1b">
+    <div class="shead"><span class="letter">V1b</span><h2>new collection select mode</h2><p>V1 lane model; "+" dims everything except the sessions column and selects in place</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="06-select-mode/index.html">
+          <img src="shots/06-select-mode.png" alt="V1b select mode">
+          <span class="open">open live →</span>
+        </a>
+        <div class="body">
+          <div class="vname"><span class="l">V1b</span><span class="n">in-place select</span></div>
+          <div class="stance">rail and chat dim; the column becomes a two-step pick list (sessions / automations) then name + retention</div>
+          <div class="row"><b>strong</b><span>low chrome; selection in the real list</span></div>
+          <div class="row"><b>weak</b><span>no search field; chat disabled during selection</span></div>
+          <div class="links"><a href="06-select-mode/index.html">live mockup</a><a href="06-select-mode/README.md">readme</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v2">
+    <div class="shead"><span class="letter">V2</span><h2>collection dossier drawer</h2><p>the collection opens as a dossier in the right drawer; per-member state and notes</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="02-collection-dossier-drawer/index.html">
+          <img src="shots/02-collection-dossier-drawer.png" alt="V2 collection dossier drawer">
+          <span class="open">open live →</span>
+        </a>
+        <div class="body">
+          <div class="vname"><span class="l">V2</span><span class="n">collection dossier drawer</span></div>
+          <div class="stance">retention management in one panel: hot / archived state, thaw, remove, notes</div>
+          <div class="row"><b>strong</b><span>retention state visible per member</span></div>
+          <div class="row"><b>weak</b><span>drawer takes 360px from chat</span></div>
+          <div class="links"><a href="02-collection-dossier-drawer/index.html">live mockup</a><a href="02-collection-dossier-drawer/README.md">readme</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v3">
+    <div class="shead"><span class="letter">V3</span><h2>bulk select + palette picker</h2><p>check rows, then one Cmd+K step files them; collection is a grouping mode</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="03-bulk-picker/index.html">
+          <img src="shots/03-bulk-picker.png" alt="V3 bulk select plus palette picker">
+          <span class="open">open live →</span>
+        </a>
+        <div class="body">
+          <div class="vname"><span class="l">V3</span><span class="n">bulk select + palette</span></div>
+          <div class="stance">batch filing via checkboxes and an overlay; new collections are one line of text</div>
+          <div class="row"><b>strong</b><span>speed for many sessions</span></div>
+          <div class="row"><b>weak</b><span>checkbox weight; retention detail hidden until opened</span></div>
+          <div class="links"><a href="03-bulk-picker/index.html">live mockup</a><a href="03-bulk-picker/README.md">readme</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v4">
+    <div class="shead"><span class="letter">V4</span><h2>collections shelf</h2><p>collections as a top-level destination: a card grid with retention state</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="04-collection-shelf/index.html">
+          <img src="shots/04-collection-shelf.png" alt="V4 collections shelf">
+          <span class="open">open live →</span>
+        </a>
+        <div class="body">
+          <div class="vname"><span class="l">V4</span><span class="n">collections shelf</span></div>
+          <div class="stance">periodic retention review: every collection, count, and flag on one screen</div>
+          <div class="row"><b>strong</b><span>overview and filtering</span></div>
+          <div class="row"><b>weak</b><span>away from chat context; filing starts in the card</span></div>
+          <div class="links"><a href="04-collection-shelf/index.html">live mockup</a><a href="04-collection-shelf/README.md">readme</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="compare">
+    <div class="shead"><span class="letter">&#9733;</span><h2>head-to-head</h2><p>same data model, four surface stances</p></div>
+    <table>
+      <tr><th>dimension</th><th>V1 lane</th><th>V2 drawer</th><th>V3 bulk</th><th>V4 shelf</th></tr>
+      <tr><td>where collections live</td><td>sessions column lane</td><td>right drawer</td><td>grouping mode + palette</td><td>top-level rail item</td></tr>
+      <tr><td>create</td><td>+ form</td><td>+ form in drawer</td><td>palette text row</td><td>new collection button</td></tr>
+      <tr><td>assign</td><td>row hover "+ coll"</td><td>row hover "+ coll"</td><td>check rows + palette</td><td>card detail picker</td></tr>
+      <tr><td>retention controls</td><td>chips on collection row / banner</td><td>chips + per-member thaw / notes</td><td>palette tags</td><td>card chips + detail</td></tr>
+      <tr><td>overview</td><td>list only when lane open</td><td>drawer list</td><td>grouped feed</td><td>card grid with filters</td></tr>
+      <tr><td>chat impact</td><td>none</td><td>-360px drawer</td><td>none</td><td>none (main pane swap)</td></tr>
+    </table>
+    <footer>
+      data model shown in every variant: session_groups(id, owner_id, name, description, retention) + session_group_members(group_id, session_id, position, note). group rows stay in hot sessions.db; archived members list from the archive facade. session ids only, never conversation ids.
+    </footer>
+  </section>
+
+</main>
+</body></html>
