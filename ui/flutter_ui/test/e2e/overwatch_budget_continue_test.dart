@@ -37,6 +37,18 @@ class _ContinueAdapter implements HttpClientAdapter {
     final path = options.uri.path;
     if (options.method == 'POST' && path == '/api/v1/bus/call') {
       final data = options.data;
+      if (data is Map<String, dynamic> &&
+          data['method'] == 'memory.reviewQueue') {
+        // Read-only queue call behind the combined attention pane — never a
+        // resolve, so it must not land in [calls] (nor trip failContinue).
+        return ResponseBody.fromString(
+          jsonEncode({
+            'result': {'auto_claims': <Map<String, dynamic>>[], 'total': 0},
+          }),
+          200,
+          headers: _jsonHeaders,
+        );
+      }
       if (data is Map<String, dynamic>) calls.add(data);
       if (failContinue) {
         // Mirror the server's user-language refusal shape: an error
@@ -72,6 +84,9 @@ class _ContinueAdapter implements HttpClientAdapter {
 
   Map<String, dynamic>? _body(String path) {
     switch (path) {
+      case '/api/v1/reflection/proposals':
+        return {'proposals': <Map<String, dynamic>>[]};
+
       case '/api/v1/projects':
         return {
           'projects': [

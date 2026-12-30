@@ -54,6 +54,13 @@ class ReflectionProposal {
     );
   }
 
+  /// Whether the proposal still needs an apply/skip verdict.
+  ///
+  /// The daemon stamps `status: pending`; an older payload that omits the
+  /// key parses as '' and is treated as pending too (it is in the queue, so
+  /// it has not been applied or skipped).
+  bool get isPending => status.isEmpty || status == 'pending';
+
   /// Whether the target file must be applied manually (propose-only).
   ///
   /// CLAUDE.md, config/agents/*/AGENT.md, and config/prompts/* are

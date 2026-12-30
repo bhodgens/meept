@@ -53,12 +53,28 @@ class _OwAdapter implements HttpClientAdapter {
     final path = options.uri.path;
     if (options.method == 'POST' && path == '/api/v1/bus/call') {
       final data = options.data;
+      if (data is Map<String, dynamic> &&
+          data['method'] == 'memory.reviewQueue') {
+        // Read-only queue call behind the combined attention pane: an empty
+        // queue, and never a resolve (so it must not land in [resolves]).
+        return ResponseBody.fromString(
+          jsonEncode({
+            'result': {'auto_claims': <Map<String, dynamic>>[], 'total': 0},
+          }),
+          200,
+          headers: _jsonHeaders,
+        );
+      }
       if (data is Map<String, dynamic>) resolves.add(data);
       return ResponseBody.fromString(
         jsonEncode({'ok': true}),
         200,
         headers: _jsonHeaders,
       );
+    }
+    if (options.method == 'POST') {
+      // Side-source verdicts (claim promote/reject, proposal apply/skip).
+      return ResponseBody.fromString('{}', 200, headers: _jsonHeaders);
     }
     final body = _routes[path];
     if (body == null) {
@@ -72,6 +88,7 @@ class _OwAdapter implements HttpClientAdapter {
   }
 
   late final Map<String, dynamic> _routes = {
+    '/api/v1/reflection/proposals': {'proposals': <Map<String, dynamic>>[]},
     '/api/v1/projects': {
       'projects': [
         {'id': 'alpha', 'name': 'alpha', 'mode': 'git', 'status': 'active'},

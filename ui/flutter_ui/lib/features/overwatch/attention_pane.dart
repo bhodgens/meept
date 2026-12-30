@@ -2,43 +2,63 @@
 ///
 /// Mirrors the mockup's right pane (sketches/mission-control/mission-
 /// commander/index.html, `renderInbox`): header 'attention' + open/journaled
-/// count, one card per OW-C2 item (kind tag, ref line, age, question,
-/// why-line, recommendation/trade-off line, A/B option rows, evidence refs),
-/// journaled strips for items resolved this session, and an ALL CLEAR state.
+/// count, one card per ask (kind tag, ref line, age, question, why-line,
+/// recommendation/trade-off line, option rows, evidence refs), journaled
+/// strips for items resolved this session, and an ALL CLEAR state.
 ///
-/// Resolve contract (leaf doc F6 / master OW-C2): the option whose label
-/// names the item's `resolve.rpc` verb is the live button — tapping it calls
-/// the frozen `resolveAttention` seam (03), which POSTs that exact rpc with
-/// the item's params and re-polls. The paired option (e.g. task_approval's
-/// "reject" while resolve.rpc is task.approve) has NO client seam to carry a
-/// different rpc (resolveAttention is frozen to item.resolve.rpc), so it
-/// renders DISABLED with a tooltip — never an invented RPC, never a
-/// destructive call the item did not name (review checklist pin).
+/// ONE QUEUE, THREE ORIGINS (combined attention): the cards come from the
+/// merged `combinedAttentionProvider` — daemon OW-C2 feed items plus pending
+/// memory claims plus pending reflection proposals, ordered newest-first
+/// (see attention_combined_provider.dart for the merge contract). Each row
+/// carries its origin, and resolve routes on it: feed rows call the frozen
+/// `resolveAttention` seam whose rpc the item/option named; memory rows call
+/// the review panel's own `promoteClaim`/`rejectClaim`; reflection rows call
+/// the reflection panel's own `applyReflectionProposal`/
+/// `skipReflectionProposal`. A source that offers only an accept path renders
+/// only accept — no card ever invents a verb its feature does not call.
 ///
-/// Drift rule: exactly ONE `ref.watch(attentionProvider)` site in this file
-/// (the same project-filtered list leaf 04's asks badges count). Stale /
-/// loading treatments mirror board_view.dart (banner keeps last data;
-/// spinner, not shimmer). Theme getters only — the no-hex gate test scans
-/// this file. All UI text lowercase per repo convention.
+/// Resolve contract (leaf doc F6 / master OW-C2): for feed items the option
+/// whose label names the item's `resolve.rpc` verb is the live button —
+/// tapping it calls the frozen `resolveAttention` seam (03), which POSTs that
+/// exact rpc with the item's params and re-polls. The paired option (e.g.
+/// task_approval's "reject" while resolve.rpc is task.approve) has NO client
+/// seam to carry a different rpc (resolveAttention is frozen to
+/// item.resolve.rpc), so it renders DISABLED with a tooltip — never an
+/// invented RPC, never a destructive call the item did not name (review
+/// checklist pin). [resolveForOption] supplies an option-level envelope when
+/// the feed names one.
+///
+/// Drift rule: exactly ONE `ref.watch(combinedAttentionProvider)` site in this
+/// file — that provider is itself the single `attentionProvider` watch site
+/// for the pane (the same project-filtered list leaf 04's asks badges count).
+/// The pane never watches `attentionProvider` or the side sources directly:
+/// one watch, one count path. Stale / loading treatments mirror
+/// board_view.dart (banner keeps last data; spinner, not shimmer). Theme
+/// getters only — the no-hex gate test scans this file. All UI text lowercase
+/// per repo convention.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' as intl;
 
+import '../../providers/providers.dart' show sdkClientProvider;
 import '../../theme/typography.dart';
+import 'attention_combined_provider.dart';
 import 'overwatch_models.dart';
 import 'overwatch_provider.dart';
 import 'overwatch_theme.dart';
 
-/// One item resolved this session (journaled strip data; local only — the
-/// daemon's re-poll is what actually drops it from the feed).
+/// One row resolved this session (journaled strip data; local only — the
+/// daemon's re-poll (feed) or the side-source reload is what actually drops
+/// it from the queue).
 class _JournalEntry {
-  final AttentionItem item;
+  final String rowId;
+  final String title;
   final String optionKey;
   final DateTime at;
 
-  const _JournalEntry(this.item, this.optionKey, this.at);
+  const _JournalEntry(this.rowId, this.title, this.optionKey, this.at);
 }
 
 /// Attention queue pane. FROZEN class name — leaf 07 composes it into the
@@ -52,13 +72,14 @@ class AttentionPane extends ConsumerStatefulWidget {
 }
 
 class _AttentionPaneState extends ConsumerState<AttentionPane> {
-  /// itemId -> journaled strip (resolved-this-session list, mockup 'M journaled').
+  /// rowId -> journaled strip (resolved-this-session list, mockup 'M
+  /// journaled'). Keys all three origins through [AttentionRow.id].
   final Map<String, _JournalEntry> _journaled = {};
 
-  /// Items with a resolve POST in flight (per-card spinner, T2).
+  /// Rows with a resolve POST in flight (per-card spinner, T2).
   final Set<String> _resolving = {};
 
-  /// itemId -> inline resolve failure message (T3: card stays, error shows).
+  /// rowId -> inline resolve failure message (T3: card stays, error shows).
   final Map<String, String> _resolveErrors = {};
 
   /// Last evidence-jump status line (#289): null hides the line; an
@@ -74,19 +95,26 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
 
   @override
   Widget build(BuildContext context) {
-    // Single attentionProvider watch site (drift rule): the project-scoped
-    // list leaf 04's asks badges also count — never a second query path.
-    final items = ref.watch(attentionProvider);
+    // SINGLE watch site (drift rule): the merged three-origin queue. The
+    // combined provider owns the one attentionProvider watch for this pane.
+    final combined = ref.watch(combinedAttentionProvider);
     // overwatchProvider feeds the stale banner + first-load spinner, same
     // treatment as board_view.dart.
     final state = ref.watch(overwatchProvider);
     ref.listen(overwatchProvider, (_, next) {
-      if (!next.stale && next.error == null && _lastGoodAt == null) {
-        setState(() => _lastGoodAt = DateTime.now());
-      }
+      if (next.isLoading || next.stale || next.error != null) return;
+      // A poll can land after the pane went away (tab closed, test teardown):
+      // touching ref then would throw out of a disposed element.
+      if (!mounted) return;
+      if (_lastGoodAt == null) setState(() => _lastGoodAt = DateTime.now());
+      // Side sources ride the board cadence: one load per fully-successful
+      // poll (two extra requests per 15s tick; see the provider doc). Kicked
+      // here, not from build — a request started in a build would spin a
+      // fake-async widget test's clock forever.
+      ref.read(attentionSourcesProvider.notifier).load();
     });
 
-    final open = _sortedOpen(items);
+    final open = _open(combined.rows);
 
     return Container(
       key: const ValueKey('overwatch-attention-pane'),
@@ -95,7 +123,8 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (state.stale && state.error != null) _staleBanner(state),
-          _header(open.length),
+          _header(open),
+          _sourceNotes(combined),
           Expanded(
             child: state.isLoading && open.isEmpty && _journaled.isEmpty
                 ? _loading()
@@ -108,21 +137,12 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     );
   }
 
-  // ---------- sorting (leaf doc item 5) ----------
+  // ---------- the open list ----------
 
-  /// Oldest ask first; blocked-kind (read-only) items sink to the end.
-  List<AttentionItem> _sortedOpen(List<AttentionItem> items) {
-    final visible = items.where((a) => !_journaled.containsKey(a.id)).toList();
-    visible.sort((a, b) {
-      final ab = a.kind == 'blocked' ? 1 : 0;
-      final bb = b.kind == 'blocked' ? 1 : 0;
-      if (ab != bb) return ab.compareTo(bb);
-      final byAge = b.ageSecs.compareTo(a.ageSecs);
-      if (byAge != 0) return byAge;
-      return a.id.compareTo(b.id);
-    });
-    return visible;
-  }
+  /// Journaled rows are hidden (they live in the strip list instead); order
+  /// already came from the merge (attention_combined_provider.dart).
+  List<AttentionRow> _open(List<AttentionRow> rows) =>
+      rows.where((r) => !_journaled.containsKey(r.id)).toList(growable: false);
 
   // ---------- header / states (mirror board_view.dart treatments) ----------
 
@@ -143,7 +163,20 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     );
   }
 
-  Widget _header(int openCount) {
+  Widget _header(List<AttentionRow> open) {
+    final memory = open.where((r) => r.origin == AttentionOrigin.memory).length;
+    final reflection = open
+        .where((r) => r.origin == AttentionOrigin.reflection)
+        .length;
+    // Mockup: '<b>N</b> open · M journaled' / 'queue drained', extended with
+    // the origin split (only the origins that actually hold open asks, so an
+    // all-feed queue reads exactly as before).
+    final counts = <String>[
+      if (open.isNotEmpty) '${open.length} open',
+      if (open.isNotEmpty) '${_journaled.length} journaled',
+      if (memory > 0) '$memory memory',
+      if (reflection > 0) '$reflection reflection',
+    ];
     return Container(
       key: const ValueKey('overwatch-attention-header'),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
@@ -161,16 +194,40 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
           ),
           const Spacer(),
           Text(
-            // Mockup: '<b>N</b> open · M journaled' / 'queue drained'.
-            openCount > 0
-                ? '$openCount open · ${_journaled.length} journaled'
-                : 'queue drained',
+            open.isEmpty ? 'queue drained' : counts.join(' · '),
             key: const ValueKey('overwatch-attention-count'),
             style: CyberpunkTypography.bodySmall.copyWith(
               color: OverwatchColors.textMuted,
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Names a side source that could not be read (or one still loading) —
+  /// a broken memory/reflection leg must never read as "nothing pending".
+  Widget _sourceNotes(CombinedAttention combined) {
+    final notes = <String>[
+      if (combined.memoryError != null)
+        'memory unavailable: ${combined.memoryError}'.toLowerCase(),
+      if (combined.reflectionError != null)
+        'reflection unavailable: ${combined.reflectionError}'.toLowerCase(),
+      if (combined.memoryError == null && combined.memoryLoading)
+        'memory queue loading',
+      if (combined.reflectionError == null && combined.reflectionLoading)
+        'reflection queue loading',
+    ];
+    if (notes.isEmpty) return const SizedBox.shrink();
+    return Container(
+      key: const ValueKey('overwatch-attention-source-notes'),
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+      child: Text(
+        notes.join(' · '),
+        style: CyberpunkTypography.bodySmall.copyWith(
+          fontSize: 10,
+          color: OverwatchColors.textMuted,
+        ),
       ),
     );
   }
@@ -227,11 +284,11 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     );
   }
 
-  Widget _inbox(List<AttentionItem> open) {
+  Widget _inbox(List<AttentionRow> open) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
       children: [
-        for (final item in open) _card(item),
+        for (final row in open) _card(row),
         for (final entry in _journaled.values) _journaledStrip(entry),
       ],
     );
@@ -239,9 +296,10 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
 
   // ---------- decision card (mockup .acard anatomy) ----------
 
-  Widget _card(AttentionItem item) {
+  Widget _card(AttentionRow row) {
+    final feed = row.feed;
     return Container(
-      key: ValueKey('overwatch-attention-card-${item.id}'),
+      key: ValueKey('overwatch-attention-card-${row.id}'),
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
@@ -253,11 +311,11 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          _cardTopRow(item),
+          _cardTopRow(row),
           const SizedBox(height: 8),
           // question (bold-ish, primary)
           Text(
-            item.question,
+            row.title,
             style: CyberpunkTypography.bodyMedium.copyWith(
               color: OverwatchColors.textPrimary,
             ),
@@ -265,7 +323,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
           const SizedBox(height: 8),
           // why-now block (mockup .awhy: left rule + dim text)
           Container(
-            key: ValueKey('overwatch-attention-why-${item.id}'),
+            key: ValueKey('overwatch-attention-why-${row.id}'),
             padding: const EdgeInsets.only(left: 10),
             decoration: BoxDecoration(
               border: Border(
@@ -273,7 +331,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
               ),
             ),
             child: Text(
-              'why: ${item.why}',
+              'why: ${row.why}',
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: OverwatchColors.textMuted,
               ),
@@ -282,36 +340,71 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
           const SizedBox(height: 10),
           // trade-off / recommendation line (OW-C2 carries the rationale
           // here; per-option pro/con text is mockup-only — see report).
-          if (item.recommendation != null) _recLine(item),
+          if (feed?.recommendation != null) _recLine(feed!),
           const SizedBox(height: 10),
-          // options: A/B rows with key chip, label, REC marker.
-          if (_resolving.contains(item.id))
-            _pendingRow(item)
+          if (_resolving.contains(row.id))
+            _pendingRow(row.id)
+          else if (feed != null)
+            // feed rows: the frozen option rule decides each button.
+            for (final opt in feed.options) _optionRow(row, opt)
           else
-            for (final opt in item.options) _optionRow(item, opt),
+            // side-source rows: exactly the verbs that feature already calls.
+            for (final verb in row.verbs) _verbRow(row, verb),
+          // propose-only targets: applying writes nothing, so say it before
+          // the operator presses anything.
+          if (row.proposal?.isProposeOnly == true) ...[
+            const SizedBox(height: 6),
+            Text(
+              'propose-only target - apply queues the proposal but the file '
+                      'is written by hand'
+                  .toLowerCase(),
+              key: ValueKey('overwatch-propose-only-${row.id}'),
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 10,
+                color: OverwatchColors.textMuted,
+              ),
+            ),
+          ],
           // inline resolve error (T3: card stays, failure named).
-          if (_resolveErrors.containsKey(item.id)) ...[
+          if (_resolveErrors.containsKey(row.id)) ...[
             const SizedBox(height: 8),
             Text(
-              _resolveErrors[item.id]!,
-              key: ValueKey('overwatch-resolve-error-${item.id}'),
+              _resolveErrors[row.id]!,
+              key: ValueKey('overwatch-resolve-error-${row.id}'),
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: OverwatchColors.error,
               ),
             ),
           ],
-          if (item.evidence.isNotEmpty) ...[
+          if (feed != null && feed.evidence.isNotEmpty) ...[
             const SizedBox(height: 10),
-            _evidenceRow(item),
+            _evidenceRow(feed),
           ],
         ],
       ),
     );
   }
 
-  Widget _cardTopRow(AttentionItem item) {
+  Widget _cardTopRow(AttentionRow row) {
     return Row(
       children: [
+        // origin tag: which surface this ask came from (resolve routes on it)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+          decoration: BoxDecoration(
+            border: Border.all(color: OverwatchColors.border),
+            borderRadius: BorderRadius.circular(2),
+          ),
+          child: Text(
+            row.origin.label,
+            key: ValueKey('overwatch-attention-origin-${row.id}'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: OverwatchColors.textMuted,
+              letterSpacing: 1,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
         // kind tag (mockup .akind: amber outline chip)
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -320,7 +413,8 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
             borderRadius: BorderRadius.circular(2),
           ),
           child: Text(
-            item.kind.replaceAll('_', ' ').toLowerCase(),
+            row.kindLabel,
+            key: ValueKey('overwatch-attention-kind-${row.id}'),
             style: CyberpunkTypography.bodySmall.copyWith(
               color: OverwatchColors.attention,
               letterSpacing: 1,
@@ -330,8 +424,8 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            _refLine(item),
-            key: ValueKey('overwatch-attention-ref-${item.id}'),
+            row.ref,
+            key: ValueKey('overwatch-attention-ref-${row.id}'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: CyberpunkTypography.bodySmall.copyWith(
@@ -341,24 +435,16 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
         ),
         const SizedBox(width: 8),
         Text(
-          // age recomputed from the feed each poll (leaf doc item 2).
-          _formatAge(item.ageSecs),
-          key: ValueKey('overwatch-attention-age-${item.id}'),
+          // age recomputed from the feed each poll (leaf doc item 2); rows
+          // whose source carries no timestamp say so instead of inventing one.
+          row.ageSecs == null ? 'no timestamp' : _formatAge(row.ageSecs!),
+          key: ValueKey('overwatch-attention-age-${row.id}'),
           style: CyberpunkTypography.bodySmall.copyWith(
             color: OverwatchColors.attention,
           ),
         ),
       ],
     );
-  }
-
-  static String _refLine(AttentionItem item) {
-    final parts = <String>[
-      if (item.goalId.isNotEmpty) item.goalId,
-      if (item.taskId.isNotEmpty) item.taskId,
-      if (item.stepId.isNotEmpty) item.stepId,
-    ];
-    return 'ref ${parts.isEmpty ? item.projectId : parts.join(' · ')}';
   }
 
   /// '8m 15s' style per leaf doc; sub-minute reads plain seconds, over an
@@ -402,19 +488,20 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     );
   }
 
-  // ---------- option rows / resolve seam ----------
+  // ---------- option rows / resolve seams ----------
 
-  /// Resolve seam for an option — the shared [resolveForOption] rule (leaf-07
-  /// option-level wiring: an option carrying its OWN resolve envelope, e.g.
-  /// task_approval B -> task.reject, is live and dispatches THAT rpc). A null
-  /// answer means the option names no server action and renders disabled with
-  /// the tooltip below.
+  /// Resolve seam for a feed option — the shared [resolveForOption] rule
+  /// (leaf-07 option-level wiring: an option carrying its OWN resolve
+  /// envelope, e.g. task_approval B -> task.reject, is live and dispatches
+  /// THAT rpc). A null answer means the option names no server action and
+  /// renders disabled with the tooltip below.
   static AttentionResolve? _optionResolve(
     AttentionItem item,
     AttentionOption opt,
   ) => resolveForOption(item, opt);
 
-  Widget _optionRow(AttentionItem item, AttentionOption opt) {
+  Widget _optionRow(AttentionRow row, AttentionOption opt) {
+    final item = row.feed!;
     // Leaf-07 option-level wiring: an option with its own resolve envelope
     // is live and dispatches THAT rpc; otherwise the frozen leaf-06
     // item-level rule decides (option B of task_approval used to render
@@ -431,8 +518,8 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     return Tooltip(
       message: tooltip.toLowerCase(),
       child: OutlinedButton(
-        key: ValueKey('overwatch-option-${item.id}-${opt.key}'),
-        onPressed: live ? () => _resolve(item, opt, resolve) : null,
+        key: ValueKey('overwatch-option-${row.id}-${opt.key}'),
+        onPressed: live ? () => _resolveFeed(row, opt, resolve) : null,
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           alignment: Alignment.centerLeft,
@@ -479,7 +566,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
                     Text(
                       opt.rationale,
                       key: ValueKey(
-                        'overwatch-option-rationale-${item.id}-${opt.key}',
+                        'overwatch-option-rationale-${row.id}-${opt.key}',
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -505,7 +592,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
                 child: Text(
                   'rec',
                   key: ValueKey(
-                    'overwatch-option-rec-tag-${item.id}-${opt.key}',
+                    'overwatch-option-rec-tag-${row.id}-${opt.key}',
                   ),
                   style: CyberpunkTypography.bodySmall.copyWith(
                     color: OverwatchColors.info,
@@ -519,11 +606,44 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     );
   }
 
-  Widget _pendingRow(AttentionItem item) {
+  /// One action button on a memory/reflection row. Always live: the verb is
+  /// the one that feature's own panel already dispatches.
+  Widget _verbRow(AttentionRow row, AttentionVerb verb) {
+    final destructive = verb.kind == AttentionVerdict.reject;
+    return Tooltip(
+      message: '${verb.label} via ${row.origin.label}',
+      child: OutlinedButton(
+        key: ValueKey('overwatch-option-${row.id}-${verb.label}'),
+        onPressed: () => _resolveVerdict(row, verb),
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          alignment: Alignment.centerLeft,
+          side: BorderSide(color: OverwatchColors.border),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
+        ),
+        child: Row(
+          children: [
+            const SizedBox(width: 22, child: Icon(Icons.bolt, size: 12)),
+            const SizedBox(width: 10),
+            Text(
+              verb.label,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: destructive
+                    ? OverwatchColors.error
+                    : OverwatchColors.textPrimary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pendingRow(String rowId) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
-        key: ValueKey('overwatch-resolve-pending-${item.id}'),
+        key: ValueKey('overwatch-resolve-pending-$rowId'),
         children: [
           SizedBox(
             width: 14,
@@ -545,38 +665,100 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     );
   }
 
-  Future<void> _resolve(
-    AttentionItem item,
+  /// Feed resolve: unchanged leaf-06 seam (`resolveAttention`), keyed by the
+  /// merged row id so the journal/spinner maps stay single-keyed.
+  Future<void> _resolveFeed(
+    AttentionRow row,
     AttentionOption opt,
     AttentionResolve? via,
   ) async {
-    if (_resolving.contains(item.id)) return;
+    if (_resolving.contains(row.id)) return;
     setState(() {
-      _resolving.add(item.id);
-      _resolveErrors.remove(item.id);
+      _resolving.add(row.id);
+      _resolveErrors.remove(row.id);
     });
     final ok = await ref
         .read(overwatchProvider.notifier)
-        .resolveAttention(item, via: via);
+        .resolveAttention(row.feed!, via: via);
     if (!mounted) return;
     setState(() {
-      _resolving.remove(item.id);
+      _resolving.remove(row.id);
       if (ok) {
-        _resolveErrors.remove(item.id);
-        _journaled[item.id] = _JournalEntry(item, opt.key, DateTime.now());
+        _resolveErrors.remove(row.id);
+        _journaled[row.id] = _JournalEntry(
+          row.id,
+          row.title,
+          opt.key.toLowerCase(),
+          DateTime.now(),
+        );
       } else {
         final err = ref.read(overwatchProvider).error;
-        _resolveErrors[item.id] = 'resolve failed: ${err ?? 'rpc error'}'
+        _resolveErrors[row.id] = 'resolve failed: ${err ?? 'rpc error'}'
             .toLowerCase();
       }
     });
+  }
+
+  /// Memory / reflection resolve: the verb that origin's feature owns —
+  /// `promoteClaim`/`rejectClaim` (memory_review_panel.dart) or
+  /// `applyReflectionProposal`/`skipReflectionProposal`
+  /// (reflection_panel.dart). Nothing here invents an RPC, and nothing here
+  /// routes a side-source row through resolveAttention. The side source is
+  /// reloaded after a verdict so the row drops from the same source that
+  /// rendered it.
+  Future<void> _resolveVerdict(AttentionRow row, AttentionVerb verb) async {
+    if (_resolving.contains(row.id) ||
+        row.origin == AttentionOrigin.attention) {
+      return;
+    }
+    setState(() {
+      _resolving.add(row.id);
+      _resolveErrors.remove(row.id);
+    });
+    final client = ref.read(sdkClientProvider);
+    try {
+      switch (row.origin) {
+        case AttentionOrigin.memory:
+          if (verb.kind == AttentionVerdict.accept) {
+            await client.promoteClaim(id: row.sourceId, confirmed: true);
+          } else {
+            await client.rejectClaim(id: row.sourceId, confirmed: true);
+          }
+        case AttentionOrigin.reflection:
+          if (verb.kind == AttentionVerdict.accept) {
+            await client.applyReflectionProposal(row.sourceId);
+          } else {
+            await client.skipReflectionProposal(row.sourceId);
+          }
+        case AttentionOrigin.attention:
+          return;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _resolving.remove(row.id);
+        _resolveErrors[row.id] = 'resolve failed: $e'.toLowerCase();
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _resolving.remove(row.id);
+      _journaled[row.id] = _JournalEntry(
+        row.id,
+        row.title,
+        verb.label,
+        DateTime.now(),
+      );
+    });
+    await ref.read(attentionSourcesProvider.notifier).load();
   }
 
   Widget _journaledStrip(_JournalEntry entry) {
     // Mockup .aresolved: green-rule strip, question + 'journaled: option X'
     // + age.
     return Container(
-      key: ValueKey('overwatch-journaled-${entry.item.id}'),
+      key: ValueKey('overwatch-journaled-${entry.rowId}'),
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -590,7 +772,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              entry.item.question,
+              entry.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: CyberpunkTypography.bodySmall.copyWith(

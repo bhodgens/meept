@@ -11,21 +11,39 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:meept_ui/features/overwatch/attention_combined_provider.dart';
 import 'package:meept_ui/features/overwatch/attention_pane.dart';
 import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
 import 'package:meept_ui/providers/providers.dart' show sdkClientProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 
 class _AttentionAdapter implements HttpClientAdapter {
-  _AttentionAdapter({this.failResolve = false, this.attentionItems});
+  _AttentionAdapter({
+    this.failResolve = false,
+    this.attentionItems,
+    this.claims = const [],
+    this.proposals = const [],
+  });
 
   final bool failResolve;
   final List<Map<String, dynamic>>? attentionItems;
+
+  /// Pending memory claims served by the `memory.reviewQueue` bus call the
+  /// combined attention queue makes (default empty: the feed-only fixtures
+  /// below stay valid).
+  final List<Map<String, dynamic>> claims;
+
+  /// Pending reflection proposals served by `/api/v1/reflection/proposals`.
+  final List<Map<String, dynamic>> proposals;
 
   Completer<void>? park;
 
   /// Bus-call payloads the pane POSTed, in tap order.
   final List<Map<String, dynamic>> resolves = [];
+
+  /// Every other POST path the pane issued (memory claim verdicts,
+  /// reflection apply/skip) — the combined queue's side-source seams.
+  final List<String> posts = [];
 
   static final Map<String, List<String>> _jsonHeaders = {
     Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -41,6 +59,18 @@ class _AttentionAdapter implements HttpClientAdapter {
     if (park != null) await park!.future;
     if (options.method == 'POST' && path == '/api/v1/bus/call') {
       final data = options.data;
+      if (data is Map<String, dynamic> &&
+          data['method'] == 'memory.reviewQueue') {
+        // Read-only queue call behind the combined attention pane; never a
+        // resolve, so it must not land in [resolves].
+        return ResponseBody.fromString(
+          jsonEncode({
+            'result': {'auto_claims': claims, 'total': claims.length},
+          }),
+          200,
+          headers: _jsonHeaders,
+        );
+      }
       if (data is Map<String, dynamic>) resolves.add(data);
       if (failResolve) {
         throw DioException(
@@ -53,6 +83,11 @@ class _AttentionAdapter implements HttpClientAdapter {
         200,
         headers: _jsonHeaders,
       );
+    }
+    if (options.method == 'POST') {
+      // Side-source verdicts (claim promote/reject, proposal apply/skip).
+      posts.add(path);
+      return ResponseBody.fromString('{}', 200, headers: _jsonHeaders);
     }
     final body = _body(path);
     if (body == null) {
@@ -67,6 +102,9 @@ class _AttentionAdapter implements HttpClientAdapter {
 
   Map<String, dynamic>? _body(String path) {
     switch (path) {
+      case '/api/v1/reflection/proposals':
+        return {'proposals': proposals};
+
       case '/api/v1/projects':
         return {
           'projects': [
@@ -168,6 +206,29 @@ class _AttentionAdapter implements HttpClientAdapter {
     'resolve': {'rpc': '', 'params': <String, dynamic>{}},
   };
 
+  /// Pending memory claim — `memory.reviewQueue` auto_claims[] shape.
+  static Map<String, dynamic> claim(String id, DateTime createdAt) => {
+    'id': id,
+    'content': 'user prefers table tests over mocks ($id)',
+    'type': 'preference',
+    'category': 'testing',
+    'metadata': {'status': 'auto', 'confidence': 0.82},
+    'created_at': createdAt.toUtc().toIso8601String(),
+  };
+
+  /// Pending reflection proposal — `/api/v1/reflection/proposals` shape.
+  static Map<String, dynamic> proposal(String id, DateTime createdAt) => {
+    'id': id,
+    'type': 'skill_create',
+    'target': '.meept/skills/retry-ladder/SKILL.md',
+    'change': '# retry ladder',
+    'justification': 'the same retry bug recurred three times this week',
+    'confidence': 0.7,
+    'source': 'turn:s1',
+    'status': 'pending',
+    'created_at': createdAt.toUtc().toIso8601String(),
+  };
+
   @override
   void close({bool force = false}) {}
 }
@@ -199,9 +260,14 @@ Future<ProviderContainer> _pumpPane(
 }
 
 /// Poll once through the real notifier (runAsync: the fake adapter's Dio
-/// futures are REAL-async — see the board test's same-idiom note).
+/// futures are REAL-async — see the board test's same-idiom note). The poll's
+/// success also kicks the combined queue's side-source load (claims +
+/// reflection proposals), so drain that in the same real-async window.
 Future<void> _refresh(WidgetTester tester, ProviderContainer c) async {
-  await tester.runAsync(() => c.read(overwatchProvider.notifier).refresh());
+  await tester.runAsync(() async {
+    await c.read(overwatchProvider.notifier).refresh();
+    await c.read(attentionSourcesProvider.notifier).load();
+  });
   await tester.pump();
 }
 
@@ -279,7 +345,9 @@ void main() {
       expect(find.text('3 open · 0 journaled'), findsOneWidget);
     });
 
-    testWidgets('oldest first, blocked kind sinks last', (tester) async {
+    testWidgets('newest first, read-only blocked kind sinks last', (
+      tester,
+    ) async {
       final adapter = _AttentionAdapter();
       final container = await _pumpPane(tester, adapter);
       await _refresh(tester, container);
@@ -299,9 +367,11 @@ void main() {
           .toList();
       expect(cards.length, 3);
       expect(cards.last, 'overwatch-attention-card-att:blocked:c');
-      // remaining two ordered oldest-first (2460s before 480s).
-      expect(cards[0], 'overwatch-attention-card-att:budget:b');
-      expect(cards[1], 'overwatch-attention-card-att:task_approval:a');
+      // remaining two ordered NEWEST-first (480s before 2460s) — the combined
+      // queue's one ordering rule (attention_combined_provider.dart); leaf 06
+      // used to sort oldest-first on the feed alone.
+      expect(cards[0], 'overwatch-attention-card-att:task_approval:a');
+      expect(cards[1], 'overwatch-attention-card-att:budget:b');
     });
 
     testWidgets('read-only blocked card renders both options disabled', (
@@ -484,6 +554,177 @@ void main() {
       expect(
         find.byKey(const ValueKey('overwatch-attention-loading')),
         findsNothing,
+      );
+      // The landed poll kicks the side-source load in this fake zone; advance
+      // the clock so its dio legs settle instead of leaving timers at
+      // teardown.
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+    });
+  });
+
+  group('combined queue: memory + reflection (one list)', () {
+    testWidgets('claims and proposals join the feed, newest first, with '
+        'origin chips and their own verbs', (tester) async {
+      final now = DateTime.now();
+      final adapter = _AttentionAdapter(
+        claims: [
+          _AttentionAdapter.claim(
+            'mc1',
+            now.subtract(const Duration(minutes: 2)),
+          ),
+        ],
+        proposals: [
+          _AttentionAdapter.proposal(
+            'rp1',
+            now.subtract(const Duration(minutes: 5)),
+          ),
+        ],
+      );
+      final container = await _pumpPane(tester, adapter);
+      await _refresh(tester, container);
+
+      // Every origin renders through the same card anatomy.
+      expect(
+        find.byKey(const ValueKey('overwatch-attention-card-memory:mc1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('overwatch-attention-card-reflection:rp1')),
+        findsOneWidget,
+      );
+      // Origin chip + the source's own kind chip on each side-source card.
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(
+                const ValueKey('overwatch-attention-origin-memory:mc1'),
+              ),
+            )
+            .data,
+        'memory',
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('overwatch-attention-kind-memory:mc1')),
+            )
+            .data,
+        'memory claim',
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(
+                const ValueKey('overwatch-attention-origin-reflection:rp1'),
+              ),
+            )
+            .data,
+        'reflection',
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(
+                const ValueKey('overwatch-attention-kind-reflection:rp1'),
+              ),
+            )
+            .data,
+        'reflection skill create',
+      );
+      // One ordered list: claim (2m) -> proposal (5m) -> feed a (8m) ->
+      // feed b (41m) -> blocked c read-only last (2h).
+      final cards = tester
+          .widgetList<Container>(
+            find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  (w.key as ValueKey<String>?)?.value.startsWith(
+                        'overwatch-attention-card-',
+                      ) ==
+                      true,
+            ),
+          )
+          .map((w) => (w.key as ValueKey<String>).value)
+          .toList();
+      expect(cards, [
+        'overwatch-attention-card-memory:mc1',
+        'overwatch-attention-card-reflection:rp1',
+        'overwatch-attention-card-att:task_approval:a',
+        'overwatch-attention-card-att:budget:b',
+        'overwatch-attention-card-att:blocked:c',
+      ]);
+      // Header: total open split by origin.
+      expect(
+        find.text('5 open · 0 journaled · 1 memory · 1 reflection'),
+        findsOneWidget,
+      );
+      // Only the verbs each feature owns — no invented promote/reject pair.
+      expect(
+        find.byKey(const ValueKey('overwatch-option-memory:mc1-promote')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('overwatch-option-memory:mc1-reject')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('overwatch-option-reflection:rp1-apply')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('overwatch-option-reflection:rp1-skip')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a reflection proposal resolves through the reflection verb, '
+        'never through resolveAttention', (tester) async {
+      final adapter = _AttentionAdapter(
+        proposals: [
+          _AttentionAdapter.proposal(
+            'rp1',
+            DateTime.now().subtract(const Duration(minutes: 5)),
+          ),
+        ],
+      );
+      final container = await _pumpPane(tester, adapter);
+      await _refresh(tester, container);
+
+      await _pressOption(tester, 'overwatch-option-reflection:rp1-apply');
+      await _drain(tester, () async {});
+
+      // The reflection seam, not the attention bus call.
+      expect(adapter.posts, ['/api/v1/reflection/proposals/rp1/apply']);
+      expect(adapter.resolves, isEmpty);
+      expect(
+        find.byKey(const ValueKey('overwatch-journaled-reflection:rp1')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('journaled: option apply'), findsOneWidget);
+    });
+
+    testWidgets('a memory claim resolves through the review verbs, never '
+        'through resolveAttention', (tester) async {
+      final adapter = _AttentionAdapter(
+        claims: [
+          _AttentionAdapter.claim(
+            'mc1',
+            DateTime.now().subtract(const Duration(minutes: 2)),
+          ),
+        ],
+      );
+      final container = await _pumpPane(tester, adapter);
+      await _refresh(tester, container);
+
+      await _pressOption(tester, 'overwatch-option-memory:mc1-reject');
+      await _drain(tester, () async {});
+
+      expect(adapter.posts, ['/api/v1/memory/claims/mc1/reject']);
+      expect(adapter.resolves, isEmpty);
+      expect(
+        find.byKey(const ValueKey('overwatch-journaled-memory:mc1')),
+        findsOneWidget,
       );
     });
   });
