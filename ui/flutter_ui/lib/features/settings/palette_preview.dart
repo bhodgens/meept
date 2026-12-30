@@ -9,6 +9,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../theme/colors.dart';
 import 'palette_editor_dialog.dart' show kPreviewElementRoles;
 
 /// Stateless miniature shell preview. [colors] maps every palette role to
@@ -26,7 +27,7 @@ class PalettePreview extends StatelessWidget {
   final ValueChanged<String> onSelect;
   final String? selectedRole;
 
-  Color _c(String role) => colors[role] ?? const Color(0xFF000000);
+  Color _c(String role) => colors[role] ?? CyberpunkColors.active.background;
 
   Widget _el(String id, Widget child) {
     final roles = kPreviewElementRoles[id]!;

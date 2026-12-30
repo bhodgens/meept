@@ -54,7 +54,8 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
   @override
   void initState() {
     super.initState();
-    final seed = parseHexColor(widget.initialHex) ?? const Color(0xFF000000);
+    final seed =
+        parseHexColor(widget.initialHex) ?? CyberpunkColors.active.background;
     _hsv = HSVColor.fromColor(seed);
     _hexController = TextEditingController(text: formatHexColor(seed));
   }

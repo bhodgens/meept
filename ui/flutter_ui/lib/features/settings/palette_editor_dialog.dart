@@ -132,7 +132,9 @@ class _PaletteEditorDialogState extends State<_PaletteEditorDialog> {
 
   Map<String, Color> get _previewColors => {
     for (final role in kPaletteRoles)
-      role: parseHexColor(_values[role] ?? '') ?? const Color(0xFF000000),
+      role:
+          parseHexColor(_values[role] ?? '') ??
+          CyberpunkColors.active.background,
   };
 
   void _selectRole(String role, {bool scroll = true}) {
@@ -386,7 +388,7 @@ class _PaletteEditorDialogState extends State<_PaletteEditorDialog> {
   Widget _rowFor(String role, AppPalette p) {
     final value = _values[role] ?? '';
     final valid = _hexRe.hasMatch(value);
-    final color = parseHexColor(value) ?? const Color(0xFF000000);
+    final color = parseHexColor(value) ?? CyberpunkColors.active.background;
     final dirty =
         valid && value.toUpperCase() != (_base[role] ?? '').toUpperCase();
     final selected = _selectedRole == role;
