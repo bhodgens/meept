@@ -5,6 +5,7 @@ import '../../models/api_models.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
+import '../../services/sdk_client.dart' show SdkApiException;
 import '../../widgets/error_banner.dart';
 import '../../widgets/tool_panel_shell.dart';
 
@@ -20,6 +21,13 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
   List<CalendarEvent> _events = [];
   bool _isLoading = false;
   String? _error;
+
+  /// The daemon answered 503 "calendar service not available", i.e. it booted
+  /// with `calendar.enabled = false`. That is a configuration state, not a
+  /// failure: nothing is busy and nothing is broken, so the panel explains
+  /// how to switch the feature on instead of showing an error banner (whose
+  /// retry button could never succeed).
+  bool _notConfigured = false;
 
   @override
   void initState() {
@@ -43,12 +51,17 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
           // Clear stale error on successful retry so the error banner
           // does not persist after the issue is resolved.
           _error = null;
+          _notConfigured = false;
         });
       }
     } catch (e) {
       if (mounted) {
+        // A switched-off feature is not an error: the client tags it with a
+        // typed marker so the panel never has to match the server's wording.
+        final unavailable = e is SdkApiException && e.isServiceUnavailable;
         setState(() {
-          _error = e.toString();
+          _notConfigured = unavailable;
+          _error = unavailable ? null : e.toString();
           _isLoading = false;
         });
       }
@@ -87,14 +100,23 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
         );
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('failed to create event: $e'),
-            backgroundColor: CyberpunkColors.redAlert,
-          ),
-        );
+      if (!mounted) return;
+      // A write failed because the feature is switched off: flip to the
+      // not-configured state rather than a snackbar about a write failure the
+      // operator cannot retry into success.
+      if (e is SdkApiException && e.isServiceUnavailable) {
+        setState(() {
+          _notConfigured = true;
+          _error = null;
+        });
+        return;
       }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('failed to create event: $e'),
+          backgroundColor: CyberpunkColors.redAlert,
+        ),
+      );
     }
   }
 
@@ -106,23 +128,73 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
         title: 'calendar',
         icon: Icons.calendar_today,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.add, size: 18),
-            onPressed: _showCreateEventDialog,
-            tooltip: 'create event',
-          ),
-          IconButton(
-            icon: const Icon(Icons.refresh, size: 16),
-            onPressed: _loadEvents,
-            tooltip: 'refresh',
-          ),
+          // While the feature is switched off every one of these would answer
+          // the same 503 again, so the not-configured state offers none of
+          // them (no retry that cannot succeed, no create dialog that cannot
+          // write).
+          if (!_notConfigured) ...[
+            IconButton(
+              icon: const Icon(Icons.add, size: 18),
+              onPressed: _showCreateEventDialog,
+              tooltip: 'create event',
+            ),
+            IconButton(
+              icon: const Icon(Icons.refresh, size: 16),
+              onPressed: _loadEvents,
+              tooltip: 'refresh',
+            ),
+          ],
         ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_error != null)
               ErrorBanner(message: _error!, onDismiss: _loadEvents),
-            Expanded(child: _buildEventList()),
+            Expanded(
+              child: _notConfigured ? _buildNotConfigured() : _buildEventList(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Explicit "feature is switched off" state.
+  ///
+  /// Rendered when the daemon answers 503 "calendar service not available",
+  /// which happens whenever it booted with `calendar.enabled = false`
+  /// (internal/daemon/components_boot_multagent.go gates the calendar service
+  /// on that key, so every /api/v1/calendar/* route 503s). Deliberately NOT
+  /// an [ErrorBanner]: nothing failed, and the banner's retry affordance
+  /// would loop forever.
+  Widget _buildNotConfigured() {
+    return Center(
+      key: const ValueKey('calendar-not-configured'),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.event_busy, color: CyberpunkColors.midGray, size: 40),
+            const SizedBox(height: 12),
+            Text(
+              'calendar is not configured on this daemon '
+              '(calendar.enabled = false)',
+              textAlign: TextAlign.center,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.lightGray,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'enable it in settings -> config files -> meept.json5, '
+              'then restart the daemon',
+              textAlign: TextAlign.center,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.midGray,
+                fontSize: 10,
+              ),
+            ),
           ],
         ),
       ),

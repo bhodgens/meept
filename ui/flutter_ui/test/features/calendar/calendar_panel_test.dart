@@ -5,6 +5,10 @@
 // small stub SdkApiClient and cover the event list rendering (timed + all-day),
 // the empty state, the daemon-down error banner and its stale-error retry
 // recovery, and the create-event flow including validation and write failure.
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,9 +47,15 @@ class _CalendarSdkClient extends HermeticSdkClient {
   bool failToday = false;
   bool failCreate = false;
 
+  /// When set, [getCalendarTodayRaw] throws this instead of answering: lets a
+  /// test drive a specific failure kind (e.g. the switched-off feature 503).
+  SdkApiException? todayError;
+
   @override
   Future<Map<String, dynamic>> getCalendarTodayRaw() async {
     todayCalls++;
+    final error = todayError;
+    if (error != null) throw error;
     if (failToday) {
       throw SdkApiException(message: 'connection refused', statusCode: 0);
     }
@@ -82,7 +92,7 @@ Future<void> _drainSnackbars(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 400));
 }
 
-Future<void> _pumpPanel(WidgetTester tester, _CalendarSdkClient client) async {
+Future<void> _pumpPanel(WidgetTester tester, SdkApiClient client) async {
   tester.view.physicalSize = const Size(1500, 950);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -222,4 +232,122 @@ void main() {
     );
     await _drainSnackbars(tester);
   });
+
+  // ---------------------------------------------------------------------
+  // Error honesty (2026-12-29): Tools -> Calendar used to answer
+  // 'daemon is busy -- try again in a moment' -- a lie. The daemon answers 503
+  // 'calendar service not available' on every /api/v1/calendar/* route because
+  // `calendar.enabled` is false, so the service was never initialised
+  // (internal/daemon/components_boot_multagent.go gates on it;
+  // internal/comm/http/api_handlers.go 503s each calendar route). That is a
+  // configuration state, not a failure: no error banner, no retry that cannot
+  // succeed, just say the feature is off and where to switch it on.
+  // ---------------------------------------------------------------------
+  testWidgets(
+    'a switched-off calendar renders the not-configured state, no banner, '
+    'no retry',
+    (tester) async {
+      final client = _CalendarSdkClient()
+        ..todayError = SdkApiException(
+          message: 'calendar service not available',
+          statusCode: 503,
+          kind: SdkApiFailureKind.serviceUnavailable,
+          serverMessage: 'calendar service not available',
+        );
+      await _pumpPanel(tester, client);
+
+      expect(client.todayCalls, 1);
+      expect(
+        find.byKey(const ValueKey('calendar-not-configured')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('calendar is not configured on this daemon'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('calendar.enabled = false'), findsOneWidget);
+      expect(
+        find.textContaining('meept.json5'),
+        findsOneWidget,
+        reason: 'the state points at the file that switches the feature on',
+      );
+      expect(find.byType(ErrorBanner), findsNothing);
+      expect(find.textContaining('daemon is busy'), findsNothing);
+      expect(find.textContaining('SdkApiException'), findsNothing);
+      // Neither affordance could do anything but 503 again.
+      expect(find.byTooltip('refresh'), findsNothing);
+      expect(find.byTooltip('create event'), findsNothing);
+      expect(find.text('no events today'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'a genuine 500 still renders the error banner and keeps its retry',
+    (tester) async {
+      final client = _CalendarSdkClient()
+        ..todayError = SdkApiException(
+          message: 'calendar store failed',
+          statusCode: 500,
+        );
+      await _pumpPanel(tester, client);
+
+      expect(find.byType(ErrorBanner), findsOneWidget);
+      expect(find.textContaining('calendar store failed'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('calendar-not-configured')),
+        findsNothing,
+      );
+      expect(find.textContaining('not configured'), findsNothing);
+      expect(find.byTooltip('refresh'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'the real client maps the 503 body to the not-configured state end to end',
+    (tester) async {
+      // No fake exception and no hand-set kind: the real SdkApiClient + retry
+      // interceptor parse the daemon's body, so this pins the typed marker and
+      // the no-retry policy together with the panel state.
+      final adapter = _CalendarOffAdapter();
+      final client = SdkApiClient(host: 'localhost', port: 8081);
+      client.dio.httpClientAdapter = adapter;
+      addTearDown(client.dispose);
+
+      await _pumpPanel(tester, client);
+
+      expect(adapter.calls, 1, reason: 'a permanent 503 is not retried');
+      expect(
+        find.byKey(const ValueKey('calendar-not-configured')),
+        findsOneWidget,
+      );
+      expect(find.byType(ErrorBanner), findsNothing);
+      expect(find.textContaining('daemon is busy'), findsNothing);
+      expect(find.textContaining('calendar.enabled = false'), findsOneWidget);
+    },
+  );
+}
+
+/// Answers every request the way a daemon with `calendar.enabled = false` does:
+/// HTTP 503 `{"error": "calendar service not available"}`, forever.
+class _CalendarOffAdapter implements HttpClientAdapter {
+  int calls = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    calls++;
+    return ResponseBody.fromString(
+      jsonEncode({'error': 'calendar service not available'}),
+      503,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
