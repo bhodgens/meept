@@ -36,6 +36,7 @@ import '../providers/providers.dart'
 import '../services/sdk_client.dart';
 import '../services/websocket_service.dart';
 import '../theme/colors.dart';
+import '../theme/palette_app.dart' show PaletteLiveHost, palettePage;
 import '../theme/typography.dart';
 import '../providers/tool_exit_guard.dart';
 import '../widgets/tool_panel_shell.dart' show ToolPanelShell, exitToolPanel;
@@ -88,6 +89,16 @@ GoRouter buildRouter({String? initialLocation}) {
   return _buildRouter(initialLocation: '/');
 }
 
+/// Every route's content root: rebuilt when the palette variant changes.
+///
+/// A palette swap cannot reach route pages on its own — the router's
+/// `GlobalKey<NavigatorState>` makes the framework re-parent the existing
+/// Navigator element (and the pages it already built) instead of re-inflating
+/// it, so a page's `build()` never re-runs and its `CyberpunkColors.*` reads
+/// stay on the old palette. [PaletteLiveHost] replaces the page subtree on a
+/// variant change, which repaints every descendant, `const` included.
+Widget _live(Widget child) => PaletteLiveHost(child: child);
+
 GoRouter _buildRouter({required String initialLocation}) => GoRouter(
   navigatorKey: rootNavigatorKey,
   initialLocation: initialLocation,
@@ -99,9 +110,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/',
       name: 'chat',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _LayoutShell(section: GuiSection.chat),
-        );
+        return palettePage(child: const _LayoutShell(section: GuiSection.chat));
       },
     ),
     GoRoute(
@@ -117,15 +126,15 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       // 'sessions' entry (chat, key 'c'). `GuiSection` no longer carries a
       // `sessions` member.
       pageBuilder: (context, state) {
-        return const NoTransitionPage(child: _SessionsRedirectShell());
+        return palettePage(child: const _SessionsRedirectShell());
       },
     ),
     GoRoute(
       path: '/tasks',
       name: 'tasks',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _LayoutShell(section: GuiSection.tasks),
+        return palettePage(
+          child: const _LayoutShell(section: GuiSection.tasks),
         );
       },
     ),
@@ -133,8 +142,8 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/plans',
       name: 'plans',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _LayoutShell(section: GuiSection.plans),
+        return palettePage(
+          child: const _LayoutShell(section: GuiSection.plans),
         );
       },
     ),
@@ -142,8 +151,8 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/agents',
       name: 'agents',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _LayoutShell(section: GuiSection.agents),
+        return palettePage(
+          child: const _LayoutShell(section: GuiSection.agents),
         );
       },
     ),
@@ -153,8 +162,8 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/overwatch',
       name: 'overwatch',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _LayoutShell(section: GuiSection.overwatch),
+        return palettePage(
+          child: const _LayoutShell(section: GuiSection.overwatch),
         );
       },
     ),
@@ -162,8 +171,8 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/activity',
       name: 'activity',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _SettingsSemanticsShield(
+        return palettePage(
+          child: const _SettingsSemanticsShield(
             child: GuiShell(
               section: GuiSection.chat,
               body: ActivityTab(),
@@ -180,8 +189,8 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/intake',
       name: 'intake',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _SettingsSemanticsShield(
+        return palettePage(
+          child: const _SettingsSemanticsShield(
             child: GuiShell(
               section: GuiSection.chat,
               body: IntakeTab(),
@@ -199,8 +208,8 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/kanban',
       name: 'kanban',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _SettingsSemanticsShield(
+        return palettePage(
+          child: const _SettingsSemanticsShield(
             child: GuiShell(
               section: GuiSection.chat,
               body: KanbanTab(),
@@ -216,8 +225,8 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/queue',
       name: 'queue',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _LayoutShell(section: GuiSection.queue),
+        return palettePage(
+          child: const _LayoutShell(section: GuiSection.queue),
         );
       },
     ),
@@ -225,8 +234,8 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/automations',
       name: 'automations',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _LayoutShell(section: GuiSection.automations),
+        return palettePage(
+          child: const _LayoutShell(section: GuiSection.automations),
         );
       },
     ),
@@ -253,7 +262,8 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
           reverseTransitionDuration: const Duration(milliseconds: 120),
           transitionsBuilder: (context, animation, secondaryAnimation, child) =>
               FadeTransition(opacity: animation, child: child),
-          child: const _SettingsModal(),
+          // Page content root: rebuilt when the palette variant changes.
+          child: const PaletteLiveHost(child: _SettingsModal()),
         );
       },
       onExit: guardRouteExit,
@@ -269,11 +279,13 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
         final job = state.extra;
         // extra missing (deep-link/refresh) -> an empty view; the page's
         // own detail fetch fills it against the id.
-        return _SettingsSemanticsShield(
-          child: AutomationDetailPage(
-            job: job is AutomationJobView
-                ? job
-                : AutomationJobView(id: '', name: '', schedule: ''),
+        return _live(
+          _SettingsSemanticsShield(
+            child: AutomationDetailPage(
+              job: job is AutomationJobView
+                  ? job
+                  : AutomationJobView(id: '', name: '', schedule: ''),
+            ),
           ),
         );
       },
@@ -289,8 +301,8 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools',
       name: 'toolsHub',
       pageBuilder: (context, state) {
-        return const NoTransitionPage(
-          child: _SettingsSemanticsShield(
+        return palettePage(
+          child: const _SettingsSemanticsShield(
             child: GuiShell(
               section: GuiSection.chat,
               body: ToolsHub(),
@@ -311,9 +323,11 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
         // Optional scope passed via `extra` (e.g. SearchScope.sessions from
         // the sessions tree) pre-filters the existing SearchPanel.
         final scope = state.extra;
-        return _SettingsSemanticsShield(
-          child: SearchPanel(
-            initialScope: scope is SearchScope ? scope : SearchScope.all,
+        return _live(
+          _SettingsSemanticsShield(
+            child: SearchPanel(
+              initialScope: scope is SearchScope ? scope : SearchScope.all,
+            ),
           ),
         );
       },
@@ -323,7 +337,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/branches',
       name: 'toolsBranches',
       builder: (context, state) {
-        return const _SettingsSemanticsShield(child: BranchesPanel());
+        return _live(const _SettingsSemanticsShield(child: BranchesPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -331,7 +345,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/skills',
       name: 'toolsSkills',
       builder: (context, state) {
-        return const _SettingsSemanticsShield(child: SkillPanel());
+        return _live(const _SettingsSemanticsShield(child: SkillPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -339,7 +353,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/memory',
       name: 'toolsMemory',
       builder: (context, state) {
-        return const _SettingsSemanticsShield(child: MemoryPanel());
+        return _live(const _SettingsSemanticsShield(child: MemoryPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -350,7 +364,9 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/memory-review',
       name: 'toolsMemoryReview',
       builder: (context, state) {
-        return const _SettingsSemanticsShield(child: MemoryReviewPanel());
+        return _live(
+          const _SettingsSemanticsShield(child: MemoryReviewPanel()),
+        );
       },
       onExit: guardRouteExit,
     ),
@@ -360,7 +376,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/users',
       name: 'toolsUsers',
       builder: (context, state) {
-        return const _SettingsSemanticsShield(child: _UsersToolPanel());
+        return _live(const _SettingsSemanticsShield(child: _UsersToolPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -368,7 +384,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/reflection',
       name: 'toolsReflection',
       builder: (context, state) {
-        return const _SettingsSemanticsShield(child: ReflectionPanel());
+        return _live(const _SettingsSemanticsShield(child: ReflectionPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -376,7 +392,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/changes',
       name: 'toolsChanges',
       builder: (context, state) {
-        return const _SettingsSemanticsShield(child: ChangesPanel());
+        return _live(const _SettingsSemanticsShield(child: ChangesPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -384,7 +400,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/prompts',
       name: 'toolsPrompts',
       builder: (context, state) {
-        return const _SettingsSemanticsShield(child: PromptPanel());
+        return _live(const _SettingsSemanticsShield(child: PromptPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -392,7 +408,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/calendar',
       name: 'toolsCalendar',
       builder: (context, state) {
-        return const _SettingsSemanticsShield(child: CalendarPanel());
+        return _live(const _SettingsSemanticsShield(child: CalendarPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -400,7 +416,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/metrics',
       name: 'toolsMetrics',
       builder: (context, state) {
-        return const _SettingsSemanticsShield(child: MetricsPanel());
+        return _live(const _SettingsSemanticsShield(child: MetricsPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -412,7 +428,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/voice',
       name: 'toolsVoice',
       builder: (context, state) {
-        return const _SettingsSemanticsShield(child: VoicePage());
+        return _live(const _SettingsSemanticsShield(child: VoicePage()));
       },
       onExit: guardRouteExit,
     ),

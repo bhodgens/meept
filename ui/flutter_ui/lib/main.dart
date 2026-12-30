@@ -14,7 +14,7 @@ import 'services/websocket_service.dart';
 import 'services/window_geometry_service.dart';
 import 'services/route_restore.dart';
 import 'theme/app_palette.dart';
-import 'theme/colors.dart';
+import 'theme/palette_app.dart';
 import 'theme/palette_provider.dart';
 import 'theme/user_tokens.dart';
 import 'core/constants.dart';
@@ -71,6 +71,11 @@ void main() async {
   // Resolve the stored ui theme before runApp so the first frame already
   // renders in the saved palette and CyberpunkColors forwards to it.
   initStoredTheme();
+
+  // From here on the static forwarding layer follows themeNameProvider, so a
+  // palette write that goes straight to the provider (not through
+  // activatePaletteName) still repaints the direct `CyberpunkColors.*` reads.
+  bindPaletteToThemeName(appProviderContainer);
 
   // Restore saved window size/position on desktop platforms
   await WindowGeometryService.initialize();
@@ -320,9 +325,10 @@ void initStoredTheme() {
   final stored =
       storage.getUiTheme() ?? _knownLegacyTheme() ?? initialThemeName;
 
-  final palette = AppPalette.forName(stored);
-  initialThemeName = palette.name;
-  CyberpunkColors.setActive(palette);
+  // One activation path: writes the observable static layer and publishes the
+  // initial provider state (themeNameProvider seeds from [initialThemeName],
+  // which still holds the default until this runs).
+  activatePaletteName(stored, setThemeName: (name) => initialThemeName = name);
 }
 
 /// Legacy 'theme' value, only when it already names a known ui variant.
@@ -339,11 +345,12 @@ class CyberpunkApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return MaterialApp.router(
+    // [PaletteApp] owns the palette rebuild rule (keyed MaterialApp); this
+    // widget supplies the app's router and its per-route hosts.
+    return PaletteApp(
       routerConfig: router,
+      navigatorKey: rootNavigatorKey,
       title: 'meept gui client v${AppConstants.appVersion}',
-      debugShowCheckedModeBanner: false,
-      theme: ref.watch(appThemeProvider),
       builder: (context, child) {
         // AcpPermissionDialogHost floats the relay dialog over every route
         // (leaf 05 Contract E); it renders nothing itself and pushes the
