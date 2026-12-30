@@ -1211,13 +1211,10 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     );
   }
 
-  /// Compact-header filter popover (C4): one anchored popup holding status,
-  /// origin and grouping. Outside tap and escape dismiss it (menu route).
-  Future<void> _showFilterPopover(
-    BuildContext anchorContext,
-    WidgetRef ref,
-  ) async {
-    final palette = ref.read(paletteProvider);
+  /// Anchor a popup menu directly beneath the widget whose context is
+  /// [anchorContext] (the shared geometry the filter popover and the `+`
+  /// collection context menu share).
+  RelativeRect _menuPositionBelow(BuildContext anchorContext) {
     var position = const RelativeRect.fromLTRB(0, 0, 0, 0);
     final box = anchorContext.findRenderObject();
     final overlayBox = Overlay.maybeOf(
@@ -1239,9 +1236,19 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         (overlayBox.size.height - bottom).clamp(0.0, overlayBox.size.height),
       );
     }
+    return position;
+  }
+
+  /// Compact-header filter popover (C4): one anchored popup holding status,
+  /// origin and grouping. Outside tap and escape dismiss it (menu route).
+  Future<void> _showFilterPopover(
+    BuildContext anchorContext,
+    WidgetRef ref,
+  ) async {
+    final palette = ref.read(paletteProvider);
     await showMenu<void>(
       context: anchorContext,
-      position: position,
+      position: _menuPositionBelow(anchorContext),
       color: palette.surfaceAlt,
       items: [
         PopupMenuItem<void>(
@@ -1252,6 +1259,64 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         ),
       ],
     );
+  }
+
+  /// Header `+` (owner UI correction 2026-12-29). Sessions lane: new-session
+  /// modal. Collections lane with NO collection picked: the empty
+  /// new-collection dialog directly. Collections lane WITH a picked
+  /// collection: an anchored context menu offering `modify collection`
+  /// (the same dialog prefilled in edit mode) and `new collection` (empty
+  /// create dialog).
+  Future<void> _onHeaderPlus(
+    BuildContext anchorContext,
+    WidgetRef ref, {
+    required bool isCollections,
+  }) async {
+    if (!isCollections) {
+      _requestNewSession(anchorContext, ref);
+      return;
+    }
+    final state = ref.read(sessionProvider);
+    Collection? active;
+    final activeId = state.activeCollectionId;
+    if (activeId != null && activeId.isNotEmpty) {
+      for (final c in state.collections) {
+        if (c.id == activeId) {
+          active = c;
+          break;
+        }
+      }
+    }
+    if (active == null) {
+      unawaited(showNewCollectionDialog(anchorContext));
+      return;
+    }
+    final palette = ref.read(paletteProvider);
+    final choice = await showMenu<String>(
+      context: anchorContext,
+      position: _menuPositionBelow(anchorContext),
+      color: palette.surfaceAlt,
+      items: const [
+        PopupMenuItem<String>(
+          value: 'modify',
+          key: ValueKey('session-collection-menu-modify'),
+          height: 32,
+          child: Text('modify collection'),
+        ),
+        PopupMenuItem<String>(
+          value: 'new',
+          key: ValueKey('session-collection-menu-new'),
+          height: 32,
+          child: Text('new collection'),
+        ),
+      ],
+    );
+    if (choice == null || !anchorContext.mounted) return;
+    if (choice == 'new') {
+      unawaited(showNewCollectionDialog(anchorContext));
+    } else if (choice == 'modify') {
+      unawaited(showNewCollectionDialog(anchorContext, collection: active));
+    }
   }
 
   /// The feed body (error / empty / grouped list) shared by both view lanes.
@@ -1729,35 +1794,44 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Owner correction 2026-12-29: extra space above the lane tabs —
-          // they were crunched against the top of the column.
+          // Owner correction 2026-12-29 (increased 2026-12-29): extra space
+          // above the lane tabs — they were crunched against the top of the
+          // column.
           Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Row(
-              key: const ValueKey('session-header-tabs'),
-              children: [
-                Expanded(
-                  child: _SessionLaneTab(
-                    keyName: 'session-lane-sessions',
-                    label: 'sessions',
-                    selected: lane == SessionColumnViewLane.sessions,
-                    palette: palette,
-                    onTap: () =>
-                        _selectViewLane(ref, SessionColumnViewLane.sessions),
+            padding: const EdgeInsets.only(top: 16),
+            // Owner correction 2026-12-29: reserve the collapse handle's width
+            // so the selected tab underline stops at the sidebar border line
+            // instead of running under the vertical collapse bar.
+            child: Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Row(
+                key: const ValueKey('session-header-tabs'),
+                children: [
+                  Expanded(
+                    child: _SessionLaneTab(
+                      keyName: 'session-lane-sessions',
+                      label: 'sessions',
+                      selected: lane == SessionColumnViewLane.sessions,
+                      palette: palette,
+                      onTap: () =>
+                          _selectViewLane(ref, SessionColumnViewLane.sessions),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: _SessionLaneTab(
-                    keyName: 'session-lane-collections',
-                    label: 'collections',
-                    selected: lane == SessionColumnViewLane.collections,
-                    palette: palette,
-                    onTap: () =>
-                        _selectViewLane(ref, SessionColumnViewLane.collections),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: _SessionLaneTab(
+                      keyName: 'session-lane-collections',
+                      label: 'collections',
+                      selected: lane == SessionColumnViewLane.collections,
+                      palette: palette,
+                      onTap: () => _selectViewLane(
+                        ref,
+                        SessionColumnViewLane.collections,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           // Owner correction 2026-12-29: icons row carries search, `+` and
@@ -1794,26 +1868,35 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
               ),
               // Lane-aware `+` (owner correction 2026-12-29): sessions lane
               // opens the new-session modal; collections lane opens the
-              // new-collection dialog.
-              Semantics(
-                button: true,
-                label: isCollections ? 'new collection' : 'new session',
-                child: InkWell(
-                  key: const ValueKey('session-new'),
-                  onTap: () {
-                    if (isCollections) {
-                      unawaited(showNewCollectionDialog(context));
-                    } else {
-                      _requestNewSession(context, ref);
-                    }
-                  },
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
+              // new-collection dialog directly when no collection is picked,
+              // otherwise an anchored context menu (modify collection / new
+              // collection). The Builder gives the menu the button's own
+              // context so it anchors under the `+`.
+              Builder(
+                builder: (buttonContext) => Semantics(
+                  button: true,
+                  label: isCollections ? 'new collection' : 'new session',
+                  child: InkWell(
+                    key: const ValueKey('session-new'),
+                    onTap: () => unawaited(
+                      _onHeaderPlus(
+                        buttonContext,
+                        ref,
+                        isCollections: isCollections,
+                      ),
                     ),
-                    child: Center(
-                      child: Icon(Icons.add, size: 22, color: palette.primary),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      child: Center(
+                        child: Icon(
+                          Icons.add,
+                          size: 22,
+                          color: palette.primary,
+                        ),
+                      ),
                     ),
                   ),
                 ),

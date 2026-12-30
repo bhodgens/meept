@@ -448,9 +448,12 @@ class SdkApiClient {
   /// DELETE helper that returns the response JSON object (endpoints such as
   /// session-collection member removal answer with the updated Collection
   /// body). Null/empty/non-map bodies coerce to `{}`.
-  Future<Map<String, dynamic>> _deleteMap(String path) async {
+  Future<Map<String, dynamic>> _deleteMap(
+    String path, {
+    Map<String, dynamic>? query,
+  }) async {
     try {
-      final response = await _dio.delete(path);
+      final response = await _dio.delete(path, queryParameters: query);
       final data = response.data;
       if (data is Map<String, dynamic>) return data;
       if (data is Map) return data.map((k, v) => MapEntry('$k', v));
@@ -884,6 +887,33 @@ class SdkApiClient {
   ) async {
     final raw = await _deleteMap(
       '/api/v1/session-collections/$collectionId/members/$sessionId',
+    );
+    return Collection.fromJson(raw);
+  }
+
+  /// POST /api/v1/session-collections/{id}/members `{automation_id}` ->
+  /// Collection (gh-541 automation membership; the body key selects the
+  /// automation arm of the shared add-member route).
+  Future<Collection> addCollectionAutomation(
+    String collectionId,
+    String automationId,
+  ) async {
+    final raw = await _post(
+      '/api/v1/session-collections/$collectionId/members',
+      body: <String, dynamic>{'automation_id': automationId},
+    );
+    return Collection.fromJson(raw);
+  }
+
+  /// DELETE /api/v1/session-collections/{id}/members/{automationId}
+  /// `?kind=automation` -> Collection.
+  Future<Collection> removeCollectionAutomation(
+    String collectionId,
+    String automationId,
+  ) async {
+    final raw = await _deleteMap(
+      '/api/v1/session-collections/$collectionId/members/$automationId',
+      query: const <String, dynamic>{'kind': 'automation'},
     );
     return Collection.fromJson(raw);
   }

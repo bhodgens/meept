@@ -166,6 +166,7 @@ void main() {
       'created_at': '2026-12-29T09:00:00Z',
       'updated_at': '2026-12-29T09:00:00Z',
       'member_ids': ['sess-alpha', 'sess-beta'],
+      'automation_ids': ['job-morning'],
     },
     {
       'id': 'coll-side',
@@ -175,6 +176,7 @@ void main() {
       'created_at': '2026-12-29T09:01:00Z',
       'updated_at': '2026-12-29T09:01:00Z',
       'member_ids': ['sess-gamma'],
+      'automation_ids': <String>[],
     },
   ];
 
@@ -277,29 +279,28 @@ void main() {
             'is exactly `hot · never archived` (got: $workRow)',
       );
 
-      final policy = find.byKey(k('collection-policy-row'));
+      // Owner correction 2026-12-29: the read-only aging policy row (chips +
+      // settings link) is no longer rendered inline in the collections lane;
+      // the settings page owns it.
       expect(
-        policy,
-        findsOneWidget,
-        reason: 'C5: the lane header carries the read-only policy row',
+        find.byKey(k('collection-policy-row')),
+        findsNothing,
+        reason: 'the inline aging policy row is removed from the lane',
       );
-      final policyText = textsUnder(tester, policy);
       for (final chip in <String>[
-        'keep hot',
+        'keep hot ',
         'never archive',
         'rolls together',
       ]) {
         expect(
-          policyText,
-          contains(chip),
-          reason: 'C5: policy row carries `$chip` (got: $policyText)',
+          // textContaining for the keep-hot chip because it renders its day
+          // count (`keep hot 90d`); derived row text is `hot · never
+          // archived`, which matches neither needle.
+          chip.endsWith(' ') ? find.textContaining(chip) : find.text(chip),
+          findsNothing,
+          reason: 'no inline policy chip `$chip` in the lane',
         );
       }
-      expect(
-        policyText,
-        contains('settings'),
-        reason: 'C5: policy row carries the settings link (got: $policyText)',
-      );
 
       // C5: NO per-collection retention chips — no retention-keyed widget and
       // no toggle/slider/checkbox anywhere in the lane.
@@ -317,35 +318,22 @@ void main() {
       }
     });
 
-    testWidgets('TestCollectionsPolicyRowSettingsLinkRoutesToSettings', (
-      tester,
-    ) async {
+    testWidgets('TestCollectionsPolicyRowRemoved', (tester) async {
+      // Owner correction 2026-12-29: the inline policy row and its settings
+      // link are gone from the collections lane (the settings page and the
+      // rail `settings` entry own that surface).
       await pumpChatShell(tester, daemon);
 
       await pumpUntilFound(tester, find.byKey(k('session-lane-collections')));
       await tapAndSettle(tester, find.byKey(k('session-lane-collections')));
-      final policy = find.byKey(k('collection-policy-row'));
-      await pumpUntilFound(tester, policy);
+      await pumpUntilFound(tester, find.byKey(k('collections-lane')));
 
-      final link = find.descendant(
-        of: policy,
-        matching: find.textContaining('settings'),
-      );
-      expect(
-        link,
-        findsWidgets,
-        reason: 'C5: the policy row links to the settings surface',
-      );
-      await tapAndSettle(tester, link.first);
-      await pumpUntilFound(
-        tester,
-        find.byKey(k('settings-modal-surface')),
-        reason: 'C5: the settings link routes to /settings',
-      );
+      expect(find.byKey(k('collection-policy-row')), findsNothing);
+      expect(find.byKey(k('collection-policy-settings')), findsNothing);
       expect(
         router.routerDelegate.state.uri.path,
-        '/settings',
-        reason: 'C5: the policy row settings link routes to /settings',
+        isNot('/settings'),
+        reason: 'nothing in the lane routes to /settings on its own',
       );
     });
 
@@ -476,7 +464,300 @@ void main() {
         find.byKey(k('new-collection-dialog')),
         reason: 'header + in collections lane opens the new-collection dialog',
       );
+      expect(
+        find.byKey(k('session-collection-menu-modify')),
+        findsNothing,
+        reason: 'no collection picked: + opens the create dialog directly',
+      );
     });
+
+    testWidgets(
+      'TestCollectionsLanePickedPlusShowsMenuAndNewOpensEmptyDialog',
+      (tester) async {
+        await pumpChatShell(tester, daemon);
+
+        await pumpUntilFound(tester, find.byKey(k('session-lane-collections')));
+        await tapAndSettle(tester, find.byKey(k('session-lane-collections')));
+        await pumpUntilFound(tester, find.byKey(k('collection-row-coll-work')));
+
+        // Pick a collection: the header + now opens the context menu.
+        await tapAndSettle(tester, find.byKey(k('collection-row-coll-work')));
+        await tapAndSettle(tester, find.byKey(k('session-new')));
+        await pumpUntilFound(
+          tester,
+          find.byKey(k('session-collection-menu-modify')),
+          reason: 'picked collection: + opens the collections context menu',
+        );
+        // Finish the menu's open transition so the items are hit-testable.
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(k('session-collection-menu-new')),
+          findsOneWidget,
+          reason: 'the menu offers new collection',
+        );
+        expect(find.text('modify collection'), findsOneWidget);
+        expect(find.text('new collection'), findsOneWidget);
+        expect(
+          find.byKey(k('new-collection-dialog')),
+          findsNothing,
+          reason: 'the menu opens before any dialog',
+        );
+
+        await tapAndSettle(
+          tester,
+          find.byKey(k('session-collection-menu-new')),
+        );
+        final dialog = find.byKey(k('new-collection-dialog'));
+        await pumpUntilFound(
+          tester,
+          dialog,
+          reason: 'menu new collection opens the empty create dialog',
+        );
+        expect(
+          tester
+              .widget<TextField>(find.byKey(k('collection-name-field')))
+              .controller
+              ?.text,
+          isEmpty,
+          reason: 'new collection dialog starts empty',
+        );
+        expect(
+          textsUnder(tester, find.byKey(k('collection-picker-count'))),
+          contains('0 selected'),
+        );
+
+        await tapAndSettle(tester, find.text('cancel'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(k('new-collection-dialog')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'TestCollectionsLanePickedModifyPrefilledSavesPatchAndMembershipDiff',
+      (tester) async {
+        daemon.enqueueSchedulerJobs([
+          {
+            'id': 'job-morning',
+            'name': 'morning digest',
+            'schedule': '0 9 * * *',
+            'type': 'agent',
+            'enabled': true,
+          },
+          {
+            'id': 'job-evening',
+            'name': 'evening wrap',
+            'schedule': '0 18 * * *',
+            'type': 'agent',
+            'enabled': true,
+          },
+        ]);
+        await pumpChatShell(tester, daemon);
+
+        await pumpUntilFound(tester, find.byKey(k('session-lane-collections')));
+        await tapAndSettle(tester, find.byKey(k('session-lane-collections')));
+        await pumpUntilFound(tester, find.byKey(k('collection-row-coll-work')));
+
+        await tapAndSettle(tester, find.byKey(k('collection-row-coll-work')));
+        await tapAndSettle(tester, find.byKey(k('session-new')));
+        await pumpUntilFound(
+          tester,
+          find.byKey(k('session-collection-menu-modify')),
+        );
+        await tester.pumpAndSettle();
+        await tapAndSettle(
+          tester,
+          find.byKey(k('session-collection-menu-modify')),
+        );
+        final dialog = find.byKey(k('new-collection-dialog'));
+        await pumpUntilFound(
+          tester,
+          dialog,
+          reason: 'modify collection opens the shared dialog in edit mode',
+        );
+
+        expect(
+          find.descendant(of: dialog, matching: find.text('modify collection')),
+          findsOneWidget,
+          reason: 'edit mode title is lowercase modify collection',
+        );
+        expect(
+          find.descendant(of: dialog, matching: find.text('save')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<TextField>(find.byKey(k('collection-name-field')))
+              .controller
+              ?.text,
+          'work',
+          reason: 'edit mode prefills the collection name',
+        );
+        expect(
+          tester
+              .widget<TextField>(find.byKey(k('collection-description-field')))
+              .controller
+              ?.text,
+          'sessions about work',
+          reason: 'edit mode prefills the description',
+        );
+        // 2 session members + 1 automation member pre-selected.
+        expect(
+          textsUnder(tester, find.byKey(k('collection-picker-count'))),
+          contains('3 selected'),
+          reason: 'footer count is prefilled from members + automations',
+        );
+        // Source tab starts on sessions and lists the loaded sessions.
+        expect(
+          find.byKey(k('collection-picker-session-sess-alpha')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(k('collection-picker-session-sess-delta')),
+          findsOneWidget,
+        );
+
+        // Edit name + description.
+        await tester.runAsync(() async {
+          await tester.enterText(
+            find.byKey(k('collection-name-field')),
+            'work renamed',
+          );
+          await tester.enterText(
+            find.byKey(k('collection-description-field')),
+            'work only',
+          );
+          await tester.pump();
+        });
+        await tester.pump();
+
+        // Session diff: drop beta, add delta (count stays 3).
+        await tapAndSettle(
+          tester,
+          find.byKey(k('collection-picker-session-sess-beta')),
+        );
+        await tapAndSettle(
+          tester,
+          find.byKey(k('collection-picker-session-sess-delta')),
+        );
+        expect(
+          textsUnder(tester, find.byKey(k('collection-picker-count'))),
+          contains('3 selected'),
+        );
+
+        // Automation diff: drop job-morning, add job-evening.
+        await tapAndSettle(
+          tester,
+          find.byKey(k('collection-picker-tab-automations')),
+        );
+        final morningRow = find.byKey(
+          k('collection-picker-automation-job-morning'),
+        );
+        final eveningRow = find.byKey(
+          k('collection-picker-automation-job-evening'),
+        );
+        await pumpUntilFound(tester, morningRow);
+        await pumpUntilFound(tester, eveningRow);
+        await tapAndSettle(tester, morningRow);
+        await tapAndSettle(tester, eveningRow);
+        expect(
+          textsUnder(tester, find.byKey(k('collection-picker-count'))),
+          contains('3 selected'),
+        );
+
+        await tapAndSettle(tester, find.byKey(k('collection-create-submit')));
+        final deadline = DateTime.now().add(const Duration(seconds: 10));
+        while (DateTime.now().isBefore(deadline) &&
+            (daemon.collectionPatchBodies.isEmpty ||
+                daemon.collectionMemberAddBodies.length < 2 ||
+                daemon.collectionMemberRemoves.length < 2)) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+
+        expect(
+          daemon.collectionPatchBodies,
+          hasLength(1),
+          reason: 'modify submits one PATCH for the changed fields',
+        );
+        final patch = daemon.collectionPatchBodies.single;
+        expect(patch['name'], 'work renamed');
+        expect(patch['description'], 'work only');
+
+        final adds = daemon.collectionMemberAddBodies;
+        expect(
+          adds.any(
+            (b) =>
+                b['session_id'] == 'sess-delta' &&
+                !b.containsKey('automation_id'),
+          ),
+          isTrue,
+          reason: 'membership diff adds the newly selected session (got $adds)',
+        );
+        expect(
+          adds.any((b) => b['automation_id'] == 'job-evening'),
+          isTrue,
+          reason:
+              'membership diff adds the newly selected automation (got $adds)',
+        );
+        expect(
+          adds.any((b) => b['session_id'] == 'sess-alpha'),
+          isFalse,
+          reason: 'unchanged session members are not re-added',
+        );
+
+        final removes = daemon.collectionMemberRemoves;
+        expect(
+          removes.any(
+            (r) =>
+                r['collection_id'] == 'coll-work' &&
+                r['member_id'] == 'sess-beta' &&
+                r['kind'] == '',
+          ),
+          isTrue,
+          reason: 'membership diff removes the dropped session (got $removes)',
+        );
+        expect(
+          removes.any(
+            (r) =>
+                r['collection_id'] == 'coll-work' &&
+                r['member_id'] == 'job-morning' &&
+                r['kind'] == 'automation',
+          ),
+          isTrue,
+          reason: 'automation removal passes ?kind=automation (got $removes)',
+        );
+        expect(
+          removes.any((r) => r['member_id'] == 'sess-alpha'),
+          isFalse,
+          reason: 'unchanged session members are not removed',
+        );
+
+        // The lane reflects the updated name and counts.
+        final row = find.byKey(k('collection-row-coll-work'));
+        var rowText = '';
+        final rowDeadline = DateTime.now().add(const Duration(seconds: 5));
+        while (DateTime.now().isBefore(rowDeadline)) {
+          rowText = textsUnder(tester, row);
+          if (rowText.contains('work renamed')) break;
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+        expect(
+          rowText,
+          contains('work renamed'),
+          reason: 'the lane shows the updated collection name (got $rowText)',
+        );
+        expect(
+          rowText,
+          contains('2 sessions · 1 automation'),
+          reason: 'the lane shows the reconciled member counts (got $rowText)',
+        );
+      },
+    );
 
     testWidgets('TestCollectionsLaneSearchFiltersCollectionRowsClientSide', (
       tester,

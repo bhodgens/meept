@@ -14,24 +14,35 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/api_models.dart';
+import '../../../models/collection.dart';
 import '../../../providers/automation_provider.dart';
 import '../../../providers/providers.dart';
 import '../../../theme/app_palette.dart';
 import '../../../theme/palette_provider.dart';
 
-/// Open the new-collection dialog.
-Future<void> showNewCollectionDialog(BuildContext context) {
+/// Open the new-collection dialog (create mode).
+///
+/// Pass [collection] to open the SAME dialog in EDIT mode (`modify
+/// collection`): fields and picker selections are prefilled from it and
+/// submit PATCHes the changed name/description plus the membership diff.
+Future<void> showNewCollectionDialog(
+  BuildContext context, {
+  Collection? collection,
+}) {
   return showDialog<void>(
     context: context,
     barrierDismissible: true,
-    builder: (_) => const NewCollectionDialog(),
+    builder: (_) => NewCollectionDialog(collection: collection),
   );
 }
 
 enum _PickerSource { sessions, automations }
 
 class NewCollectionDialog extends ConsumerStatefulWidget {
-  const NewCollectionDialog({super.key});
+  const NewCollectionDialog({super.key, this.collection});
+
+  /// Non-null = edit mode (`modify collection`), prefilled from this row.
+  final Collection? collection;
 
   @override
   ConsumerState<NewCollectionDialog> createState() =>
@@ -48,9 +59,19 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
   bool _submitting = false;
   String? _error;
 
+  bool get _isEdit => widget.collection != null;
+
   @override
   void initState() {
     super.initState();
+    final existing = widget.collection;
+    if (existing != null) {
+      _nameController.text = existing.name;
+      _descriptionController.text = existing.description;
+      _selectedSessionOrder.addAll(existing.memberIds);
+      _selectedAutomationOrder.addAll(existing.automationIds);
+      _source = _PickerSource.sessions;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(automationProvider.notifier).refresh();
@@ -128,6 +149,11 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
       _submitting = true;
       _error = null;
     });
+    final existing = widget.collection;
+    if (existing != null) {
+      await _submitEdit(existing, name);
+      return;
+    }
     final created = await ref
         .read(sessionProvider.notifier)
         .createCollection(
@@ -144,6 +170,75 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
     setState(() {
       _submitting = false;
       _error = ref.read(sessionProvider).error ?? 'create failed';
+    });
+  }
+
+  /// Edit-mode save: PATCH the changed name/description, then reconcile the
+  /// session and automation memberships (diff only: add new members, remove
+  /// dropped ones), one await at a time. Errors surface lowercase in the
+  /// dialog like the create path.
+  Future<void> _submitEdit(Collection existing, String name) async {
+    final notifier = ref.read(sessionProvider.notifier);
+    final description = _descriptionController.text.trim();
+    String? stepError() {
+      final err = ref.read(sessionProvider).error;
+      if (err == null || err.trim().isEmpty) return null;
+      return err.trim().toLowerCase();
+    }
+
+    String? failure;
+    if (name != existing.name || description != existing.description) {
+      await notifier.updateCollection(
+        existing.id,
+        name: name,
+        description: description,
+      );
+      failure = stepError();
+    }
+    final newSessions = List<String>.of(_selectedSessionOrder);
+    final oldSessions = existing.memberIds;
+    if (failure == null) {
+      for (final sid in newSessions) {
+        if (oldSessions.contains(sid)) continue;
+        await notifier.addCollectionMember(existing.id, sid);
+        failure = stepError();
+        if (failure != null) break;
+      }
+    }
+    if (failure == null) {
+      for (final sid in oldSessions) {
+        if (newSessions.contains(sid)) continue;
+        await notifier.removeCollectionMember(existing.id, sid);
+        failure = stepError();
+        if (failure != null) break;
+      }
+    }
+    final newAutomations = List<String>.of(_selectedAutomationOrder);
+    final oldAutomations = existing.automationIds;
+    if (failure == null) {
+      for (final aid in newAutomations) {
+        if (oldAutomations.contains(aid)) continue;
+        await notifier.addCollectionAutomation(existing.id, aid);
+        failure = stepError();
+        if (failure != null) break;
+      }
+    }
+    if (failure == null) {
+      for (final aid in oldAutomations) {
+        if (newAutomations.contains(aid)) continue;
+        await notifier.removeCollectionAutomation(existing.id, aid);
+        failure = stepError();
+        if (failure != null) break;
+      }
+    }
+    if (!mounted) return;
+    if (failure == null) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _submitting = false;
+      _error = failure;
     });
   }
 
@@ -173,7 +268,7 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'new collection',
+                _isEdit ? 'modify collection' : 'new collection',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -314,7 +409,7 @@ class _NewCollectionDialogState extends ConsumerState<NewCollectionDialog> {
                   FilledButton(
                     key: const ValueKey('collection-create-submit'),
                     onPressed: _submitting ? null : () => unawaited(_submit()),
-                    child: const Text('create'),
+                    child: Text(_isEdit ? 'save' : 'create'),
                   ),
                 ],
               ),

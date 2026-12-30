@@ -559,6 +559,40 @@ class SessionNotifier extends StateNotifier<SessionState> {
     }
   }
 
+  /// Add an automation (scheduler job) to a collection (gh-541).
+  Future<void> addCollectionAutomation(
+    String collectionId,
+    String automationId,
+  ) async {
+    try {
+      final updated = await sdkClient.addCollectionAutomation(
+        collectionId,
+        automationId,
+      );
+      if (!mounted) return;
+      _replaceCollection(updated);
+    } catch (e) {
+      if (mounted) state = state.copyWith(error: e.toString());
+    }
+  }
+
+  /// Remove an automation (scheduler job) from a collection (gh-541).
+  Future<void> removeCollectionAutomation(
+    String collectionId,
+    String automationId,
+  ) async {
+    try {
+      final updated = await sdkClient.removeCollectionAutomation(
+        collectionId,
+        automationId,
+      );
+      if (!mounted) return;
+      _replaceCollection(updated);
+    } catch (e) {
+      if (mounted) state = state.copyWith(error: e.toString());
+    }
+  }
+
   void _replaceCollection(Collection updated) {
     state = state.copyWith(
       collections: state.collections

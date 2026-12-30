@@ -301,6 +301,11 @@ void main() {
         reason: 'owner: add space above the sessions/collections tabs',
       );
       expect(
+        tabsTop - columnTop,
+        greaterThanOrEqualTo(12),
+        reason: 'owner: the tabs row carries ~16px of top whitespace above it',
+      );
+      expect(
         iconsTop,
         greaterThanOrEqualTo(tabsTop),
         reason: 'icons row sits beneath the lane tabs',

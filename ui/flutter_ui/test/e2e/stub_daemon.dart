@@ -238,6 +238,15 @@ class StubDaemon {
   /// (`{name?, description?}`).
   final List<Map<String, dynamic>> _collectionPatchBodies = [];
 
+  /// Bodies received on POST /api/v1/session-collections/{id}/members, in
+  /// order (`{session_id, note?}` or `{automation_id}`).
+  final List<Map<String, dynamic>> _collectionMemberAddBodies = [];
+
+  /// Membership removals received on DELETE
+  /// /api/v1/session-collections/{id}/members/{member_id}, in order
+  /// (`{collection_id, member_id, kind}`; kind is `''` for sessions).
+  final List<Map<String, String>> _collectionMemberRemoves = [];
+
   /// Verbatim meept.json5 text served (and rewritten) by
   /// GET/POST /api/v1/config/main. Empty until a test scripts it.
   String _mainConfigContent = '';
@@ -473,6 +482,16 @@ class StubDaemon {
   /// Bodies received on PATCH /api/v1/session-collections/{id}, in order.
   List<Map<String, dynamic>> get collectionPatchBodies =>
       List.unmodifiable(_collectionPatchBodies);
+
+  /// Bodies received on POST /api/v1/session-collections/{id}/members, in
+  /// order (`{session_id}` or `{automation_id}`).
+  List<Map<String, dynamic>> get collectionMemberAddBodies =>
+      List.unmodifiable(_collectionMemberAddBodies);
+
+  /// Membership removals received on DELETE
+  /// /api/v1/session-collections/{id}/members/{member_id}, in order.
+  List<Map<String, String>> get collectionMemberRemoves =>
+      List.unmodifiable(_collectionMemberRemoves);
 
   /// Bodies received on POST /api/v1/config/main (`{content}`), in order.
   List<Map<String, dynamic>> get mainConfigBodies =>
@@ -783,9 +802,24 @@ class StubDaemon {
         // handleSessionCollectionRemoveMember (C4): bare Collection body.
         final id = collectionMemberMatch.group(1)!;
         final sid = collectionMemberMatch.group(2)!;
+        final kind = req.uri.queryParameters['kind'] ?? '';
+        _collectionMemberRemoves.add({
+          'collection_id': id,
+          'member_id': sid,
+          'kind': kind,
+        });
         final row = _collectionById(id);
         if (row == null) {
           return _writeJson(req, 404, {'error': 'collection not found: $id'});
+        }
+        if (kind == 'automation') {
+          final automations = (row['automation_ids'] is List)
+              ? (row['automation_ids'] as List).map((e) => '$e').toList()
+              : <String>[];
+          row['automation_ids'] = automations
+              .where((e) => e != sid)
+              .toList(growable: false);
+          return _writeJson(req, 200, row);
         }
         final members = (row['member_ids'] as List)
             .map((e) => '$e')
@@ -798,13 +832,23 @@ class StubDaemon {
         r'^/api/v1/session-collections/([^/]+)/members$',
       ).firstMatch(path);
       if (req.method == 'POST' && collectionMembersMatch != null) {
-        // handleSessionCollectionAddMember (C4): body {session_id, note?} ->
-        // bare Collection body; add is idempotent.
+        // handleSessionCollectionAddMember (C4): body {session_id, note?} or
+        // {automation_id} -> bare Collection body; add is idempotent.
         final id = collectionMembersMatch.group(1)!;
         final body = await _readJsonBody(req);
+        _collectionMemberAddBodies.add(body);
         final row = _collectionById(id);
         if (row == null) {
           return _writeJson(req, 404, {'error': 'collection not found: $id'});
+        }
+        final aid = '${body['automation_id'] ?? ''}';
+        if (aid.isNotEmpty) {
+          final automations = (row['automation_ids'] is List)
+              ? (row['automation_ids'] as List).map((e) => '$e').toList()
+              : <String>[];
+          if (!automations.contains(aid)) automations.add(aid);
+          row['automation_ids'] = automations;
+          return _writeJson(req, 200, row);
         }
         final sid = '${body['session_id'] ?? ''}';
         final members = (row['member_ids'] as List).map((e) => '$e').toList();
