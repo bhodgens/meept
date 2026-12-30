@@ -61,9 +61,12 @@ bool isSupportedBackgroundFile(String pathOrName) {
 /// `rendering.background_image_file` (string, default '' = no user file).
 ///
 /// Custom files are palette-scoped: a stored file name resolves inside the
-/// active palette's folder `~/.meept/backgrounds/<palette>/`. When the stored
-/// file is not present in that folder the resolved [file] is '' and the
-/// palette's built-in asset (only `meept` has one) or no picture applies.
+/// active palette's folder `~/.meept/backgrounds/<palette>/`. For the `meept`
+/// palette a stored name that is missing from `backgrounds/meept/` falls back
+/// to the legacy flat `~/.meept/backgrounds/<file>` (the pre-palette-scoping
+/// layout); other palettes never read the flat folder. When the stored file
+/// resolves nowhere the resolved [file] is '' and the palette's built-in asset
+/// (only `meept` has one) or no picture applies.
 class BackgroundPrefs {
   const BackgroundPrefs({this.show = true, this.file = '', this.palette = ''});
 

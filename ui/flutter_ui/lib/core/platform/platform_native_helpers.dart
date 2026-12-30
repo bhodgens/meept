@@ -85,12 +85,49 @@ String? _meeptHomePath() {
   return '$home/.meept';
 }
 
+/// Palette that also owns the legacy flat background files stored directly
+/// in `<meept home>/<dirName>/<file>` (the pre-palette-scoping layout).
+const String _kLegacyFlatBackgroundPalette = 'meept';
+
 /// Per-palette backgrounds folder: `<meept home>/<dirName>/<palette>`.
 String _meeptBackgroundsDirPath(String dirName, String palette) {
   if (!isSafeBackgroundPaletteName(palette)) {
     throw const FileSystemException('unsafe background palette name');
   }
   return '${_meeptHomePath()}/$dirName/$palette';
+}
+
+/// Legacy flat backgrounds folder: `<meept home>/<dirName>`.
+String _meeptFlatBackgroundsDirPath(String dirName) =>
+    '${_meeptHomePath()}/$dirName';
+
+/// Candidate files for [fileName] under [dirName] for [palette], in read
+/// order: the palette folder first, then (for the legacy-owning `meept`
+/// palette only) the legacy flat folder directly under `<dirName>`. Every
+/// other palette reads only its own folder.
+List<File> _backgroundFileCandidates(
+  String fileName,
+  String dirName,
+  String palette,
+) {
+  final files = <File>[
+    File('${_meeptBackgroundsDirPath(dirName, palette)}/$fileName'),
+  ];
+  if (palette == _kLegacyFlatBackgroundPalette) {
+    files.add(File('${_meeptFlatBackgroundsDirPath(dirName)}/$fileName'));
+  }
+  return files;
+}
+
+File? _firstExistingBackgroundFile(
+  String fileName,
+  String dirName,
+  String palette,
+) {
+  for (final file in _backgroundFileCandidates(fileName, dirName, palette)) {
+    if (file.existsSync()) return file;
+  }
+  return null;
 }
 
 bool _isSupportedBackgroundPath(String path) {
@@ -125,8 +162,10 @@ bool _isSafeBackgroundFileName(String fileName) =>
     _isSupportedBackgroundPath(fileName);
 
 /// Returns a file image provider for
-/// `~/.meept/<dirName>/<palette>/<fileName>` when the file exists, else null
-/// so callers fall back to the palette's built-in asset or no picture.
+/// `~/.meept/<dirName>/<palette>/<fileName>` when it exists; for the `meept`
+/// palette only, falls back to the legacy flat
+/// `~/.meept/<dirName>/<fileName>`. Returns null when neither exists so
+/// callers fall back to the palette's built-in asset or no picture.
 ImageProvider? backgroundFileImageProviderNative(
   String fileName,
   String dirName, {
@@ -134,10 +173,8 @@ ImageProvider? backgroundFileImageProviderNative(
 }) {
   try {
     if (!_isSafeBackgroundFileName(fileName)) return null;
-    final file = File(
-      '${_meeptBackgroundsDirPath(dirName, palette)}/$fileName',
-    );
-    if (!file.existsSync()) return null;
+    final file = _firstExistingBackgroundFile(fileName, dirName, palette);
+    if (file == null) return null;
     return FileImage(file);
   } catch (e) {
     debugPrint('[background] native image provider failed: $e');
@@ -145,7 +182,8 @@ ImageProvider? backgroundFileImageProviderNative(
   }
 }
 
-/// True when [fileName] exists inside the palette's backgrounds folder.
+/// True when [fileName] exists inside the palette's backgrounds folder (or,
+/// for `meept` only, in the legacy flat backgrounds folder).
 bool backgroundFileExistsNative(
   String fileName,
   String dirName, {
@@ -153,33 +191,44 @@ bool backgroundFileExistsNative(
 }) {
   try {
     if (!_isSafeBackgroundFileName(fileName)) return false;
-    final file = File(
-      '${_meeptBackgroundsDirPath(dirName, palette)}/$fileName',
-    );
-    return file.existsSync();
+    return _firstExistingBackgroundFile(fileName, dirName, palette) != null;
   } catch (e) {
     debugPrint('[background] native existence check failed: $e');
     return false;
   }
 }
 
+List<String> _listBackgroundFilesIn(Directory dir) {
+  if (!dir.existsSync()) return const <String>[];
+  final names = <String>[];
+  for (final entity in dir.listSync(followLinks: false)) {
+    if (entity is! File) continue;
+    final normalized = entity.path.replaceAll('\\', '/');
+    final name = normalized.substring(normalized.lastIndexOf('/') + 1);
+    if (_isSafeBackgroundFileName(name)) names.add(name);
+  }
+  return names;
+}
+
 /// Lists the supported image file names stored for [palette] (sorted).
-/// Missing folders and read errors return an empty list.
+/// For the `meept` palette this merges the palette folder with legacy flat
+/// files directly under `<dirName>` (deduped by name, subdirectories
+/// excluded); every other palette lists only its own folder. Missing folders
+/// and read errors return an empty list.
 List<String> listBackgroundFilesNative(
   String dirName, {
   required String palette,
 }) {
   try {
-    final dir = Directory(_meeptBackgroundsDirPath(dirName, palette));
-    if (!dir.existsSync()) return const <String>[];
-    final names = <String>[];
-    for (final entity in dir.listSync(followLinks: false)) {
-      if (entity is! File) continue;
-      final normalized = entity.path.replaceAll('\\', '/');
-      final name = normalized.substring(normalized.lastIndexOf('/') + 1);
-      if (_isSafeBackgroundFileName(name)) names.add(name);
-    }
-    names.sort();
+    final names = <String>{
+      ..._listBackgroundFilesIn(
+        Directory(_meeptBackgroundsDirPath(dirName, palette)),
+      ),
+      if (palette == _kLegacyFlatBackgroundPalette)
+        ..._listBackgroundFilesIn(
+          Directory(_meeptFlatBackgroundsDirPath(dirName)),
+        ),
+    }.toList()..sort();
     return names;
   } catch (e) {
     debugPrint('[background] native list failed: $e');

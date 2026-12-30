@@ -103,6 +103,15 @@ Directory _useTempBackgroundHome() {
   return root;
 }
 
+/// Writes a legacy flat background file directly under
+/// `~/.meept/backgrounds/<name>` (the old pre-palette-scoping layout).
+String _writeLegacyFlatBackgroundFile(Directory root, String name) {
+  final dir = Directory('${root.path}/.meept/backgrounds')
+    ..createSync(recursive: true);
+  final file = File('${dir.path}/$name')..writeAsBytesSync(<int>[1]);
+  return file.path;
+}
+
 /// Writes a dummy png into `~/.meept/backgrounds/<palette>/<name>` under an
 /// isolated root returned by [_useTempBackgroundHome].
 String _writeBackgroundFile(Directory root, String palette, String name) {
@@ -375,6 +384,91 @@ void main() {
     expect(find.text('content marker'), findsOneWidget);
   });
 
+  testWidgets('a legacy flat background file resolves and paints under meept '
+      'only', (tester) async {
+    final root = _useTempBackgroundHome();
+    _writeLegacyFlatBackgroundFile(root, 'legacy.png');
+    final client = _StubConfigClient(
+      _configWithBackground(show: true, file: 'legacy.png'),
+    );
+    final container = _containerWith(client);
+    await container.read(clientConfigProvider.notifier).load();
+    container.read(themeNameProvider.notifier).state = 'meept';
+    await tester.pumpAndSettle();
+
+    final prefs = container.read(backgroundPrefsProvider);
+    expect(prefs.palette, 'meept');
+    expect(
+      prefs.file,
+      'legacy.png',
+      reason: 'legacy flat files under backgrounds/ belong to meept',
+    );
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: BackgroundImage(child: Text('content marker'))),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final images = find.byType(Image);
+    expect(images, findsOneWidget);
+    final provider = tester.widget<Image>(images).image;
+    expect(provider, isA<FileImage>());
+    expect(
+      (provider as FileImage).file.path.replaceAll('\\', '/'),
+      endsWith('.meept/backgrounds/legacy.png'),
+    );
+
+    // meept-clean never reads the legacy flat folder: the stored file does
+    // not resolve there and the palette paints nothing (no built-in).
+    container.read(themeNameProvider.notifier).state = 'meept-clean';
+    await tester.pumpAndSettle();
+    final cleanPrefs = container.read(backgroundPrefsProvider);
+    expect(cleanPrefs.palette, 'meept-clean');
+    expect(cleanPrefs.file, '');
+    expect(
+      find.byType(Image),
+      findsNothing,
+      reason: 'legacy flat files must not resolve under meept-clean',
+    );
+  });
+
+  testWidgets('meept folder file wins over the legacy flat file of the same '
+      'name', (tester) async {
+    final root = _useTempBackgroundHome();
+    _writeBackgroundFile(root, 'meept', 'sunset.png');
+    _writeLegacyFlatBackgroundFile(root, 'sunset.png');
+    final client = _StubConfigClient(
+      _configWithBackground(show: true, file: 'sunset.png'),
+    );
+    final container = _containerWith(client);
+    await container.read(clientConfigProvider.notifier).load();
+    container.read(themeNameProvider.notifier).state = 'meept';
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: BackgroundImage(child: Text('content marker'))),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final provider = tester.widget<Image>(find.byType(Image)).image;
+    expect(provider, isA<FileImage>());
+    expect(
+      (provider as FileImage).file.path.replaceAll('\\', '/'),
+      endsWith('.meept/backgrounds/meept/sunset.png'),
+      reason: 'the palette folder is checked before the legacy flat file',
+    );
+  });
+
   testWidgets('the background select offers the built-in option only for '
       'meept and lists the active palette user files', (tester) async {
     final root = _useTempBackgroundHome();
@@ -438,6 +532,63 @@ void main() {
     expect(
       await storeBackgroundImagePath(source.path, palette: '../escape'),
       isNull,
+    );
+  });
+
+  test('listUserBackgroundFiles merges legacy flat files for meept only, '
+      'deduped and without subdirectories', () async {
+    final root = _useTempBackgroundHome();
+    _writeLegacyFlatBackgroundFile(root, 'flat.png');
+    _writeLegacyFlatBackgroundFile(root, 'dup.png');
+    _writeBackgroundFile(root, 'meept', 'meept-one.png');
+    _writeBackgroundFile(root, 'meept', 'dup.png');
+    _writeBackgroundFile(root, 'meept-clean', 'clean-one.png');
+    // A subdirectory directly under backgrounds/ must never be listed.
+    Directory('${root.path}/.meept/backgrounds/not-a-file.png')
+      ..createSync(recursive: true);
+
+    final meeptFiles = listUserBackgroundFiles(palette: 'meept');
+    expect(
+      meeptFiles,
+      <String>['dup.png', 'flat.png', 'meept-one.png'],
+      reason: 'meept merges its folder with legacy flat files, sorted/deduped',
+    );
+    expect(
+      listUserBackgroundFiles(palette: 'meept-clean'),
+      <String>['clean-one.png'],
+      reason: 'other palettes list only their own folder',
+    );
+  });
+
+  testWidgets('the background select includes legacy flat files for meept and '
+      'not for meept-clean', (tester) async {
+    final root = _useTempBackgroundHome();
+    _writeLegacyFlatBackgroundFile(root, 'legacy.png');
+
+    await _pumpPalette(
+      tester,
+      _configWithBackground(show: true, file: ''),
+      palette: 'meept',
+    );
+    var dd = _dropdownWidget(tester, _backgroundSelect());
+    var values = dd.items!.map((item) => item.value).toList();
+    expect(
+      values,
+      contains('legacy.png'),
+      reason: 'legacy flat files belong to the meept palette picker',
+    );
+
+    await _pumpPalette(
+      tester,
+      _configWithBackground(show: true, file: ''),
+      palette: 'meept-clean',
+    );
+    dd = _dropdownWidget(tester, _backgroundSelect());
+    values = dd.items!.map((item) => item.value).toList();
+    expect(
+      values,
+      isNot(contains('legacy.png')),
+      reason: 'meept-clean must not list legacy flat files',
     );
   });
 

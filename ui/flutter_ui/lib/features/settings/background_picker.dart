@@ -30,8 +30,10 @@ Future<String?> storeBackgroundImagePath(String path, {String? palette}) async {
 }
 
 /// Lists the user background file names stored for [palette] (active palette
-/// when omitted). Files live under `~/.meept/backgrounds/<palette>/`; web has
-/// no local filesystem so it returns an empty list.
+/// when omitted). Files live under `~/.meept/backgrounds/<palette>/`; the
+/// `meept` palette also lists legacy flat files directly under
+/// `~/.meept/backgrounds/` (deduped by name, subdirectories excluded). Web
+/// has no local filesystem so it returns an empty list.
 List<String> listUserBackgroundFiles({String? palette}) {
   if (kIsWeb) return const <String>[];
   final paletteName = palette ?? CyberpunkColors.active.name;
