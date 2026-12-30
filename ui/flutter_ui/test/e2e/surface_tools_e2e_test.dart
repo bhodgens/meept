@@ -1,0 +1,646 @@
+// E2E tier: the tools surface (three columns + honest availability).
+//
+// Pumps the REAL production [ToolsHub] against a loopback HTTP daemon that
+// speaks the three routes availability is derived from, and asserts RENDERED
+// CONTENT (the state word beside each dot, the topbar counts, the rows that
+// survive a filter, which panel is mounted) — never a sleep, every wait is
+// bounded by an observed outcome.
+//
+// What each test pins:
+//
+//   structure   topbar (`RAIL › TOOLS`, title `tools`, ready / needs config /
+//               off pills), the category nav with counts, the tool rows and
+//               the panel host all coexist — the panel no longer replaces the
+//               list.
+//   honesty     `needs config` / `off` appear ONLY where a real signal says
+//               so: the calendar's permanent 503 (`calendar service not
+//               available`), `multiuser.enabled = false` (users off) and the
+//               kanban sidecar being unreachable. A 500 from the calendar is
+//               NOT a configuration state: the row stays `ready`.
+//   filtering   category narrows and restores; search matches the PURPOSE as
+//               well as the name; `clear filters` resets BOTH.
+//   selection   selecting a row swaps the right panel while the list stays
+//               mounted.
+//
+// Wire shapes: GET /api/v1/config/main -> {path, content, writable}
+// (handleGetMainConfig); GET /api/v1/calendar/today -> {events:[...]} or the
+// switched-off 503 body internal/comm/http emits when calendar.enabled=false;
+// POST /api/v1/bus/call -> the kanban board-token mint.
+//
+// DO NOT import from production code beyond the surfaces under test.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:meept_ui/features/kanban/kanban_provider.dart'
+    show kanbanSidecarDioProvider;
+import 'package:meept_ui/features/memory/memory_panel.dart';
+import 'package:meept_ui/features/prompts/prompt_panel.dart';
+import 'package:meept_ui/features/tools/tools_hub.dart';
+import 'package:meept_ui/providers/providers.dart';
+import 'package:meept_ui/services/sdk_client.dart';
+
+import 'stub_daemon.dart' show useRealHttp;
+
+// ---------------------------------------------------------------------------
+// Stub daemon (this file only)
+// ---------------------------------------------------------------------------
+
+/// In-process daemon serving the three routes the tools surface reads.
+class ToolsStub {
+  ToolsStub._(this._server);
+
+  final HttpServer _server;
+  final Set<WebSocket> _sockets = <WebSocket>{};
+
+  /// Raw meept.json5 text served by GET /api/v1/config/main.
+  String mainConfig =
+      '{"multiuser":{"enabled":true},"kanban":{"enabled":true}}';
+
+  /// GET /api/v1/calendar/today answer: 200 by default, or a scripted status
+  /// with [calendarError] as the body's `error`.
+  int calendarStatus = 200;
+  String calendarError = '';
+
+  /// `METHOD path` in arrival order.
+  final List<String> requestLog = <String>[];
+
+  static Future<ToolsStub> start() async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final stub = ToolsStub._(server);
+    unawaited(stub._serve());
+    return stub;
+  }
+
+  int get port => _server.port;
+
+  int requestCount(String entry) =>
+      requestLog.where((entry_) => entry_ == entry).length;
+
+  Future<void> dispose() async {
+    for (final socket in List.of(_sockets)) {
+      try {
+        await socket.close();
+      } catch (_) {}
+    }
+    _sockets.clear();
+    await _server.close(force: true);
+  }
+
+  Future<void> _serve() async {
+    try {
+      await for (final req in _server) {
+        unawaited(_route(req));
+      }
+    } catch (_) {
+      // force-closed during dispose
+    }
+  }
+
+  Future<void> _route(HttpRequest req) async {
+    final path = req.uri.path;
+    final method = req.method;
+    requestLog.add('$method $path');
+    try {
+      if (method == 'GET' && path == '/ws') {
+        final socket = await WebSocketTransformer.upgrade(req);
+        _sockets.add(socket);
+        return;
+      }
+      if (method == 'GET' && path == '/api/v1/status') {
+        return _json(req, 200, {'status': 'ok'});
+      }
+      if (method == 'GET' && path == '/api/v1/config/main') {
+        return _json(req, 200, {
+          'path': '/stub/meept.json5',
+          'content': mainConfig,
+          'writable': true,
+        });
+      }
+      if (method == 'GET' && path == '/api/v1/calendar/today') {
+        if (calendarStatus == 200) {
+          return _json(req, 200, {'events': <Map<String, dynamic>>[]});
+        }
+        return _json(req, calendarStatus, {'error': calendarError});
+      }
+      if (method == 'GET' && path == '/api/v1/board/list') {
+        // KanbanService.listBoards: the sidecar is UP (the availability probe
+        // reads this as `ready`).
+        return _json(req, 200, {'boards': <Map<String, dynamic>>[]});
+      }
+      if (method == 'POST' && path == '/api/v1/bus/call') {
+        // Kanban board-token mint (kanban.token.mint).
+        return _json(req, 200, {
+          'result': {
+            'token': 'board-token-e2e',
+            'grants': ['board.read'],
+            'expires_at': DateTime.now()
+                .toUtc()
+                .add(const Duration(minutes: 5))
+                .toIso8601String(),
+          },
+        });
+      }
+      return _json(req, 404, {'error': 'no route: $method $path'});
+    } catch (_) {
+      // Client hung up mid-response; nothing to report.
+    }
+  }
+
+  Future<void> _json(HttpRequest req, int status, Object body) async {
+    req.response.statusCode = status;
+    req.response.headers.contentType = ContentType.json;
+    req.response.write(jsonEncode(body));
+    await req.response.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pump / wait helpers
+// ---------------------------------------------------------------------------
+
+/// Pump [child] inside the REAL provider graph pointed at [stub].
+///
+/// The mount runs inside [WidgetTester.runAsync] (like the other surface e2e
+/// suites): the panels' first fetches must be real I/O, not fake-async timers
+/// that are still pending when the test ends.
+Future<ProviderContainer> pumpTools(
+  WidgetTester tester, {
+  required ToolsStub stub,
+  required Widget child,
+
+  /// The sidecar lane the kanban probe dials. Defaults to a Dio pointed at
+  /// [stub] (a live sidecar answering GET /api/v1/board/list); pass
+  /// [closedPortDio] to script the `sidecar not running` signal.
+  Dio? sidecarDio,
+  List<Override> overrides = const [],
+}) async {
+  // Wide enough for three columns plus a panel body.
+  tester.view.physicalSize = const Size(1600, 1100);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  final container = ProviderContainer(
+    overrides: [
+      sdkClientProvider.overrideWith(
+        (ref) =>
+            SdkApiClient(host: '127.0.0.1', port: stub.port, scheme: 'http'),
+      ),
+      kanbanSidecarDioProvider.overrideWithValue(
+        sidecarDio ??
+            Dio(BaseOptions(baseUrl: 'http://127.0.0.1:${stub.port}')),
+      ),
+      ...overrides,
+    ],
+  );
+  await tester.runAsync(() async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(home: Scaffold(body: child)),
+      ),
+    );
+  });
+  await tester.pump();
+
+  // Tear down in the same order the real app does: unmount, dispose the
+  // graph, then let any transport timer expire so the binding has nothing
+  // pending.
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox());
+    container.dispose();
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 6));
+    await tester.pump();
+  });
+  return container;
+}
+
+/// Yield REAL time while pumping frames until [ready] holds, bounded.
+Future<void> waitForOutcome(
+  WidgetTester tester,
+  bool Function() ready, {
+  String describe = 'outcome',
+  Duration timeout = const Duration(seconds: 15),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(deadline)) {
+    if (ready()) return;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(ready(), isTrue, reason: 'tools e2e: $describe never rendered');
+}
+
+bool presentKey(String key) => find.byKey(ValueKey(key)).evaluate().isNotEmpty;
+
+/// Tap a keyed control inside [WidgetTester.runAsync]: a tap that mounts a
+/// panel starts real I/O, which must not become a pending fake-async timer.
+Future<void> tapRow(WidgetTester tester, String key) async {
+  await tester.runAsync(() async {
+    await tester.tap(find.byKey(ValueKey(key)));
+    await tester.pump();
+  });
+  await tester.pump();
+}
+
+/// The rendered state word of one tool row.
+String rowState(WidgetTester tester, String id) =>
+    tester.widget<Text>(find.byKey(ValueKey('tool-row-state-$id'))).data!;
+
+/// The rendered value of one topbar pill.
+String pillValue(WidgetTester tester, String slug) =>
+    tester.widget<Text>(find.byKey(ValueKey('surface-pill-value-$slug'))).data!;
+
+/// A Dio pointed at a loopback port with nothing listening: a real transport
+/// refusal, so [KanbanService] maps it to its `sidecar not running` error
+/// instead of the test inventing the state.
+Dio closedPortDio() {
+  return Dio(
+    BaseOptions(
+      baseUrl: 'http://127.0.0.1:1',
+      connectTimeout: const Duration(seconds: 2),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  useRealHttp();
+
+  late ToolsStub stub;
+
+  setUp(() async {
+    stub = await ToolsStub.start();
+  });
+
+  tearDown(() async {
+    await stub.dispose();
+  });
+
+  group('tools surface structure', () {
+    testWidgets('topbar, category nav, rows and the panel host all render '
+        'together, with counts derived from real signals', (tester) async {
+      await pumpTools(tester, stub: stub, child: const ToolsHub());
+
+      await waitForOutcome(
+        tester,
+        () => presentKey('tool-row-state-calendar'),
+        describe: 'the tool rows',
+      );
+
+      // Topbar: eyebrow, title, honest counts (nothing is wrong in this
+      // daemon, so every tool is ready — 13 of them).
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('surface-topbar-eyebrow')))
+            .data,
+        'RAIL › TOOLS',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('surface-topbar-title')))
+            .data,
+        'tools',
+      );
+      expect(pillValue(tester, 'ready'), '13');
+      expect(pillValue(tester, 'needs-config'), '0');
+      expect(pillValue(tester, 'off'), '0');
+
+      // Three columns: the category nav (with counts), the rows, the panel.
+      for (final category in <String>[
+        'all',
+        'lookup',
+        'authoring',
+        'dev',
+        'connect',
+        'observe',
+      ]) {
+        expect(
+          presentKey('tools-category-$category'),
+          isTrue,
+          reason: 'category "$category" must be in the nav',
+        );
+      }
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('tools-category-count-all')),
+            )
+            .data,
+        '13',
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('tools-category-count-authoring')),
+            )
+            .data,
+        '2',
+        reason: 'authoring is reflection + skills',
+      );
+      expect(presentKey('tools-rows'), isTrue);
+      expect(presentKey('tools-hub-card'), isTrue);
+      // The list and the panel coexist (the old hub replaced the list).
+      expect(presentKey('tool-row-memory'), isTrue);
+      expect(find.byType(MemoryPanel), findsOneWidget);
+
+      // Every row carries the state WORD beside its dot (never colour alone).
+      expect(rowState(tester, 'memory'), 'ready');
+      expect(rowState(tester, 'calendar'), 'ready');
+    });
+
+    testWidgets('the search field narrows on the PURPOSE line too, and the '
+        'category nav counts stay registry-wide', (tester) async {
+      await pumpTools(tester, stub: stub, child: const ToolsHub());
+      await waitForOutcome(
+        tester,
+        () => presentKey('tool-row-state-branches'),
+        describe: 'the tool rows',
+      );
+
+      // 'checkout' appears only in branches' purpose ("project branches and
+      // checkout") — not in any name or id.
+      await tester.enterText(
+        find.byKey(const ValueKey('surface-filter-search')),
+        'checkout',
+      );
+      await tester.pump();
+      expect(presentKey('tool-row-branches'), isTrue);
+      expect(presentKey('tool-row-memory'), isFalse);
+      expect(presentKey('tool-row-prompts'), isFalse);
+      expect(presentKey('surface-empty'), isFalse);
+
+      // A name match still works.
+      await tester.enterText(
+        find.byKey(const ValueKey('surface-filter-search')),
+        'prompts',
+      );
+      await tester.pump();
+      expect(presentKey('tool-row-prompts'), isTrue);
+      expect(presentKey('tool-row-branches'), isFalse);
+    });
+
+    testWidgets('the category filter narrows the rows and restores them', (
+      tester,
+    ) async {
+      await pumpTools(tester, stub: stub, child: const ToolsHub());
+      await waitForOutcome(
+        tester,
+        () => presentKey('tool-row-state-memory'),
+        describe: 'the tool rows',
+      );
+
+      await tapRow(tester, 'tools-category-authoring');
+      expect(presentKey('tool-row-skills'), isTrue);
+      expect(presentKey('tool-row-reflection'), isTrue);
+      expect(presentKey('tool-row-memory'), isFalse);
+      expect(presentKey('tool-row-kanban'), isFalse);
+      // The nav stays put: it is the filter, not part of the list.
+      expect(presentKey('tools-category-all'), isTrue);
+
+      await tapRow(tester, 'tools-category-all');
+      expect(presentKey('tool-row-memory'), isTrue);
+      expect(presentKey('tool-row-kanban'), isTrue);
+    });
+
+    testWidgets('selecting a tool swaps the panel and the list stays mounted', (
+      tester,
+    ) async {
+      await pumpTools(tester, stub: stub, child: const ToolsHub());
+      await waitForOutcome(
+        tester,
+        () => presentKey('tool-row-state-prompts'),
+        describe: 'the tool rows',
+      );
+
+      // Opens on the first directory entry (memory).
+      expect(find.byType(MemoryPanel), findsOneWidget);
+      expect(find.byType(PromptPanel), findsNothing);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('tools-hub-title'))).data,
+        'memory',
+      );
+
+      await tapRow(tester, 'tool-row-prompts');
+      await waitForOutcome(
+        tester,
+        () => find.byType(PromptPanel).evaluate().isNotEmpty,
+        describe: 'the prompts panel',
+      );
+
+      // The right pane swapped...
+      expect(find.byType(PromptPanel), findsOneWidget);
+      expect(find.byType(MemoryPanel), findsNothing);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('tools-hub-title'))).data,
+        'prompts',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('tools-hub-description')))
+            .data,
+        'prompt library and detail',
+      );
+      // ...and the list did NOT go away (the old hub replaced the whole pane).
+      expect(presentKey('tools-rows'), isTrue);
+      expect(presentKey('tool-row-memory'), isTrue);
+      expect(presentKey('tool-row-calendar'), isTrue);
+      expect(presentKey('tools-category-nav'), isTrue);
+    });
+
+    testWidgets('the empty state offers one escape that resets the category '
+        'AND the search', (tester) async {
+      await pumpTools(tester, stub: stub, child: const ToolsHub());
+      await waitForOutcome(
+        tester,
+        () => presentKey('tool-row-state-memory'),
+        describe: 'the tool rows',
+      );
+
+      // authoring + "calendar" cannot match: reflection/skills carry neither.
+      await tapRow(tester, 'tools-category-authoring');
+      await tester.enterText(
+        find.byKey(const ValueKey('surface-filter-search')),
+        'calendar',
+      );
+      await tester.pump();
+
+      expect(presentKey('surface-empty'), isTrue);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('surface-empty-message')))
+            .data,
+        'no tools match this filter',
+      );
+      expect(presentKey('surface-empty-escape'), isTrue);
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byKey(const ValueKey('surface-empty-escape')),
+                matching: find.byType(Text),
+              ),
+            )
+            .data,
+        'clear filters',
+      );
+
+      await tapRow(tester, 'surface-empty-escape');
+
+      // Both halves are reset: the search field is empty AND the category is
+      // back to `all` (memory is a lookup tool, so it can only reappear when
+      // the category reset).
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('surface-filter-search')),
+            )
+            .controller!
+            .text,
+        '',
+      );
+      expect(presentKey('tool-row-memory'), isTrue);
+      expect(presentKey('tool-row-calendar'), isTrue);
+      expect(presentKey('surface-empty'), isFalse);
+    });
+  });
+
+  group('honest availability', () {
+    testWidgets('needs config / off come only from real signals: the '
+        'calendar 503, multiuser.enabled, and the dead kanban sidecar', (
+      tester,
+    ) async {
+      stub.calendarStatus = 503;
+      stub.calendarError = 'calendar service not available';
+      stub.mainConfig =
+          '{"multiuser":{"enabled":false},"kanban":{"enabled":true,'
+          '"sidecar_enabled":true}}';
+
+      await pumpTools(
+        tester,
+        stub: stub,
+        child: const ToolsHub(initialToolId: 'kanban'),
+        // The sidecar lane throws a real transport refusal (nothing listens
+        // on 127.0.0.1:1), which is the `sidecar not running` signal.
+        sidecarDio: closedPortDio(),
+      );
+
+      // Wait for all three signals to land.
+      await waitForOutcome(
+        tester,
+        () =>
+            rowState(tester, 'calendar') == 'needs config' &&
+            rowState(tester, 'users') == 'off' &&
+            rowState(tester, 'kanban') == 'needs config',
+        describe: 'the three availability signals',
+      );
+
+      // The counts follow the observed signals: 13 tools, 2 needing config
+      // (calendar, kanban), 1 off (users), 10 ready.
+      expect(pillValue(tester, 'ready'), '10');
+      expect(pillValue(tester, 'needs-config'), '2');
+      expect(pillValue(tester, 'off'), '1');
+
+      // The panel header names WHY, in the daemon's / config's own terms.
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('tools-hub-state-note')))
+            .data,
+        contains('kanban sidecar not reachable'),
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('tools-hub-state'))).data,
+        'needs config',
+      );
+
+      // A tool with no signal is still `ready` — never invented.
+      expect(rowState(tester, 'memory'), 'ready');
+      expect(rowState(tester, 'metrics'), 'ready');
+    });
+
+    testWidgets('a config flag alone decides a tool without dialing it: '
+        'kanban.enabled = false', (tester) async {
+      stub.mainConfig = '{"kanban":{"enabled":false}}';
+
+      await pumpTools(
+        tester,
+        stub: stub,
+        child: const ToolsHub(initialToolId: 'kanban'),
+        // If the probe dialled the sidecar anyway, this would refuse.
+        sidecarDio: closedPortDio(),
+      );
+
+      await waitForOutcome(
+        tester,
+        () =>
+            rowState(tester, 'kanban') == 'needs config' &&
+            rowState(tester, 'users') == 'off',
+        describe: 'kanban / users availability',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('tools-hub-state-note')))
+            .data,
+        contains('kanban is switched off'),
+      );
+    });
+
+    testWidgets('a 500 is a failure, not a configuration state: the calendar '
+        'row stays ready', (tester) async {
+      stub.calendarStatus = 500;
+      stub.calendarError = 'calendar backend crashed: ical feed unreadable';
+
+      await pumpTools(tester, stub: stub, child: const ToolsHub());
+      await waitForOutcome(
+        tester,
+        () => presentKey('tool-row-state-calendar'),
+        describe: 'the tool rows',
+      );
+      // Give the probe a further window to (wrongly) update the row.
+      await waitForOutcome(
+        tester,
+        () => stub.requestCount('GET /api/v1/calendar/today') > 0,
+        describe: 'the calendar probe',
+      );
+      await tester.pump();
+
+      expect(
+        rowState(tester, 'calendar'),
+        'ready',
+        reason: 'a 500 is not a config signal — inventing one would lie',
+      );
+      expect(pillValue(tester, 'ready'), '13');
+      expect(pillValue(tester, 'needs-config'), '0');
+    });
+
+    testWidgets('an unreadable config is not a state either', (tester) async {
+      // Not valid JSON5: the probe reads nothing and must not guess.
+      stub.mainConfig = 'this is not a config document';
+      stub.calendarStatus = 200;
+
+      await pumpTools(tester, stub: stub, child: const ToolsHub());
+      await waitForOutcome(
+        tester,
+        () => stub.requestCount('GET /api/v1/config/main') > 0,
+        describe: 'the config probe',
+      );
+      await tester.pump();
+
+      expect(pillValue(tester, 'ready'), '13');
+      expect(pillValue(tester, 'needs-config'), '0');
+      expect(pillValue(tester, 'off'), '0');
+      expect(rowState(tester, 'users'), 'ready');
+      expect(rowState(tester, 'kanban'), 'ready');
+    });
+  });
+}

@@ -17,7 +17,7 @@ import 'package:go_router/go_router.dart';
 import 'package:meept_ui/core/router.dart' show buildRouter;
 import 'package:meept_ui/features/home/gui_shell.dart';
 import 'package:meept_ui/features/home/tools_dropdown.dart'
-    show kToolEntries, kToolGroupOrder, toolRoutePaths;
+    show kToolCategoryOrder, kToolEntries, toolRoutePaths;
 import 'package:meept_ui/features/home/widgets/context_drawer.dart';
 import 'package:meept_ui/features/home/widgets/gui_rail.dart'
     show kRailContainerKey, kRailWidthCompact, kRailWidthExpanded;
@@ -985,8 +985,8 @@ void main() {
       expect(router.state.uri.path, '/');
     });
 
-    testWidgets('hub lists the 13 tools grouped, filters, switches panel and '
-        'the back control leaves the hub', (tester) async {
+    testWidgets('hub lists the 13 tools across the category nav, filters, '
+        'switches panel and the back control leaves the hub', (tester) async {
       final router = await pumpReal(tester, '/');
 
       // Enter hub from chat via the rail; origin remembered as '/'.
@@ -996,8 +996,12 @@ void main() {
       });
       expect(router.state.uri.path, '/tools');
 
-      for (final group in kToolGroupOrder) {
-        expect(find.byKey(ValueKey('tools-group-$group')), findsOneWidget);
+      for (final category in kToolCategoryOrder) {
+        expect(
+          find.byKey(ValueKey('tools-category-$category')),
+          findsOneWidget,
+          reason: 'the category nav must render "$category"',
+        );
       }
       for (final entry in kToolEntries) {
         expect(find.byKey(ValueKey('tool-row-${entry.id}')), findsOneWidget);
@@ -1017,14 +1021,16 @@ void main() {
       // Filter narrows the row list.
       await runReal(tester, () async {
         await tester.enterText(
-          find.byKey(const ValueKey('tools-filter')),
+          find.byKey(const ValueKey('surface-filter-search')),
           'calendar',
         );
         await tester.pump();
       });
       expect(find.byKey(const ValueKey('tool-row-calendar')), findsOneWidget);
       expect(find.byKey(const ValueKey('tool-row-search')), findsNothing);
-      expect(find.byKey(const ValueKey('tools-group-recall')), findsNothing);
+      // The category nav stays put (categories are not rows); the ROWS are
+      // what narrows.
+      expect(find.byKey(const ValueKey('tools-category-nav')), findsOneWidget);
 
       // Back control returns to the origin route.
       await runReal(tester, () async {

@@ -1023,10 +1023,17 @@ void main() {
         () => _presentKey('review-claim-c-1'),
         reason: 'review claim never rendered from memory.reviewQueue',
       );
-      // The hub title follows the selection (memory review is open).
+      // The hub title follows the selection (memory review is open): the
+      // panel header names the tool and its purpose.
       expect(
-        find.text('review queued memory claims with apply or reject'),
-        findsOneWidget,
+        tester.widget<Text>(find.byKey(const ValueKey('tools-hub-title'))).data,
+        'memory review',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('tools-hub-description')))
+            .data,
+        'review queued memory claims with apply or reject',
       );
       expect(find.text('user prefers go tests first'), findsOneWidget);
       expect(find.text('confidence: 0.90'), findsOneWidget);
@@ -1109,9 +1116,9 @@ void main() {
       // enabled skills only (production `s.enabled` filter).
       expect(find.text('legacy tool'), findsNothing);
 
-      // The hub's filter field narrows the tool list to matching entries.
+      // The hub's search field narrows the tool list to matching entries.
       await tester.enterText(
-        find.byKey(const ValueKey('tools-filter')),
+        find.byKey(const ValueKey('surface-filter-search')),
         'memory',
       );
       await tester.pump();

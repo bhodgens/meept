@@ -3,7 +3,8 @@
 // Gate tests for plan 20261226-settings-tools-command-hub, master Test Gate
 // F7 and contract C4 (lib/features/home/tools_dropdown.dart):
 //   - kToolEntries has the mockup tools plus memory review in display order,
-//   - groups are recall / work / observe / board with the mockup membership,
+//   - categories are lookup / authoring / dev / connect / observe with the
+//     mockup membership (the surface's category nav is built from them),
 //   - settings is NOT a tool entry,
 //   - search, branches and skills are present,
 //   - every entry keeps a resolvable route through toolRouteFor.
@@ -47,11 +48,12 @@ const List<String> _expectedIds = [
   'kanban',
 ];
 
-const Map<String, List<String>> _expectedGroups = {
-  'recall': ['memory', 'memory-review', 'search', 'reflection'],
-  'work': ['prompts', 'calendar', 'changes', 'branches', 'skills'],
-  'observe': ['metrics', 'voice', 'users'],
-  'board': ['kanban'],
+const Map<String, List<String>> _expectedCategories = {
+  'lookup': ['memory', 'memory-review', 'search', 'prompts'],
+  'authoring': ['reflection', 'skills'],
+  'dev': ['branches', 'kanban'],
+  'connect': ['calendar', 'users'],
+  'observe': ['changes', 'metrics', 'voice'],
 };
 
 /// Repo root, resolved by walking up from the package CWD until the parity
@@ -76,30 +78,38 @@ void main() {
     expect(kToolEntries.map((e) => e.id).toList(), orderedEquals(_expectedIds));
   });
 
-  test('kToolEntries groups match the mockup recall/work/observe/board '
-      'catalogue', () {
+  test('kToolEntries categories match the mockup lookup/authoring/dev/'
+      'connect/observe catalogue', () {
     for (final entry in kToolEntries) {
       expect(
-        _expectedGroups.keys,
-        contains(entry.group),
-        reason: '${entry.id} has unknown group "${entry.group}"',
+        _expectedCategories.keys,
+        contains(entry.category),
+        reason: '${entry.id} has unknown category "${entry.category}"',
       );
     }
-    for (final group in _expectedGroups.entries) {
+    for (final category in _expectedCategories.entries) {
       final ids = kToolEntries
-          .where((e) => e.group == group.key)
+          .where((e) => e.category == category.key)
           .map((e) => e.id)
           .toList();
       expect(
         ids,
-        orderedEquals(group.value),
-        reason: 'group "${group.key}" membership drifted from the mockup',
+        orderedEquals(category.value),
+        reason: 'category "${category.key}" membership drifted from the mockup',
       );
     }
     expect(
-      kToolEntries.map((e) => e.group).toSet(),
-      equals(_expectedGroups.keys.toSet()),
-      reason: 'exactly four groups: recall, work, observe, board',
+      kToolEntries.map((e) => e.category).toSet(),
+      equals(_expectedCategories.keys.toSet()),
+      reason:
+          'exactly five categories: lookup, authoring, dev, connect, '
+          'observe',
+    );
+    // The surface's category nav order is the one list, `all` first.
+    expect(
+      kToolCategoryOrder,
+      orderedEquals(<String>['all', ..._expectedCategories.keys]),
+      reason: 'the nav must render every category, in mockup order',
     );
   });
 

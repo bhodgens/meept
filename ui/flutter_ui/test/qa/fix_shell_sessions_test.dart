@@ -643,12 +643,21 @@ void main() {
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
+      // The hub derives availability from the daemon, so it needs the app's
+      // provider graph (offline overrides keep the test hermetic).
       await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(body: ToolsHub(initialToolId: 'ghost')),
+        ProviderScope(
+          overrides: offlineOverrides(),
+          child: const MaterialApp(
+            home: Scaffold(body: ToolsHub(initialToolId: 'ghost')),
+          ),
         ),
       );
       await tester.pump();
+      // The hub derives availability from the daemon after its first frame
+      // (a zero-duration task off the post-frame callback); let it run so the
+      // binding is left with no pending timers.
+      await tester.pump(const Duration(seconds: 1));
       expect(find.byKey(const ValueKey('tool-unavailable')), findsOneWidget);
       expect(find.byType(MemoryPanel), findsNothing);
       expect(
