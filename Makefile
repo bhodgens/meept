@@ -261,7 +261,7 @@ FLUTTER_DART_DEFINES = --dart-define=MEEPT_DEV_API_KEY=$(MEEPT_DEV_API_KEY) --da
 # pairs through the daemon's first-run handshake instead of shipping the
 # builder's secret. MEEPT_GUI_LAYOUT is dropped too: the default layout
 # holds until the paired client can read client.json5.
-FLUTTER_DART_DEFINES_DIST = --dart-define=MEEPT_DEV_API_KEY= --dart-define=MEEPT_API_HOST=localhost --dart-define=MEEPT_API_PORT=8081 --dart-define=MEEPT_WS_PATH=/ws
+FLUTTER_DART_DEFINES_DIST = --dart-define=MEEPT_DEV_API_KEY= --dart-define=MEEPT_API_HOST=127.0.0.1 --dart-define=MEEPT_API_PORT=8081 --dart-define=MEEPT_WS_PATH=/ws
 # =============================================================================
 # Setup
 # =============================================================================
