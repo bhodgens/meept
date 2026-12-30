@@ -1369,9 +1369,9 @@ void main() {
       );
 
       expect(
-        _showsText(tester, 'filter tools'),
+        _showsText(tester, 'search tools by name or purpose'),
         isTrue,
-        reason: 'the hub exposes its filter',
+        reason: 'the hub exposes its search',
       );
       expect(
         find.byKey(const ValueKey('tool-row-memory')),

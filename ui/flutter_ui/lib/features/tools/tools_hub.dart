@@ -5,11 +5,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../models/api_models.dart' show SearchScope;
 import '../../providers/tool_exit_guard.dart';
+import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/tool_panel_shell.dart';
 import '../calendar/calendar_panel.dart';
 import '../changes/changes_panel.dart';
+import '../home/surface_kit.dart';
 import '../home/tools_dropdown.dart';
 import '../kanban/kanban_tab.dart';
 import '../memory/memory_panel.dart';
@@ -22,6 +24,7 @@ import '../search/search_panel.dart';
 import '../settings/users_panel.dart';
 import '../skills/skill_panel.dart';
 import '../voice/voice_page.dart';
+import 'tools_availability.dart';
 
 /// The existing panel widget for [toolId].
 ///
@@ -107,13 +110,36 @@ class ToolUnavailablePanel extends StatelessWidget {
   }
 }
 
-/// Left grouped tool list (filter field) + right pane header and tool body.
+/// The tone a tool's availability paints with. State is always carried by the
+/// WORD beside the dot too (design principle 4).
+SurfaceTone surfaceToneForAvailability(ToolAvailability availability) {
+  switch (availability) {
+    case ToolAvailability.ready:
+      return SurfaceTone.ok;
+    case ToolAvailability.needsConfig:
+      return SurfaceTone.warn;
+    case ToolAvailability.off:
+      return SurfaceTone.neutral;
+  }
+}
+
+/// Three-column tools surface: category nav, tool rows, persistent panel host.
 ///
-/// Matches the settings command hub: the same 272px section-list column on the
-/// left (palette roles, primary-tinted active entry with a left rule) and an
-/// opaque `palette.surface` card on the right that holds the panel body. The
-/// panel's own [ToolPanelShell] is told it is embedded via
-/// [ToolPanelEmbedded] so only one back control and title row exist.
+/// Structure (mockup `.scratch/sketches/queue-automations-tools/03-tools`, on
+/// the shared surface kit):
+///
+///   1. [SurfaceTopbar] — `RAIL › TOOLS`, title `tools`, the honest
+///      ready / needs config / off counts.
+///   2. [SurfaceFilterStrip] — one search over tool NAME and PURPOSE.
+///   3. left: the category nav (all + the five [ToolEntry.category] values)
+///      with per-category counts, active state on the accent rule.
+///   4. middle: tool rows — availability dot, name, one-line purpose, the
+///      state word.
+///   5. right: the panel host, so selecting a tool swaps the panel WITHOUT
+///      replacing the list (master/detail, like tasks and plans).
+///
+/// Availability is derived in [tools_availability.dart] from real signals
+/// only; a tool with no signal reads `ready`.
 class ToolsHub extends ConsumerStatefulWidget {
   /// Tool shown when the hub opens; defaults to the first directory entry.
   final String? initialToolId;
@@ -127,8 +153,14 @@ class ToolsHub extends ConsumerStatefulWidget {
 class _ToolsHubState extends ConsumerState<ToolsHub> {
   late String _selectedId = widget.initialToolId ?? kToolEntries.first.id;
 
-  final TextEditingController _filterController = TextEditingController();
-  String _filter = '';
+  /// Active category nav id (`all` or a [ToolEntry.category]).
+  String _category = 'all';
+
+  /// The strip-owned search controller, so `clear filters` empties the field
+  /// AND the query the rows read.
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+
   int _refreshTick = 0;
 
   /// Focus anchor for the hub's esc handler.
@@ -143,27 +175,39 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _hubFocusNode.requestFocus();
+      if (!mounted) return;
+      _hubFocusNode.requestFocus();
+      // Availability comes from the daemon (config flags + the calendar 503
+      // probe); derive it once the first frame is on screen.
+      ref.read(toolsAvailabilityProvider.notifier).probe();
     });
   }
 
   @override
   void dispose() {
     _hubFocusNode.dispose();
-    _filterController.dispose();
+    _search.dispose();
     super.dispose();
   }
 
   ToolEntry? get _selectedEntry => toolEntryFor(_selectedId);
 
-  bool _matchesFilter(ToolEntry entry) {
-    final q = _filter.trim().toLowerCase();
+  /// Search matches the tool's NAME and its PURPOSE (and its id, which is the
+  /// name in slug form) — never the category, which has its own nav.
+  bool _matchesQuery(ToolEntry entry) {
+    final q = _query.trim().toLowerCase();
     if (q.isEmpty) return true;
-    return entry.id.toLowerCase().contains(q) ||
-        entry.label.toLowerCase().contains(q) ||
-        entry.description.toLowerCase().contains(q) ||
-        entry.group.toLowerCase().contains(q);
+    return entry.label.toLowerCase().contains(q) ||
+        entry.id.toLowerCase().contains(q) ||
+        entry.description.toLowerCase().contains(q);
   }
+
+  List<ToolEntry> get _visibleTools => [
+    for (final entry in kToolEntries)
+      if ((_category == 'all' || entry.category == _category) &&
+          _matchesQuery(entry))
+        entry,
+  ];
 
   Future<void> _selectTool(String id) async {
     if (id == _selectedId) return;
@@ -181,10 +225,25 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
     context.go(toolReturnLocation(ref));
   }
 
-  void _refresh() => setState(() => _refreshTick++);
+  void _refresh() {
+    setState(() => _refreshTick++);
+    ref.read(toolsAvailabilityProvider.notifier).probe();
+  }
+
+  /// The empty state's escape hatch: reset the CATEGORY and the SEARCH, so the
+  /// escape actually brings rows back.
+  void _clearFilters() {
+    _search.clear();
+    setState(() {
+      _category = 'all';
+      _query = '';
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final availability = ref.watch(toolsAvailabilityProvider);
+    final tools = _visibleTools;
     return Focus(
       focusNode: _hubFocusNode,
       autofocus: true,
@@ -196,160 +255,142 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
         }
         return KeyEventResult.ignored;
       },
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildList(),
-          Expanded(child: _buildPane(context)),
+          _buildTopbar(availability),
+          SurfaceFilterStrip(
+            chips: const <SurfaceFilterChip>[],
+            active: '',
+            onPick: (_) {},
+            searchHint: 'search tools by name or purpose…',
+            searchController: _search,
+            onSearch: (value) => setState(() => _query = value),
+            trailing: [
+              IconButton(
+                key: const ValueKey('tools-hub-refresh'),
+                tooltip: 'reload this tool from the daemon',
+                icon: const Icon(Icons.refresh, size: 16),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                color: CyberpunkColors.active.textMuted,
+                onPressed: _refresh,
+              ),
+            ],
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final narrow = constraints.maxWidth < 900;
+                final navWidth = narrow ? 148.0 : 172.0;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(width: navWidth, child: _buildCategoryNav()),
+                    Expanded(
+                      flex: 100,
+                      child: _buildToolList(tools, availability),
+                    ),
+                    Expanded(flex: 115, child: _buildPanelHost(availability)),
+                  ],
+                );
+              },
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildList() {
-    final palette = CyberpunkColors.active;
-    return SizedBox(
-      width: 272,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(right: BorderSide(color: palette.border)),
+  Widget _buildTopbar(ToolsAvailabilityState availability) {
+    return SurfaceTopbar(
+      eyebrow: 'tools',
+      title: 'tools',
+      pills: [
+        SurfacePill(
+          'ready',
+          '${availability.count(ToolAvailability.ready)}',
+          tone: SurfaceTone.ok,
         ),
+        SurfacePill(
+          'needs config',
+          '${availability.count(ToolAvailability.needsConfig)}',
+          tone: SurfaceTone.warn,
+        ),
+        SurfacePill('off', '${availability.count(ToolAvailability.off)}'),
+      ],
+    );
+  }
+
+  Widget _buildCategoryNav() {
+    final palette = CyberpunkColors.active;
+    return DecoratedBox(
+      key: const ValueKey('tools-category-nav'),
+      decoration: BoxDecoration(
+        border: Border(right: BorderSide(color: palette.border)),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: palette.border)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'tools',
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: palette.textMuted,
-                      letterSpacing: 0.8,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    key: const ValueKey('tools-filter'),
-                    controller: _filterController,
-                    onChanged: (value) => setState(() => _filter = value),
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: palette.textPrimary,
-                      fontSize: 11,
-                    ),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: 'filter tools',
-                      hintStyle: CyberpunkTypography.bodySmall.copyWith(
-                        color: palette.textMuted,
-                        fontSize: 11,
-                      ),
-                      filled: true,
-                      fillColor: palette.surface,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 8,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(6),
-                        borderSide: BorderSide(color: palette.border),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(6),
-                        borderSide: BorderSide(color: palette.primary),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                children: [
-                  for (final group in kToolGroupOrder) ..._groupChildren(group),
-                ],
-              ),
-            ),
+            for (final category in kToolCategoryOrder)
+              _categoryItem(category, palette),
           ],
         ),
       ),
     );
   }
 
-  List<Widget> _groupChildren(String group) {
-    final palette = CyberpunkColors.active;
-    final entries = kToolEntries
-        .where((e) => e.group == group)
-        .where(_matchesFilter)
-        .toList();
-    if (entries.isEmpty) return const [];
-    return [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 8, 4),
-        child: Text(
-          group,
-          key: ValueKey('tools-group-$group'),
-          style: CyberpunkTypography.bodySmall.copyWith(
-            color: palette.textMuted,
-            fontSize: 10,
-            letterSpacing: 0.6,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      for (final entry in entries) _buildRow(entry),
-    ];
-  }
-
-  Widget _buildRow(ToolEntry entry) {
-    final palette = CyberpunkColors.active;
-    final selected = entry.id == _selectedId;
+  Widget _categoryItem(String category, AppPalette palette) {
+    final active = category == _category;
+    final count = category == 'all'
+        ? kToolEntries.length
+        : kToolEntries.where((entry) => entry.category == category).length;
     return Semantics(
       button: true,
-      selected: selected,
-      label: entry.label,
-      child: Tooltip(
-        message: entry.description,
+      selected: active,
+      label: 'category $category',
+      child: Material(
+        type: MaterialType.transparency,
         child: InkWell(
-          key: ValueKey('tool-row-${entry.id}'),
-          onTap: () => _selectTool(entry.id),
+          key: ValueKey('tools-category-$category'),
+          onTap: () => setState(() => _category = category),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
             decoration: BoxDecoration(
-              color: selected
-                  ? palette.primary.withValues(alpha: 0.12)
-                  : palette.background.withValues(alpha: 0.0),
+              color: active
+                  ? palette.accent.withValues(alpha: 0.10)
+                  : CyberpunkColors.blackTransparent(0.0),
               border: Border(
                 left: BorderSide(
-                  color: selected
-                      ? palette.primary
-                      : palette.border.withValues(alpha: 0.0),
-                  width: 3,
+                  color: active
+                      ? palette.accent
+                      : CyberpunkColors.blackTransparent(0.0),
+                  width: 2,
                 ),
               ),
             ),
             child: Row(
               children: [
-                Icon(
-                  entry.icon,
-                  size: 16,
-                  color: selected ? palette.primary : palette.textMuted,
-                ),
-                const SizedBox(width: 9),
                 Expanded(
                   child: Text(
-                    entry.label,
+                    category,
+                    key: ValueKey('tools-category-label-$category'),
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: CyberpunkTypography.bodyMedium.copyWith(
-                      color: selected ? palette.primary : palette.textPrimary,
-                      fontSize: 12,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      fontSize: 11,
+                      color: active ? palette.textPrimary : palette.textMuted,
                     ),
+                  ),
+                ),
+                Text(
+                  '$count',
+                  key: ValueKey('tools-category-count-$category'),
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    fontSize: 11,
+                    color: palette.textMuted,
                   ),
                 ),
               ],
@@ -360,32 +401,166 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
     );
   }
 
-  Widget _buildPane(BuildContext context) {
+  Widget _buildToolList(
+    List<ToolEntry> tools,
+    ToolsAvailabilityState availability,
+  ) {
+    final palette = CyberpunkColors.active;
+    final filtered = _category != 'all' || _query.trim().isNotEmpty;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(right: BorderSide(color: palette.border)),
+      ),
+      child: tools.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(14, 24, 14, 0),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SurfaceEmptyState(
+                  message: 'no tools match this filter',
+                  escapeLabel: filtered ? 'clear filters' : null,
+                  onEscape: filtered ? _clearFilters : null,
+                ),
+              ),
+            )
+          // A Column inside a scroll view (not a lazy builder): the whole
+          // directory is 13 rows, and every row must exist in the tree even
+          // when the viewport is short — finders, keyboard order and the
+          // "list stays mounted" contract all depend on it.
+          : SingleChildScrollView(
+              key: const ValueKey('tools-rows'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final entry in tools) _toolRow(entry, availability),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _toolRow(ToolEntry entry, ToolsAvailabilityState availability) {
+    final palette = CyberpunkColors.active;
+    final state = availability.forTool(entry.id);
+    final tone = surfaceToneForAvailability(state);
+    final selected = entry.id == _selectedId;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: entry.label,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: ValueKey('tool-row-${entry.id}'),
+          onTap: () => _selectTool(entry.id),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: selected ? palette.accent.withValues(alpha: 0.12) : null,
+              border: Border(
+                left: BorderSide(
+                  color: selected
+                      ? palette.accent
+                      : CyberpunkColors.blackTransparent(0.0),
+                  width: 2,
+                ),
+                bottom: BorderSide(
+                  color: palette.border.withValues(alpha: 0.5),
+                ),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: SurfaceStateDot(
+                    key: ValueKey('tool-row-dot-${entry.id}'),
+                    tone: tone,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.label,
+                        key: ValueKey('tool-row-name-${entry.id}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: CyberpunkTypography.bodyMedium.copyWith(
+                          fontSize: 12,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        entry.description,
+                        key: ValueKey('tool-row-purpose-${entry.id}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: CyberpunkTypography.bodySmall.copyWith(
+                          fontSize: 11,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                // The state WORD, never a colour-only dot (principle 4).
+                Text(
+                  state.label,
+                  key: ValueKey('tool-row-state-${entry.id}'),
+                  maxLines: 1,
+                  textAlign: TextAlign.right,
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    fontSize: 10,
+                    color: tone == SurfaceTone.neutral
+                        ? palette.textMuted
+                        : tone.color,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPanelHost(ToolsAvailabilityState availability) {
     final palette = CyberpunkColors.active;
     final entry = _selectedEntry;
-    final title = entry?.label ?? _selectedId.toLowerCase();
+    final id = entry?.id ?? _selectedId;
+    final title = entry?.label ?? id.toLowerCase();
     final description = entry?.description ?? 'not in the tools directory';
     final icon = entry?.icon ?? Icons.help_outline;
+    final state = availability.forTool(id);
+    final tone = surfaceToneForAvailability(state);
+    final note = availability.noteFor(id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          padding: const EdgeInsets.fromLTRB(8, 10, 20, 10),
+          key: const ValueKey('tools-hub-header'),
+          padding: const EdgeInsets.fromLTRB(8, 8, 14, 8),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: palette.border)),
           ),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               IconButton(
                 key: const ValueKey('tools-hub-back'),
                 icon: const Icon(Icons.arrow_back, size: 18),
-                color: palette.primary,
+                color: palette.accent,
                 tooltip: 'back (esc)',
                 onPressed: _leaveHub,
               ),
-              const SizedBox(width: 4),
-              Icon(icon, size: 18, color: palette.primary),
+              const SizedBox(width: 2),
+              Icon(icon, size: 16, color: palette.textMuted),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
@@ -394,7 +569,8 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
                     Text(
                       title,
                       key: const ValueKey('tools-hub-title'),
-                      style: CyberpunkTypography.headlineSmall.copyWith(
+                      style: CyberpunkTypography.bodyMedium.copyWith(
+                        fontSize: 14,
                         color: palette.textPrimary,
                       ),
                     ),
@@ -402,24 +578,41 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
                     Text(
                       description,
                       key: const ValueKey('tools-hub-description'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: CyberpunkTypography.bodySmall.copyWith(
                         color: palette.textMuted,
-                        fontSize: 11.5,
+                        fontSize: 11,
                       ),
                     ),
+                    // The reason a tool is not ready, in the daemon's own
+                    // words — the row's word alone would not say WHY.
+                    if (note != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(
+                          note,
+                          key: const ValueKey('tools-hub-state-note'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: CyberpunkTypography.bodySmall.copyWith(
+                            fontSize: 10,
+                            color: tone.color,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
-              Tooltip(
-                message: 'reload this tool from the daemon',
-                child: TextButton.icon(
-                  key: const ValueKey('tools-hub-refresh'),
-                  onPressed: _refresh,
-                  style: TextButton.styleFrom(
-                    foregroundColor: palette.textMuted,
-                  ),
-                  icon: const Icon(Icons.refresh, size: 16),
-                  label: const Text('refresh'),
+              const SizedBox(width: 8),
+              Text(
+                state.label,
+                key: const ValueKey('tools-hub-state'),
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  fontSize: 10,
+                  color: tone == SurfaceTone.neutral
+                      ? palette.textMuted
+                      : tone.color,
                 ),
               ),
             ],
@@ -427,7 +620,7 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
         ),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
             child: Container(
               key: const ValueKey('tools-hub-card'),
               decoration: BoxDecoration(
@@ -439,10 +632,8 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
               child: ToolPanelEmbedded(
                 embedded: true,
                 child: KeyedSubtree(
-                  key: ValueKey(
-                    'tool-panel-${entry?.id ?? _selectedId}-$_refreshTick',
-                  ),
-                  child: toolPanelFor(entry?.id ?? _selectedId),
+                  key: ValueKey('tool-panel-$id-$_refreshTick'),
+                  child: toolPanelFor(id),
                 ),
               ),
             ),

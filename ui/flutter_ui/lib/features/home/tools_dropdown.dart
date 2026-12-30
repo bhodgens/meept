@@ -62,8 +62,12 @@ class ToolEntry {
   /// Plain-words description, also used as the row tooltip.
   final String description;
 
-  /// Directory group: recall | work | observe | board.
-  final String group;
+  /// Surface category: lookup | authoring | dev | connect | observe.
+  ///
+  /// One grouping, not two: the tools surface's category nav is built from
+  /// this field ([kToolCategoryOrder] adds the `all` pseudo-category), so the
+  /// directory cannot drift from what the surface renders.
+  final String category;
 
   /// Icon shown in the grouped tool list.
   final IconData icon;
@@ -75,30 +79,45 @@ class ToolEntry {
     required this.id,
     required this.label,
     required this.description,
-    required this.group,
+    required this.category,
     required this.icon,
     required this.route,
   });
 }
 
-/// The tool directory groups in mockup display order.
-const List<String> kToolGroupOrder = ['recall', 'work', 'observe', 'board'];
+/// The tools surface categories in display order.
+///
+/// `all` is the pseudo-category the nav opens on; the rest are [ToolEntry]
+/// categories, one per row of the category nav.
+const List<String> kToolCategoryOrder = [
+  'all',
+  'lookup',
+  'authoring',
+  'dev',
+  'connect',
+  'observe',
+];
 
 /// The tools in the directory, in mockup display order.
 ///
-/// AMENDED 2026-12-28 (issue #498 / FQ-5): `users` added to the observe group
-/// (it was palette-route-only, missing from every tool map). The count is
-/// pinned by test/features/home/tools_directory_test.dart; it is deliberately
-/// not written here so a future append cannot leave a stale number behind
+/// AMENDED 2026-12-28 (issue #498 / FQ-5): `users` added to the directory (it
+/// was palette-route-only, missing from every tool map). The count is pinned
+/// by test/features/home/tools_directory_test.dart; it is deliberately not
+/// written here so a future append cannot leave a stale number behind
 /// (issue #509 / FQ-16). Settings stays on the rail only and is deliberately
 /// absent. Every route resolves through [toolRouteFor] (the single route
 /// resolver).
+///
+/// `category` is the tools surface's category nav grouping (lookup /
+/// authoring / dev / connect / observe); it replaced the old recall/work/
+/// observe/board `group` so the directory has ONE grouping rather than a
+/// second list the surface had to keep in sync.
 const List<ToolEntry> kToolEntries = [
   ToolEntry(
     id: 'memory',
     label: 'memory',
     description: 'search and review episodic and task memories',
-    group: 'recall',
+    category: 'lookup',
     icon: Icons.memory,
     route: '/tools/memory',
   ),
@@ -108,7 +127,7 @@ const List<ToolEntry> kToolEntries = [
     id: 'memory-review',
     label: 'memory review',
     description: 'review queued memory claims with apply or reject',
-    group: 'recall',
+    category: 'lookup',
     icon: Icons.fact_check_outlined,
     route: '/tools/memory-review',
   ),
@@ -117,7 +136,7 @@ const List<ToolEntry> kToolEntries = [
     label: 'search',
     description:
         'global search across sessions, messages, tasks, memories and plans',
-    group: 'recall',
+    category: 'lookup',
     icon: Icons.search,
     route: '/tools/search',
   ),
@@ -125,7 +144,7 @@ const List<ToolEntry> kToolEntries = [
     id: 'reflection',
     label: 'reflection',
     description: 'proposal queue with apply and skip',
-    group: 'recall',
+    category: 'authoring',
     icon: Icons.self_improvement,
     route: '/tools/reflection',
   ),
@@ -133,7 +152,7 @@ const List<ToolEntry> kToolEntries = [
     id: 'prompts',
     label: 'prompts',
     description: 'prompt library and detail',
-    group: 'work',
+    category: 'lookup',
     icon: Icons.edit_note,
     route: '/tools/prompts',
   ),
@@ -141,7 +160,7 @@ const List<ToolEntry> kToolEntries = [
     id: 'calendar',
     label: 'calendar',
     description: 'agenda and create event',
-    group: 'work',
+    category: 'connect',
     icon: Icons.calendar_today,
     route: '/tools/calendar',
   ),
@@ -149,7 +168,7 @@ const List<ToolEntry> kToolEntries = [
     id: 'changes',
     label: 'changes',
     description: 'pending changes and change journal',
-    group: 'work',
+    category: 'observe',
     icon: Icons.compare_arrows,
     route: '/tools/changes',
   ),
@@ -157,7 +176,7 @@ const List<ToolEntry> kToolEntries = [
     id: 'branches',
     label: 'branches',
     description: 'project branches and checkout',
-    group: 'work',
+    category: 'dev',
     icon: Icons.account_tree,
     route: '/tools/branches',
   ),
@@ -165,7 +184,7 @@ const List<ToolEntry> kToolEntries = [
     id: 'skills',
     label: 'skills',
     description: 'skill list and dynamic form',
-    group: 'work',
+    category: 'authoring',
     icon: Icons.auto_awesome,
     route: '/tools/skills',
   ),
@@ -173,7 +192,7 @@ const List<ToolEntry> kToolEntries = [
     id: 'metrics',
     label: 'metrics',
     description: 'token usage, models, agents and grades',
-    group: 'observe',
+    category: 'observe',
     icon: Icons.insights,
     route: '/tools/metrics',
   ),
@@ -181,7 +200,7 @@ const List<ToolEntry> kToolEntries = [
     id: 'voice',
     label: 'voice',
     description: 'local calls, mic capture and live sessions',
-    group: 'observe',
+    category: 'observe',
     icon: Icons.graphic_eq,
     route: '/tools/voice',
   ),
@@ -192,7 +211,7 @@ const List<ToolEntry> kToolEntries = [
     id: 'users',
     label: 'users',
     description: 'multi-user awareness and status',
-    group: 'observe',
+    category: 'connect',
     icon: Icons.people_alt_outlined,
     route: '/tools/users',
   ),
@@ -200,7 +219,7 @@ const List<ToolEntry> kToolEntries = [
     id: 'kanban',
     label: 'kanban',
     description: 'work-item board',
-    group: 'board',
+    category: 'dev',
     icon: Icons.view_kanban,
     route: '/kanban',
   ),
