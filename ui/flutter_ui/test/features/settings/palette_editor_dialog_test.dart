@@ -1,0 +1,308 @@
+// F4/F5 (00U): palette editor dialog gate tests for plan 20261230-palette-editor.
+//
+// Pins contracts C2 (dialog entry + widget keys), C3 (preview element -> role
+// selection), C4 (settings appearance entry) from
+// plans/20261230-palette-editor/master.md:
+//   - T1: showPaletteEditorDialog(baseVariantName: 'meept') renders the dialog
+//     with name/save/cancel, 19 role rows, and no export or how-to text.
+//   - T2: tapping the 'palette-preview-bubble' element selects the 'surface'
+//     role row inside 'palette-role-selected'.
+//   - T3: an invalid hex ('zz') in 'palette-role-hex-primary' disables save.
+//   - T4: settings appearance offers 'palette-editor-open' which opens the
+//     dialog.
+//
+// RED until leaf 02 creates lib/features/settings/palette_editor_dialog.dart
+// and leaf 03 wires the settings row.
+
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:meept_ui/core/client_config_parse.dart';
+import 'package:meept_ui/features/settings/palette_editor_dialog.dart';
+import 'package:meept_ui/features/settings/settings_client_sections.dart';
+import 'package:meept_ui/features/settings/settings_hub.dart';
+import 'package:meept_ui/providers/providers.dart';
+import 'package:meept_ui/theme/tokens_data.dart';
+import 'package:meept_ui/theme/user_tokens.dart';
+import '../../support/hermetic_sdk_client.dart';
+
+/// The 19 frozen palette roles in tokens.json5 order (C1), derived from the
+/// built-in mirror so the list tracks the frozen role set.
+final List<String> _roles = kTokensData['meept']!.keys.toList();
+
+/// Stub client copied from test/features/settings/settings_client_sections_test.dart:
+/// serves a JSON5 client config, records every PATCH and applies the
+/// merge-patch to the stored text so a re-read observes the write.
+class _StubConfigClient extends HermeticSdkClient {
+  _StubConfigClient([String? seed])
+    : configText = seed ?? _defaultConfigText,
+      super(host: 'localhost', port: 8081);
+
+  static const String _defaultConfigText = '''
+{
+  "rendering": {
+    "ui_theme": "meept",
+    "markdown": true,
+    "syntax_highlighting": true,
+    "word_wrap": true,
+    "sidebar_animation": true,
+    "show_header": true,
+    "time_display": "daemon",
+    "background_image": true,
+    "background_image_file": "",
+  },
+  "chat": {
+    "verbosity": "normal",
+    "scroll_speed": 3,
+    "auto_copy_on_release": false,
+    "liveness_timeout": 120,
+  },
+  "session": { "auto_resume": true, "default_name": "default" },
+  "stt": {
+    "enabled": false,
+    "engine": "whisper",
+    "language": "en",
+    "auto_send": false,
+  },
+  "tts": {
+    "enabled": false,
+    "engine": "piper",
+    "voice": "danny-medium",
+    "interrupt": false,
+    "queue": false,
+  },
+  "keybindings": { "escape_behavior": "once", "vim_keys": false },
+}
+''';
+
+  String configText;
+  final List<Map<String, dynamic>> patches = [];
+
+  @override
+  Future<String> getClientConfig() async => configText;
+
+  @override
+  Future<void> setClientConfig(Map<String, dynamic> patch) async {
+    patches.add(patch);
+    final cfg = parseClientConfig(configText);
+    _deepMerge(cfg, patch);
+    configText = const JsonEncoder.withIndent('  ').convert(cfg);
+  }
+
+  void _deepMerge(Map<String, dynamic> base, Map<String, dynamic> patch) {
+    for (final e in patch.entries) {
+      if (e.value is Map<String, dynamic> &&
+          base[e.key] is Map<String, dynamic>) {
+        _deepMerge(
+          base[e.key] as Map<String, dynamic>,
+          e.value as Map<String, dynamic>,
+        );
+      } else {
+        base[e.key] = e.value;
+      }
+    }
+  }
+}
+
+/// Pumps a bare MaterialApp with a button that opens the palette editor
+/// dialog for [baseVariantName], then taps it so the dialog is on screen.
+Future<void> _openDialog(
+  WidgetTester tester, {
+  required String baseVariantName,
+}) async {
+  tester.view.physicalSize = const Size(1400, 1200);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  await tester.pumpWidget(
+    ProviderScope(
+      child: MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: ElevatedButton(
+                key: const ValueKey('open-palette-editor'),
+                onPressed: () => showPaletteEditorDialog(
+                  context,
+                  baseVariantName: baseVariantName,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+
+  await tester.tap(find.byKey(const ValueKey('open-palette-editor')));
+  await tester.pumpAndSettle();
+}
+
+/// Pumps the settings hub with the client sections, mirroring
+/// _pumpClientHub in test/features/settings/settings_client_sections_test.dart.
+Future<ProviderContainer> _pumpClientHub(
+  WidgetTester tester,
+  _StubConfigClient client, {
+  Size size = const Size(1500, 1400),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  final container = ProviderContainer(
+    overrides: [sdkClientProvider.overrideWithValue(client)],
+  );
+  addTearDown(container.dispose);
+  await container.read(clientConfigProvider.notifier).load();
+
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        home: Scaffold(body: SettingsHub(sections: clientSettingsSections())),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return container;
+}
+
+/// The ButtonStyleButton behind [key], whether the key sits on the button
+/// itself or on a wrapper around it.
+ButtonStyleButton _buttonForKey(WidgetTester tester, String key) {
+  final target = find.byKey(ValueKey(key));
+  expect(target, findsOneWidget, reason: 'missing key "$key"');
+  final widget = tester.widget(target);
+  if (widget is ButtonStyleButton) return widget;
+  final inner = find.descendant(
+    of: target,
+    matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+  );
+  expect(inner, findsOneWidget, reason: '"$key" does not wrap a button');
+  return tester.widget<ButtonStyleButton>(inner);
+}
+
+void main() {
+  setUp(resetUserTokens);
+
+  // T1 (C2): the dialog opens directly with the required keys, 19 role rows,
+  // and no export or how-to text.
+  testWidgets('dialog renders keys, 19 role rows, no export or how-to', (
+    tester,
+  ) async {
+    expect(_roles, hasLength(19));
+
+    await _openDialog(tester, baseVariantName: 'meept');
+
+    final dialog = find.byKey(const ValueKey('palette-editor-dialog'));
+    expect(dialog, findsOneWidget);
+    expect(find.byKey(const ValueKey('palette-editor-name')), findsOneWidget);
+    expect(find.byKey(const ValueKey('palette-editor-save')), findsOneWidget);
+    expect(find.byKey(const ValueKey('palette-editor-cancel')), findsOneWidget);
+
+    // Exactly one role row per frozen role, in the dialog subtree.
+    for (final role in _roles) {
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.byKey(ValueKey('palette-role-$role')),
+        ),
+        findsOneWidget,
+        reason: 'role row "palette-role-$role" is missing',
+      );
+    }
+    final roleRows = find.descendant(
+      of: dialog,
+      matching: find.byWidgetPredicate((w) {
+        final key = w.key;
+        if (key is! ValueKey<String>) return false;
+        return key.value.startsWith('palette-role-') &&
+            _roles.contains(key.value.substring('palette-role-'.length));
+      }),
+    );
+    expect(
+      roleRows.evaluate().map((e) => (e.widget.key! as ValueKey<String>).value),
+      _roles.map((r) => 'palette-role-$r'),
+      reason: 'dialog must render exactly the 19 frozen role rows in order',
+    );
+
+    // No export textarea, download button or how-to panel (R3).
+    for (final word in ['export', 'how to']) {
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.textContaining(RegExp(word, caseSensitive: false)),
+        ),
+        findsNothing,
+        reason: 'dialog must not contain text matching "$word"',
+      );
+    }
+  });
+
+  // T2 (C3): clicking the preview bubble selects its first role ('surface')
+  // and the selected wrapper contains that role row.
+  testWidgets('tapping preview bubble selects the surface role row', (
+    tester,
+  ) async {
+    await _openDialog(tester, baseVariantName: 'meept');
+
+    final bubble = find.byKey(const ValueKey('palette-preview-bubble'));
+    expect(bubble, findsOneWidget);
+
+    await tester.tap(bubble);
+    await tester.pumpAndSettle();
+
+    final selected = find.byKey(const ValueKey('palette-role-selected'));
+    expect(selected, findsWidgets, reason: 'no selected role wrapper rendered');
+    expect(
+      find.descendant(
+        of: selected,
+        matching: find.byKey(const ValueKey('palette-role-surface')),
+      ),
+      findsOneWidget,
+      reason: 'preview bubble must select the surface role row',
+    );
+  });
+
+  // T3 (C2): an invalid hex value disables the save button.
+  testWidgets('invalid hex in primary disables save', (tester) async {
+    await _openDialog(tester, baseVariantName: 'meept');
+
+    final hexField = find.byKey(const ValueKey('palette-role-hex-primary'));
+    expect(hexField, findsOneWidget);
+
+    await tester.enterText(hexField, 'zz');
+    await tester.pumpAndSettle();
+
+    final save = _buttonForKey(tester, 'palette-editor-save');
+    expect(
+      save.onPressed,
+      isNull,
+      reason: 'save must be disabled while palette-role-hex-primary is "zz"',
+    );
+  });
+
+  // T4 (C4): the settings appearance section offers 'edit palette' which
+  // opens the dialog.
+  testWidgets('settings appearance edit palette opens the dialog', (
+    tester,
+  ) async {
+    final client = _StubConfigClient();
+    await _pumpClientHub(tester, client);
+
+    await tester.tap(find.text('appearance').first);
+    await tester.pumpAndSettle();
+
+    final open = find.byKey(const ValueKey('palette-editor-open'));
+    expect(open, findsOneWidget, reason: 'palette-editor-open row is missing');
+
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('palette-editor-dialog')), findsOneWidget);
+  });
+}

@@ -4,12 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants.dart';
 import '../../providers/background_prefs_provider.dart';
+import '../../providers/client_config_provider.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 import '../../theme/palette_provider.dart';
 import '../../theme/typography.dart';
 import 'background_picker.dart';
+import 'palette_editor_dialog.dart';
 import 'settings_hub.dart';
 import 'settings_model.dart';
 import 'settings_row.dart';
@@ -38,9 +40,8 @@ List<SettingsSection> clientSettingsSections() {
   const tokenStorageHelp = kIsWeb
       ? 'stored in this browser for this device'
       : 'stored in the macOS keychain';
-  // The appearance section builds its palette row from the merged theme
-  // registry at runtime, so the list cannot be const as a whole; every
-  // section that stays static keeps an explicit `const`.
+  // Every section is const; the palette row reads the merged theme registry
+  // at build time through its rowBuilder, so nothing is baked here.
   return <SettingsSection>[
     const SettingsSection(
       id: 'connection',
@@ -107,7 +108,7 @@ List<SettingsSection> clientSettingsSections() {
         ),
       ],
     ),
-    SettingsSection(
+    const SettingsSection(
       id: 'appearance',
       icon: Icons.palette_outlined,
       label: 'appearance',
@@ -125,16 +126,19 @@ List<SettingsSection> clientSettingsSections() {
                   'previews live and is saved when you press save',
               hint: 'applies immediately and is saved for this client',
               kind: SettingKind.choice,
-              // Registry-driven (F-1, bughunt 2026-12-27): one option per
-              // merged palette variant, so every registry variant is
-              // reachable and a new tokens.json5 variant needs no edit here.
-              // The old hard-coded list dropped 7 variants and offered
-              // 'paper', which is not a variant (it resolved to the house
-              // palette and rewrote the stored pref to the fallback name).
-              options: paletteVariantNames,
-              initial: 'meept',
+              rowBuilder: _paletteRow,
             ),
-            const SettingRowSpec(
+            SettingRowSpec(
+              key: 'palette-editor-open',
+              label: 'edit palette',
+              help:
+                  'opens the palette editor. change the colour roles, give '
+                  'the variant a name and save it to your theme file',
+              hint: 'open the palette editor for the current variant',
+              kind: SettingKind.action,
+              rowBuilder: _paletteEditorOpenRow,
+            ),
+            SettingRowSpec(
               key: 'rendering.background_image',
               label: 'show background image',
               help:
@@ -145,7 +149,7 @@ List<SettingsSection> clientSettingsSections() {
               initial: 'true',
               rowBuilder: _backgroundShowRow,
             ),
-            const SettingRowSpec(
+            SettingRowSpec(
               key: 'rendering.background_image_file',
               label: 'background image',
               help:
@@ -162,7 +166,7 @@ List<SettingsSection> clientSettingsSections() {
               initial: _kBuiltInBackgroundOption,
               rowBuilder: _backgroundSelectRow,
             ),
-            const SettingRowSpec(
+            SettingRowSpec(
               key: 'background-image-path',
               label: 'image path',
               help:
@@ -177,7 +181,7 @@ List<SettingsSection> clientSettingsSections() {
             ),
           ],
         ),
-        const SettingTopic(
+        SettingTopic(
           title: 'markdown rendering',
           help: 'how assistant replies render in chat',
           rows: <SettingRowSpec>[
@@ -213,7 +217,7 @@ List<SettingsSection> clientSettingsSections() {
             ),
           ],
         ),
-        const SettingTopic(
+        SettingTopic(
           title: 'chrome',
           help: 'header and sidebar panels',
           rows: <SettingRowSpec>[
@@ -263,7 +267,7 @@ List<SettingsSection> clientSettingsSections() {
             ),
           ],
         ),
-        const SettingTopic(
+        SettingTopic(
           title: 'timestamps',
           help: 'time zone used for agent quota times',
           rows: <SettingRowSpec>[
@@ -569,6 +573,159 @@ List<SettingsSection> clientSettingsSections() {
       ],
     ),
   ];
+}
+
+/// Row builder for the palette topic's `palette` variant dropdown (C4).
+///
+/// Reads the merged palette registry at build time (never baked into the row
+/// spec) and watches [paletteRevisionProvider], so a user variant saved in the
+/// palette editor joins the option list immediately.
+// The palette law (test/e2e/palette_repaint_law_test.dart) forbids const
+// instances of colour-bearing widgets in lib/, so the builder deliberately
+// instantiates this row without const.
+// ignore: prefer_const_constructors
+Widget _paletteRow(BuildContext context) => _PaletteRow();
+
+class _PaletteRow extends ConsumerWidget {
+  const _PaletteRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = CyberpunkColors.active;
+    ref.watch(paletteRevisionProvider);
+    final binding = SettingsRowScope.maybeOf(context);
+    final hasPending = binding?.hasPending ?? false;
+    // While a write is pending (or failed and awaiting retry or discard) show
+    // the pending value like the generic hub rows do.
+    final pendingValue = hasPending ? binding!.pendingValue : null;
+    final storedValue = ref
+        .watch(clientConfigProvider)
+        .read('rendering.ui_theme');
+    final current = pendingValue is String
+        ? pendingValue
+        : (storedValue is String && storedValue.isNotEmpty
+              ? storedValue
+              : 'meept');
+    // Registry-driven: one option per merged palette variant, so every
+    // registry variant is reachable and a new tokens.json5 variant needs no
+    // edit here. A stored value outside the registry stays visible as the
+    // current choice instead of an empty dropdown.
+    final registry = paletteVariantNames;
+    final options = <String>[
+      if (!registry.contains(current)) current,
+      ...registry,
+    ];
+    final optionStyle = CyberpunkTypography.bodySmall.copyWith(
+      color: palette.textPrimary,
+      fontSize: 11,
+    );
+    return SettingsRow(
+      label: 'palette',
+      help:
+          'the colour variant. meept is the house palette. the change '
+          'previews live and is saved when you press save',
+      hint: 'applies immediately and is saved for this client',
+      dirty: hasPending,
+      trailing: LayoutBuilder(
+        builder: (context, constraints) => DropdownButton<String>(
+          // Expanded when the bounded trailing slot is narrower than the
+          // option text (D-06: narrow panes must ellipsize, not overflow).
+          isExpanded: constraints.maxWidth < 320,
+          value: options.contains(current) ? current : null,
+          dropdownColor: palette.surfaceAlt,
+          style: optionStyle,
+          // Selected item renders as RichText so the closed dropdown does not
+          // put the option labels into the plain Text finder tree.
+          selectedItemBuilder: (context) => [
+            for (final option in options)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: RichText(
+                  text: TextSpan(text: option, style: optionStyle),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          underline: Container(height: 1, color: palette.border),
+          iconEnabledColor: palette.textMuted,
+          items: [
+            for (final option in options)
+              DropdownMenuItem<String>(value: option, child: Text(option)),
+          ],
+          onChanged: binding == null
+              ? null
+              : (selected) async {
+                  if (selected == null) return;
+                  await binding.apply(selected);
+                },
+        ),
+      ),
+    );
+  }
+}
+
+/// Row builder for the palette topic's `edit palette` button (C4).
+// ignore: prefer_const_constructors
+Widget _paletteEditorOpenRow(BuildContext context) => _PaletteEditorOpenRow();
+
+class _PaletteEditorOpenRow extends ConsumerWidget {
+  const _PaletteEditorOpenRow();
+
+  static const String _help =
+      'opens the palette editor. change the colour roles, give the variant '
+      'a name and save it to your theme file';
+  static const String _webHint =
+      'palette editing is available in the desktop app';
+
+  Future<void> _open(BuildContext context, WidgetRef ref) async {
+    final current = ref.read(paletteProvider).name;
+    final saved = await showPaletteEditorDialog(
+      context,
+      baseVariantName: current,
+    );
+    if (saved == null || !context.mounted) return;
+    ref.read(paletteRevisionProvider.notifier).state++;
+    try {
+      await ref
+          .read(clientConfigProvider.notifier)
+          .setValue('rendering.ui_theme', saved);
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('could not save palette choice: $e')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = CyberpunkColors.active;
+    return SettingsRow(
+      label: 'edit palette',
+      help: _help,
+      hint: kIsWeb
+          ? _webHint
+          : 'open the palette editor for the current variant',
+      trailing: OutlinedButton(
+        key: const ValueKey('palette-editor-open'),
+        onPressed: kIsWeb ? null : () => _open(context, ref),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(120, 44),
+          foregroundColor: palette.textPrimary,
+          side: BorderSide(color: palette.border),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        ),
+        child: Text(
+          'edit palette',
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: palette.textPrimary,
+            fontSize: 11,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Row builder for the palette topic's `show background image` switch.

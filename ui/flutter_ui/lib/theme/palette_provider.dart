@@ -15,11 +15,19 @@ import 'theme_default.dart';
 /// [kDefaultPaletteName] when nothing was stored.
 final themeNameProvider = StateProvider<String>((ref) => initialThemeName);
 
+/// Revision counter for the palette registry (contract C1). Bump this after
+/// a user-theme reload (e.g. a same-name colour edit saved to theme.json5)
+/// so [paletteProvider] recomputes even though the variant name did not
+/// change.
+final paletteRevisionProvider = StateProvider<int>((ref) => 0);
+
 /// Palette resolved from [themeNameProvider]; unknown names fall back to
-/// [kDefaultPaletteName] via [AppPalette.forName].
-final paletteProvider = Provider<AppPalette>(
-  (ref) => AppPalette.forName(ref.watch(themeNameProvider)),
-);
+/// [kDefaultPaletteName] via [AppPalette.forName]. Also watches
+/// [paletteRevisionProvider] so a same-name colour edit republishes.
+final paletteProvider = Provider<AppPalette>((ref) {
+  ref.watch(paletteRevisionProvider);
+  return AppPalette.forName(ref.watch(themeNameProvider));
+});
 
 /// Just the variant name, for widgets that only need to know *that* the
 /// variant changed (rebuild keys) — watching this avoids rebuilding on a

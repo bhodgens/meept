@@ -23,7 +23,7 @@
 library user_tokens;
 
 import 'dart:convert';
-import 'dart:io' show Directory, File, Platform;
+import 'dart:io' show Directory, File, FileSystemException, Platform, Process;
 
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 
@@ -36,12 +36,33 @@ final RegExp _variantNameRe = RegExp(r'^[a-z0-9][a-z0-9-]{0,31}$');
 /// `#RRGGBB` — the only hex form AppPalette._hex can parse.
 final RegExp _hexValueRe = RegExp(r'^#[0-9a-fA-F]{6}$');
 
-/// The frozen role set a user variant must define exactly. Derived from the
-/// built-in mirror so it tracks role-set growth (19 after leaf 01 added
-/// backgroundTint) without a second hand-maintained list.
-final Set<String> _frozenRoles = {
-  for (final roles in kTokensData.values) ...roles.keys,
-};
+/// The 19 frozen palette role names in `theme/tokens.json5` order
+/// (contract C1). Mirrors `kTokensData['meept']`'s key order; the gate test
+/// pins the two together.
+const List<String> kPaletteRoles = <String>[
+  'primary',
+  'primaryBright',
+  'primaryDark',
+  'primaryGlow',
+  'accent',
+  'secondary',
+  'success',
+  'warning',
+  'error',
+  'info',
+  'background',
+  'surface',
+  'surfaceAlt',
+  'border',
+  'textPrimary',
+  'textMuted',
+  'terminalGreen',
+  'terminalAmber',
+  'backgroundTint',
+];
+
+/// The frozen role set a user variant must define exactly.
+final Set<String> _frozenRoles = kPaletteRoles.toSet();
 
 /// Fresh deep copy of the built-in mirror. `kTokensData` is const and is
 /// never mutated; all merging happens against copies.
@@ -228,4 +249,133 @@ String _stripLineComments(String src) {
     out.write(ch);
   }
   return out.toString();
+}
+
+/// Outcome of [saveUserThemeVariant] (contract C1).
+enum PaletteSaveStatus {
+  saved,
+  unsupportedWeb,
+  invalidName,
+  invalidRoles,
+  ioError,
+}
+
+/// Validate [roles] against the C1 rules — keys must be exactly
+/// [kPaletteRoles] and every value must match `#RRGGBB`. Returns the roles in
+/// [kPaletteRoles] key order, or null when the map is invalid.
+Map<String, String>? _validRoleMap(Object? roles) {
+  if (roles is! Map) return null;
+  if (roles.length != kPaletteRoles.length) return null;
+  final out = <String, String>{};
+  for (final role in kPaletteRoles) {
+    final value = roles[role];
+    if (value is! String || !_hexValueRe.hasMatch(value)) return null;
+    out[role] = value;
+  }
+  return out;
+}
+
+/// Valid variants already present in a `theme.json5` document, keyed in file
+/// order with their roles normalized to [kPaletteRoles] order. Malformed or
+/// partially invalid content is skipped (the save replaces the file anyway).
+Map<String, Map<String, String>> _parseValidVariants(String raw) {
+  final out = <String, Map<String, String>>{};
+  final stripped = _stripLineComments(raw).trim();
+  if (stripped.isEmpty) return out;
+  Object? decoded;
+  try {
+    decoded = jsonDecode(stripped);
+  } on FormatException catch (e) {
+    debugPrint(
+      '[theme] existing theme.json5 is not valid JSON: $e '
+      '— replacing it on save',
+    );
+    return out;
+  }
+  if (decoded is! Map<String, dynamic>) return out;
+  for (final entry in decoded.entries) {
+    if (!_variantNameRe.hasMatch(entry.key)) continue;
+    final roles = _validRoleMap(entry.value);
+    if (roles == null) continue;
+    out[entry.key] = roles;
+  }
+  return out;
+}
+
+/// Best-effort POSIX mode set for a directory we just created (C1: 0700).
+void _chmodDirBestEffort(String path, String mode) {
+  if (Platform.isWindows) return;
+  try {
+    Process.runSync('chmod', <String>[mode, path]);
+  } catch (e) {
+    debugPrint('[theme] chmod $mode $path skipped: $e');
+  }
+}
+
+/// Save a user palette variant into `<dir>/theme.json5` (contract C1).
+///
+/// Validation runs before any file IO: [name] must match the C6 variant-name
+/// regex and [roles] must be exactly [kPaletteRoles] with `#RRGGBB` values.
+/// Existing valid variants in the file are kept (same name replaced). The
+/// write is atomic — a temp sibling is written, chmod 0600, then renamed over
+/// the target — and on success the registry is reloaded so the new colours
+/// are live (`resetUserTokens(); await loadUserTokens(dir);`). On web or an
+/// unresolvable dir it returns [PaletteSaveStatus.unsupportedWeb] with no IO.
+Future<PaletteSaveStatus> saveUserThemeVariant({
+  required String name,
+  required Map<String, String> roles,
+  String? dir,
+}) async {
+  final dirPath = dir ?? defaultUserThemeDir();
+  if (kIsWeb || dirPath.isEmpty) return PaletteSaveStatus.unsupportedWeb;
+  if (!_variantNameRe.hasMatch(name)) return PaletteSaveStatus.invalidName;
+  final validated = _validRoleMap(roles);
+  if (validated == null) return PaletteSaveStatus.invalidRoles;
+
+  final directory = Directory(dirPath);
+  final target = File(directory.uri.resolve('theme.json5').toFilePath());
+  final tmp = File('${target.path}.tmp');
+  try {
+    final existed = await directory.exists();
+    try {
+      await directory.create(recursive: true);
+    } catch (e) {
+      debugPrint('[theme] cannot create theme dir $dirPath: $e');
+      return PaletteSaveStatus.ioError;
+    }
+    if (!existed) _chmodDirBestEffort(dirPath, '700');
+
+    // Merge with the valid variants already on disk (same name replaced).
+    final merged = <String, Map<String, String>>{};
+    if (await target.exists()) {
+      merged.addAll(_parseValidVariants(await target.readAsString()));
+    }
+    merged[name] = validated;
+
+    final serialized =
+        '${const JsonEncoder.withIndent('  ').convert(merged)}\n';
+    await tmp.writeAsString(serialized, flush: true);
+    if (!Platform.isWindows) {
+      final chmod = await Process.run('chmod', <String>['600', tmp.path]);
+      if (chmod.exitCode != 0) {
+        throw FileSystemException(
+          'chmod 600 failed: ${chmod.stderr.toString().trim()}',
+          tmp.path,
+        );
+      }
+    }
+    await tmp.rename(target.path);
+  } catch (e) {
+    debugPrint('[theme] saving user variant "$name" in $dirPath failed: $e');
+    try {
+      if (await tmp.exists()) await tmp.delete();
+    } catch (_) {
+      // best-effort cleanup of the temp sibling
+    }
+    return PaletteSaveStatus.ioError;
+  }
+
+  resetUserTokens();
+  await loadUserTokens(dirPath);
+  return PaletteSaveStatus.saved;
 }
