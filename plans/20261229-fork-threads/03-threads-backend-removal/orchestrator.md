@@ -96,8 +96,8 @@ Run `go build ./...`, targeted package tests, absence grep, and the gate tests; 
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-threads-removal-gates | PENDING | 0 | |
-| 01-dispatcher-router-removal | PENDING | 0 | |
+| 00T-threads-removal-gates | REVIEWED | 1 | Gate validated 2026-12-30: 6 absence gates RED for expected reasons (table exists, JSON keys present, 5 RPC topics handled, 6 HTTP routes 200/201, ThreadsEnabled present, meept thread registered). |
+| 01-dispatcher-router-removal | IN_PROGRESS | 0 | dispatched 2026-12-30 |
 | 02-chat-identity-thread-removal | PENDING | 0 | |
 | 03-session-thread-subsystem-removal | PENDING | 0 | |
 | 04-rpc-http-cli-config-removal | PENDING | 0 | |
