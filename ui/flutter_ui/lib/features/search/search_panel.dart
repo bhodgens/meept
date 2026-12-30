@@ -517,7 +517,26 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
         }
         if (!mounted) return;
         if (projectId != null) {
-          ref.read(selectedProjectIdProvider.notifier).state = projectId;
+          // One app-wide project context: adopt the target plan's project as
+          // the active project so the shell top bar, plans, tasks, overwatch
+          // and sessions all agree on arrival.
+          Project? project;
+          try {
+            final projects = await ref.read(projectsListProvider.future);
+            for (final p in projects) {
+              if (p.id == projectId) {
+                project = p;
+                break;
+              }
+            }
+          } catch (e) {
+            debugPrint(
+              '[search_panel] project catalog lookup failed for $projectId: $e',
+            );
+          }
+          if (!mounted) return;
+          ref.read(activeProjectProvider.notifier).state =
+              project ?? Project(id: projectId, name: projectId);
         }
         ref.read(selectedPlanIdProvider.notifier).state = result.id;
         context.go('/plans');

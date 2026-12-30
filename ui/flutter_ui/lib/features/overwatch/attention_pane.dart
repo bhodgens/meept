@@ -684,6 +684,16 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
       );
       return;
     }
+    // Drill + app-wide project context stay in sync: the jumped project is
+    // also adopted as the active project (top bar, plans, tasks, sessions).
+    final result = ref.read(overwatchProvider).resultsByProject[jump.projectId];
+    adoptOverwatchActiveProject(
+      ref,
+      id: jump.projectId,
+      name: result?.project.name,
+      mode: result?.project.mode ?? '',
+      status: result?.project.status ?? 'active',
+    );
     read.state = jump.projectId;
     readMission.state = jump.mission;
     setState(() {

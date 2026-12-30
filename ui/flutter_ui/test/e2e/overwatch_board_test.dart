@@ -16,7 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meept_ui/features/overwatch/board_view.dart';
 import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
-import 'package:meept_ui/providers/providers.dart' show sdkClientProvider;
+import 'package:meept_ui/providers/providers.dart'
+    show activeProjectProvider, sdkClientProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 
 /// Route-table fake adapter: path -> JSON body (200), or throws a Dio 500
@@ -315,9 +316,21 @@ void main() {
         findsNothing,
       );
 
-      // Board filtering never enters drill mode.
+      // Board filtering never enters drill mode; the pick writes the
+      // app-wide project context so the shell top bar agrees.
       expect(container.read(selectedProjectProvider), isNull);
       expect(container.read(selectedMissionProvider), isNull);
+      expect(container.read(activeProjectProvider)?.id, 'alpha');
+
+      // ALL stays a local view: it widens the grid again but keeps the
+      // app-wide active project (no global mode invented).
+      await tester.tap(find.byKey(const ValueKey('overwatch-all-bucket-all')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('overwatch-mission-card-g-b1')),
+        findsOneWidget,
+      );
+      expect(container.read(activeProjectProvider)?.id, 'alpha');
     });
 
     testWidgets('unassigned missions sort last', (tester) async {

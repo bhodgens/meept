@@ -41,7 +41,11 @@ import 'package:meept_ui/features/queue/queue_tab.dart';
 import 'package:meept_ui/features/search/search_panel.dart';
 import 'package:meept_ui/providers/plans_surface_providers.dart';
 import 'package:meept_ui/providers/providers.dart'
-    show sdkClientProvider, ttsProvider, websocketProvider;
+    show
+        activeProjectProvider,
+        sdkClientProvider,
+        ttsProvider,
+        websocketProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 
@@ -1199,7 +1203,7 @@ void main() {
           builder: (context, state) => Scaffold(
             body: Consumer(
               builder: (context, ref, _) {
-                final project = ref.watch(selectedProjectIdProvider);
+                final project = ref.watch(activeProjectProvider)?.id;
                 final plan = ref.watch(selectedPlanIdProvider);
                 return Text(
                   'plans route project=$project plan=$plan',

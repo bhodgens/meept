@@ -203,19 +203,27 @@ class _NoRollupSdkClient extends _SurfaceSdkClient {
   }
 }
 
-Future<void> _pump(WidgetTester tester, {required SdkApiClient client}) async {
+Future<ProviderContainer> _pump(
+  WidgetTester tester, {
+  required SdkApiClient client,
+}) async {
   tester.view.physicalSize = const Size(1600, 1000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 
+  final container = ProviderContainer(
+    overrides: [
+      sdkClientProvider.overrideWith((ref) => client),
+      websocketProvider.overrideWith((ref) => MockWebSocketService()),
+      activeSessionProvider.overrideWith((ref) => null),
+    ],
+  );
+  addTearDown(container.dispose);
+
   await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        sdkClientProvider.overrideWith((ref) => client),
-        websocketProvider.overrideWith((ref) => MockWebSocketService()),
-        activeSessionProvider.overrideWith((ref) => null),
-      ],
+    UncontrolledProviderScope(
+      container: container,
       child: const MaterialApp(home: Scaffold(body: PlansTab())),
     ),
   );
@@ -223,6 +231,7 @@ Future<void> _pump(WidgetTester tester, {required SdkApiClient client}) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 50));
   await tester.pump(const Duration(milliseconds: 50));
+  return container;
 }
 
 void main() {
@@ -231,7 +240,7 @@ void main() {
       tester,
     ) async {
       final client = _SurfaceSdkClient();
-      await _pump(tester, client: client);
+      final container = await _pump(tester, client: client);
 
       // proj-a plans visible.
       expect(find.text('voice latency audit'), findsWidgets);
@@ -239,12 +248,15 @@ void main() {
       expect(client.planCalls.last, 'proj-a');
       expect(client.rollupCalls.last, 'proj-a');
 
-      // Switch to proj-b through the dropdown (PopupMenuButton pattern,
-      // same as the sessions list filters).
-      await tester.tap(find.byKey(const ValueKey('plans-project-dropdown')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('strategist-usa').last);
-      await tester.pumpAndSettle();
+      // Switch projects through the ONE app-wide context (what the shell
+      // top bar writes); the plans surface has no dropdown of its own.
+      container.read(activeProjectProvider.notifier).state = const Project(
+        id: 'proj-b',
+        name: 'strategist-usa',
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
 
       expect(
         find.text('strategist tracker'),

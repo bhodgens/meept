@@ -161,7 +161,10 @@ final projectsListProvider = FutureProvider.autoDispose<List<Project>>((
         .toList(growable: false);
   } catch (e) {
     debugPrint('[warn] projectsListProvider: $e');
-    return const <Project>[];
+    // Preserve the failure for consumers that render an explicit
+    // 'projects unavailable' state (the top-bar picker and the plans
+    // context label); resolving the active project still degrades to null.
+    rethrow;
   }
 });
 

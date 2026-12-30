@@ -1074,8 +1074,8 @@ void main() {
     }
 
     testWidgets(
-      'TestProjectListRenders: the topbar dropdown lists the daemon projects '
-      'by name',
+      'TestProjectListRenders: the plans context names the effective project '
+      'and the app-wide top bar picker lists the daemon projects by name',
       (tester) async {
         seedTwoProjects();
         final h = await _pumpApp(
@@ -1087,25 +1087,40 @@ void main() {
         await _connect(tester, h);
         await _pumpUntil(tester, find.byKey(const ValueKey('plans-row-p1-c0')));
 
-        final dropdown = find.byKey(const ValueKey('plans-project-dropdown'));
-        expect(dropdown, findsOneWidget);
+        // Plans has no project dropdown any more: it renders a read-only
+        // context label and the shell top bar is the ONE selector.
         expect(
-          find.descendant(of: dropdown, matching: find.text('meept')),
-          findsOneWidget,
-          reason: 'the closed button names the effective project',
+          find.byKey(const ValueKey('plans-project-dropdown')),
+          findsNothing,
         );
-        // The menu carries every project the daemon served (E-5: names, not
-        // raw ids).
-        await _tap(tester, dropdown);
-        await tester.pumpAndSettle();
-        expect(find.text('strategist usa'), findsWidgets);
-        expect(find.text('meept'), findsWidgets);
+        final label = find.byKey(const ValueKey('plans-project-context'));
+        expect(label, findsOneWidget);
+        expect(
+          tester.widget<Text>(label).data,
+          'meept',
+          reason: 'the label names the effective project',
+        );
+
+        await _tap(tester, find.byKey(const ValueKey('topbar-project-picker')));
+        await _pumpUntil(
+          tester,
+          find.byKey(const ValueKey('project-option-proj-2')),
+        );
+        expect(
+          find.byKey(const ValueKey('project-option-proj-1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('project-option-proj-2')),
+          findsOneWidget,
+        );
         expect(daemon.projectsRequests, greaterThanOrEqualTo(1));
       },
     );
 
-    testWidgets('TestProjectSwitchRefetches: picking another project re-issues '
-        'GET /plans?project_id=<new> and repaints the surface', (tester) async {
+    testWidgets('TestProjectSwitchRefetches: picking another project in the '
+        'app-wide top bar re-issues GET /plans?project_id=<new> and repaints '
+        'the surface', (tester) async {
       seedTwoProjects();
       final h = await _pumpApp(
         tester,
@@ -1117,9 +1132,26 @@ void main() {
       await _pumpUntil(tester, find.byKey(const ValueKey('plans-row-p1-c0')));
       expect(find.text('port the ledger writer'), findsWidgets);
 
-      await _tap(tester, find.byKey(const ValueKey('plans-project-dropdown')));
-      await tester.pumpAndSettle();
-      await _tap(tester, find.text('strategist usa').last);
+      await _tap(tester, find.byKey(const ValueKey('topbar-project-picker')));
+      await _pumpUntil(
+        tester,
+        find.byKey(const ValueKey('project-option-proj-2')),
+      );
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('project-option-proj-2')));
+        await tester.pump();
+        // Advance the dialog dismissal transition AND let the rebuild that
+        // writes the active project kick off its fetch inside the real zone.
+        await tester.pump(const Duration(milliseconds: 120));
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        await tester.pump();
+      });
+      await tester.pump();
+      expect(
+        h.container.read(activeProjectProvider)?.id,
+        'proj-2',
+        reason: 'the top bar pick writes the app-wide active project',
+      );
       await _pumpUntil(tester, find.byKey(const ValueKey('plans-row-q1-c0')));
 
       expect(
@@ -1137,6 +1169,13 @@ void main() {
         find.text('port the ledger writer'),
         findsNothing,
         reason: "the previous project's plans must not survive the switch",
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('plans-project-context')))
+            .data,
+        'strategist usa',
+        reason: 'the read-only context label follows the app-wide switch',
       );
     });
 

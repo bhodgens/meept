@@ -289,6 +289,12 @@ void main() {
     expect(find.byKey(const ValueKey('agent-roster-row-eve')), findsOneWidget);
     expect(find.byKey(const ValueKey('agents-new-employee')), findsOneWidget);
     expect(find.text('employees 2 · agents 1 · bots 0'), findsOneWidget);
+    // Honest project context label: agents are daemon-wide (no fake filter).
+    expect(
+      find.byKey(const ValueKey('agents-project-context')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('daemon-wide'), findsOneWidget);
     expect(find.byType(AgentsTab), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('agents-top-tab-activity')));

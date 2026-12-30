@@ -25,6 +25,10 @@ class _AgentsSurfaceState extends ConsumerState<AgentsSurface> {
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
     final agents = ref.watch(agentProvider).agents;
+    // Read-only app-wide project context. The roster/employees/goals wire
+    // shape carries NO project link today, so this is an honest label that
+    // the agents surface is daemon-wide — never a fake project filter.
+    final activeProject = ref.watch(resolveActiveProjectProvider).valueOrNull;
     var employees = 0;
     var roleAgents = 0;
     var bots = 0;
@@ -64,6 +68,16 @@ class _AgentsSurfaceState extends ConsumerState<AgentsSurface> {
                     style: TextStyle(fontSize: 10, color: palette.textMuted),
                   ),
                 ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                activeProject == null
+                    ? 'context: no active project · employees, bots and goals are daemon-wide'
+                    : 'context: ${activeProject.name.toLowerCase()} · employees, bots and goals are daemon-wide (not project-scoped)',
+                key: const ValueKey('agents-project-context'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 10, color: palette.textMuted),
               ),
               const SizedBox(height: 8),
               _TopTabs(

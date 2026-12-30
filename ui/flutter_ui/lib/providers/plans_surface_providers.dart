@@ -6,8 +6,9 @@
 /// route-local toggles silently reset the operator's selection. All
 /// providers below are app-scope Riverpod state:
 ///
-///   * selectedProjectIdProvider — the project dropdown value (null = the
-///     active project once it resolves).
+///   * effectivePlansProjectIdProvider — the app-wide project context
+///     (resolveActiveProjectProvider) — the single source of project
+///     selection, shared with the shell top bar (no plans-local dropdown).
 ///   * selectedPlanIdProvider    — the table/bar/heatmap selection.
 ///   * planSurfaceModeProvider   — hierarchical | flat | burn (dependency
 ///     ships as a disabled button; never a settable mode).
@@ -15,7 +16,6 @@
 ///   * plansDetailHiddenProvider — the detail-pane chevron.
 ///   * planUsageRollupProvider   — ONE batched rollup fetch per project
 ///     switch (never per-plan; 429 discipline).
-///   * planProjectsListProvider  — the dropdown source (one fetch).
 ///
 /// Plans themselves stay in the existing [planProvider]; a project switch
 /// re-issues its single loadPlans(projectId:) request.
@@ -34,9 +34,6 @@ enum PlansSurfaceMode { hierarchical, flat, burn }
 
 /// State-filter values matching the mockup dropdown.
 enum PlansStateFilter { all, hideCompleted, inFlight, needsGate }
-
-/// The project dropdown value. null = "follow the active project".
-final selectedProjectIdProvider = StateProvider<String?>((ref) => null);
 
 /// The selected plan (table row / gantt bar / heatmap strip tap).
 final selectedPlanIdProvider = StateProvider<String?>((ref) => null);
@@ -57,53 +54,18 @@ final plansDetailHiddenProvider = StateProvider<bool>((ref) => false);
 /// Per-plan hierarchical expand/collapse state (mockup `state.collapsed`).
 final planCollapsedProvider = StateProvider<Map<String, bool>>((ref) => {});
 
-/// Projects list for the dropdown: ONE fetch, app-scope. Falls back to the
-/// active project (resolveActiveProjectProvider) as the sole entry when the
-/// list call fails, so the dropdown still names something real.
-final planProjectsListProvider =
-    FutureProvider.autoDispose<List<ProjectOption>>((ref) async {
-      final client = ref.watch(sdkClientProvider);
-      Object? listError;
-      try {
-        final raw = await client.listProjects();
-        final options = raw
-            .map(ProjectOption.fromJson)
-            .where((o) => o.id.isNotEmpty)
-            .toList();
-        if (options.isNotEmpty) return options;
-      } catch (e) {
-        debugPrint('[warn] planProjectsListProvider: $e');
-        listError = e;
-      }
-      final active = await ref.watch(resolveActiveProjectProvider.future);
-      if (active != null) {
-        return [ProjectOption(id: active.id, name: active.name)];
-      }
-      // Both the list call and the active-project fallback came up empty:
-      // surface the original failure so the topbar can render
-      // 'projects unavailable' instead of a misleading 'no projects'.
-      if (listError != null) throw listError;
-      return const <ProjectOption>[];
-    });
-
-/// The effective selected project id: the explicit dropdown pick, else the
-/// first project (the daemon's list is the same source the active-project
-/// resolution uses). null when no projects exist at all.
+/// The effective selected project id: the app-wide project context
+/// (explicit [activeProjectProvider], else [resolveActiveProjectProvider]'s
+/// first active-status project). null when no project resolves.
+///
+/// E-4 (bughunt 2026-12-27): this surface used to default to "the first
+/// project in the daemon's list", ignoring the app-wide active-project
+/// resolution. Plans now follow the SAME single source the shell top bar
+/// writes — there is no plans-local project dropdown or override.
 final effectivePlansProjectIdProvider = Provider<String?>((ref) {
-  final explicit = ref.watch(selectedProjectIdProvider);
-  if (explicit != null) return explicit;
-  // E-4 (bughunt 2026-12-27): this surface used to default to "the first
-  // project in the daemon's list", ignoring the app-wide active-project
-  // resolution (`providers.dart` resolveActiveProjectProvider: explicit
-  // activeProjectProvider, else the first project with status == active).
-  // An operator who switched project in the session column kept seeing
-  // project #1's plans under a topbar naming the project they chose.
-  final active = ref.watch(resolveActiveProjectProvider).valueOrNull;
-  if (active != null) return active.id;
   // valueOrNull (not value): an async error in the projects list must render
   // the topbar's 'projects unavailable' branch, not throw during build.
-  final projects = ref.watch(planProjectsListProvider).valueOrNull;
-  return (projects == null || projects.isEmpty) ? null : projects.first.id;
+  return ref.watch(resolveActiveProjectProvider).valueOrNull?.id;
 });
 
 /// Plans for the effective project: ONE `GET /api/v1/plans?project_id=`
@@ -140,19 +102,6 @@ final planUsageRollupProvider = FutureProvider.autoDispose<UsageRollup>((
     return UsageRollup.unavailable;
   }
 });
-
-/// A dropdown option row (id + name) from the projects feed.
-class ProjectOption {
-  final String id;
-  final String name;
-
-  const ProjectOption({required this.id, required this.name});
-
-  static ProjectOption fromJson(Map<String, dynamic> json) {
-    final id = json['id'] as String? ?? '';
-    return ProjectOption(id: id, name: json['name'] as String? ?? id);
-  }
-}
 
 /// One plan-table/gantt row: the real [Plan] plus its rollup-derived
 /// tokens/cost (zero when the rollup is unavailable — rendered honestly).

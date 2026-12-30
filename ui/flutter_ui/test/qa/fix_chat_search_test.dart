@@ -656,7 +656,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
 
         expect(env.router.state.uri.path, '/plans');
-        expect(env.container.read(selectedProjectIdProvider), 'proj-b');
+        expect(env.container.read(activeProjectProvider)?.id, 'proj-b');
         expect(env.container.read(selectedPlanIdProvider), 'plan-b');
         expect(
           find.byKey(const ValueKey('plans-row-plan-b-c0')),

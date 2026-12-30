@@ -35,7 +35,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../providers/providers.dart' show sdkClientProvider;
+import '../../models/api_models.dart' show Project;
+import '../../providers/providers.dart'
+    show activeProjectProvider, currentProjectProvider, sdkClientProvider;
 import '../../services/sdk_client.dart';
 import 'overwatch_models.dart';
 
@@ -416,8 +418,52 @@ final overwatchProvider =
       return notifier;
     });
 
-/// Currently drilled-into project ('' / null = board mode).
+/// Drilled-into project ('' / null = board mode). Board -> drill mode is
+/// driven by this provider; the BOARD's project scope follows the app-wide
+/// project context via [overwatchScopeProjectIdProvider].
 final selectedProjectProvider = StateProvider<String?>((ref) => null);
+
+/// Local "all projects" view toggle for the board rail. This is the closest
+/// thing to a global view today and stays LOCAL to overwatch — it is NOT the
+/// app-wide context and never clears [activeProjectProvider].
+final overwatchAllProjectsViewProvider = StateProvider<bool>((ref) => false);
+
+/// The project id overwatch is scoped to:
+///  - the drilled project when in drill mode ([selectedProjectProvider]);
+///  - null (all projects) while the local ALL bucket view is active;
+///  - otherwise the app-wide project context, resolved WITHOUT starting a
+///    new projects fetch: explicit [activeProjectProvider] first, else the
+///    daemon-active project mirrored by [currentProjectProvider] (refreshed
+///    by the shell on connect — the same pair the top-bar picker renders).
+///    null when no project resolves, which reads as the ALL view.
+final overwatchScopeProjectIdProvider = Provider<String?>((ref) {
+  final drilled = ref.watch(selectedProjectProvider);
+  if (drilled != null && drilled.isNotEmpty) return drilled;
+  if (ref.watch(overwatchAllProjectsViewProvider)) return null;
+  final explicit = ref.watch(activeProjectProvider);
+  if (explicit != null) return explicit.id;
+  final current = ref.watch(currentProjectProvider);
+  return current.isActive ? current.id : null;
+});
+
+/// Adopt [id] as the app-wide active project so overwatch picks agree with
+/// the shell top bar, plans, tasks and sessions. No-op when already active.
+void adoptOverwatchActiveProject(
+  WidgetRef ref, {
+  required String id,
+  String? name,
+  String mode = '',
+  String status = 'active',
+}) {
+  if (id.isEmpty) return;
+  if (ref.read(activeProjectProvider)?.id == id) return;
+  ref.read(activeProjectProvider.notifier).state = Project(
+    id: id,
+    name: (name == null || name.isEmpty) ? id : name,
+    mode: mode.isEmpty ? 'git' : mode,
+    status: status.isEmpty ? 'active' : status,
+  );
+}
 
 /// Currently selected mission inside the drilled project (detail pane focus
 /// for leaf 05's panes).
@@ -441,12 +487,13 @@ final selectedMissionForProvider =
       return null;
     });
 
-/// Attention feed scoped to the selected project (all items when no project
-/// is selected). Same source as the board asks badges (master Notes: never a
-/// second count path).
+/// Attention feed scoped to the overwatch project scope
+/// ([overwatchScopeProjectIdProvider]: drilled project, else app-wide active
+/// project, else the local ALL view = every item). Same source as the board
+/// asks badges (master Notes: never a second count path).
 final attentionProvider = Provider<List<AttentionItem>>((ref) {
   final items = ref.watch(overwatchProvider).attention;
-  final projectId = ref.watch(selectedProjectProvider);
+  final projectId = ref.watch(overwatchScopeProjectIdProvider);
   if (projectId == null || projectId.isEmpty) return items;
   return items.where((a) => a.projectId == projectId).toList(growable: false);
 });

@@ -274,11 +274,7 @@ void main() {
       final client = _PlansStubClient(failPlanCalls: 1);
       await _pump(tester, client);
 
-      for (final key in [
-        'plans-totals-retry',
-        'plans-project-dropdown',
-        'plans-state-filter',
-      ]) {
+      for (final key in ['plans-totals-retry', 'plans-state-filter']) {
         final finder = find.byKey(ValueKey(key));
         expect(finder, findsOneWidget, reason: key);
         expect(
@@ -290,27 +286,30 @@ void main() {
     });
   });
 
-  group('E-5: the closed project dropdown renders the project NAME', () {
-    testWidgets('a UUID project id never appears in the closed button', (
+  group('E-5: the plans project context renders the project NAME', () {
+    testWidgets('a UUID project id never appears in the topbar label', (
       tester,
     ) async {
       // Daemon project ids are UUIDs (internal/project/manager.go mints
-      // them), so rendering the dropdown VALUE put a UUID in the primary
-      // plans topbar while the menu items rendered names.
+      // them), so rendering the raw id put a UUID in the primary plans
+      // topbar while the project name is what the operator recognises.
       final client = _PlansStubClient();
       await _pump(tester, client);
 
-      final dropdown = find.byKey(const ValueKey('plans-project-dropdown'));
-      expect(dropdown, findsOneWidget);
+      final label = find.byKey(const ValueKey('plans-project-context'));
+      expect(label, findsOneWidget);
+      final text = tester.widget<Text>(label).data ?? '';
+      // Plans has no project dropdown any more — the shell top bar is the
+      // single selector; this is the read-only context label.
       expect(
-        find.descendant(of: dropdown, matching: find.text('meept')),
-        findsOneWidget,
-        reason: 'the closed button must name the project',
-      );
-      expect(
-        find.descendant(of: dropdown, matching: find.text('proj-a')),
+        find.byKey(const ValueKey('plans-project-dropdown')),
         findsNothing,
-        reason: 'the closed button must never render the raw project id',
+      );
+      expect(text, 'meept', reason: 'the context label must name the project');
+      expect(
+        text.contains('proj-a'),
+        isFalse,
+        reason: 'the context label must never render the raw project id',
       );
       expect(tester.takeException(), isNull);
     });
@@ -477,20 +476,23 @@ void main() {
       tester,
     ) async {
       final client = _TwoProjectClient();
-      // The operator had already picked proj-a in the dropdown (explicit
-      // selection). A project switch elsewhere must still re-point: the
-      // old surface kept the explicit pick forever.
+      // The operator had already set the app-wide active project to proj-a.
+      // A project switch elsewhere must re-point the plans surface.
       final container = await _pump(
         tester,
         client,
-        overrides: [selectedProjectIdProvider.overrideWith((ref) => 'proj-a')],
+        overrides: [
+          activeProjectProvider.overrideWith(
+            (ref) => const Project(id: 'proj-a', name: 'meept'),
+          ),
+        ],
       );
 
       expect(client.plansCalls.last, 'proj-a');
 
-      // The session-column project picker (and /project-set, branches)
-      // writes activeProjectProvider — not selectedProjectIdProvider. The
-      // surface must follow instead of showing project #1's plans.
+      // The session-column project picker (and /project-set, branches) and
+      // the shell top-bar picker write activeProjectProvider. The surface
+      // must follow instead of showing project #1's plans.
       container.read(activeProjectProvider.notifier).state = const Project(
         id: 'proj-b',
         name: 'strategist-usa',

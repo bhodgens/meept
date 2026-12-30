@@ -70,11 +70,10 @@ class _PlansTabState extends ConsumerState<PlansTab> {
 
   @override
   Widget build(BuildContext context) {
-    // E-4 (bughunt 2026-12-27): re-point the surface when the app-wide
-    // active project changes elsewhere (session-column project picker,
-    // branches panel, /project-set). The dropdown's explicit pick wins
-    // until a real project SWITCH happens; the initial settle is not a
-    // switch (it is already what the null-explicit default resolves to).
+    // The surface follows the app-wide project context. When the active
+    // project switches elsewhere (top-bar picker, session column, branches
+    // panel, /project-set), drop the plan selection + phase collapse so the
+    // new project starts clean.
     ref.listen<AsyncValue<Project?>>(resolveActiveProjectProvider, (
       previous,
       next,
@@ -84,9 +83,6 @@ class _PlansTabState extends ConsumerState<PlansTab> {
       if (previousId == null || nextId == null || previousId == nextId) {
         return;
       }
-      if (ref.read(selectedProjectIdProvider) == nextId) return;
-      ref.read(selectedProjectIdProvider.notifier).state = nextId;
-      // Same reset the dropdown performs on a user-driven switch.
       ref.read(selectedPlanIdProvider.notifier).state = null;
       ref.read(planCollapsedProvider.notifier).state = {};
     });
@@ -124,10 +120,66 @@ class _PlansTabState extends ConsumerState<PlansTab> {
 class _PlansTopbar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final projects = ref.watch(planProjectsListProvider);
+    final projects = ref.watch(projectsListProvider);
+    final explicit = ref.watch(activeProjectProvider);
     final selected = ref.watch(effectivePlansProjectIdProvider);
     final filter = ref.watch(planStateFilterProvider);
     final detailHidden = ref.watch(plansDetailHiddenProvider);
+
+    // Read-only context label for the app-wide project (the shell top bar
+    // is the ONE project selector). Keeps the 'projects unavailable' /
+    // 'no projects' states honest when the catalog cannot be read.
+    Widget projectLabel() {
+      if (explicit != null) {
+        return Text(
+          explicit.name.toLowerCase(),
+          key: const ValueKey('plans-project-context'),
+          overflow: TextOverflow.ellipsis,
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: CyberpunkColors.orangePrimary,
+          ),
+        );
+      }
+      return projects.when(
+        // ignore: prefer_const_constructors
+        loading: () => InlineSpinner(size: 12),
+        error: (e, _) => Text(
+          'projects unavailable',
+          key: const ValueKey('plans-project-context'),
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: CyberpunkColors.redAlert,
+          ),
+        ),
+        data: (options) {
+          if (options.isEmpty) {
+            return Text(
+              'no projects',
+              key: const ValueKey('plans-project-context'),
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.midGray,
+              ),
+            );
+          }
+          Project? current;
+          for (final p in options) {
+            if (p.id == selected) {
+              current = p;
+              break;
+            }
+          }
+          final label = current?.name;
+          if (label == null) return const SizedBox.shrink();
+          return Text(
+            label.toLowerCase(),
+            key: const ValueKey('plans-project-context'),
+            overflow: TextOverflow.ellipsis,
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: CyberpunkColors.orangePrimary,
+            ),
+          );
+        },
+      );
+    }
 
     return Container(
       key: const ValueKey('plans-topbar'),
@@ -150,94 +202,8 @@ class _PlansTopbar extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: 12),
-          // Project dropdown (existing projects feed, app-scope selection).
-          Flexible(
-            fit: FlexFit.loose,
-            child: projects.when(
-              // ignore: prefer_const_constructors
-              loading: () => InlineSpinner(size: 12),
-              error: (e, _) => Text(
-                'projects unavailable',
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.redAlert,
-                ),
-              ),
-              data: (options) {
-                if (options.isEmpty) {
-                  return Text(
-                    'no projects',
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.midGray,
-                    ),
-                  );
-                }
-                final value =
-                    selected != null && options.any((o) => o.id == selected)
-                    ? selected
-                    : options.first.id;
-                // E-5: `value` is a project ID (a UUID on the daemon) — the
-                // closed button must render the NAME like the menu items do,
-                // not the raw id.
-                final label = options
-                    .firstWhere(
-                      (o) => o.id == value,
-                      orElse: () => options.first,
-                    )
-                    .name
-                    .toLowerCase();
-                return PopupMenuButton<String>(
-                  key: const ValueKey('plans-project-dropdown'),
-                  tooltip: 'project',
-                  color: CyberpunkColors.darkGray,
-                  padding: EdgeInsets.zero,
-                  initialValue: value,
-                  onSelected: (id) {
-                    if (id == selected) return;
-                    ref.read(selectedProjectIdProvider.notifier).state = id;
-                    // One app-wide project context: keep the shell top bar
-                    // selector in sync with this surface's dropdown.
-                    unawaited(_adoptActiveProject(ref, id));
-                    // Selection + phase collapse reset on a project switch
-                    // (mockup interaction), and state change re-renders
-                    // table + chart + totals through the providers.
-                    ref.read(selectedPlanIdProvider.notifier).state = null;
-                    ref.read(planCollapsedProvider.notifier).state = {};
-                    ref.invalidate(plansForProjectProvider);
-                    ref.invalidate(planUsageRollupProvider);
-                  },
-                  itemBuilder: (context) => [
-                    for (final option in options)
-                      PopupMenuItem<String>(
-                        value: option.id,
-                        child: Text(
-                          option.name.toLowerCase(),
-                          overflow: TextOverflow.ellipsis,
-                          style: CyberpunkTypography.bodySmall.copyWith(
-                            color: CyberpunkColors.veryLightGray,
-                          ),
-                        ),
-                      ),
-                  ],
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      child: Text(
-                        label,
-                        overflow: TextOverflow.ellipsis,
-                        style: CyberpunkTypography.bodySmall.copyWith(
-                          color: CyberpunkColors.orangePrimary,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+          // Project context (read-only; the shell top bar is the selector).
+          Flexible(fit: FlexFit.loose, child: projectLabel()),
           const SizedBox(width: 12),
           // ignore: prefer_const_constructors
           _ModeToggleGroup(),
@@ -302,23 +268,6 @@ class _PlansTopbar extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  /// Mirror a Plans-dropdown pick into the app-wide active project so the
-  /// shell top-bar selector, tasks scope, and session column stay in sync.
-  static Future<void> _adoptActiveProject(WidgetRef ref, String id) async {
-    try {
-      final projects = await ref.read(projectsListProvider.future);
-      for (final project in projects) {
-        if (project.id == id) {
-          ref.read(activeProjectProvider.notifier).state = project;
-          return;
-        }
-      }
-    } catch (_) {
-      // The plans surface already applied selectedProjectIdProvider; a
-      // catalog miss must not undo the local dropdown selection.
-    }
   }
 
   /// After a filter change the selection may point at a hidden plan; move

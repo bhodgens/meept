@@ -2,7 +2,8 @@
 //
 // E-4: the surface's default project must be the app-wide ACTIVE project
 // (providers.dart resolveActiveProjectProvider), not "first project in the
-// daemon's list".
+// daemon's list". Plans follow the same single source the shell top bar
+// writes — there is no plans-local project override.
 // E-12: the state-filter predicates must be case-insensitive like their
 // sibling `doneLike`, so a capitalised daemon state never silently drops a
 // row.
@@ -56,10 +57,6 @@ void main() {
       final container = _container(stub);
 
       await container.read(resolveActiveProjectProvider.future);
-      // Resolve the dropdown list too, so the comparison is against the
-      // old fallback's actual answer ('proj-first') rather than a null
-      // from an unstarted autoDispose fetch.
-      await container.read(planProjectsListProvider.future);
 
       expect(
         container.read(effectivePlansProjectIdProvider),
@@ -94,16 +91,37 @@ void main() {
       },
     );
 
-    test('an explicit dropdown pick still wins', () async {
-      final stub = _ProjectsStub([
-        {'id': 'proj-a', 'name': 'a', 'status': 'active'},
-        {'id': 'proj-b', 'name': 'b', 'status': 'active'},
-      ]);
-      final container = _container(stub);
-      await container.read(resolveActiveProjectProvider.future);
-      container.read(selectedProjectIdProvider.notifier).state = 'proj-b';
+    test(
+      'an app-wide project switch re-points the effective project',
+      () async {
+        final stub = _ProjectsStub([
+          {'id': 'proj-a', 'name': 'a', 'status': 'active'},
+          {'id': 'proj-b', 'name': 'b', 'status': 'active'},
+        ]);
+        final container = _container(stub);
+        await container.read(resolveActiveProjectProvider.future);
+        expect(container.read(effectivePlansProjectIdProvider), 'proj-a');
 
-      expect(container.read(effectivePlansProjectIdProvider), 'proj-b');
-    });
+        container.read(activeProjectProvider.notifier).state = const Project(
+          id: 'proj-b',
+          name: 'b',
+        );
+        await container.read(resolveActiveProjectProvider.future);
+
+        expect(container.read(effectivePlansProjectIdProvider), 'proj-b');
+      },
+    );
+
+    test(
+      'no projects resolves to null (no fabricated first project)',
+      () async {
+        final stub = _ProjectsStub(const []);
+        final container = _container(stub);
+
+        await container.read(resolveActiveProjectProvider.future);
+
+        expect(container.read(effectivePlansProjectIdProvider), isNull);
+      },
+    );
   });
 }

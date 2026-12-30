@@ -8,11 +8,14 @@
 /// objective, employee, rounds started/max, cost rollup, amber asks badge.
 ///
 /// Selection contract (frozen surface from leaf 03):
-///  - rail tap filters the grid locally (board mode stays board mode);
+///  - the board's project scope follows the app-wide project context
+///    ([overwatchScopeProjectIdProvider]); a project-card tap writes
+///    [activeProjectProvider] so the whole shell agrees, while the ALL
+///    bucket is a local view (never clears the app-wide project);
 ///  - mission-card tap writes selectedProjectProvider + selectedMission-
-///    Provider, which is what flips the shell into drill mode (leaf 05's
-///    panes take over there);
-///  - asks badges count the SAME attentionProvider list the shell header
+///    Provider (plus the app-wide project), which is what flips the shell
+///    into drill mode (leaf 05's panes take over there);
+///  - asks badges count the SAME single /attention feed the shell header
 ///    shows (master Notes: never a second count path).
 ///
 /// Theme: OverwatchColors getters only — zero literal hex colors (the
@@ -45,10 +48,6 @@ class BoardView extends ConsumerStatefulWidget {
 }
 
 class _BoardViewState extends ConsumerState<BoardView> {
-  /// Rail filter ('' = ALL bucket). Local to the board: the shell's
-  /// selectedProjectProvider means "drill mode", not "board filtered".
-  String _projectId = '';
-
   /// Keyboard cursor over the visible mission grid (footer hint:
   /// `j/k navigate · enter select`). -1 = nothing selected yet.
   final FocusNode _focusNode = FocusNode(debugLabel: 'overwatch-board');
@@ -76,6 +75,16 @@ class _BoardViewState extends ConsumerState<BoardView> {
   }
 
   void _enterDrill(_MissionEntry entry) {
+    final result = ref
+        .read(overwatchProvider)
+        .resultsByProject[entry.projectId];
+    adoptOverwatchActiveProject(
+      ref,
+      id: entry.projectId,
+      name: result?.project.name,
+      mode: result?.project.mode ?? '',
+      status: result?.project.status ?? 'active',
+    );
     ref.read(selectedProjectProvider.notifier).state = entry.projectId;
     ref.read(selectedMissionProvider.notifier).state = entry.mission;
   }
@@ -88,7 +97,11 @@ class _BoardViewState extends ConsumerState<BoardView> {
     }
     final state = ref.read(overwatchProvider);
     final projectIds = state.resultsByProject.keys.toList()..sort();
-    final scoped = _scopedMissions(projectIds, state);
+    final scoped = _scopedMissions(
+      projectIds,
+      state,
+      ref.read(overwatchScopeProjectIdProvider) ?? '',
+    );
     if (scoped.isEmpty) return KeyEventResult.ignored;
     final key = event.logicalKey;
     final down =
@@ -115,14 +128,16 @@ class _BoardViewState extends ConsumerState<BoardView> {
     return KeyEventResult.handled;
   }
 
-  /// Visible mission grid rows: scoped by the rail filter, unassigned last.
+  /// Visible mission grid rows: scoped by the overwatch project scope
+  /// ('' = ALL local view), unassigned last.
   List<_MissionEntry> _scopedMissions(
     List<String> projectIds,
     OverwatchState state,
+    String scopeProjectId,
   ) {
     final scoped = <_MissionEntry>[];
     for (final id in projectIds) {
-      if (_projectId.isNotEmpty && id != _projectId) continue;
+      if (scopeProjectId.isNotEmpty && id != scopeProjectId) continue;
       for (final mission in state.resultsByProject[id]!.missions) {
         scoped.add(_MissionEntry(id, mission));
       }
@@ -152,7 +167,11 @@ class _BoardViewState extends ConsumerState<BoardView> {
       }
     });
     final state = ref.watch(overwatchProvider);
-    final attention = ref.watch(attentionProvider);
+    // Board counts read the SAME unfiltered /attention feed the shell header
+    // counts (never a second query path): per-project and ALL-bucket badges
+    // stay truthful even while the grid itself is scoped to one project.
+    final attention = state.attention;
+    final scopeProjectId = ref.watch(overwatchScopeProjectIdProvider) ?? '';
 
     final projectIds = state.resultsByProject.keys.toList()..sort();
 
@@ -177,8 +196,15 @@ class _BoardViewState extends ConsumerState<BoardView> {
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _rail(projectIds, state, attention),
-                        Expanded(child: _grid(projectIds, state, attention)),
+                        _rail(projectIds, state, attention, scopeProjectId),
+                        Expanded(
+                          child: _grid(
+                            projectIds,
+                            state,
+                            attention,
+                            scopeProjectId,
+                          ),
+                        ),
                       ],
                     ),
             ),
@@ -264,6 +290,7 @@ class _BoardViewState extends ConsumerState<BoardView> {
     List<String> projectIds,
     OverwatchState state,
     List<AttentionItem> attention,
+    String scopeProjectId,
   ) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
@@ -276,17 +303,18 @@ class _BoardViewState extends ConsumerState<BoardView> {
             label: 'all',
             status: '',
             mode: '',
-            selected: _projectId.isEmpty,
+            selected: scopeProjectId.isEmpty,
             missions: projectIds.fold(
               0,
               (n, id) => n + state.resultsByProject[id]!.missions.length,
             ),
             asks: attention.length,
             costUsd: _totalCost(state, projectIds, null),
-            onTap: () => setState(() {
-              _projectId = '';
-              _cursor = -1;
-            }),
+            onTap: () {
+              // ALL is a local view; the app-wide active project is kept.
+              ref.read(overwatchAllProjectsViewProvider.notifier).state = true;
+              setState(() => _cursor = -1);
+            },
           ),
           for (final id in projectIds)
             _projectCard(
@@ -294,15 +322,26 @@ class _BoardViewState extends ConsumerState<BoardView> {
               label: state.resultsByProject[id]!.project.name,
               status: state.resultsByProject[id]!.project.status,
               mode: state.resultsByProject[id]!.project.mode,
-              selected: _projectId == id,
+              selected: scopeProjectId == id,
               missions: state.resultsByProject[id]!.missions.length,
-              // Same-source asks: count the attentionProvider list.
+              // Same-source asks: count the unfiltered /attention feed.
               asks: attention.where((a) => a.projectId == id).length,
               costUsd: _totalCost(state, projectIds, id),
-              onTap: () => setState(() {
-                _projectId = id;
-                _cursor = -1;
-              }),
+              onTap: () {
+                final project = state.resultsByProject[id]!.project;
+                // A project pick in overwatch IS the app-wide project pick:
+                // top bar, plans, tasks and sessions all agree.
+                ref.read(overwatchAllProjectsViewProvider.notifier).state =
+                    false;
+                adoptOverwatchActiveProject(
+                  ref,
+                  id: id,
+                  name: project.name,
+                  mode: project.mode,
+                  status: project.status,
+                );
+                setState(() => _cursor = -1);
+              },
             ),
         ],
       ),
@@ -400,15 +439,16 @@ class _BoardViewState extends ConsumerState<BoardView> {
     List<String> projectIds,
     OverwatchState state,
     List<AttentionItem> attention,
+    String scopeProjectId,
   ) {
-    final scoped = _scopedMissions(projectIds, state);
+    final scoped = _scopedMissions(projectIds, state, scopeProjectId);
     final selected = _cursor >= scoped.length ? -1 : _cursor;
 
     if (scoped.isEmpty) {
       return Center(
         key: const ValueKey('overwatch-board-no-missions'),
         child: Text(
-          _projectId.isEmpty
+          scopeProjectId.isEmpty
               ? 'no missions yet'
               : 'no missions in this project',
           style: CyberpunkTypography.bodyMedium.copyWith(
