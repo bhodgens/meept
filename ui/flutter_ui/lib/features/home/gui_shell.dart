@@ -963,8 +963,11 @@ class _ReopenStrip extends StatelessWidget {
     final palette = CyberpunkColors.active;
     final visual = Container(
       width: visualWidth,
+      // Owner correction 2026-12-29: no inner line on an exposed handle. The
+      // panel border line plus the chevron is the whole border; hover shading
+      // is the feedback.
       decoration: expandedHandle
-          ? BoxDecoration(border: Border.all(color: palette.border))
+          ? null
           : BoxDecoration(
               color: palette.primary.withValues(alpha: 0.16),
               border: Border.all(

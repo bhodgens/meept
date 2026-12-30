@@ -14,7 +14,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/router.dart';
 import '../../../models/collection.dart';
 import '../../../providers/providers.dart';
 import '../../../theme/app_palette.dart';
@@ -75,8 +74,6 @@ class CollectionsLane extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 4),
-          _policyRow(context, palette, policy),
-          const SizedBox(height: 6),
           if (collections.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -113,75 +110,6 @@ class CollectionsLane extends ConsumerWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-
-  /// Read-only aging policy row (C5): effective values as chips plus the
-  /// settings link. No toggles — the settings page owns editing.
-  Widget _policyRow(
-    BuildContext context,
-    AppPalette palette,
-    SessionAgingPolicy policy,
-  ) {
-    return Container(
-      key: const ValueKey('collection-policy-row'),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          _PolicyChip(
-            palette: palette,
-            label: 'keep hot ${policy.keepHotDays}d',
-          ),
-          _PolicyChip(
-            palette: palette,
-            label: policy.neverArchiveHot ? 'never archive' : 'age out cold',
-          ),
-          _PolicyChip(
-            palette: palette,
-            label: policy.rollTogether ? 'rolls together' : 'stay separate',
-          ),
-          Semantics(
-            button: true,
-            label: 'session aging settings',
-            child: GestureDetector(
-              key: const ValueKey('collection-policy-settings'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => context.goSettings(),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Text(
-                  'settings',
-                  style: TextStyle(fontSize: 11, color: palette.primary),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PolicyChip extends StatelessWidget {
-  const _PolicyChip({required this.palette, required this.label});
-
-  final AppPalette palette;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
-        border: Border.all(color: palette.border),
-        borderRadius: BorderRadius.circular(3),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 11, color: palette.textMuted),
       ),
     );
   }
