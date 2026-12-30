@@ -25875,6 +25875,10 @@ The terminal tool is not part of the GUI: there is no `/tools/terminal` route, n
 - Hidden syntax: structured settings never render dotted keys, JSON5 snippets or patch text. Raw JSON5 appears only under `config files`, behind a collapsed `edit raw` disclosure (client.json5, models.json5, menubar.json5, meept.json5).
 - Save bar: appears only when the section has unsaved edits (`discard` / `save`); leaving with unsaved edits asks `discard and exit` through the open-panel exit guard. Back and esc return to the origin route.
 
+#### Palette editor
+
+Under `appearance` -> `palette`, the `rendering.ui_theme` row is registry-driven (every merged variant: built-ins plus `~/.meept/theme.json5`). An `edit palette` button opens the palette editor modal (`ui/flutter_ui/lib/features/settings/palette_editor_dialog.dart`): 19 role rows with hex fields and an HSV picker, a clickable miniature shell preview where tapping an element selects the role that styles it, and Save, which writes the variant into `~/.meept/theme.json5` via `saveUserThemeVariant` (`lib/theme/user_tokens.dart`) and applies it; the variant list refreshes through `paletteRevisionProvider`. Desktop only: on web the dialog shows a notice and save is disabled.
+
 #### Background image
 
 Two client.json5 keys under the `appearance` -> `palette` topic:
@@ -25883,7 +25887,7 @@ Two client.json5 keys under the `appearance` -> `palette` topic:
 - `rendering.background_image_file` (string, default `""`) — `background image` select. Background pictures are **palette-scoped**:
   - The bundled `gui-bg.png` asset belongs exclusively to the `meept` palette. `meept-clean` (a colour-identical duplicate of `meept`) and every other palette ship **no** built-in background picture; under them `BackgroundImage` renders its child only (no image, no tint matte) until the user adds a file for that palette.
   - User files are stored per palette at `~/.meept/backgrounds/<palette>/<file>`. The select offers `gui-bg (built in)` only when the active palette has a built-in asset, and always lists the active palette's own user files plus `choose image file...` (which opens a path dialog and copies a png/jpg/webp into the active palette folder). The select is disabled while the show switch is off; the `image path` row appears only after choosing a file (or when a custom file is already stored). Reflected live on palette switches.
-  - `backgroundPrefsProvider` derives `show`, the resolved `file`, and the active palette from the client config store and palette registry; a stored file name that does not exist in the active palette's directory resolves to `""`, so rendering falls back to that palette's built-in asset (only `meept`) or none. `BackgroundImage` / `TintedBackgroundImage` honour this on every mount and palette change.
+  - `backgroundPrefsProvider` derives `show`, the resolved `file`, and the active palette from the client config store and palette registry; a stored file name that does not exist in the active palette's directory resolves to `""`, so rendering falls back to that palette's built-in asset (only `meept`) or none. Legacy flat files stored directly under `~/.meept/backgrounds/<file>` (the pre-palette-scoping layout) belong to the `meept` palette: under `meept` they still resolve and paint (after `~/.meept/backgrounds/meept/<file>` is checked first) and they appear in `meept`'s image select; under `meept-clean` and every other palette they neither resolve nor are listed. New uploads/copies always go to the active palette's folder. `BackgroundImage` / `TintedBackgroundImage` honour this on every mount and palette change.
 
 #### Session aging card
 
