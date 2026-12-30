@@ -362,14 +362,26 @@ final sessionColumnLaneProvider = StateProvider<String>((ref) {
 /// [SessionColumnMode] — it never overloads the grouping enum.
 enum SessionColumnViewLane { sessions, collections }
 
-/// Persisted preference key (optional, default `sessions`).
+/// Persisted preference key for the column lane tab (`projects` |
+/// `employees` | `agents`).
 const String kSessionColumnLanePref = 'gui_session_column_lane';
+
+/// Persisted preference key for the view lane (`sessions` | `collections`).
+/// Kept separate from [kSessionColumnLanePref]: the two used the same key
+/// until 2026-12-29, so picking collections persisted 'collections' as a
+/// column lane and picking a lane wiped the view-lane choice.
+const String kSessionColumnViewLanePref = 'gui_session_column_view_lane';
 
 /// Current view lane. Initialised from StorageService like the grouping mode.
 final sessionColumnViewLaneProvider = StateProvider<SessionColumnViewLane>((
   ref,
 ) {
-  final raw = ref.read(storageProvider).getString(kSessionColumnLanePref);
+  final storage = ref.read(storageProvider);
+  // Legacy fallback: before the key split the view lane lived under
+  // kSessionColumnLanePref; an existing 'collections' value migrates here.
+  final raw =
+      storage.getString(kSessionColumnViewLanePref) ??
+      storage.getString(kSessionColumnLanePref);
   return raw == 'collections'
       ? SessionColumnViewLane.collections
       : SessionColumnViewLane.sessions;
@@ -1167,7 +1179,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
       ref
           .read(storageProvider)
           .setString(
-            kSessionColumnLanePref,
+            kSessionColumnViewLanePref,
             lane == SessionColumnViewLane.collections
                 ? 'collections'
                 : 'sessions',
