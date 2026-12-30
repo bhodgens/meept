@@ -272,6 +272,142 @@ void main() {
     },
   ];
 
+  group('header layout + inline search (owner correction 2026-12-29)', () {
+    late StubDaemon daemon;
+
+    setUp(() async {
+      daemon = await StubDaemon.start();
+      addTearDown(() async => daemon.dispose());
+      daemon.enqueueSessionList(twoProjects());
+    });
+
+    testWidgets('TestSessionColumnHeaderRowOrderAndSpacing', (tester) async {
+      await pumpSessions(tester, daemon);
+
+      final tabs = find.byKey(k('session-header-tabs'));
+      final icons = find.byKey(k('session-header-icons'));
+      final filter = find.byKey(k('session-header-filter'));
+      expect(tabs, findsOneWidget);
+      expect(icons, findsOneWidget);
+      expect(filter, findsOneWidget);
+
+      final columnTop = tester.getTopLeft(find.byKey(k('session-column'))).dy;
+      final tabsTop = tester.getTopLeft(tabs).dy;
+      final iconsTop = tester.getTopLeft(icons).dy;
+      final filterTop = tester.getTopLeft(filter).dy;
+      expect(
+        tabsTop,
+        greaterThan(columnTop),
+        reason: 'owner: add space above the sessions/collections tabs',
+      );
+      expect(
+        iconsTop,
+        greaterThanOrEqualTo(tabsTop),
+        reason: 'icons row sits beneath the lane tabs',
+      );
+      expect(
+        filterTop,
+        greaterThan(iconsTop),
+        reason: 'filter summary line sits beneath the icons row',
+      );
+      expect(
+        find.descendant(of: icons, matching: find.byKey(k('session-search'))),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: icons, matching: find.byKey(k('session-new'))),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: icons,
+          matching: find.byKey(k('session-column-collapse')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: filter,
+          matching: find.byKey(k('session-filter-button')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('TestSessionColumnInlineSemanticSearchFiltersAndCloses', (
+      tester,
+    ) async {
+      daemon.enqueueSearchResults([
+        {
+          'type': 'session',
+          'id': 'sess-alpha',
+          'title': 'theme variant work',
+          'snippet': '',
+          'relevance': 1.0,
+        },
+      ]);
+      await pumpSessions(tester, daemon);
+
+      expect(find.byKey(k('session-search-field')), findsNothing);
+      await tester.tap(find.byKey(k('session-search')));
+      await tester.pump();
+
+      final field = find.byKey(k('session-search-field'));
+      expect(field, findsOneWidget, reason: 'search icon opens the inline box');
+      expect(find.byKey(k('session-search-close')), findsOneWidget);
+      expect(find.byKey(k('session-search-clear')), findsOneWidget);
+      expect(
+        tester.widget<TextField>(field).decoration?.hintText,
+        'search sessions',
+        reason: 'lowercase contextual hint',
+      );
+      expect(
+        router.routerDelegate.state.uri.path,
+        isNot('/tools/search'),
+        reason: 'search icon toggles the inline box, never routes away',
+      );
+
+      await tester.runAsync(() async {
+        await tester.enterText(field, 'theme');
+        await tester.pump();
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        final deadline = DateTime.now().add(const Duration(seconds: 10));
+        while (DateTime.now().isBefore(deadline)) {
+          if (find.byKey(k('session-row-sess-beta')).evaluate().isEmpty) break;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+        }
+      });
+      await tester.pump();
+
+      expect(daemon.searchSemanticBodies, hasLength(1));
+      final body = daemon.searchSemanticBodies.single;
+      expect(body['query'], 'theme');
+      expect(body['scope'], 'sessions');
+      expect(find.byKey(k('session-row-sess-alpha')), findsOneWidget);
+      expect(
+        find.byKey(k('session-row-sess-beta')),
+        findsNothing,
+        reason: 'semantic result ids filter the visible session rows',
+      );
+      expect(find.byKey(k('session-row-sess-beta-2')), findsNothing);
+
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(k('session-search-close')));
+        await tester.pump();
+      });
+      await tester.pump();
+      expect(find.byKey(k('session-search-field')), findsNothing);
+      expect(find.byKey(k('session-row-sess-alpha')), findsOneWidget);
+      expect(
+        find.byKey(k('session-row-sess-beta')),
+        findsOneWidget,
+        reason: 'closing the search box restores the unfiltered list',
+      );
+      expect(find.byKey(k('session-row-sess-beta-2')), findsOneWidget);
+    });
+  });
+
   group('message count from the session list payload (issue #283)', () {
     late StubDaemon daemon;
 

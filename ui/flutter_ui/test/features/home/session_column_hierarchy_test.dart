@@ -43,7 +43,6 @@ import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/session_notifier.dart';
 import '../../mocks/mock_websocket_service.dart';
-import 'package:go_router/go_router.dart';
 import 'package:meept_ui/features/search/search_panel.dart';
 import '../../support/hermetic_sdk_client.dart';
 
@@ -414,72 +413,34 @@ void main() {
   });
 
   group('header rework (2026-12-26 owner spec: search + big `+`)', () {
-    testWidgets('the header search icon navigates to /tools/search scoped '
-        'to sessions (same hand-off as the sessions tab)', (tester) async {
-      tester.view.physicalSize = const Size(1200, 800);
+    testWidgets('the header search icon toggles the inline search box '
+        '(owner correction 2026-12-29)', (tester) async {
+      tester.view.physicalSize = const Size(480, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      final client = _StubClient();
-      final container = ProviderContainer(
-        overrides: [
-          sdkClientProvider.overrideWithValue(client),
-          sessionProvider.overrideWith(
-            (ref) => SessionNotifier(
-              sdkClient: client,
-              websocket: MockWebSocketService(),
-            ),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(sessionProvider.notifier).updateSessions(const []);
+      await _pumpColumn(tester, sessions: const []);
 
-      final router = GoRouter(
-        initialLocation: '/home',
-        routes: [
-          GoRoute(
-            path: '/home',
-            builder: (_, __) => const MaterialApp(
-              home: Scaffold(
-                body: SizedBox(width: 320, child: SessionColumn()),
-              ),
-            ),
-          ),
-          GoRoute(
-            path: '/tools/search',
-            builder: (context, state) {
-              final scope = state.extra;
-              return Scaffold(
-                body: SearchPanel(
-                  initialScope: scope is SearchScope ? scope : SearchScope.all,
-                ),
-              );
-            },
-          ),
-        ],
-      );
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(routerConfig: router),
-        ),
-      );
-      await tester.pumpAndSettle();
-
+      expect(find.byKey(const ValueKey('session-search-field')), findsNothing);
       final searchButton = find.byKey(const ValueKey('session-search'));
       expect(searchButton, findsOneWidget);
 
       await tester.tap(searchButton);
       await tester.pumpAndSettle();
 
-      expect(find.byType(SearchPanel), findsOneWidget);
-      final panel = tester.widget<SearchPanel>(find.byType(SearchPanel));
       expect(
-        panel.initialScope,
-        SearchScope.sessions,
-        reason: 'the column hands off the sessions scope, not `all`',
+        find.byKey(const ValueKey('session-search-field')),
+        findsOneWidget,
+        reason: 'tapping the search icon toggles the inline header box',
+      );
+      expect(
+        find.byKey(const ValueKey('session-search-close')),
+        findsOneWidget,
+      );
+      expect(
+        find.byType(SearchPanel),
+        findsNothing,
+        reason: 'the header no longer routes to /tools/search',
       );
     });
 
@@ -597,12 +558,21 @@ void main() {
       expect(filterRow, findsOneWidget);
       final height =
           tester.getRect(filterRow).bottom - tester.getRect(tabsRow).top;
+      // Owner correction 2026-12-29: the header is now three rows (lane tabs
+      // with top spacing, icons row, filter summary line beneath).
       expect(
         height,
-        lessThanOrEqualTo(64),
+        lessThanOrEqualTo(140),
         reason:
-            'header at rest is the tabs row plus one compact filter row '
+            'header at rest is tabs + icons + filter rows '
             '(got $height px)',
+      );
+      final iconsRow = find.byKey(const ValueKey('session-header-icons'));
+      expect(iconsRow, findsOneWidget);
+      expect(
+        tester.getRect(filterRow).top,
+        greaterThanOrEqualTo(tester.getRect(iconsRow).top),
+        reason: 'filter summary line sits beneath the icons row',
       );
     });
 

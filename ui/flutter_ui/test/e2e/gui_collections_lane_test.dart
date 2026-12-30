@@ -108,14 +108,6 @@ void main() {
         .join(' ');
   }
 
-  /// The `+` new-collection control inside the collections lane: the `+`
-  /// text when rendered, else an add icon.
-  Finder plusControl(Finder lane) {
-    final plus = find.descendant(of: lane, matching: find.text('+'));
-    if (plus.evaluate().isNotEmpty) return plus.first;
-    return find.descendant(of: lane, matching: find.byIcon(Icons.add)).first;
-  }
-
   /// Widgets carrying a key whose name mentions `retention` — the per-
   /// collection retention control C5 forbids.
   Finder retentionKeyedWidgets() => find.byWidgetPredicate((w) {
@@ -366,6 +358,31 @@ void main() {
       await tapAndSettle(tester, find.byKey(k('session-lane-collections')));
       await pumpUntilFound(tester, find.byKey(k('collection-row-coll-work')));
 
+      // No collection picked yet: hint only, zero session rows (owner
+      // correction 2026-12-29 — non-member rows never render here).
+      expect(
+        find.byKey(k('collections-hint')),
+        findsOneWidget,
+        reason: 'collections lane with no active collection shows the hint',
+      );
+      expect(
+        find.text('pick a collection to see its sessions'),
+        findsOneWidget,
+        reason: 'the hint invites picking a collection',
+      );
+      for (final id in <String>[
+        'sess-alpha',
+        'sess-beta',
+        'sess-gamma',
+        'sess-delta',
+      ]) {
+        expect(
+          find.byKey(k('session-row-$id')),
+          findsNothing,
+          reason: 'no session rows render before a collection is picked',
+        );
+      }
+
       await tapAndSettle(tester, find.byKey(k('collection-row-coll-work')));
       await pumpUntilFound(
         tester,
@@ -393,15 +410,108 @@ void main() {
         reason: 'a session in no collection is filtered out',
       );
 
-      // Picking the active collection again clears the filter.
+      // Picking the active collection again clears the filter: the lane
+      // returns to the empty hint with zero session rows (owner correction:
+      // the collections lane never falls back to the full session feed).
       await tapAndSettle(tester, find.byKey(k('collection-row-coll-work')));
       await pumpUntilFound(
         tester,
-        find.byKey(k('session-row-sess-delta')),
-        reason: 'C5: re-picking the active collection clears the filter',
+        find.byKey(k('collections-hint')),
+        reason: 're-picking the active collection clears the collection pick',
       );
-      expect(find.byKey(k('session-row-sess-gamma')), findsOneWidget);
-      expect(find.byKey(k('session-row-sess-delta')), findsOneWidget);
+      expect(find.byKey(k('session-row-sess-alpha')), findsNothing);
+      expect(find.byKey(k('session-row-sess-beta')), findsNothing);
+      expect(find.byKey(k('session-row-sess-gamma')), findsNothing);
+      expect(find.byKey(k('session-row-sess-delta')), findsNothing);
+    });
+
+    testWidgets('TestCollectionsLaneNoPickShowsHintZeroRows', (tester) async {
+      await pumpChatShell(tester, daemon);
+
+      await pumpUntilFound(tester, find.byKey(k('session-lane-collections')));
+      await tapAndSettle(tester, find.byKey(k('session-lane-collections')));
+      await pumpUntilFound(tester, find.byKey(k('collection-row-coll-work')));
+
+      expect(find.byKey(k('collections-hint')), findsOneWidget);
+      final hintText = textsUnder(tester, find.byKey(k('collections-hint')));
+      expect(
+        hintText,
+        'pick a collection to see its sessions',
+        reason: 'owner correction: lowercase hint when no collection is picked',
+      );
+      expect(hintText, hintText.toLowerCase());
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('session-row-'),
+        ),
+        findsNothing,
+        reason: 'collections lane without a pick renders zero session rows',
+      );
+    });
+
+    testWidgets('TestCollectionsLaneHeaderPlusOpensNewCollectionDialog', (
+      tester,
+    ) async {
+      await pumpChatShell(tester, daemon);
+
+      await pumpUntilFound(tester, find.byKey(k('session-lane-collections')));
+      await tapAndSettle(tester, find.byKey(k('session-lane-collections')));
+      await pumpUntilFound(tester, find.byKey(k('collection-row-coll-work')));
+
+      expect(
+        find.byKey(k('collection-new')),
+        findsNothing,
+        reason: 'the duplicate in-lane + was removed; header + is lane-aware',
+      );
+      final plus = find.byKey(k('session-new'));
+      expect(plus, findsOneWidget);
+      final semantics = tester.getSemantics(plus);
+      expect(semantics.label, contains('new collection'));
+
+      await tapAndSettle(tester, plus);
+      await pumpUntilFound(
+        tester,
+        find.byKey(k('new-collection-dialog')),
+        reason: 'header + in collections lane opens the new-collection dialog',
+      );
+    });
+
+    testWidgets('TestCollectionsLaneSearchFiltersCollectionRowsClientSide', (
+      tester,
+    ) async {
+      await pumpChatShell(tester, daemon);
+
+      await pumpUntilFound(tester, find.byKey(k('session-lane-collections')));
+      await tapAndSettle(tester, find.byKey(k('session-lane-collections')));
+      await pumpUntilFound(tester, find.byKey(k('collection-row-coll-work')));
+
+      await tapAndSettle(tester, find.byKey(k('session-search')));
+      final field = find.byKey(k('session-search-field'));
+      await pumpUntilFound(tester, field);
+
+      await tester.runAsync(() async {
+        await tester.enterText(field, 'side');
+        await tester.pump();
+      });
+      await tester.pump();
+      expect(find.byKey(k('collection-row-coll-side')), findsOneWidget);
+      expect(
+        find.byKey(k('collection-row-coll-work')),
+        findsNothing,
+        reason: 'collections-lane search filters rows by name/description',
+      );
+      expect(
+        daemon.searchSemanticBodies,
+        isEmpty,
+        reason: 'collections-lane search is client-side, not semantic HTTP',
+      );
+
+      await tapAndSettle(tester, find.byKey(k('session-search-close')));
+      expect(find.byKey(k('session-search-field')), findsNothing);
+      expect(find.byKey(k('collection-row-coll-work')), findsOneWidget);
+      expect(find.byKey(k('collection-row-coll-side')), findsOneWidget);
     });
 
     testWidgets('TestNewCollectionDialogPickerSearchCountAndCreate', (
@@ -418,7 +528,7 @@ void main() {
         reason: 'lane must render before the + control can be tapped',
       );
 
-      await tapAndSettle(tester, plusControl(lane));
+      await tapAndSettle(tester, find.byKey(k('session-new')));
       final dialog = find.byKey(k('new-collection-dialog'));
       await pumpUntilFound(
         tester,
@@ -568,10 +678,9 @@ void main() {
 
         await pumpUntilFound(tester, find.byKey(k('session-lane-collections')));
         await tapAndSettle(tester, find.byKey(k('session-lane-collections')));
-        final lane = find.byKey(k('collections-lane'));
         await pumpUntilFound(tester, find.byKey(k('collection-row-coll-work')));
 
-        await tapAndSettle(tester, plusControl(lane));
+        await tapAndSettle(tester, find.byKey(k('session-new')));
         final dialog = find.byKey(k('new-collection-dialog'));
         await pumpUntilFound(tester, dialog);
 
@@ -658,6 +767,25 @@ void main() {
         );
       },
     );
+
+    testWidgets('TestSessionColumnHeaderPlusSessionsLaneOpensNewSessionModal', (
+      tester,
+    ) async {
+      await pumpChatShell(tester, daemon);
+
+      await pumpUntilFound(tester, find.byKey(k('session-row-sess-alpha')));
+      final plus = find.byKey(k('session-new'));
+      expect(plus, findsOneWidget);
+      final semantics = tester.getSemantics(plus);
+      expect(semantics.label, contains('new session'));
+
+      await tapAndSettle(tester, plus);
+      await pumpUntilFound(
+        tester,
+        find.byKey(k('new-session-new-project')),
+        reason: 'header + in sessions lane still opens the new-session modal',
+      );
+    });
 
     testWidgets('TestCollectionsChipAppearsOnMemberSessionRow', (tester) async {
       await pumpChatShell(tester, daemon);

@@ -82,6 +82,7 @@ import '../../../theme/colors.dart';
 // browser (new_session_modal.dart), not the dropdown menu — that menu
 // (new_session_menu.dart) is deleted as superseded.
 import 'new_session_modal.dart';
+import 'new_collection_dialog.dart';
 import 'collections_lane.dart';
 import 'project_info_dialog.dart';
 // Per-session detail dialog (consolidation wave A, 2026-12-26): the row
@@ -392,6 +393,36 @@ List<Session> filterSessionsByCollection(
   if (active == null) return sessions;
   final members = active.memberIds;
   return sessions.where((s) => members.contains(s.id)).toList(growable: false);
+}
+
+/// Collections-lane member filter (owner UI correction 2026-12-29): the
+/// collections lane renders session rows ONLY for the active collection's
+/// members. With no active collection (or an unknown id) it returns an empty
+/// list — never the full feed.
+List<Session> collectionMemberSessions(
+  List<Session> sessions,
+  SessionState state,
+) {
+  final id = state.activeCollectionId;
+  if (id == null || id.isEmpty) return const <Session>[];
+  Collection? active;
+  for (final c in state.collections) {
+    if (c.id == id) {
+      active = c;
+      break;
+    }
+  }
+  if (active == null) return const <Session>[];
+  final members = active.memberIds;
+  return sessions.where((s) => members.contains(s.id)).toList(growable: false);
+}
+
+/// True when the active collection id names a real collection (collections
+/// lane: decides hint vs member feed).
+bool hasActiveCollection(SessionState state) {
+  final id = state.activeCollectionId;
+  if (id == null || id.isEmpty) return false;
+  return state.collections.any((c) => c.id == id);
 }
 
 /// Voice sessions live on the employee page (calls tab, decision B3), never in
@@ -712,6 +743,20 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
   final ScrollController _listScroll = ScrollController();
   final Map<String, GlobalKey> _rowKeys = {};
 
+  // Inline header search (owner UI correction 2026-12-29): the search icon
+  // toggles a text box in the header. Sessions lane: semantic search via
+  // POST /api/v1/search/semantic scoped to sessions, filtering rows to the
+  // result session ids. Collections lane: client-side case-insensitive
+  // substring over collection name + description (the semantic endpoint has
+  // no collections scope).
+  bool _searchOpen = false;
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  String _searchQuery = '';
+  Set<String>? _searchSessionIds;
+  String _searchError = '';
+  int _searchEpoch = 0;
+
   /// Cursor into the visible-row list ([_visibleRows]) — M14.
   int _selectedIndex = 0;
 
@@ -733,6 +778,8 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
     _focusNode.dispose();
     _listScroll.dispose();
     super.dispose();
@@ -896,26 +943,25 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     final claims = filter == SessionFilter.needsReview
         ? (ref.read(memoryReviewPendingProvider).valueOrNull ?? 0)
         : 0;
+    final viewLane = ref.read(sessionColumnViewLaneProvider);
+    final pillFiltered = sessionState.sessions
+        .where(
+          (s) =>
+              !isVoiceSession(s) &&
+              _passesFilter(
+                ref,
+                s,
+                filter,
+                activeId,
+                runStates,
+                claims,
+                listen: false,
+              ),
+        )
+        .toList();
     final groups = _groupsForSessions(
       ref,
-      filterSessionsByCollection(
-        sessionState.sessions
-            .where(
-              (s) =>
-                  !isVoiceSession(s) &&
-                  _passesFilter(
-                    ref,
-                    s,
-                    filter,
-                    activeId,
-                    runStates,
-                    claims,
-                    listen: false,
-                  ),
-            )
-            .toList(),
-        sessionState,
-      ),
+      _visibleSessions(pillFiltered, sessionState, viewLane),
       activeProject: ref.read(activeProjectProvider),
     );
     final rows = _visibleRows(groups, collapsed);
@@ -983,8 +1029,137 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     return KeyEventResult.ignored;
   }
 
+  /// Apply the inline-search session-id filter (sessions lane semantic
+  /// results). Null = unfiltered; empty set = no rows.
+  List<Session> _applySearchFilter(List<Session> sessions) {
+    final ids = _searchSessionIds;
+    if (ids == null) return sessions;
+    return sessions.where((s) => ids.contains(s.id)).toList(growable: false);
+  }
+
+  /// Rows the column actually renders for the current view lane: sessions
+  /// lane = pill filters + active-collection filter + semantic search ids;
+  /// collections lane = ONLY the active collection's members (never
+  /// non-members), plus the same pills/search composition.
+  List<Session> _visibleSessions(
+    List<Session> pillFiltered,
+    SessionState state,
+    SessionColumnViewLane viewLane,
+  ) {
+    if (viewLane == SessionColumnViewLane.collections) {
+      return _applySearchFilter(collectionMemberSessions(pillFiltered, state));
+    }
+    return _applySearchFilter(filterSessionsByCollection(pillFiltered, state));
+  }
+
+  void _onSearchChanged(SessionColumnViewLane lane, String value) {
+    if (lane == SessionColumnViewLane.collections) {
+      // No semantic collections scope: filter collection rows client-side.
+      _searchDebounce?.cancel();
+      setState(() {
+        _searchQuery = value;
+        _searchError = '';
+      });
+      return;
+    }
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
+      unawaited(_runSessionSearch(value));
+    });
+  }
+
+  void _onSearchSubmitted(SessionColumnViewLane lane, String value) {
+    _searchDebounce?.cancel();
+    if (lane == SessionColumnViewLane.collections) {
+      setState(() {
+        _searchQuery = value;
+        _searchError = '';
+      });
+      return;
+    }
+    unawaited(_runSessionSearch(value));
+  }
+
+  Future<void> _runSessionSearch(String raw) async {
+    final q = raw.trim();
+    final epoch = ++_searchEpoch;
+    if (q.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _searchQuery = '';
+        _searchSessionIds = null;
+        _searchError = '';
+      });
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _searchQuery = q;
+        _searchError = '';
+      });
+    }
+    try {
+      final res = await ref
+          .read(sdkClientProvider)
+          .searchSemantic(query: q, scope: SearchScope.sessions);
+      if (!mounted || epoch != _searchEpoch) return;
+      final err = res.err.trim();
+      if (err.isNotEmpty) {
+        setState(() {
+          _searchError = err.toLowerCase();
+          _searchSessionIds = const <String>{};
+        });
+        return;
+      }
+      final ids = <String>{};
+      for (final r in res.results) {
+        if (r.type == SearchResultType.session) {
+          ids.add(r.id);
+        } else if (r.sessionId.isNotEmpty) {
+          ids.add(r.sessionId);
+        }
+      }
+      setState(() {
+        _searchSessionIds = ids;
+        _searchError = '';
+      });
+    } catch (e) {
+      if (!mounted || epoch != _searchEpoch) return;
+      setState(() {
+        _searchError = '$e'.toLowerCase();
+        _searchSessionIds = const <String>{};
+      });
+    }
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    _searchEpoch++;
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _searchSessionIds = null;
+      _searchError = '';
+    });
+  }
+
+  void _closeSearch() {
+    _clearSearch();
+    setState(() => _searchOpen = false);
+  }
+
+  void _toggleSearch() {
+    if (_searchOpen) {
+      _closeSearch();
+      return;
+    }
+    setState(() => _searchOpen = true);
+  }
+
   /// Switch the column view lane (C5): switching clears the active collection
-  /// feed filter; opening collections refreshes the list in the background.
+  /// feed filter and any inline search (contextual search differs per lane);
+  /// opening collections refreshes the list in the background.
   void _selectViewLane(WidgetRef ref, SessionColumnViewLane lane) {
     if (ref.read(sessionColumnViewLaneProvider) == lane) return;
     ref.read(sessionColumnViewLaneProvider.notifier).state = lane;
@@ -999,6 +1174,17 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           ),
     );
     ref.read(sessionProvider.notifier).setActiveCollection(null);
+    _searchDebounce?.cancel();
+    _searchEpoch++;
+    _searchController.clear();
+    if (mounted) {
+      setState(() {
+        _searchOpen = false;
+        _searchQuery = '';
+        _searchSessionIds = null;
+        _searchError = '';
+      });
+    }
     if (lane == SessionColumnViewLane.collections) {
       unawaited(ref.read(sessionProvider.notifier).loadCollections());
     }
@@ -1105,16 +1291,19 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         ? (ref.watch(memoryReviewPendingProvider).valueOrNull ?? 0)
         : 0;
 
-    final visible = filterSessionsByCollection(
-      sessionState.sessions
-          .where(
-            (s) =>
-                !isVoiceSession(s) &&
-                _passesFilter(ref, s, filter, activeId, runStates, claims),
-          )
-          .toList(),
-      sessionState,
-    );
+    final pillFiltered = sessionState.sessions
+        .where(
+          (s) =>
+              !isVoiceSession(s) &&
+              _passesFilter(ref, s, filter, activeId, runStates, claims),
+        )
+        .toList();
+    // Collections lane (owner correction 2026-12-29): only the active
+    // collection's members render in the feed; no active collection renders
+    // the empty hint instead of the full feed. Sessions lane keeps the
+    // existing behaviour plus the inline semantic-search id filter.
+    final visible = _visibleSessions(pillFiltered, sessionState, viewLane);
+    final collectionActive = hasActiveCollection(sessionState);
 
     // In-flight marker (owner ask: explicit loading states). The column's
     // only fetch-driven branch is the `needs review` filter's per-session
@@ -1147,17 +1336,19 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
             child: viewLane == SessionColumnViewLane.collections
                 ? Column(
                     children: [
-                      const CollectionsLane(),
+                      CollectionsLane(searchQuery: _searchQuery),
                       Expanded(
-                        child: _feed(
-                          context,
-                          ref,
-                          palette,
-                          visible,
-                          activeProject,
-                          activeId,
-                          sessionState,
-                        ),
+                        child: collectionActive
+                            ? _feed(
+                                context,
+                                ref,
+                                palette,
+                                visible,
+                                activeProject,
+                                activeId,
+                                sessionState,
+                              )
+                            : _collectionsHint(palette),
                       ),
                     ],
                   )
@@ -1172,6 +1363,22 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                   ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Collections lane with no picked collection: empty feed area + lowercase
+  /// hint, never session rows (owner correction 2026-12-29).
+  Widget _collectionsHint(AppPalette palette) {
+    return Center(
+      key: const ValueKey('collections-hint'),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Text(
+          'pick a collection to see its sessions',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 11, color: palette.textMuted),
+        ),
       ),
     );
   }
@@ -1497,6 +1704,10 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           ? '${sessionColumnModeLabel(mode)} › $laneName'
           : sessionColumnModeLabel(mode),
     ].join(' · ');
+    final isCollections = lane == SessionColumnViewLane.collections;
+    final searchLabel = isCollections
+        ? 'search collections'
+        : 'search sessions';
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 0, 4, 0),
       decoration: BoxDecoration(
@@ -1506,76 +1717,53 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: _SessionLaneTab(
-                  keyName: 'session-lane-sessions',
-                  label: 'sessions',
-                  selected: lane == SessionColumnViewLane.sessions,
-                  palette: palette,
-                  onTap: () =>
-                      _selectViewLane(ref, SessionColumnViewLane.sessions),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: _SessionLaneTab(
-                  keyName: 'session-lane-collections',
-                  label: 'collections',
-                  selected: lane == SessionColumnViewLane.collections,
-                  palette: palette,
-                  onTap: () =>
-                      _selectViewLane(ref, SessionColumnViewLane.collections),
-                ),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: Builder(
-                  builder: (buttonContext) => Semantics(
-                    button: true,
-                    label: 'filters: $summary',
-                    child: InkWell(
-                      key: const ValueKey('session-filter-button'),
-                      onTap: () =>
-                          unawaited(_showFilterPopover(buttonContext, ref)),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minWidth: 44,
-                          minHeight: 44,
-                        ),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            summary,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: palette.textMuted,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+          // Owner correction 2026-12-29: extra space above the lane tabs —
+          // they were crunched against the top of the column.
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              key: const ValueKey('session-header-tabs'),
+              children: [
+                Expanded(
+                  child: _SessionLaneTab(
+                    keyName: 'session-lane-sessions',
+                    label: 'sessions',
+                    selected: lane == SessionColumnViewLane.sessions,
+                    palette: palette,
+                    onTap: () =>
+                        _selectViewLane(ref, SessionColumnViewLane.sessions),
                   ),
                 ),
-              ),
-              // Scoped search hand-off (owner spec 2026-12-26): same seam the
-              // sessions tab uses — /tools/search with SearchScope.sessions
-              // riding as `extra` (core/router.dart goToolSearchScoped).
+                const SizedBox(width: 4),
+                Expanded(
+                  child: _SessionLaneTab(
+                    keyName: 'session-lane-collections',
+                    label: 'collections',
+                    selected: lane == SessionColumnViewLane.collections,
+                    palette: palette,
+                    onTap: () =>
+                        _selectViewLane(ref, SessionColumnViewLane.collections),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Owner correction 2026-12-29: icons row carries search, `+` and
+          // `<<`; the filter summary line sits BENEATH this row.
+          Row(
+            key: const ValueKey('session-header-icons'),
+            children: [
+              const Spacer(),
+              // Search icon toggles the inline search box (owner correction
+              // 2026-12-29; no longer routes to /tools/search).
               Semantics(
                 button: true,
-                label: 'search sessions',
+                label: searchLabel,
                 child: Tooltip(
-                  message: 'search sessions',
+                  message: searchLabel,
                   child: InkWell(
                     key: const ValueKey('session-search'),
-                    onTap: () =>
-                        context.goToolSearchScoped(SearchScope.sessions),
+                    onTap: _toggleSearch,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(
                         minWidth: 44,
@@ -1592,15 +1780,21 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
                   ),
                 ),
               ),
-              // `+` rework (owner spec 2026-12-26): bigger plus glyph replaces
-              // the compact `+ new` chip; same action (opens the new-session
-              // modal browser, key `session-new` kept for the modal tests).
+              // Lane-aware `+` (owner correction 2026-12-29): sessions lane
+              // opens the new-session modal; collections lane opens the
+              // new-collection dialog.
               Semantics(
                 button: true,
-                label: 'new session',
+                label: isCollections ? 'new collection' : 'new session',
                 child: InkWell(
                   key: const ValueKey('session-new'),
-                  onTap: () => _requestNewSession(context, ref),
+                  onTap: () {
+                    if (isCollections) {
+                      unawaited(showNewCollectionDialog(context));
+                    } else {
+                      _requestNewSession(context, ref);
+                    }
+                  },
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(
                       minWidth: 44,
@@ -1643,11 +1837,148 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
               ),
             ],
           ),
+          if (_searchOpen) _searchRow(palette, lane, searchLabel),
+          // Filter summary line beneath the icons row (owner correction
+          // 2026-12-29): opens the filter popover.
+          Row(
+            key: const ValueKey('session-header-filter'),
+            children: [
+              Expanded(
+                child: Builder(
+                  builder: (buttonContext) => Semantics(
+                    button: true,
+                    label: 'filters: $summary',
+                    child: InkWell(
+                      key: const ValueKey('session-filter-button'),
+                      onTap: () =>
+                          unawaited(_showFilterPopover(buttonContext, ref)),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            summary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
           if (lane == SessionColumnViewLane.sessions &&
               mode == SessionColumnMode.lanes)
             _laneTabs(ref, palette, laneName),
         ],
       ),
+    );
+  }
+
+  /// Inline header search box (owner correction 2026-12-29): autofocus field,
+  /// explicit clear and close controls, inline lowercase server errors. The
+  /// box composes with the filter pills (both narrow the visible rows).
+  Widget _searchRow(
+    AppPalette palette,
+    SessionColumnViewLane lane,
+    String hint,
+  ) {
+    return Column(
+      key: const ValueKey('session-header-search'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const ValueKey('session-search-field'),
+                controller: _searchController,
+                autofocus: true,
+                style: TextStyle(fontSize: 11, color: palette.textPrimary),
+                cursorColor: palette.primary,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: hint,
+                  hintStyle: TextStyle(fontSize: 11, color: palette.textMuted),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 8,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(3),
+                    borderSide: BorderSide(color: palette.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(3),
+                    borderSide: BorderSide(color: palette.primary),
+                  ),
+                ),
+                onChanged: (v) => _onSearchChanged(lane, v),
+                onSubmitted: (v) => _onSearchSubmitted(lane, v),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: 'clear search',
+              child: InkWell(
+                key: const ValueKey('session-search-clear'),
+                onTap: _clearSearch,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  child: Center(
+                    child: Text(
+                      'clear',
+                      style: TextStyle(fontSize: 11, color: palette.textMuted),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: 'close search',
+              child: InkWell(
+                key: const ValueKey('session-search-close'),
+                onTap: _closeSearch,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  child: Center(
+                    child: Text(
+                      'x',
+                      style: TextStyle(fontSize: 11, color: palette.textMuted),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_searchError.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 4),
+            child: Text(
+              _searchError,
+              key: const ValueKey('session-search-error'),
+              style: TextStyle(fontSize: 11, color: palette.error),
+            ),
+          ),
+      ],
     );
   }
 

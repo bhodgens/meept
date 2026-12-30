@@ -2,12 +2,15 @@
 // 02-flutter-sessions-collections; master C5).
 //
 // Renders the collections list (name, member count, derived hot state), the
-// read-only aging policy row (chips + settings link routing to /settings) and
-// the `+` new-collection control. Picking a row filters the session feed to
-// its members; picking the active collection again clears the filter.
+// read-only aging policy row (chips + settings link routing to /settings).
+// Picking a row filters the session feed to its members; picking the active
+// collection again clears the filter.
 // No per-collection retention controls (C5): only the read-only policy row.
-import 'dart:async';
-
+// Owner correction 2026-12-29: the lane's own `+` was removed — the column
+// header `+` (key `session-new`) is lane-aware and opens the new-collection
+// dialog while the collections lane is active. [searchQuery] filters the
+// rendered collection rows client-side by case-insensitive substring over
+// name + description (the semantic endpoint has no collections scope).
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,16 +19,28 @@ import '../../../models/collection.dart';
 import '../../../providers/providers.dart';
 import '../../../theme/app_palette.dart';
 import '../../../theme/palette_provider.dart';
-import 'new_collection_dialog.dart';
 
 class CollectionsLane extends ConsumerWidget {
-  const CollectionsLane({super.key});
+  const CollectionsLane({super.key, this.searchQuery = ''});
+
+  /// Client-side substring filter from the inline header search box.
+  final String searchQuery;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = ref.watch(paletteProvider);
     final state = ref.watch(sessionProvider);
-    final collections = state.collections;
+    final allCollections = state.collections;
+    final query = searchQuery.trim().toLowerCase();
+    final collections = query.isEmpty
+        ? allCollections
+        : allCollections
+              .where(
+                (c) =>
+                    c.name.toLowerCase().contains(query) ||
+                    c.description.toLowerCase().contains(query),
+              )
+              .toList(growable: false);
     final activeId = state.activeCollectionId;
     final policy =
         ref.watch(sessionAgingPolicyProvider).valueOrNull ??
@@ -57,29 +72,6 @@ class CollectionsLane extends ConsumerWidget {
                   ),
                 ),
               ),
-              Semantics(
-                button: true,
-                label: 'new collection',
-                child: GestureDetector(
-                  key: const ValueKey('collection-new'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => unawaited(showNewCollectionDialog(context)),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    child: Text(
-                      '+',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: palette.primary,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 4),
@@ -89,7 +81,9 @@ class CollectionsLane extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                'no collections yet',
+                allCollections.isEmpty
+                    ? 'no collections yet'
+                    : 'no matching collections',
                 style: TextStyle(fontSize: 11, color: palette.textMuted),
               ),
             )

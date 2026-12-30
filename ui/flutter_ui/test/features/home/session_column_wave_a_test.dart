@@ -830,54 +830,33 @@ void main() {
     });
   });
 
-  group('search hand-off (wave A step 5)', () {
-    testWidgets('the header search icon navigates to /tools/search scoped '
-        'to sessions', (tester) async {
-      tester.view.physicalSize = const Size(480, 900);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
+  group('inline header search (owner correction 2026-12-29)', () {
+    testWidgets('the header search icon toggles the inline search box', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(800, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      final router = GoRouter(
-        initialLocation: '/',
-        routes: [
-          GoRoute(
-            path: '/',
-            builder: (_, __) => const Scaffold(
-              body: Center(
-                child: SizedBox(
-                  width: 320,
-                  height: 600,
-                  child: SessionColumn(),
-                ),
-              ),
-            ),
-          ),
-          GoRoute(
-            path: '/tools/search',
-            builder: (context, state) {
-              final scope = state.extra;
-              return Scaffold(
-                body: SearchPanel(
-                  initialScope: scope is SearchScope ? scope : SearchScope.all,
-                ),
-              );
-            },
-          ),
-        ],
-      );
-      addTearDown(router.dispose);
 
-      await _pumpColumn(tester, sessions: [_session('s1')], router: router);
+      await _pumpColumn(tester, sessions: [_session('s1')]);
 
+      expect(find.byKey(const ValueKey('session-search-field')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('session-search')));
       await tester.pumpAndSettle();
 
-      expect(find.byType(SearchPanel), findsOneWidget);
-      final panel = tester.widget<SearchPanel>(find.byType(SearchPanel));
-      expect(panel.initialScope, SearchScope.sessions);
+      expect(
+        find.byKey(const ValueKey('session-search-field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('session-search-close')),
+        findsOneWidget,
+      );
+      expect(
+        find.byType(SearchPanel),
+        findsNothing,
+        reason: 'the header no longer routes to /tools/search',
+      );
     });
   });
 
