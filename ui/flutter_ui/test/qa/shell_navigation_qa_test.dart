@@ -271,7 +271,7 @@ void main() {
           (r) =>
               r.width == 22 &&
               r.right <= kRailWidthCompact + kContextColumnWidth &&
-              r.height == 48,
+              r.height > 100,
         ),
         isTrue,
         reason:
@@ -296,7 +296,7 @@ void main() {
           (r) =>
               r.width == 22 &&
               r.right <= kRailWidthExpanded + kContextColumnWidth &&
-              r.height == 48,
+              r.height > 100,
         ),
         isTrue,
         reason: 'rects=$rects',

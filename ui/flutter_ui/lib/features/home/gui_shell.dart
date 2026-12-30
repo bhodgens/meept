@@ -419,7 +419,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                                       Positioned(
                                         left: 0,
                                         top: 0,
-                                        height: _ReopenStrip.tabHeight,
+                                        bottom: 0,
                                         child: _ReopenStrip(
                                           key: const ValueKey(
                                             'context-drawer-collapse',
@@ -428,6 +428,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                                           icon: Icons.chevron_right,
                                           semanticLabel:
                                               'collapse context panel',
+                                          expandedHandle: true,
                                         ),
                                       ),
                                     ],
@@ -469,13 +470,14 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                             kContextColumnWidth -
                             _ReopenStrip.hitWidth,
                         top: 0,
-                        height: _ReopenStrip.tabHeight,
+                        bottom: 0,
                         child: _ReopenStrip(
                           key: const ValueKey('session-column-collapse'),
                           onOpen: _closeColumn,
                           icon: Icons.chevron_left,
                           semanticLabel: 'collapse sessions sidebar',
                           alignEnd: true,
+                          expandedHandle: true,
                         ),
                       ),
                     // C3: with the column closed the reopen strip sits at the
@@ -495,7 +497,6 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                           onOpen: _openColumn,
                           icon: Icons.chevron_right,
                           semanticLabel: 'open sessions sidebar',
-                          alignEnd: true,
                         ),
                       ),
                   ],
@@ -921,9 +922,11 @@ class _GuiShellState extends ConsumerState<GuiShell> {
 /// Used for the context drawer's collapse/reopen pair and the sessions
 /// sidebar's collapse/reopen pair.
 ///
-/// Owner ruling 2026-12-29: a small themed (primary-coloured) tab, only as
-/// tall as the session header, with the chevron visible (< left, > right).
-/// Exposed panels get a tab half the old 18px visual width.
+/// Owner ruling 2026-12-29 (second):
+/// - EXPOSED panels (collapse handle): full height, subdued (muted border and
+///   chevron, no fill).
+/// - CLOSED panels (reopen handle): a small colored (primary) tab, only as
+///   tall as the session header, with the chevron visible (< left, > right).
 class _ReopenStrip extends StatelessWidget {
   const _ReopenStrip({
     super.key,
@@ -931,6 +934,7 @@ class _ReopenStrip extends StatelessWidget {
     required this.icon,
     required this.semanticLabel,
     this.alignEnd = false,
+    this.expandedHandle = false,
   });
 
   final VoidCallback onOpen;
@@ -942,14 +946,16 @@ class _ReopenStrip extends StatelessWidget {
   /// away from the centre pane.
   final bool alignEnd;
 
-  /// Visual tab width (half the old 18px strip).
+  /// True for a collapse handle on an exposed panel: full height and subdued.
+  final bool expandedHandle;
+
+  /// Visual tab width.
   static const double visualWidth = 9;
 
   /// Pointer/touch hit target width (22px; slack placed away from the pane).
   static const double hitWidth = 22;
 
-  /// Tab height: exactly the session header height, so the tab reads as a
-  /// header-aligned handle and never reaches the composer band.
+  /// Height of the closed-panel reopen tab: the session header height.
   static const double tabHeight = 48;
 
   @override
@@ -957,15 +963,23 @@ class _ReopenStrip extends StatelessWidget {
     final palette = CyberpunkColors.active;
     final visual = Container(
       width: visualWidth,
-      decoration: BoxDecoration(
-        color: palette.primary.withValues(alpha: 0.16),
-        border: Border.all(color: palette.primary.withValues(alpha: 0.75)),
-        borderRadius: alignEnd
-            ? const BorderRadius.horizontal(left: Radius.circular(3))
-            : const BorderRadius.horizontal(right: Radius.circular(3)),
-      ),
+      decoration: expandedHandle
+          ? BoxDecoration(border: Border.all(color: palette.border))
+          : BoxDecoration(
+              color: palette.primary.withValues(alpha: 0.16),
+              border: Border.all(
+                color: palette.primary.withValues(alpha: 0.75),
+              ),
+              borderRadius: alignEnd
+                  ? const BorderRadius.horizontal(left: Radius.circular(3))
+                  : const BorderRadius.horizontal(right: Radius.circular(3)),
+            ),
       alignment: Alignment.center,
-      child: Icon(icon, size: 14, color: palette.primary),
+      child: Icon(
+        icon,
+        size: 14,
+        color: expandedHandle ? palette.textMuted : palette.primary,
+      ),
     );
     const slack = SizedBox(width: hitWidth - visualWidth);
     return Semantics(
@@ -977,7 +991,7 @@ class _ReopenStrip extends StatelessWidget {
           onTap: onOpen,
           child: SizedBox(
             width: hitWidth,
-            height: tabHeight,
+            height: expandedHandle ? null : tabHeight,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [if (alignEnd) slack, visual, if (!alignEnd) slack],
