@@ -1,7 +1,7 @@
-// project | global scope toggle pins: the top-bar segmented toggle switches
-// the app-wide scope, the project picker disables (shows 'all projects' and
-// never opens its dropdown) in global scope, switching back keeps the
-// active project selection, and overwatch's ALL view stays coherent.
+// global scope toggle pins (owner ruling 2026-12-30): the top bar carries a
+// single `global` toggle (lit = global, unlit = project). Toggling sets the
+// app-wide scope and keeps overwatch's ALL view coherent; clicking the project
+// name selector while global de-toggles it and opens the project dropdown.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -56,23 +56,19 @@ Future<ProviderContainer> _pump(WidgetTester tester, {Project? active}) async {
 }
 
 void main() {
-  testWidgets('toggle switches scope and disables the picker in global', (
-    tester,
-  ) async {
+  testWidgets('single global toggle, picker de-toggles it', (tester) async {
     const alpha = Project(id: 'p-alpha', name: 'Alpha Site');
     final container = await _pump(tester, active: alpha);
 
-    // Both sides exist, are labelled lowercase, and meet the 44px floor.
-    for (final key in ['project-scope-project', 'project-scope-global']) {
-      final finder = find.byKey(ValueKey(key));
-      expect(finder, findsOneWidget, reason: key);
-      expect(
-        tester.getSize(finder).height,
-        greaterThanOrEqualTo(44),
-        reason: '$key must meet the 44px hit-target floor',
-      );
-    }
-    expect(find.text('project'), findsOneWidget);
+    // One toggle, lowercase, 44px hit floor; no separate `project` side.
+    final toggle = find.byKey(const ValueKey('project-scope-global'));
+    expect(toggle, findsOneWidget);
+    expect(
+      tester.getSize(toggle).height,
+      greaterThanOrEqualTo(44),
+      reason: 'global toggle must meet the 44px hit-target floor',
+    );
+    expect(find.byKey(const ValueKey('project-scope-project')), findsNothing);
     expect(find.text('global'), findsOneWidget);
     expect(container.read(projectScopeProvider), ProjectScope.project);
 
@@ -80,40 +76,35 @@ void main() {
         tester.widget<Text>(find.byKey(const ValueKey('topbar-project-name')));
     expect(nameText().data, 'alpha site');
 
-    // project -> global: label becomes 'all projects', the picker stops
-    // opening, overwatch's ALL view turns on, and the active project pick
-    // is preserved for the switch back.
-    await tester.tap(find.byKey(const ValueKey('project-scope-global')));
+    // project -> global: label becomes 'all projects', overwatch's ALL view
+    // turns on, and the active project pick is preserved.
+    await tester.tap(toggle);
     await tester.pump();
     expect(container.read(projectScopeProvider), ProjectScope.global);
     expect(nameText().data, 'all projects');
     expect(container.read(overwatchAllProjectsViewProvider), isTrue);
     expect(container.read(activeProjectProvider)?.id, 'p-alpha');
-    final pickerTap = tester
-        .widget<InkWell>(find.byKey(const ValueKey('topbar-project-picker')))
-        .onTap;
-    expect(
-      pickerTap,
-      isNull,
-      reason: 'the project picker must not open its dropdown in global scope',
-    );
-    await tester.tap(find.byKey(const ValueKey('topbar-project-picker')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('project-picker-search')), findsNothing);
 
-    // global -> project: label returns to the kept active project, the
-    // picker is live again, and overwatch's local ALL view is cleared.
-    await tester.tap(find.byKey(const ValueKey('project-scope-project')));
+    // global -> project via the toggle: back to the kept active project.
+    await tester.tap(toggle);
     await tester.pump();
     expect(container.read(projectScopeProvider), ProjectScope.project);
     expect(nameText().data, 'alpha site');
-    expect(container.read(activeProjectProvider)?.id, 'p-alpha');
     expect(container.read(overwatchAllProjectsViewProvider), isFalse);
+
+    // global -> project via the project name selector: clicking the picker
+    // de-toggles global and opens its dropdown.
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(container.read(projectScopeProvider), ProjectScope.global);
+    await tester.tap(find.byKey(const ValueKey('topbar-project-picker')));
+    await tester.pumpAndSettle();
+    expect(container.read(projectScopeProvider), ProjectScope.project);
+    expect(nameText().data, 'alpha site');
     expect(
-      tester
-          .widget<InkWell>(find.byKey(const ValueKey('topbar-project-picker')))
-          .onTap,
-      isNotNull,
+      find.byKey(const ValueKey('project-picker-search')),
+      findsOneWidget,
+      reason: 'the picker opens its dropdown after de-toggling global',
     );
   });
 }

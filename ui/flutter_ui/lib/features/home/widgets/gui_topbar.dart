@@ -202,12 +202,11 @@ class GuiTopBar extends ConsumerWidget {
   }
 }
 
-/// Compact `project | global` scope toggle beside the project picker.
+/// Single `global` scope toggle beside the project picker.
 ///
-/// `project` scopes every surface to the picked project; `global` means
-/// "all projects". Both sides are 44px tall hit targets and the active side
-/// paints primary. Switching back to `project` keeps the existing
-/// [activeProjectProvider] selection untouched.
+/// Lit = `global` (all projects across every surface); unlit = `project`.
+/// Clicking the project name selector also de-toggles global. The button is a
+/// 44px tall hit target; the lit state paints primary.
 class _ProjectScopeToggle extends ConsumerWidget {
   const _ProjectScopeToggle();
 
@@ -216,8 +215,8 @@ class _ProjectScopeToggle extends ConsumerWidget {
     final palette = CyberpunkColors.active;
     final scope = ref.watch(projectScopeProvider);
 
-    Widget side(String key, String label, ProjectScope value) {
-      final active = scope == value;
+    Widget side(String key, String label) {
+      final active = scope == ProjectScope.global;
       return Semantics(
         button: true,
         selected: active,
@@ -227,10 +226,12 @@ class _ProjectScopeToggle extends ConsumerWidget {
             key: ValueKey(key),
             borderRadius: BorderRadius.circular(4),
             onTap: () {
-              ref.read(projectScopeProvider.notifier).state = value;
+              // Single toggle: lit = global (all projects), off = project.
+              final next = active ? ProjectScope.project : ProjectScope.global;
+              ref.read(projectScopeProvider.notifier).state = next;
               // Keep overwatch's ALL bucket coherent with the app-wide scope.
               ref.read(overwatchAllProjectsViewProvider.notifier).state =
-                  value == ProjectScope.global;
+                  next == ProjectScope.global;
             },
             child: Container(
               height: 44,
@@ -261,11 +262,7 @@ class _ProjectScopeToggle extends ConsumerWidget {
 
     return Row(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        side('project-scope-project', 'project', ProjectScope.project),
-        const SizedBox(width: 4),
-        side('project-scope-global', 'global', ProjectScope.global),
-      ],
+      children: [side('project-scope-global', 'global')],
     );
   }
 }

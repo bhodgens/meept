@@ -7,6 +7,8 @@ import '../../../models/api_models.dart' show Project;
 import '../../../providers/providers.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
+import '../../overwatch/overwatch_provider.dart'
+    show overwatchAllProjectsViewProvider;
 
 /// App-wide project selector for the shell top bar.
 ///
@@ -48,9 +50,16 @@ class ProjectPicker extends ConsumerWidget {
         child: InkWell(
           key: const ValueKey('topbar-project-picker'),
           borderRadius: BorderRadius.circular(4),
-          onTap: global
-              ? null
-              : () => _openPicker(buttonContext, ref, effective?.id),
+          onTap: () {
+            if (global) {
+              // Owner ruling 2026-12-30: clicking the project name selector
+              // de-toggles global and opens the project dropdown.
+              ref.read(projectScopeProvider.notifier).state =
+                  ProjectScope.project;
+              ref.read(overwatchAllProjectsViewProvider.notifier).state = false;
+            }
+            _openPicker(buttonContext, ref, effective?.id);
+          },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
             child: Row(
