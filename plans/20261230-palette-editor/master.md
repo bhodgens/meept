@@ -221,9 +221,9 @@ Output: APPROVED or a list of specific gaps.
 |-------|--------|------------|-------------|
 | 00T-theme-runtime-tests | TESTS_VALIDATED | 1 | RED confirmed in worktree: undefined kPaletteRoles/PaletteSaveStatus/saveUserThemeVariant |
 | 00T-dialog-settings-tests | TESTS_VALIDATED | 1 | RED confirmed: dialog file missing (load error), method not found |
-| 01-theme-save-runtime | REVIEWED | 1 | saveUserThemeVariant + kPaletteRoles + paletteRevisionProvider; theme tests 67 pass |
-| 02-palette-editor-dialog | REVIEWED | 1 | dialog + preview + HSV picker (1142 lines, 3 files); gate T1-T3 pass; T4 pending leaf 03 |
-| 03-settings-entry | REVIEWED | 1 | reactive palette rowBuilder + edit palette button; gate T4 + settings tests pass |
+| 01-theme-save-runtime | COMPLETE | 1 | commit ab6e5a6de |
+| 02-palette-editor-dialog | COMPLETE | 1 | commit (dialog+preview+picker) + palette-law fix 9c391cc0a |
+| 03-settings-entry | COMPLETE | 1 | commit aa66ce6ed; merged 576b34386 |
 
 ## Execution Budgets
 

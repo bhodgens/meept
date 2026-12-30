@@ -125,6 +125,10 @@ The terminal tool is not part of the GUI: there is no `/tools/terminal` route, n
 - Hidden syntax: structured settings never render dotted keys, JSON5 snippets or patch text. Raw JSON5 appears only under `config files`, behind a collapsed `edit raw` disclosure (client.json5, models.json5, menubar.json5, meept.json5).
 - Save bar: appears only when the section has unsaved edits (`discard` / `save`); leaving with unsaved edits asks `discard and exit` through the open-panel exit guard. Back and esc return to the origin route.
 
+#### Palette editor
+
+Under `appearance` -> `palette`, the `rendering.ui_theme` row is registry-driven (every merged variant: built-ins plus `~/.meept/theme.json5`). An `edit palette` button opens the palette editor modal (`ui/flutter_ui/lib/features/settings/palette_editor_dialog.dart`): 19 role rows with hex fields and an HSV picker, a clickable miniature shell preview where tapping an element selects the role that styles it, and Save, which writes the variant into `~/.meept/theme.json5` via `saveUserThemeVariant` (`lib/theme/user_tokens.dart`) and applies it; the variant list refreshes through `paletteRevisionProvider`. Desktop only: on web the dialog shows a notice and save is disabled.
+
 #### Background image
 
 Two client.json5 keys under the `appearance` -> `palette` topic:
