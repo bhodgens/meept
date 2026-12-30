@@ -228,8 +228,8 @@ func TestChatService_AmbiguousQueue_IsActionable(t *testing.T) {
 			if errors.Is(err, agent.ErrQueueNotFound) {
 				t.Errorf("error = %v, ambiguity must NOT be reported as ErrQueueNotFound (HTTP 404)", err)
 			}
-			if !strings.Contains(err.Error(), "thread conversation id") {
-				t.Errorf("error = %q, want the resolver's actionable thread-id guidance", err.Error())
+			if !strings.Contains(err.Error(), "full conversation id") {
+				t.Errorf("error = %q, want the resolver's actionable full-conversation-id guidance", err.Error())
 			}
 		})
 	}

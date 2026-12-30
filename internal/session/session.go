@@ -232,7 +232,7 @@ type Session struct {
 	// Store.UpdateDescription (the user rename lane); Store.UpdateDescriptionAuto
 	// (the auto-namer lane) is a no-op while it is set.
 	DescriptionUserSet bool      `json:"description_user_set,omitempty"`
-	ConversationID     string    `json:"conversation_id"` // DEPRECATED: use thread.ConversationID
+	ConversationID     string    `json:"conversation_id"` // DEPRECATED: conversation identity for this session
 	CreatedAt          time.Time `json:"created_at"`
 	LastActivity       time.Time `json:"last_activity"`
 	AttachedClients    []string  `json:"attached_clients"`
@@ -335,10 +335,6 @@ type Session struct {
 	// controller keeps its process-local view and consults the store on
 	// a cache miss.
 	PlanMode bool `json:"plan_mode,omitempty"`
-
-	// Thread-based context partitioning (NEW)
-	Threads        map[string]*Thread `json:"threads,omitempty"` // threadID -> Thread
-	ActiveThreadID string             `json:"active_thread_id,omitempty"`
 
 	// Session designation (Plan 4.1)
 	Designation *SessionDesignation `json:"designation,omitempty"`
@@ -453,45 +449,6 @@ func LineageSessionIDs(ctx context.Context, st Store, sessionID string) ([]strin
 		ids = append(ids, a.ID)
 	}
 	return ids, nil
-}
-
-// GetActiveThread returns the currently active thread.
-func (s *Session) GetActiveThread() *Thread {
-	if s.ActiveThreadID == "" || s.Threads == nil {
-		return nil
-	}
-	return s.Threads[s.ActiveThreadID]
-}
-
-// GetOrCreateThread returns existing thread or creates new one.
-func (s *Session) GetOrCreateThread(threadID, topicLabel string) *Thread {
-	if s.Threads == nil {
-		s.Threads = make(map[string]*Thread)
-	}
-
-	if thread, exists := s.Threads[threadID]; exists {
-		return thread
-	}
-
-	thread := &Thread{
-		ID:             threadID,
-		SessionID:      s.ID,
-		TopicLabel:     topicLabel,
-		ConversationID: s.ConversationID + "-" + threadID, // Unique per thread
-		CreatedAt:      time.Now().UTC(),
-		LastActivityAt: time.Now().UTC(),
-		IsActive:       true,
-	}
-
-	// Deactivate other threads
-	for _, t := range s.Threads {
-		t.IsActive = false
-	}
-	thread.IsActive = true
-	s.ActiveThreadID = threadID
-	s.Threads[threadID] = thread
-
-	return thread
 }
 
 // SetDesignation sets the session's designation status.
@@ -1123,7 +1080,7 @@ func (s *MemoryStore) GetMessageCount(sessionID string) (int, error) {
 
 // ClearMessages removes all messages for a session, resetting the
 // conversation history. The session itself is preserved. Also resets the
-// leaf pointer, threads, and active thread so no stale state lingers.
+// leaf pointer so no stale state lingers.
 func (s *MemoryStore) ClearMessages(sessionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1134,8 +1091,6 @@ func (s *MemoryStore) ClearMessages(sessionID string) error {
 	}
 	delete(s.messages, sessionID)
 	sess.LeafMessageID = nil
-	sess.Threads = nil
-	sess.ActiveThreadID = ""
 	return nil
 }
 
@@ -1758,6 +1713,16 @@ func (s *MemoryStore) ForkSession(sourceSessionID string, fromMessageID int64, n
 		AttachedClients: []string{},
 		WorkerIDs:       []string{},
 		Origin:          source.Origin, // fork inherits the source's origin (C1)
+		// Bindings (fork audit gap G2, contract C1): the fork inherits all 8
+		// source session bindings.
+		ProjectID:    source.ProjectID,
+		ProjectPath:  source.ProjectPath,
+		WorktreeID:   source.WorktreeID,
+		WorktreePath: source.WorktreePath,
+		OwnerID:      source.OwnerID,
+		EmployeeID:   source.EmployeeID,
+		GoalID:       source.GoalID,
+		NoFence:      source.NoFence,
 		// Lineage (C-E1): the fork points at its source session and the
 		// source message the fork was taken from.
 		ParentSessionID: sourceSessionID,
@@ -2065,139 +2030,6 @@ func (s *MemoryStore) UnembeddedMessages(ctx context.Context, limit int) ([]Mess
 	return nil, nil
 }
 
-// GetActiveThread returns the active thread for a session.
-func (s *MemoryStore) GetActiveThread(ctx context.Context, sessionID string) (*Thread, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	session, exists := s.sessions[sessionID]
-	if !exists {
-		return nil, nil //nolint:nilnil // "no active thread" is a valid state: all callers nil-check the thread (session RPC handler, services.ErrNotFound mapping)
-	}
-	return session.GetActiveThread(), nil
-}
-
-// ListThreadsBySession returns all threads for a session.
-func (s *MemoryStore) ListThreadsBySession(ctx context.Context, sessionID string) ([]*Thread, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	session, exists := s.sessions[sessionID]
-	if !exists || session.Threads == nil {
-		return []*Thread{}, nil
-	}
-
-	threads := make([]*Thread, 0, len(session.Threads))
-	for _, t := range session.Threads {
-		threads = append(threads, t)
-	}
-	return threads, nil
-}
-
-// CreateThread persists a new thread on a session.
-func (s *MemoryStore) CreateThread(ctx context.Context, thread *Thread) error {
-	if thread == nil {
-		return fmt.Errorf("nil thread")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, ok := s.sessions[thread.SessionID]
-	if !ok {
-		return fmt.Errorf("session not found: %s", thread.SessionID)
-	}
-	if sess.Threads == nil {
-		sess.Threads = make(map[string]*Thread)
-	}
-	if thread.IsActive {
-		for _, existing := range sess.Threads {
-			if existing.ID != thread.ID {
-				existing.IsActive = false
-			}
-		}
-		sess.ActiveThreadID = thread.ID
-	}
-	sess.Threads[thread.ID] = thread
-	return nil
-}
-
-// GetThread retrieves a thread by ID across all sessions (thread IDs are globally unique).
-func (s *MemoryStore) GetThread(ctx context.Context, threadID string) (*Thread, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, sess := range s.sessions {
-		if sess.Threads != nil {
-			if t, ok := sess.Threads[threadID]; ok {
-				thr := *t
-				return &thr, nil
-			}
-		}
-	}
-	return nil, fmt.Errorf("thread not found: %s", threadID)
-}
-
-// UpdateThread updates an existing thread.
-func (s *MemoryStore) UpdateThread(ctx context.Context, thread *Thread) error {
-	if thread == nil {
-		return fmt.Errorf("nil thread")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, ok := s.sessions[thread.SessionID]
-	if !ok {
-		return fmt.Errorf("session not found: %s", thread.SessionID)
-	}
-	if sess.Threads == nil {
-		return fmt.Errorf("thread not found: %s", thread.ID)
-	}
-	if _, ok := sess.Threads[thread.ID]; !ok {
-		return fmt.Errorf("thread not found: %s", thread.ID)
-	}
-	sess.Threads[thread.ID] = thread
-	return nil
-}
-
-// DeleteThread removes a thread by ID.
-func (s *MemoryStore) DeleteThread(ctx context.Context, threadID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, sess := range s.sessions {
-		if sess.Threads != nil {
-			if _, ok := sess.Threads[threadID]; ok {
-				delete(sess.Threads, threadID)
-				if sess.ActiveThreadID == threadID {
-					sess.ActiveThreadID = ""
-				}
-				return nil
-			}
-		}
-	}
-	return fmt.Errorf("thread not found: %s", threadID)
-}
-
-// SetActiveThread marks threadID as active in its session and deactivates others.
-func (s *MemoryStore) SetActiveThread(ctx context.Context, sessionID, threadID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, ok := s.sessions[sessionID]
-	if !ok {
-		return fmt.Errorf("session not found: %s", sessionID)
-	}
-	if sess.Threads == nil {
-		return fmt.Errorf("thread not found: %s", threadID)
-	}
-	target, ok := sess.Threads[threadID]
-	if !ok {
-		return fmt.Errorf("thread not found: %s", threadID)
-	}
-	for _, t := range sess.Threads {
-		t.IsActive = false
-	}
-	target.IsActive = true
-	target.LastActivityAt = time.Now().UTC()
-	sess.ActiveThreadID = threadID
-	return nil
-}
-
 // Ensure MemoryStore implements Store interface.
 var _ Store = (*MemoryStore)(nil)
 
@@ -2332,12 +2164,6 @@ func NewHandler(store Store, msgBus *bus.MessageBus, logger *slog.Logger, opts .
 		"session.set_foreground":        h.handleSessionSetForeground,
 		"session.set_last_user_message": h.handleSessionSetLastUserMessage,
 		"session.set_end_reason":        h.handleSessionSetEndReason,
-		// Thread operations
-		"session.thread.new":     h.handleThreadNew,
-		"session.thread.list":    h.handleThreadList,
-		"session.thread.switch":  h.handleThreadSwitch,
-		"session.thread.current": h.handleThreadCurrent,
-		"session.thread.delete":  h.handleThreadDelete,
 
 		// Session collections (session-collections C4)
 		"session.collection.list":          h.onCollectionList,
@@ -2481,26 +2307,6 @@ func (h *Handler) handleSessionSetEndReason(ctx context.Context, topic string, m
 	h.handleMessage(topic, msg.(*models.BusMessage))
 }
 
-func (h *Handler) handleThreadNew(ctx context.Context, topic string, msg any) {
-	h.handleMessage(topic, msg.(*models.BusMessage))
-}
-
-func (h *Handler) handleThreadList(ctx context.Context, topic string, msg any) {
-	h.handleMessage(topic, msg.(*models.BusMessage))
-}
-
-func (h *Handler) handleThreadSwitch(ctx context.Context, topic string, msg any) {
-	h.handleMessage(topic, msg.(*models.BusMessage))
-}
-
-func (h *Handler) handleThreadCurrent(ctx context.Context, topic string, msg any) {
-	h.handleMessage(topic, msg.(*models.BusMessage))
-}
-
-func (h *Handler) handleThreadDelete(ctx context.Context, topic string, msg any) {
-	h.handleMessage(topic, msg.(*models.BusMessage))
-}
-
 // handleMessage routes messages to the appropriate handler.
 func (h *Handler) handleMessage(topic string, msg *models.BusMessage) {
 	var response any
@@ -2574,17 +2380,6 @@ func (h *Handler) handleMessage(topic string, msg *models.BusMessage) {
 		response, err = h.handleCollectionAddMember(msg)
 	case "session.collection.remove_member":
 		response, err = h.handleCollectionRemoveMember(msg)
-	// Thread operations
-	case "session.thread.new":
-		response, err = h.handleThreadNewMsg(msg)
-	case "session.thread.list":
-		response, err = h.handleThreadListMsg(msg)
-	case "session.thread.switch":
-		response, err = h.handleThreadSwitchMsg(msg)
-	case "session.thread.current":
-		response, err = h.handleThreadCurrentMsg(msg)
-	case "session.thread.delete":
-		response, err = h.handleThreadDeleteMsg(msg)
 	default:
 		err = fmt.Errorf("unknown topic: %s", topic)
 	}
@@ -3408,6 +3203,7 @@ func (h *Handler) handleForkMsg(msg *models.BusMessage) (any, error) {
 		SessionID     string `json:"session_id"`
 		FromMessageID int64  `json:"from_message_id"`
 		Name          string `json:"name"`
+		ViewerUserID  string `json:"viewer_user_id,omitempty"`
 	}
 	if err := json.Unmarshal(msg.Payload, &params); err != nil {
 		return nil, err
@@ -3417,6 +3213,16 @@ func (h *Handler) handleForkMsg(msg *models.BusMessage) (any, error) {
 	}
 	if params.FromMessageID == 0 {
 		return nil, fmt.Errorf("from_message_id is required")
+	}
+	// The bus carries no caller identity; the optional explicit viewer_user_id
+	// mirrors session.collection.*'s explicit owner_id. A foreign viewer is
+	// refused with the same not-found error a missing session produces.
+	// Empty/absent stays allowed (legacy single-user callers).
+	if params.ViewerUserID != "" {
+		sess := h.store.Get(params.SessionID)
+		if sess == nil || !VisibleTo(sess, &Viewer{UserID: params.ViewerUserID}) {
+			return nil, fmt.Errorf("session not found: %s", params.SessionID)
+		}
 	}
 
 	newSession, err := h.store.ForkSession(params.SessionID, params.FromMessageID, params.Name)
@@ -3448,178 +3254,6 @@ func (h *Handler) handleTreeGetMsg(msg *models.BusMessage) (any, error) {
 	}
 
 	return map[string]any{"nodes": nodes}, nil
-}
-
-// handleThreadNewMsg creates a new thread for the current session.
-func (h *Handler) handleThreadNewMsg(msg *models.BusMessage) (any, error) {
-	var params struct {
-		SessionID      string `json:"session_id"`
-		TopicLabel     string `json:"topic_label"`
-		ConversationID string `json:"conversation_id"`
-	}
-	if err := json.Unmarshal(msg.Payload, &params); err != nil {
-		return nil, err
-	}
-	if params.SessionID == "" {
-		return nil, fmt.Errorf("session_id is required")
-	}
-	if params.TopicLabel == "" {
-		params.TopicLabel = "general"
-	}
-	if params.ConversationID == "" {
-		params.ConversationID = params.SessionID
-	}
-
-	thread := &Thread{
-		ID:             sid.Generate("thread-"),
-		SessionID:      params.SessionID,
-		TopicLabel:     params.TopicLabel,
-		ConversationID: params.ConversationID,
-		CreatedAt:      time.Now().UTC(),
-		LastActivityAt: time.Now().UTC(),
-		IsActive:       true,
-	}
-
-	if err := h.store.CreateThread(context.Background(), thread); err != nil {
-		return nil, err
-	}
-	if err := h.store.SetActiveThread(context.Background(), params.SessionID, thread.ID); err != nil {
-		return nil, err
-	}
-
-	return map[string]any{
-		"id":              thread.ID,
-		"session_id":      thread.SessionID,
-		"topic_label":     thread.TopicLabel,
-		"conversation_id": thread.ConversationID,
-		"is_active":       thread.IsActive,
-		"created_at":      thread.CreatedAt.Format(time.RFC3339),
-	}, nil
-}
-
-// handleThreadListMsg lists all threads for a session.
-func (h *Handler) handleThreadListMsg(msg *models.BusMessage) (any, error) {
-	var params struct {
-		SessionID string `json:"session_id"`
-	}
-	if err := json.Unmarshal(msg.Payload, &params); err != nil {
-		return nil, err
-	}
-	if params.SessionID == "" {
-		return nil, fmt.Errorf("session_id is required")
-	}
-
-	threads, err := h.store.ListThreadsBySession(context.Background(), params.SessionID)
-	if err != nil {
-		return nil, err
-	}
-
-	threadsSlice := make([]map[string]any, 0, len(threads))
-	for _, t := range threads {
-		threadsSlice = append(threadsSlice, map[string]any{
-			"id":               t.ID,
-			"session_id":       t.SessionID,
-			"topic_label":      t.TopicLabel,
-			"conversation_id":  t.ConversationID,
-			"created_at":       t.CreatedAt.Format(time.RFC3339),
-			"last_activity_at": t.LastActivityAt.Format(time.RFC3339),
-			"is_active":        t.IsActive,
-		})
-	}
-
-	return map[string]any{"threads": threadsSlice}, nil
-}
-
-// handleThreadSwitchMsg switches the active thread for a session.
-func (h *Handler) handleThreadSwitchMsg(msg *models.BusMessage) (any, error) {
-	var params struct {
-		SessionID string `json:"session_id"`
-		ThreadID  string `json:"thread_id"`
-	}
-	if err := json.Unmarshal(msg.Payload, &params); err != nil {
-		return nil, err
-	}
-	if params.SessionID == "" {
-		return nil, fmt.Errorf("session_id is required")
-	}
-	if params.ThreadID == "" {
-		return nil, fmt.Errorf("thread_id is required")
-	}
-
-	if err := h.store.SetActiveThread(context.Background(), params.SessionID, params.ThreadID); err != nil {
-		return nil, err
-	}
-
-	// Get the thread to return its details
-	thread, err := h.store.GetThread(context.Background(), params.ThreadID)
-	if err != nil {
-		return nil, err
-	}
-
-	return map[string]any{
-		"id":          thread.ID,
-		"topic_label": thread.TopicLabel,
-		"is_active":   thread.IsActive,
-	}, nil
-}
-
-// handleThreadCurrentMsg returns the current active thread for a session.
-func (h *Handler) handleThreadCurrentMsg(msg *models.BusMessage) (any, error) {
-	var params struct {
-		SessionID string `json:"session_id"`
-	}
-	if err := json.Unmarshal(msg.Payload, &params); err != nil {
-		return nil, err
-	}
-	if params.SessionID == "" {
-		return nil, fmt.Errorf("session_id is required")
-	}
-
-	thread, err := h.store.GetActiveThread(context.Background(), params.SessionID)
-	if err != nil {
-		return nil, err
-	}
-	if thread == nil {
-		return map[string]any{"thread": nil, "message": "no active thread"}, nil
-	}
-
-	return map[string]any{
-		"thread": map[string]any{
-			"id":               thread.ID,
-			"session_id":       thread.SessionID,
-			"topic_label":      thread.TopicLabel,
-			"conversation_id":  thread.ConversationID,
-			"created_at":       thread.CreatedAt.Format(time.RFC3339),
-			"last_activity_at": thread.LastActivityAt.Format(time.RFC3339),
-			"is_active":        thread.IsActive,
-		},
-	}, nil
-}
-
-// handleThreadDeleteMsg deletes a thread.
-func (h *Handler) handleThreadDeleteMsg(msg *models.BusMessage) (any, error) {
-	var params struct {
-		SessionID string `json:"session_id"`
-		ThreadID  string `json:"thread_id"`
-	}
-	if err := json.Unmarshal(msg.Payload, &params); err != nil {
-		return nil, err
-	}
-	if params.SessionID == "" {
-		return nil, fmt.Errorf("session_id is required")
-	}
-	if params.ThreadID == "" {
-		return nil, fmt.Errorf("thread_id is required")
-	}
-
-	if err := h.store.DeleteThread(context.Background(), params.ThreadID); err != nil {
-		return nil, err
-	}
-
-	return map[string]any{
-		"deleted_id": params.ThreadID,
-		"message":    "thread deleted",
-	}, nil
 }
 
 // sendResponse publishes a response to the bus.

@@ -23,10 +23,10 @@ func init() {
 }
 
 // queueResolutionError maps a resolveQueue failure to a client-actionable
-// error. An ambiguous multi-thread match is NOT a missing queue: it means the
-// caller addressed the session-level id while several live thread queues
-// match, so it must surface the resolver's "use the full thread id" guidance
-// (as a parameter error) rather than being flattened into ErrQueueNotFound.
+// error. An ambiguous multi-queue match is NOT a missing queue: it means the
+// caller addressed a shorter id while several live queues match, so it must
+// surface the resolver's "use the full conversation id" guidance (as a
+// parameter error) rather than being flattened into ErrQueueNotFound.
 // Any true not-found (or a nil queue with no error) keeps ErrQueueNotFound.
 func queueResolutionError(err error) error {
 	if errors.Is(err, agent.ErrAmbiguousQueue) {
@@ -37,10 +37,9 @@ func queueResolutionError(err error) error {
 
 // queueSessionStore is the slice of session.Store behavior queue
 // resolution needs (identity canonicalization, 20261121-interactive-usability
-// leaf 01): any of {primary session id, conversation id, thread-scoped
-// conversation id} must find the live queue. Defined locally so the handler
-// keeps no hard dependency on session wiring details; *session.Store
-// satisfies it structurally.
+// leaf 01): either a primary session id or a conversation id must find the
+// live queue. Defined locally so the handler keeps no hard dependency on
+// session wiring details; *session.Store satisfies it structurally.
 type queueSessionStore interface {
 	Get(id string) *session.Session
 	GetByConversationID(conversationID string) *session.Session
@@ -61,8 +60,8 @@ func NewQueueHandler(reg *agent.AgentRegistry) *QueueHandler {
 }
 
 // SetSessionStore wires the session store used to resolve a raw session id
-// (or a thread-scoped conversation id) to the session's owning conversation
-// id before the queue lookup. Nil is a no-op.
+// (or a conversation id) to the session's owning conversation id before the
+// queue lookup. Nil is a no-op.
 func (h *QueueHandler) SetSessionStore(s queueSessionStore) {
 	if h == nil {
 		return
@@ -74,8 +73,7 @@ func (h *QueueHandler) SetSessionStore(s queueSessionStore) {
 
 // resolveQueue resolves the live queue for the request's conversation id
 // through the canonical identity chain: exact queue key -> session/conversation
-// resolution -> thread-key remap (C3). Nil store keeps the queue-key-only
-// resolution.
+// resolution. Nil store keeps the queue-key-only resolution.
 func (h *QueueHandler) resolveQueue(reg *agent.AgentRegistry, conversationID string) (*agent.MessageQueue, error) {
 	if h.sessionStore != nil {
 		return reg.ResolveActiveQueueWithSession(
@@ -194,9 +192,9 @@ func (h *QueueHandler) handleStatus(ctx context.Context, params json.RawMessage)
 	}
 
 	// Identity canonicalization: resolve through the session-aware chain
-	// (raw session id / thread-scoped id -> owning conversation id).
-	// A queue found under a thread-scoped key reports that queue's own
-	// generation via Status() below; no fabricated generation is needed.
+	// (raw session id -> owning conversation id). A queue found under a
+	// session-registered key reports that queue's own generation via
+	// Status() below; no fabricated generation is needed.
 	q, resolveErr := h.resolveQueue(reg, req.ConversationID)
 	if errors.Is(resolveErr, agent.ErrAmbiguousQueue) {
 		// Ambiguous is not "no queue": tell the caller which id shape to
@@ -207,9 +205,8 @@ func (h *QueueHandler) handleStatus(ctx context.Context, params json.RawMessage)
 	// B5 / leaf 05-navigation/03 T2: parked work must be visible even
 	// with no active loop. task_states lists the conversation's
 	// non-terminal tasks (session-scoped via the task store's
-	// session_tasks join; a thread-scoped conversation id is unwrapped
-	// to its session-level base first). The lookup is bounded to the
-	// session's linked tasks - never a full task-table scan.
+	// session_tasks join). The lookup is bounded to the session's linked
+	// tasks - never a full task-table scan.
 	taskStates := sessionParkedTaskStates(reg, req.ConversationID)
 
 	if q == nil {
@@ -244,7 +241,7 @@ func sessionParkedTaskStates(reg *agent.AgentRegistry, conversationID string) []
 	if store == nil {
 		return states
 	}
-	base := agent.UnwrapThreadConversationID(conversationID)
+	base := conversationID
 	tasks, err := store.GetTasksForSession(base)
 	if err != nil {
 		return states

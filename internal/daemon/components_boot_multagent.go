@@ -700,18 +700,6 @@ func stageS19MultiAgent(c *Components, cfg *config.Config, logger *slog.Logger, 
 
 		logger.Info("Dispatcher initialized", "has_capability_matcher", capMatcher != nil)
 
-		// Wire thread router for thread-based context partitioning.
-		// The ThreadRouter needs a ThreadRoutable (session.Store satisfies it)
-		// to perform silent migration and thread lookups.
-		if c.SessionStore != nil {
-			threadRouter := agent.NewThreadRouter(
-				agent.WithThreadRouterSessionStore(c.SessionStore),
-				agent.WithThreadRouterLogger(logger.With("component", "thread-router")),
-			)
-			c.Dispatcher.SetThreadRouter(threadRouter)
-			logger.Info("ThreadRouter wired to dispatcher")
-		}
-
 		// Wire session store onto the dispatcher so RouteToAgent can look
 		// up a session's project_path. The loop manager is wired below in
 		// wireAgentLoopManager (which constructs c.AgentLoopManager); the

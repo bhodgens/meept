@@ -9,7 +9,6 @@ import '../../../providers/status_message_provider.dart';
 import '../../../theme/app_palette.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
-import '../../../widgets/status_bar.dart' show sessionBranchProvider;
 
 /// GUI-C2: frozen footer height.
 const double kFooterHeight = 32;
@@ -132,7 +131,6 @@ class GuiFooter extends ConsumerWidget {
               // always-on daemon-wide counters remain the status bar's job.
               // ignore: prefer_const_constructors
               if (sessionOpen) _AcpChip(),
-              if (sessionOpen) _BranchChip(sessionId: sessionId),
               _ChangesChip(sessionId: sessionId),
             ],
           ),
@@ -165,24 +163,6 @@ class _AcpChip extends ConsumerWidget {
       key: const ValueKey('footer-chip-acp'),
       text: 'acp ${acp.liveCount}',
       color: CyberpunkColors.active.secondary,
-    );
-  }
-}
-
-/// Active branch of the session, when one is checked out.
-class _BranchChip extends ConsumerWidget {
-  const _BranchChip({required this.sessionId});
-
-  final String sessionId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final branch = ref.watch(sessionBranchProvider(sessionId)).valueOrNull;
-    if (branch == null || branch.isEmpty) return const SizedBox.shrink();
-    return _FooterChip(
-      key: const ValueKey('footer-chip-branch'),
-      text: 'branch ${branch.toLowerCase()}',
-      color: CyberpunkColors.active.textMuted,
     );
   }
 }

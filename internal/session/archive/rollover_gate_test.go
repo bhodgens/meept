@@ -322,7 +322,6 @@ func TestGateAgingMigrateDBHelper(t *testing.T) {
 		"session_tool_calls",
 		"session_messages_fts",
 		"session_message_vectors",
-		"session_threads",
 		"designation_history",
 		"session_projection_cache",
 		"session_message_edges",
@@ -409,7 +408,6 @@ func TestGateAgingArchiveSchemaMatches(t *testing.T) {
 		"session_tool_calls",
 		"session_messages_fts",
 		"session_message_vectors",
-		"session_threads",
 		"designation_history",
 		"session_projection_cache",
 		"session_message_edges",
@@ -556,19 +554,6 @@ func TestGateAgingRolloverMovesAggregate(t *testing.T) {
 	if err := f.Hot.SetMessageEdges(id, []session.MessageEdge{{FromIdx: 0, ToIdx: 1}, {FromIdx: 1, ToIdx: 2}}); err != nil {
 		t.Fatalf("SetMessageEdges: %v", err)
 	}
-	// Thread.
-	ts := session.NewSQLiteThreadStore(f.Hot.DB(), id, func() *session.Session { return f.Hot.Get(id) })
-	if err := ts.CreateThread(ctx, &session.Thread{
-		ID:             "thread-old-1",
-		SessionID:      id,
-		TopicLabel:     "work",
-		ConversationID: "conv-thread-old-1",
-		CreatedAt:      old,
-		LastActivityAt: old,
-		IsActive:       true,
-	}); err != nil {
-		t.Fatalf("CreateThread: %v", err)
-	}
 	// Designation transition (records designation_history).
 	if err := f.Hot.UpdateDesignation(id, session.DesignationWaitingHuman, "needs review", "high"); err != nil {
 		t.Fatalf("UpdateDesignation: %v", err)
@@ -605,7 +590,6 @@ func TestGateAgingRolloverMovesAggregate(t *testing.T) {
 	for _, table := range []string{
 		"session_messages",
 		"session_messages_fts",
-		"session_threads",
 		"designation_history",
 		"session_message_edges",
 		"session_projection_cache",
@@ -657,9 +641,6 @@ func TestGateAgingRolloverMovesAggregate(t *testing.T) {
 	}
 	if n := sfAgingCount(t, adb, "SELECT COUNT(*) FROM session_messages_fts WHERE session_id = ?", id); n != 3 {
 		t.Errorf("archive session_messages_fts = %d, want 3", n)
-	}
-	if n := sfAgingCount(t, adb, "SELECT COUNT(*) FROM session_threads WHERE session_id = ?", id); n != 1 {
-		t.Errorf("archive session_threads = %d, want 1", n)
 	}
 	if n := sfAgingCount(t, adb, "SELECT COUNT(*) FROM designation_history WHERE session_id = ?", id); n < 1 {
 		t.Errorf("archive designation_history = %d, want >= 1", n)

@@ -287,9 +287,6 @@ type App struct {
 	// Toast notifications
 	notifications *components.NotificationManager
 
-	// Thread indicator (thread-based context partitioning)
-	threadIndicator *ThreadIndicator
-
 	// Voice session (local-leg leaf 13a): shared between the status
 	// bar renderer and the /voice command handler. The audio dialer
 	// (leaf 08 shim) is injected by cmd/meept via SetVoiceAudioDialer.
@@ -525,9 +522,6 @@ func NewApp(socketPath string, cwd string) *App {
 	// shim via SetVoiceAudioDialer.
 	app.voice = models.NewVoiceSessionModel(rpc)
 	app.commandHandler.SetVoiceSessionModel(app.voice)
-
-	// Initialize thread indicator
-	app.threadIndicator = NewThreadIndicator()
 
 	// Initialize STT (speech-to-text) from client config
 	if clientConfig.STT.Enabled {
@@ -1303,7 +1297,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Check for Ctrl+B to show branch picker (only if branches are enabled)
 		if msg.String() == "ctrl+b" {
 			if !a.branchesEnabled {
-				a.statusMessage = "branches disabled (use threads instead)"
+				a.statusMessage = "branches disabled (use session fork instead)"
 				a.statusMessageTime = time.Now()
 				return a, tea.Tick(3*time.Second, func(t time.Time) tea.Msg {
 					return StatusMessageClearMsg{}
@@ -1477,10 +1471,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Wire up session ID for plans filtering
 			a.plans.SetSession(msg.Session.ID)
 			sessionCmd := a.chat.SetSession(msg.Session)
-			// Initialize thread indicator from session threads
-			if a.threadIndicator != nil {
-				a.threadIndicator.SetThreads(msg.Session)
-			}
 			if msg.IsNew {
 				a.statusMessage = fmt.Sprintf("created session: %s", msg.Session.Name)
 			} else {
@@ -1582,10 +1572,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Wire up session ID for plans filtering
 			a.plans.SetSession(msg.Session.ID)
 			sessionCmd := a.chat.SetSession(msg.Session)
-			// Initialize thread indicator from session threads
-			if a.threadIndicator != nil {
-				a.threadIndicator.SetThreads(msg.Session)
-			}
 			a.statusMessage = fmt.Sprintf("switched to: %s", msg.Session.Name)
 			a.statusMessageTime = time.Now()
 			clearCmd := tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
@@ -1623,10 +1609,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Wire up session ID for plans filtering
 			a.plans.SetSession(msg.Session.ID)
 			sessionCmd := a.chat.SetSession(msg.Session)
-			// Initialize thread indicator from session threads
-			if a.threadIndicator != nil {
-				a.threadIndicator.SetThreads(msg.Session)
-			}
 			a.statusMessage = fmt.Sprintf("switched to: %s", msg.Session.Name)
 			a.statusMessageTime = time.Now()
 			clearCmd := tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
@@ -2986,41 +2968,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 
-	case types.ThreadSwitchMsg:
-		// Thread switch requested by user via indicator
-		if msg.Err != nil {
-			a.statusMessage = fmt.Sprintf("thread switch failed: %v", msg.Err)
-			a.statusMessageTime = time.Now()
-			return a, tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
-				return StatusMessageClearMsg{}
-			})
-		}
-		if msg.Reply != nil {
-			return a, a.chat.Update(msg)
-		}
-		return a, a.switchThread(msg.ThreadID)
-
-	case types.ThreadListChangedMsg:
-		// Apply fresh RPC data rather than redisplaying the stale session.
-		if a.currentSession != nil {
-			a.currentSession.Threads = make(map[string]types.Thread, len(msg.Threads))
-			for _, thread := range msg.Threads {
-				a.currentSession.Threads[thread.ID] = thread
-			}
-			a.currentSession.ActiveThreadID = msg.ActiveID
-			if a.threadIndicator != nil {
-				a.threadIndicator.SetThreads(a.currentSession)
-			}
-		}
-		// #220: ChatModel.Update returns a nil cmd for this msg today
-		// (chat.go ThreadListChangedMsg case ends in a bare `return nil`
-		// with no cmd-returning path), but schedule the result anyway so
-		// a future cmd-returning branch cannot be silently swallowed.
-		if cmd := a.chat.Update(msg); cmd != nil {
-			return a, cmd
-		}
-		return a, nil
-
 	case models.SessionMessagesLoadedMsg:
 		// 06-planning/01 session-load barrier: the authoritative
 		// transcript rebuild has landed (or errored), so daemon-state
@@ -3052,11 +2999,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Show all commands
 			a.slashAutocomplete.SetFilter("")
 		}
-	}
-
-	// Update thread indicator (handles key events when thread list is open)
-	if a.currentView == ViewChat && a.threadIndicator != nil {
-		a.threadIndicator.Update(msg)
 	}
 
 	// Delegate to current view
@@ -3440,43 +3382,6 @@ func (a *App) switchToSessionByID(sessionID string, messageID int64) tea.Cmd {
 	}
 }
 
-// switchThread sets the active thread for the current session.
-func (a *App) switchThread(threadID string) tea.Cmd {
-	return func() tea.Msg {
-		if a.rpc == nil || !a.rpc.IsConnected() {
-			return types.ThreadSwitchMsg{Err: fmt.Errorf("not connected")}
-		}
-
-		sess := a.sessionMgr.GetCurrentSession()
-		if sess == nil || sess.ID == "" {
-			return types.ThreadSwitchMsg{Err: fmt.Errorf("no active session")}
-		}
-
-		sessionID := sess.ID
-		err := a.rpc.SetActiveThread(sessionID, threadID)
-		if err != nil {
-			return types.ThreadSwitchMsg{Err: err}
-		}
-
-		// Refresh session to get updated thread data
-		refreshedSess, err := a.rpc.ListThreadsBySession(sessionID)
-		if err != nil {
-			return types.ThreadSwitchMsg{Err: err}
-		}
-
-		// Convert map to slice
-		threadSlice := make([]types.Thread, 0, len(refreshedSess.Threads))
-		for _, t := range refreshedSess.Threads {
-			threadSlice = append(threadSlice, t)
-		}
-
-		return types.ThreadListChangedMsg{
-			Threads:  threadSlice,
-			ActiveID: refreshedSess.ActiveThreadID,
-		}
-	}
-}
-
 // deleteSession deletes a session via the RPC client.
 // The returned tea.Cmd emits a SessionDeletedMsg carrying any RPC error so the
 // caller (DeleteSessionRequestedMsg handler) can surface success/failure to the
@@ -3789,16 +3694,6 @@ func (a *App) renderHeader() string {
 	default:
 		// Nothing to show
 		content = "meept"
-	}
-
-	// Append thread indicator if threads are active
-	if a.currentSession != nil && a.threadIndicator != nil && a.threadIndicator.IsActive() {
-		threadView := a.threadIndicator.View()
-		if threadView != "" {
-			if len(content)+len(threadView)+2 < width {
-				content += "  " + threadView
-			}
-		}
 	}
 
 	// Pad content to fill width

@@ -5,7 +5,7 @@ package rpc
 // session.dispatch_trace is session_id-ONLY today: rows recorded under
 // the conversation id are invisible to a query by the session's primary
 // id (the GUI/TUI hold the primary id). C5 requires dual-key lookup:
-// session_id OR conversation_id (thread-aware), rows carrying turn_id +
+// session_id OR conversation_id, rows carrying turn_id +
 // a populated input_summary.
 //
 // RED today: the primary-id query returns count=0 (session_id-only
@@ -91,7 +91,7 @@ func newTraceGateFixture(t *testing.T) *traceGateFixture {
 	server := New(&Config{SocketPath: filepath.Join(t.TempDir(), "rpc.sock")}, nil, logger)
 	RegisterDispatchHandlers(server, store)
 	// C5 wiring seam: dual-key resolution needs the session store to map
-	// a primary session id (or thread id) to the owning conversation.
+	// a primary session id to the owning conversation.
 	// The setter lands with 02-routing/02; until then the handler stays
 	// session_id-only and the primary-id arm below fails RED.
 	wireTraceSessionStore(server, ss)
@@ -186,19 +186,8 @@ func TestDualKeyTrace_ConversationIDKeepsWorking(t *testing.T) {
 	}
 }
 
-// TestDualKeyTrace_ThreadIDResolves pins thread-awareness: a thread-scoped
-// conversation id ("<base>-thread-<topic>-<suffix>") must unwrap to the
-// owning session's rows, never cross-return.
-func TestDualKeyTrace_ThreadIDResolves(t *testing.T) {
-	f := newTraceGateFixture(t)
-	threadID := f.sess.ConversationID + "-thread-work-0001"
-
-	out := f.callTrace(t, map[string]any{"session_id": threadID})
-	entries := traceEntries(t, out)
-	if len(entries) == 0 {
-		t.Fatalf("thread-scoped id %q returned 0 rows; C5 dual-key resolution must unwrap thread ids to the owning conversation", threadID)
-	}
-}
+// TestDualKeyTrace_ThreadIDResolves was deleted with the thread subsystem:
+// thread-scoped conversation ids no longer resolve to any session.
 
 // TestDualKeyTrace_UnknownIDEmptyNotError pins the negative path: an
 // unknown id yields an empty list, never an error (the GUI popover must

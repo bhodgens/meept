@@ -10,7 +10,10 @@ import 'package:meept_ui/providers/status_message_provider.dart';
 import 'package:meept_ui/providers/acp_status_provider.dart';
 import 'package:meept_ui/models/acp_status.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/services/session_notifier.dart' show SessionNotifier;
 import 'package:meept_ui/widgets/status_bar.dart';
+import '../mocks/mock_websocket_service.dart';
+import '../support/hermetic_sdk_client.dart';
 
 /// A [CurrentProjectNotifier] that skips the SDK call entirely and starts
 /// from [CurrentProject.empty]. Tests don't need to call refresh(), so the
@@ -20,21 +23,30 @@ class _FakeProjectNotifier extends CurrentProjectNotifier {
   _FakeProjectNotifier() : super(SdkApiClient(host: 'localhost'));
 }
 
-Session _session({int? leafMessageId}) => Session(
-  id: 's1',
-  title: 'test session',
+Session _session({
+  String id = 's1',
+  String title = 'test session',
+  int? leafMessageId,
+  String parentKind = '',
+  String parentSessionId = '',
+}) => Session(
+  id: id,
+  title: title,
   createdAt: DateTime(2026, 1, 1),
   leafMessageId: leafMessageId,
+  parentKind: parentKind,
+  parentSessionId: parentSessionId,
 );
 
 /// Wraps the bar with a session-scoped provider override set: everything
 /// network-touching is overridden to an already-resolved value so the test
-/// stays hermetic.
+/// stays hermetic. [sessions] seeds the loaded session list the status bar
+/// consults to resolve a fork's parent title (ruling 4a).
 Widget _wrapWithSession({
   required Session? session,
+  List<Session> sessions = const [],
   int? pendingChanges,
   int? pendingClaims,
-  String? branch,
 }) {
   return ProviderScope(
     overrides: [
@@ -42,6 +54,14 @@ Widget _wrapWithSession({
       currentProjectProvider.overrideWith((ref) => _FakeProjectNotifier()),
       acpStatusProvider.overrideWith((ref) async => AcpStatusView.disabled),
       activeSessionProvider.overrideWith((ref) => session),
+      sessionProvider.overrideWith((ref) {
+        final notifier = SessionNotifier(
+          sdkClient: HermeticSdkClient(),
+          websocket: MockWebSocketService(),
+        );
+        notifier.updateSessions(sessions);
+        return notifier;
+      }),
       if (session != null) ...[
         sessionPendingChangesProvider(
           session.id,
@@ -49,9 +69,6 @@ Widget _wrapWithSession({
         memoryReviewPendingProvider.overrideWith(
           (ref) => Future<int>.value(pendingClaims ?? 0),
         ),
-        sessionBranchProvider(
-          session.id,
-        ).overrideWith((ref) => Future<String?>.value(branch)),
       ],
     ],
     child: const MaterialApp(
@@ -167,32 +184,60 @@ void main() {
     expect(findSpanText('acp:1'), findsOneWidget);
   });
 
-  testWidgets('shows branch span when the session has an active thread', (
-    tester,
-  ) async {
+  testWidgets('renders no thread branch label even when the session has a '
+      'leaf message (thread UI removed)', (tester) async {
     await tester.pumpWidget(
-      _wrapWithSession(
-        session: _session(leafMessageId: 42),
-        branch: 'Feature Work',
-      ),
-    );
-    await tester.pump();
-    await tester.pump();
-    expect(findSpanText('branch: feature work'), findsOneWidget);
-  });
-
-  testWidgets('hides branch span when the provider resolves null', (
-    tester,
-  ) async {
-    // NOTE: the leaf_message_id gate lives inside sessionBranchProvider;
-    // overriding it here bypasses that gate, so this test only pins the
-    // render-side rule: a null/empty branch label renders no span.
-    await tester.pumpWidget(
-      _wrapWithSession(session: _session(leafMessageId: 42), branch: null),
+      _wrapWithSession(session: _session(leafMessageId: 42)),
     );
     await tester.pump();
     await tester.pump();
     expect(findSpanText('branch:'), findsNothing);
+  });
+
+  testWidgets('shows the fork lineage label for a forked session (ruling 4a)', (
+    tester,
+  ) async {
+    final parent = _session(id: 'p-main', title: 'main');
+    final fork = _session(
+      id: 's1',
+      title: 'experiment',
+      leafMessageId: 42,
+      parentKind: 'fork',
+      parentSessionId: 'p-main',
+    );
+    await tester.pumpWidget(
+      _wrapWithSession(session: fork, sessions: [parent, fork]),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(
+      findSpanText('fork of main'),
+      findsOneWidget,
+      reason: 'a fork names its parent session title from the loaded list',
+    );
+    expect(
+      findSpanText('branch:'),
+      findsNothing,
+      reason: 'the fork label replaces the removed thread label slot',
+    );
+  });
+
+  testWidgets('hides the fork lineage label for non-fork sessions', (
+    tester,
+  ) async {
+    final parent = _session(id: 'p-main', title: 'main');
+    final child = _session(
+      id: 's1',
+      title: 'delegated',
+      parentKind: 'delegate',
+      parentSessionId: 'p-main',
+    );
+    await tester.pumpWidget(
+      _wrapWithSession(session: child, sessions: [parent, child]),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(findSpanText('fork of'), findsNothing);
   });
 
   testWidgets('shows pending changes count when > 0', (tester) async {

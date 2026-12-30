@@ -59,11 +59,11 @@ When no transient message is set, segments render in code order, joined by `' ·
 |---|---------|--------|-------|
 | 1 | connection | `connectionStateProvider` + `connectionStatusProvider` | `● connected` or `○ disconnected` followed by the status string |
 | 2 | session | `activeSessionProvider` | `session: <title.lowercase>`; **omitted entirely** when no session active or title is empty or `"default"` |
-| 3 | keybind hint | derived from `selectedTabIndex` (constructor param) | tab-specific: chat=`^k focus · / cmd · ^f find · ^v verbosity`, sessions=`dbl-click open · ⌫ archive`, other=`j/k navigate · enter select`. plans->projects overview redesign (2026-12-26): the GUI plans section dropped list keyboard nav, so its footer hint (the `kSectionHints` copy of this mapping, `gui_section.dart`) reads `project · mode · filter · select plan for detail`; the status-bar legacy-tab fallback is unchanged because the tabbed bar predates the rebuilt section |
-| 4 | project | `currentProjectProvider` | `[name branch*]` (git mode, `*` appended when dirty) or `[local:name]`; **omitted entirely** when project is not active |
-| 5 | verbosity | `verbosityProvider` | `verbosity: quiet\|normal\|verbose` — see [verbosity](#verbosity) below |
-| 6 | acp | `acpStatusProvider` | `acp:<n>` live agents; omitted when 0 |
-| 7 | branch | `sessionBranchProvider` (status_bar.dart) | `branch: <topic.lowercase>` — active thread topic label, fetched via `GET /api/v1/sessions/{id}/threads/active` only when the session has a `leaf_message_id`; **conditional** (TUI parity with app.go's `branch: <name>` span) |
+| 3 | fork lineage | `activeSessionProvider` + `sessionProvider` | `fork of <parent title.lowercase>` when the active session has `parentKind == 'fork'` and the parent row is loaded; bare `fork` when the parent is unloaded/archived; **conditional** (TUI parity with app.go's fork-lineage span) |
+| 4 | keybind hint | derived from `selectedTabIndex` (constructor param) | tab-specific: chat=`^k focus · / cmd · ^f find · ^v verbosity`, sessions=`dbl-click open · ⌫ archive`, other=`j/k navigate · enter select`. plans->projects overview redesign (2026-12-26): the GUI plans section dropped list keyboard nav, so its footer hint (the `kSectionHints` copy of this mapping, `gui_section.dart`) reads `project · mode · filter · select plan for detail`; the status-bar legacy-tab fallback is unchanged because the tabbed bar predates the rebuilt section |
+| 5 | project | `currentProjectProvider` | `[name branch*]` (git mode, `*` appended when dirty) or `[local:name]`; **omitted entirely** when project is not active |
+| 6 | verbosity | `verbosityProvider` | `verbosity: quiet\|normal\|verbose` — see [verbosity](#verbosity) below |
+| 7 | acp | `acpStatusProvider` | `acp:<n>` live agents; omitted when 0 |
 | 8 | pending changes | `sessionPendingChangesProvider` (status_bar.dart) | `<n> pending changes` in warning color via `SdkApiClient.listPendingChanges` for the active session; **conditional**, only while > 0 (TUI parity) |
 | 9 | claims to review | `memoryReviewPendingProvider` (status_bar.dart) | `<n> claims to review` in warning color via `GET /api/v1/memory/review-queue` (the REST bridge to the same `memory.reviewQueue` RPC the TUI uses); **conditional**, only while > 0 (TUI parity) |
 | 10 | acp permissions pending | `acpPermissionProvider` (status_bar.dart) | `<n> acp permissions pending` in warning color while the human relay has pending requests (TUI parity: `acp perms: N pending` — the label strings differ deliberately per surface, see [acp](acp.md) "Surface label parity note"); **conditional**, only while > 0; relay-global, not session-gated |
@@ -246,9 +246,7 @@ The contract, uniformly: create a `CancelToken`, register `ref.onDispose(cancel.
 | surface | provider | cancel seam |
 |---------|----------|-------------|
 | status bar `N claims to review` | `memoryReviewPendingProvider` (`widgets/status_bar.dart`) | `ref.onDispose` → `client.dio.get(..., cancelToken:)` |
-| status bar `branch: <label>` | `sessionBranchProvider` (`widgets/status_bar.dart`) | `ref.onDispose` → `ThreadService.getActiveThread(..., cancelToken:)` |
 | status bar / drawer / footer pending count | `sessionPendingChangeEntriesProvider` (`providers/session_pending_changes.dart`) | `ref.onDispose` → `SdkApiClient.listPendingChanges(..., cancelToken:)` |
-| thread selector | `ThreadSelectorNotifier` (`widgets/thread_selector.dart`) | `dispose()` cancels; every method passes the token, and post-await state writes are `mounted`-guarded |
 
 `SdkApiClient._getList` rethrows dio's own cancellation instead of wrapping it in `SdkApiException`, so a caller can tell "cancelled" from "the daemon rejected this" (`CancelToken.isCancel`). `test/e2e/gui_provider_dispose_cancel_test.dart` is the gate: it parks one real request per surface on a daemon that never answers, unmounts the tree, disposes the container, and asserts no dio timer is still armed.
 
@@ -307,7 +305,7 @@ keep the last data behind the stale banner. Theme follows AppPalette via
 `ChatView` (`ui/flutter_ui/lib/features/chat/chat_view.dart`) renders a 48px
 surface band with the session title on the left and, when the session's bound
 project is a git repo with a live branch, a branch chip (`chat-header-branch`,
-lowercase branch name) before the thread selector.
+lowercase branch name).
 
 The chip is **session-scoped**: `session.projectId` →
 `projectStatusProvider(projectId)` (`lib/providers/project_provider.dart`,
@@ -321,6 +319,29 @@ it would label an unbound session after whichever project sorted first.
 Branch switches through the projects panel invalidate the project-status
 provider, so the chip and the status bar's project part pick up the new
 branch instead of a cached one.
+
+### Fork thread action (threads-removal 04-gui-fork)
+
+The GUI's session fork action lives on two surfaces and hits the same HTTP
+endpoint (`POST /api/v1/sessions/{id}/fork`, `SdkApiClient.forkSession`) via
+`SessionNotifier.forkSession` (which appends the new row to the local session
+list and makes it the active session):
+
+- **Message bubble** (`ui/flutter_ui/lib/features/chat/chat_message_bubble.dart`):
+  secondary tap or long-press opens a one-item context menu with `fork thread`,
+  enabled only when the bubble carries a persisted (int-parseable) message id;
+  live turn bubbles with synthetic ids show it disabled. The shared
+  `fork thread` dialog (`ui/flutter_ui/lib/dialogs/fork_thread_dialog.dart`)
+  prefills `fork of <session title>`; on submit the fork is anchored at that
+  message id.
+- **Session row** (`ui/flutter_ui/lib/features/home/widgets/session_column.dart`):
+  the row context menu carries `fork thread`, enabled only when the session
+  has a `leaf_message_id`; it forks at the leaf with the same dialog.
+
+On success the fork becomes the active session and the status line shows
+`forked: <title.lowercase>`; a failure shows `fork failed: <error>` and never
+navigates. A forked session's status bar then carries the `fork of <parent>`
+lineage segment (segment 3 above).
 
 ### Automations tab (dsh-autoparity 04, 2026-12)
 

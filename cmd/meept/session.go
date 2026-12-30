@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -37,6 +38,7 @@ func newSessionCmd() *cobra.Command {
 	cmd.AddCommand(newSessionImportCmd())
 	cmd.AddCommand(newSessionVerifyCmd())
 	cmd.AddCommand(newSessionRolloverCmd())
+	cmd.AddCommand(newSessionForkCmd())
 
 	return cmd
 }
@@ -59,6 +61,83 @@ var sessionExportConnectDaemon = connectDaemon
 // sessionImportConnectDaemon is the session import command's dial seam for
 // tests (same pattern as sessionExportConnectDaemon).
 var sessionImportConnectDaemon = connectDaemon
+
+// sessionForkConnectDaemon is the session fork command's dial seam for tests
+// (same pattern as sessionListConnectDaemon).
+var sessionForkConnectDaemon = connectDaemon
+
+// newSessionForkCmd returns `meept session fork`.
+func newSessionForkCmd() *cobra.Command {
+	var sessionID string
+	var forkName string
+
+	cmd := &cobra.Command{
+		Use:   "fork <message-id>",
+		Short: "fork a session from a specific message",
+		Long: `Create a new session by copying messages from root to the specified
+message from the source session. The new session can then evolve
+independently.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			messageID, err := strconv.ParseInt(args[0], 10, 64)
+			if err != nil {
+				return fmt.Errorf("invalid message id: %s", args[0])
+			}
+			return runSessionFork(cmd, sessionID, messageID, forkName)
+		},
+	}
+
+	cmd.Flags().StringVar(&sessionID, "session", "", "Session ID (defaults to most recent)")
+	cmd.Flags().StringVar(&forkName, "name", "", "Name for the forked session")
+
+	return cmd
+}
+
+func runSessionFork(cmd *cobra.Command, sessionID string, fromMessageID int64, forkName string) error {
+	client, err := sessionForkConnectDaemon()
+	if err != nil {
+		return fmt.Errorf("failed to connect to daemon: %w\n\nMake sure the daemon is running:\n  meept daemon start", err)
+	}
+	defer client.Close()
+
+	if sessionID == "" {
+		sessionID, err = resolveMostRecentSessionID(client)
+		if err != nil {
+			return err
+		}
+	}
+
+	params := map[string]any{
+		paramSessionID:    sessionID,
+		"from_message_id": fromMessageID,
+		paramName:         forkName,
+	}
+
+	result, err := client.Call("session.fork", params)
+	if err != nil {
+		return fmt.Errorf("failed to fork session: %w", err)
+	}
+
+	var forkResult struct {
+		NewSessionID string `json:"new_session_id"`
+		Session      struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"session"`
+	}
+	if err := json.Unmarshal(result, &forkResult); err != nil {
+		return fmt.Errorf("failed to parse fork result: %w", err)
+	}
+
+	out := cmd.OutOrStdout()
+	fmt.Fprintf(out, "forked session from message %d\n", fromMessageID)
+	fmt.Fprintf(out, "  new session id:  %s\n", forkResult.NewSessionID)
+	if forkResult.Session.Name != "" {
+		fmt.Fprintf(out, "  name:            %s\n", forkResult.Session.Name)
+	}
+
+	return nil
+}
 
 func newSessionListCmd() *cobra.Command {
 	var limit int

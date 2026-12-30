@@ -11,8 +11,8 @@ import (
 
 // Run-38 A5 root-cause pin: RecallAnswer resolves the digest through the
 // SESSION-level conversation id (the key session_tasks links use). The
-// production call site (RouteToAgent) must pass sessionConversationID —
-// the thread-router-resolved id finds no task links and the branch
+// production call site (RouteToAgent) must pass the session-level
+// conversation id; a mismatched id finds no task links and the branch
 // silently falls through, losing continuity (runs 31-38).
 
 func TestRecallAnswerAnswersFromSessionLinkedTask(t *testing.T) {

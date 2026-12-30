@@ -1,17 +1,20 @@
 // GUI e2e gate for issue #285: a disposed provider cancels its dio request.
 //
-// The status bar's pending-change / pending-claim / branch providers and the
-// thread selector's loader all issue dio HTTP. Before #285 none of them held a
-// CancelToken, so a request still in flight when the widget tree went away kept
-// dio's timeout timers armed. In widget tests that surfaces as the framework's
-// own teardown failure ("a timer is still pending even after the widget tree
-// was disposed"); in production it is a request that outlives the screen that
-// asked for it.
+// The status bar's pending-change / pending-claim providers issue dio HTTP.
+// Before #285 none of them held a CancelToken, so a request still in flight
+// when the widget tree went away kept dio's timeout timers armed. In widget
+// tests that surfaces as the framework's own teardown failure ("a timer is
+// still pending even after the widget tree was disposed"); in production it
+// is a request that outlives the screen that asked for it.
 //
-// The test mounts one widget that watches exactly those providers plus a real
-// [ThreadSelector], pointed at a daemon that accepts and never answers, proves
-// the requests are parked in dio's receive wait, unmounts the tree, disposes
-// the container, and asserts NOTHING dio armed is still pending.
+// (The branch-label and thread-selector surfaces this test used to cover were
+// removed with the GUI thread UI; the fork lineage label resolves from the
+// already-loaded session list, so it issues no request.)
+//
+// The test mounts one widget that watches exactly those providers, pointed at
+// a daemon that accepts and never answers, proves the requests are parked in
+// dio's receive wait, unmounts the tree, disposes the container, and asserts
+// NOTHING dio armed is still pending.
 //
 // No drain workaround, on purpose: pre-resolving a provider (as
 // gui_session_column_test.dart does for the per-row message counts) would
@@ -30,8 +33,7 @@ import 'package:meept_ui/models/session.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/widgets/status_bar.dart'
-    show memoryReviewPendingProvider, sessionBranchProvider;
-import 'package:meept_ui/widgets/thread_selector.dart';
+    show memoryReviewPendingProvider;
 
 import 'stub_daemon.dart' show useRealHttp;
 
@@ -53,13 +55,7 @@ class _PendingSurfaces extends ConsumerWidget {
     final sid = ref.watch(activeSessionProvider)?.id ?? '';
     final changes = ref.watch(sessionPendingChangesProvider(sid)).valueOrNull;
     final claims = ref.watch(memoryReviewPendingProvider).valueOrNull;
-    final branch = ref.watch(sessionBranchProvider(sid)).valueOrNull;
-    return Column(
-      children: [
-        Text('$changes/$claims/$branch'),
-        ThreadSelector(sessionId: sid),
-      ],
-    );
+    return Column(children: [Text('$changes/$claims')]);
   }
 }
 
@@ -177,9 +173,6 @@ Session _session() => Session(
   id: 'sess-cancel',
   title: 'dispose check',
   createdAt: DateTime(2026, 12, 19),
-  // The branch label is gated on a leaf message; set one so the third
-  // request (the active-thread lookup) is actually issued.
-  leafMessageId: 7,
 );
 
 void main() {
@@ -245,23 +238,22 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 1));
 
-        // Precondition: all four requests are parked in dio's receive wait —
+        // Precondition: both requests are parked in dio's receive wait —
         // i.e. each armed the receive timeout. Without that, the "nothing
         // pending" assertion below would be vacuous.
         const receiveTimeout = Duration(minutes: 5);
         int parked() =>
             ledger.pendingDurations.where((d) => d >= receiveTimeout).length;
-        for (var i = 0; i < 40 && parked() < 4; i++) {
+        for (var i = 0; i < 40 && parked() < 2; i++) {
           await settle();
         }
         expect(
           parked(),
-          4,
+          2,
           reason:
-              'one parked request per surface (claims, pending changes, '
-              'branch label, thread list) must be in flight for the dispose '
-              'assertion to mean anything; armed timers: '
-              '${ledger.pendingDurations}',
+              'one parked request per surface (claims, pending changes) '
+              'must be in flight for the dispose assertion to mean '
+              'anything; armed timers: ${ledger.pendingDurations}',
         );
 
         // The disposal under test: the widget tree goes away, then the
@@ -272,7 +264,7 @@ void main() {
         // Cancellation travels through dio's own teardown (abort the socket,
         // then complete the wait): real turns for the socket, fake flushes for
         // the timer cancel that follows.
-        for (var i = 0; i < 4 && ledger.pending.isNotEmpty; i++) {
+        for (var i = 0; i < 2 && ledger.pending.isNotEmpty; i++) {
           await settle();
         }
       });

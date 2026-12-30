@@ -2377,6 +2377,11 @@ func (s *Server) handleSessionFork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
+		return
+	}
+
 	var req struct {
 		FromMessageID int64  `json:"from_message_id"`
 		Name          string `json:"name,omitempty"`

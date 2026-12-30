@@ -1479,12 +1479,6 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 			logger.Info("Upload RPC handlers registered")
 		}
 
-		// Thread management handlers (override proxy handlers for thread methods)
-		if svcRegistry.Thread != nil {
-			registerThreadRPCHandlers(rpcServer, svcRegistry.Thread)
-			logger.Info("Thread RPC handlers registered")
-		}
-
 		// Session designation RPC handlers (queries + acknowledge + reset)
 		if svcRegistry.Session != nil {
 			registerSessionRPCHandlers(rpcServer, svcRegistry.Session, components.ChatHandler)

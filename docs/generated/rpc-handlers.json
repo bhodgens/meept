@@ -195,25 +195,25 @@
     "topic": "chat.followup",
     "handler": "h.handleFollowUp",
     "file": "internal/rpc/queue.go",
-    "line": 93
+    "line": 91
   },
   {
     "topic": "chat.queue.restore",
     "handler": "h.handleRestore",
     "file": "internal/rpc/queue.go",
-    "line": 95
+    "line": 93
   },
   {
     "topic": "chat.queue_status",
     "handler": "h.handleStatus",
     "file": "internal/rpc/queue.go",
-    "line": 94
+    "line": 92
   },
   {
     "topic": "chat.steer",
     "handler": "h.handleSteer",
     "file": "internal/rpc/queue.go",
-    "line": 92
+    "line": 90
   },
   {
     "topic": "chat.submit",
@@ -225,7 +225,7 @@
     "topic": "chat.submit",
     "handler": "h.handleChatSubmit",
     "file": "internal/rpc/chat_submit.go",
-    "line": 97
+    "line": 110
   },
   {
     "topic": "cluster.debug.events",
@@ -1431,7 +1431,7 @@
     "topic": "session.dispatch_trace",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/dispatch_trace.go",
-    "line": 31
+    "line": 30
   },
   {
     "topic": "session.export",
@@ -1546,54 +1546,6 @@
     "handler": "p.sessionErrorProxy(\"session.stop\", \"session.result\", 10*time.Second",
     "file": "internal/rpc/proxy.go",
     "line": 233
-  },
-  {
-    "topic": "session.thread.create",
-    "handler": "handleThreadCreate(threadSvc",
-    "file": "internal/daemon/thread_rpc.go",
-    "line": 23
-  },
-  {
-    "topic": "session.thread.current",
-    "handler": "handleThreadGetActive(threadSvc",
-    "file": "internal/daemon/thread_rpc.go",
-    "line": 33
-  },
-  {
-    "topic": "session.thread.delete",
-    "handler": "handleThreadDelete(threadSvc",
-    "file": "internal/daemon/thread_rpc.go",
-    "line": 37
-  },
-  {
-    "topic": "session.thread.get_active",
-    "handler": "handleThreadGetActive(threadSvc",
-    "file": "internal/daemon/thread_rpc.go",
-    "line": 34
-  },
-  {
-    "topic": "session.thread.list",
-    "handler": "handleThreadList(threadSvc",
-    "file": "internal/daemon/thread_rpc.go",
-    "line": 26
-  },
-  {
-    "topic": "session.thread.new",
-    "handler": "handleThreadCreate(threadSvc",
-    "file": "internal/daemon/thread_rpc.go",
-    "line": 22
-  },
-  {
-    "topic": "session.thread.set_active",
-    "handler": "handleThreadSetActive(threadSvc",
-    "file": "internal/daemon/thread_rpc.go",
-    "line": 30
-  },
-  {
-    "topic": "session.thread.switch",
-    "handler": "handleThreadSetActive(threadSvc",
-    "file": "internal/daemon/thread_rpc.go",
-    "line": 29
   },
   {
     "topic": "session.tree.get",

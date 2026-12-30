@@ -27,7 +27,6 @@ func aggregateSpecs() []copySpec {
 		{table: "session_tool_calls", where: `"message_id" IN (SELECT "id" FROM "session_messages" WHERE "session_id" = ?)`},
 		{table: "session_messages_fts", where: `"session_id" = ?`},
 		{table: "session_message_vectors", where: `"message_id" IN (SELECT "id" FROM "session_messages" WHERE "session_id" = ?)`},
-		{table: "session_threads", where: `"session_id" = ?`},
 		{table: "designation_history", where: `"session_id" = ?`},
 		{table: "session_projection_cache", where: `"session_id" = ?`},
 		{table: "session_message_edges", where: `"session_id" = ?`},
@@ -643,7 +642,7 @@ func (m *Manager) deleteHotAndMarkDone(ctx context.Context, sessionID string, no
 
 // deleteAggregateTx deletes every aggregate row owned by sessionID using
 // explicit deletes for the non-cascading side tables (vectors, FTS edges,
-// projection cache, designation history, leases) plus messages/threads/
+// projection cache, designation history, leases) plus messages and
 // sessions, so the delete is correct even with foreign_keys off.
 func deleteAggregateTx(ctx context.Context, tx *sql.Tx, sessionID string) error {
 	stmts := []struct {
@@ -655,7 +654,6 @@ func deleteAggregateTx(ctx context.Context, tx *sql.Tx, sessionID string) error 
 		{"session_message_vectors", `DELETE FROM session_message_vectors WHERE message_id IN (SELECT id FROM session_messages WHERE session_id = ?)`},
 		{"session_tool_calls", `DELETE FROM session_tool_calls WHERE message_id IN (SELECT id FROM session_messages WHERE session_id = ?)`},
 		{"session_messages", `DELETE FROM session_messages WHERE session_id = ?`},
-		{"session_threads", `DELETE FROM session_threads WHERE session_id = ?`},
 		{"designation_history", `DELETE FROM designation_history WHERE session_id = ?`},
 		{"session_projection_cache", `DELETE FROM session_projection_cache WHERE session_id = ?`},
 		{"session_message_edges", `DELETE FROM session_message_edges WHERE session_id = ?`},

@@ -42,24 +42,12 @@ func (q *MessageQueue) SetBootRecoveryInbox(convID string, inbox *MessageQueue) 
 	SetBootRecoveryInbox(convID, inbox)
 }
 
-// bootRecoveryInboxFor resolves the inbox for a conversation: exact key
-// first, then thread-unwrapped base (C3 resolution order).
+// bootRecoveryInboxFor resolves the inbox for a conversation key.
 func bootRecoveryInboxFor(convID string) *MessageQueue {
 	bootRecoveryInboxRegistry.mu.Lock()
+	defer bootRecoveryInboxRegistry.mu.Unlock()
 	if q, ok := bootRecoveryInboxRegistry.inboxes[convID]; ok && q != nil && !q.IsClosed() {
-		bootRecoveryInboxRegistry.mu.Unlock()
 		return q
-	}
-	bootRecoveryInboxRegistry.mu.Unlock()
-	// Thread-unwrapped base (C3 resolution order): a thread-scoped key
-	// falls back to the session-owned base inbox.
-	if base := unwrapThreadConversationID(convID); base != convID {
-		bootRecoveryInboxRegistry.mu.Lock()
-		q := bootRecoveryInboxRegistry.inboxes[base]
-		bootRecoveryInboxRegistry.mu.Unlock()
-		if q != nil && !q.IsClosed() {
-			return q
-		}
 	}
 	return nil
 }

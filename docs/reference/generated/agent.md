@@ -232,7 +232,6 @@ Package agent provides the agent loop and related components.
 - [func UnattendedPostureFromDispatchContext\(ctx context.Context\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromDispatchContext>)
 - [func UnattendedPostureFromTaskMetadata\(metadata json.RawMessage\) \(tools.UnattendedPosture, bool\)](<#UnattendedPostureFromTaskMetadata>)
 - [func UnionFence\(a, b security.FenceStage\) security.FenceStage](<#UnionFence>)
-- [func UnwrapThreadConversationID\(key string\) string](<#UnwrapThreadConversationID>)
 - [func UserFacingError\(err error\) string](<#UserFacingError>)
 - [func ValidateSoul\(content \[\]byte\) error](<#ValidateSoul>)
 - [func VerifyFromToolResults\(results \[\]tools.ToolResult\) bool](<#VerifyFromToolResults>)
@@ -944,7 +943,6 @@ Package agent provides the agent loop and related components.
   - [func \(d \*Dispatcher\) SetPlanModeController\(ctrl PlanModeController\)](<#Dispatcher.SetPlanModeController>)
   - [func \(d \*Dispatcher\) SetSessionFenceFactory\(factory sessionFenceFactory\)](<#Dispatcher.SetSessionFenceFactory>)
   - [func \(d \*Dispatcher\) SetSessionStore\(s SessionStoreReader\)](<#Dispatcher.SetSessionStore>)
-  - [func \(d \*Dispatcher\) SetThreadRouter\(tr \*ThreadRouter\)](<#Dispatcher.SetThreadRouter>)
   - [func \(d \*Dispatcher\) SetToolRegistry\(reg \*DepthToolRegistry\)](<#Dispatcher.SetToolRegistry>)
   - [func \(d \*Dispatcher\) SetTrivialFastLane\(enabled bool\)](<#Dispatcher.SetTrivialFastLane>)
   - [func \(d \*Dispatcher\) ShouldDispatchAsync\(result \*DispatchResult\) bool](<#Dispatcher.ShouldDispatchAsync>)
@@ -2001,17 +1999,6 @@ Package agent provides the agent loop and related components.
   - [func \(te \*TelemetryEmitter\) IsEnabled\(\) bool](<#TelemetryEmitter.IsEnabled>)
   - [func \(te \*TelemetryEmitter\) Path\(\) string](<#TelemetryEmitter.Path>)
 - [type ThinkingLevelSelectData](<#ThinkingLevelSelectData>)
-- [type ThreadRoutable](<#ThreadRoutable>)
-- [type ThreadRouter](<#ThreadRouter>)
-  - [func NewThreadRouter\(opts ...ThreadRouterOption\) \*ThreadRouter](<#NewThreadRouter>)
-  - [func \(tr \*ThreadRouter\) CrossThreadContext\(sessionID, activeThreadID string\) string](<#ThreadRouter.CrossThreadContext>)
-  - [func \(tr \*ThreadRouter\) GetActiveThread\(sessionID string\) \(\*session.Thread, error\)](<#ThreadRouter.GetActiveThread>)
-  - [func \(tr \*ThreadRouter\) GetThreadConversationID\(ctx context.Context, sessionID, input string\) \(string, error\)](<#ThreadRouter.GetThreadConversationID>)
-  - [func \(tr \*ThreadRouter\) RouteThread\(sessionID, input string\) \(threadID, topic string\)](<#ThreadRouter.RouteThread>)
-  - [func \(tr \*ThreadRouter\) SetActiveThread\(sessionID, threadID string\) error](<#ThreadRouter.SetActiveThread>)
-- [type ThreadRouterOption](<#ThreadRouterOption>)
-  - [func WithThreadRouterLogger\(l \*slog.Logger\) ThreadRouterOption](<#WithThreadRouterLogger>)
-  - [func WithThreadRouterSessionStore\(store ThreadRoutable\) ThreadRouterOption](<#WithThreadRouterSessionStore>)
 - [type ToolConcurrencyProfile](<#ToolConcurrencyProfile>)
   - [func \(p ToolConcurrencyProfile\) String\(\) string](<#ToolConcurrencyProfile.String>)
 - [type ToolDefinitionInfo](<#ToolDefinitionInfo>)
@@ -2046,14 +2033,6 @@ Package agent provides the agent loop and related components.
 - [type ToolRetryBreaker](<#ToolRetryBreaker>)
   - [func NewToolRetryBreaker\(\) \*ToolRetryBreaker](<#NewToolRetryBreaker>)
   - [func \(b \*ToolRetryBreaker\) Observe\(name string, args map\[string\]any, failed bool\) bool](<#ToolRetryBreaker.Observe>)
-- [type TopicDetector](<#TopicDetector>)
-  - [func NewTopicDetector\(opts ...TopicDetectorOption\) \*TopicDetector](<#NewTopicDetector>)
-  - [func \(td \*TopicDetector\) Detect\(input string\) string](<#TopicDetector.Detect>)
-  - [func \(td \*TopicDetector\) GenerateThreadID\(sessionID, topic string\) string](<#TopicDetector.GenerateThreadID>)
-- [type TopicDetectorOption](<#TopicDetectorOption>)
-  - [func WithDefaultTopic\(topic string\) TopicDetectorOption](<#WithDefaultTopic>)
-  - [func WithLogger\(l \*slog.Logger\) TopicDetectorOption](<#WithLogger>)
-  - [func WithTopicKeywords\(topic string, keywords \[\]string\) TopicDetectorOption](<#WithTopicKeywords>)
 - [type TraceQueryTool](<#TraceQueryTool>)
   - [func AllTraceTools\(store TraceStoreReader, llmClient \*llm.Client\) \[\]TraceQueryTool](<#AllTraceTools>)
 - [type TraceRecordPayload](<#TraceRecordPayload>)
@@ -2815,9 +2794,9 @@ DELIVERY CONTRACT: the bus \(internal/bus\) has no latched or buffered topics �
 
 	var ErrACPExecutorNotWired = errors.New("acp executor not wired")
 
-<a name="ErrAmbiguousQueue"></a>ErrAmbiguousQueue is returned when a session\-level conversation id matches more than one live thread\-scoped queue. Steering must then target the full thread conversation id; silently picking one thread would inject into the wrong work stream.
+<a name="ErrAmbiguousQueue"></a>ErrAmbiguousQueue is returned when a session\-level conversation id matches more than one live queue. Steering must then target the full conversation id; silently picking one would inject into the wrong work stream.
 
-	var ErrAmbiguousQueue = errors.New("ambiguous active queue: multiple live thread queues match; steer with the full thread conversation id")
+	var ErrAmbiguousQueue = errors.New("ambiguous active queue: multiple live queues match; steer with the full conversation id")
 
 <a name="ErrBudgetExceeded"></a>ErrBudgetExceeded is returned when a sub\-session exceeds available token budget.
 
@@ -4021,13 +4000,6 @@ UnionFence composes the session fence stage with the additive group fence stage 
 - CheckCommand — SESSION\-STAGE\-DECISIVE \(owner ruling 4a, aligning with the CheckPath union shape\): the command verdict is the session stage's alone. The session FenceChecker's substitution refusal and command token scan therefore stay strict exactly as before, while the group stage no longer double\-gates commands the session stage admits \(the old first\-denial\-wins shape let a group\-root\-external workdir deny a session\-admitted command — the same widening the path union already grants\). The group fs\_roots path bounds still bind via CheckPath: an explicit command workdir outside every group root AND the session root is denied there, because the shell arms consult the path surface with the real dir \(H2/M3 executor injection\) alongside the command check. The group stage's own CheckCommand keeps governing the GROUP\-ONLY lanes \(InjectGroupFence step\-job posture\), where no session stage exists.
 
 Either side may be nil \(the other stage's verdict applies verbatim — byte\-identical to the single\-fence postures\).
-
-<a name="UnwrapThreadConversationID"></a>
-## func UnwrapThreadConversationID
-
-	func UnwrapThreadConversationID(key string) string
-
-UnwrapThreadConversationID is the exported view of unwrapThreadConversationID for surfaces that key off the session\-level conversation base \- the task store's session\_tasks join is written with session ids, so an RPC that receives a thread\-scoped conversation id must strip the thread suffix before a session\-scoped lookup \(chat.queue\_status task\_states, leaf 05\-navigation/03 T2\).
 
 <a name="UserFacingError"></a>
 ## func UserFacingError
@@ -6035,22 +6007,22 @@ ReleaseTaskLoops removes all loops for the given taskID across all agents. Calle
 
 	func (r *AgentRegistry) ResolveActiveQueue(conversationID string) (*MessageQueue, error)
 
-ResolveActiveQueue resolves the live queue for a conversation id using the C3 resolution order: exact key \-\> thread\-unwrapped base \-\> session\-owned base\+"\-thread\-\*" keys. A single thread match remaps; multiple live thread matches return ErrAmbiguousQueue \(never a silent pick\); no match returns ErrQueueNotFound \(the HTTP layer maps it to 404\).
+ResolveActiveQueue resolves the live queue for a conversation id using the C3 resolution order: exact key \-\> session\-owned base\+"\-thread\-\*" keys. A single match remaps; multiple live matches return ErrAmbiguousQueue \(never a silent pick\); no match returns ErrQueueNotFound \(the HTTP layer maps it to 404\).
 
-Identity canonicalization \(leaf 01, 20261121\-interactive\-usability C\-1\): the registry cannot reach the session store \(import direction \- the session package does not know agent\), so the SESSION\-\>CONVERSATION half of the resolution lives in ResolveActiveQueueWithSession. The bare resolver keeps the queue\-key\-only order \(exact \-\> unwrapped base \-\> thread keys\).
+Identity canonicalization \(leaf 01, 20261121\-interactive\-usability C\-1\): the registry cannot reach the session store \(import direction \- the session package does not know agent\), so the SESSION\-\>CONVERSATION half of the resolution lives in ResolveActiveQueueWithSession. The bare resolver keeps the queue\-key\-only order \(exact \-\> suffixed keys\).
 
 <a name="AgentRegistry.ResolveActiveQueueWithSession"></a>
 ### func \(\*AgentRegistry\) ResolveActiveQueueWithSession
 
 	func (r *AgentRegistry) ResolveActiveQueueWithSession(conversationID string, byConversationID func(conversationID string) *session.Session, byID func(id string) *session.Session) (*MessageQueue, error)
 
-ResolveActiveQueueWithSession resolves the live queue accepting ANY of the session's identity shapes: the primary session id \(session\-abc123 \- the shape the Flutter GUI sends as conversation\_id\), the session's own conversation id, a thread\-scoped conversation id, or a queue key already registered by the loop. Read\-only: no registration or store mutation.
+ResolveActiveQueueWithSession resolves the live queue accepting ANY of the session's identity shapes: the primary session id \(session\-abc123 \- the shape the Flutter GUI sends as conversation\_id\), the session's own conversation id, or a queue key already registered by the loop. Read\-only: no registration or store mutation.
 
-Resolution order \(matches the submit path's Get\-then\-GetByConversationID precedence, then the C3 thread keys\):
+Resolution order \(matches the submit path's GetByConversationID\-then\-Get precedence, then the C3 keys\):
 
 1. exact queue key \(a live registration under the id as given\)
-2. session\-\>conversation resolution via session.ResolveThreadConversationID \(session id \-\> owning conversation id; thread\-scoped id \-\> owning session \-\> its conversation id\), probing each candidate queue key
-3. thread\-unwrapped base \+ session\-owned thread keys \(C3\)
+2. session\-\>conversation resolution: GetByConversationID, then Get \(the session primary id\), probing the session's OWN conversation id
+3. session\-owned base\+"\-thread\-\*" keys \(C3\)
 
 byConversationID/byID are the session store's GetByConversationID/Get. A nil store \(either func nil\) keeps the bare C3 behavior \- test registries without a store are unaffected.
 
@@ -8183,15 +8155,6 @@ ChatRequest is the expected payload for chat.request messages.
 	    // TurnRegistry (Register/Touch/Complete); the legacy `chat` path
 	    // leaves it empty and stays UNTRACKED.
 	    TurnID string `json:"turn_id,omitempty"`
-	    // ThreadSessionID is the ORIGINAL thread-scoped id ('<conv>-thread-
-	    // <topic>-<n>') the submit carried, stamped by rpc.chat.submit when
-	    // either input id contained the thread separator (bughunt 11-24 H9).
-	    // The canonical conversation_id/session_id fields carry the RESOLVED
-	    // (base) shapes — the thread id would otherwise never reach the
-	    // 2026-11-23 exemption below and thread submits collapsed onto the
-	    // parent conversation's continuity lane. Additive + omitempty: legacy
-	    // publishers and non-thread submits leave it empty (unchanged shape).
-	    ThreadSessionID string `json:"thread_session_id,omitempty"`
 	
 	    // C6 unattended posture keys (leaf 03-unattended-perms/01): the
 	    // scheduler's deliver() stamps "source":"scheduler" + "job_id" on
@@ -10052,18 +10015,6 @@ DispatchResult is the result of dispatching a request.
 	type DispatchResult struct {
 	    // Task is the created task if any.
 	    Task *task.Task `json:"task,omitempty"`
-	    // ThreadConversationID is the turn's thread-scoped conversation ID,
-	    // resolved ONCE in ClassifyAndRoute from the FULL input (02-routing/03
-	    // T3). RouteToAgent and every downstream key (memory, queue) reuse it
-	    // instead of re-resolving from the truncated Intent.Summary. Empty
-	    // means no thread router is wired or resolution failed (session id
-	    // remains the key).
-	    ThreadConversationID string `json:"thread_conversation_id,omitempty"`
-	    // CrossThreadContext is the cross-thread continuity block captured
-	    // ONCE in ClassifyAndRoute (02-routing/03 T3). buildContextMessage
-	    // renders it verbatim instead of re-consulting the thread router /
-	    // session store inside RouteToAgent. Operational metadata.
-	    CrossThreadContext string `json:"-"`
 	    // AgentID is the agent that will handle the request.
 	    AgentID string `json:"agent_id"`
 	    // Intent is the classified intent.
@@ -10368,7 +10319,7 @@ RecordDispatchCtx is the live\-dispatch entry point: the request context supplie
 
 	func (d *Dispatcher) ResolveActiveQueue(conversationID string) (*MessageQueue, error)
 
-ResolveActiveQueue resolves the live queue for ANY of the session's identity shapes \(primary session id, conversation id, thread\-scoped conversation id, or a registered queue key\). Read\-only lookups only. Returns ErrQueueNotFound when nothing live matches; ambiguous multi\-thread matches surface agent.ErrAmbiguousQueue to the caller.
+ResolveActiveQueue resolves the live queue for ANY of the session's identity shapes \(primary session id, conversation id, or a registered queue key\). Read\-only lookups only. Returns ErrQueueNotFound when nothing live matches; multiple live queue matches under one base surface agent.ErrAmbiguousQueue to the caller.
 
 C\-1 export \(20261121\-interactive\-usability leaf 01\): steer/followup surfaces route through this instead of a single\-key GetActiveQueue, so a GUI\-shaped id \(the raw session\-... id sent as conversation\_id\) finds the queue the loop registered under its RESOLVED conversation id.
 
@@ -10507,13 +10458,6 @@ SetSessionFenceFactory wires the factory that mints a FRESH, session\-owned fenc
 
 SetSessionStore wires a session store for project\-path lookup in SetSessionStore wires the session store used to resolve a dispatched turn's working directory. Nil is a no\-op.
 
-<a name="Dispatcher.SetThreadRouter"></a>
-### func \(\*Dispatcher\) SetThreadRouter
-
-	func (d *Dispatcher) SetThreadRouter(tr *ThreadRouter)
-
-SetThreadRouter wires a ThreadRouter onto the dispatcher, enabling thread\-aware routing. Pass nil to disable thread routing \(legacy mode\). Nil guard at top of setter prevents typed\-nil interface panics per CLAUDE.md Setter methods rule.
-
 <a name="Dispatcher.SetToolRegistry"></a>
 ### func \(\*Dispatcher\) SetToolRegistry
 
@@ -10556,7 +10500,7 @@ ShouldRouteToPair returns true if the dispatch result should use channel\-based 
 
 SteerActiveAgent sends a steering message to an active agent for the given conversation. This interrupts the current flow. Returns ErrQueueNotFound if no active queue exists.
 
-Identity canonicalization \(C\-1, 20261121\-interactive\-usability leaf 01\): the id may be the session's PRIMARY id, its conversation id, a thread\-scoped conversation id, or the queue key itself \- resolution mirrors the submit path's precedence instead of missing the conv\-keyed registration with a raw session id \(the steer/followup 404 class\).
+Identity canonicalization \(C\-1, 20261121\-interactive\-usability leaf 01\): the id may be the session's PRIMARY id, its conversation id, or the queue key itself \- resolution mirrors the submit path's precedence instead of missing the conv\-keyed registration with a raw session id \(the steer/followup 404 class\).
 
 <a name="Dispatcher.Stop"></a>
 ### func \(\*Dispatcher\) Stop
@@ -20741,90 +20685,6 @@ ThinkingLevelSelectData is emitted when a thinking level is chosen.
 	    Reason string `json:"reason"`
 	}
 
-<a name="ThreadRoutable"></a>
-## type ThreadRoutable
-
-ThreadRoutable is the minimal interface the ThreadRouter needs from a session store to perform migration and thread lookups.
-
-	type ThreadRoutable interface {
-	    Get(id string) *session.Session
-	    GetByConversationID(conversationID string) *session.Session
-	    GetActiveThread(ctx context.Context, sessionID string) (*session.Thread, error)
-	    ListThreadsBySession(ctx context.Context, sessionID string) ([]*session.Thread, error)
-	}
-
-<a name="ThreadRouter"></a>
-## type ThreadRouter
-
-ThreadRouter manages thread creation, migration, and routing. It is safe for concurrent use.
-
-	type ThreadRouter struct {
-	    // contains filtered or unexported fields
-	}
-
-<a name="NewThreadRouter"></a>
-### func NewThreadRouter
-
-	func NewThreadRouter(opts ...ThreadRouterOption) *ThreadRouter
-
-NewThreadRouter creates a thread router with the default topic detector.
-
-<a name="ThreadRouter.CrossThreadContext"></a>
-### func \(\*ThreadRouter\) CrossThreadContext
-
-	func (tr *ThreadRouter) CrossThreadContext(sessionID, activeThreadID string) string
-
-CrossThreadContext returns a context string assembled from inactive thread summaries so the active thread has continuity with prior topics. Returns empty string when there are no threads or no session store.
-
-<a name="ThreadRouter.GetActiveThread"></a>
-### func \(\*ThreadRouter\) GetActiveThread
-
-	func (tr *ThreadRouter) GetActiveThread(sessionID string) (*session.Thread, error)
-
-GetActiveThread returns the active thread for the session.
-
-<a name="ThreadRouter.GetThreadConversationID"></a>
-### func \(\*ThreadRouter\) GetThreadConversationID
-
-	func (tr *ThreadRouter) GetThreadConversationID(ctx context.Context, sessionID, input string) (string, error)
-
-GetThreadConversationID returns the conversation id for the thread that best matches the input. It performs silent migration \(creating a "general" thread from the session's existing conversation id\) when needed. If no session store is available, it falls back to using the session id directly \(no thread isolation\).
-
-<a name="ThreadRouter.RouteThread"></a>
-### func \(\*ThreadRouter\) RouteThread
-
-	func (tr *ThreadRouter) RouteThread(sessionID, input string) (threadID, topic string)
-
-RouteThread determines which thread \(if any\) should handle the given input for a session. It returns the thread ID and the detected topic label. If the session's active thread already matches the detected topic, it returns the active thread's ID. Otherwise, it creates \(or returns\) a new thread for the detected topic.
-
-<a name="ThreadRouter.SetActiveThread"></a>
-### func \(\*ThreadRouter\) SetActiveThread
-
-	func (tr *ThreadRouter) SetActiveThread(sessionID, threadID string) error
-
-SetActiveThread marks the given thread as active for the session.
-
-<a name="ThreadRouterOption"></a>
-## type ThreadRouterOption
-
-ThreadRouterOption configures a ThreadRouter.
-
-	type ThreadRouterOption func(*ThreadRouter)
-
-<a name="WithThreadRouterLogger"></a>
-### func WithThreadRouterLogger
-
-	func WithThreadRouterLogger(l *slog.Logger) ThreadRouterOption
-
-WithThreadRouterLogger sets the logger.
-
-<a name="WithThreadRouterSessionStore"></a>
-### func WithThreadRouterSessionStore
-
-	func WithThreadRouterSessionStore(store ThreadRoutable) ThreadRouterOption
-
-WithThreadRouterSessionStore sets the session store.
-
 <a name="ToolConcurrencyProfile"></a>
 ## type ToolConcurrencyProfile
 
@@ -21200,79 +21060,6 @@ NewToolRetryBreaker returns a breaker with default thresholds \(warn 3, veto 5\)
 	func (b *ToolRetryBreaker) Observe(name string, args map[string]any, failed bool) bool
 
 Observe records one tool outcome. failed=true increments the key's consecutive\-failure counter and returns veto=true once it reaches VetoAt \(a one\-time warn logs at WarnAt\). failed=false resets the key.
-
-<a name="TopicDetector"></a>
-## type TopicDetector
-
-TopicDetector identifies conversation topics from user input using keyword\-scoring heuristics. It is safe for concurrent use.
-
-	type TopicDetector struct {
-	    // contains filtered or unexported fields
-	}
-
-<a name="NewTopicDetector"></a>
-### func NewTopicDetector
-
-	func NewTopicDetector(opts ...TopicDetectorOption) *TopicDetector
-
-NewTopicDetector creates a TopicDetector with the default keyword categories used by the thread\-based context partitioning system.
-
-The default categories are:
-
-	"work"      – task, feature, bug, code, build, deploy, api
-	"code"      – debug, error, panic, compile, test
-	"food"      – lunch, dinner, food, eat, recipe, restaurant
-	"personal"  – weekend, vacation, hobby, shopping
-	"health"    – workout, gym, exercise, running, diet, sleep
-	
-
-The default fallback topic is "general".
-
-<a name="TopicDetector.Detect"></a>
-### func \(\*TopicDetector\) Detect
-
-	func (td *TopicDetector) Detect(input string) string
-
-Detect returns the topic label that best matches the given input. It scores every topic by the number of keyword matches \(after lower\-casing the input\) and returns the topic with the highest score. When two topics tie, the earlier topic in declaration order wins \- deterministically, never by map iteration order, so the same input always routes to the same thread. The default topic is returned when all scores are zero.
-
-Detect is safe for concurrent use.
-
-<a name="TopicDetector.GenerateThreadID"></a>
-### func \(\*TopicDetector\) GenerateThreadID
-
-	func (td *TopicDetector) GenerateThreadID(sessionID, topic string) string
-
-GenerateThreadID creates a deterministic thread ID from a session ID and topic label, using the last 4 runes of sessionID \(or the full string if shorter than 4 characters\).
-
-The topic is slug\-sanitized \(session.ThreadSlug\) so a label carrying "\-thread\-", a '.' or a path separator cannot mint a thread id whose unwrapped base \(see session.ResolveThreadConversationID\) is not a real conversation id. Determinism is preserved: the same topic always yields the same slug.
-
-<a name="TopicDetectorOption"></a>
-## type TopicDetectorOption
-
-TopicDetectorOption configures a TopicDetector.
-
-	type TopicDetectorOption func(*TopicDetector)
-
-<a name="WithDefaultTopic"></a>
-### func WithDefaultTopic
-
-	func WithDefaultTopic(topic string) TopicDetectorOption
-
-WithDefaultTopic sets the default topic returned when no keywords match.
-
-<a name="WithLogger"></a>
-### func WithLogger
-
-	func WithLogger(l *slog.Logger) TopicDetectorOption
-
-WithLogger sets the logger used for debug\-level topic scoring output.
-
-<a name="WithTopicKeywords"></a>
-### func WithTopicKeywords
-
-	func WithTopicKeywords(topic string, keywords []string) TopicDetectorOption
-
-WithTopicKeywords adds keywords for the given topic.
 
 <a name="TraceQueryTool"></a>
 ## type TraceQueryTool

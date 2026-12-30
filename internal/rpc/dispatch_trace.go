@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/bhodgens/meept/internal/metrics"
-	"github.com/bhodgens/meept/internal/session"
 )
 
 // RegisterDispatchHandlers exposes dispatch-log query endpoints on the RPC
@@ -20,10 +19,10 @@ func RegisterDispatchHandlers(server *Server, store *metrics.Store) {
 
 	// session.dispatch_trace -- routing decisions for a specific session.
 	//
-	// C5 (02-routing/02): dual-key, thread-aware lookup. Rows are recorded
+	// C5 (02-routing/02): dual-key lookup. Rows are recorded
 	// under the session's CONVERSATION id, but GUI/TUI clients hold the
-	// PRIMARY session id (or a thread-scoped conversation id). When a
-	// session store is wired (SetDispatchSessionStore), the incoming id is
+	// PRIMARY session id. When a session store is wired
+	// (SetDispatchSessionStore), the incoming id is
 	// resolved to the owning session and every identity key that could
 	// hold rows is queried and merged. Without the seam the lookup stays
 	// session_id-only (legacy behavior). An unknown id resolves to nothing
@@ -55,7 +54,7 @@ func RegisterDispatchHandlers(server *Server, store *metrics.Store) {
 
 // SetDispatchSessionStore wires the session store used by
 // session.dispatch_trace for C5 dual-key resolution (primary session id or
-// thread-scoped conversation id -> owning conversation). Nil store is
+// conversation id -> owning conversation). Nil store is
 // ignored (setter convention): resolution is then skipped and the handler
 // keeps its legacy session_id-only behavior.
 func (s *Server) SetDispatchSessionStore(store chatSubmitSessionStore) {
@@ -85,19 +84,14 @@ func (s *Server) dispatchTraceKeys(id string) []string {
 	if store == nil {
 		return []string{id}
 	}
-	sess := session.ResolveThreadConversationID(id, store.GetByConversationID, store.Get)
+	sess := lookupChatSubmitSession(store, id)
 	if sess == nil {
 		return []string{id}
 	}
-	keys := make([]string, 0, 3)
+	keys := make([]string, 0, 2)
 	keys = append(keys, sess.ConversationID)
 	if sess.ID != sess.ConversationID {
 		keys = append(keys, sess.ID)
-	}
-	// A thread-scoped query may also have rows keyed under the thread id
-	// itself (per-thread dispatches); include it when distinct.
-	if id != sess.ConversationID && id != sess.ID {
-		keys = append(keys, id)
 	}
 	return keys
 }

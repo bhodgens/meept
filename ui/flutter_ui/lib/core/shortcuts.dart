@@ -66,7 +66,7 @@ class GlobalSearchIntent extends AppIntent {
 /// the palette's selection handler in `HomeScreen`.
 class LeaderKeyController extends ChangeNotifier {
   /// Whether branches are enabled (from session.branches_enabled config).
-  /// Defaults to false (branches disabled, use threads instead).
+  /// Defaults to false (branches disabled).
   bool branchesEnabled = false;
 
   /// Set this callback to route section switches from the shortcut layer

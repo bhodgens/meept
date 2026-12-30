@@ -7,7 +7,6 @@ import '../providers/providers.dart';
 import '../providers/status_message_provider.dart';
 import '../providers/acp_status_provider.dart';
 import '../providers/acp_permission_provider.dart';
-import '../widgets/thread_selector.dart' show threadServiceProvider;
 
 /// Daemon-global pending auto-claims count for the status bar (TUI parity:
 /// "N claims to review", fed by the same memory.reviewQueue RPC the TUI
@@ -47,27 +46,6 @@ final memoryReviewPendingProvider = FutureProvider.autoDispose<int>((
     return 0;
   }
 });
-
-/// Active thread branch label for a session (TUI parity: app.go shows
-/// "branch: <name>" when the session has a leaf message and branches are
-/// enabled; the GUI equivalent is the active thread's topic label, fetched
-/// only when the session actually has messages).
-///
-/// Same disposal contract as [memoryReviewPendingProvider]: the in-flight
-/// thread lookup is cancelled when the provider goes away.
-final sessionBranchProvider = FutureProvider.autoDispose
-    .family<String?, String>((ref, sessionId) async {
-      final session = ref.watch(activeSessionProvider);
-      if (session == null || session.leafMessageId == null) return null;
-      final service = ref.watch(threadServiceProvider);
-      final cancel = CancelToken();
-      ref.onDispose(cancel.cancel);
-      final thread = await service.getActiveThread(
-        sessionId,
-        cancelToken: cancel,
-      );
-      return thread?.topicLabel;
-    });
 
 /// Single-line status bar pinned at the bottom of the HomeScreen.
 /// Mirrors TUI renderStatusBar (internal/tui/app.go:2236-2289).
@@ -120,6 +98,29 @@ class StatusBar extends ConsumerWidget {
       spans.add(TextSpan(text: sessionPart, style: _orangeStyle));
     }
 
+    // Fork lineage label (ruling 4a): a forked session names its parent
+    // title, resolved from the loaded session list by parentSessionId.
+    // An unloaded/archived parent falls back to `fork` alone.
+    final activeSession = ref.watch(activeSessionProvider);
+    if (activeSession != null && activeSession.parentKind == 'fork') {
+      String? parentTitle;
+      for (final s in ref.watch(sessionProvider).sessions) {
+        if (s.id == activeSession.parentSessionId && s.title.isNotEmpty) {
+          parentTitle = s.title;
+          break;
+        }
+      }
+      spans.add(_separator());
+      spans.add(
+        TextSpan(
+          text: parentTitle == null
+              ? 'fork'
+              : 'fork of ${parentTitle.toLowerCase()}',
+          style: _lightStyle,
+        ),
+      );
+    }
+
     // Keybind hint (very light gray)
     spans.add(_separator());
     spans.add(
@@ -144,18 +145,8 @@ class StatusBar extends ConsumerWidget {
       spans.add(TextSpan(text: 'acp:${acp.liveCount}', style: _lightStyle));
     }
 
-    // Thread branch indicator (TUI parity: app.go "branch: <name>" when the
-    // session has a leaf message). Muted/secondary styling.
     final sid = ref.watch(activeSessionProvider)?.id;
     if (sid != null && sid.isNotEmpty) {
-      final branch = ref.watch(sessionBranchProvider(sid)).valueOrNull;
-      if (branch != null && branch.isNotEmpty) {
-        spans.add(_separator());
-        spans.add(
-          TextSpan(text: 'branch: ${branch.toLowerCase()}', style: _lightStyle),
-        );
-      }
-
       // Pending changes indicator (TUI parity): warning color, only shown
       // while changes await review.
       final pendingChanges = ref

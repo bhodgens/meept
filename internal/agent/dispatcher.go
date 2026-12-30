@@ -207,18 +207,6 @@ type ModelReassignmentDirective struct {
 type DispatchResult struct {
 	// Task is the created task if any.
 	Task *task.Task `json:"task,omitempty"`
-	// ThreadConversationID is the turn's thread-scoped conversation ID,
-	// resolved ONCE in ClassifyAndRoute from the FULL input (02-routing/03
-	// T3). RouteToAgent and every downstream key (memory, queue) reuse it
-	// instead of re-resolving from the truncated Intent.Summary. Empty
-	// means no thread router is wired or resolution failed (session id
-	// remains the key).
-	ThreadConversationID string `json:"thread_conversation_id,omitempty"`
-	// CrossThreadContext is the cross-thread continuity block captured
-	// ONCE in ClassifyAndRoute (02-routing/03 T3). buildContextMessage
-	// renders it verbatim instead of re-consulting the thread router /
-	// session store inside RouteToAgent. Operational metadata.
-	CrossThreadContext string `json:"-"`
 	// AgentID is the agent that will handle the request.
 	AgentID string `json:"agent_id"`
 	// Intent is the classified intent.
@@ -472,14 +460,6 @@ type Dispatcher struct {
 	// tools (like subagent spawn) so agents at maxDepth simply
 	// don't have them in their registry.
 	toolRegistry *DepthToolRegistry
-
-	// threadRouter handles thread-aware routing of conversations per
-	// Thread-Based Context Partitioning spec. When nil, the dispatcher
-	// operates in legacy mode (single conversation per session). Wired via
-	// SetThreadRouter by daemon composition; not exposed in
-	// DispatcherConfig to avoid forcing all callers to construct a
-	// ThreadRouter.
-	threadRouter *ThreadRouter
 
 	// lastClassifierMethod tracks the most recent classifier that succeeded,
 	// for audit logging. Updated by recordClassificationMethod under stats.mu.
@@ -895,17 +875,6 @@ func (d *Dispatcher) Stop() {
 	}
 }
 
-// SetThreadRouter wires a ThreadRouter onto the dispatcher, enabling
-// thread-aware routing. Pass nil to disable thread routing (legacy mode).
-// Nil guard at top of setter prevents typed-nil interface panics per
-// CLAUDE.md Setter methods rule.
-func (d *Dispatcher) SetThreadRouter(tr *ThreadRouter) {
-	if tr == nil {
-		return
-	}
-	d.threadRouter = tr
-}
-
 // SetAgentLoopManager wires the per-session AgentLoop manager so that
 // RouteToAgent can resolve a session-scoped loop (with the correct
 // project working directory) instead of always using the singleton
@@ -1042,43 +1011,17 @@ func (d *Dispatcher) ClassifyAndRoute(ctx context.Context, input, sessionID stri
 		"parts_count", len(parts),
 	)
 
-	// Resolve thread-specific conversation ID.
-	// The thread router converts the session-level sessionID into a
-	// thread-scoped conversationID based on topic detection. Downstream
-	// memory retrieval and routing use the thread-specific ID, while
-	// session-level operations (session tracker) continue using sessionID.
+	// The turn's conversation id is the session id: memory, queue and
+	// conversation keys all use sessionID.
 	conversationID := sessionID
-	threadResolved := false
-	if d.threadRouter != nil {
-		convID, err := d.threadRouter.GetThreadConversationID(ctx, sessionID, input)
-		if err != nil {
-			d.logger.Debug("Thread routing failed, falling back to session ID",
-				"session", sessionID, "error", err)
-		} else {
-			conversationID = convID
-			threadResolved = true
-		}
-	}
-	// Single thread resolution (02-routing/03 T3): every DispatchResult
-	// this turn returns carries the id resolved here from the FULL input.
-	// The deferred stamp covers the early-return lanes (named-agent,
-	// prefilter, clarification, media guard, continuation) as well as the
-	// main result; RouteToAgent reuses it with zero extra router consults.
 	var turnResult *DispatchResult
 	defer func() {
-		if turnResult != nil && threadResolved && turnResult.ThreadConversationID == "" {
-			turnResult.ThreadConversationID = conversationID
-		}
-		if turnResult != nil && d.threadRouter != nil && turnResult.CrossThreadContext == "" {
-			turnResult.CrossThreadContext = d.threadRouter.CrossThreadContext(sessionID, "")
-		}
 		// C6 multi-lane posture (leaf 03-unattended-perms follow-up): the
 		// handler-resolved posture rides the dispatch ctx (threaded at the
 		// ClassifyAndRoute call site) and lands on EVERY result lane here —
-		// the same deferred-stamp coverage the thread id above uses, so the
-		// named-agent/prefilter/clarification early returns cannot forget
-		// it. An unstamped (interactive) ctx stamps nothing: the field
-		// stays nil and every lane behaves byte-identically (D2).
+		// the named-agent/prefilter/clarification early returns cannot
+		// forget it. An unstamped (interactive) ctx stamps nothing: the
+		// field stays nil and every lane behaves byte-identically (D2).
 		if turnResult != nil && turnResult.Unattended == nil {
 			if p, ok := UnattendedPostureFromDispatchContext(ctx); ok {
 				turnResult.Unattended = &p
@@ -1092,11 +1035,6 @@ func (d *Dispatcher) ClassifyAndRoute(ctx context.Context, input, sessionID stri
 	// DispatchResult without RequestModel (the parked quick_plan contract
 	// returns a Response-only result). Empty ref = ctx unchanged (D2).
 	ctx = ContextWithRequestModelForDispatch(ctx, requestModel)
-
-	if conversationID != sessionID {
-		d.logger.Debug("Thread routing resolved conversation ID",
-			"session", sessionID, "conversation", conversationID)
-	}
 
 	// Check for clarification follow-up: if the last intent for this session
 	// was IntentClarify, treat the current input as the user's response to
@@ -1179,15 +1117,9 @@ func (d *Dispatcher) ClassifyAndRoute(ctx context.Context, input, sessionID stri
 					AgentType:  config.AgentIDPlanner,
 					Summary:    extractSummary(desc),
 				}
-				// sessionID, NOT the thread-resolved conversationID: the plan
-				// route links plan SourceSession / plan_sessions (and, on the
-				// quickplan arm, createTask → LinkSession) with this id, all
-				// session-store lookup keys. The compound/plan detected routes
-				// pass the session-level id for the same reason (90eb0f45);
-				// this slash-route site had the same failure: work created via
-				// /plan inside a non-general thread was invisible to every
-				// digest/recall lookup. See the thread-isolation contract at
-				// RouteToAgent.
+				// The plan route links plan SourceSession / plan_sessions
+				// (and, on the quickplan arm, createTask → LinkSession)
+				// with this id, all session-store lookup keys.
 				var routeErr error
 				turnResult, routeErr = d.routeToPlan(ctx, desc, planIntent, sessionID)
 				return turnResult, routeErr
@@ -1254,7 +1186,7 @@ func (d *Dispatcher) ClassifyAndRoute(ctx context.Context, input, sessionID stri
 		return turnResult, nil
 	}
 
-	// 3. Build memory context with thread-aware conversation ID
+	// 3. Build memory context with the session conversation ID
 	memCtx := d.buildMemoryContext(ctx, input, conversationID)
 
 	// 3.2. Named-agent routing (acp-employees follow-up): the message
@@ -1275,10 +1207,8 @@ func (d *Dispatcher) ClassifyAndRoute(ctx context.Context, input, sessionID stri
 	// binds at the loop's runTurnProducer seam, not here.
 	//
 	// sessionID is used for the RecordIntent/session tracking below; the
-	// thread-resolved conversationID rides the DispatchResult path exactly
-	// as the media-guard branch above shows (RouteToAgent re-resolves the
-	// thread id itself and keeps the session binding on the session-level
-	// id).
+	// conversationID rides the DispatchResult path as the session's own
+	// conversation id.
 	if d.registry != nil && agentOverride == "" && !strings.HasPrefix(strings.TrimSpace(input), "/") {
 		resolve := resolveNamedRosterAgent(d.registry.ListSpecs())
 		if namedID, ok := namedAgentCandidate(input, resolve); ok {
@@ -1495,13 +1425,9 @@ func (d *Dispatcher) ClassifyAndRoute(ctx context.Context, input, sessionID stri
 	// multi-work; deterministic ingestion would drop the second intent
 	// (routing-repair leaf 04, AR-2).
 	//
-	// sessionID, NOT the thread-resolved conversationID: the compound
-	// route links the parent task to this id (createTask → LinkSession)
-	// and step jobs resolve their working directory through
-	// Task.LinkedSessions → GetByConversationID. A thread-scoped id there
-	// broke session resolution and steps fell back to the daemon CWD
-	// (task-state-04 e2e). Session-conversation binding is not
-	// thread-isolated (see RouteToAgent).
+	// The compound route links the parent task to this id (createTask →
+	// LinkSession) and step jobs resolve their working directory through
+	// Task.LinkedSessions → GetByConversationID.
 	multiIntent := d.classifyMultiIntent(ctx, resolvedInput, memCtx)
 	if multiIntent.IsCompound {
 		// D4 (plan-contract tree 20261125-plan-contract-quickplan, H6):
@@ -1634,10 +1560,9 @@ func (d *Dispatcher) ClassifyAndRoute(ctx context.Context, input, sessionID stri
 	}
 
 	// 5.5. Check if plan creation is warranted (before task creation)
-	// sessionID, NOT the thread-resolved conversationID: the plan route
-	// threads this id into createTask (quickplan → LinkSession) and plan
-	// SourceSession, both of which are session-store lookup keys. See the
-	// compound-route comment above.
+	// The plan route threads the session id into createTask (quickplan →
+	// LinkSession) and plan SourceSession, both of which are
+	// session-store lookup keys.
 	if d.planManager != nil && d.planManager.ShouldCreatePlan(intent.Type, 0) {
 		var routeErr error
 		turnResult, routeErr = d.routeToPlanWithOverride(ctx, input, intent, sessionID, agentOverrideApplied)
@@ -1682,11 +1607,6 @@ func (d *Dispatcher) ClassifyAndRoute(ctx context.Context, input, sessionID stri
 		Parts:            parts,
 		SuggestedMode:    intent.SuggestedMode,
 		ExecutorModelRef: executorModelRefFromDirective(parseResult.Directive),
-		// Single thread resolution (02-routing/03 T3): the id resolved
-		// above from the FULL input rides the result so RouteToAgent and
-		// every downstream key reuse it -- never re-derived from the
-		// truncated Intent.Summary.
-		ThreadConversationID: threadConvIDForResult(d, sessionID, conversationID),
 		// Client-supplied per-request model (chat.request "model").
 		// Rides the result so RouteToAgent applies it to the executor
 		// loop's one-shot override seam. Empty = no request-level model.
@@ -3551,54 +3471,6 @@ func (d *Dispatcher) RouteToAgent(ctx context.Context, result *DispatchResult, c
 		return "", fmt.Errorf("dispatch result has no intent to route")
 	}
 
-	// sessionConversationID is the session-level conversation ID used for
-	// session store lookups (project path, session-scoped loop creation).
-	// The thread router may replace conversationID with a thread-specific
-	// ID below, but session lookups must always use the session-level ID
-	// because GetByConversationID only knows session conversation IDs.
-	sessionConversationID := conversationID
-
-	// Consult the thread router before any other routing logic so that the
-	// conversation ID is resolved to the active thread's conversation ID
-	// (performing silent migration of legacy sessions if needed). When no
-	// thread router is wired (legacy mode), this block is skipped and the
-	// original conversationID is used as-is.
-	//
-	// Thread isolation is scoped to the LLM CONTINUITY lane (agent.RunOnce
-	// conversation memory) only: the session-conversation binding stays on
-	// the session-level ID, so task links (Task.LinkedSessions), working-dir
-	// resolution, and WS event delivery all resolve. The thread-scoped id
-	// was previously written into LinkedSessions, and every step job then
-	// fell back to the daemon CWD (task-state-04 e2e, verified live
-	// 2026-09-24) — a thread id is not a session key, and thread routing
-	// never has a session-provenance meaning.
-	if result.ThreadConversationID != "" {
-		// Single resolution (02-routing/03 T3): ClassifyAndRoute already
-		// resolved the thread from the FULL input; reuse it verbatim so
-		// memory and queue keys can never diverge. No router consult.
-		if result.ThreadConversationID != conversationID {
-			conversationID = result.ThreadConversationID
-		}
-	} else if d.threadRouter != nil {
-		// Legacy results without a carried id (hand-built DispatchResults):
-		// resolve ONCE on the FULL original input, never the truncated
-		// summary (topic keywords past char 100 must not change threads).
-		resolveInput := result.OriginalInput
-		if resolveInput == "" {
-			resolveInput = result.Intent.Summary
-		}
-		resolved, err := d.threadRouter.GetThreadConversationID(ctx, conversationID, resolveInput)
-		if err != nil {
-			d.logger.Warn("thread router lookup failed, falling back to conversation ID",
-				"conversation", conversationID,
-				"error", err)
-		} else if resolved != "" && resolved != conversationID {
-			// Continuity lane (agent loop conversation memory) uses the
-			// thread-scoped id, exactly as before this fix.
-			conversationID = resolved
-		}
-	}
-
 	if d.registry == nil {
 		return "", fmt.Errorf("no agent registry configured")
 	}
@@ -3625,7 +3497,7 @@ func (d *Dispatcher) RouteToAgent(ctx context.Context, result *DispatchResult, c
 	// shape gate. If the digest has a prior task, recall wins; genuine
 	// introspection turns have no prior task and fall through unchanged.
 	if result.Intent.Type == string(IntentPlatform) && !result.AgentOverrideApplied {
-		if answer, handled := d.RecallAnswer(ctx, result, sessionConversationID, false); handled && answer != "" {
+		if answer, handled := d.RecallAnswer(ctx, result, conversationID, false); handled && answer != "" {
 			d.recordAgent(config.AgentIDChat)
 			return answer, nil
 		}
@@ -3664,28 +3536,20 @@ func (d *Dispatcher) RouteToAgent(ctx context.Context, result *DispatchResult, c
 		// gets the project path when resolveAgent runs (which is bypassed
 		// when the queue is active).
 		//
-		// Use sessionConversationID (pre-thread-router) for session lookup
-		// because the session store only knows session-level conversation IDs.
-		// Identity canonicalization (leaf 01): the lookup runs through
-		// ResolveThreadConversationID so a raw session id or thread-scoped
-		// id resolves its owning session - a single GetByConversationID
-		// silently found nothing for both shapes and the queue lane ran
-		// with no working dir.
-		if d.sessionStore != nil && sessionConversationID != "" {
-			if sess := session.ResolveThreadConversationID(sessionConversationID,
-				d.sessionStore.GetByConversationID, d.sessionStore.Get); sess != nil {
-				projectPath, wdSource := d.resolveSessionWorkingDir(sess)
-				if projectPath != "" {
-					if qLoop := d.registry.GetActiveQueueLoop(conversationID); qLoop != nil {
-						qLoop.SetWorkingDir(projectPath)
-					}
-				} else {
-					d.logger.Warn("dispatched turn has no working directory",
-						"conversation_id", sessionConversationID,
-						"session_id", sess.ID,
-						"source", string(wdSource),
-					)
+		// Session lookup tries the conversation id first, then the
+		// session primary id.
+		if sess := d.lookupSession(conversationID); sess != nil {
+			projectPath, wdSource := d.resolveSessionWorkingDir(sess)
+			if projectPath != "" {
+				if qLoop := d.registry.GetActiveQueueLoop(conversationID); qLoop != nil {
+					qLoop.SetWorkingDir(projectPath)
 				}
+			} else {
+				d.logger.Warn("dispatched turn has no working directory",
+					"conversation_id", conversationID,
+					"session_id", sess.ID,
+					"source", string(wdSource),
+				)
 			}
 		}
 		// Check if queue is still active
@@ -3747,14 +3611,11 @@ func (d *Dispatcher) RouteToAgent(ctx context.Context, result *DispatchResult, c
 	}
 
 	// No active loop, or queue closed/full -- run normally
-	// Session-context digest (the executing-agent context block):
-	// sessionConversationID, NOT the thread-resolved id — the digest's
-	// GetTasksForSession JOINs session_tasks on the session-level
-	// conversation id (d045a450 fixed the recall branch only; this call
-	// site had the same A5 failure class, so a threaded conversation's
-	// executing agent lost the digest block entirely). The context MESSAGE
-	// itself is built after the per-agent memory re-scope below, once
-	// result.AgentID is final (recall continuity may consume it first).
+	// Session-context digest (the executing-agent context block): the
+	// digest's GetTasksForSession JOINs session_tasks on the session-level
+	// conversation id. The context MESSAGE itself is built after the
+	// per-agent memory re-scope below, once result.AgentID is final (recall
+	// continuity may consume it first).
 	//
 	// Recall continuity (option 3, issue #58 follow-up): answer
 	// follow-up questions about prior work directly from the stored task
@@ -3772,14 +3633,9 @@ func (d *Dispatcher) RouteToAgent(ctx context.Context, result *DispatchResult, c
 	// so open chat is unchanged.
 	if result.Intent != nil && referencesPriorWork(result.Intent.Summary) &&
 		isInterrogative(result.Intent.Summary) {
-		// sessionConversationID, not the thread-resolved id: session_tasks
-		// links (and the digest's task lookup) key on the session-level
-		// conversation id. The thread router rewrote conversationID above
-		// (run 38: session-c00fede11814cc39 -> conv-b76d01584aed01b6), so
-		// the digest queried the wrong key, found no tasks, and every
-		// recall follow-up fell through to the LLM with no context — the
-		// A5 continuity failure across runs 31-38.
-		if answer, handled := d.RecallAnswer(ctx, result, sessionConversationID, true); handled && answer != "" {
+		// session_tasks links (and the digest's task lookup) key on the
+		// session-level conversation id.
+		if answer, handled := d.RecallAnswer(ctx, result, conversationID, true); handled && answer != "" {
 			d.recordAgent(config.AgentIDChat)
 			d.recordIntentType(string(IntentRecall))
 			d.logger.Info("Recall answered from stored task result",
@@ -3799,7 +3655,7 @@ func (d *Dispatcher) RouteToAgent(ctx context.Context, result *DispatchResult, c
 	// session's project_path as working directory) when the manager and
 	// session store are wired. Falls back to the singleton registry agent
 	// when the session has no project path or the manager is unavailable.
-	agent := d.resolveAgent(result.AgentID, sessionConversationID)
+	agent := d.resolveAgent(result.AgentID, conversationID)
 	if agent == nil {
 		return "", fmt.Errorf("no agent available for %q", result.AgentID)
 	}
@@ -3811,7 +3667,7 @@ func (d *Dispatcher) RouteToAgent(ctx context.Context, result *DispatchResult, c
 	// buildContextMessage renders the block. The resolved loop rides along
 	// so the recall-telemetry snapshot (leaf 04 T2) stages on the SAME
 	// conversation the turn executes against.
-	d.rescopeMemoryContextForAgent(ctx, result, agent, sessionConversationID)
+	d.rescopeMemoryContextForAgent(ctx, result, agent, conversationID)
 
 	// Apply the client-supplied per-request model (chat.request "model")
 	// through the loop's ONE-SHOT SetModelOverride seam — the same
@@ -3854,11 +3710,9 @@ func (d *Dispatcher) RouteToAgent(ctx context.Context, result *DispatchResult, c
 		if result.Task != nil {
 			excludeID = result.Task.ID
 		}
-		// sessionConversationID, not the thread-resolved id: the digest
-		// JOINs session_tasks on the session-level conversation id, so a
-		// thread-scoped key finds no links and the guard fallback arms
-		// empty — the same A5 failure class as the digest block above.
-		if digest := d.buildSessionContextDigestExcluding(sessionConversationID, excludeID); digest != nil && !digest.IsEmpty() {
+		// The digest JOINs session_tasks on the session-level conversation
+		// id, so the guard fallback arms from the same key.
+		if digest := d.buildSessionContextDigestExcluding(conversationID, excludeID); digest != nil && !digest.IsEmpty() {
 			agent.SetGuardFallback(BuildSessionContextBlock(digest))
 		}
 	}
@@ -3869,7 +3723,7 @@ func (d *Dispatcher) RouteToAgent(ctx context.Context, result *DispatchResult, c
 	// plain RunOnce path — the two are equivalent for text-only turns.
 	// Built AFTER the per-agent memory re-scope above (its search result
 	// set is what this message renders).
-	contextMsg := d.buildContextMessage(result, sessionConversationID)
+	contextMsg := d.buildContextMessage(result, conversationID)
 	var response string
 	var err error
 	if len(result.Parts) > 0 {
@@ -4100,10 +3954,9 @@ func (d *Dispatcher) resolveAgent(agentID, conversationID string) *AgentLoop {
 	if d.loopManager != nil && d.sessionStore != nil && conversationID != "" {
 		sess := d.sessionStore.GetByConversationID(conversationID)
 		if sess == nil {
-			// Thread-scoped conversation ids never resolve here: the
-			// session store keys sessions by their own conversation id
-			// (and primary id). Fall back to the primary id so a
-			// thread-routed turn still binds the session's working dir
+			// Session rows are keyed by their own conversation id (and
+			// primary id). Fall back to the primary id so a GUI-shaped
+			// conversation id still binds the session's working dir
 			// instead of silently degrading to the daemon CWD.
 			sess = d.sessionStore.Get(conversationID)
 		}
@@ -4204,62 +4057,56 @@ func (d *Dispatcher) resolveAgent(agentID, conversationID string) *AgentLoop {
 	// as a template for the session-scoped loop, or as the final return
 	// value) to avoid eagerly creating a task-scoped loop via GetForTask
 	// that is discarded when the session-scoped loop succeeds.
-	// Identity canonicalization (leaf 01): ResolveThreadConversationID
-	// replaces the single GetByConversationID so a raw session primary id
-	// (the GUI's conversation_id shape) or a thread-scoped id still binds
-	// the session's working dir instead of silently degrading to the
-	// registry singleton (med finding, same root as the step-job CWD bug).
-	if d.sessionStore != nil && conversationID != "" {
-		if sess := session.ResolveThreadConversationID(conversationID,
-			d.sessionStore.GetByConversationID, d.sessionStore.Get); sess != nil {
-			projectPath, wdSource := d.resolveSessionWorkingDir(sess)
-			if projectPath == "" {
-				d.logger.Warn("dispatched turn has no working directory",
-					"conversation_id", conversationID,
-					"session_id", sess.ID,
-					"source", string(wdSource),
-				)
-			}
-			if projectPath != "" {
-				// Try to create a per-session loop to avoid the singleton race.
-				// registry.Get is called here (not earlier) so the task-scoped
-				// loop is only created when we actually need it as a template.
-				if d.loopManager != nil {
-					template, templateErr := d.registry.Get(agentID)
-					if templateErr != nil {
-						template, templateErr = d.registry.Get(config.AgentIDChat)
-					}
-					if templateErr == nil && template != nil {
-						if loop, err := d.loopManager.GetOrCreateWired(conversationID, projectPath, template); err == nil {
-							loop.SetProjectID(sess.ProjectID)
-							// Memory-scope identity (leaf 03-agent-recall-wiring).
-							loop.SetScopeUserID(sess.OwnerID)
-							// Per-session fence (leaf 01 T2): same injection
-							// as the primary site above — BOTH loop-creation
-							// sites bind the fence per session. Group fence
-							// roots (leaf 04 F6, bughunt H6/A2-1) compose in
-							// the same pass via composeLoopFence (the old
-							// else-branch never ran: base is always non-nil).
-							if gfence := composeLoopFence(template.security, d.fenceFactory, projectPath, sess.NoFence, sessionIDForFence(sess), loop.GroupResolution()); gfence != nil {
-								loop.SetSecurityChecker(gfence)
-							}
-							return loop
+	// Session lookup tries the conversation id first, then the session
+	// primary id.
+	if sess := d.lookupSession(conversationID); sess != nil {
+		projectPath, wdSource := d.resolveSessionWorkingDir(sess)
+		if projectPath == "" {
+			d.logger.Warn("dispatched turn has no working directory",
+				"conversation_id", conversationID,
+				"session_id", sess.ID,
+				"source", string(wdSource),
+			)
+		}
+		if projectPath != "" {
+			// Try to create a per-session loop to avoid the singleton race.
+			// registry.Get is called here (not earlier) so the task-scoped
+			// loop is only created when we actually need it as a template.
+			if d.loopManager != nil {
+				template, templateErr := d.registry.Get(agentID)
+				if templateErr != nil {
+					template, templateErr = d.registry.Get(config.AgentIDChat)
+				}
+				if templateErr == nil && template != nil {
+					if loop, err := d.loopManager.GetOrCreateWired(conversationID, projectPath, template); err == nil {
+						loop.SetProjectID(sess.ProjectID)
+						// Memory-scope identity (leaf 03-agent-recall-wiring).
+						loop.SetScopeUserID(sess.OwnerID)
+						// Per-session fence (leaf 01 T2): same injection
+						// as the primary site above — BOTH loop-creation
+						// sites bind the fence per session. Group fence
+						// roots (leaf 04 F6, bughunt H6/A2-1) compose in
+						// the same pass via composeLoopFence (the old
+						// else-branch never ran: base is always non-nil).
+						if gfence := composeLoopFence(template.security, d.fenceFactory, projectPath, sess.NoFence, sessionIDForFence(sess), loop.GroupResolution()); gfence != nil {
+							loop.SetSecurityChecker(gfence)
 						}
+						return loop
 					}
 				}
-				// Session-scoped loop unavailable or failed: bind a
-				// per-turn scoped loop to the session's directory
-				// instead of mutating the shared singleton
-				// (usability 02-routing/04 T3, R5/A2). The singleton
-				// retarget leaked one session's project into every
-				// other session's tools under concurrent load.
-				if scoped := d.scopedSessionLoop(agentID, conversationID, projectPath, sess); scoped != nil {
-					d.logger.Warn("resolveAgent: session loop manager unavailable; using a per-turn scoped loop",
-						"conversation_id", conversationID,
-						"project_path", projectPath,
-					)
-					return scoped
-				}
+			}
+			// Session-scoped loop unavailable or failed: bind a
+			// per-turn scoped loop to the session's directory
+			// instead of mutating the shared singleton
+			// (usability 02-routing/04 T3, R5/A2). The singleton
+			// retarget leaked one session's project into every
+			// other session's tools under concurrent load.
+			if scoped := d.scopedSessionLoop(agentID, conversationID, projectPath, sess); scoped != nil {
+				d.logger.Warn("resolveAgent: session loop manager unavailable; using a per-turn scoped loop",
+					"conversation_id", conversationID,
+					"project_path", projectPath,
+				)
+				return scoped
 			}
 		}
 	}
@@ -4369,14 +4216,6 @@ func (d *Dispatcher) scopedSessionLoop(agentID, conversationID, workingDir strin
 // a brief summary is prepended only when it differs from the full input.
 func (d *Dispatcher) buildContextMessage(result *DispatchResult, conversationID string) string {
 	var parts []string
-
-	// Cross-thread continuity (02-routing/03 T3: zero extra router/store
-	// consults inside RouteToAgent). ClassifyAndRoute captures the
-	// cross-thread context once per turn on DispatchResult; this render
-	// reuses it verbatim.
-	if result.CrossThreadContext != "" {
-		parts = append(parts, result.CrossThreadContext)
-	}
 
 	// Add relevant memory context. Stable/volatile split (leaf 03 C6,
 	// dispatcher injection site): items whose metadata "stable" flag is
@@ -5622,10 +5461,10 @@ func (d *Dispatcher) GetTask(ctx context.Context, taskID string) (*task.Task, er
 // This interrupts the current flow. Returns ErrQueueNotFound if no active queue exists.
 //
 // Identity canonicalization (C-1, 20261121-interactive-usability leaf 01):
-// the id may be the session's PRIMARY id, its conversation id, a
-// thread-scoped conversation id, or the queue key itself - resolution
-// mirrors the submit path's precedence instead of missing the conv-keyed
-// registration with a raw session id (the steer/followup 404 class).
+// the id may be the session's PRIMARY id, its conversation id, or the
+// queue key itself - resolution mirrors the submit path's precedence
+// instead of missing the conv-keyed registration with a raw session id
+// (the steer/followup 404 class).
 func (d *Dispatcher) SteerActiveAgent(ctx context.Context, conversationID, content, source string) error {
 	if d.registry == nil {
 		return ErrQueueNotFound
@@ -5654,10 +5493,10 @@ func (d *Dispatcher) FollowUpActiveAgent(ctx context.Context, conversationID, co
 }
 
 // ResolveActiveQueue resolves the live queue for ANY of the session's
-// identity shapes (primary session id, conversation id, thread-scoped
-// conversation id, or a registered queue key). Read-only lookups only.
-// Returns ErrQueueNotFound when nothing live matches; ambiguous
-// multi-thread matches surface agent.ErrAmbiguousQueue to the caller.
+// identity shapes (primary session id, conversation id, or a registered
+// queue key). Read-only lookups only. Returns ErrQueueNotFound when
+// nothing live matches; multiple live queue matches under one base
+// surface agent.ErrAmbiguousQueue to the caller.
 //
 // C-1 export (20261121-interactive-usability leaf 01): steer/followup
 // surfaces route through this instead of a single-key GetActiveQueue, so a

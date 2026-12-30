@@ -410,15 +410,6 @@ type Store interface {
 	// UnembeddedMessages returns message IDs that have no embedding yet.
 	UnembeddedMessages(ctx context.Context, limit int) ([]MessageSearchResult, error)
 
-	// Thread operations (NEW)
-	CreateThread(ctx context.Context, thread *Thread) error
-	GetThread(ctx context.Context, threadID string) (*Thread, error)
-	ListThreadsBySession(ctx context.Context, sessionID string) ([]*Thread, error)
-	GetActiveThread(ctx context.Context, sessionID string) (*Thread, error)
-	UpdateThread(ctx context.Context, thread *Thread) error
-	DeleteThread(ctx context.Context, threadID string) error
-	SetActiveThread(ctx context.Context, sessionID, threadID string) error
-
 	// Designation operations
 	GetDesignatedSessionIDs() ([]string, error)
 	UpdateDesignation(sessionID string, status DesignationStatus, reason, priority string) error

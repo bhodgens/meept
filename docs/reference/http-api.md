@@ -312,12 +312,6 @@ Response: `{"status": "queued"}`
 | POST | `/api/v1/sessions/{id}/acknowledge` | Acknowledge a designated session, clearing its designation |
 | GET | `/api/v1/sessions/designated` | List designated sessions |
 | PUT | `/api/v1/sessions/designated/{id}` | Acknowledge a designated session by id |
-| GET | `/api/v1/sessions/{id}/threads` | List conversation threads of a session |
-| POST | `/api/v1/sessions/{id}/threads` | Create a thread |
-| GET | `/api/v1/sessions/{id}/threads/active` | Get the session's active thread |
-| PUT | `/api/v1/sessions/{id}/threads/active` | Set the session's active thread |
-| GET | `/api/v1/sessions/{id}/threads/{threadID}` | Get one thread |
-| DELETE | `/api/v1/sessions/{id}/threads/{threadID}` | Delete a thread |
 | GET | `/api/v1/sessions/{sid}/pending-changes` | List pending changes staged for human review in a session |
 
 **List (session rows):**

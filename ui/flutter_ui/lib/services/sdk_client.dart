@@ -19,7 +19,8 @@ import '../models/api_models.dart'
         SearchResults,
         SemanticSearchResults,
         SearchScope,
-        SearchScopeX;
+        SearchScopeX,
+        Session;
 import 'api_error_envelope.dart';
 import 'daemon_cert_pinner.dart';
 import 'retry_interceptor.dart';
@@ -1039,6 +1040,22 @@ class SdkApiClient {
     required bool archived,
   }) async {
     await _patch('/api/v1/sessions/$sessionId', body: {'archived': archived});
+  }
+
+  /// POST /api/v1/sessions/{id}/fork -- fork a session at a persisted
+  /// message.
+  ///
+  /// Body carries `from_message_id` and the optional fork `name`; the
+  /// daemon answers 201 Created with the new session's JSON.
+  Future<Session> forkSession(
+    String sessionId,
+    int fromMessageId, {
+    String? name,
+  }) async {
+    final body = <String, dynamic>{'from_message_id': fromMessageId};
+    if (name != null && name.isNotEmpty) body['name'] = name;
+    final raw = await _post('/api/v1/sessions/$sessionId/fork', body: body);
+    return Session.fromJson(raw);
   }
 
   /// PATCH /api/v1/sessions/{id} -- set the session description.

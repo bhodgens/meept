@@ -11,13 +11,11 @@ package rpc
 //   - when BOTH ids are present they must pass a membership check:
 //     the pair is corrected to the session's owning conversation or
 //     rejected; a mismatched pair is never silently accepted.
-//   - legitimate thread-scoped conversation ids are unwrapped before
-//     validation and never rejected (01-session-history T1 contract).
 //
 // RED today: buildAck resolves a conversation only when the field is
 // empty (chat_submit.go:149-159); unknown ids fall through to
 // id.Generate("conv-") and accepted:true. GREEN after 03-context/01.
-// Control arms (known ids, consistent pair, thread id) pass today and
+// Control arms (known ids, consistent pair) pass today and
 // must keep passing; they prove the fixture is not the failure reason.
 
 import (
@@ -196,19 +194,11 @@ func TestBothIDMismatch(t *testing.T) {
 		})
 	}
 
-	// Controls (pass today): a consistent pair is preserved, and a
-	// thread-scoped conversation id belonging to a known session is never
-	// rejected (thread unwrap before validation, 01-session-history T1).
+	// Controls (pass today): a consistent pair is preserved.
 	t.Run("consistent pair preserved", func(t *testing.T) {
 		ack := gateSubmitAck(t, h, `{"message":"hello","session_id":"sess-gate-a","conversation_id":"conv-gate-a"}`)
 		if ack["accepted"] != true || ack["conversation_id"] != "conv-gate-a" {
 			t.Fatalf("consistent pair not preserved: %v", ack)
-		}
-	})
-	t.Run("legitimate thread id accepted", func(t *testing.T) {
-		ack := gateSubmitAck(t, h, `{"message":"hello","conversation_id":"conv-gate-a-thread-topic-1"}`)
-		if ack["accepted"] != true {
-			t.Fatalf("legitimate thread-scoped id rejected: %v (validation must unwrap thread ids, never reject them)", ack)
 		}
 	})
 }

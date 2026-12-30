@@ -27,11 +27,11 @@ Meept separates the two.
 ```
 Session (session-abc)                  backend state (keyed by session id)
   ├─→ message tree (branchable)         plan store: phases / steps / tasks
-  ├─→ threads (topic partitions)        goal store: mandates, gates
-  ├─→ LeafMessageID (live path)         delegate registry: child agents
-  ├─→ ProjectID / WorktreePath          park/queue: suspended turns
-  ├─→ GoalID / EmployeeID               budget + evidence: per-turn accounting
-  └─→ ConversationID                    LLM session affinity + teardown snapshot
+  ├─→ LeafMessageID (live path)         goal store: mandates, gates
+  ├─→ ProjectID / WorktreePath          delegate registry: child agents
+  ├─→ GoalID / EmployeeID               park/queue: suspended turns
+  └─→ ConversationID                    budget + evidence: per-turn accounting
+                                        LLM session affinity + teardown snapshot
 ```
 
 The orchestration shape is a tree, but the tree nodes are plan steps and
@@ -47,10 +47,6 @@ alternate histories. `session.LeafMessageID` names the live path.
 (`internal/session/tree.go`) flattens that path into LLM messages, injecting
 `[Compacted Context]` entries for compacted spans and `[Branch Summary]`
 entries for abandoned sibling branches.
-
-Threads (`internal/session/thread.go`) are a coarser partition inside a
-session: topic-labeled sub-conversations, each with its own conversation ID
-and summary. Exactly one thread is active per session.
 
 ### The work tree
 
@@ -84,7 +80,7 @@ turn and routes it: chat, plan, delegate, tool, or park.
 | Subagent output as chat paste | Child context bleeds into parent; no depth control | Children get their own conversation ID; depth cap; async settlement |
 | "Which plan is this window working on?" lost on resume | User must track plan-to-session mapping by hand | Session carries `GoalID`, `EmployeeID`, `ProjectID`, `WorktreePath` |
 | Client disconnect kills the run | Work in progress is lost | Daemon owns the session; clients reattach |
-| Branching via git-like conversation fork only | Heavyweight for simple topic switches | Threads for topic isolation; branches kept but disabled by default |
+| Topic switch needs a fresh conversation | One transcript mixes unrelated topics; a plain new session loses the prior context | `meept session fork <message-id>` forks the session at any message into its own session |
 
 ## Session identity
 
@@ -110,7 +106,6 @@ quiet period.
 - `internal/session/session.go` - Session struct
 - `internal/session/store.go` - message/branch/tree store interface
 - `internal/session/tree.go` - AssembleBranch
-- `internal/session/thread.go` - threads
 - `internal/session/branch.go` - branch navigation (disabled by default)
 - `internal/session/working_dir.go` - per-session workdir precedence
 - `internal/session/AGENTS.md` - lifecycle hooks and idle reaper

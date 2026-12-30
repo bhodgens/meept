@@ -94,7 +94,7 @@ func (s *ArchivedStore) archivePath(sessionID string) (string, bool) {
 	return s.loc.lookup(sessionID)
 }
 
-// prepareMessageRead gates message/thread reads on archive-resident sessions:
+// prepareMessageRead gates message reads on archive-resident sessions:
 // AutoThaw on thaws the session into hot (then the hot read proceeds), off
 // returns ErrArchivedReadOnly. Hot or unknown ids are left to the hot store.
 func (s *ArchivedStore) prepareMessageRead(ctx context.Context, sessionID string) error {
@@ -627,55 +627,6 @@ func (s *ArchivedStore) SearchMessagesSubstring(ctx context.Context, query strin
 
 func (s *ArchivedStore) SearchMessagesSemantic(ctx context.Context, embedding []float32, limit int) ([]session.MessageSearchResult, error) {
 	return s.hot.SearchMessagesSemantic(ctx, embedding, limit)
-}
-
-// --- session.Store: threads --------------------------------------------------
-
-func (s *ArchivedStore) CreateThread(ctx context.Context, thread *session.Thread) error {
-	if thread != nil {
-		if err := s.guardWrite(thread.SessionID); err != nil {
-			return err
-		}
-	}
-	return s.hot.CreateThread(ctx, thread)
-}
-
-func (s *ArchivedStore) GetThread(ctx context.Context, threadID string) (*session.Thread, error) {
-	return s.hot.GetThread(ctx, threadID)
-}
-
-func (s *ArchivedStore) ListThreadsBySession(ctx context.Context, sessionID string) ([]*session.Thread, error) {
-	if err := s.prepareMessageRead(ctx, sessionID); err != nil {
-		return nil, err
-	}
-	return s.hot.ListThreadsBySession(ctx, sessionID)
-}
-
-func (s *ArchivedStore) GetActiveThread(ctx context.Context, sessionID string) (*session.Thread, error) {
-	if err := s.prepareMessageRead(ctx, sessionID); err != nil {
-		return nil, err
-	}
-	return s.hot.GetActiveThread(ctx, sessionID)
-}
-
-func (s *ArchivedStore) UpdateThread(ctx context.Context, thread *session.Thread) error {
-	if thread != nil {
-		if err := s.guardWrite(thread.SessionID); err != nil {
-			return err
-		}
-	}
-	return s.hot.UpdateThread(ctx, thread)
-}
-
-func (s *ArchivedStore) DeleteThread(ctx context.Context, threadID string) error {
-	return s.hot.DeleteThread(ctx, threadID)
-}
-
-func (s *ArchivedStore) SetActiveThread(ctx context.Context, sessionID, threadID string) error {
-	if err := s.guardWrite(sessionID); err != nil {
-		return err
-	}
-	return s.hot.SetActiveThread(ctx, sessionID, threadID)
 }
 
 // --- session.Store: designations --------------------------------------------

@@ -45,3 +45,167 @@ func TestTaskAliasMatchesTasks(t *testing.T) {
 		t.Fatalf("/task still unhandled: %q", taskRes.Output)
 	}
 }
+
+// newForkCommandHandler wires a CommandHandler to a gateCallStub-backed RPC
+// client whose current session is sessionID. The stub records every request
+// so /fork assertions can check the session.fork params.
+func newForkCommandHandler(t *testing.T, stub *gateCallStub, sessionID string) *CommandHandler {
+	t.Helper()
+	client := NewRPCClient(stub.socketPath)
+	if err := client.Connect(); err != nil {
+		t.Fatalf("connect fork stub: %v", err)
+	}
+	t.Cleanup(func() { client.Close() })
+	return NewCommandHandler(client, WithSessionIDGetter(func() string { return sessionID }))
+}
+
+// forkCalls returns the recorded session.fork calls.
+func forkCalls(stub *gateCallStub) []gateStubCall {
+	var out []gateStubCall
+	for _, c := range stub.recorded() {
+		if c.method == "session.fork" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// T1: bare /fork resolves the leaf message via session.get (leaf id 7 for
+// session s1) and calls session.fork with {session_id: s1, from_message_id: 7}.
+func TestCommandHandler_ForkLeaf(t *testing.T) {
+	stub := newGateCallStub(t)
+	stub.setResult("session.get", map[string]any{"id": "s1", "leaf_message_id": 7})
+	stub.setResult("session.fork", map[string]any{"new_session_id": "s1-fork"})
+	h := newForkCommandHandler(t, stub, "s1")
+
+	res := h.executeSync(&SlashCommand{Name: "fork"})
+	if res == nil {
+		t.Fatal("executeSync(/fork) = nil result")
+	}
+	if res.IsError {
+		t.Fatalf("/fork returned an error: %q", res.Output)
+	}
+	if !strings.Contains(res.Output, "forked session s1-fork") {
+		t.Errorf("/fork output = %q, want it to name the forked session s1-fork", res.Output)
+	}
+
+	sawGet := false
+	for _, c := range stub.recorded() {
+		if c.method == "session.get" {
+			sawGet = true
+			if id, _ := c.params["id"].(string); id != "s1" {
+				t.Errorf("session.get id = %v, want s1", c.params["id"])
+			}
+		}
+	}
+	if !sawGet {
+		t.Error("/fork without a message id must resolve the leaf via session.get")
+	}
+
+	calls := forkCalls(stub)
+	if len(calls) != 1 {
+		t.Fatalf("session.fork calls = %d, want 1 (%v)", len(calls), stub.recorded())
+	}
+	if got, _ := calls[0].params["session_id"].(string); got != "s1" {
+		t.Errorf("session.fork session_id = %v, want s1", calls[0].params["session_id"])
+	}
+	if got, _ := calls[0].params["from_message_id"].(float64); got != 7 {
+		t.Errorf("session.fork from_message_id = %v, want 7", calls[0].params["from_message_id"])
+	}
+	if got, _ := calls[0].params["name"].(string); got != "" {
+		t.Errorf("session.fork name = %v, want empty", calls[0].params["name"])
+	}
+}
+
+// T1: /fork 9 myname forks at message id 9 with name myname and does not
+// fetch the session to resolve a leaf.
+func TestCommandHandler_ForkMessageID(t *testing.T) {
+	stub := newGateCallStub(t)
+	stub.setResult("session.fork", map[string]any{"new_session_id": "s1-fork2"})
+	h := newForkCommandHandler(t, stub, "s1")
+
+	res := h.executeSync(&SlashCommand{Name: "fork", Args: []string{"9", "myname"}})
+	if res == nil {
+		t.Fatal("executeSync(/fork 9 myname) = nil result")
+	}
+	if res.IsError {
+		t.Fatalf("/fork 9 myname returned an error: %q", res.Output)
+	}
+	if !strings.Contains(res.Output, "forked session s1-fork2") {
+		t.Errorf("/fork output = %q, want it to name the forked session s1-fork2", res.Output)
+	}
+	if gateStubCalled(stub, "session.get") {
+		t.Error("/fork <message-id> must not call session.get to resolve a leaf")
+	}
+
+	calls := forkCalls(stub)
+	if len(calls) != 1 {
+		t.Fatalf("session.fork calls = %d, want 1 (%v)", len(calls), stub.recorded())
+	}
+	if got, _ := calls[0].params["session_id"].(string); got != "s1" {
+		t.Errorf("session.fork session_id = %v, want s1", calls[0].params["session_id"])
+	}
+	if got, _ := calls[0].params["from_message_id"].(float64); got != 9 {
+		t.Errorf("session.fork from_message_id = %v, want 9", calls[0].params["from_message_id"])
+	}
+	if got, _ := calls[0].params["name"].(string); got != "myname" {
+		t.Errorf("session.fork name = %v, want myname", calls[0].params["name"])
+	}
+}
+
+// T2: a session with no messages (nil leaf_message_id) gives a clear
+// "no messages to fork" error and never calls session.fork.
+func TestCommandHandler_ForkNoLeaf(t *testing.T) {
+	stub := newGateCallStub(t)
+	stub.setResult("session.get", map[string]any{"id": "s1"})
+	h := newForkCommandHandler(t, stub, "s1")
+
+	res := h.executeSync(&SlashCommand{Name: "fork"})
+	if res == nil {
+		t.Fatal("executeSync(/fork) = nil result")
+	}
+	if !res.IsError {
+		t.Fatalf("/fork without a leaf must error; got %q", res.Output)
+	}
+	if res.Output != "no messages to fork" {
+		t.Errorf("/fork without a leaf output = %q, want %q", res.Output, "no messages to fork")
+	}
+	if len(forkCalls(stub)) != 0 {
+		t.Errorf("session.fork must not be called without a leaf; calls=%v", stub.recorded())
+	}
+}
+
+// T3: /help lists /fork, /help fork documents it (lowercase), and
+// autocomplete (sharedclient.BuiltinCommands / IsBuiltin) offers it.
+func TestCommandHandler_ForkHelpAndAutocomplete(t *testing.T) {
+	h := NewCommandHandler(nil)
+
+	general := h.executeSync(&SlashCommand{Name: "help"})
+	if !strings.Contains(general.Output, "/fork") {
+		t.Errorf("general help does not list /fork: %q", general.Output)
+	}
+
+	specific := h.executeSync(&SlashCommand{Name: "help", Args: []string{"fork"}})
+	if specific.IsError {
+		t.Fatalf("/help fork = error: %q", specific.Output)
+	}
+	if !strings.Contains(specific.Output, "usage: /fork") {
+		t.Errorf("/help fork output missing usage line: %q", specific.Output)
+	}
+	if strings.ToLower(specific.Output) != specific.Output {
+		t.Errorf("/help fork output is not lowercase (UI rule):\n%s", specific.Output)
+	}
+
+	found := false
+	for _, name := range sharedclient.BuiltinCommands() {
+		if name == "fork" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("/fork not registered in sharedclient.builtinCommands (autocomplete will not offer it)")
+	}
+	if !IsBuiltin("fork") {
+		t.Error("IsBuiltin(fork) = false, want true")
+	}
+}

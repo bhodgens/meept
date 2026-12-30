@@ -19,16 +19,6 @@ import (
 	"github.com/bhodgens/meept/internal/task"
 )
 
-// threadConvIDForResult returns the turn's resolved thread conversation
-// id for DispatchResult (02-routing/03 T3). Only populated when a thread
-// router is wired; empty otherwise (session id remains the key).
-func threadConvIDForResult(d *Dispatcher, sessionID, conversationID string) string {
-	if d == nil || d.threadRouter == nil {
-		return ""
-	}
-	return conversationID
-}
-
 // tryDraftContinuation intercepts refinement follow-ups before task
 // creation. Returns (result, true, nil) when the turn was consumed as a
 // draft refinement; (nil, false, nil) when normal routing must proceed.
@@ -93,9 +83,6 @@ func (d *Dispatcher) tryDraftContinuation(ctx context.Context, input, sessionID,
 		Response: fmt.Sprintf(
 			"Updated the plan draft for task %s (version %d) with your refinement: %s",
 			parked.ID, version, trimmed),
-	}
-	if d.threadRouter != nil {
-		result.ThreadConversationID = conversationID
 	}
 	if d.sessionTracker != nil {
 		d.sessionTracker.RecordIntent(sessionID, intent, intent.AgentType)

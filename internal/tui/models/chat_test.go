@@ -211,12 +211,6 @@ func (m *MockChatRPCClient) Call(method string, params any) (json.RawMessage, er
 		return nil, m.CallErr
 	}
 	switch method {
-	case "session.thread.list":
-		return json.RawMessage(`{"threads":[],"count":0}`), nil
-	case "session.thread.set_active":
-		return json.RawMessage(`{"success":true}`), nil
-	case "session.thread.new":
-		return json.RawMessage(`{"thread":{"id":"test-thread","topic_label":"test"}}`), nil
 	case "session.get":
 		if m.SessionGetResp != nil {
 			return m.SessionGetResp, nil

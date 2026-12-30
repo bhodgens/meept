@@ -7,7 +7,7 @@ import (
 )
 
 // recencyTime formats t as the fixed-width, lexically-sortable UTC
-// timestamp for the sessions/session_threads recency columns (and every
+// timestamp for the sessions recency columns (and every
 // other canonical fixed-width session column: created_at, last_activity,
 // last_user_message_at, designation_*). The single layout source of truth
 // is migrate.IsoTimeLayout (issue #173; GC1/C-A1) — this wrapper exists
@@ -33,8 +33,8 @@ func nowRecency() string {
 // the fixed-width padded shape writers emit AND legacy second-precision /
 // trimmed rows predating the padding backfill. migrate.ParseIsoTime accepts
 // all three generations (IsoTimeLayout, RFC3339, RFC3339Nano). Lenient by
-// design (returns the zero time on malformed input): thread rows keep the
-// pre-existing read posture where parse failures degrade to zero.
+// design (returns the zero time on malformed input): a malformed legacy row
+// degrades to zero instead of failing the read.
 func parseRecencyTime(s string) time.Time {
 	t, _ := migrate.ParseIsoTime(s) //nolint:errcheck // lenient legacy fallback; zero time is the documented degradation
 	return t

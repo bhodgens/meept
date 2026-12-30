@@ -1893,14 +1893,6 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/changes/journal", s.handleListJournal)
 	mux.HandleFunc("POST /api/v1/changes/journal/{id}/revert", s.handleRevertJournalEntry)
 
-	// Thread endpoints (thread-based context partitioning)
-	mux.HandleFunc("GET /api/v1/sessions/{id}/threads", s.handleThreadList)
-	mux.HandleFunc("POST /api/v1/sessions/{id}/threads", s.handleThreadCreate)
-	mux.HandleFunc("GET /api/v1/sessions/{id}/threads/active", s.handleThreadGetActive)
-	mux.HandleFunc("PUT /api/v1/sessions/{id}/threads/active", s.handleThreadSetActive)
-	mux.HandleFunc("GET /api/v1/sessions/{id}/threads/{threadID}", s.handleThreadGet)
-	mux.HandleFunc("DELETE /api/v1/sessions/{id}/threads/{threadID}", s.handleThreadDelete)
-
 	// Worker endpoints
 	mux.HandleFunc("GET /api/v1/workers", s.handleWorkerList)
 	mux.HandleFunc("GET /api/v1/workers/stats", s.handleWorkerStats)

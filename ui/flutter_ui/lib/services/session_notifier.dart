@@ -427,6 +427,34 @@ class SessionNotifier extends StateNotifier<SessionState> {
     }
   }
 
+  /// Fork a session at a persisted message (POST
+  /// /api/v1/sessions/{id}/fork).
+  ///
+  /// On success the new fork is appended to the local session list and
+  /// returned; on failure state.error carries the message and null is
+  /// returned so callers never navigate to a fork that was not created.
+  Future<Session?> forkSession(
+    String sessionId,
+    int fromMessageId, {
+    String? name,
+  }) async {
+    try {
+      final forked = await sdkClient.forkSession(
+        sessionId,
+        fromMessageId,
+        name: name,
+      );
+      state = state.copyWith(
+        sessions: [...state.sessions, forked],
+        error: null,
+      );
+      return forked;
+    } catch (e) {
+      state = state.copyWith(error: e.toString());
+      return null;
+    }
+  }
+
   /// Unarchive a session. Mutates local state to flip the flag and re-sorts.
   Future<void> unarchiveSession(String sessionId) async {
     try {

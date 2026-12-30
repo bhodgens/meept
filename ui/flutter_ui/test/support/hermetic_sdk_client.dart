@@ -44,7 +44,12 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:meept_client/meept_client.dart' as sdk;
 
 import 'package:meept_ui/models/api_models.dart'
-    show ReviewBreakdownRow, SearchResults, SearchScope, SemanticSearchResults;
+    show
+        ReviewBreakdownRow,
+        SearchResults,
+        SearchScope,
+        SemanticSearchResults,
+        Session;
 import 'package:meept_ui/models/collection.dart'
     show Collection, CollectionMember;
 import 'package:meept_ui/services/sdk_client.dart';
@@ -233,6 +238,17 @@ class HermeticSdkClient extends SdkApiClient {
   @override
   Future<Map<String, dynamic>> getAcpAgents() async =>
       const <String, dynamic>{};
+
+  @override
+  Future<Session> forkSession(
+    String sessionId,
+    int fromMessageId, {
+    String? name,
+  }) async => Session(
+    id: '',
+    title: '',
+    createdAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+  );
 
   @override
   Future<Map<String, dynamic>> getAcpPermissions() async =>

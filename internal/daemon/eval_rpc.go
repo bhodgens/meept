@@ -26,8 +26,8 @@ func evalHomeDir() string {
 // registerEvalRPCHandlers registers eval.run / eval.show / eval.list
 // directly on the RPC server, sharing one DiskStore with the HTTP
 // /api/v1/eval/* routes (see http.EvalHandler). Direct registration, no
-// bus proxy. Lives in the daemon package to avoid an import cycle, same as
-// registerThreadRPCHandlers.
+// bus proxy. Lives in the daemon package to avoid an import cycle, same
+// as the other direct-registration helpers.
 func registerEvalRPCHandlers(server *rpc.Server, h *http.EvalHandler) {
 	if server == nil || h == nil {
 		return
