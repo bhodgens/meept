@@ -21,8 +21,6 @@ import 'package:meept_ui/features/home/tools_dropdown.dart'
 import 'package:meept_ui/features/home/widgets/context_drawer.dart';
 import 'package:meept_ui/features/home/widgets/gui_rail.dart'
     show kRailContainerKey, kRailWidthCompact, kRailWidthExpanded;
-import 'package:meept_ui/features/home/widgets/gui_topbar.dart'
-    show kBreadcrumbSessionMaxChars;
 import 'package:meept_ui/features/home/widgets/help_dialog.dart' show kHelpRows;
 import 'package:meept_ui/features/overwatch/overwatch_models.dart';
 import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
@@ -308,18 +306,17 @@ void main() {
   // Top bar + footer
   // -------------------------------------------------------------------------
   group('top bar and footer', () {
-    testWidgets('breadcrumb reads section / lowercase session title and '
-        'ellipsises long titles at the pinned cap', (tester) async {
+    testWidgets('breadcrumb reads section / active project name lowercase', (
+      tester,
+    ) async {
       final (_, container) = await pumpOffline(
         tester,
         initialLocation: '/',
         bodyBuilder: (_) => const SizedBox.shrink(),
       );
-      container.read(activeSessionProvider.notifier).state = Session(
-        id: 's-long',
-        title:
-            'A VERY LONG SESSION TITLE THAT MUST BE TRUNCATED BY THE TOP BAR',
-        createdAt: DateTime.utc(2026, 12, 1),
+      container.read(activeProjectProvider.notifier).state = const Project(
+        id: 'p-long',
+        name: 'A VERY LONG PROJECT NAME',
       );
       await tester.pump();
 
@@ -330,13 +327,12 @@ void main() {
           )
           .map((t) => t.data ?? '')
           .join();
-      expect(text.startsWith('sessions / '), isTrue);
+      expect(text.startsWith('sessions/'), isTrue);
       expect(text, text.toLowerCase());
-      expect(text.endsWith('…'), isTrue);
       expect(
-        text.length,
-        'sessions / '.length + kBreadcrumbSessionMaxChars,
-        reason: 'truncated to the pinned max chars with one real ellipsis',
+        text,
+        contains('a very long project name'),
+        reason: 'the top-bar project selector names the active project',
       );
     });
 

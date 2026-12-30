@@ -194,6 +194,9 @@ class _PlansTopbar extends ConsumerWidget {
                   onSelected: (id) {
                     if (id == selected) return;
                     ref.read(selectedProjectIdProvider.notifier).state = id;
+                    // One app-wide project context: keep the shell top bar
+                    // selector in sync with this surface's dropdown.
+                    unawaited(_adoptActiveProject(ref, id));
                     // Selection + phase collapse reset on a project switch
                     // (mockup interaction), and state change re-renders
                     // table + chart + totals through the providers.
@@ -299,6 +302,23 @@ class _PlansTopbar extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// Mirror a Plans-dropdown pick into the app-wide active project so the
+  /// shell top-bar selector, tasks scope, and session column stay in sync.
+  static Future<void> _adoptActiveProject(WidgetRef ref, String id) async {
+    try {
+      final projects = await ref.read(projectsListProvider.future);
+      for (final project in projects) {
+        if (project.id == id) {
+          ref.read(activeProjectProvider.notifier).state = project;
+          return;
+        }
+      }
+    } catch (_) {
+      // The plans surface already applied selectedProjectIdProvider; a
+      // catalog miss must not undo the local dropdown selection.
+    }
   }
 
   /// After a filter change the selection may point at a hidden plan; move

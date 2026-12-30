@@ -32,7 +32,8 @@ import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/router.dart';
 import 'package:meept_ui/features/home/widgets/session_column.dart';
-import 'package:meept_ui/providers/providers.dart' show sessionProvider;
+import 'package:meept_ui/providers/providers.dart'
+    show sessionProvider, activeProjectProvider;
 
 import 'pump_app.dart';
 import 'stub_daemon.dart';
@@ -124,6 +125,20 @@ void main() {
       daemon = await StubDaemon.start();
       addTearDown(() async => daemon.dispose());
       daemon.enqueueSessionList(twoProjects());
+      daemon.enqueueProjectList([
+        {
+          'id': 'proj-alpha',
+          'name': 'alpha',
+          'local_path': '/repo/alpha',
+          'status': 'active',
+        },
+        {
+          'id': 'proj-beta',
+          'name': 'beta',
+          'local_path': '/repo/beta',
+          'status': 'active',
+        },
+      ]);
     });
 
     testWidgets('TestSessionColumnProjectGroups: two projects render two '
@@ -145,6 +160,65 @@ void main() {
       expect(find.byKey(k('session-row-sess-beta')), findsOneWidget);
       expect(find.byKey(k('session-row-sess-beta-2')), findsOneWidget);
     });
+
+    testWidgets(
+      'TestTopbarProjectPickerSelectsProjectNameInSessionList: picking a '
+      'project in the top bar selects the matching project group',
+      (tester) async {
+        await pumpSessions(tester, daemon);
+
+        expect(find.byKey(k('topbar-project-picker')), findsOneWidget);
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(k('topbar-project-picker')));
+          await tester.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        });
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(
+          find.byKey(k('project-picker-search')),
+          findsOneWidget,
+          reason: 'the project dropdown opens with a typeahead search field',
+        );
+        await tester.enterText(find.byKey(k('project-picker-search')), 'beta');
+        await tester.pump();
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(k('project-option-proj-beta')));
+          await tester.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await tester.pumpAndSettle();
+
+        expect(container.read(activeProjectProvider)?.id, 'proj-beta');
+        final header = tester.widget<Container>(
+          find.byKey(k('session-group-beta')),
+        );
+        final decoration = header.decoration as BoxDecoration?;
+        expect(
+          decoration?.color,
+          isNot(Colors.transparent),
+          reason:
+              'the selected project name is highlighted in the session list',
+        );
+      },
+    );
+
+    testWidgets(
+      'TestSessionGroupNameSelectsProject: tapping a project group name '
+      'sets the shared project context',
+      (tester) async {
+        await pumpSessions(tester, daemon);
+
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(k('session-group-beta-project-select')));
+          await tester.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        });
+        await tester.pump();
+
+        expect(container.read(activeProjectProvider)?.id, 'proj-beta');
+      },
+    );
 
     testWidgets('TestSessionColumnSelectionUpdatesHeader: selecting a session '
         'rewrites the top bar breadcrumb', (tester) async {
@@ -184,8 +258,8 @@ void main() {
           .join();
       expect(
         after,
-        contains('rail shell work'),
-        reason: 'the breadcrumb names the selected session',
+        contains('beta'),
+        reason: 'the project context follows the selected session project',
       );
       expect(
         after,

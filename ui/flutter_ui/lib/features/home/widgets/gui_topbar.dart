@@ -6,6 +6,7 @@ import '../../../models/api_models.dart' show Session;
 import '../../../providers/providers.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
+import 'project_picker.dart';
 
 /// GUI-C2: frozen top bar height.
 const double kTopBarHeight = 48;
@@ -117,22 +118,35 @@ class GuiTopBar extends ConsumerWidget {
           // The top bar starts at the breadcrumb, exactly like the mockup's
           // `.topbar`.
           Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              // The crumb handle wraps the label rather than sitting on the
-              // Text: the gate reads the crumb's text through a Text
-              // descendant, and a keyed Text has none.
-              child: Container(
-                key: const ValueKey('topbar-breadcrumb'),
-                child: Text(
-                  _breadcrumb(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: palette.textMuted,
-                    fontSize: 11,
+            // The breadcrumb is the section label plus the app-wide project
+            // selector: `section / [project dropdown]`. The session title
+            // stays in ChatView's own header; the top bar owns the shared
+            // project context.
+            child: Container(
+              key: const ValueKey('topbar-breadcrumb'),
+              child: Row(
+                children: [
+                  Text(
+                    _sectionLabel(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: palette.textMuted,
+                      fontSize: 11,
+                    ),
                   ),
-                ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      '/',
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: palette.textMuted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                  const Flexible(child: ProjectPicker()),
+                ],
               ),
             ),
           ),
@@ -167,20 +181,11 @@ class GuiTopBar extends ConsumerWidget {
     );
   }
 
-  /// `section / session-name`. The session half is trimmed to
-  /// [kBreadcrumbSessionMaxChars] with a real ellipsis so the truncation is
-  /// visible and the bar layout never depends on the title length.
-  String _breadcrumb() {
+  /// The section label (or the shell-embedded route override).
+  String _sectionLabel() {
     final override = breadcrumbLabel;
     if (override != null && override.isNotEmpty) return override;
-    final label = kSectionLabels[section]!;
-    final title = session?.title.trim() ?? '';
-    if (title.isEmpty) return label;
-    final lowered = title.toLowerCase();
-    if (lowered.length <= kBreadcrumbSessionMaxChars) {
-      return '$label / $lowered';
-    }
-    return '$label / ${lowered.substring(0, kBreadcrumbSessionMaxChars - 1)}…';
+    return kSectionLabels[section]!;
   }
 }
 

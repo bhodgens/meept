@@ -144,14 +144,68 @@ final activeAgentProvider = StateProvider<Agent?>((ref) => null);
 // Active project state.
 final activeProjectProvider = StateProvider<Project?>((ref) => null);
 
+/// All projects for the app-wide project picker: ONE list fetch.
+///
+/// Kept separate from [resolveActiveProjectProvider] so the picker can offer
+/// every project (not only the active one, and not only the first row). The
+/// error state is preserved for the picker's "projects unavailable" branch.
+final projectsListProvider = FutureProvider.autoDispose<List<Project>>((
+  ref,
+) async {
+  final client = ref.watch(sdkClientProvider);
+  try {
+    final rawProjects = await client.listProjects();
+    return rawProjects
+        .map(Project.fromJson)
+        .where((p) => p.id.isNotEmpty)
+        .toList(growable: false);
+  } catch (e) {
+    debugPrint('[warn] projectsListProvider: $e');
+    return const <Project>[];
+  }
+});
+
+/// Normalise a project path for session→project matching. Mirrors the
+/// session column's grouping normalisation (trailing slash, case).
+String normaliseProjectMatchPath(String path) {
+  var n = path.trim();
+  while (n.length > 1 && n.endsWith('/')) {
+    n = n.substring(0, n.length - 1);
+  }
+  return n.toLowerCase();
+}
+
+/// Resolve the project bound to [session] from [projects], matching the
+/// session's project id first, then its normalised project path. Returns null
+/// when the session is unbound or its project is not in the catalog.
+Project? matchProjectForSession(Session? session, List<Project> projects) {
+  if (session == null) return null;
+  final id = session.projectId ?? '';
+  if (id.isNotEmpty) {
+    for (final p in projects) {
+      if (p.id == id) return p;
+    }
+  }
+  final path = normaliseProjectMatchPath(
+    session.projectPath ?? session.detectionContext?.cwd ?? '',
+  );
+  if (path.isNotEmpty) {
+    for (final p in projects) {
+      if (p.localPath.isNotEmpty &&
+          normaliseProjectMatchPath(p.localPath) == path) {
+        return p;
+      }
+    }
+  }
+  return null;
+}
+
 // Resolves the active project
 final resolveActiveProjectProvider = FutureProvider<Project?>((ref) async {
   final explicit = ref.watch(activeProjectProvider);
   if (explicit != null) return explicit;
-  final client = ref.watch(sdkClientProvider);
   try {
-    final rawProjects = await client.listProjects();
-    final projects = rawProjects.map(Project.fromJson).toList();
+    final projects = await ref.watch(projectsListProvider.future);
     final active = projects.where((p) => p.status == 'active').toList();
     return active.isEmpty ? null : active.first;
   } catch (e) {

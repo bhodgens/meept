@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/gui_section.dart';
 import '../../core/router.dart';
 import '../../core/shortcuts.dart';
+import '../../models/api_models.dart' show Session;
 import '../../providers/automation_provider.dart' show automationProvider;
 import '../../providers/providers.dart';
 import '../../providers/status_message_provider.dart';
@@ -223,12 +224,31 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     super.dispose();
   }
 
+  /// When the active session changes (session-pane pick, keyboard selection,
+  /// restore), adopt that session's bound project as the app-wide project
+  /// context. The top-bar dropdown is the other writer of the same provider.
+  Future<void> _adoptProjectForSession(Session session) async {
+    try {
+      final projects = await ref.read(projectsListProvider.future);
+      final match = matchProjectForSession(session, projects);
+      if (match == null || !mounted) return;
+      if (ref.read(activeProjectProvider)?.id == match.id) return;
+      ref.read(activeProjectProvider.notifier).state = match;
+    } catch (e) {
+      debugPrint('[warn] active project sync from session failed: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // Reconnect handling: refresh sessions/tasks/agents on every successful
     // connection so the shell reflects daemon state without a restart.
     ref.listen<bool>(connectionStateProvider, (prev, connected) {
       if (connected) unawaited(_onConnected());
+    });
+    ref.listen<Session?>(activeSessionProvider, (previous, next) {
+      if (next == null || next.id == previous?.id) return;
+      unawaited(_adoptProjectForSession(next));
     });
 
     final palette = CyberpunkColors.active;

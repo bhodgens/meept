@@ -601,6 +601,69 @@ String normaliseProjectPath(String p) {
   return n.toLowerCase();
 }
 
+/// Resolve the registered [Project] behind a session-column group.
+///
+/// Group keys are the project id when known, else `path:<normalised path>`,
+/// else `''` for sessions with no project info. Match the catalog by id first,
+/// then by normalised path, then by any session's bound project/path. Returns
+/// null for synthetic path groups with no registered project.
+Project? projectForSessionGroup(
+  SessionProjectGroup group,
+  List<Project> projects,
+  Project? activeProject,
+) {
+  if (group.kind != SessionGroupKind.project) return null;
+  final key = group.projectKey;
+  if (key.isNotEmpty && !key.startsWith('path:')) {
+    for (final p in projects) {
+      if (p.id == key) return p;
+    }
+    if (activeProject != null && activeProject.id == key) {
+      return activeProject;
+    }
+  }
+  if (key.startsWith('path:')) {
+    final want = normaliseProjectPath(key.substring(5));
+    if (activeProject != null &&
+        activeProject.localPath.isNotEmpty &&
+        normaliseProjectPath(activeProject.localPath) == want) {
+      return activeProject;
+    }
+    for (final p in projects) {
+      if (p.localPath.isNotEmpty && normaliseProjectPath(p.localPath) == want) {
+        return p;
+      }
+    }
+    return null;
+  }
+  for (final s in group.sessions) {
+    final pid = s.projectId ?? '';
+    if (pid.isNotEmpty) {
+      if (activeProject != null && activeProject.id == pid) {
+        return activeProject;
+      }
+      for (final p in projects) {
+        if (p.id == pid) return p;
+      }
+    }
+    final path = normaliseProjectPath(
+      s.projectPath ?? s.detectionContext?.cwd ?? '',
+    );
+    if (path.isEmpty) continue;
+    if (activeProject != null &&
+        activeProject.localPath.isNotEmpty &&
+        normaliseProjectPath(activeProject.localPath) == path) {
+      return activeProject;
+    }
+    for (final p in projects) {
+      if (p.localPath.isNotEmpty && normaliseProjectPath(p.localPath) == path) {
+        return p;
+      }
+    }
+  }
+  return null;
+}
+
 String _pathOf(Session s) {
   final p = s.projectPath ?? s.detectionContext?.cwd ?? '';
   return p;
@@ -2271,6 +2334,8 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
             keyName: keyName,
             collapsed: isCollapsed,
             runStates: runStates,
+            onSelectGroup: (selected) =>
+                unawaited(_selectProjectGroup(ref, selected)),
           ),
         ),
       );
@@ -2345,6 +2410,27 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     );
   }
 
+  /// Select a project from the session list: resolve the group against the
+  /// active project or the project catalog, then write the shared context.
+  Future<void> _selectProjectGroup(
+    WidgetRef ref,
+    SessionProjectGroup group,
+  ) async {
+    final active = ref.read(activeProjectProvider);
+    var project = projectForSessionGroup(group, const [], active);
+    if (project == null) {
+      try {
+        final projects = await ref.read(projectsListProvider.future);
+        project = projectForSessionGroup(group, projects, active);
+      } catch (_) {
+        return;
+      }
+    }
+    if (project == null || !mounted) return;
+    if (ref.read(activeProjectProvider)?.id == project.id) return;
+    ref.read(activeProjectProvider.notifier).state = project;
+  }
+
   /// Group header, hierarchy rework (2026-12-26): `+/-` collapse toggle,
   /// project name, aggregate badge row when collapsed (review/running/error,
   /// the rows' own badge language), session count, and an `i` info button
@@ -2357,19 +2443,14 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     required String keyName,
     required bool collapsed,
     required Map<String, SessionRunStatus> runStates,
+    required ValueChanged<SessionProjectGroup> onSelectGroup,
   }) {
-    // Project identity for the info dialog: resolve lazily from the group's
-    // own sessions (a project-id group's first session carries projectId +
-    // projectPath) plus the active project; no extra GET is fired from the
-    // header build. The dialog renders the group's real path/id from session
-    // data; a Project row is matched when one is already in state.
+    // Project identity for the info dialog and project selection: resolve
+    // from the active project (or the catalog when already loaded), so the
+    // header can highlight the active project and click-select it.
     final activeProject = ref.watch(activeProjectProvider);
-    Project? project;
-    if (group.projectKey.isNotEmpty &&
-        !group.projectKey.startsWith('path:') &&
-        activeProject?.id == group.projectKey) {
-      project = activeProject;
-    }
+    final project = projectForSessionGroup(group, const [], activeProject);
+    final selectedProject = project != null && activeProject?.id == project.id;
     final badges = collapsed
         ? groupAggregateBadges(
             runStates: [
@@ -2395,6 +2476,9 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
 
     return Container(
       key: ValueKey(keyName),
+      decoration: BoxDecoration(
+        color: selectedProject ? palette.surfaceAlt : Colors.transparent,
+      ),
       padding: const EdgeInsets.fromLTRB(8, 8, 4, 4),
       child: Row(
         children: [
@@ -2430,14 +2514,33 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           ),
           const SizedBox(width: 4),
           Expanded(
-            child: Text(
-              group.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                letterSpacing: 0.6,
-                color: palette.textMuted,
+            child: Semantics(
+              button: group.kind == SessionGroupKind.project,
+              selected: selectedProject,
+              label: 'select project ${group.label}',
+              child: InkWell(
+                key: ValueKey('$keyName-project-select'),
+                onTap: group.kind == SessionGroupKind.project
+                    ? () => onSelectGroup(group)
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    group.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      letterSpacing: 0.6,
+                      color: selectedProject
+                          ? palette.textPrimary
+                          : palette.textMuted,
+                      fontWeight: selectedProject
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
