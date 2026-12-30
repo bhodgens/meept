@@ -5,8 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/client_config_parse.dart';
 import '../services/sdk_client.dart';
 import '../services/storage_service.dart';
-import '../theme/app_palette.dart';
-import '../theme/colors.dart';
 import '../theme/palette_provider.dart';
 import 'providers.dart';
 
@@ -251,9 +249,12 @@ class ClientConfigNotifier extends StateNotifier<ClientConfigState> {
             .setUseDeviceTimeForQuota(value == 'local');
       case 'rendering.ui_theme':
         final name = value is String && value.isNotEmpty ? value : 'meept';
-        final palette = AppPalette.forName(name);
-        CyberpunkColors.setActive(palette);
-        _ref.read(themeNameProvider.notifier).state = palette.name;
+        // One write: the observable static layer AND the provider the theme
+        // watches, so no element can be left on the previous variant.
+        final palette = activatePaletteName(
+          name,
+          setThemeName: (n) => _ref.read(themeNameProvider.notifier).state = n,
+        );
         unawaited(StorageService.instance.setUiTheme(palette.name));
       case 'chat.verbosity':
         final level = switch (value) {
