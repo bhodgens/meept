@@ -1100,7 +1100,6 @@ func DefaultConfig() *Config {
 			BranchSummaryThreshold:       3,
 			RestoreMessageLimit:          0,
 			BranchesEnabled:              false, // Deprecated: use threads instead
-			ThreadsEnabled:               true,
 			SQLiteBusyTimeoutMs:          5000,
 			SummaryPromptTruncationLimit: 8000,
 			// Auto-project minting is OPT-IN until proven (project-model

@@ -545,10 +545,6 @@ type SessionConfig struct {
 	// branching must opt in by setting this to true.
 	BranchesEnabled bool `json:"branches_enabled" toml:"branches_enabled"`
 
-	// ThreadsEnabled controls whether the thread feature is available.
-	// Default true (threads replace branches).
-	ThreadsEnabled bool `json:"threads_enabled" toml:"threads_enabled"`
-
 	// SQLiteBusyTimeoutMs is the busy timeout (in milliseconds) for the SQLite
 	// session store's _busy_timeout PRAGMA. Default 5000.
 	SQLiteBusyTimeoutMs int `json:"sqlite_busy_timeout_ms" toml:"sqlite_busy_timeout_ms"`

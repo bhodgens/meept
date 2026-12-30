@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/config"
@@ -30,6 +31,8 @@ import (
 	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/internal/task"
 )
+
+func defaultTestTimeout() time.Duration { return 30 * time.Second }
 
 // chatTestSpec is the local chat agent spec (first-class roster member —
 // the pins need both agent kinds present to prove routing is kind-agnostic).

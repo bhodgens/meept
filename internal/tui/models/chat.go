@@ -1837,14 +1837,12 @@ func (m *ChatModel) Update(msg tea.Msg) tea.Cmd {
 		return nil
 
 	case AgentLifecycleMsg:
-		// The loop publishes lifecycle under its OWN conversation id, which
-		// the thread router has already rewritten to a thread-scoped id
-		// (internal/agent/thread_router.go:140-151 ->
-		// Session.GetOrCreateThread mints "<session conv id>-thread-<topic>-<n>"
-		//; internal/agent/loop.go:2785 publishes that value verbatim). So the
+		// The loop publishes lifecycle under its OWN conversation id
+		// (internal/agent/loop.go:2785 publishes that value verbatim). So the
 		// payload NEVER equals the session conv id this model holds and exact
 		// matching kept agentActive false forever — the bug that made ctrl+s
-		// steering unreachable (tui-steer-01).
+		// steering unreachable (tui-steer-01). (Historically the router also
+		// re-keyed it to a thread-scoped id; that subsystem was removed.)
 		//
 		// The stable key is the SESSION CONVERSATION PREFIX that both forms
 		// share: agentStartedFor reports whether msg.ConversationID belongs to
@@ -3990,21 +3988,17 @@ func (m *ChatModel) GetMessages() []ChatMessage {
 //
 // The daemon resolves a turn's conversation id BEFORE the loop runs
 // (internal/agent/handler.go:759-769): a chat.submit carrying session_id
-// resolves to the session's OWN conversation id, and only then does the
-// thread router re-key it for the LLM continuity lane
-// (internal/agent/dispatcher.go:2915-2926 ->
-// internal/agent/thread_router.go:140-151). Session.GetOrCreateThread mints a
-// thread id as "<session conv id>-thread-<topic>-<n>"
-// (internal/session/session.go:163), so the id the loop publishes
-// (internal/agent/loop.go:2785) is that suffixed form — never equal to the
-// session conv id the model holds.
+// resolves to the session's OWN conversation id, so the id the loop
+// publishes (internal/agent/loop.go:2785) is that value. (The removed
+// thread subsystem could once re-key it to a "<conv id>-thread-<topic>-<n>"
+// form; the prefix check below still tolerates such legacy ids.)
 //
 // Comparing the SESSION CONVERSATION PREFIX is the stable key: it matches
-// both the bare session conv and any of its thread-scoped forms, and
-// rejects a different session's loop. Exact equality matches neither the
-// thread-scoped form (so ctrl+s steering was dead, tui-steer-01) nor nothing
-// at all (so a background agent in session A armed session B and the user's
-// first message in B was queued as a steer into A).
+// both the bare session conv and any legacy suffixed form, and rejects a
+// different session's loop. Exact equality matches neither a suffixed form
+// (so ctrl+s steering was dead, tui-steer-01) nor nothing at all (so a
+// background agent in session A armed session B and the user's first
+// message in B was queued as a steer into A).
 func (m *ChatModel) agentStartedFor(conversationID string) bool {
 	if conversationID == "" {
 		// Loop-wide/unspecified id: cannot prove it is another session.

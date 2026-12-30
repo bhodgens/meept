@@ -36,7 +36,7 @@ func NewBranchManager(store Store, summarizer BranchSummarizer, cfg config.Sessi
 		cfg.BranchSummaryThreshold = 5
 	}
 	if !cfg.BranchesEnabled {
-		logger.Info("branches disabled: branch navigation is unavailable (threads are the recommended replacement)")
+		logger.Info("branches disabled: branch navigation is unavailable (use session fork instead)")
 	}
 	return &BranchManager{
 		store:      store,

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/bhodgens/meept/internal/llm"
-	"github.com/bhodgens/meept/internal/session"
 )
 
 // ArmTurnDifficulty arms THIS turn's classified routing difficulty
@@ -74,21 +73,22 @@ func (l *AgentLoop) consumeQueueAliases() []string {
 // conversation key and a steer addressed by the session's PRIMARY
 // session-... id 404'd (rig runs 3-7, "queue not found").
 //
-// Resolution mirrors the loop's other session lookups
-// (session.ResolveThreadConversationID): the conversation id may be the
-// session's OWN conversation id, its PRIMARY id, or a thread-scoped id.
-// The derived keys are every stored identity that differs from the
-// registration key -- session.ID and session.ConversationID -- so the SAME
-// QueueEntry is addressable by any shape the surfaces accept. Read-only
-// store reads; a nil store, an unresolvable session, or an empty key arms
-// nothing (byte-identical behavior). Runs on the turn goroutine at
-// registration time only.
+// Resolution mirrors the loop's other session lookups (GetByConversationID
+// then Get): the conversation id may be the session's OWN conversation id
+// or its PRIMARY id. The derived keys are every stored identity that
+// differs from the registration key -- session.ID and
+// session.ConversationID -- so the SAME QueueEntry is addressable by any
+// shape the surfaces accept. Read-only store reads; a nil store, an
+// unresolvable session, or an empty key arms nothing (byte-identical
+// behavior). Runs on the turn goroutine at registration time only.
 func (l *AgentLoop) deriveSessionQueueAliases(conversationID string) []string {
 	if conversationID == "" || l.sessionStore == nil {
 		return nil
 	}
-	sess := session.ResolveThreadConversationID(conversationID,
-		l.sessionStore.GetByConversationID, l.sessionStore.Get)
+	sess := l.sessionStore.GetByConversationID(conversationID)
+	if sess == nil {
+		sess = l.sessionStore.Get(conversationID)
+	}
 	if sess == nil {
 		return nil
 	}

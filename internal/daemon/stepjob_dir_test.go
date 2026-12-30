@@ -113,41 +113,9 @@ func TestStepJobDirBinding_FallbackBindsSessionDir(t *testing.T) {
 	}
 }
 
-// TestStepJobDirBinding_ThreadScopedPayloadHintResolves pins the
-// payload-hint thread unwrap: the payload session hint may be a
-// THREAD-scoped conversation id ("<base>-thread-<topic>-<n>"); the
-// fallback resolution must unwrap it to the owning session (the
-// LinkedSessions chain already does; the payload-hint path does not).
-func TestStepJobDirBinding_ThreadScopedPayloadHintResolves(t *testing.T) {
-	p, _, ss, ts := dirGateProcessor(t)
-
-	sess, err := ss.Create("step-dir-thread")
-	if err != nil {
-		t.Fatalf("create session: %v", err)
-	}
-	sess.ProjectPath = "/user/thread-project"
-	// Task linked to the BASE conversation id; the payload hint carries
-	// the THREAD-scoped form (the thread router's live output shape).
-	seedTestTask(t, ts, "task-dir-gate", []string{sess.ConversationID})
-	threadHint := sess.ConversationID + "-thread-work-0001"
-
-	var seenDir string
-	var observed bool
-	p.turnContextObserver = func(ctx context.Context) {
-		seenDir = tools.WorkingDirFromContext(ctx)
-		observed = true
-	}
-
-	job := dirGateStepJob(t, threadHint)
-	_, runErr := p.Process(context.Background(), job)
-	if !observed {
-		t.Fatalf("loop boundary never reached (run error: %v)", runErr)
-	}
-	if seenDir != sess.ProjectPath {
-		t.Errorf("thread-scoped payload hint resolved dir = %q, want %q: the payload-hint fallback does not unwrap thread ids (R4/A4)",
-			seenDir, sess.ProjectPath)
-	}
-}
+// TestStepJobDirBinding_ThreadScopedPayloadHintResolves was deleted with the
+// thread subsystem: a thread-scoped payload hint no longer resolves to any
+// session.
 
 // TestStepJobDirBinding_NoDirAnywhereRefusesActionably pins the refusal
 // path: when NOTHING resolves a dir (no session binding, no link), the

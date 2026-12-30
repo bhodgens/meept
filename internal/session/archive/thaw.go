@@ -20,7 +20,7 @@ import (
 //  1. Read the whole archive aggregate (explicit columns).
 //  2. In ONE hot transaction: insert the session row, insert messages
 //     assigning fresh hot message ids, build the old->new id map, insert
-//     tool calls/vectors/threads/designation history/projection cache/edges
+//     tool calls/vectors/designation history/projection cache/edges
 //     with the mapped ids, rewrite parent_id/leaf_message_id, update the
 //     ledger row to state=thawing with the id map JSON, verify counts, commit.
 //  3. Delete the session's rows from the archive file (one archive tx).
@@ -185,7 +185,6 @@ type archivedAggregate struct {
 	messages     []archivedMessage
 	toolCalls    []archivedToolCall
 	vectors      []archivedVector
-	threads      [][]any
 	designations [][]any
 	projections  [][]any
 	edges        [][]any
@@ -200,10 +199,6 @@ var messageInsertCols = []string{
 
 var toolCallInsertCols = []string{
 	"message_id", "tool_name", "tool_call_id", "arguments", "result", "seq", "trace_id", "span_id",
-}
-
-var threadInsertCols = []string{
-	"id", "session_id", "topic_label", "conversation_id", "created_at", "last_activity", "summary", "is_active",
 }
 
 var designationInsertCols = []string{
@@ -376,11 +371,7 @@ func readArchivedAggregate(ctx context.Context, path, sessionID string) (*archiv
 		}
 	}
 
-	// Side tables (threads, designation_history, projection cache, edges).
-	agg.threads, err = readSideTableRows(ctx, db, "session_threads", threadInsertCols, `"session_id" = ?`, sessionID)
-	if err != nil {
-		return nil, err
-	}
+	// Side tables (designation_history, projection cache, edges).
 	agg.designations, err = readSideTableRows(ctx, db, "designation_history", designationInsertCols, `"session_id" = ?`, sessionID)
 	if err != nil {
 		return nil, err
@@ -577,11 +568,6 @@ func (s *ArchivedStore) copyAggregateIntoHot(ctx context.Context, sessionID, arc
 	}
 
 	// Side tables.
-	for _, row := range agg.threads {
-		if _, err := insertRowAny(ctx, tx, "session_threads", threadInsertCols, row); err != nil {
-			return fmt.Errorf("archive: thaw insert thread: %w", err)
-		}
-	}
 	for _, row := range agg.designations {
 		if _, err := insertRowAny(ctx, tx, "designation_history", designationInsertCols, row); err != nil {
 			return fmt.Errorf("archive: thaw insert designation history: %w", err)
@@ -607,7 +593,6 @@ func (s *ArchivedStore) copyAggregateIntoHot(ctx context.Context, sessionID, arc
 		{"session_messages", `"session_id" = ?`, len(agg.messages)},
 		{"session_tool_calls", `"message_id" IN (SELECT "id" FROM "session_messages" WHERE "session_id" = ?)`, len(agg.toolCalls)},
 		{"session_message_vectors", `"message_id" IN (SELECT "id" FROM "session_messages" WHERE "session_id" = ?)`, len(agg.vectors)},
-		{"session_threads", `"session_id" = ?`, len(agg.threads)},
 		{"designation_history", `"session_id" = ?`, len(agg.designations)},
 		{"session_projection_cache", `"session_id" = ?`, len(agg.projections)},
 		{"session_message_edges", `"session_id" = ?`, len(agg.edges)},

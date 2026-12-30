@@ -502,15 +502,14 @@ func (p *AgentJobProcessor) resolveStepWorkingDirFor(job *queue.Job, stepID, ses
 	}
 	// Payload-hinted origin session: the step job payload carries the
 	// session provenance (audit R4) resolved at schedule time. Look it up
-	// by primary ID and conversation ID (LinkedSessions may hold either
+	// by conversation ID and primary ID (LinkedSessions may hold either
 	// form -- same dual lookup as resolveStepWorkingDir's link chain).
-	// Thread-scoped hints ("conv-...-thread-<topic>-<n>", the thread
-	// router's live output shape) unwrap back to the owning session the
-	// same way the LinkedSessions chain does (usability 02-routing/04
-	// T3, R4/A4 -- the payload-hint path used to miss them).
 	if sessionID != "" && p.sessionStore != nil {
-		if sess := session.ResolveThreadConversationID(sessionID,
-			p.sessionStore.GetByConversationID, p.sessionStore.Get); sess != nil {
+		sess := p.sessionStore.GetByConversationID(sessionID)
+		if sess == nil {
+			sess = p.sessionStore.Get(sessionID)
+		}
+		if sess != nil {
 			if wd, _ := session.ResolveWorkingDir(sess); wd != "" {
 				return wd
 			}
@@ -547,13 +546,11 @@ func (p *AgentJobProcessor) resolveStepWorkingDir(job *queue.Job) string {
 				// path, which keys on conversation. Try both lookups
 				// (meept-bench: project.set bound the worktree to the
 				// session, but Get() missed it and step jobs ran in the
-				// daemon's cwd). ResolveThreadConversationID additionally
-				// unwraps thread-scoped conv ids ("conv-…-thread-…") back to
-				// the owning session: the thread router used to hand those
-				// to task links, and a plain dual lookup missed them
-				// (task-state-04 e2e).
-				sess := session.ResolveThreadConversationID(sessID,
-					p.sessionStore.GetByConversationID, p.sessionStore.Get)
+				// daemon's cwd).
+				sess := p.sessionStore.GetByConversationID(sessID)
+				if sess == nil {
+					sess = p.sessionStore.Get(sessID)
+				}
 				if sess == nil {
 					continue
 				}
@@ -884,8 +881,10 @@ func (p *AgentJobProcessor) Process(ctx context.Context, job *queue.Job) (any, e
 			stepConvID := fmt.Sprintf("step-%s-%s", stepPayload.TaskID, stepPayload.StepID)
 			if scoped := agent.NewAgentLoop(stepConvID, wd, agentLoop.ConfigSnapshot()...); scoped != nil {
 				if p.sessionStore != nil && stepPayload.SessionID != "" {
-					sess := session.ResolveThreadConversationID(stepPayload.SessionID,
-						p.sessionStore.GetByConversationID, p.sessionStore.Get)
+					sess := p.sessionStore.GetByConversationID(stepPayload.SessionID)
+					if sess == nil {
+						sess = p.sessionStore.Get(stepPayload.SessionID)
+					}
 					if sess != nil {
 						scoped.SetProjectID(sess.ProjectID)
 						scoped.SetScopeUserID(sess.OwnerID)

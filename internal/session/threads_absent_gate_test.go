@@ -74,12 +74,14 @@ func TestSessionJSONNoThreadFields(t *testing.T) {
 	sess := &Session{ID: "session-threads-gate", Name: "threads-gate"}
 
 	// Populate the legacy fields through reflection when they still exist so
-	// omitempty cannot hide them from the JSON assertion.
+	// omitempty cannot hide them from the JSON assertion. Type-agnostic (no
+	// direct *Thread reference) so this gate compiles both before and after
+	// the fields are removed.
 	rv := reflect.ValueOf(sess).Elem()
-	if f := rv.FieldByName("Threads"); f.IsValid() && f.CanSet() && f.Type() == reflect.TypeOf(map[string]*Thread(nil)) {
-		f.Set(reflect.ValueOf(map[string]*Thread{"thread-gate": {ID: "thread-gate"}}))
+	if f := rv.FieldByName("Threads"); f.IsValid() && f.CanSet() && f.Kind() == reflect.Map {
+		f.Set(reflect.MakeMap(f.Type()))
 	}
-	if f := rv.FieldByName("ActiveThreadID"); f.IsValid() && f.CanSet() && f.Type() == reflect.TypeOf("") {
+	if f := rv.FieldByName("ActiveThreadID"); f.IsValid() && f.CanSet() && f.Kind() == reflect.String {
 		f.SetString("thread-gate")
 	}
 

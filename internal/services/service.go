@@ -54,7 +54,6 @@ type ServiceRegistry struct {
 	Runtime      *RuntimeService
 	Search       *SearchService
 	Upload       *UploadService
-	Thread       *ThreadService
 	Employee     *EmployeeService
 	Reflection   *ReflectionService
 	Prompt       *PromptService
@@ -167,7 +166,6 @@ func NewRegistry(cfg Config, logger *slog.Logger) (*ServiceRegistry, error) {
 	if cfg.SessionStore != nil {
 		reg.Session = NewSessionService(cfg.SessionStore)
 		reg.SessionStore = cfg.SessionStore
-		reg.Thread = NewThreadService(cfg.SessionStore)
 		if cfg.ProjectManager != nil {
 			reg.Session.SetProjectManager(cfg.ProjectManager)
 		}

@@ -9,8 +9,7 @@ package agent
 //     into the ClassifyAndRoute ctx; the classifier chain preserves the
 //     ctx end-to-end (verified: no ctx re-derivation between handler.go
 //     and every DispatchResult build site), so a deferred stamp on the
-//     turn result covers every lane, exactly like the ThreadConversationID
-//     stamp in ClassifyAndRoute.
+//     turn result covers every lane.
 //   - task metadata read: the step-job processor arms the task-scoped
 //     loop from the durable unattended_posture block StrategicPlanner
 //     writes (the model_override/turn_difficulty channel).

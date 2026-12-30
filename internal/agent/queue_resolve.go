@@ -2,11 +2,9 @@ package agent
 
 // Queue resolution seams for the steering queue lifecycle (C3, leaf
 // 01-safety/02-queue-lifecycle). RunOnce registers a turn's queue under the
-// THREAD-scoped conversation id minted by the thread router
-// (conv-X-thread-work-ab12), while chat.steer / the TUI only know the
-// session-level id (conv-X). Resolution order: exact key -> thread-unwrapped
-// base -> session-owned base+"-thread-*" keys. An ambiguous multi-thread
-// match is an EXPLICIT error, never a silent pick.
+// conversation id, while chat.steer / the TUI may address the session-level
+// id. Resolution order: exact key -> session-owned base+"-thread-*" keys.
+// An ambiguous multi-key match is an EXPLICIT error, never a silent pick.
 
 import (
 	"errors"
@@ -17,54 +15,31 @@ import (
 )
 
 // ErrAmbiguousQueue is returned when a session-level conversation id matches
-// more than one live thread-scoped queue. Steering must then target the full
-// thread conversation id; silently picking one thread would inject into the
-// wrong work stream.
-var ErrAmbiguousQueue = errors.New("ambiguous active queue: multiple live thread queues match; steer with the full thread conversation id")
+// more than one live queue. Steering must then target the full conversation
+// id; silently picking one would inject into the wrong work stream.
+var ErrAmbiguousQueue = errors.New("ambiguous active queue: multiple live queues match; steer with the full conversation id")
 
-// threadKeyMarker separates the session-level conversation base from the
-// thread-scoped suffix minted by the thread router
-// (internal/session/thread_resolve.go).
+// threadKeyMarker separates the session-level conversation base from an
+// alternate registration suffix.
 const threadKeyMarker = "-thread-"
 
-// unwrapThreadConversationID strips a thread suffix from a conversation key,
-// returning the session-level base. Keys without a thread marker are
-// returned unchanged.
-func unwrapThreadConversationID(key string) string {
-	if i := strings.Index(key, threadKeyMarker); i > 0 {
-		return key[:i]
-	}
-	return key
-}
-
-// UnwrapThreadConversationID is the exported view of
-// unwrapThreadConversationID for surfaces that key off the session-level
-// conversation base - the task store's session_tasks join is written with
-// session ids, so an RPC that receives a thread-scoped conversation id must
-// strip the thread suffix before a session-scoped lookup
-// (chat.queue_status task_states, leaf 05-navigation/03 T2).
-func UnwrapThreadConversationID(key string) string {
-	return unwrapThreadConversationID(key)
-}
-
-// isThreadKeyFor reports whether key is a thread-scoped registration owned
+// isThreadKeyFor reports whether key is a suffixed registration owned
 // by the session-level base conversation id.
 func isThreadKeyFor(base, key string) bool {
 	return strings.HasPrefix(key, base+threadKeyMarker)
 }
 
 // ResolveActiveQueue resolves the live queue for a conversation id using the
-// C3 resolution order: exact key -> thread-unwrapped base -> session-owned
-// base+"-thread-*" keys. A single thread match remaps; multiple live thread
-// matches return ErrAmbiguousQueue (never a silent pick); no match returns
-// ErrQueueNotFound (the HTTP layer maps it to 404).
+// C3 resolution order: exact key -> session-owned base+"-thread-*" keys. A
+// single match remaps; multiple live matches return ErrAmbiguousQueue (never
+// a silent pick); no match returns ErrQueueNotFound (the HTTP layer maps it
+// to 404).
 //
 // Identity canonicalization (leaf 01, 20261121-interactive-usability C-1):
 // the registry cannot reach the session store (import direction - the
 // session package does not know agent), so the SESSION->CONVERSATION half
 // of the resolution lives in ResolveActiveQueueWithSession. The bare
-// resolver keeps the queue-key-only order (exact -> unwrapped base ->
-// thread keys).
+// resolver keeps the queue-key-only order (exact -> suffixed keys).
 func (r *AgentRegistry) ResolveActiveQueue(conversationID string) (*MessageQueue, error) {
 	r.activeQueuesMu.RLock()
 	defer r.activeQueuesMu.RUnlock()
@@ -79,17 +54,16 @@ func (r *AgentRegistry) ResolveActiveQueue(conversationID string) (*MessageQueue
 // ResolveActiveQueueWithSession resolves the live queue accepting ANY of
 // the session's identity shapes: the primary session id (session-abc123 -
 // the shape the Flutter GUI sends as conversation_id), the session's own
-// conversation id, a thread-scoped conversation id, or a queue key already
-// registered by the loop. Read-only: no registration or store mutation.
+// conversation id, or a queue key already registered by the loop. Read-only:
+// no registration or store mutation.
 //
-// Resolution order (matches the submit path's Get-then-GetByConversationID
-// precedence, then the C3 thread keys):
+// Resolution order (matches the submit path's GetByConversationID-then-Get
+// precedence, then the C3 keys):
 //
 //  1. exact queue key (a live registration under the id as given)
-//  2. session->conversation resolution via session.ResolveThreadConversationID
-//     (session id -> owning conversation id; thread-scoped id -> owning
-//     session -> its conversation id), probing each candidate queue key
-//  3. thread-unwrapped base + session-owned thread keys (C3)
+//  2. session->conversation resolution: GetByConversationID, then Get (the
+//     session primary id), probing the session's OWN conversation id
+//  3. session-owned base+"-thread-*" keys (C3)
 //
 // byConversationID/byID are the session store's GetByConversationID/Get.
 // A nil store (either func nil) keeps the bare C3 behavior - test
@@ -107,11 +81,17 @@ func (r *AgentRegistry) ResolveActiveQueueWithSession(
 	}
 
 	// Session->conversation resolution: the id may be the session's
-	// PRIMARY id or a thread-scoped conversation id; map it to the
-	// session's OWN conversation id (the canonical submit identity) and
-	// re-probe the queue map. Read-only: ResolveThreadConversationID
-	// performs direct lookups + a thread-suffix unwrap only.
-	if sess := session.ResolveThreadConversationID(conversationID, byConversationID, byID); sess != nil {
+	// PRIMARY id or its conversation id; map it to the session's OWN
+	// conversation id (the canonical submit identity) and re-probe the
+	// queue map. Read-only.
+	var sess *session.Session
+	if byConversationID != nil {
+		sess = byConversationID(conversationID)
+	}
+	if sess == nil && byID != nil {
+		sess = byID(conversationID)
+	}
+	if sess != nil {
 		if canonical := sess.ConversationID; canonical != "" {
 			r.activeQueuesMu.RLock()
 			entry, err = r.resolveActiveQueueLocked(canonical)
@@ -133,22 +113,12 @@ func (r *AgentRegistry) resolveActiveQueueLocked(conversationID string) (*QueueE
 		return entry, nil
 	}
 
-	// Step 2: thread-unwrapped base (a thread-scoped lookup whose exact
-	// registration ended falls back to the session-level registration).
-	base := unwrapThreadConversationID(conversationID)
-	if base != conversationID {
-		if entry, ok := r.activeQueues[base]; ok {
-			return entry, nil
-		}
-	}
-
-	// Step 3: session-owned thread keys. RunOnce registers under the
-	// thread-scoped id the thread router minted; a session-level lookup
-	// must find that single live thread queue.
+	// Step 2: session-owned suffixed keys. A session-level lookup must
+	// find the single live suffixed queue registered under this base.
 	var match *QueueEntry
 	matches := 0
 	for key, entry := range r.activeQueues {
-		if isThreadKeyFor(base, key) {
+		if isThreadKeyFor(conversationID, key) {
 			matches++
 			match = entry
 		}

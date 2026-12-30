@@ -24,10 +24,8 @@ import (
 //     right shape but its feed (RecordActivity) has NO production
 //     callers anywhere in the repo (grep-verified) — it only records
 //     in tests, so it would always answer false in a real deployment.
-//   - thread.LastActivityAt (Touch() from thread_router.go on message
-//     routing) is message-proximate but thread-scoped; an IsInteractive
-//     over a session would need a max() across N threads, and legacy
-//     sessions with no threads would never qualify.
+//   - thread.LastActivityAt was message-proximate but thread-scoped; the
+//     thread subsystem is removed, so it is not a candidate.
 //
 // A dedicated per-session last-user-message timestamp is therefore the
 // source of truth for D11. Its chat-path writer is wired separately

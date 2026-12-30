@@ -191,9 +191,9 @@ After all children REVIEWED: run the full gate set in Integration Test Plan; ver
 |-------|--------|------------|-------------|
 | 01-fork-core | COMPLETE | 1 | Stage S1 complete 2026-12-30: commits 11d43243f (plan), e3ecc1ca3 (code). |
 | 02-fork-surfaces | COMPLETE | 1 | S2 complete 2026-12-30: commits 3760aa122 (e2e gates), db32312fb (CLI), e5df77fa1 (TUI). |
-| 03-threads-backend-removal | IN_PROGRESS | 0 | S3 gate leaf dispatched 2026-12-30 |
+| 03-threads-backend-removal | COMPLETE | 1 | S3 complete 2026-12-30: all 4 removal leaves + 6 absence gates GREEN; go build GREEN; deadcode gate PASS; C6 grep zero. |
 | 04-gui-fork | COMPLETE | 1 | S2 complete 2026-12-30: commits 3760aa122 (gates), 6cf77d3b8 (remove thread UI), 36a6e64d7 (fork actions). |
-| 05-docs-gates | PENDING | 0 | |
+| 05-docs-gates | IN_PROGRESS | 0 | S4 dispatched 2026-12-30 |
 
 ## Execution Budgets
 

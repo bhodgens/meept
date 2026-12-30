@@ -466,7 +466,7 @@ func TestQueueHandler_ServerRegistration(t *testing.T) {
 }
 
 // L4 pin: a session-level conversation id matching more than one live
-// thread queue is AMBIGUOUS, not missing. Both RPC handlers must surface
+// queue is AMBIGUOUS, not missing. Both RPC handlers must surface
 // ErrAmbiguousQueue's actionable guidance (mapped to a parameter error) and
 // must NOT flatten it into ErrQueueNotFound/404.
 func TestQueueHandler_AmbiguousQueue_IsActionable(t *testing.T) {
@@ -506,8 +506,8 @@ func TestQueueHandler_AmbiguousQueue_IsActionable(t *testing.T) {
 			if !errcls.IsParameterError(err) {
 				t.Errorf("error = %v, want a parameter error (JSON-RPC -32602)", err)
 			}
-			if !strings.Contains(err.Error(), "thread conversation id") {
-				t.Errorf("error = %q, want the resolver's actionable thread-id guidance", err.Error())
+			if !strings.Contains(err.Error(), "full conversation id") {
+				t.Errorf("error = %q, want the resolver's actionable full-conversation-id guidance", err.Error())
 			}
 		})
 	}

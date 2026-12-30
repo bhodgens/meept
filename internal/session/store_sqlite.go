@@ -460,11 +460,10 @@ func (s *SQLiteStore) migrate() error {
 		s.logger.Warn("trigram FTS backfill skipped", "error", err)
 	}
 
-	// Create session_threads table for thread-based context partitioning.
-	// This MUST be outside the FTS error branch — otherwise threads are
-	// only created when FTS fails, and the table is missing on fresh DBs.
-	if err := s.migrateThreadsTable(); err != nil {
-		return fmt.Errorf("failed to create session_threads table: %w", err)
+	// The thread subsystem was removed (contract C6): drop any legacy table
+	// left over from an older schema. Idempotent — a fresh DB is a no-op.
+	if _, err := s.db.Exec("DROP TABLE IF EXISTS session_threads"); err != nil {
+		return fmt.Errorf("failed to drop session_threads table: %w", err)
 	}
 
 	// Embedding dimension is configurable via WithEmbeddingDim (defaults to
@@ -1156,12 +1155,11 @@ func (s *SQLiteStore) scanSessionRow(scan func(dest ...any) error) *Session {
 	}
 	session.PlanMode = planMode
 
-	if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
-		session.CreatedAt = t
-	}
-	if t, err := time.Parse(time.RFC3339, lastActivity); err == nil {
-		session.LastActivity = t
-	}
+	// created_at / last_activity are fixed-width recency columns; parse
+	// through the lenient recency wrapper (accepts padded, RFC3339, and
+	// legacy trimmed/offset shapes; malformed rows degrade to the zero time).
+	session.CreatedAt = parseRecencyTime(createdAt)
+	session.LastActivity = parseRecencyTime(lastActivity)
 
 	if err := json.Unmarshal([]byte(attachedJSON), &session.AttachedClients); err != nil {
 		s.logger.Warn("Failed to unmarshal session attached_clients JSON", "id", id, "error", err)
@@ -1381,7 +1379,7 @@ func (s *SQLiteStore) Delete(id string) bool {
 // orphan vectors consume result slots and shrink semantic-search recall.
 //
 // Message-keyed rows are deleted first, while session_messages rows are still
-// addressable; the sessions delete then cascades messages, tool calls, threads
+// addressable; the sessions delete then cascades messages and tool calls
 // and the FTS mirrors through the existing FKs and triggers.
 func (s *SQLiteStore) deleteAggregateLocked(id string) (int64, error) {
 	ctx := context.Background()
@@ -2096,7 +2094,7 @@ func (s *SQLiteStore) ClearMessages(sessionID string) error {
 	return nil
 }
 
-// clearMessagesLocked performs the DELETE + leaf reset + thread cleanup
+// clearMessagesLocked performs the DELETE + leaf reset
 // under the store mutex and returns the storage-event emitter to publish
 // to after the unlock (nil emitter when the clear failed or the emitter
 // is unset, so no event fires on a failed commit).
@@ -2118,13 +2116,6 @@ func (s *SQLiteStore) clearMessagesLocked(sessionID string) (*storage.ChangeEmit
 	_, err = s.db.Exec("UPDATE sessions SET leaf_message_id = NULL WHERE id = ?", sessionID) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return nil, fmt.Errorf("failed to reset leaf pointer: %w", err)
-	}
-
-	// Delete all threads for this session so stale thread state doesn't
-	// linger after a reset.
-	_, err = s.db.Exec("DELETE FROM session_threads WHERE session_id = ?", sessionID) //nolint:mutexio // mutex serializes sqlite connection access
-	if err != nil {
-		return nil, fmt.Errorf("failed to delete threads: %w", err)
 	}
 
 	s.logger.Info("Session messages cleared", "id", sessionID)
@@ -4265,56 +4256,6 @@ func (s *SQLiteStore) UnembeddedMessages(ctx context.Context, limit int) ([]Mess
 		return nil, fmt.Errorf("iterate UnembeddedMessages rows: %w", err)
 	}
 	return results, nil
-}
-
-// GetActiveThread returns the active thread for a session via SQLiteThreadStore.
-func (s *SQLiteStore) GetActiveThread(ctx context.Context, sessionID string) (*Thread, error) {
-	ts := NewSQLiteThreadStore(s.db, sessionID, nil)
-	return ts.GetActiveThread(ctx, sessionID)
-}
-
-// ListThreadsBySession returns all threads for a session via SQLiteThreadStore.
-func (s *SQLiteStore) ListThreadsBySession(ctx context.Context, sessionID string) ([]*Thread, error) {
-	ts := NewSQLiteThreadStore(s.db, sessionID, nil)
-	return ts.ListThreadsBySession(ctx, sessionID)
-}
-
-// CreateThread persists a new thread via SQLiteThreadStore.
-func (s *SQLiteStore) CreateThread(ctx context.Context, thread *Thread) error {
-	if thread == nil {
-		return fmt.Errorf("nil thread")
-	}
-	ts := NewSQLiteThreadStore(s.db, thread.SessionID, nil)
-	return ts.CreateThread(ctx, thread)
-}
-
-// GetThread retrieves a thread by ID via SQLiteThreadStore. The thread ID is
-// globally unique (UUID-derived), so no session scoping is needed.
-func (s *SQLiteStore) GetThread(ctx context.Context, threadID string) (*Thread, error) {
-	ts := NewSQLiteThreadStore(s.db, "", nil)
-	return ts.GetThreadByID(ctx, threadID)
-}
-
-// UpdateThread updates an existing thread via SQLiteThreadStore.
-func (s *SQLiteStore) UpdateThread(ctx context.Context, thread *Thread) error {
-	if thread == nil {
-		return fmt.Errorf("nil thread")
-	}
-	ts := NewSQLiteThreadStore(s.db, thread.SessionID, nil)
-	return ts.UpdateThread(ctx, thread)
-}
-
-// DeleteThread removes a thread by ID via SQLiteThreadStore. The thread ID is
-// globally unique (UUID-derived), so no session scoping is needed.
-func (s *SQLiteStore) DeleteThread(ctx context.Context, threadID string) error {
-	ts := NewSQLiteThreadStore(s.db, "", nil)
-	return ts.DeleteThreadByID(ctx, threadID)
-}
-
-// SetActiveThread sets the active thread for a session via SQLiteThreadStore.
-func (s *SQLiteStore) SetActiveThread(ctx context.Context, sessionID, threadID string) error {
-	ts := NewSQLiteThreadStore(s.db, sessionID, nil)
-	return ts.SetActiveThread(ctx, sessionID, threadID)
 }
 
 // serializeVec0Embedding serializes a float32 vector into the JSON array

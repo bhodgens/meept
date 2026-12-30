@@ -97,3 +97,11 @@ Output: APPROVED or specific gaps.
 
 - Run `go test ./internal/config/...` after deleting the field; search `ThreadsEnabled` in config tests to fix compile errors (e.g., schema default tests).
 - Do not regenerate docs here (leaf 05 does `make docs-generate` + `llmdoc`).
+
+## Addendum (2026-12-30, execution-order + gate corrections)
+
+Execution order swapped: this leaf runs BEFORE 03-session-thread-subsystem-removal so the repo build returns to GREEN as soon as cmd/meept/thread.go is deleted (leaf 03 then deletes the session-package symbols).
+
+1. Also fix internal/services/queue_service_interactive_test.go:231-233: it asserts the old ambiguity wording "thread conversation id"; leaf 01 reworded ErrAmbiguousQueue to "full conversation id". Update the assertion (or drop the substring check) so internal/services tests pass.
+2. Gate status after this leaf: TestThreadRoutes404, TestSessionConfigNoThreadsEnabled, TestThreadCommandAbsent turn GREEN here. TestMigrateDropsSessionThreads, TestSessionJSONNoThreadFields, TestThreadRPCTopicsAbsent stay RED until leaf 03.
+3. Delete any daemon/http/services test files that only covered the deleted thread handlers/services; search `session.thread` and `NewThreadService` across *_test.go.

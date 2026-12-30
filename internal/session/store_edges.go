@@ -30,7 +30,7 @@ import (
 //
 // Lazy CREATE TABLE IF NOT EXISTS on first use, following the store's
 // additive side-table pattern (projection_cache_sqlite.go,
-// thread_migration.go) — no migration catalog entry.
+// designation_history_sqlite.go) — no migration catalog entry.
 
 // MessageEdge is one persisted dependency edge for a session:
 // FromIdx (chronologically earlier message index) built on by ToIdx.

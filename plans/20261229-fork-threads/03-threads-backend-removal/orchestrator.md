@@ -96,11 +96,11 @@ Run `go build ./...`, targeted package tests, absence grep, and the gate tests; 
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-threads-removal-gates | REVIEWED | 1 | Gate validated 2026-12-30: 6 absence gates RED for expected reasons (table exists, JSON keys present, 5 RPC topics handled, 6 HTTP routes 200/201, ThreadsEnabled present, meept thread registered). |
-| 01-dispatcher-router-removal | IN_PROGRESS | 0 | dispatched 2026-12-30 |
-| 02-chat-identity-thread-removal | PENDING | 0 | |
-| 03-session-thread-subsystem-removal | PENDING | 0 | |
-| 04-rpc-http-cli-config-removal | PENDING | 0 | |
+| 00T-threads-removal-gates | REVIEWED | 1 | Gate validated 2026-12-30: 6 absence gates RED for expected reasons. |
+| 01-dispatcher-router-removal | REVIEWED | 1 | Reviewed 2026-12-30; batched with 02+04. |
+| 02-chat-identity-thread-removal | REVIEWED | 1 | Reviewed 2026-12-30; batched with 01+04. |
+| 03-session-thread-subsystem-removal | REVIEWED | 1 | Reviewed 2026-12-30: thread*.go + tests deleted; Session thread fields/methods, Handler thread topics, Store interface methods, SQLite thread pass-throughs + DeleteSession SQL, archive facade/rollover/thaw removed; migrate drops session_threads; all 6 absence gates GREEN; go build GREEN; C6 grep zero; deadcode gate PASS. Orchestrator delta: gate TestSessionJSONNoThreadFields made type-agnostic (stub type Thread removed); branch.go disabled-message updated. |
+| 04-rpc-http-cli-config-removal | REVIEWED | 1 | Reviewed 2026-12-30: ThreadService + test, daemon thread_rpc, HTTP thread_handlers + 6 routes, cmd thread.go + main wiring, ThreadsEnabled config + default + config/meept.json5 key, queue test wording; gates Routes404/Knob/CLI GREEN; go build GREEN. Batched with 01+02. |
 
 ## Execution Budgets
 

@@ -28,19 +28,16 @@ func (d *Dispatcher) SetMultiUserScopeEnabled(enabled bool) {
 	d.multiUserEnabled = enabled
 }
 
-// lookupSession resolves a session row by conversation id, primary id, or
-// thread-scoped id (the same dual-lookup + thread unwrap the working-dir
-// resolution uses). Nil when nothing resolves.
+// lookupSession resolves a session row by conversation id, falling back
+// to the session primary id. Nil when nothing resolves.
 func (d *Dispatcher) lookupSession(sessionID string) *session.Session {
 	if d.sessionStore == nil || sessionID == "" {
 		return nil
 	}
-	sess := session.ResolveThreadConversationID(sessionID,
-		d.sessionStore.GetByConversationID, d.sessionStore.Get)
-	if sess == nil {
-		return nil
+	if sess := d.sessionStore.GetByConversationID(sessionID); sess != nil {
+		return sess
 	}
-	return sess
+	return d.sessionStore.Get(sessionID)
 }
 
 // sessionScopeOptions resolves the B1 tuple for (agent spec, session) and

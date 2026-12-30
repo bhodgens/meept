@@ -273,6 +273,17 @@ func (h *ChatHandler) acquireTurnLease(ctx context.Context, conversationID, reqS
 	return res
 }
 
+// lookupSession resolves a session row by conversation id, falling back to
+// the session primary id. Nil when nothing resolves.
+func (h *ChatHandler) lookupSession(id string) *session.Session {
+	if h == nil || h.sessionStore == nil || id == "" {
+		return nil
+	}
+	if sess := h.sessionStore.GetByConversationID(id); sess != nil {
+		return sess
+	}
+	return h.sessionStore.Get(id)
+}
 
 // leaseSessionID resolves the canonical session row id used as the lease key:
 // conversation id -> session row id, primary-id lookup fallback, then the raw
@@ -280,14 +291,12 @@ func (h *ChatHandler) acquireTurnLease(ctx context.Context, conversationID, reqS
 func (h *ChatHandler) leaseSessionID(conversationID, reqSessionID string) string {
 	if h != nil && h.sessionStore != nil {
 		if conversationID != "" {
-			if sess := session.ResolveThreadConversationID(conversationID,
-				h.sessionStore.GetByConversationID, h.sessionStore.Get); sess != nil && sess.ID != "" {
+			if sess := h.lookupSession(conversationID); sess != nil && sess.ID != "" {
 				return sess.ID
 			}
 		}
 		if reqSessionID != "" {
-			if sess := session.ResolveThreadConversationID(reqSessionID,
-				h.sessionStore.GetByConversationID, h.sessionStore.Get); sess != nil && sess.ID != "" {
+			if sess := h.lookupSession(reqSessionID); sess != nil && sess.ID != "" {
 				return sess.ID
 			}
 		}
@@ -658,15 +667,6 @@ type ChatRequest struct {
 	// TurnRegistry (Register/Touch/Complete); the legacy `chat` path
 	// leaves it empty and stays UNTRACKED.
 	TurnID string `json:"turn_id,omitempty"`
-	// ThreadSessionID is the ORIGINAL thread-scoped id ('<conv>-thread-
-	// <topic>-<n>') the submit carried, stamped by rpc.chat.submit when
-	// either input id contained the thread separator (bughunt 11-24 H9).
-	// The canonical conversation_id/session_id fields carry the RESOLVED
-	// (base) shapes — the thread id would otherwise never reach the
-	// 2026-11-23 exemption below and thread submits collapsed onto the
-	// parent conversation's continuity lane. Additive + omitempty: legacy
-	// publishers and non-thread submits leave it empty (unchanged shape).
-	ThreadSessionID string `json:"thread_session_id,omitempty"`
 
 	// C6 unattended posture keys (leaf 03-unattended-perms/01): the
 	// scheduler's deliver() stamps "source":"scheduler" + "job_id" on
@@ -1368,45 +1368,13 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 	//     conv-keyed registration (the 404 class this leaf fixes), and
 	//     agent_progress rides an id no session subscriber matches.
 	//
-	// Resolution order matches the submit path exactly (Get, then
-	// GetByConversationID, then the thread router unwrap via
-	// session.ResolveThreadConversationID). Thread-scoped ids stay INSIDE
-	// the LLM continuity lane: the mapping here only fires when the id is
-	// a session primary id or unwraps to a session whose conversation id
-	// exists; a thread-scoped id that resolves to a session whose
-	// conversation id IS the id's base keeps its continuity lane binding.
-	// Legacy behavior is unchanged when the store is nil or nothing
-	// resolves: an empty id still mints a fresh conversation id, and an
-	// unknown non-empty id passes through untouched.
+	// Resolution order matches the submit path exactly (GetByConversationID,
+	// then Get). Legacy behavior is unchanged when the store is nil or
+	// nothing resolves: an empty id still mints a fresh conversation id, and
+	// an unknown non-empty id passes through untouched.
 	conversationID := req.ConversationID
-	// Bughunt 11-24 H9: a thread-scoped chat.submit arrives here with the
-	// COLLAPSED base ids — rpc/chat_submit.go resolves '<conv>-thread-…'
-	// through ResolveThreadConversationID, so neither conversation_id nor
-	// session_id carries the thread separator and the 11-23 exemption was
-	// structurally unreachable through the submit path (GUI/TUI submits
-	// into a thread collapsed onto the parent's continuity lane). The
-	// submit now stamps the ORIGINAL thread id into thread_session_id;
-	// when present it IS the canonical identity (same shape a direct
-	// caller passes, pinned by
-	// TestHandleRequestThreadScopedSessionIDKeepsThreadIdentity) and it
-	// suppresses the base-rewrite below. Absent (legacy publishers,
-	// non-thread submits) everything is byte-identical to the old shape.
-	threadScoped := ""
-	if strings.Contains(req.ThreadSessionID, session.ThreadIDSeparator) {
-		threadScoped = req.ThreadSessionID
-		conversationID = req.ThreadSessionID
-	}
-	if req.SessionID != "" && h.sessionStore != nil &&
-		!strings.Contains(req.SessionID, session.ThreadIDSeparator) &&
-		threadScoped == "" {
-		// Thread-scoped session ids ('<conv>-thread-<topic>-<n>') are
-		// EXEMPT from the rewrite (bughunt 2026-11-23): mapping one
-		// through ResolveThreadConversationID unwraps it to the parent
-		// session's BASE conversation id, collapsing the thread's LLM
-		// continuity lane and contradicting the contract above. Only
-		// primary-id / base-conv-id shapes get canonicalized.
-		if sess := session.ResolveThreadConversationID(req.SessionID,
-			h.sessionStore.GetByConversationID, h.sessionStore.Get); sess != nil && sess.ConversationID != "" {
+	if req.SessionID != "" && h.sessionStore != nil {
+		if sess := h.lookupSession(req.SessionID); sess != nil && sess.ConversationID != "" {
 			// The submitted session id always wins identity mapping:
 			// the pair belongs to THIS session even when the client
 			// mangled the conversation id (the chat.submit
@@ -1415,17 +1383,8 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 			conversationID = sess.ConversationID
 		}
 	}
-	if conversationID == "" && req.SessionID != "" &&
-		strings.Contains(req.SessionID, session.ThreadIDSeparator) {
-		// Thread-scoped session id with no conversation id: the thread id
-		// IS the canonical identity (its continuity lane keys off the
-		// full thread-scoped string). Minting a fresh id here would
-		// orphan the turn from the thread.
-		conversationID = req.SessionID
-	}
 	if conversationID == "" && h.sessionStore != nil {
-		if sess := session.ResolveThreadConversationID(req.ConversationID,
-			h.sessionStore.GetByConversationID, h.sessionStore.Get); sess != nil && sess.ConversationID != "" {
+		if sess := h.lookupSession(req.ConversationID); sess != nil && sess.ConversationID != "" {
 			conversationID = sess.ConversationID
 		}
 	}
@@ -1627,7 +1586,6 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 		turnCompleted = true
 		return
 	}
-
 
 	// Broadcast chat.message.received for bilateral visibility.
 	// All session participants see who sent what.
@@ -4731,17 +4689,16 @@ func (h *ChatHandler) SetPlannerInterview(sp *StrategicPlanner) {
 // (bughunt H3). The park key comes from publishPlanRequest(result,
 // conversationID) -> PlanRequest.SessionID and is always conv-...; the answer
 // turn's req.SessionID is the primary session-... id for CLI/TUI clients.
-// ResolveThreadConversationID handles all three shapes (primary id, conv id,
-// thread-scoped id) through the same dual lookup used at the top of
-// handleRequest, so both sides converge on the SAME string. Pass-through
-// when nothing resolves keeps the legacy no-store/no-match behavior intact.
+// Both shapes (primary id, conv id) are handled through the same dual lookup
+// used at the top of handleRequest, so both sides converge on the SAME
+// string. Pass-through when nothing resolves keeps the legacy
+// no-store/no-match behavior intact.
 func (h *ChatHandler) resolveInterviewAnswerScope(sessionID, conversationID string) string {
 	for _, id := range [2]string{sessionID, conversationID} {
 		if id == "" || h.sessionStore == nil {
 			continue
 		}
-		if sess := session.ResolveThreadConversationID(id,
-			h.sessionStore.GetByConversationID, h.sessionStore.Get); sess != nil && sess.ConversationID != "" {
+		if sess := h.lookupSession(id); sess != nil && sess.ConversationID != "" {
 			return sess.ConversationID
 		}
 	}
@@ -4983,12 +4940,10 @@ func (h *ChatHandler) sessionLoop(conversationID string) *AgentLoop {
 	}
 	var sess *session.Session
 	if h.sessionStore != nil {
-		// Dual lookup + thread-id unwrap, mirroring the daemon's
-		// resolveStepWorkingDir link chain: the conversation id may be the
-		// session's own, the primary id, or a thread-scoped id minted by
-		// the thread router (which resolves no session row on its own).
-		sess = session.ResolveThreadConversationID(conversationID,
-			h.sessionStore.GetByConversationID, h.sessionStore.Get)
+		// Dual lookup, mirroring the daemon's resolveStepWorkingDir link
+		// chain: the conversation id may be the session's own or the
+		// primary id.
+		sess = h.lookupSession(conversationID)
 	}
 	// Legacy session fallback: if ProjectPath is empty but ProjectID is set,
 	// look up the project's LocalPath from the project manager (available
