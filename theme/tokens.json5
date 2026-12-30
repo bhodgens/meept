@@ -40,8 +40,10 @@
     "backgroundTint": "#33200A"
   },
   // meept — the shipped house palette: the original GUI orange and green,
-  // no blue. Identical to cyberpunk except "info" (amber, reusing cyberpunk's
-  // primaryGlow) and "textMuted" (raised for 4.5:1 on the dark surfaces).
+  // no blue. Shares cyberpunk's accent ramp and "info" is amber (reusing
+  // cyberpunk's primaryGlow); the neutral ramp (surface/surfaceAlt/border/
+  // textPrimary/textMuted) is its own mockup-grey set since the 2026-12-30
+  // retune below.
   "meept": {
     "primary": "#FF6600",
     "primaryBright": "#FF8800",
@@ -56,13 +58,27 @@
     // was #3399FF (blue) in cyberpunk — no blue role in the house palette.
     "info": "#FFAA33",
     "background": "#000000",
-    "surface": "#1A1A1A",
-    "surfaceAlt": "#2A2A2A",
-    "border": "#333333",
-    "textPrimary": "#E0E0E0",
-    // was #6B7280 in cyberpunk (4.34:1 on black, 3.60:1 on surface); #8A93A3
-    // clears 4.5:1 on both.
-    "textMuted": "#8A93A3",
+    // 2026-12-30 mockup-grey retune (owner design mockups are more legible
+    // than the shipped neutral ramp): surface #1A1A1A -> #101014, a colder
+    // near-black card bed. textPrimary rises 13.18 -> 15.53:1 and textMuted
+    // holds 5.55:1 (both AA).
+    "surface": "#101014",
+    // 2026-12-30 mockup-grey retune: surfaceAlt #2A2A2A -> #16161C (mockup
+    // raised-tile bed). textMuted on it measures 5.27:1, still AA body text.
+    "surfaceAlt": "#16161C",
+    // 2026-12-30 mockup-grey retune: border #333333 -> #2A2A32, the mockup
+    // hairline. Decorative non-text rule: 1.33:1 on surface, 1.27:1 on
+    // surfaceAlt (was 1.38:1 / 1.14:1) — never a text bed.
+    "border": "#2A2A32",
+    // 2026-12-30 mockup-grey retune: textPrimary #E0E0E0 -> #E8E8EC (the
+    // mockup white). 15.53:1 on surface, 14.74:1 on surfaceAlt.
+    "textPrimary": "#E8E8EC",
+    // 2026-12-30 mockup-grey retune: textMuted #8A93A3 (blue-grey, kept in
+    // cyberpunk) -> #8A8A94, the mockup's neutral grey. Measured with the
+    // gate formula: 5.55:1 on surface #101014 and 5.27:1 on surfaceAlt
+    // #16161C — both clear WCAG AA 4.5:1 body text, so the mockup value is
+    // used unchanged (no lift needed).
+    "textMuted": "#8A8A94",
     "terminalGreen": "#33FF33",
     "terminalAmber": "#FFB000",
     "backgroundTint": "#33200A"
@@ -71,6 +87,11 @@
   // the bundled gui-bg.png background picture. Only `meept` owns that
   // built-in background asset; backgrounds added by the user are stored per
   // palette under ~/.meept/backgrounds/<palette>/.
+  // 2026-12-30 mockup-grey retune: surface #1A1A1A -> #101014,
+  // surfaceAlt #2A2A2A -> #16161C, border #333333 -> #2A2A32,
+  // textPrimary #E0E0E0 -> #E8E8EC and textMuted #8A93A3 -> #8A8A94, exactly
+  // as in `meept` (per-role contrast rationale lives on that block). The
+  // twin must stay colour-identical; TestMeeptCleanDuplicatesMeept pins it.
   "meept-clean": {
     "primary": "#FF6600",
     "primaryBright": "#FF8800",
@@ -83,11 +104,11 @@
     "error": "#FF4F7B",
     "info": "#FFAA33",
     "background": "#000000",
-    "surface": "#1A1A1A",
-    "surfaceAlt": "#2A2A2A",
-    "border": "#333333",
-    "textPrimary": "#E0E0E0",
-    "textMuted": "#8A93A3",
+    "surface": "#101014",
+    "surfaceAlt": "#16161C",
+    "border": "#2A2A32",
+    "textPrimary": "#E8E8EC",
+    "textMuted": "#8A8A94",
     "terminalGreen": "#33FF33",
     "terminalAmber": "#FFB000",
     "backgroundTint": "#33200A"

@@ -7,7 +7,7 @@ the repo root is the single source of truth.
 
 | Variant    | Look |
 |------------|------|
-| meept      | **default** — the house palette: the original GUI orange and green, no blue role (`info` is amber `#FFAA33`), muted text lifted to `#8A93A3` for 4.5:1; the ONLY palette with a bundled background image (`assets/images/gui-bg.png`) |
+| meept      | **default** — the house palette: the original GUI orange and green, no blue role (`info` is amber `#FFAA33`), on the mockup grey ramp (`surface` `#101014`, `surfaceAlt` `#16161C`, muted text `#8A8A94` — 5.55:1 / 5.27:1, AA body text); the ONLY palette with a bundled background image (`assets/images/gui-bg.png`) |
 | meept-clean| exact colour duplicate of `meept`, with NO bundled background image (background images are palette-scoped; see flutter_gui.md) |
 | cyberpunk  | orange-on-black, matches the historical GUI palette exactly |
 | midnight   | tokyo-night style blues/greens on deep indigo |
@@ -19,11 +19,15 @@ the repo root is the single source of truth.
 | ember      | hot orange/amber on near-black brown |
 | sociopath  | LIGHT variant — blood red on off-white |
 
-`meept` copies `cyberpunk` role for role except `info` (`#3399FF` blue →
-`#FFAA33`, cyberpunk's own `primaryGlow`); both carry `textMuted` `#8A93A3`
-(6.78:1 on black, 5.62:1 on surface, 4.64:1 on surfaceAlt) and the same
-lifted `error` `#FF4F7B`. It is the shipped default for the TUI, the Flutter
-GUI, and `config/client.json5`.
+`meept` keeps `cyberpunk`'s accent ramp and its lifted `error` `#FF4F7B`, and
+swaps the blue `info` for `#FFAA33` (cyberpunk's own `primaryGlow`). Since the
+2026-12-30 mockup retune it also owns its own neutral grey ramp instead of
+inheriting cyberpunk's: `surface` `#101014`, `surfaceAlt` `#16161C`, `border`
+`#2A2A32`, `textPrimary` `#E8E8EC`, `textMuted` `#8A8A94` — the greys the owner
+found more legible in the design mockups. Measured with the gate formula,
+`textMuted` is 5.55:1 on surface and 5.27:1 on surfaceAlt (both AA body text)
+and `textPrimary` 15.53:1 / 14.74:1. It is the shipped default for the TUI, the
+Flutter GUI, and `config/client.json5`.
 
 ## Contrast floors
 
