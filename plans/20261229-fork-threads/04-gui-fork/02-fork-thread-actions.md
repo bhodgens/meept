@@ -105,3 +105,8 @@ Output: APPROVED or specific gaps.
 - Use `int.tryParse(message.id)` gating: live turn bubbles can carry synthetic ids before persistence; show the item disabled rather than hiding it (ruling 3a).
 - Parent title resolution for the status-bar label: find the parent in the loaded session list by parentSessionId; if absent (archived/unloaded), show "fork" alone.
 - Row menu item should be placed beside the session actions (rename/archive/copy id/delete).
+
+## Addendum (2026-12-30, gate-validation additions)
+
+1. `ui/flutter_ui/test/support/hermetic_sdk_client.dart` must override the new `SdkApiClient.forkSession` method; `test/services/sdk_fake_surface_test.dart` enforces that HermeticSdkClient overrides every public SdkApiClient method.
+2. Gate test pins (do not change the tests): menu item text is `fork thread`; the row-menu fork dialog is an `AlertDialog` prefilled `fork of <title>` and confirming calls `forkSession('s1', 7, name: 'fork of target')` then sets `activeSessionProvider` to the fork; the bubble menu item stays present but disabled for a non-numeric message id; the row item is disabled when `leafMessageId == null`; status bar renders `fork of <parent title>` for `parentKind == 'fork'` and does not render `branch:`.

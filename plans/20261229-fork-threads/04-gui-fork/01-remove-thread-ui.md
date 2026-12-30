@@ -89,3 +89,9 @@ Output: APPROVED or specific gaps.
 
 - `status_bar_test.dart` may assert the old `branch:` label; update to assert absence of thread label (leaf 02 will add the `fork of <parent>` label in the same slot).
 - Check `test/e2e/gui_chat_branch_chip_test.dart` naming: it may test the branch/thread chip; update it to the remaining semantics or delete only thread cases.
+
+## Addendum (2026-12-30, gate-validation additions)
+
+1. `ui/flutter_ui/lib/features/home/widgets/gui_footer.dart:12,180` also imports and watches `sessionBranchProvider`. Remove that import and update the footer's branch label usage in the same change; deleting the provider without this breaks the build.
+2. `ui/flutter_ui/test/e2e/gui_provider_dispose_cancel_test.dart` was already updated by gate leaf 00T (ThreadSelector + sessionBranchProvider imports/watches dropped; parked-request precondition now 2). Keep it green.
+3. Thread selector tests (`test/widgets/thread_selector_test.dart`, `test/theme/thread_selector_theme_test.dart`) are already deleted by the gate leaf.

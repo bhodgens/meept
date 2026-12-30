@@ -861,6 +861,9 @@
     "e2e/suites/session-import": [
       "session-import"
     ],
+    "e2e/suites/session-fork": [
+      "session-fork"
+    ],
     "e2e/suites/naive-user-chat": [
       "naive-user-chat"
     ],
@@ -2183,6 +2186,11 @@
     {
       "name": "session-import",
       "dir": "e2e/suites/session-import",
+      "status": "implemented"
+    },
+    {
+      "name": "session-fork",
+      "dir": "e2e/suites/session-fork",
       "status": "implemented"
     },
     {
@@ -8828,6 +8836,64 @@
         "internal/rpc/proxy.go",
         "cmd/meept/session.go",
         "e2e/suites/session-import"
+      ]
+    },
+    {
+      "id": "session-fork-01",
+      "suite": "session-fork",
+      "diff": "M",
+      "status": "implemented",
+      "title": "fork preserves message parts: a multimodal source message (text + image_url parts) forked over session.fork keeps the identical parts array and content on the forked message",
+      "paths": [
+        "internal/session/",
+        "e2e/suites/session-fork"
+      ]
+    },
+    {
+      "id": "session-fork-02",
+      "suite": "session-fork",
+      "diff": "M",
+      "status": "implemented",
+      "title": "fork inherits all 8 source bindings over the live harness: project_id, project_path, worktree_id, worktree_path, owner_id, employee_id, goal_id, no_fence carried onto the fork session (result payload and persisted row)",
+      "paths": [
+        "internal/session/",
+        "e2e/suites/session-fork"
+      ]
+    },
+    {
+      "id": "session-fork-03",
+      "suite": "session-fork",
+      "diff": "M",
+      "status": "implemented",
+      "title": "fork viewer authorization: a foreign viewer is refused on both the RPC session.fork path (explicit viewer_user_id -> 'session not found', no session minted) and the HTTP POST /api/v1/sessions/{id}/fork path (404 with byte-identical not-found body) while the owner and legacy absent-viewer callers fork normally",
+      "paths": [
+        "internal/session/",
+        "internal/services/",
+        "internal/comm/http/",
+        "internal/rpc/",
+        "e2e/suites/session-fork"
+      ]
+    },
+    {
+      "id": "session-fork-04",
+      "suite": "session-fork",
+      "diff": "S",
+      "status": "implemented",
+      "title": "fork lineage fields: parent_session_id = source, parent_kind = fork, parent_message_id = fork point on both the fork result payload and the persisted session row",
+      "paths": [
+        "internal/session/",
+        "e2e/suites/session-fork"
+      ]
+    },
+    {
+      "id": "session-fork-05",
+      "suite": "session-fork",
+      "diff": "M",
+      "status": "implemented",
+      "title": "fork prefix copy: forking a 3-message session at message 2 copies root..2 only with remapped parent ids, the third message is absent, and leaf_message_id points at the fork's second message",
+      "paths": [
+        "internal/session/",
+        "e2e/suites/session-fork"
       ]
     },
     {
