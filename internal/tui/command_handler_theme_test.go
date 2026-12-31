@@ -288,7 +288,6 @@ func TestThemeRegistryMergesUserVariantFreshProcess(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestThemeUserVariantFreshProcessHelper$", "-test.v")
 	cmd.Env = append(os.Environ(),
 		"MEEPT_THEME_USER_HELPER=1",
-		"MEEPT_TEST_KEEP_ENV=1",
 		"HOME="+home,
 		"MEEPT_HOME="+meeptHome,
 	)
