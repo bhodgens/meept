@@ -63,7 +63,7 @@ Future<void> pumpDrawer(
 }
 
 void main() {
-  testWidgets('the drawer renders all four tabs in the consolidation order', (
+  testWidgets('the drawer renders every tab in the consolidation order', (
     tester,
   ) async {
     await pumpDrawer(tester, tab: ContextTab.session, overrides: const []);
@@ -71,6 +71,7 @@ void main() {
     expect(find.byKey(kContextDrawerKey), findsOneWidget);
     expect(find.text('session'), findsOneWidget);
     expect(find.text('plans'), findsOneWidget);
+    expect(find.text('branches'), findsOneWidget);
     expect(find.text('trace'), findsOneWidget);
     expect(find.text('changes'), findsOneWidget);
     // The retired tabs are gone: tools (wave B) and tasks (302 rail section).

@@ -44,14 +44,17 @@ import 'package:meept_ui/features/home/gui_shell.dart'
     show kContextDrawerSlotKey;
 import 'package:meept_ui/features/home/widgets/context_drawer.dart'
     show ContextTab, contextTabBodyKey, contextTabKey;
+import 'package:meept_ui/features/home/widgets/drawer_branches_tab.dart'
+    show branchPlanTagKey, branchRowKey;
 import 'package:meept_ui/features/home/widgets/gui_rail.dart'
     show kRailContainerKey;
-import 'package:meept_ui/models/api_models.dart' show Session;
+import 'package:meept_ui/models/api_models.dart' show Plan, Session;
 import 'package:meept_ui/providers/chat_provider.dart' show chatProvider;
 import 'package:meept_ui/providers/providers.dart'
     show
         activeSessionProvider,
         connectionStateProvider,
+        drawerActivePlanProvider,
         sdkClientProvider,
         sessionProvider,
         ttsProvider,
@@ -320,6 +323,7 @@ Future<_Pumped> _pumpShell(
   String location = '/',
   Size size = _desktop,
   Session? session,
+  List<Override> extraOverrides = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -346,6 +350,7 @@ Future<_Pumped> _pumpShell(
       ),
       ttsProvider.overrideWith((ref) => FakeTtsNotifier()),
       if (session != null) activeSessionProvider.overrideWith((ref) => session),
+      ...extraOverrides,
     ],
   );
   addTearDown(container.dispose);
@@ -1263,6 +1268,21 @@ void main() {
         reason: 'the plans tab must say what it is showing (or not)',
       );
 
+      // branches tab: also plan-scoped, so with no plan it says so rather
+      // than listing some other project's branches.
+      await _tapDrawerTab(tester, ContextTab.branches);
+      expect(
+        find.byKey(contextTabBodyKey(ContextTab.branches)),
+        findsOneWidget,
+        reason: 'the branches pill must open the branches body',
+      );
+      expect(
+        find.byKey(const ValueKey('drawer-branches-no-plan')),
+        findsOneWidget,
+        reason: 'branches are plan-scoped: with no plan the tab states it',
+      );
+      expect(find.byKey(contextTabBodyKey(ContextTab.plans)), findsNothing);
+
       // trace tab: the scripted routing evidence renders as rows.
       await _tapDrawerTab(tester, ContextTab.trace);
       await _pumpUntilFound(
@@ -1303,6 +1323,68 @@ void main() {
       // two different panes in the same column.
       expect(find.byKey(contextTabBodyKey(ContextTab.trace)), findsNothing);
       expect(find.byType(ErrorBanner), findsNothing);
+      await _settle(tester);
+    });
+
+    testWidgets('TestDrawerBranchesTab: the plan project\'s branches render '
+        'over real HTTP and the plan\'s branch is tagged THIS PLAN', (
+      tester,
+    ) async {
+      final proxy = await fedProxy(
+        tester,
+        extra: [
+          _Rule('GET', RegExp(r'^/api/v1/projects/proj-e2e/branches$'), 200, {
+            'branches': [
+              {'name': 'main', 'is_current': false, 'is_head': false},
+              {'name': 'feat/x-branches', 'is_current': true, 'is_head': false},
+            ],
+          }),
+          _Rule('GET', RegExp(r'^/api/v1/sessions/sess-plan$'), 200, {
+            'id': 'sess-plan',
+            'detection_context': {'git_branch': 'main'},
+          }),
+        ],
+      );
+      // The plan record carries project_id and source_session — no branch:
+      // the pane derives it from the session's recorded git identity.
+      final plan = Plan(
+        id: 'plan-e2e',
+        title: 'Branches Tab E2E',
+        projectID: 'proj-e2e',
+        state: 'executing',
+        sourceSession: 'sess-plan',
+        createdAt: DateTime(2026, 12, 20),
+        updatedAt: DateTime(2026, 12, 21),
+      );
+      await _pumpShell(
+        tester,
+        daemon: daemon,
+        httpPort: proxy.port,
+        session: _session('e2e-session', 'alpha session'),
+        extraOverrides: [drawerActivePlanProvider.overrideWith((ref) => plan)],
+      );
+
+      await _tapDrawerTab(tester, ContextTab.branches);
+      await _pumpUntilFound(
+        tester,
+        find.byKey(branchRowKey('main')),
+        reason: 'the branches tab must list the project branches it fetched',
+      );
+
+      expect(
+        find.byKey(contextTabBodyKey(ContextTab.branches)),
+        findsOneWidget,
+      );
+      expect(find.byKey(branchRowKey('feat/x-branches')), findsOneWidget);
+      // The session's recorded branch is the plan's mark; the daemon's
+      // checked-out branch is only "current".
+      expect(find.byKey(branchPlanTagKey('main')), findsOneWidget);
+      expect(find.byKey(branchPlanTagKey('feat/x-branches')), findsNothing);
+      expect(_visibleTexts(tester), contains('THIS PLAN'));
+      expect(_visibleTexts(tester), contains('current'));
+      expect(_visibleTexts(tester), contains('proj-e2e'));
+      expect(find.byType(ErrorBanner), findsNothing);
+      expect(proxy.seen, contains('GET /api/v1/projects/proj-e2e/branches'));
       await _settle(tester);
     });
 
