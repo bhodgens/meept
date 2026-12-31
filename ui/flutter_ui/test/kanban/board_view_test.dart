@@ -1,10 +1,22 @@
-// Widget tests for the Kanban board view (plan tree kanban-board 05/05).
+// Widget tests for the KANBAN SURFACE (plan tree kanban-board 05/05 +
+// surface-kit pass). The surface is `KanbanTab` — topbar (`RAIL › KANBAN` /
+// `board` / one pill per column), the shared filter strip (board chips,
+// search, PROJECT selector) and the board body (`KanbanBoardView`, which is
+// now presentational).
+//
 // The provider seam (kanbanServiceProvider) is overridden with
-// FakeKanbanService — no network, no socket, no dart:io. Covers: column +
-// card rendering with the TUI wip legend, tap-to-move args, C10 lease /
-// WIP / forbidden snackbars, the snackbar takeover affordance passing the
-// intended target column, card detail (timeline oldest-first + comment),
-// and the debounced single reload for a burst of boardEvents frames.
+// FakeKanbanService — no network, no socket, no dart:io. The projects
+// catalog and the plan→project attribution map are overridden at their
+// providers so each case scripts exactly what the surface can know.
+//
+// Covers: column + card rendering with the TUI wip legend, tap-to-move args,
+// C10 lease / WIP / forbidden snackbars, the snackbar takeover affordance
+// passing the intended target column, card detail (timeline oldest-first +
+// comment), the debounced single reload for a burst of boardEvents frames,
+// and the project-scoping pins: a project narrows and restores, the scope
+// survives a board refresh, the empty state's escape clears BOTH the scope
+// and the search, the sheet opens from a filtered card, and every state on
+// the surface carries words (never colour alone).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +25,10 @@ import 'package:meept_ui/features/kanban/board_view.dart';
 import 'package:meept_ui/features/kanban/kanban_errors.dart';
 import 'package:meept_ui/features/kanban/kanban_models.dart';
 import 'package:meept_ui/features/kanban/kanban_provider.dart';
+import 'package:meept_ui/features/kanban/kanban_scope.dart';
+import 'package:meept_ui/features/kanban/kanban_tab.dart';
+import 'package:meept_ui/models/api_models.dart' show Project;
+import 'package:meept_ui/providers/providers.dart' show projectsListProvider;
 
 import 'fake_kanban_service.dart';
 
@@ -38,6 +54,18 @@ const _done = KanbanColumn(
   wip: 0,
 );
 
+/// The projects catalog the drawer / plans surface reads (overridden at
+/// [projectsListProvider]): two real projects.
+const _projects = <Project>[
+  Project(id: 'p1', name: 'alpha project'),
+  Project(id: 'p2', name: 'beta project'),
+];
+
+/// The plan→project attribution the surface derives its scope from. The
+/// kanban wire has NO project field (see kanban_scope.dart), so this map —
+/// `card.planId` → `Plan.project_id` — is the only real edge.
+const _planProjects = <String, String>{'plan-a': 'p1', 'plan-b': 'p2'};
+
 KanbanCard _card(
   String id,
   String columnId, {
@@ -45,6 +73,7 @@ KanbanCard _card(
   String employeeId = '',
   List<String> labels = const [],
   String refKind = '',
+  String planId = '',
   int order = 0,
 }) => KanbanCard(
   id: id,
@@ -56,19 +85,53 @@ KanbanCard _card(
       : KanbanWorkRef(kind: refKind, id: 'r-$id'),
   labels: labels,
   employeeId: employeeId,
+  planId: planId,
   order: order,
 );
 
-Widget _host(FakeKanbanService service) => ProviderScope(
-  overrides: [kanbanServiceProvider.overrideWithValue(service)],
-  child: const MaterialApp(home: Scaffold(body: KanbanBoardView())),
+Widget _host(
+  FakeKanbanService service, {
+  List<Project> projects = _projects,
+  Map<String, String> planProjects = _planProjects,
+}) => ProviderScope(
+  overrides: [
+    kanbanServiceProvider.overrideWithValue(service),
+    projectsListProvider.overrideWith((ref) async => projects),
+    kanbanPlanProjectProvider.overrideWith((ref) async => planProjects),
+  ],
+  child: const MaterialApp(home: Scaffold(body: KanbanTab())),
 );
 
-/// Pump the view until the initial load settles (fake futures are
-/// microtask-immediate, but the view chains listBoards → listColumns →
+/// Pump the surface until the initial load settles (fake futures are
+/// microtask-immediate, but the surface chains listBoards → listColumns →
 /// listCards, and _refresh awaits them).
 Future<void> _pumpBoard(WidgetTester tester) async {
   await tester.pumpAndSettle();
+}
+
+/// Open the project scope menu and pick [optionId] (`all` for all projects).
+Future<void> _pickScope(WidgetTester tester, String optionId) async {
+  await tester.tap(find.byKey(const ValueKey('surface-scope')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey('surface-scope-option-$optionId')));
+  await tester.pumpAndSettle();
+}
+
+/// The word the scope control currently shows.
+String? _scopeWord(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const ValueKey('surface-scope-value'))).data;
+
+/// One row of the OPEN move menu. The filter strip's column pills carry the
+/// same column words, so a move target must be addressed inside the menu.
+Finder _menuWord(String word) => find.descendant(
+  of: find.byType(PopupMenuItem<String>),
+  matching: find.text(word),
+);
+
+/// Pick the move menu's [word] target and let the reload settle.
+Future<void> _moveTo(WidgetTester tester, String word) async {
+  await tester.tap(_menuWord(word));
+  await _pumpBoard(tester);
 }
 
 void main() {
@@ -94,12 +157,39 @@ void main() {
       await tester.pumpWidget(_host(service));
       await _pumpBoard(tester);
 
-      // header + lowercase legend matching TUI semantics:
-      // "doing (1/2 wip)" for the column holding 1 of 2 cards.
-      expect(find.text('kanban board'), findsOneWidget);
+      // Shared topbar: `RAIL › KANBAN` eyebrow + the `board` title (the old
+      // bespoke `kanban board` header is gone; the datum is unchanged).
+      expect(find.byKey(const ValueKey('surface-topbar')), findsOneWidget);
+      expect(find.text('RAIL › KANBAN'), findsOneWidget);
+      expect(find.text('board'), findsOneWidget);
+
+      // Column legends match TUI semantics: "doing (1/2 wip)" for the column
+      // holding 1 of 2 cards.
       expect(find.text('todo (1)'), findsOneWidget);
       expect(find.text('doing (1/2 wip)'), findsOneWidget);
       expect(find.text('done (0)'), findsOneWidget);
+
+      // The topbar counts every column, from the cards the board shows.
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('surface-pill-value-todo')))
+            .data,
+        '1',
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('surface-pill-value-doing')),
+            )
+            .data,
+        '1/2',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('surface-pill-value-done')))
+            .data,
+        '0',
+      );
 
       // card content: title, ref kind, employee, labels
       expect(find.text('write the brief'), findsOneWidget);
@@ -118,6 +208,51 @@ void main() {
             .first,
       );
       expect(board.scrollDirection, Axis.horizontal);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('every state on the surface is spelled out in words', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(service));
+      await _pumpBoard(tester);
+
+      // The column heading (the card's state) and the wip limit are WORDS;
+      // the pill repeats the same datum, so a colour-blind operator loses
+      // nothing (design principle 4: state is never colour-only).
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('kanban-column-legend-c-doing')),
+            )
+            .data,
+        'doing (1/2 wip)',
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('surface-pill-label-doing')),
+            )
+            .data,
+        'doing',
+        reason: 'the pill is labelled with the column WORD, not a bare hue',
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('surface-pill-value-doing')),
+            )
+            .data,
+        '1/2',
+      );
+      // The scope control names itself and its value in words.
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('surface-scope-value')))
+            .data,
+        'all projects',
+      );
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets(
@@ -130,12 +265,7 @@ void main() {
             rpc: 'kanban.board.list',
           ),
         );
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [kanbanServiceProvider.overrideWithValue(broken)],
-            child: const MaterialApp(home: Scaffold(body: KanbanBoardView())),
-          ),
-        );
+        await tester.pumpWidget(_host(broken));
         await _pumpBoard(tester);
         expect(
           find.textContaining('kanban error: rpc failed: board.list'),
@@ -153,12 +283,7 @@ void main() {
         final broken = _ThrowingService(
           const KanbanConnectionException('sidecar offline (127.0.0.1:8790)'),
         );
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [kanbanServiceProvider.overrideWithValue(broken)],
-            child: const MaterialApp(home: Scaffold(body: KanbanBoardView())),
-          ),
-        );
+        await tester.pumpWidget(_host(broken));
         await _pumpBoard(tester);
         // actionable lowercase empty state, not the generic error
         expect(find.text('sidecar not running'), findsOneWidget);
@@ -188,6 +313,199 @@ void main() {
     );
   });
 
+  group('project scope (honest client-side scoping)', () {
+    setUp(() {
+      // Three cards: one plan attributed to p1, one to p2, one the wire
+      // cannot attribute at all (no plan provenance).
+      service.cards = [
+        _card('k1', 'c-todo', title: 'alpha work', planId: 'plan-a'),
+        _card('k2', 'c-doing', title: 'beta work', planId: 'plan-b'),
+        _card('k3', 'c-todo', title: 'manual errand'),
+      ];
+    });
+
+    testWidgets('a project narrows the board and all projects restores it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(service));
+      await _pumpBoard(tester);
+
+      // Default scope hides nothing — the board is not silently pre-filtered.
+      expect(find.text('alpha work'), findsOneWidget);
+      expect(find.text('beta work'), findsOneWidget);
+      expect(find.text('manual errand'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kanban-scope-note')), findsNothing);
+
+      await _pickScope(tester, 'p1');
+      expect(_scopeWord(tester), 'alpha project');
+      expect(find.text('alpha work'), findsOneWidget);
+      expect(find.text('beta work'), findsNothing);
+      expect(find.text('manual errand'), findsNothing);
+
+      // The counts follow the visible board, and the hidden cards are
+      // ACCOUNTED FOR — split into "another project" vs "unattributed",
+      // never one blanket "filtered" claim.
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('surface-pill-value-todo')))
+            .data,
+        '1',
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey('surface-pill-value-doing')),
+            )
+            .data,
+        '0/2',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('kanban-scope-note')))
+            .data,
+        contains('hiding 2 cards'),
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('kanban-scope-note')))
+            .data,
+        contains('1 in other project'),
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('kanban-scope-note')))
+            .data,
+        contains('1 unattributed'),
+      );
+
+      // Restore: the "all projects" option brings every card back.
+      await _pickScope(tester, 'all');
+      expect(_scopeWord(tester), 'all projects');
+      expect(find.text('alpha work'), findsOneWidget);
+      expect(find.text('beta work'), findsOneWidget);
+      expect(find.text('manual errand'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kanban-scope-note')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the scope survives a board refresh', (tester) async {
+      await tester.pumpWidget(_host(service));
+      await _pumpBoard(tester);
+      await _pickScope(tester, 'p1');
+      expect(find.text('beta work'), findsNothing);
+
+      final loadsBefore = service.boardLoads;
+      // A live board frame coalesces into one reload.
+      service.emit(const KanbanBoardEvent({'board_id': 'b1'}));
+      await tester.pump(const Duration(milliseconds: 300));
+      await _pumpBoard(tester);
+
+      expect(service.boardLoads, greaterThan(loadsBefore));
+      // The reload re-read the wire; the SCOPE is operator state and did not
+      // reset with the data.
+      expect(_scopeWord(tester), 'alpha project');
+      expect(find.text('alpha work'), findsOneWidget);
+      expect(find.text('beta work'), findsNothing);
+      expect(find.text('manual errand'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the empty state escape clears BOTH scope and search', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(service));
+      await _pumpBoard(tester);
+
+      await _pickScope(tester, 'p1');
+      await tester.enterText(
+        find.byKey(const ValueKey('surface-filter-search')),
+        'no-such-card',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('surface-empty')), findsOneWidget);
+      expect(find.text('no cards match this filter'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('surface-empty-escape')));
+      await _pumpBoard(tester);
+
+      // Both controls are cleared — not just one of them.
+      expect(_scopeWord(tester), 'all projects');
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('surface-filter-search')),
+            )
+            .controller
+            ?.text,
+        isEmpty,
+        reason: 'show all clears the search field too',
+      );
+      expect(find.byKey(const ValueKey('surface-empty')), findsNothing);
+      expect(find.text('alpha work'), findsOneWidget);
+      expect(find.text('beta work'), findsOneWidget);
+      expect(find.text('manual errand'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the card sheet opens from a filtered card', (tester) async {
+      service.timeline = [
+        KanbanCardEvent(
+          id: 'e1',
+          cardId: 'k1',
+          kind: 'comment',
+          actor: 'human',
+          body: 'looks good',
+          createdAt: DateTime(2026, 11, 15, 8),
+        ),
+      ];
+      await tester.pumpWidget(_host(service));
+      await _pumpBoard(tester);
+      await _pickScope(tester, 'p1');
+
+      await tester.tap(find.byKey(const ValueKey('kanban-card-k1')));
+      await _pumpBoard(tester);
+
+      expect(service.timelineRequests, ['k1']);
+      expect(find.text('timeline'), findsOneWidget);
+      expect(find.textContaining('looks good'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an unavailable catalog never claims a scope it cannot apply', (
+      tester,
+    ) async {
+      // The plans catalog fails: attribution is unknown, so the surface must
+      // keep every card visible and SAY so instead of emptying the board.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            kanbanServiceProvider.overrideWithValue(service),
+            projectsListProvider.overrideWith((ref) async => _projects),
+            kanbanPlanProjectProvider.overrideWith(
+              (ref) async => throw const KanbanApiException('plans down'),
+            ),
+          ],
+          child: const MaterialApp(home: Scaffold(body: KanbanTab())),
+        ),
+      );
+      await _pumpBoard(tester);
+      await _pickScope(tester, 'p1');
+
+      expect(_scopeWord(tester), 'alpha project');
+      expect(find.text('alpha work'), findsOneWidget);
+      expect(find.text('beta work'), findsOneWidget);
+      expect(find.text('manual errand'), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('kanban-scope-note')))
+            .data,
+        contains('attribution unavailable'),
+      );
+      expect(find.byKey(const ValueKey('surface-empty')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('tap-to-move', () {
     testWidgets('move menu calls moveCard with card + target column', (
       tester,
@@ -198,12 +516,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('kanban-move-k1')));
       await tester.pumpAndSettle();
       // menu lists the OTHER columns, lowercase
-      expect(find.text('doing'), findsOneWidget);
-      expect(find.text('done'), findsOneWidget);
-      expect(find.text('todo'), findsNothing); // never its own column
+      expect(_menuWord('doing'), findsOneWidget);
+      expect(_menuWord('done'), findsOneWidget);
+      expect(_menuWord('todo'), findsNothing); // never its own column
 
-      await tester.tap(find.text('done'));
-      await _pumpBoard(tester);
+      await _moveTo(tester, 'done');
 
       expect(service.moves, [('k1', 'c-done')]);
       expect(
@@ -225,8 +542,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('kanban-move-k2')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('done'));
-      await _pumpBoard(tester);
+      await _moveTo(tester, 'done');
 
       expect(find.textContaining('lease held by ep-42 ('), findsOneWidget);
       expect(find.textContaining('12m'), findsOneWidget);
@@ -255,8 +571,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('kanban-move-k1')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('doing'));
-      await _pumpBoard(tester);
+      await _moveTo(tester, 'doing');
 
       expect(
         find.textContaining('wip full: column doing limit 2'),
@@ -274,8 +589,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('kanban-move-k1')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('done'));
-      await _pumpBoard(tester);
+      await _moveTo(tester, 'done');
 
       expect(
         find.textContaining(
