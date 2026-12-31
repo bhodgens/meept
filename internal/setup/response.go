@@ -88,6 +88,8 @@ func BuildCatalogResponse() *CatalogResponse {
 				Name:        m.Name,
 				Recommended: m.Recommended,
 				Local:       m.Local,
+				Size:        m.Size,
+				SizeBytes:   m.SizeBytes,
 			})
 		}
 		resp.ModelSources = append(resp.ModelSources, CatalogSourceEntry{

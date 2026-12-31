@@ -97,8 +97,8 @@ type setupDeviceAuthStore interface {
 }
 
 // setupPairingService holds the per-server pairing state: the one outstanding
-// single-use code, the exchange rate limiter, and the in-memory created_at
-// records for devices minted in this process (auth.Key has no timestamp).
+// single-use code, the exchange rate limiter, and an in-memory created_at
+// fallback for device keys minted before auth.Key.CreatedAt existed.
 type setupPairingService struct {
 	now     func() time.Time
 	logger  *slog.Logger
@@ -474,9 +474,10 @@ func findSetupDeviceKeyID(st setupDeviceAuthStore, userID, rawKey string) string
 	return ""
 }
 
-// setupDeviceEntry is one roster row. created_at is recorded in memory for
-// keys minted in this process (auth.Key carries no timestamp) and omitted
-// when unknown.
+// setupDeviceEntry is one roster row. created_at comes from the persisted
+// auth.Key.CreatedAt when present; older keys minted before the field existed
+// fall back to the in-memory record for this process and are omitted when
+// unknown.
 type setupDeviceEntry struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -516,8 +517,13 @@ func (s *Server) handleSetupDevices(w http.ResponseWriter, r *http.Request) {
 			if entry.Name == "" {
 				entry.Name = "device"
 			}
-			if ts := svc.deviceCreatedAt(k.ID); !ts.IsZero() {
-				entry.CreatedAt = ts.UTC().Format(time.RFC3339)
+			switch {
+			case k.CreatedAt != nil && !k.CreatedAt.IsZero():
+				entry.CreatedAt = k.CreatedAt.UTC().Format(time.RFC3339)
+			default:
+				if ts := svc.deviceCreatedAt(k.ID); !ts.IsZero() {
+					entry.CreatedAt = ts.UTC().Format(time.RFC3339)
+				}
 			}
 			devices = append(devices, entry)
 		}

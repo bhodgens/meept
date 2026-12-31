@@ -8,6 +8,8 @@ type CatalogModel struct {
 	Name        string `json:"name"`
 	Recommended bool   `json:"recommended,omitempty"`
 	Local       bool   `json:"local,omitempty"`
+	Size        string `json:"size,omitempty"`
+	SizeBytes   int64  `json:"size_bytes,omitempty"`
 }
 
 // CatalogEntry describes one built-in model source/provider for phase 1.
@@ -33,7 +35,7 @@ var builtinCatalog = []CatalogEntry{
 		BaseURL:    "http://127.0.0.1:8080/v1",
 		NoAuth:     true,
 		Models: []CatalogModel{
-			{ID: "local-gguf/lfm-8b-gguf", Name: "lfm-8b-gguf", Recommended: true, Local: true},
+			{ID: "local-gguf/lfm-8b-gguf", Name: "lfm-8b-gguf", Recommended: true, Local: true, Size: "5.2 gb", SizeBytes: 5200000000},
 		},
 	},
 	{
@@ -44,7 +46,7 @@ var builtinCatalog = []CatalogEntry{
 		BaseURL:    "http://127.0.0.1:8143/v1",
 		NoAuth:     true,
 		Models: []CatalogModel{
-			{ID: "local-mlx/lfm-combined-sft", Name: "lfm-combined-sft", Local: true},
+			{ID: "local-mlx/lfm-combined-sft", Name: "lfm-combined-sft", Local: true, Size: "4.5 gb", SizeBytes: 4500000000},
 		},
 	},
 	{

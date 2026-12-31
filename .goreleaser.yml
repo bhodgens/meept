@@ -13,6 +13,13 @@
 #     host must produce everything. With CGO_ENABLED=0 the build succeeds
 #     everywhere but the audio driver is compiled out.
 #
+#   .github/workflows/release.yml follows the two-runner split: an ubuntu
+#   runner builds linux/amd64 natively and linux/arm64 with gcc-aarch64-linux-gnu
+#   (via the per-build `overrides:` below), and a macos-14 arm64 runner builds
+#   darwin/arm64 host-native. Each runner restricts `goos` to its own OS at
+#   workflow time; this file stays the full cross-target config for local
+#   `goreleaser release --snapshot` runs and the manual release script.
+#
 # No brews: section — no Homebrew tap exists for this project yet.
 version: 2
 
@@ -38,6 +45,14 @@ builds:
     ignore:
       - goos: darwin
         goarch: amd64
+    # linux/arm64 cross-compiles on the x86_64 ubuntu CI runner with the
+    # aarch64 gcc toolchain; the macos-14 runner builds darwin/arm64 natively.
+    overrides:
+      - goos: linux
+        goarch: arm64
+        env:
+          - CGO_ENABLED=1
+          - CC=aarch64-linux-gnu-gcc
     ldflags:
       - -s -w
       - -X github.com/bhodgens/meept/internal/version.Version={{.Version}}
@@ -58,6 +73,12 @@ builds:
     ignore:
       - goos: darwin
         goarch: amd64
+    overrides:
+      - goos: linux
+        goarch: arm64
+        env:
+          - CGO_ENABLED=1
+          - CC=aarch64-linux-gnu-gcc
     ldflags:
       - -s -w
       - -X github.com/bhodgens/meept/internal/version.Version={{.Version}}
@@ -78,6 +99,12 @@ builds:
     ignore:
       - goos: darwin
         goarch: amd64
+    overrides:
+      - goos: linux
+        goarch: arm64
+        env:
+          - CGO_ENABLED=1
+          - CC=aarch64-linux-gnu-gcc
     ldflags:
       - -s -w
       - -X github.com/bhodgens/meept/internal/version.Version={{.Version}}
@@ -86,7 +113,10 @@ builds:
 
 archives:
   - formats: [tar.gz]
-    # default name template: {{ .ProjectName }}_{{ .Os }}_{{ .Arch }}
+    # Explicit versioned name so release docs and published artifacts agree:
+    # meept_<version>_<os>_<arch>.tar.gz, where <version> is the tag without
+    # its leading "v" (e.g. meept_1.2.3_linux_amd64.tar.gz).
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       # none: binaries only; config templates ship via make install, and the
       # dev key / pairing flow must never be baked into distributed artifacts.
