@@ -368,6 +368,14 @@ dated addenda. Never edit a dispatched leaf document mid-execution.
 ## Notes
 
 - Design doc: `docs/plans/2026-12-30-setup-onboarding-design.md`.
+- Closeout 2026-12-30: merged to main at `f8764e040` (merge commit; conflict in
+  `internal/comm/http/server.go` resolved keeping both the capabilities route
+  and the setup routes). Gates at merged tip: `go build ./...`,
+  `make agents-check`, suites setup-config-writer, setup-engine,
+  setup-credentials, setup-api, setup-cli, manifest, config-models,
+  auth-multiuser, gui-pairing, smoke, config-home; Dart setup_screen_test,
+  sdk_fake_surface_test, settings suites, flutter analyze. Worktree/branch
+  removal was blocked by the consent gate and handed to the owner.
 - Do not use `ModelService.writeConfig` for any new write path; it is the
   bug in #573 and is replaced by C2 in leaf 01-prerequisites.
 - The heredoc / line-number corruption pitfalls apply to all Go leaves.
