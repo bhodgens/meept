@@ -28896,11 +28896,31 @@ reconcile now; `[`/`]` cycle boards.
 **GUI** — Flutter command-palette item with keybinding `b` → route
 `/kanban` (`ui/flutter_ui/lib/widgets/command_palette.dart:96-103`,
 `core/router.dart:109-113`; TUI parity per the root convention). The
-board view (`features/kanban/board_view.dart`) moves cards tap-to-move
-(drag-and-drop deliberately not implemented, `board_view.dart:7`,
-`card_tile.dart:3`), opens card detail sheets, and reaches the daemon
-through the SIDECAR:
-`KanbanService` dials the C7 loopback default port 8790
+surface (`features/kanban/kanban_tab.dart`) is built on the shared
+surface kit (`features/home/surface_kit.dart`): `RAIL › KANBAN` /
+`board` topbar with one pill per column, a filter strip carrying the
+board chips, the search and the **PROJECT selector**, and the board
+renderer below it (`features/kanban/board_view.dart`, presentational
+since this pass: the tab owns the load, the filters and the mutations).
+Cards move tap-to-move (drag-and-drop deliberately not implemented,
+`card_tile.dart:3`), and a card tap opens the detail sheet.
+
+**Project scoping is client-side and honest.** Neither a board nor a
+card carries a project: `kanban_boards` is `(id, name, updated_at)`
+(`internal/kanban/store.go:68-72`) and `kanban_cards` carries only
+`goal_id` / `employee_id` / `plan_id` / `session_id` / `trigger_ref`
+(`store.go:83-99`), so the sidecar REST filter cannot take a
+`project_id`. The one real edge from a card to a project is
+`card.plan_id` → `plan.project_id`, read from the same plans catalog
+the plans surface uses (`SdkApiClient.listPlans`,
+`features/kanban/kanban_scope.dart`). A scoped board therefore hides
+the cards attributed to another project AND counts the cards it cannot
+attribute at all (`N unattributed`) in a note under the strip; while
+the catalog is unreadable nothing is hidden and the note says so.
+`all projects` (the default) hides nothing.
+
+The board reaches the daemon through the SIDECAR: `KanbanService` dials
+the C7 loopback default port 8790
 (`features/kanban/kanban_service.dart:134-135`) REST + `/api/v1/events`
 WS relay.
 
@@ -28924,7 +28944,8 @@ path — never move the text to a success envelope:
   (`internal/tui/kanban_view_update.go:221-228`). CLI: `kanbanError`
   extracts holder+age (`cmd/meept/kanban.go:477`). GUI: a snackbar
   "lease held by <holder> (<age>) — takeover overrides" with a
-  takeover button (`ui/flutter_ui/lib/features/kanban/board_view.dart:213-218`),
+  takeover button
+  (`ui/flutter_ui/lib/features/kanban/kanban_tab.dart:226-243`),
   parsed by `_parseLeaseHeld` (`kanban_service.dart:610-617`).
 - **WIP full** (`wip_mode="block"`): `ErrWIPFull` = "WIP limit reached
   for column <id>: <limit>" → TUI "wip full: column X limit N
@@ -28935,7 +28956,7 @@ path — never move the text to a success envelope:
 - **Missing grant**: 403 sidecar-side naming the grant; RPC lane
   returns "missing grant <g>" which the CLI parses
   (`internal/rpc/kanban.go:198-212`); GUI: "forbidden: takeover needs
-  the board.takeover grant" (`board_view.dart:239`).
+  the board.takeover grant" (`kanban_tab.dart:258-266`).
 - **Unknown card**: `ErrUnknownCard` = "unknown card: <id>"; the RPC
   `kanban.card.get` answers exactly that text
   (`internal/rpc/kanban.go:427-428`); the sidecar maps an "unknown
