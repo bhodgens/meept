@@ -1733,8 +1733,8 @@ void main() {
     }
 
     testWidgets(
-      'TestChangeCardFeedRendersAndReviews: the feed renders a decision card '
-      'and its review action opens the changes panel with the diff',
+      'TestChangeCardFeedRendersAndReviews: the feed renders a file row and '
+      'reviews it in place; the panel stays reachable for the journal',
       (tester) async {
         daemon.projects = [
           _projectJson('proj-1', name: 'meept', path: '/tmp/meept'),
@@ -1752,34 +1752,45 @@ void main() {
         ];
         await pumpChanges(tester);
 
-        const cardKey = ValueKey('change-card-att:changes:sess-1:chg-1');
-        await _pumpUntil(tester, find.byKey(cardKey));
-        // Let the drawer's deferred (1s, activation-timer) feed read land.
+        const rowKey = ValueKey('drawer-change-row-chg-1');
+        await _pumpUntil(tester, find.byKey(rowKey));
+        // Let the drawer's deferred (1s, activation-timer) reads land — the
+        // feed, then the registry join that supplies the diff bytes.
         await tester.pump(const Duration(seconds: 1));
-        await _pumpUntil(tester, find.byKey(cardKey));
+        await _pumpUntil(tester, find.byKey(rowKey));
 
-        expect(find.byKey(cardKey), findsOneWidget);
+        expect(find.byKey(rowKey), findsOneWidget);
         expect(
-          find.text(
-            'accept the staged change to '
-            'ui/flutter_ui/lib/theme/a.dart?',
-          ),
+          find.byKey(const ValueKey('drawer-change-path-chg-1')),
+          findsOneWidget,
+          reason: 'the row names the staged file',
+        );
+        expect(
+          find.byKey(const ValueKey('drawer-change-status-chg-1')),
+          findsOneWidget,
+          reason: 'the row carries a status word',
+        );
+        // The detail pane opens on the first row and shows its diff bytes.
+        expect(
+          find.byKey(const ValueKey('drawer-changes-detail')),
           findsOneWidget,
         );
         expect(
-          find.textContaining('why: session sess-1 staged'),
+          _contains('+final accent = CyberpunkColors.orangePrimary;'),
+          findsWidgets,
+          reason: 'the diff body renders verbatim in the drawer',
+        );
+        expect(
+          find.byKey(const ValueKey('drawer-change-accept')),
           findsOneWidget,
         );
         expect(
-          find.descendant(
-            of: find.byKey(cardKey),
-            matching: find.text('changes'),
-          ),
+          find.byKey(const ValueKey('drawer-change-reject')),
           findsOneWidget,
-          reason: 'the kind tag reads the feed kind',
         );
 
-        // "review one by one" opens the review surface (the card's open path).
+        // The changes panel stays reachable from the bulk row (the journal and
+        // revert actions still live there).
         await _tap(tester, find.byKey(const ValueKey('changes-bulk-review')));
         await _pumpUntil(tester, find.text('pending'));
         await _pumpUntil(tester, find.text('ui/flutter_ui/lib/theme/a.dart'));
@@ -1788,14 +1799,17 @@ void main() {
         expect(find.text('journal'), findsOneWidget);
         expect(
           find.text('ui/flutter_ui/lib/theme/a.dart'),
-          findsOneWidget,
-          reason: 'the pending card names the file',
+          findsWidgets,
+          reason: 'the pending card names the file (the drawer row does too)',
         );
         expect(
           _contains('+final accent = CyberpunkColors.orangePrimary;'),
           findsWidgets,
           reason: 'the diff body renders verbatim',
         );
+        // The drawer already names the file, so wait on the PANEL's own
+        // controls before asserting its body.
+        await _pumpUntil(tester, find.text('accept'));
         expect(find.text('accept'), findsOneWidget);
         expect(find.text('reject'), findsOneWidget);
       },

@@ -879,7 +879,7 @@ void main() {
       );
     });
 
-    testWidgets('changes tab renders a card derived from the mock pending '
+    testWidgets('changes tab renders a file row derived from the mock pending '
         'change and counts it in the chip', (tester) async {
       final changes =
           (mockDataset['pending_changes'] as Map)['qa-chat-long'] as List;
@@ -895,8 +895,14 @@ void main() {
         session: _datasetSession('qa-chat-long'),
         extra: [overwatchProvider.overrideWith((ref) => seeded)],
       );
-      expect(find.text('1 changes'), findsOneWidget);
+      // The review surface pluralizes: one staged file reads `1 change`.
+      expect(find.text('1 change'), findsOneWidget);
       expect(find.byKey(const ValueKey('drawer-changes-body')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('drawer-change-path-chg-qa-1')),
+        findsOneWidget,
+        reason: 'one feed item is one file row',
+      );
       expect(find.textContaining('readme.md'), findsWidgets);
     });
 
