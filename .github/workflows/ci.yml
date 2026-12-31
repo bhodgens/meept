@@ -8,8 +8,8 @@ name: CI
 #   - gosec security scan (G201 SQL injection, G202 string concatenation in SQL)
 #   - Project analyzers (mutexio, predid)
 #   - Python audit scripts (UTF-8 byte arithmetic, Dart enum shadowing)
-#   - Go test with race detector (highest-risk packages only for speed)
-#   - Full Go test without race detector
+#   - Go test with race detector (highest-risk packages only, 3-shard matrix)
+#   - Full Go test without race detector (4-shard matrix)
 #   - Hermetic e2e tier (make e2e-fast-shard, 6-shard matrix: fake LLM,
 #     sandboxed MEEPT_HOME, no live models; member of the ci-success gate)
 #
@@ -140,10 +140,22 @@ jobs:
   # ─── Go tests (race detector, highest-risk packages) ─────────────────
   # Race detection is expensive; we run it only on packages with known
   # concurrency surface area. The full suite runs without -race below.
+  #
+  # Sharded 3 ways with the LPT partitioner (scripts/ci-shard.py): each leg
+  # runs `make go-test-race-shard CI_SHARD_TOTAL=3 CI_SHARD_INDEX=<n>`, which
+  # selects its slice of the package universe pinned in the Makefile as
+  # RACE_PACKAGE_PATTERNS (the single source; do not inline a list here). The
+  # bounded package parallelism (-p 2) lives inside that recipe via
+  # $(GO_TEST_PACKAGE_FLAGS) / TEST_PACKAGE_PARALLELISM. 3 shards lands near
+  # 210s + setup per leg instead of the ~620s whole-job median.
   go-test-race:
-    name: Go tests (race, high-risk pkgs)
+    name: Go tests (race, high-risk pkgs, shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
 
@@ -156,41 +168,34 @@ jobs:
       - name: Download deps
         run: go mod download
 
-      # Highest-risk packages: those with concurrent access patterns and
-      # those that have been fixed in prior review rounds.
-      #
-      # internal/llm and internal/comm/http are slow under -race
-      # (~90s and ~40s per iteration respectively) but historically
-      # most race bugs cluster here, so the cost is justified.
+      # Highest-risk packages (with concurrent access patterns and prior
+      # race fixes) come from the Makefile's single-source package list;
+      # internal/llm and internal/comm/http are the slowest members under
+      # -race (~90s and ~40s per iteration respectively).
       - name: Install cgo build deps (alsa headers for the oto audio driver)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
 
-      - name: go test -race (high-risk packages)
-        # -p 2 matches the canonical bounded invocation (see Makefile
-        # TEST_PACKAGE_PARALLELISM): macOS full sweeps exhaust ephemeral
-        # ports at go's default -p; bounding here keeps CI identical.
-        run: |
-          go test -race -count=1 -p 2 \
-            ./internal/agent/... \
-            ./internal/llm/... \
-            ./internal/memory/... \
-            ./internal/comm/http/... \
-            ./internal/rpc/... \
-            ./internal/queue/... \
-            ./internal/task/... \
-            ./internal/services/... \
-            ./internal/security/... \
-            ./internal/scheduler/... \
-            ./internal/code/... \
-            ./internal/pty/... \
-            ./internal/tts/... \
-            ./pkg/...
+      - name: "go test -race (high-risk packages, sharded: shard ${{ matrix.shard }}/3)"
+        # Bounded package parallelism (-p 2) lives in the make recipe via
+        # $(GO_TEST_PACKAGE_FLAGS) (Makefile TEST_PACKAGE_PARALLELISM).
+        run: make go-test-race-shard CI_SHARD_TOTAL=3 CI_SHARD_INDEX=${{ matrix.shard }}
 
   # ─── Go tests (full suite, no race detector) ──────────────────────────
+  # Sharded 4 ways with the LPT partitioner (scripts/ci-shard.py): each leg
+  # runs `make go-test-shard CI_SHARD_TOTAL=4 CI_SHARD_INDEX=<n>`, which
+  # selects its slice of the `go list ./...` package universe by weight.
+  # 4 shards lands near 210s + setup per leg instead of the ~841s whole-job
+  # median. The toolprov_gate wiring pins ride shard 1 (Rulings R5): a
+  # dedicated job would pay a second internal/daemon test compile (~2 min)
+  # for a ~60-90s test.
   go-test:
-    name: Go tests (full)
+    name: Go tests (full, shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -206,12 +211,14 @@ jobs:
       - name: Install cgo build deps (alsa headers for the oto audio driver)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
 
-      - name: go test (short)
+      - name: "go test -short (sharded: shard ${{ matrix.shard }}/4)"
         # -p 2 = canonical package-parallelism bound (Makefile
-        # TEST_PACKAGE_PARALLELISM); see AGENTS.md Test section.
-        run: go test -short -count=1 -p 2 ./...
+        # TEST_PACKAGE_PARALLELISM via $(GO_TEST_PACKAGE_FLAGS)); pinned
+        # inside the make go-test-shard recipe.
+        run: make go-test-shard CI_SHARD_TOTAL=4 CI_SHARD_INDEX=${{ matrix.shard }}
 
       - name: go test (toolprov_gate wiring pins)
+        if: matrix.shard == 1
         # internal/daemon/toolproviders_wiring_test.go carries
         # `//go:build toolprov_gate`; without this step the provider-registered
         # tool-group pins are never compiled and gate nothing.
