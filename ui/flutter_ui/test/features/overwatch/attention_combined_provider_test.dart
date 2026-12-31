@@ -280,15 +280,189 @@ void main() {
       expect(client.proposalCalls, 1);
     });
   });
+
+  // M5 + the LOW origin-failure defect. Pre-change this group cannot compile
+  // (AttentionSources.claimsTotal / CombinedAttention.memoryTotal did not
+  // exist); the behavioural RED for the malformed case is that the old loader
+  // answered `claims = const []` with `memoryError == null`, i.e. a broken
+  // origin read as an empty queue.
+  group('memory disclosure (M5) + malformed origin (LOW)', () {
+    test(
+      'a truncated page reports the daemon total instead of hiding it',
+      () async {
+        final client = _SourceStub(
+          claims: [for (var i = 0; i < 50; i++) _claimJson('c$i')],
+          total: 60,
+        );
+        final container = ProviderContainer(
+          overrides: [sdkClientProvider.overrideWith((_) => client)],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(attentionSourcesProvider.notifier).load();
+        final combined = container.read(combinedAttentionProvider);
+
+        expect(combined.memoryShown, 50);
+        expect(combined.memoryTotal, 60);
+        expect(combined.memoryTruncated, isTrue);
+        expect(
+          container.read(attentionSourcesProvider).claimsTruncated,
+          isTrue,
+          reason: '60 pending, 50 loaded',
+        );
+        // One scannable page, not the whole backlog, on the poll path.
+        expect(
+          client.queueRequests.single.limit,
+          AttentionSourcesNotifier.claimLimit,
+        );
+        expect(client.queueRequests.single.offset, 0);
+      },
+    );
+
+    test('a complete page reports no truncation', () async {
+      final client = _SourceStub(
+        claims: [for (var i = 0; i < 3; i++) _claimJson('c$i')],
+      );
+      final container = ProviderContainer(
+        overrides: [sdkClientProvider.overrideWith((_) => client)],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(attentionSourcesProvider.notifier).load();
+      final combined = container.read(combinedAttentionProvider);
+      expect(combined.memoryShown, 3);
+      expect(combined.memoryTotal, 3);
+      expect(combined.memoryTruncated, isFalse);
+    });
+
+    test(
+      'the whole backlog is reachable, paged (the show-all target)',
+      () async {
+        final client = _SourceStub(
+          claims: [for (var i = 0; i < 260; i++) _claimJson('c$i')],
+        );
+        final container = ProviderContainer(
+          overrides: [sdkClientProvider.overrideWith((_) => client)],
+        );
+        addTearDown(container.dispose);
+
+        final backlog = await container
+            .read(attentionSourcesProvider.notifier)
+            .loadClaimBacklog();
+
+        expect(backlog.total, 260);
+        expect(backlog.claims.length, 260, reason: 'every pending claim');
+        expect(backlog.truncated, isFalse);
+        expect(backlog.claims.last.id, 'c259', reason: 'the tail is reachable');
+        // 200 + 60: the daemon clamps one page at 200.
+        expect(client.queueRequests.length, 2);
+        expect(
+          client.queueRequests.first.limit,
+          AttentionSourcesNotifier.backlogPageSize,
+        );
+        expect(client.queueRequests.last.offset, 200);
+      },
+    );
+
+    test(
+      'a malformed memory response is named and keeps the rows it had',
+      () async {
+        final client = _SourceStub(claims: [_claimJson('c1')]);
+        final container = ProviderContainer(
+          overrides: [sdkClientProvider.overrideWith((_) => client)],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(attentionSourcesProvider.notifier).load();
+        expect(container.read(combinedAttentionProvider).memoryShown, 1);
+
+        // The daemon now answers a payload with no auto_claims list: the origin
+        // is UNREADABLE, not empty.
+        client.malformedQueue = true;
+        await container
+            .read(attentionSourcesProvider.notifier)
+            .load(force: true);
+        final combined = container.read(combinedAttentionProvider);
+
+        expect(combined.memoryError, isNotNull);
+        expect(combined.memoryError, contains('malformed'));
+        expect(
+          combined.memoryShown,
+          1,
+          reason: 'a broken origin keeps the rows it had instead of blanking',
+        );
+      },
+    );
+
+    test(
+      'a malformed answer on the backlog read throws (surface names it)',
+      () async {
+        final client = _SourceStub(malformedQueue: true);
+        final container = ProviderContainer(
+          overrides: [sdkClientProvider.overrideWith((_) => client)],
+        );
+        addTearDown(container.dispose);
+
+        await expectLater(
+          container.read(attentionSourcesProvider.notifier).loadClaimBacklog(),
+          throwsA(isA<StateError>()),
+        );
+      },
+    );
+
+    test('tab re-entry inside the poll window costs no requests', () async {
+      final client = _SourceStub(claims: [_claimJson('c1')]);
+      final container = ProviderContainer(
+        overrides: [sdkClientProvider.overrideWith((_) => client)],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(attentionSourcesProvider.notifier);
+      await notifier.load();
+      expect(client.queueCalls, 1);
+      expect(client.proposalCalls, 1);
+
+      // Re-entering the tab kicks load again immediately: cached.
+      await notifier.load();
+      expect(client.queueCalls, 1, reason: 'fresh load reused');
+      expect(client.proposalCalls, 1);
+
+      // A resolve FORCES: the row it cleared must leave.
+      await notifier.load(force: true);
+      expect(client.queueCalls, 2);
+      expect(client.proposalCalls, 2);
+    });
+
+    test('a failed load is never cached', () async {
+      final client = _SourceStub(failQueue: true);
+      final container = ProviderContainer(
+        overrides: [sdkClientProvider.overrideWith((_) => client)],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(attentionSourcesProvider.notifier);
+      await notifier.load();
+      expect(client.queueCalls, 1);
+      await notifier.load();
+      expect(client.queueCalls, 2, reason: 'retry, never serve a failure');
+    });
+  });
 }
 
 /// Stub with the two side-source reads; everything else is the hermetic base.
+///
+/// Serves `memory.reviewQueue` the way the daemon does: `auto_claims` is ONE
+/// page (limit/offset honored, clamped at 200 like the real handler) and
+/// `total` is the pending count above it — so the disclosure and backlog paths
+/// are exercised against the real shape, not a flattened list.
 class _SourceStub extends HermeticSdkClient {
   _SourceStub({
     this.claims = const [],
     this.proposals = const [],
     this.failQueue = false,
     this.failProposals = false,
+    this.total,
+    this.malformedQueue = false,
   });
 
   final List<Map<String, dynamic>> claims;
@@ -296,8 +470,17 @@ class _SourceStub extends HermeticSdkClient {
   final bool failQueue;
   final bool failProposals;
 
+  /// Reported pending count; null => the page length (a complete queue).
+  final int? total;
+
+  /// Answers a payload with NO `auto_claims` list (the malformed shape).
+  bool malformedQueue;
+
   int queueCalls = 0;
   int proposalCalls = 0;
+
+  /// Every review-queue request, in order (limit + offset as asked).
+  final List<({int limit, int offset})> queueRequests = [];
 
   @override
   Future<Map<String, dynamic>> listMemoryReviewQueue({
@@ -305,8 +488,20 @@ class _SourceStub extends HermeticSdkClient {
     int offset = 0,
   }) async {
     queueCalls++;
+    queueRequests.add((limit: limit, offset: offset));
     if (failQueue) throw StateError('memory.reviewQueue unavailable');
-    return {'auto_claims': claims, 'total': claims.length};
+    if (malformedQueue) {
+      // No auto_claims key at all: the origin is unreadable, not empty.
+      return const {
+        'total': 7,
+        'pending_decisions': <dynamic>[],
+        'pending_predictions': <dynamic>[],
+      };
+    }
+    final page = limit <= 0
+        ? claims
+        : claims.skip(offset).take(limit).toList(growable: false);
+    return {'auto_claims': page, 'total': total ?? claims.length};
   }
 
   @override
@@ -316,3 +511,12 @@ class _SourceStub extends HermeticSdkClient {
     return proposals;
   }
 }
+
+/// One claim JSON in the daemon's `memory.reviewQueue` shape.
+Map<String, dynamic> _claimJson(String id) => {
+  'id': id,
+  'content': 'claim $id content',
+  'category': 'testing',
+  'metadata': {'status': 'auto', 'confidence': 0.8},
+  'created_at': _now.toIso8601String(),
+};
