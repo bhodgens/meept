@@ -176,10 +176,108 @@ Future<ProviderContainer> _pump(
   return container;
 }
 
+/// Re-mount the drawer's changes tab on the SAME provider graph — exactly what
+/// a tab switch does to the body (the container, and therefore the drawer
+/// session's memory, survives; the body State does not).
+Future<void> _remount(
+  WidgetTester tester,
+  ProviderContainer container, {
+  bool activate = true,
+}) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump();
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 340,
+            child: ContextDrawer(
+              tab: ContextTab.changes,
+              onTab: (_) {},
+              onClose: () {},
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  if (activate) {
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+  }
+}
+
 /// Tap a `pending | journal` pill.
 Future<void> _switchTo(WidgetTester tester, String mode) async {
   await tester.tap(find.byKey(ValueKey('drawer-changes-mode-$mode')));
   await tester.pump();
+}
+
+/// The drawer with a mutable TAB — the same contract the shell owns
+/// (`guiDrawerTabProvider` + `onTab`), so a test can drive a real tab round
+/// trip and watch what the changes body does with its own state.
+class _TabHost extends StatefulWidget {
+  const _TabHost();
+
+  @override
+  State<_TabHost> createState() => _TabHostState();
+}
+
+class _TabHostState extends State<_TabHost> {
+  ContextTab tab = ContextTab.changes;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SizedBox(
+      width: 340,
+      child: ContextDrawer(
+        tab: tab,
+        onTab: (picked) => setState(() => tab = picked),
+        onClose: () {},
+      ),
+    ),
+  );
+}
+
+/// Tap a header pill (scrolling the horizontal strip to it first).
+Future<void> _tapPill(WidgetTester tester, ContextTab tab) async {
+  final pill = find.byKey(contextTabKey(tab));
+  await tester.ensureVisible(pill);
+  await tester.pump();
+  await tester.tap(pill);
+  await tester.pump();
+}
+
+/// Mount [_TabHost] against [client] and fire the one-shot activation timer.
+Future<ProviderContainer> _pumpHost(
+  WidgetTester tester, {
+  required _JournalClient client,
+  List<ChangeCardModel> cards = const [],
+}) async {
+  final container = ProviderContainer(
+    overrides: [
+      sdkClientProvider.overrideWith((ref) => client),
+      overwatchProvider.overrideWith(
+        (ref) => _QuietOverwatch(ref.watch(sdkClientProvider)),
+      ),
+      changeCardsProvider.overrideWith((ref) => cards),
+      activeSessionProvider.overrideWith((ref) => _session('sess-1')),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: _TabHost()),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+  await tester.pump();
+  return container;
 }
 
 String _text(WidgetTester tester, String key) =>
@@ -359,18 +457,156 @@ void main() {
       await tester.pump();
       expect(client.reverted, ['j-1']);
 
-      // The row leaves the list; the sibling stays; the one-line result says
-      // what the daemon restored.
+      // The row STAYS — the daemon keeps the journal entry, so hiding it here
+      // would hide the fact that the entry is still in the log. It now reads
+      // `reverted` and offers no action; the sibling is untouched and the
+      // one-line result says what the daemon restored.
       expect(
         find.byKey(const ValueKey('drawer-journal-row-j-1')),
+        findsOneWidget,
+        reason: 'a reverted entry stays in the accepted log, marked reverted',
+      );
+      expect(_text(tester, 'drawer-journal-status-j-1'), 'reverted');
+      expect(
+        find.byKey(const ValueKey('drawer-journal-revert-j-1')),
         findsNothing,
+        reason: 'a reverted entry must not offer the revert again',
       );
       expect(
         find.byKey(const ValueKey('drawer-journal-row-j-2')),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('drawer-journal-revert-j-2')),
+        findsOneWidget,
+        reason: 'the sibling is still revertable',
+      );
       expect(_text(tester, 'drawer-journal-result'), 'reverted: lib/a.dart');
-      expect(_text(tester, 'drawer-journal-count'), '1 accepted change');
+      expect(_text(tester, 'drawer-journal-count'), '2 accepted changes');
+    });
+
+    testWidgets('a reverted entry stays reverted across a re-read: the wire '
+        'has no status, so the drawer remembers', (tester) async {
+      // The daemon's journal row is unchanged by a revert (`Journal.Revert`
+      // restores the file; the row keeps reporting `accepted`), so a re-read
+      // hands the entry back looking revertable. Without the drawer-session
+      // memory the surface re-offered `revert` and the retry failed 409
+      // (`changed since apply`).
+      final client = _JournalClient(entries: [_entry(id: 'j-1')]);
+      final container = await _pump(tester, client: client);
+      await _switchTo(tester, 'journal');
+
+      await tester.tap(find.byKey(const ValueKey('drawer-journal-revert-j-1')));
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('drawer-journal-confirm-j-1')),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(client.reverted, ['j-1']);
+
+      // Leave the tab and come back: the body is re-mounted (a fresh State,
+      // the same provider graph), which is exactly what a tab switch does, and
+      // it re-reads the journal — the wire hands the entry back as `accepted`.
+      await _remount(tester, container);
+      await _switchTo(tester, 'journal');
+      expect(
+        client.journalReads,
+        greaterThanOrEqualTo(2),
+        reason: 'the remounted tab re-reads the journal',
+      );
+
+      // The wire still says `accepted`; the row must still read `reverted`
+      // with no action, and the retry that would 409 is not on offer.
+      expect(_text(tester, 'drawer-journal-status-j-1'), 'reverted');
+      expect(
+        find.byKey(const ValueKey('drawer-journal-revert-j-1')),
+        findsNothing,
+        reason: 'a locally reverted entry must never be offered again',
+      );
+      expect(
+        _text(tester, 'drawer-journal-meta-j-1'),
+        contains('reverted in this drawer session'),
+        reason:
+            'the row says WHO says it is reverted (the drawer, not the wire)',
+      );
+      expect(
+        container.read(drawerChangesViewProvider).revertedIds,
+        contains('j-1'),
+      );
+    });
+
+    testWidgets('switching the active session drops the previous session\'s '
+        'rows and re-reads for the new one', (tester) async {
+      final client = _JournalClient(
+        entries: [_entry(id: 'j-1', sessionId: 'sess-1')],
+      );
+      final container = await _pump(tester, client: client);
+      await _switchTo(tester, 'journal');
+      expect(
+        find.byKey(const ValueKey('drawer-journal-row-j-1')),
+        findsOneWidget,
+      );
+
+      // The operator switches sessions: the old rows must go, and the read
+      // must be re-issued for the new session — never left standing with a
+      // live revert button under another session's header.
+      client.entries = [_entry(id: 'j-9', sessionId: 'sess-2')];
+      container.read(activeSessionProvider.notifier).state = _session('sess-2');
+      await tester.pump();
+      await tester.pump();
+
+      // Nothing from session 1 is on screen, and the surface starts the new
+      // session on its default half rather than inheriting the old view.
+      expect(
+        find.byKey(const ValueKey('drawer-journal-row-j-1')),
+        findsNothing,
+        reason: 'session 1\'s accepted entry cannot survive the switch',
+      );
+      expect(client.lastSessionId, 'sess-2');
+      expect(_selected(tester, 'pending'), isTrue);
+
+      // Opening the journal for the NEW session reads it for that session.
+      await _switchTo(tester, 'journal');
+      expect(
+        find.byKey(const ValueKey('drawer-journal-row-j-9')),
+        findsOneWidget,
+        reason: 'the new session\'s journal is what the surface shows',
+      );
+      expect(
+        find.byKey(const ValueKey('drawer-journal-row-j-1')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('the session change also clears the locally-reverted memory', (
+      tester,
+    ) async {
+      final client = _JournalClient(entries: [_entry(id: 'j-1')]);
+      final container = await _pump(tester, client: client);
+      await _switchTo(tester, 'journal');
+      await tester.tap(find.byKey(const ValueKey('drawer-journal-revert-j-1')));
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('drawer-journal-confirm-j-1')),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        container.read(drawerChangesViewProvider).revertedIds,
+        contains('j-1'),
+      );
+
+      // Another session's journal entry with the SAME id is a different entry:
+      // the mark belongs to the session that performed the revert.
+      container.read(activeSessionProvider.notifier).state = _session('sess-2');
+      await tester.pump();
+      await tester.pump();
+      expect(
+        container.read(drawerChangesViewProvider).revertedIds,
+        isEmpty,
+        reason: 'a session switch recreates the drawer-session view',
+      );
     });
 
     testWidgets('cancel disarms the confirm without dispatch', (tester) async {
@@ -470,6 +706,79 @@ void main() {
       final line = _text(tester, 'drawer-journal-error');
       expect(line, startsWith('journal unavailable: journal list exploded'));
       expect(line, isNot(contains('second line')));
+    });
+  });
+
+  // -------------------------------------------------------------------
+  // the view survives the drawer re-mounting the body on a TAB switch
+  // -------------------------------------------------------------------
+  group('drawer changes view across tabs', () {
+    testWidgets('changes -> branches -> changes keeps the selected row', (
+      tester,
+    ) async {
+      final client = _JournalClient(entries: [_entry()]);
+      await _pumpHost(
+        tester,
+        client: client,
+        cards: [
+          _card('sess-1', 'chg-1', 'lib/a.dart'),
+          _card('sess-1', 'chg-2', 'lib/b.dart'),
+        ],
+      );
+
+      // The detail pane opens on the first row; pick the second.
+      expect(_text(tester, 'drawer-changes-detail-path'), 'lib/a.dart');
+      await tester.tap(find.byKey(const ValueKey('drawer-change-row-chg-2')));
+      await tester.pump();
+      expect(_text(tester, 'drawer-changes-detail-path'), 'lib/b.dart');
+
+      // A tab round trip unmounts the changes body (`KeyedSubtree` per tab).
+      // The selection lives in the drawer-session provider, so it comes back
+      // instead of silently resetting to `pending` + the first row.
+      await _tapPill(tester, ContextTab.branches);
+      expect(find.byKey(contextTabBodyKey(ContextTab.changes)), findsNothing);
+      await _tapPill(tester, ContextTab.changes);
+
+      expect(
+        _text(tester, 'drawer-changes-detail-path'),
+        'lib/b.dart',
+        reason: 'the row selected before the tab switch is still selected',
+      );
+      expect(_selected(tester, 'pending'), isTrue);
+    });
+
+    testWidgets('changes -> branches -> changes keeps the journal half', (
+      tester,
+    ) async {
+      final client = _JournalClient(entries: [_entry(id: 'j-1')]);
+      await _pumpHost(
+        tester,
+        client: client,
+        cards: [_card('sess-1', 'chg-1', 'lib/a.dart')],
+      );
+
+      await _switchTo(tester, 'journal');
+      expect(_selected(tester, 'journal'), isTrue);
+
+      await _tapPill(tester, ContextTab.branches);
+      await _tapPill(tester, ContextTab.changes);
+      // The re-mounted body re-reads the journal on its own activation tick;
+      // the HALF is the part that must survive, and it does (provider state).
+      expect(
+        _selected(tester, 'journal'),
+        isTrue,
+        reason:
+            'the drawer must not fall back to `pending` after a tab '
+            'round trip',
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('drawer-journal-row-j-1')),
+        findsOneWidget,
+        reason: 'the surviving half renders its own rows once re-read',
+      );
+      expect(_text(tester, 'drawer-journal-status-j-1'), 'accepted');
     });
   });
 }

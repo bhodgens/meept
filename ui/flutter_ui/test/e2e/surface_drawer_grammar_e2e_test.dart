@@ -439,8 +439,8 @@ void main() {
   });
 
   drawerTest(
-    'TestDrawerTabFocusOrder: Tab walks the pills in order and reaches the '
-    'collapse control last',
+    'TestDrawerTabFocusOrder: Tab walks ALL FIVE pills in render order, each '
+    'one is keyboard-activatable, and a focused pill is scrolled into view',
     (tester) async {
       await _pumpShell(tester, daemon);
       expect(
@@ -449,50 +449,61 @@ void main() {
         reason: 'the drawer is mounted and open on the chat section',
       );
 
-      // Walk to the last control in the drawer and read the trail back.
+      // Walk to the collapse control and read the whole trail back. Every
+      // header control — all five pills, then the collapse button — must be a
+      // stop, in render order: the pill strip is wider than the drawer, and a
+      // plain scroll view let the geometry interleave `drawer-close` between
+      // the pills (session, plans, branches, close, trace, close, changes), so
+      // two of five tabs could not be picked from the keyboard.
       final trail = await _tabTo(tester, 'drawer-close');
 
       expect(
-        trail.first,
-        'drawer-tab-session',
-        reason: 'the first stop inside the drawer is its first pill',
-      );
-      expect(
-        trail.last,
-        'drawer-close',
-        reason:
-            'the collapse control is the LAST stop of the header row, after '
-            'every pill before it',
-      );
-      expect(
         trail,
-        containsAllInOrder([
-          'drawer-tab-session',
-          'drawer-tab-plans',
-          'drawer-tab-branches',
-        ]),
+        equals(kDrawerFocusOrder),
         reason:
-            'the drawer is ONE keyboard scope and Tab walks its header in '
-            'render order; got $trail',
+            'the drawer is ONE keyboard scope: Tab walks its header in render '
+            'order, all five pills then the collapse control. got $trail',
       );
-      // Whatever pills the shipped 340px strip lets the traversal reach must
-      // arrive in the SAME order the drawer renders them (index increasing),
-      // so a reordered or duplicated stop fails here.
-      final positions = [
-        for (final key in trail) kDrawerFocusOrder.indexOf(key),
-      ];
-      expect(
-        positions.every((index) => index >= 0),
-        isTrue,
-        reason: 'every stop in the trail is a header control: $trail',
-      );
-      expect(
-        positions,
-        orderedEquals(List<int>.of(positions)..sort()),
-        reason:
-            'Tab must not jump backwards through the header; got $trail '
-            '(positions $positions)',
-      );
+
+      // Every pill is keyboard-activatable, and the traversal callback scrolls
+      // the focused pill into the strip's visible window, so a keyboard user
+      // sees the control they landed on instead of an invisible focus.
+      await _tabTo(tester, 'drawer-tab-session');
+      final drawer = tester.getRect(find.byKey(kContextDrawerKey));
+      for (final tab in ContextTab.values) {
+        final key = 'drawer-tab-${tab.name}';
+        // One Tab per pill: consecutive pills are adjacent stops, which is the
+        // ordering claim above, re-proved one activation at a time.
+        if (_focusedDrawerKey() != key) {
+          await _tabTo(tester, key, maxPresses: 2);
+        }
+        expect(_focusedDrawerKey(), key, reason: 'Tab must STOP on $key');
+
+        final pill = tester.getRect(find.byKey(contextTabKey(tab)));
+        expect(
+          pill.left,
+          greaterThanOrEqualTo(drawer.left),
+          reason: 'a focused pill is scrolled into the drawer: $key at $pill',
+        );
+        expect(
+          pill.right,
+          lessThanOrEqualTo(drawer.right),
+          reason: 'a focused pill is scrolled into the drawer: $key at $pill',
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(
+          find.byKey(contextTabBodyKey(tab)),
+          findsOneWidget,
+          reason: 'Enter on the focused $key pill switches to that tab',
+        );
+        expect(
+          _selectedPill(),
+          tab.name,
+          reason: 'the activated pill is the selected one',
+        );
+      }
     },
   );
 
@@ -791,6 +802,229 @@ void main() {
         focus.focusNode!.hasFocus,
         isFalse,
         reason: 'nothing inside the drawer holds focus at mount',
+      );
+    },
+  );
+
+  // -------------------------------------------------------------------
+  // the journal half's revert memory (M6)
+  // -------------------------------------------------------------------
+
+  /// Tap a control whose handler performs an HTTP call, and let the real
+  /// request land (a tap dispatched from the fake clock would leave it in
+  /// flight forever).
+  Future<void> tapOverHttp(WidgetTester tester, Finder target) async {
+    await tester.runAsync(() async {
+      await tester.tap(target);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pump();
+    await _settleFrames(tester);
+  }
+
+  /// Open the changes tab and its `journal` half.
+  Future<void> openJournal(WidgetTester tester) async {
+    await _settle(
+      tester,
+      () => _present('drawer-change-row-chg-1'),
+      reason: 'the changes tab body',
+    );
+    await tester.tap(find.byKey(const ValueKey('drawer-changes-mode-journal')));
+    await tester.pump();
+    await _settle(
+      tester,
+      () => _present('drawer-journal-row-j-1'),
+      reason: 'the journal rows',
+    );
+  }
+
+  drawerTest(
+    'TestDrawerRevertStaysReverted: a reverted entry is never offered again, '
+    'even after another tab re-reads the journal',
+    (tester) async {
+      await _pumpShell(tester, daemon, tab: ContextTab.changes);
+      await openJournal(tester);
+
+      // Confirm-gated revert over real HTTP.
+      await tapOverHttp(
+        tester,
+        find.byKey(const ValueKey('drawer-journal-revert-j-1')),
+      );
+      expect(
+        daemon.revertedJournalIds,
+        isEmpty,
+        reason: 'arming is not a call',
+      );
+      await tapOverHttp(
+        tester,
+        find.byKey(const ValueKey('drawer-journal-confirm-j-1')),
+      );
+      expect(daemon.revertedJournalIds, ['j-1']);
+
+      // The row stays, reading `reverted`, with no action left.
+      expect(
+        _textOf(tester, 'drawer-journal-status-j-1'),
+        'reverted',
+        reason: 'the entry is closed even though the wire reports accepted',
+      );
+      expect(
+        find.byKey(const ValueKey('drawer-journal-revert-j-1')),
+        findsNothing,
+      );
+
+      // Leave the tab and come back: the body is re-mounted and RE-READS the
+      // journal, and the daemon still reports the entry as accepted (a revert
+      // restores the file; it does not rewrite the journal row).
+      final readsBefore = daemon.journalRequestCount;
+      await _tapTab(tester, ContextTab.branches);
+      await _settle(
+        tester,
+        () => _present('drawer-branch-row:main'),
+        reason: 'the branches body',
+      );
+      await _tapTab(tester, ContextTab.changes);
+      await _settle(
+        tester,
+        () => daemon.journalRequestCount > readsBefore,
+        reason: 'the journal re-read on the re-mounted body',
+      );
+      await _settle(
+        tester,
+        () => _present('drawer-journal-row-j-1'),
+        reason: 'the journal row after the re-read',
+      );
+
+      // The drawer's own memory of the revert survived, so the surface does not
+      // re-offer an action whose retry the daemon answers 409 (drift).
+      expect(
+        _textOf(tester, 'drawer-journal-status-j-1'),
+        'reverted',
+        reason: 'the re-read entry still reads reverted',
+      );
+      expect(
+        find.byKey(const ValueKey('drawer-journal-revert-j-1')),
+        findsNothing,
+        reason: 'no revert control on an entry this drawer already reverted',
+      );
+      expect(
+        daemon.revertedJournalIds,
+        ['j-1'],
+        reason: 'exactly one revert was dispatched in total',
+      );
+      expect(
+        _present('drawer-journal-result'),
+        isFalse,
+        reason: 'no retry means no 409 failure line',
+      );
+    },
+  );
+
+  // -------------------------------------------------------------------
+  // session scope (M7)
+  // -------------------------------------------------------------------
+
+  drawerTest(
+    'TestDrawerJournalFollowsTheSession: switching sessions drops the previous '
+    "session's rows instead of leaving a live revert on them",
+    (tester) async {
+      final container = await _pumpShell(
+        tester,
+        daemon,
+        tab: ContextTab.changes,
+      );
+      await openJournal(tester);
+      expect(
+        _textOf(tester, 'drawer-journal-meta-j-1'),
+        contains('session sess-1'),
+        reason: 'the row belongs to the session that was active',
+      );
+
+      // Session 2 has its own accepted entry; session 1's must not linger.
+      daemon.scriptJournal([
+        _journalEntry('j-2', kSecondPath)..['session_id'] = 'sess-2',
+      ]);
+      container.read(activeSessionProvider.notifier).state = _session('sess-2');
+      await _settleFrames(tester);
+
+      expect(
+        _present('drawer-journal-row-j-1'),
+        isFalse,
+        reason: "session 1's accepted entry cannot stay under session 2",
+      );
+      expect(
+        find.byKey(const ValueKey('drawer-journal-revert-j-1')),
+        findsNothing,
+        reason: 'and neither can a live revert button for it',
+      );
+
+      // The surface starts the new session on its default half; its own
+      // journal is read for THAT session.
+      await tester.tap(
+        find.byKey(const ValueKey('drawer-changes-mode-journal')),
+      );
+      await tester.pump();
+      await _settle(
+        tester,
+        () => _present('drawer-journal-row-j-2'),
+        reason: "session 2's journal rows",
+      );
+      expect(daemon.lastJournalQuery['session'], 'sess-2');
+      expect(
+        _textOf(tester, 'drawer-journal-meta-j-2'),
+        contains('session sess-2'),
+      );
+    },
+  );
+
+  // -------------------------------------------------------------------
+  // the changes view survives a TAB round trip
+  // -------------------------------------------------------------------
+
+  drawerTest(
+    'TestDrawerKeepsChangesSelection: the row selected in the review half '
+    'survives changes -> branches -> changes',
+    (tester) async {
+      await _pumpShell(tester, daemon, tab: ContextTab.changes);
+      await _settle(
+        tester,
+        () => _present('drawer-change-row-chg-2'),
+        reason: 'the staged rows',
+      );
+      await _settleFrames(tester);
+      expect(
+        _textOf(tester, 'drawer-changes-detail-path'),
+        kFirstPath,
+        reason: 'the detail pane opens on the first row',
+      );
+
+      await tester.tap(find.byKey(const ValueKey('drawer-change-row-chg-2')));
+      await tester.pump();
+      expect(_textOf(tester, 'drawer-changes-detail-path'), kSecondPath);
+
+      // A tab switch UNMOUNTS the changes body; the selection lives in the
+      // drawer-session provider, so it comes back with the body.
+      await _tapTab(tester, ContextTab.branches);
+      await _settle(
+        tester,
+        () => _present('drawer-branch-row:main'),
+        reason: 'the branches body',
+      );
+      await _tapTab(tester, ContextTab.changes);
+      await _settle(
+        tester,
+        () => _present('drawer-change-row-chg-2'),
+        reason: 'the staged rows after the round trip',
+      );
+
+      expect(
+        _textOf(tester, 'drawer-changes-detail-path'),
+        kSecondPath,
+        reason: 'the row selected before the tab switch is still selected',
+      );
+      expect(
+        _selectedPill(),
+        'changes',
+        reason: 'and the changes pill is still the drawer tab',
       );
     },
   );

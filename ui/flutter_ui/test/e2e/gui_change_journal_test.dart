@@ -271,9 +271,20 @@ void main() {
     await _press(tester, 'drawer-journal-confirm-j-1');
     expect(daemon.revertedJournalIds, ['j-1']);
 
-    // The row leaves the list, its sibling stays, and the one-line result
-    // names the path the daemon restored.
-    expect(find.byKey(const ValueKey('drawer-journal-row-j-1')), findsNothing);
+    // The row STAYS: the daemon keeps the journal entry, so the surface shows
+    // it as reverted (word, no action) instead of hiding it — and the one-line
+    // result names the path the daemon restored.
+    expect(
+      find.byKey(const ValueKey('drawer-journal-row-j-1')),
+      findsOneWidget,
+      reason: 'a reverted entry stays in the accepted log',
+    );
+    expect(_text(tester, 'drawer-journal-status-j-1'), 'reverted');
+    expect(
+      find.byKey(const ValueKey('drawer-journal-revert-j-1')),
+      findsNothing,
+      reason: 'the surface must not re-offer a revert that would 409',
+    );
     expect(
       find.byKey(const ValueKey('drawer-journal-row-j-2')),
       findsOneWidget,
@@ -282,7 +293,7 @@ void main() {
       _text(tester, 'drawer-journal-result'),
       'reverted: ui/flutter_ui/lib/a.dart',
     );
-    expect(_text(tester, 'drawer-journal-count'), '1 accepted change');
+    expect(_text(tester, 'drawer-journal-count'), '2 accepted changes');
 
     // Round trip back to pending: the review half is what shows again.
     await _switchTo(tester, 'pending');

@@ -6,13 +6,14 @@ import 'package:dio/dio.dart' show CancelToken;
 
 import '../../../features/changes/changes_models.dart'
     show ChangeJournalEntry, PendingChange;
-import '../../../models/api_models.dart' show Plan, PlanPhase, Task;
+import '../../../models/api_models.dart' show Plan, PlanPhase, Session, Task;
 import '../../../providers/providers.dart';
 import '../../../services/sdk_client.dart' show SdkApiException;
 import '../../overwatch/overwatch_provider.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
 import '../../../widgets/loading.dart' show LoadingNote;
+import '../surface_kit.dart' show surfaceErrorLine;
 import 'drawer_branches_tab.dart' show DrawerBranchesTabBody;
 import 'drawer_session_tab.dart' show DrawerSessionTabBody;
 import 'drawer_trace_tab.dart' show DrawerTraceTabBody;
@@ -113,6 +114,45 @@ class ContextDrawer extends ConsumerWidget {
   }
 }
 
+/// Scrolls the pill strip so the pill inside [child] is on screen whenever it
+/// takes focus.
+///
+/// WHY NOT THE TRAVERSAL CALLBACK: the policy that walks the drawer's groups is
+/// the app's reading-order one, and its default `requestFocusCallback` reveals
+/// the target with `Scrollable.ensureVisible(alignment: 1)` — trailing-edge
+/// aligned. For a strip already scrolled to its end that leaves the FIRST pill
+/// parked outside the window on the left when focus wraps back to it: focus
+/// moves, nothing visible changes, and a keyboard user loses their place. Doing
+/// the reveal on the pill's own focus change covers EVERY way focus can arrive
+/// (forward Tab, wrap-around from the collapse control, programmatic focus) and
+/// centers the target so it is never half-clipped.
+///
+/// The wrapper is not a control: `canRequestFocus: false` + `skipTraversal:
+/// true` keep it out of the Tab order (and out of the semantics tree).
+class _PillRevealer extends StatelessWidget {
+  const _PillRevealer({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (hasFocus) {
+        if (!hasFocus) return;
+        Scrollable.ensureVisible(
+          context,
+          alignment: 0.5,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
+          duration: Duration.zero,
+        );
+      },
+      child: child,
+    );
+  }
+}
+
 /// Three pill tabs plus the close affordance.
 class _DrawerHeader extends StatelessWidget {
   const _DrawerHeader({
@@ -140,22 +180,46 @@ class _DrawerHeader extends StatelessWidget {
           // Wave B (2026-12-26; four pills since the tasks tab retired):
           // the pill strip scrolls horizontally instead of overflowing a
           // 340px drawer.
+          //
+          // Keyboard reachability (2026-12-30): a plain horizontal scroll view
+          // leaves the traversal order up to the geometry. The strip is wider
+          // than the ~286px the header gives it (five pills ≈ 456px), so the
+          // pills that start outside the viewport keep LAYOUT rects that run
+          // past the drawer's right edge and overlap the collapse control's
+          // band. Reading-order traversal then interleaves the collapse
+          // control BETWEEN the pills — Tab went session → plans → branches →
+          // collapse → trace → collapse → changes, so `trace` and `changes`
+          // were unreachable in the pill row and two of five tabs could not be
+          // picked from the keyboard. The strip is therefore its own traversal
+          // group ordered by WIDGET order: Tab walks the pills in the order
+          // they render (session, plans, branches, trace, changes) and reaches
+          // the collapse control after them. The group's own rect is the
+          // viewport, so the parent's reading order still puts it before the
+          // collapse control. Each stop goes through the default traversal
+          // callback, which calls `Scrollable.ensureVisible`, so a pill that
+          // starts off-screen is scrolled into the visible window as it takes
+          // focus — keyboard users see what they landed on.
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final value in ContextTab.values)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: _TabPill(
-                        key: contextTabKey(value),
-                        label: value.name,
-                        selected: value == tab,
-                        onTap: () => onTab(value),
+            child: FocusTraversalGroup(
+              policy: WidgetOrderTraversalPolicy(),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final value in ContextTab.values)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: _PillRevealer(
+                          child: _TabPill(
+                            key: contextTabKey(value),
+                            label: value.name,
+                            selected: value == tab,
+                            onTap: () => onTab(value),
+                          ),
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -596,11 +660,93 @@ const int _kDrawerJournalLimit = 50;
 /// attention-feed rows, the diff detail pane and accept/reject. `journal`
 /// lists ACCEPTED entries with per-entry revert — the surface the retired
 /// `features/changes/changes_panel.dart` was the only home of.
-enum _ChangesMode { pending, journal }
+enum DrawerChangesMode { pending, journal }
 
 /// Stable key for one half's switch pill
 /// (`drawer-changes-mode-pending` / `-journal`).
-Key _modeKey(_ChangesMode mode) => ValueKey('drawer-changes-mode-${mode.name}');
+Key _modeKey(DrawerChangesMode mode) =>
+    ValueKey('drawer-changes-mode-${mode.name}');
+
+/// One drawer session's view of the changes surface.
+///
+/// WHY THIS IS A PROVIDER, NOT [_ChangesBodyState] FIELDS: the drawer mounts
+/// one body per tab (`KeyedSubtree(key: contextTabBodyKey(tab))`), so a tab
+/// switch unmounts the changes body and its State with it. Held locally, the
+/// half (`pending | journal`) and the selected row died on the way out:
+/// changes → branches → changes came back on `pending` with the first row
+/// selected, silently losing what the operator was reading. The view state
+/// therefore lives here, app-scope, and the body reads and writes it.
+///
+/// [revertedIds] is the LOCAL memory of reverts this drawer session
+/// dispatched. The journal's wire rows carry no status after a revert — the
+/// daemon keeps the entry (`Journal.Revert` restores the file, it does not
+/// delete the row) — so a re-read hands the entry back looking revertable and
+/// a retry fails with 409 `changed since apply`. Remembering the ids lets the
+/// surface render the row as already reverted (the word, no action) instead of
+/// hiding the fact that it is still in the log.
+@immutable
+class DrawerChangesView {
+  const DrawerChangesView({
+    this.mode = DrawerChangesMode.pending,
+    this.selectedId,
+    this.revertedIds = const <String>{},
+  });
+
+  /// Which half of the surface is showing.
+  final DrawerChangesMode mode;
+
+  /// Selected pending row's change id; null selects the first row.
+  final String? selectedId;
+
+  /// Journal entry ids this drawer session already reverted.
+  final Set<String> revertedIds;
+
+  DrawerChangesView withMode(DrawerChangesMode value) => DrawerChangesView(
+    mode: value,
+    selectedId: selectedId,
+    revertedIds: revertedIds,
+  );
+
+  DrawerChangesView withSelection(String? value) => DrawerChangesView(
+    mode: mode,
+    selectedId: value,
+    revertedIds: revertedIds,
+  );
+
+  DrawerChangesView withReverted(String entryId) => DrawerChangesView(
+    mode: mode,
+    selectedId: selectedId,
+    revertedIds: <String>{...revertedIds, entryId},
+  );
+}
+
+/// Holds [DrawerChangesView] for the drawer's CURRENT session.
+///
+/// [build] watches the active session id, so switching sessions recreates the
+/// view: a selection and the locally-reverted ids belong to ONE drawer session
+/// and can never leak onto another session's rows.
+class DrawerChangesViewNotifier extends Notifier<DrawerChangesView> {
+  @override
+  DrawerChangesView build() {
+    ref.watch(activeSessionProvider.select((session) => session?.id));
+    return const DrawerChangesView();
+  }
+
+  /// Select [changeId]; null clears the selection (the first row wins).
+  void select(String? changeId) => state = state.withSelection(changeId);
+
+  /// Switch halves without touching the pending selection.
+  void setMode(DrawerChangesMode mode) => state = state.withMode(mode);
+
+  /// Remember that this drawer session reverted [entryId].
+  void markReverted(String entryId) => state = state.withReverted(entryId);
+}
+
+/// The drawer session's changes view (see [DrawerChangesView]).
+final drawerChangesViewProvider =
+    NotifierProvider<DrawerChangesViewNotifier, DrawerChangesView>(
+      DrawerChangesViewNotifier.new,
+    );
 
 /// One reviewable file: the feed card (decision envelopes) joined with the
 /// registry entry (diff bytes), projected onto what the surface renders.
@@ -640,14 +786,14 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// the changes tool panel uses).
   static const String _acceptRpc = 'changes.accept';
 
-  /// One-line error for the degraded state (Dio essays wrap the useful part).
-  static String _errorLine(String raw) {
-    var s = raw.trim();
-    final newline = s.indexOf('\n');
-    if (newline > 0) s = s.substring(0, newline).trim();
-    if (s.length > 140) s = '${s.substring(0, 137)}…';
-    return s;
-  }
+  /// The session-scoped view (half + selection + locally-reverted ids).
+  DrawerChangesView get _view => ref.read(drawerChangesViewProvider);
+
+  DrawerChangesViewNotifier get _viewNotifier =>
+      ref.read(drawerChangesViewProvider.notifier);
+
+  /// The active session id right now ('' when none).
+  String get _sessionId => ref.read(activeSessionProvider)?.id ?? '';
 
   /// Timer armed on mount that performs the one feed read (POL-05). The refresh
   /// must NOT fire at mount time: overwatch_provider's activation contract (its
@@ -665,6 +811,10 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// Registry bytes for the rows, keyed by change id.
   Map<String, PendingChange> _entries = const {};
 
+  /// The session [_entries] was read for. Bytes from another session are never
+  /// rendered (see [sessionScopedEntries]).
+  String? _entriesSession;
+
   /// In-flight registry read; cancelled by dispose so no dio timer outlives the
   /// drawer.
   CancelToken? _diffCancel;
@@ -675,27 +825,25 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// rebuild.
   final Set<String> _diffAttempted = <String>{};
 
-  /// Selected row's change id; null selects the first row.
-  String? _selectedId;
-
   /// True while a per-file decision (or the bulk accept) is in flight: the
   /// controls stay disabled so one file can never be accepted twice by a
   /// double click.
   bool _deciding = false;
 
-  /// Selected half of the surface; `pending` is the default and keeps every
-  /// pre-existing review behaviour.
-  _ChangesMode _mode = _ChangesMode.pending;
-
   /// Accepted entries from the journal, newest first as the daemon orders
   /// them. Empty until the activation timer's read lands.
   List<ChangeJournalEntry> _journal = [];
+
+  /// The session [_journal] was read for. Rows read for another session are
+  /// never rendered: switching sessions mid-read (or after one) must not leave
+  /// the previous session's accepted entries on screen with a live revert.
+  String? _journalSession;
 
   /// True while the journal read is in flight (`change journal not enabled`
   /// and failures are separate states, below).
   bool _journalLoading = true;
 
-  /// The one-line journal failure (`_errorLine`).
+  /// The one-line journal failure ([surfaceErrorLine]).
   String? _journalError;
 
   /// The daemon answered 503 `change journal not enabled` — a first-class
@@ -774,11 +922,16 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
       _diffsInFlight = false;
     }
     if (!mounted || cancel.isCancelled) return;
+    // A read that outlived its session is dropped: bytes belong to the session
+    // that asked for them, and applying them to the new session's rows would
+    // show one session's diff under another's paths.
+    if (sessionId != _sessionId) return;
     setState(() {
       _entries = {
         for (final entry in entries)
           if (entry.id.isNotEmpty) entry.id: entry,
       };
+      _entriesSession = sessionId;
     });
   }
 
@@ -789,8 +942,15 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// (`change journal not enabled`, changes_handlers.go:136) is a STATE, not a
   /// failure: it sets [_journalDisabled] and the surface says so once — no
   /// retry, no error line, no snackbar.
+  ///
+  /// The session the read was issued for is stamped on the result
+  /// ([_journalSession]) and re-checked before it is applied: a journal read
+  /// that lands after the operator switched sessions is discarded, so the
+  /// previous session's accepted entries can never appear under the new one
+  /// with a live revert button.
   Future<void> _loadJournal() async {
     if (!mounted) return;
+    final sessionId = ref.read(activeSessionProvider)?.id;
     setState(() {
       _journalLoading = true;
       _journalError = null;
@@ -800,47 +960,95 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
       final raw = await ref
           .read(sdkClientProvider)
           .listChangesJournal(
-            sessionId: ref.read(activeSessionProvider)?.id,
+            sessionId: sessionId,
             limit: _kDrawerJournalLimit,
           );
-      if (!mounted) return;
+      if (!mounted || (ref.read(activeSessionProvider)?.id) != sessionId) {
+        return;
+      }
       setState(() {
         _journal = [for (final m in raw) ChangeJournalEntry.fromJson(m)];
+        _journalSession = sessionId;
         _journalLoading = false;
         _journalLoaded = true;
       });
     } on SdkApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || (ref.read(activeSessionProvider)?.id) != sessionId) {
+        return;
+      }
       // 503 with the registry-off message: the honest disabled state. Any
       // other failure (including a 503 with a different body) is an error
-      // line, one line, bounded by [_errorLine].
+      // line, one line, bounded by [surfaceErrorLine].
       final disabled =
           e.isServiceUnavailable ||
           (e.statusCode == 503 &&
               e.message.toLowerCase().contains('not enabled'));
       setState(() {
+        _journalSession = sessionId;
         _journalLoading = false;
         _journalDisabled = disabled;
-        _journalError = disabled ? null : _errorLine(e.message);
+        _journalError = disabled ? null : surfaceErrorLine(e);
         _journalLoaded = disabled;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || (ref.read(activeSessionProvider)?.id) != sessionId) {
+        return;
+      }
       setState(() {
+        _journalSession = sessionId;
         _journalLoading = false;
-        _journalError = _errorLine('$e'.replaceFirst('SdkApiException: ', ''));
+        _journalError = surfaceErrorLine(e);
         _journalLoaded = false;
       });
     }
   }
 
+  /// Everything this surface holds for the PREVIOUS session is dropped here and
+  /// re-read for the new one (M7): the journal rows, the diff bytes, the
+  /// pending ids already looked up, the confirm/revert gates and the one-line
+  /// outcome all describe one session, and the drawer must never leave them on
+  /// screen under another session's header.
+  ///
+  /// The view provider re-creates its own session-scoped half/selection/revert
+  /// memory on the same switch (its `build` watches the session id), so this
+  /// only has to clear the reads.
+  void _onSessionChanged() {
+    if (!mounted) return;
+    setState(() {
+      _journal = const [];
+      _journalSession = null;
+      _journalLoading = true;
+      _journalLoaded = false;
+      _journalDisabled = false;
+      _journalError = null;
+      _entries = const {};
+      _entriesSession = null;
+      _diffAttempted.clear();
+      _confirmRevertId = null;
+      _revertingId = null;
+      _revertLine = null;
+      _revertOk = true;
+    });
+    // Only after activation: POL-05 forbids an HTTP call before the one-shot
+    // timer has fired.
+    if (!_activated) return;
+    unawaited(_loadJournal());
+    unawaited(_loadDiffs());
+    // The attention feed is NOT re-read here: `changeCardsProvider` already
+    // narrows the feed to the active session at the read, so the pending rows
+    // re-scope themselves, and the feed has its own refresh cadence.
+  }
+
   /// Switch halves. Entering the journal re-reads ONLY when the activation
   /// read never landed (a disabled or failed journal would otherwise retry
-  /// on every tap); the pending half keeps its selection untouched.
-  void _setMode(_ChangesMode mode) {
-    if (_mode == mode) return;
-    setState(() => _mode = mode);
-    if (mode == _ChangesMode.journal && !_journalLoaded && !_journalDisabled) {
+  /// on every tap); the pending half keeps its selection untouched — both live
+  /// in [drawerChangesViewProvider], so they survive the tab unmount.
+  void _setMode(DrawerChangesMode mode) {
+    if (_view.mode == mode) return;
+    _viewNotifier.setMode(mode);
+    if (mode == DrawerChangesMode.journal &&
+        !_journalLoaded &&
+        !_journalDisabled) {
       unawaited(_loadJournal());
     }
   }
@@ -848,6 +1056,13 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// Revert one accepted entry — behind the confirm gate ([_confirmRevertId])
   /// and the in-flight guard ([_revertingId]), so the RPC is dispatched
   /// exactly once per confirmation.
+  ///
+  /// On success the entry is REMEMBERED ([DrawerChangesViewNotifier
+  /// .markReverted]) and the row stays on screen reading `reverted` with no
+  /// action. The wire keeps the journal row and carries no status for a revert
+  /// we just performed, so dropping the row locally (the old behaviour) meant
+  /// the next read handed it back looking revertable and the retry failed 409
+  /// (`changed since apply`).
   Future<void> _revert(ChangeJournalEntry entry) async {
     if (_revertingId != null || entry.terminal) return;
     setState(() {
@@ -863,24 +1078,16 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
           .revertJournalEntry(entry.id);
       restored = res['restored_path'] as String? ?? restored;
     } catch (e) {
-      failure = _errorLine('$e'.replaceFirst('SdkApiException: ', ''));
+      failure = surfaceErrorLine(e);
     }
     if (!mounted) return;
+    if (failure == null) _viewNotifier.markReverted(entry.id);
     setState(() {
       _revertingId = null;
       _revertOk = failure == null;
       _revertLine = failure == null
           ? 'reverted: ${restored.toLowerCase()}'
           : 'revert failed: $failure';
-      if (failure == null) {
-        // The row leaves the list on success; the daemon keeps the journal
-        // row (revert does not delete it), so the surface must not re-read to
-        // "learn" the revert — that would put the row straight back.
-        _journal = [
-          for (final e in _journal)
-            if (e.id != entry.id) e,
-        ];
-      }
     });
   }
 
@@ -911,17 +1118,32 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
       color: CyberpunkColors.active.textMuted,
       fontSize: 11,
     );
+    // The half/selection/revert memory lives in the provider (it outlives this
+    // State across tab switches); watching it rebuilds the body on every view
+    // change.
+    final view = ref.watch(drawerChangesViewProvider);
+    // Watched, not read: a session switch must repaint this body in the same
+    // frame the rows stop being valid for it. Kept nullable so the "no active
+    // session" journal read (a global read, stamped null) is not compared
+    // against a '' that can never match.
+    final sessionId = ref.watch(
+      activeSessionProvider.select((session) => session?.id),
+    );
+    ref.listen<Session?>(activeSessionProvider, (previous, next) {
+      if (previous?.id == next?.id) return;
+      _onSessionChanged();
+    });
 
     return Column(
       key: const ValueKey('drawer-changes-body'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _modeSwitch(),
+        _modeSwitch(view.mode),
         const SizedBox(height: 8),
-        if (_mode == _ChangesMode.journal)
-          ..._journalView(note)
+        if (view.mode == DrawerChangesMode.journal)
+          ..._journalView(note, view, sessionId)
         else
-          ..._pendingView(note),
+          ..._pendingView(note, view, sessionId),
       ],
     );
   }
@@ -937,17 +1159,17 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// `drawer-changes-mode-pending` / `drawer-changes-mode-journal`; the
   /// selected pill carries `Semantics(selected: true)` so a pin can assert
   /// that `pending` is the default without reading private state.
-  Widget _modeSwitch() {
+  Widget _modeSwitch(DrawerChangesMode viewMode) {
     final palette = CyberpunkColors.active;
     return Row(
       key: const ValueKey('drawer-changes-mode'),
       children: [
-        for (final mode in _ChangesMode.values)
+        for (final mode in DrawerChangesMode.values)
           Padding(
             padding: const EdgeInsets.only(right: 4),
             child: Semantics(
               button: true,
-              selected: mode == _mode,
+              selected: mode == viewMode,
               label: mode.name,
               child: Material(
                 type: MaterialType.transparency,
@@ -963,20 +1185,22 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: mode == _mode ? palette.surfaceAlt : null,
+                      color: mode == viewMode ? palette.surfaceAlt : null,
                       border: Border.all(
-                        color: mode == _mode ? palette.primary : palette.border,
+                        color: mode == viewMode
+                            ? palette.primary
+                            : palette.border,
                       ),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
                       mode.name,
                       style: CyberpunkTypography.bodySmall.copyWith(
-                        color: mode == _mode
+                        color: mode == viewMode
                             ? palette.primary
                             : palette.textMuted,
                         fontSize: 11,
-                        fontWeight: mode == _mode
+                        fontWeight: mode == viewMode
                             ? FontWeight.w600
                             : FontWeight.w400,
                       ),
@@ -994,7 +1218,11 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   // pending half (unchanged behaviour)
   // ------------------------------------------------------------------
 
-  List<Widget> _pendingView(TextStyle note) {
+  List<Widget> _pendingView(
+    TextStyle note,
+    DrawerChangesView view,
+    String? sessionId,
+  ) {
     final palette = CyberpunkColors.active;
     final cards = ref.watch(changeCardsProvider);
     final feed = ref.watch(overwatchProvider);
@@ -1005,21 +1233,21 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     if (cards.isEmpty && feed.error != null) {
       return [
         Text(
-          'changes unavailable: ${_errorLine(feed.error!)}',
+          'changes unavailable: ${surfaceErrorLine(feed.error!)}',
           key: const ValueKey('drawer-changes-error'),
           style: note.copyWith(color: palette.error),
         ),
       ];
     }
 
-    final rows = _rowsOf(cards);
+    final rows = _rowsOf(cards, sessionId);
     _ensureDiffs(rows);
     final counts = _statusCounts(rows);
     final shown = rows.length > _kDrawerMaxChangeRows
         ? rows.sublist(0, _kDrawerMaxChangeRows)
         : rows;
     final hidden = rows.length - shown.length;
-    final selected = _selectedRow(shown);
+    final selected = _selectedRow(shown, view.selectedId);
 
     return [
       _summaryHeader(rows.length, counts),
@@ -1035,7 +1263,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
           _ChangeRowTile(
             row: row,
             selected: row.changeId == selected?.changeId,
-            onTap: () => setState(() => _selectedId = row.changeId),
+            onTap: () => _viewNotifier.select(row.changeId),
           ),
         if (hidden > 0)
           Padding(
@@ -1061,13 +1289,18 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// The accepted-change log: one row per journal entry, each with a
   /// CONFIRM-GATED revert.
   ///
-  /// States, in order: loading, disabled (503 `change journal not enabled` —
-  /// a state, never a retry loop), error (one bounded line, same
-  /// [_errorLine] treatment as the pending half), empty (`nothing accepted
-  /// yet`), list.
-  List<Widget> _journalView(TextStyle note) {
+  /// States, in order: loading (also used while the held rows belong to a
+  /// DIFFERENT session than the active one — they are never rendered), disabled
+  /// (503 `change journal not enabled` — a state, never a retry loop), error
+  /// (one bounded line, same [surfaceErrorLine] treatment as the pending half),
+  /// empty (`nothing accepted yet`), list.
+  List<Widget> _journalView(
+    TextStyle note,
+    DrawerChangesView view,
+    String? sessionId,
+  ) {
     final palette = CyberpunkColors.active;
-    if (_journalLoading) {
+    if (_journalLoading || _journalSession != sessionId) {
       // ignore: prefer_const_constructors
       return [LoadingNote('loading journal')];
     }
@@ -1116,7 +1349,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
           style: note.copyWith(fontSize: 10),
         ),
         const SizedBox(height: 6),
-        for (final entry in _journal) _journalRow(entry),
+        for (final entry in _journal) _journalRow(entry, view),
       ],
     ];
   }
@@ -1124,12 +1357,18 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// One accepted entry: path, status word, accepted-at, the session when the
   /// wire carries one, and the revert action (gated).
   ///
-  /// The action is never rendered for an entry the wire marks terminal
-  /// ([ChangeJournalEntry.terminal]): a reverted/expired/superseded row shows
-  /// its status word instead of a control that cannot work.
-  Widget _journalRow(ChangeJournalEntry entry) {
+  /// The action is never rendered for an entry that is CLOSED — either the wire
+  /// marks it terminal ([ChangeJournalEntry.terminal]: reverted/expired/
+  /// superseded) or this drawer session reverted it ([DrawerChangesView
+  /// .revertedIds], which the wire does not report). A closed row shows its
+  /// status word instead of a control that cannot work; for a local revert the
+  /// word is `reverted`, so re-entering the journal reads as what happened.
+  Widget _journalRow(ChangeJournalEntry entry, DrawerChangesView view) {
     final palette = CyberpunkColors.active;
     final path = entry.filePath.toLowerCase();
+    final localRevert = !entry.terminal && view.revertedIds.contains(entry.id);
+    final closed = entry.terminal || localRevert;
+    final word = localRevert ? 'reverted' : entry.statusWord;
     return Container(
       key: ValueKey('drawer-journal-row-${entry.id}'),
       margin: const EdgeInsets.only(bottom: 4),
@@ -1145,10 +1384,10 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
           Row(
             children: [
               Text(
-                entry.statusWord,
+                word,
                 key: ValueKey('drawer-journal-status-${entry.id}'),
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: entry.terminal ? palette.textMuted : palette.secondary,
+                  color: closed ? palette.textMuted : palette.secondary,
                   fontSize: 9.5,
                   fontFamily: 'monospace',
                 ),
@@ -1171,7 +1410,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
           ),
           const SizedBox(height: 2),
           Text(
-            _journalMeta(entry),
+            _journalMeta(entry, localRevert: localRevert),
             key: ValueKey('drawer-journal-meta-${entry.id}'),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -1180,7 +1419,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
               fontSize: 9.5,
             ),
           ),
-          if (!entry.terminal) _revertControl(entry),
+          if (!closed) _revertControl(entry),
         ],
       ),
     );
@@ -1240,9 +1479,15 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   );
 
   /// `accepted 2026-12-30 09:12 · session <id>` — the session only when the
-  /// wire carries one.
-  static String _journalMeta(ChangeJournalEntry entry) {
+  /// wire carries one. A row this drawer session reverted says so in its meta
+  /// line too: the wire keeps reporting the entry as accepted, so the local
+  /// revert is the only record of what happened to it.
+  static String _journalMeta(
+    ChangeJournalEntry entry, {
+    bool localRevert = false,
+  }) {
     final parts = <String>[
+      if (localRevert) 'reverted in this drawer session',
       if (entry.appliedAt != null)
         'accepted ${_journalTime(entry.appliedAt!)}'
       else
@@ -1482,12 +1727,18 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   // ------------------------------------------------------------------
 
   /// Feed cards (+ registry bytes) -> rows, in feed order (oldest first).
-  List<_ChangeRow> _rowsOf(List<ChangeCardModel> cards) {
+  ///
+  /// The registry bytes are read for ONE session ([_entriesSession]); when the
+  /// active session has moved on, the bytes are ignored rather than projected
+  /// onto the new session's rows — a stale diff under a fresh path is worse
+  /// than the honest "no diff bytes for this file yet".
+  List<_ChangeRow> _rowsOf(List<ChangeCardModel> cards, String? sessionId) {
+    final entries = _entriesSession == sessionId ? _entries : const {};
     final rows = <_ChangeRow>[];
     for (final card in cards) {
       final changeId = _changeIdOfCard(card.id);
       if (changeId == null) continue;
-      final entry = _entries[changeId];
+      final entry = entries[changeId];
       final diff = entry?.diff ?? '';
       final counts = diff.trim().isEmpty
           ? _countsFromFeed(card.why)
@@ -1518,10 +1769,14 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     return counts;
   }
 
-  _ChangeRow? _selectedRow(List<_ChangeRow> shown) {
+  /// The selected row: [selectedId] from the drawer-session view when it is
+  /// still listed, else the first row. Taking the id as a parameter (instead of
+  /// reading State) keeps the selection hoisted in the provider as the single
+  /// source of truth.
+  static _ChangeRow? _selectedRow(List<_ChangeRow> shown, String? selectedId) {
     if (shown.isEmpty) return null;
     for (final row in shown) {
-      if (row.changeId == _selectedId) return row;
+      if (row.changeId == selectedId) return row;
     }
     return shown.first;
   }
@@ -1685,7 +1940,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
         await ref.read(sdkClientProvider).rejectPendingChange(row.changeId);
       }
     } catch (e) {
-      failure = '$e'.replaceFirst('SdkApiException: ', '');
+      failure = surfaceErrorLine(e);
     }
     if (!mounted) return;
     setState(() => _deciding = false);
@@ -1697,7 +1952,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     unawaited(_loadDiffs());
     _invalidateCounts();
     if (failure == null) {
-      setState(() => _selectedId = null);
+      _viewNotifier.select(null);
     }
     _report(failure: failure, rpc: rpc ?? 'reject');
   }
@@ -1725,7 +1980,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
         await ref.read(sdkClientProvider).acceptPendingChange(row.changeId);
         applied++;
       } catch (e) {
-        failure ??= '$e'.replaceFirst('SdkApiException: ', '');
+        failure ??= surfaceErrorLine(e);
       }
     }
     if (!mounted) return;
@@ -1733,10 +1988,8 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     _diffAttempted.clear();
     unawaited(_loadDiffs());
     _invalidateCounts();
-    setState(() {
-      _selectedId = null;
-      _deciding = false;
-    });
+    _viewNotifier.select(null);
+    setState(() => _deciding = false);
     _reportBulk(applied: applied, total: eligible, failure: failure);
   }
 
@@ -1775,7 +2028,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
         return failure;
       }
     } catch (e) {
-      failure = '$e'.replaceFirst('SdkApiException: ', '');
+      failure = surfaceErrorLine(e);
     }
     // A reply that looked like a failure may still have landed server-side;
     // re-polling either way keeps the card honest (one refresh path).

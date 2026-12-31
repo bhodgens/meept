@@ -791,6 +791,18 @@ class StubDaemon {
         if (row == null) {
           return _writeJson(req, 404, {'error': 'entry not found: $id'});
         }
+        // A second revert of the same entry is the drift refusal the daemon
+        // raises (`Journal.Revert` -> "changed since apply" -> 409,
+        // internal/comm/http/changes_handlers.go). The journal row itself is
+        // unchanged by a revert, so a client that forgot it reverted re-offers
+        // the action and lands here.
+        if (_revertedJournalIds.contains(id)) {
+          return _writeJson(req, 409, {
+            'error':
+                'change journal: ${row['file_path']}: file changed since apply '
+                '(refusing to overwrite)',
+          });
+        }
         _revertedJournalIds.add(id);
         return _writeJson(req, 200, {'restored_path': row['file_path']});
       }

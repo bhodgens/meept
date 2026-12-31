@@ -15,6 +15,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../services/sdk_client.dart' show SdkApiException;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 
@@ -765,4 +766,28 @@ class SurfaceKebab extends StatelessWidget {
 /// scanning down the surface the columns line up with the strip above.
 abstract final class SurfaceRow {
   const SurfaceRow._();
+}
+
+/// One bounded, readable line for a failed call — the only shape a surface may
+/// put in its own error line.
+///
+/// A raw `'$error'` is not that: [SdkApiException.toString] prints
+/// `SdkApiException: <message> (HTTP 409)`, so the class name and the transport
+/// detail leak into the UI next to a message that already says what happened;
+/// a dio/transport essay wraps the useful sentence in a multi-line dump. This
+/// takes the daemon's own sentence when there is one, keeps the first line, and
+/// bounds the length so a long body cannot stretch the surface's frame.
+///
+/// [maxChars] is the bound (default 140 — roughly two lines of the 10.5-11px
+/// text the surfaces use); a truncated line ends in `…`.
+String surfaceErrorLine(Object error, {int maxChars = 140}) {
+  assert(maxChars > 3, 'the bound must leave room for one character and "…"');
+  final raw = error is SdkApiException ? error.message : '$error';
+  var line = raw.replaceFirst('SdkApiException: ', '').trim();
+  final breakAt = line.indexOf(RegExp(r'[\r\n]'));
+  if (breakAt > 0) line = line.substring(0, breakAt).trim();
+  if (line.length > maxChars) {
+    line = '${line.substring(0, maxChars - 1)}…';
+  }
+  return line;
 }
