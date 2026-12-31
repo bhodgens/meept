@@ -180,7 +180,10 @@ func (l *AgentLoop) ResolveTurnModel() {
 	if ref == "" || l.resolver == nil || !l.resolver.HasAlias(ref) {
 		return
 	}
-	if _, err := l.resolver.ResolveForAliasDifficulty(ref, sid, l.consumeTurnDifficulty(nil)); err != nil {
+	// Dispatch clock carries no turn ctx, so the ctx-carried difficulty is
+	// absent and consumeTurnDifficulty falls back to the loop's one-shot
+	// latch (the documented dispatch-lane fallback).
+	if _, err := l.resolver.ResolveForAliasDifficulty(ref, sid, l.consumeTurnDifficulty(context.Background())); err != nil {
 		l.logger.Debug("Dispatch-time turn model resolve failed",
 			"alias", ref,
 			"session_id", sid,

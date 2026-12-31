@@ -38,7 +38,7 @@ import (
 // A git project (ModeGit) rebinding to a non-repository path is refused; a
 // git target refreshes branch, normalized git_url and git_root (and upgrades
 // a local project to ModeGit). A local project rebinding to a non-repo stays
-// local with git_root == local_path.
+// local with git_root and git_url cleared.
 func (pm *ProjectManager) Rebind(ctx context.Context, projectID, newPath string) (*Project, error) {
 	p, err := pm.store.GetProject(ctx, projectID)
 	if err != nil {
@@ -71,10 +71,13 @@ func (pm *ProjectManager) Rebind(ctx context.Context, projectID, newPath string)
 		}
 	}
 
-	newMode := p.Mode
 	newGitURL := p.GitURL
 	newBranch := p.Branch
-	newGitRoot := p.GitRoot
+	// Both branches below assign newMode and newGitRoot unconditionally, so
+	// they need no prior value: git target -> ModeGit + repo root; non-git
+	// target -> ModeLocal + cleared git identity.
+	var newMode Mode
+	var newGitRoot string
 	if isGit {
 		newMode = ModeGit
 		newGitRoot = repo.Root

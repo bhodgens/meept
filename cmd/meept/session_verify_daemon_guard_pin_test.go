@@ -23,8 +23,8 @@ import (
 )
 
 // runVerifyFixCmd executes `session verify --fix` with the daemon dial and exit
-// seams stubbed, returning the command error and its combined output.
-func runVerifyFixCmd(t *testing.T, home string) (error, string) {
+// seams stubbed, returning the combined output and the command error.
+func runVerifyFixCmd(t *testing.T, home string) (string, error) {
 	t.Helper()
 	origConnect := sessionVerifyConnectDaemon
 	sessionVerifyConnectDaemon = func() (transport.Client, error) {
@@ -52,7 +52,7 @@ func runVerifyFixCmd(t *testing.T, home string) (error, string) {
 	cmd.SetErr(&out)
 	cmd.SetArgs([]string{"--all", "--fix"})
 	err := cmd.Execute()
-	return err, out.String()
+	return out.String(), err
 }
 
 // TestPinSessionVerifyFixRefusesLiveDaemon is the RED-provable half: a live
@@ -65,7 +65,7 @@ func TestPinSessionVerifyFixRefusesLiveDaemon(t *testing.T) {
 		t.Fatalf("write pidfile: %v", err)
 	}
 
-	err, out := runVerifyFixCmd(t, home)
+	out, err := runVerifyFixCmd(t, home)
 	if err == nil {
 		t.Fatalf("session verify --fix under a live daemon = nil error, want a refusal\noutput:\n%s", out)
 	}
@@ -86,7 +86,7 @@ func TestPinSessionVerifyFixRefusesLiveDaemon(t *testing.T) {
 func TestPinSessionVerifyFixRunsWithoutDaemon(t *testing.T) {
 	home := t.TempDir()
 
-	err, out := runVerifyFixCmd(t, home)
+	out, err := runVerifyFixCmd(t, home)
 	if err == nil {
 		t.Fatalf("session verify --fix on an empty home = nil error, want the missing-store error\noutput:\n%s", out)
 	}
@@ -110,7 +110,7 @@ func TestPinSessionVerifyFixIgnoresStalePIDFile(t *testing.T) {
 		t.Fatalf("write stale pidfile: %v", err)
 	}
 
-	err, out := runVerifyFixCmd(t, home)
+	out, err := runVerifyFixCmd(t, home)
 	if err == nil || strings.Contains(err.Error(), "daemon is running") {
 		t.Fatalf("stale pidfile blocked the repair: %v\noutput:\n%s", err, out)
 	}
