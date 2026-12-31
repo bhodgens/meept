@@ -575,3 +575,99 @@ func TestBootRehydrateTerminalJobClosesJournalRun(t *testing.T) {
 		t.Fatalf("terminal-state run stayed open across rehydrate: %+v (F-3 leak: never prunable)", after)
 	}
 }
+
+// Issue #569: the worker pool starts inside Components.Start, BEFORE the
+// boot recovery block. The startup claim reset re-pends pre-boot claims and
+// a worker of THIS process can claim the turn's job before
+// rehydrateTurnJournal reaches its requeue closure. That claim is LIVE: the
+// closure used to ResetToPending it unconditionally, re-pending a job that
+// was executing right then. A second worker claimed the same job and the
+// step ran twice concurrently — the first attempt's completion was refused
+// as a superseded claim_token, and the duplicate finished without the first
+// attempt's tool evidence, driving the ralph replanner into a re-plan storm
+// (one run_closed row per re-terminalized round: the kill9-resume-02 flake).
+// A claim stamped at/after d.startTime must be left alone.
+func TestBootRehydrateLeavesThisBootsClaimAlone(t *testing.T) {
+	j, err := rehydrateSeededJournal(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := newTestQueueForRehydrate(t)
+	ctx := context.Background()
+
+	job, _ := queue.NewJob(queue.JobTypeProjectTask,
+		json.RawMessage(`{"step_id":"s1","task_id":"task-live-claim"}`))
+	job = job.WithTaskID("task-live-claim")
+	if err := q.Enqueue(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+
+	d := newRehydrateDaemon(t, j, q)
+	d.startTime = time.Now().Add(-time.Hour) // this boot started an hour ago
+
+	// THIS boot's worker claims the job after the claim reset (updated_at
+	// == now, >= startTime), before rehydrate runs.
+	claimed, err := q.Claim(ctx, "w-this-boot", nil, "")
+	if err != nil || claimed == nil || claimed.ID != job.ID {
+		t.Fatalf("claim: %v %v", claimed, err)
+	}
+	seedOpenRun(t, j, "task-live-claim", "s1", []byte(`{"response":"journaled"}`))
+
+	resumed := d.rehydrateTurnJournal(ctx)
+	if resumed != 1 {
+		t.Fatalf("resumed = %d, want 1 (the in-flight job IS the resume)", resumed)
+	}
+	got, err := q.Get(ctx, job.ID)
+	if err != nil || got == nil {
+		t.Fatalf("job lost across rehydrate: %v %v", got, err)
+	}
+	if got.State != queue.StateClaimed {
+		t.Fatalf("live claim state = %s, want claimed (a post-boot claim must never be reset to pending)", got.State)
+	}
+	if got.ClaimToken != claimed.ClaimToken {
+		t.Fatalf("live claim token changed: got %q want %q (the running attempt was superseded)", got.ClaimToken, claimed.ClaimToken)
+	}
+	if got.ClaimedBy != "w-this-boot" {
+		t.Fatalf("live claim owner = %q, want w-this-boot", got.ClaimedBy)
+	}
+}
+
+// Companion pin: the #305 targeted reset must still fire for a claim stamped
+// strictly BEFORE d.startTime (a pre-boot leftover the startup sweep raced
+// past). d.startTime in the future makes the claim pre-boot-stale.
+func TestBootRehydrateResetsStalePreBootClaim(t *testing.T) {
+	j, err := rehydrateSeededJournal(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := newTestQueueForRehydrate(t)
+	ctx := context.Background()
+
+	job, _ := queue.NewJob(queue.JobTypeProjectTask,
+		json.RawMessage(`{"step_id":"s1","task_id":"task-stale-claim"}`))
+	job = job.WithTaskID("task-stale-claim")
+	if err := q.Enqueue(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Claim(ctx, "w-prior-boot", nil, ""); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	seedOpenRun(t, j, "task-stale-claim", "s1", []byte(`{"response":"journaled"}`))
+
+	d := newRehydrateDaemon(t, j, q)
+	d.startTime = time.Now().Add(time.Hour) // the claim predates this boot
+
+	if resumed := d.rehydrateTurnJournal(ctx); resumed != 1 {
+		t.Fatalf("resumed = %d, want 1", resumed)
+	}
+	got, err := q.Get(ctx, job.ID)
+	if err != nil || got == nil {
+		t.Fatalf("job lost across rehydrate: %v %v", got, err)
+	}
+	if got.State != queue.StatePending {
+		t.Fatalf("stale pre-boot claim state = %s, want pending (issue #305 targeted reset)", got.State)
+	}
+	if got.ID != job.ID {
+		t.Fatalf("requeue must keep the ORIGINAL job ID (interlock): got %s want %s", got.ID, job.ID)
+	}
+}

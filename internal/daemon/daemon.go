@@ -3123,6 +3123,31 @@ func (d *Daemon) rehydrateTurnJournal(ctx context.Context) (resumed int) {
 			// once and does not double-count").
 			return nil
 		case queue.StateClaimed, queue.StateProcessing:
+			// Issue #569: the worker pool starts inside Components.Start,
+			// BEFORE this recovery block, so a claim stamped at/after this
+			// daemon's start time is LIVE work of THIS boot — the startup
+			// claim reset re-pends pre-boot claims, and a worker can claim
+			// the job before rehydrateTurnJournal reaches this closure.
+			// Resetting that fresh claim would re-pend a job that is
+			// executing right now: a second worker claims the same job and
+			// the step runs twice concurrently (the first attempt's
+			// completion is refused as a superseded claim_token, and the
+			// duplicate finishes without the first attempt's tool
+			// evidence — which drives the ralph replanner into a
+			// re-plan storm that re-terminalizes the task and writes a
+			// run_closed row per round). Only a claim stamped strictly
+			// BEFORE d.startTime is stale — the same pre-boot predicate
+			// ResetStaleClaimsAtStartup applies (issue #259a: parse-based
+			// comparison, sub-second precise; a zero stamp is never
+			// treated as stale, matching the store's fail-closed rule).
+			if job.UpdatedAt.IsZero() || !job.UpdatedAt.Before(d.startTime) {
+				d.logger.Info("turn journal: open run's job is claimed by this boot; leaving the live claim alone",
+					"turn_id", turnID,
+					"job_id", job.ID,
+					"job_state", string(job.State),
+				)
+				return nil
+			}
 			// Issue #305: this reset used to be a full store sweep via
 			// ResetStaleClaimsAtStartup(ctx, time.Now()). Its cutoff
 			// matched EVERY claimed/processing row stamped before "now"
