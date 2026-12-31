@@ -5,49 +5,55 @@ abstract class CyberpunkTypography {
   static const String primaryFont = 'SourceCodePro';
   static const String displayFont = 'SourceCodePro';
 
+  /// Platform sans (null fontFamily) for body text, per C8.
+  static const String? sansFont = null;
+
+  /// Monospace family for labels, buttons, display/headline and code.
+  static const String monoFont = 'SourceCodePro';
+
   // Text styles - all lowercase per project convention
   static const TextStyle displayLarge = TextStyle(
-    fontFamily: primaryFont,
+    fontFamily: monoFont,
     fontSize: 32,
     fontWeight: FontWeight.bold,
     letterSpacing: 3,
   );
 
   static const TextStyle displayMedium = TextStyle(
-    fontFamily: primaryFont,
+    fontFamily: monoFont,
     fontSize: 24,
     fontWeight: FontWeight.bold,
     letterSpacing: 2,
   );
 
   static const TextStyle headlineLarge = TextStyle(
-    fontFamily: primaryFont,
+    fontFamily: monoFont,
     fontSize: 20,
     fontWeight: FontWeight.bold,
     letterSpacing: 2,
   );
 
   static const TextStyle headlineMedium = TextStyle(
-    fontFamily: primaryFont,
+    fontFamily: monoFont,
     fontSize: 18,
     fontWeight: FontWeight.w600,
     letterSpacing: 1,
   );
 
   static const TextStyle headlineSmall = TextStyle(
-    fontFamily: primaryFont,
+    fontFamily: monoFont,
     fontSize: 16,
     fontWeight: FontWeight.w600,
   );
 
   static const TextStyle bodyLarge = TextStyle(
-    fontFamily: primaryFont,
+    fontFamily: sansFont,
     fontSize: 14,
     letterSpacing: 0.5,
   );
 
   static const TextStyle bodyMedium = TextStyle(
-    fontFamily: primaryFont,
+    fontFamily: sansFont,
     fontSize: 13,
   );
 
@@ -56,26 +62,23 @@ abstract class CyberpunkTypography {
   // widget theme's text colour. Leaving `color` null lets the Material text
   // theme merge its brightness-appropriate / palette text colour in (UX-2).
   static const TextStyle bodySmall = TextStyle(
-    fontFamily: primaryFont,
+    fontFamily: sansFont,
     fontSize: 11,
   );
 
   static const TextStyle label = TextStyle(
-    fontFamily: primaryFont,
+    fontFamily: monoFont,
     fontSize: 12,
     fontWeight: FontWeight.w600,
     letterSpacing: 1,
   );
 
   static const TextStyle button = TextStyle(
-    fontFamily: primaryFont,
+    fontFamily: monoFont,
     fontSize: 12,
     fontWeight: FontWeight.bold,
     letterSpacing: 1,
   );
 
-  static const TextStyle code = TextStyle(
-    fontFamily: 'monospace',
-    fontSize: 12,
-  );
+  static const TextStyle code = TextStyle(fontFamily: monoFont, fontSize: 12);
 }

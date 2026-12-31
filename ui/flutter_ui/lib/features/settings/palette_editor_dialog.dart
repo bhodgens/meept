@@ -22,27 +22,34 @@ import '../../theme/user_tokens.dart';
 import 'palette_picker.dart';
 import 'palette_preview.dart';
 
-/// Preview element -> palette roles map (contract C3). Every one of the 19
-/// frozen roles appears at least once; clicking an element selects its FIRST
-/// role (highlights the row and scrolls it into view).
+/// Preview element -> palette roles map (contracts C3 + C8). Element ids are
+/// the 02 rail-split shell regions; every one of the 19 frozen roles appears
+/// at least once. Tapping an element selects its FIRST role (highlights the
+/// row and scrolls it into view); tapping it again while a role from its list
+/// is selected advances to the next role.
 const Map<String, List<String>> kPreviewElementRoles = {
   'bg': ['background', 'backgroundTint'],
-  'rail-active': ['primary', 'background'],
-  'glow-ring': ['primaryGlow', 'surface'],
-  'bright-accent': ['primaryBright', 'primaryDark'],
-  'accent-chip': ['accent', 'background'],
-  'tab-active': ['primary', 'textMuted'],
-  'bubble': ['surface', 'textPrimary'],
-  'bubble-user': ['surfaceAlt', 'primary'],
-  'primary-button': ['primary', 'background'],
+  'brand': ['primary'],
+  'topbar-crumb': ['textMuted', 'textPrimary'],
+  'topbar-search': ['border', 'surface'],
+  'topbar-conn': ['success', 'surface'],
+  'rail-active': ['primary', 'surface'],
+  'rail-item': ['textMuted', 'background'],
+  'rail-rule': ['border', 'background'],
+  'session-header': ['textMuted', 'surface'],
+  'session-row': ['textPrimary', 'surface'],
+  'session-row-selected': ['surfaceAlt', 'primary'],
+  'session-dot-run': ['warning'],
+  'session-dot-err': ['error'],
+  'mainhead': ['surface', 'border'],
+  'composer': ['surface', 'textMuted'],
+  'composer-accent': ['accent', 'primaryGlow'],
+  'send-bright': ['primaryBright', 'primaryDark'],
   'secondary-badge': ['secondary', 'surface'],
-  'success-text': ['success', 'background'],
-  'warning-text': ['warning', 'background'],
-  'error-text': ['error', 'background'],
-  'info-text': ['info', 'background'],
-  'muted-text': ['textMuted', 'surface'],
-  'divider': ['border', 'surface'],
-  'terminal': ['terminalGreen', 'terminalAmber', 'background'],
+  'drawer-tab-active': ['primary', 'primaryDark'],
+  'change-card': ['surfaceAlt', 'warning'],
+  'status-chip-info': ['info', 'background'],
+  'status-terminal': ['terminalGreen', 'terminalAmber'],
 };
 
 /// C1 variant-name rule (same regex as `saveUserThemeVariant`).

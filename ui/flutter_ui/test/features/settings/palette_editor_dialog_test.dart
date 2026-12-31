@@ -5,8 +5,8 @@
 // plans/20261230-palette-editor/master.md:
 //   - T1: showPaletteEditorDialog(baseVariantName: 'meept') renders the dialog
 //     with name/save/cancel, 19 role rows, and no export or how-to text.
-//   - T2: tapping the 'palette-preview-bubble' element selects the 'surface'
-//     role row inside 'palette-role-selected'.
+//   - T2: tapping the 'palette-preview-session-row' element selects its first
+//     mapped role ('textPrimary') inside 'palette-role-selected'.
 //   - T3: an invalid hex ('zz') in 'palette-role-hex-primary' disables save.
 //   - T4: settings appearance offers 'palette-editor-open' which opens the
 //     dialog.
@@ -265,17 +265,20 @@ void main() {
     }
   });
 
-  // T2 (C3): clicking the preview bubble selects its first role ('surface')
-  // and the selected wrapper contains that role row.
-  testWidgets('tapping preview bubble selects the surface role row', (
+  // T2 (C3): clicking the preview session row selects its first mapped role
+  // ('textPrimary', per kPreviewElementRoles['session-row']) and the selected
+  // wrapper contains that role row.
+  testWidgets('tapping preview session row selects the textPrimary role row', (
     tester,
   ) async {
     await _openDialog(tester, baseVariantName: 'meept');
 
-    final bubble = find.byKey(const ValueKey('palette-preview-bubble'));
-    expect(bubble, findsOneWidget);
+    const id = 'session-row';
+    final expectedRole = kPreviewElementRoles[id]!.first;
+    final element = find.byKey(const ValueKey('palette-preview-$id'));
+    expect(element, findsOneWidget);
 
-    await tester.tap(bubble);
+    await tester.tap(element);
     await tester.pumpAndSettle();
 
     final selected = find.byKey(const ValueKey('palette-role-selected'));
@@ -283,10 +286,10 @@ void main() {
     expect(
       find.descendant(
         of: selected,
-        matching: find.byKey(const ValueKey('palette-role-surface')),
+        matching: find.byKey(ValueKey('palette-role-$expectedRole')),
       ),
       findsOneWidget,
-      reason: 'preview bubble must select the surface role row',
+      reason: 'preview $id must select the $expectedRole role row',
     );
   });
 

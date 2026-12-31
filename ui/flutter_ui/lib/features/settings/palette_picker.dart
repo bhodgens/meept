@@ -1,6 +1,6 @@
 // Colour picker popup for the palette editor dialog (contract C2).
 //
-// Simple HSV sliders (hue 0-360, saturation 0-1, value 0-1) plus a preview
+// Simple HSV sliders (hue 0-359.9, saturation 0-1, value 0-1) plus a preview
 // swatch and a hex field kept in sync with the sliders. No extra packages:
 // plain Material Slider + a TextField. Returns the chosen `#RRGGBB` hex in
 // upper case, or null when cancelled.
@@ -10,12 +10,21 @@ import 'package:flutter/material.dart';
 import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 
-final RegExp _hexRe = RegExp(r'^#[0-9a-fA-F]{6}$');
+final RegExp _hexRe = RegExp(r'^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$');
+const double _hueMax = 359.9;
 
-/// Parse a `#RRGGBB` string into an opaque [Color], or null when malformed.
+/// Parse a hex string into an opaque [Color], or null when malformed.
+///
+/// Accepts an optional leading `#` and either 3 or 6 hex digits; 3-digit
+/// shorthand (`#f60`) expands to 6 digits (`#FF6600`).
 Color? parseHexColor(String hex) {
-  if (!_hexRe.hasMatch(hex)) return null;
-  return Color(int.parse(hex.substring(1), radix: 16) | 0xFF000000);
+  final match = _hexRe.firstMatch(hex);
+  if (match == null) return null;
+  final digits = match.group(1)!;
+  final expanded = digits.length == 3
+      ? digits.split('').map((c) => '$c$c').join()
+      : digits;
+  return Color(int.parse(expanded, radix: 16) | 0xFF000000);
 }
 
 /// Format a [Color] as an upper-case `#RRGGBB` string.
@@ -50,6 +59,7 @@ class _PalettePickerDialog extends StatefulWidget {
 class _PalettePickerDialogState extends State<_PalettePickerDialog> {
   late HSVColor _hsv;
   late final TextEditingController _hexController;
+  double _lastHue = 0;
 
   @override
   void initState() {
@@ -57,6 +67,7 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
     final seed =
         parseHexColor(widget.initialHex) ?? CyberpunkColors.active.background;
     _hsv = HSVColor.fromColor(seed);
+    if (_hsv.saturation > 0) _lastHue = _hsv.hue;
     _hexController = TextEditingController(text: formatHexColor(seed));
   }
 
@@ -69,6 +80,7 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
   void _setHsv(HSVColor next) {
     setState(() {
       _hsv = next;
+      if (next.saturation > 0) _lastHue = next.hue;
       _hexController.text = formatHexColor(next.toColor());
     });
   }
@@ -76,13 +88,22 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
   void _onHexChanged(String text) {
     final parsed = parseHexColor(text.trim());
     if (parsed == null) return;
-    setState(() => _hsv = HSVColor.fromColor(parsed));
+    var next = HSVColor.fromColor(parsed);
+    if (next.saturation == 0) {
+      // Greys have no hue; keep the last hue the user picked so re-saturating
+      // returns to it instead of snapping to 0.
+      next = next.withHue(_lastHue);
+    } else {
+      _lastHue = next.hue;
+    }
+    setState(() => _hsv = next);
   }
 
   @override
   Widget build(BuildContext context) {
     final current = _hsv.toColor();
-    final hexValid = _hexRe.hasMatch(_hexController.text.trim());
+    final applied = parseHexColor(_hexController.text.trim());
+    final hexValid = applied != null;
     final p = CyberpunkColors.active;
     return Dialog(
       backgroundColor: p.surface,
@@ -112,15 +133,10 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
               ),
             ),
             const SizedBox(height: 10),
-            _sliderRow(
-              'hue',
-              'palette-picker-hue',
-              _hsv.hue,
-              0,
-              360,
-              (v) => _setHsv(_hsv.withHue(v)),
-              p,
-            ),
+            _sliderRow('hue', 'palette-picker-hue', _hsv.hue, 0, _hueMax, (v) {
+              _lastHue = v;
+              _setHsv(_hsv.withHue(v));
+            }, p),
             _sliderRow(
               'saturation',
               'palette-picker-sat',
@@ -165,9 +181,7 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
                 const SizedBox(width: 8),
                 FilledButton(
                   onPressed: hexValid
-                      ? () => Navigator.of(
-                          context,
-                        ).pop(_hexController.text.trim().toUpperCase())
+                      ? () => Navigator.of(context).pop(formatHexColor(applied))
                       : null,
                   child: const Text('apply'),
                 ),
