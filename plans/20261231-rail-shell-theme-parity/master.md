@@ -249,10 +249,10 @@ run in parallel (file-disjoint). 04-01 runs after 02-01 (it pins the TUI rail).
 
 | Child | Status | Commit | Notes |
 |---|---|---|---|
-| 01-theme-tokens | PENDING | - | |
-| 02-tui-shell | PENDING | - | |
-| 03-gui-paint | PENDING | - | |
-| 04-parity-manifest | PENDING | - | |
+| 01-theme-tokens | COMPLETE | 7b6b49586 | gate 4aa20750f |
+| 02-tui-shell | COMPLETE | 74a9415d6 | gate 4aa20750f |
+| 03-gui-paint | COMPLETE | 70168b5aa | sketches a087a761c |
+| 04-parity-manifest | COMPLETE | 74a9415d6 + 70168b5aa | Go + Dart readers |
 
 ## Execution Budgets
 

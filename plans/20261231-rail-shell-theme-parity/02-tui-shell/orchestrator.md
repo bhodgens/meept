@@ -76,12 +76,12 @@ verify output, deviations, `Discovered issues`. The full-shell golden at
 
 | Child | Status | Commit | Notes |
 |---|---|---|---|
-| 00T-tui-gate | PENDING | - | |
-| 01-rail-and-session-keys | PENDING | - | |
-| 02-session-column | PENDING | - | |
-| 03-delete-sidebar-viz | PENDING | - | |
-| 04-retire-sessions-view | PENDING | - | |
-| 05-shell-paint-header | PENDING | - | |
+| 00T-tui-gate | COMPLETE | 4aa20750f | |
+| 01-rail-and-session-keys | COMPLETE | 74a9415d6 | |
+| 02-session-column | COMPLETE | 74a9415d6 | |
+| 03-delete-sidebar-viz | COMPLETE | 74a9415d6 | |
+| 04-retire-sessions-view | COMPLETE | 74a9415d6 | |
+| 05-shell-paint-header | COMPLETE | 74a9415d6 | |
 
 ## Execution Budgets
 

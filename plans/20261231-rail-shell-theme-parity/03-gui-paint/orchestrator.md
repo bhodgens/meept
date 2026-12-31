@@ -65,12 +65,12 @@ verify output, deviations, `Discovered issues`.
 
 | Child | Status | Commit | Notes |
 |---|---|---|---|
-| 00T-gui-gate | PENDING | - | |
-| 01-typography-sans-body | PENDING | - | |
-| 02-radius-and-theme-shape | PENDING | - | |
-| 03-picker-preview-real-shell | PENDING | - | |
-| 04-picker-hex-input | PENDING | - | |
-| 05-sketches-repaint-to-c | PENDING | - | |
+| 00T-gui-gate | COMPLETE | 4aa20750f | |
+| 01-typography-sans-body | COMPLETE | 70168b5aa | |
+| 02-radius-and-theme-shape | COMPLETE | 70168b5aa | |
+| 03-picker-preview-real-shell | COMPLETE | 70168b5aa | |
+| 04-picker-hex-input | COMPLETE | 70168b5aa | |
+| 05-sketches-repaint-to-c | COMPLETE | a087a761c | |
 
 ## Execution Budgets
 

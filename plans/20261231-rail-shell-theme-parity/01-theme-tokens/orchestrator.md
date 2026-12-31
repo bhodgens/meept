@@ -67,10 +67,10 @@ issues` section.
 
 | Child | Status | Commit | Notes |
 |---|---|---|---|
-| 00T-token-gate | PENDING | - | |
-| 01-palettes-c-and-lite | PENDING | - | |
-| 02-derived-tier-helper | PENDING | - | |
-| 03-lite-client-colors | PENDING | - | |
+| 00T-token-gate | COMPLETE | 7b6b49586 | gate 4aa20750f |
+| 01-palettes-c-and-lite | COMPLETE | 7b6b49586 | gate 4aa20750f |
+| 02-derived-tier-helper | COMPLETE | 7b6b49586 | gate 4aa20750f |
+| 03-lite-client-colors | COMPLETE | 7b6b49586 | gate 4aa20750f |
 
 ## Execution Budgets
 
