@@ -64,7 +64,9 @@ func (c *countingChatter) ChatWithProgress(ctx context.Context, msgs []llm.ChatM
 	return c.Chat(ctx, msgs, opts...)
 }
 
-func (c *countingChatter) Config() *llm.ModelConfig { return &llm.ModelConfig{ModelID: "counting-chatter"} }
+func (c *countingChatter) Config() *llm.ModelConfig {
+	return &llm.ModelConfig{ModelID: "counting-chatter"}
+}
 
 func (c *countingChatter) count() int {
 	c.mu.Lock()

@@ -26,7 +26,7 @@ type leaseLaneFake struct {
 	renewErr error
 }
 
-func (f *leaseLaneFake) Get(string) *session.Session                  { return nil }
+func (f *leaseLaneFake) Get(string) *session.Session                 { return nil }
 func (f *leaseLaneFake) GetByConversationID(string) *session.Session { return nil }
 
 func (f *leaseLaneFake) AcquireLease(context.Context, string, string, string, time.Duration) (session.ReleaseFunc, error) {
