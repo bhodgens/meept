@@ -252,7 +252,7 @@ var harnessFenceEnabled = false
 // collision preserves MkdirTemp's uniqueness (0700 like MkdirTemp).
 func newSandboxDir(t testing.TB) string {
 	t.Helper()
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		n, err := rand.Int(rand.Reader, big.NewInt(10_000_000_000))
 		if err != nil {
 			t.Fatalf("harness: temp dir entropy: %v", err)
