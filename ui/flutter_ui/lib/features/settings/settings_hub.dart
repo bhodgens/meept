@@ -83,6 +83,7 @@ class SettingsHub extends ConsumerStatefulWidget {
   const SettingsHub({
     super.key,
     required this.sections,
+    this.initialSectionId,
     this.onDirtyChanged,
     this.readValue,
     this.writeValue,
@@ -90,6 +91,10 @@ class SettingsHub extends ConsumerStatefulWidget {
 
   /// High-level sections shown in the left list.
   final List<SettingsSection> sections;
+
+  /// Optional section id to select on mount (first-run routing opens the
+  /// hub at 'setup'). Unknown ids fall back to the first section.
+  final String? initialSectionId;
 
   /// Called with the total number of edited rows whenever the dirty set
   /// changes.
@@ -142,6 +147,11 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialSectionId;
+    if (initial != null) {
+      final index = widget.sections.indexWhere((s) => s.id == initial);
+      if (index >= 0) _selected = index;
+    }
     _guardRegistry.register(_exitGuard);
     _configSubscription = ref.listenManual<ClientConfigState>(
       clientConfigProvider,

@@ -21,6 +21,7 @@ import 'core/constants.dart';
 import 'core/deep_link_listener.dart';
 import 'core/router.dart';
 import 'features/pairing/pairing_gate.dart';
+import 'features/settings/settings_surface_state.dart';
 import 'providers/providers.dart';
 import 'providers/tool_exit_guard.dart';
 import 'widgets/acp_permission_dialog.dart';
@@ -152,9 +153,43 @@ class _PairingOrAppState extends State<_PairingOrApp> {
 
   bool get _needsPairing => shouldShowPairingGate(StorageService.instance);
 
+  @override
+  void initState() {
+    super.initState();
+    // Already paired at app start: check whether setup is still needed.
+    if (!_needsPairing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _routeFirstRun());
+    }
+  }
+
   void _onPaired() {
     if (!mounted) return;
     setState(() => _pairedGeneration++);
+    // Pairing just succeeded: same first-run setup check.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _routeFirstRun());
+  }
+
+  /// First-run routing (setup plan leaf 02): once paired, ask the daemon for
+  /// `setup/status`. When setup reports `complete: false`, open settings at
+  /// the setup section. A complete instance is left on the normal landing
+  /// route, and a failed probe (daemon down) keeps the existing
+  /// connection/error path instead of forcing setup.
+  Future<void> _routeFirstRun() async {
+    try {
+      final status = await appProviderContainer
+          .read(sdkClientProvider)
+          .setupStatus();
+      if (!mounted) return;
+      if (status['complete'] == false) {
+        appProviderContainer
+                .read(initialSettingsSectionProvider.notifier)
+                .state =
+            'setup';
+        router.go('/settings');
+      }
+    } catch (_) {
+      // Daemon unreachable: do not force the setup screen.
+    }
   }
 
   @override

@@ -12,6 +12,7 @@ import 'session_aging_card.dart';
 import 'settings_model.dart';
 import 'settings_row.dart';
 import 'settings_surface_state.dart';
+import 'setup_section.dart';
 
 /// Daemon-side settings sections (C1/C3): orchestrator, session aging,
 /// config files, users.
@@ -151,6 +152,15 @@ List<SettingsSection> daemonSettingsSections() {
           ],
         ),
       ],
+    ),
+    SettingsSection(
+      id: 'setup',
+      icon: Icons.rocket_launch_outlined,
+      label: 'setup',
+      help:
+          'guided setup for this instance: model source, provider key, '
+          'exposure, plan preview and verify',
+      bodyBuilder: (context) => const SetupSection(),
     ),
   ];
 }

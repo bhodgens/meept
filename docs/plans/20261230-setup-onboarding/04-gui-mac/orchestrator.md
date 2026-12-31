@@ -83,7 +83,7 @@ Output: APPROVED or specific gaps.
 |-------|--------|------------|-------------|
 | 00T-gui-tests | TESTS_VALIDATED | 0 | ui/flutter_ui/test/e2e/setup_screen_test.dart (647 lines, 6 widget tests); RED on missing setup_section.dart; pins sdkClientProvider fake + section id `setup` key `settings-section-setup` |
 | 01-sdk-setup-client | REVIEWED | 0 | 12 setup* methods on SdkApiClient; orchestrator added HermeticSdkClient overrides so test/services/sdk_fake_surface_test.dart stays green |
-| 02-setup-screen-first-run | PENDING | 0 | |
+| 02-setup-screen-first-run | REVIEWED | 0 | SetupSection (1079 lines) + settings section + first-run routing; setup_screen_test 6/6, analyze clean |
 
 ## Execution Budgets
 
