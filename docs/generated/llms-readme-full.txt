@@ -37804,7 +37804,12 @@ coverage/test artifacts, `config/*.bak*`, dist/, docs.
   darwin/arm64 (darwin/amd64 explicitly excluded via `ignore:`).
 - ldflags match the Makefile: `-s -w` plus the three internal/version stamps
   (`{{.Version}}`, `{{.FullCommit}}`, `{{.Date}}`).
-- tar.gz archives, `checksums.txt`, SBOMs (syft) over archives.
+- tar.gz archives named `meept_<version>_<os>_<arch>.tar.gz` via an explicit
+  `archives[].name_template` (`<version>` is the tag without its leading `v`,
+  e.g. `meept_1.2.3_linux_amd64.tar.gz`), `checksums.txt`, SBOMs (syft) over
+  archives.
+- `overrides:` set `CC=aarch64-linux-gnu-gcc` for linux/arm64 so the linux
+  leg cross-compiles on the x86_64 ubuntu CI runner.
 - No `brews:` section -- no Homebrew tap exists; add one only when a tap repo
   exists.
 
@@ -37812,7 +37817,9 @@ CGO caveat: all three builds set CGO_ENABLED=1. darwin/arm64 builds must run
 on a macOS arm64 host (host-native, fine); linux targets must run on Linux
 with `libasound2-dev` present. Cutting every GOOS/GOARCH from one machine
 requires a cross toolchain (zig cc / osxcross) wired into `before:` hooks --
-not configured yet.
+not configured. The release workflow instead splits the targets across two
+runners (ubuntu-latest for linux/amd64 + linux/arm64 via gcc-aarch64-linux-gnu
+`overrides:`; macos-14 for darwin/arm64).
 
 Validate + snapshot locally:
 
@@ -37836,13 +37843,47 @@ before/after Makefile refactors), so there is no Makefile change required by
 this pipeline. If desired later, a thin `release` target could call this
 script.
 
+## Release CI workflow (.github/workflows/release.yml)
+
+Triggers on `push` of tags matching `v*` and on `workflow_dispatch` with an
+existing `tag` input. Permissions are least-privilege: workflow-level
+`contents: read`; only the `publish` job gets `contents: write` +
+`id-token: write`.
+
+- `build` matrix: `ubuntu-latest` (linux/amd64 native, linux/arm64 via
+  `gcc-aarch64-linux-gnu` + `overrides:`; installs `libasound2-dev` for cgo)
+  and `macos-14` (darwin/arm64 host-native). Each leg rewrites
+  `.goreleaser.yml`'s `goos` list to its own OS into a throwaway
+  `.goreleaser.ci.yml` (goreleaser split/merge is Pro-only), runs
+  `goreleaser release --clean --skip=publish` via
+  `goreleaser/goreleaser-action`, installs syft for SBOMs, and uploads the
+  `.tar.gz` + `.sbom.json` artifacts.
+- Optional codesign/notarization in the darwin leg, gated on
+  `HAS_APPLE_SECRETS` (computed from `APPLE_ID`, `APPLE_APP_PASSWORD`,
+  `APPLE_TEAM_ID`, `APPLE_CERTIFICATE_P12`, `APPLE_CERTIFICATE_PASSWORD`,
+  optional `APPLE_SIGN_IDENTITY`): imports the p12 into a temp keychain,
+  codesigns the three binaries with hardened runtime, submits a zip to
+  `notarytool --wait`, re-packs the archive. Missing secrets emit a
+  `::notice::` and the build stays green with unsigned binaries.
+- `publish` job: downloads both legs' artifacts, rebuilds one sorted
+  `checksums.txt` over every archive + SBOM, installs cosign
+  (`sigstore/cosign-installer`) and runs `cosign sign-blob --yes` keyless
+  (GitHub OIDC) to produce `checksums.txt.sig` + `checksums.txt.pem`, then
+  creates/updates the GitHub release with `gh release create` (idempotent
+  `gh release upload --clobber` on reruns).
+
+Unverified: the workflow has not yet run on a real tag; the notarization
+branch has not run against Apple's notary service.
+
 ## What is NOT yet automated
 
-- Code signing / notarization: macOS binaries are unsigned (Gatekeeper will
-  warn); no codesign, no notarytool. Windows is not a target at all yet.
+- Code signing / notarization by default: wired as an optional, secret-gated
+  step (unverified with real Apple credentials); without the Apple secrets
+  macOS binaries ship unsigned and Gatekeeper warns. Windows is not a target.
 - Container publishing: no registry push step (no CI job builds/pushes the
   image; no multi-arch manifest via buildx).
-- Provenance / SLSA attestations beyond goreleaser's syft SBOM.
+- Provenance / SLSA attestations beyond goreleaser's syft SBOM and the
+  keyless cosign signature over `checksums.txt`.
 - Homebrew tap: no tap repository exists; the goreleaser config deliberately
   has no `brews:` section.
 - GUI (Flutter) payloads in goreleaser archives: the web/desktop GUI ships
@@ -40110,35 +40151,51 @@ For setup this means:
 ## Release artifacts and make-less install
 
 Distribution without `make` (design decision 2) is: download a release
-archive, verify the checksum, put `meept` and `meept-daemon` on `PATH`, then
-run `meept setup` (the wizard handles config, runtime, model, service, and
-verify without any repo checkout).
+archive, verify the checksum (and its keyless cosign signature), put `meept`
+and `meept-daemon` on `PATH`, then run `meept setup` (the wizard handles
+config, runtime, model, service, and verify without any repo checkout).
 
-Expected release artifacts per tag `vX.Y.Z`:
+Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yml` (also runnable
+via `workflow_dispatch` with a `tag` input). What the workflow publishes on
+the GitHub release:
 
 - `meept_<version>_linux_amd64.tar.gz`, `meept_<version>_linux_arm64.tar.gz`,
-  `meept_<version>_darwin_arm64.tar.gz` (the `.goreleaser.yml` default name
-  template is `<project>_<os>_<arch>`; goreleaser currently emits
-  `meept_linux_amd64.tar.gz`-style snapshot names, and the release naming
-  should include the version). Each archive contains the three binaries:
-  `meept`, `meept-daemon`, `meept-lite`.
-- `SHA256SUMS` covering every archive, plus a detached signature
-  `SHA256SUMS.sig` (cosign/minisign) so the download can be verified before
-  running. Today `.goreleaser.yml` emits `checksums.txt` instead of
-  `SHA256SUMS` and signs nothing.
-- macOS artifacts additionally need codesigning/notarization before users can
-  run them without a Gatekeeper override; the Flutter GUI `.app`/menubar
-  payload is not bundled in the archives (it ships as a separate artifact once
-  the GUI packaging leaf lands).
+  `meept_<version>_darwin_arm64.tar.gz`, where `<version>` is the tag without
+  its leading `v` (e.g. `meept_1.2.3_linux_amd64.tar.gz`). The name comes from
+  `archives[].name_template` in `.goreleaser.yml`. Each archive contains the
+  three binaries: `meept`, `meept-daemon`, `meept-lite`.
+- `*.sbom.json` — a syft SBOM per archive.
+- `checksums.txt` — SHA-256 for every archive and SBOM. The per-OS build jobs
+  run goreleaser separately (CGO requires each OS to build on its own
+  runner), and the publish job aggregates the final files into one sorted
+  manifest.
+- `checksums.txt.sig` and `checksums.txt.pem` — detached signature and
+  certificate over `checksums.txt` from keyless `cosign sign-blob` (Sigstore
+  OIDC via `id-token: write`; no long-lived signing key). Verify with:
 
-**Gap:** the CI packaging job is not built yet. `.github/workflows/` has no
-release workflow; `./scripts/release.sh` + goreleaser exist for local snapshot
-and tag runs, but binaries are unsigned, not notarized, Windows is not a
-target, and no workflow publishes archives, `SHA256SUMS`, or signatures on a
-tag. The checksum file name and signing step are also still to be wired into
-`.goreleaser.yml`. Track these with the release packaging work
-(`docs/workflows/release-packaging.md`) before advertising the make-less
-install path publicly.
+      cosign verify-blob \
+        --certificate checksums.txt.pem \
+        --signature checksums.txt.sig \
+        --certificate-identity-regexp '^https://github.com/bhodgens/meept/' \
+        --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+        checksums.txt
+
+- macOS codesigning/notarization runs in the darwin leg only when the Apple
+  secrets are configured (`APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`,
+  `APPLE_CERTIFICATE_P12`, `APPLE_CERTIFICATE_PASSWORD`, optional
+  `APPLE_SIGN_IDENTITY`): the workflow signs the three darwin binaries with a
+  Developer ID identity, submits them to `notarytool`, and re-packs the
+  archive. Without those secrets the step is skipped with a notice and the
+  darwin archive ships unsigned (Gatekeeper requires a manual override). The
+  notarization branch is wired but has not been exercised with real Apple
+  credentials yet, so treat it as unverified until a tag run proves it.
+
+Not covered: Windows is not a target, the Flutter GUI `.app`/menubar payload
+is not bundled in the archives (it ships as a separate artifact once the GUI
+packaging leaf lands), and no container image is published. The local
+`./scripts/release.sh` + goreleaser flow still works for snapshot and manual
+tag runs; packaging detail lives in
+`docs/workflows/release-packaging.md`.
 
 ## `meept setup` CLI (leaf 03-cli-wizard/01)
 
