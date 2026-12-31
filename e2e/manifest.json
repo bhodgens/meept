@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-12-29",
+  "generated": "2026-12-30",
   "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage \u2014 behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
   "path_map": {
     "e2e/suites/smoke": [
@@ -45,7 +45,8 @@
       "chat-submit",
       "session-binding",
       "http-stream",
-      "chat-identity"
+      "chat-identity",
+      "setup-api"
     ],
     "internal/agent/": [
       "acp-persona-route",
@@ -294,7 +295,8 @@
       "cli-surface",
       "skills-refresh-origin",
       "employee-markdown",
-      "session-origin"
+      "session-origin",
+      "setup-cli"
     ],
     "cmd/meept-daemon/": [
       "daemon-lifecycle"
@@ -621,7 +623,8 @@
       "session-origin",
       "mission-goals",
       "usage-rollup",
-      "session-collections"
+      "session-collections",
+      "setup-api"
     ],
     "internal/comm/web/": [
       "hitl-notifications"
@@ -1161,6 +1164,38 @@
     ],
     "internal/plan/store_sqlite.go": [
       "usage-rollup"
+    ],
+    "internal/configwrite/": [
+      "setup-config-writer"
+    ],
+    "internal/setup/": [
+      "setup-engine",
+      "setup-api",
+      "setup-cli"
+    ],
+    "internal/services/model_service.go": [
+      "setup-config-writer"
+    ],
+    "internal/llm/credentials.go": [
+      "setup-credentials"
+    ],
+    "internal/llm/providers.go": [
+      "setup-credentials"
+    ],
+    "e2e/suites/setup-config-writer": [
+      "setup-config-writer"
+    ],
+    "e2e/suites/setup-engine": [
+      "setup-engine"
+    ],
+    "e2e/suites/setup-credentials": [
+      "setup-credentials"
+    ],
+    "e2e/suites/setup-api": [
+      "setup-api"
+    ],
+    "e2e/suites/setup-cli": [
+      "setup-cli"
     ]
   },
   "exempt": {},
@@ -2252,6 +2287,69 @@
       "name": "usage-rollup",
       "dir": "e2e/suites/usage-rollup",
       "status": "implemented"
+    },
+    {
+      "name": "setup-config-writer",
+      "dir": "e2e/suites/setup-config-writer",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "setup-config-writer-01 configwrite.Edit and ModelService.SetDefault preserve comments and ${FAKE_KEY} under MEEPT_HOME, never persist sk-secret, write 0600 with a .bak",
+        "setup-config-writer-02 SetDefault never leaks the expanded FAKE_KEY secret into models.json5 (#573 pin)",
+        "setup-config-writer-03 configwrite.Path creates MEEPT_HOME at 0700 and Edit writes 0600 with exactly one .bak and no leftover temp files"
+      ],
+      "note": "C2 config-writer + #573 pin (docs/plans/20261230-setup-onboarding/01-engine/00T-engine-tests.md)."
+    },
+    {
+      "name": "setup-engine",
+      "dir": "e2e/suites/setup-engine",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "setup-engine-01 BuildPlan is pure and redacted: a cloud credential option produces a plan with no planted secret text and no writes under MEEPT_HOME",
+        "setup-engine-02 plan IDs are single-use with a 5 minute TTL: replaying a used plan returns the prior result, unknown or expired IDs error",
+        "setup-engine-03 Apply is idempotent: a second plan against applied state is all noop steps and succeeds",
+        "setup-engine-04 $MEEPT_HOME/setup.json5 holds version and instance_id (mode 0600) after Apply and Detect reports the same instance id"
+      ],
+      "note": "C1 engine core + C6 setup state (docs/plans/20261230-setup-onboarding/01-engine/00T-engine-tests.md)."
+    },
+    {
+      "name": "setup-credentials",
+      "dir": "e2e/suites/setup-credentials",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "setup-credentials-01 credential resolution order: credential store key beats the process env var, which beats the $MEEPT_HOME/env script",
+        "setup-credentials-02 a provider with only a stored credential is not dropped and its chat call sends the stored key as Bearer (#574 pin)"
+      ],
+      "note": "C3 credential resolution order + #574 pin (docs/plans/20261230-setup-onboarding/01-engine/00T-engine-tests.md)."
+    },
+    {
+      "name": "setup-api",
+      "dir": "e2e/suites/setup-api",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "setup-api-01 auth matrix: no key -> 401, api-role key -> 403 on POST plan, human-role key -> 200 status, dev key on loopback -> 200",
+        "setup-api-02 remote plane with a human key: GET status 200, POST apply for a plan with LocalOnly steps -> 403 setup.local_only, catalog default-model plan is not 403",
+        "setup-api-03 credential write-only: PUT returns {present:true, last4}, GET never returns the full key, DELETE clears presence (204)",
+        "setup-api-04 plan/apply/run lifecycle: POST plan returns an id, apply returns 200 or 202 with a run_id that polls to terminal, POST verify returns a checks array",
+        "setup-api-05 unknown plan id: POST apply returns 404 or 410 with error code setup.plan_unknown"
+      ],
+      "note": "C4 setup HTTP API + C5 auth planes (docs/plans/20261230-setup-onboarding/02-api/00T-api-tests.md)."
+    },
+    {
+      "name": "setup-cli",
+      "dir": "e2e/suites/setup-cli",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "setup-cli-01 non-interactive local setup: exit 0, JSON ok:true, models.json5 has provider fake, setup.json5 has role local + config completed, FAKE_KEY value never echoed",
+        "setup-cli-02 setup models section: meept setup models --non-interactive --model ollama/llama3.2 --json reports exactly one changed step (the model default) and keeps existing providers",
+        "setup-cli-03 hosted prompt: meept setup --role client --cloud-url https://hosted.meept.dev --non-interactive --json writes cloud.url in setup.json5 and names the hosted URL in output",
+        "setup-cli-04 re-run idempotency: a second identical non-interactive setup exits 0 and reports every step noop"
+      ],
+      "note": "C4/03 meept setup CLI non-interactive + sections + hosted prompt + idempotency (docs/plans/20261230-setup-onboarding/03-cli-wizard/00T-cli-tests.md)."
     }
   ],
   "scenarios": [
@@ -8987,6 +9085,201 @@
       "paths": [
         "ui/flutter_ui/lib/",
         "ui/flutter_ui/test/"
+      ]
+    },
+    {
+      "id": "setup-config-writer-01",
+      "suite": "setup-config-writer",
+      "diff": "M",
+      "title": "configwrite.Edit and ModelService.SetDefault preserve comments and ${FAKE_KEY} under MEEPT_HOME, never persist sk-secret, write 0600 with a .bak",
+      "paths": [
+        "internal/configwrite/",
+        "internal/services/model_service.go",
+        "e2e/suites/setup-config-writer"
+      ]
+    },
+    {
+      "id": "setup-config-writer-02",
+      "suite": "setup-config-writer",
+      "diff": "S",
+      "title": "SetDefault never leaks the expanded FAKE_KEY secret into models.json5 (#573 pin)",
+      "paths": [
+        "internal/services/model_service.go",
+        "internal/configwrite/",
+        "e2e/suites/setup-config-writer"
+      ]
+    },
+    {
+      "id": "setup-config-writer-03",
+      "suite": "setup-config-writer",
+      "diff": "S",
+      "title": "configwrite.Path creates MEEPT_HOME at 0700 and Edit writes 0600 with a .bak and no leftover temp files",
+      "paths": [
+        "internal/configwrite/",
+        "e2e/suites/setup-config-writer"
+      ]
+    },
+    {
+      "id": "setup-engine-01",
+      "suite": "setup-engine",
+      "diff": "M",
+      "title": "BuildPlan is pure and redacted: a cloud credential option produces a plan with no planted secret text and no writes under MEEPT_HOME",
+      "paths": [
+        "internal/setup/",
+        "e2e/suites/setup-engine"
+      ]
+    },
+    {
+      "id": "setup-engine-02",
+      "suite": "setup-engine",
+      "diff": "M",
+      "title": "plan IDs are single-use with a 5 minute TTL: replaying a used plan returns the prior result, unknown or expired IDs error",
+      "paths": [
+        "internal/setup/",
+        "internal/configwrite/",
+        "e2e/suites/setup-engine"
+      ]
+    },
+    {
+      "id": "setup-engine-03",
+      "suite": "setup-engine",
+      "diff": "S",
+      "title": "Apply is idempotent: a second plan against applied state is all noop steps and succeeds",
+      "paths": [
+        "internal/setup/",
+        "e2e/suites/setup-engine"
+      ]
+    },
+    {
+      "id": "setup-engine-04",
+      "suite": "setup-engine",
+      "diff": "S",
+      "title": "$MEEPT_HOME/setup.json5 holds version and instance_id (mode 0600) after Apply and Detect reports the same instance id",
+      "paths": [
+        "internal/setup/",
+        "e2e/suites/setup-engine"
+      ]
+    },
+    {
+      "id": "setup-credentials-01",
+      "suite": "setup-credentials",
+      "diff": "M",
+      "title": "credential resolution order: credential store key beats the process env var, which beats the $MEEPT_HOME/env script",
+      "paths": [
+        "internal/llm/credentials.go",
+        "internal/llm/providers.go",
+        "e2e/suites/setup-credentials"
+      ]
+    },
+    {
+      "id": "setup-credentials-02",
+      "suite": "setup-credentials",
+      "diff": "M",
+      "title": "a provider with only a stored credential is not dropped and its chat call sends the stored key as Bearer (#574 pin)",
+      "paths": [
+        "internal/llm/credentials.go",
+        "internal/llm/providers.go",
+        "e2e/suites/setup-credentials"
+      ]
+    },
+    {
+      "id": "setup-api-01",
+      "suite": "setup-api",
+      "diff": "M",
+      "title": "auth matrix: no key -> 401, api-role key -> 403 on POST plan, human-role key -> 200 status, dev key on loopback -> 200",
+      "paths": [
+        "internal/comm/http/",
+        "internal/setup/",
+        "e2e/suites/setup-api"
+      ]
+    },
+    {
+      "id": "setup-api-02",
+      "suite": "setup-api",
+      "diff": "M",
+      "title": "remote plane with a human key: GET status 200, POST apply for a plan with LocalOnly steps -> 403 setup.local_only, catalog default-model plan is not 403",
+      "paths": [
+        "internal/comm/http/",
+        "internal/services/",
+        "e2e/suites/setup-api"
+      ]
+    },
+    {
+      "id": "setup-api-03",
+      "suite": "setup-api",
+      "diff": "M",
+      "title": "credential write-only: PUT returns {present:true, last4}, GET never returns the full key, DELETE clears presence (204)",
+      "paths": [
+        "internal/comm/http/",
+        "internal/services/",
+        "e2e/suites/setup-api"
+      ]
+    },
+    {
+      "id": "setup-api-04",
+      "suite": "setup-api",
+      "diff": "M",
+      "title": "plan/apply/run lifecycle: POST plan returns an id, apply returns 200 or 202 with a run_id that polls to terminal, POST verify returns a checks array",
+      "paths": [
+        "internal/comm/http/",
+        "internal/services/",
+        "internal/setup/",
+        "e2e/suites/setup-api"
+      ]
+    },
+    {
+      "id": "setup-api-05",
+      "suite": "setup-api",
+      "diff": "S",
+      "title": "unknown plan id: POST apply returns 404 or 410 with error code setup.plan_unknown",
+      "paths": [
+        "internal/comm/http/",
+        "internal/services/",
+        "e2e/suites/setup-api"
+      ]
+    },
+    {
+      "id": "setup-cli-01",
+      "suite": "setup-cli",
+      "diff": "M",
+      "title": "non-interactive local setup: exit 0, JSON ok:true, models.json5 has provider fake, setup.json5 role local + completed config, FAKE_KEY value never echoed",
+      "paths": [
+        "cmd/meept/",
+        "internal/setup/",
+        "e2e/suites/setup-cli"
+      ]
+    },
+    {
+      "id": "setup-cli-02",
+      "suite": "setup-cli",
+      "diff": "S",
+      "title": "setup models section: meept setup models --non-interactive --model ollama/llama3.2 --json reports exactly one changed step (model default) and keeps existing providers",
+      "paths": [
+        "cmd/meept/",
+        "internal/setup/",
+        "e2e/suites/setup-cli"
+      ]
+    },
+    {
+      "id": "setup-cli-03",
+      "suite": "setup-cli",
+      "diff": "S",
+      "title": "hosted prompt: meept setup --role client --cloud-url https://hosted.meept.dev --non-interactive --json writes cloud.url in setup.json5 and names the hosted URL in output",
+      "paths": [
+        "cmd/meept/",
+        "internal/setup/",
+        "e2e/suites/setup-cli"
+      ]
+    },
+    {
+      "id": "setup-cli-04",
+      "suite": "setup-cli",
+      "diff": "S",
+      "title": "re-run idempotency: a second identical non-interactive setup exits 0 and reports every step noop",
+      "paths": [
+        "cmd/meept/",
+        "internal/setup/",
+        "e2e/suites/setup-cli"
       ]
     }
   ]

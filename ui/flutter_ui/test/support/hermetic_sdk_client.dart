@@ -73,6 +73,54 @@ class HermeticSdkClient extends SdkApiClient {
   }) : super(host: host);
 
   @override
+  Future<Map<String, dynamic>> setupStatus() async => const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> setupCatalog() async =>
+      const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> setupPlan(Map<String, dynamic> options) async =>
+      const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> setupApply(String planId) async =>
+      const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> setupRun(String runId) async =>
+      const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> setupVerify() async => const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> setupCredentialGet(String provider) async =>
+      const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> setupCredentialPut(
+    String provider,
+    String apiKey,
+  ) async => const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> setupCredentialDelete(String provider) async =>
+      const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> setupPairCode() async =>
+      const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> setupDevices() async =>
+      const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> setupRevokeDevice(String id) async =>
+      const <String, dynamic>{};
+
+  @override
   Future<Map<String, dynamic>> acceptPendingChange(String id) async =>
       const <String, dynamic>{};
 

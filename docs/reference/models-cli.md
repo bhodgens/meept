@@ -1,103 +1,103 @@
 # Models CLI Reference
 
-The `meept models` command provides interactive model and provider management.
+The old `meept models` subcommand tree was removed (2026-05-23 config CLI
+cutover). Model and provider configuration now has three surfaces:
 
-## Commands
+- `meept setup` — the interactive setup wizard and sectioned setup runner
+  (models, provider, credentials, security, service, verify). Recommended
+  entry point, including first-run setup.
+- `meept config models` — the power editor: opens the JSON5 config editor at
+  the `models` section, preserving comments and `${VAR}` references.
+- `meept model pull|list|test` — local model-store operations (singular
+  `meept model`; not the removed `models` namespace).
 
-### `meept models` (or `meept models setup`)
+See `docs/workflows/setup.md` for the engine/API and
+`docs/workflows/wizard.md` for the interactive screens.
 
-Launches the interactive setup wizard for adding/configuring models.
+## `meept setup`
 
-```bash
-$ meept models setup
+`meept setup [section]` with no section and a terminal runs the interactive
+wizard; with `--non-interactive` (or piped stdin) it applies flags directly.
+
+Sections:
+
+| Section | Purpose |
+|---------|---------|
+| (none) | full wizard, or full non-interactive setup |
+| `status` | show setup state + verify checks (no apply) |
+| `models` | re-run the model/default-model step |
+| `provider` | choose/configure the provider and its env var |
+| `credentials` | store a provider API key in the credential store |
+| `security` | role + exposure (loopback/lan, or connect to hosted.meept.dev) |
+| `service` | install the daemon service (user default, system opt-in) |
+| `verify` | doctor checks + one-token live model probe |
+
+Flags:
+
+```
+--role local|server|client
+--model-source local-llama|local-mlx|ollama|cloud
+--model <id>            # provider/model form sets --provider too
+--provider <id>
+--exposure loopback|lan
+--service --service-scope user|system
+--install-runtime --pull-models
+--cloud-url <url>       # e.g. https://hosted.meept.dev
+--provider-env <VAR>    # read the key value from the env var, never argv
+--non-interactive --yes --json
 ```
 
-This opens an interactive TUI with:
-- Provider selection (arrow keys to navigate, type to filter)
-- Model selection with context window, pricing, and capabilities
-- Automatic configuration saving
-
-### `meept models list`
-
-Lists all configured models.
+Example first-time setup for a cloud provider:
 
 ```bash
-# Table format
-$ meept models list
-
-# JSON format
-$ meept models list --json
+export OPENROUTER_API_KEY=sk-or-...
+meept setup --non-interactive --yes \
+  --model-source cloud --provider openrouter --model openrouter/claude-sonnet \
+  --provider-env OPENROUTER_API_KEY
 ```
 
-### `meept models providers`
-
-Lists all available providers from the catalog.
+Example local Ollama setup (no API key):
 
 ```bash
-$ meept models providers
+meept setup --non-interactive --yes \
+  --model-source ollama --model ollama/llama3.2
 ```
 
-Shows for each provider:
-- Provider ID and name
-- Authentication type
-- Transport protocol
-- Environment variable for API key
-- Supported capabilities
+Sections re-run idempotently: already-applied steps show `noop`. `--json`
+prints one envelope `{ok, stage, steps[], verify, state}` with secrets
+redacted (`***`). Details: `docs/workflows/setup.md`.
 
-### `meept models add`
+## `meept config models`
 
-Add a new provider/model interactively.
+Show or edit the models configuration through the config TUI:
 
 ```bash
-$ meept models add
+# Open the models section in the config editor
+meept config models
+
+# List config file paths and status
+meept config list
+
+# Get/set a single key
+meept config get models.model
+meept config set models.model ollama/llama3.2
 ```
 
-### `meept models remove <provider/model>`
+Other sections (`llm`, `agents`, `memory`, `security`, `mcp`, ...) are
+documented in `docs/reference/cli.md`.
 
-Remove a configured model.
+## Provider and model inspection
 
-```bash
-$ meept models remove anthropic/claude-sonnet-4-6
-```
-
-### `meept models set-default <provider/model>`
-
-Set the default model.
-
-```bash
-$ meept models set-default anthropic/claude-sonnet-4-6
-```
-
-### `meept models config`
-
-Show or edit the models configuration file.
-
-```bash
-# Show config
-$ meept models config
-
-# Edit in specific editor
-$ meept models config --editor vim
-```
-
-### `meept models credentials`
-
-Manage API credentials.
-
-```bash
-# List stored credentials
-$ meept models credentials list
-
-# Add credential interactively
-$ meept models credentials add anthropic
-
-# Remove credential
-$ meept models credentials remove anthropic
-```
+The setup catalog (`GET /api/v1/setup/catalog`) lists model sources, providers,
+auth kind, env var, and model entries with size and `recommended` flags.
+`meept setup status --json` and `meept setup verify --json` report checks and
+probe results without changing anything. `meept doctor` remains the
+report-only health check.
 
 ## Configuration
 
-Models are stored in `~/.meept/models.json5`.
+Models are stored in `$MEEPT_HOME/models.json5` (`~/.meept/models.json5` by
+default).
 
 Example configuration:
 
@@ -129,6 +129,10 @@ Example configuration:
 }
 ```
 
+`models.json5` keeps `${VAR}` references and may leave `apiKey` empty when
+the credential store holds the key. Config edits go through
+`internal/configwrite`, which preserves comments and `${VAR}` text.
+
 ## Provider Support
 
 Meept supports 11+ providers including:
@@ -153,49 +157,54 @@ When you specify a model reference like `anthropic/claude-sonnet-4-6`:
 
 1. The provider ID (`anthropic`) is looked up in the provider registry
 2. The model ID (`claude-sonnet-4-6`) is validated against the provider's models
-3. Configuration is loaded from `~/.meept/models.json5`
-4. API credentials are resolved from environment variables or credential store
+3. Configuration is loaded from `$MEEPT_HOME/models.json5`
+4. API credentials are resolved in order: credential store, provider env var,
+   `$MEEPT_HOME/env` resolver
 
 ## Credential Storage
 
-Credentials are stored in `~/.meept/credentials.json` with:
+Credentials are stored in `$MEEPT_HOME/credentials.json` with:
 - File permissions: 0600 (owner read/write only)
 - JSON format with provider ID keys
-- Secure storage (no plaintext in config files)
+- No plaintext keys in config files
+- Write-only HTTP access: `GET /api/v1/setup/credentials/{provider}` returns
+  presence, last4, and source only
+
+`meept setup credentials` (or the wizard's credential screen) writes the
+credential store. The HTTP endpoints are documented in
+`docs/workflows/setup.md`.
 
 ## Examples
 
 ### First-time setup
 
 ```bash
-# Launch interactive setup
-$ meept models setup
+# Interactive wizard (role, model source, provider, credentials, exposure, service, verify)
+meept setup
 
-# Or add a model interactively
-$ meept models add
-
-# Set credentials
-$ meept models credentials add anthropic
-Enter API key for Anthropic (ANTHROPIC_API_KEY): sk-ant-...
-Credential saved successfully
+# Non-interactive cloud provider setup using a key from the environment
+export ANTHROPIC_API_KEY=sk-ant-...
+meept setup --non-interactive --yes \
+  --provider anthropic --model anthropic/claude-sonnet-4-6 \
+  --provider-env ANTHROPIC_API_KEY
 ```
 
 ### Switch models
 
 ```bash
-# List configured models
-$ meept models list
+# Re-run the models section interactively
+meept setup models
 
-# Set a new default
-$ meept models set-default ollama/llama3.2
+# Or edit the models section in the config TUI
+meept config models
 ```
 
 ### Use with chat
 
 ```bash
 # Start chat with default model
-$ meept chat
+meept chat
 
 # Use specific model via platform RPC (when running)
-$ meept dev model set anthropic/claude-opus-4-7
+meept dev model set anthropic/claude-opus-4-7
 ```

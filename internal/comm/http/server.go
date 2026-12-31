@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/bhodgens/meept/internal/agent"
+	"github.com/bhodgens/meept/internal/auditlog"
 	"github.com/bhodgens/meept/internal/auth"
 	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/llm"
@@ -310,6 +311,16 @@ type Server struct {
 	// byte-identical (root AGENTS.md: "Two wiring debts stay open" —
 	// now closed).
 	kanbanPairing *kanbanPairingHandler
+
+	// setupAudit is the setup-plane audit sink (WithSetupAudit, design C5).
+	// Nil means setup mutations emit no audit record (tests / unwired).
+	setupAudit func(ctx context.Context, rec auditlog.Record)
+
+	// setupPairingSvc holds the lazy local-plane device-pairing state
+	// (outstanding single-use code, per-peer exchange rate limiter, device
+	// created_at records). Built on first use by setupPairing().
+	setupPairingSvc  *setupPairingService
+	setupPairingOnce sync.Once
 }
 
 // AgentInfo describes an agent for listing.
@@ -1726,6 +1737,23 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	// the Flutter tools directory (capabilities.go).
 	mux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
 
+	// Setup endpoints (setup-onboarding C4/C5): all authorize via
+	// RequireSetupAdmin and delegate to services.SetupService.
+	mux.HandleFunc("GET /api/v1/setup/status", s.handleSetupStatus)
+	mux.HandleFunc("GET /api/v1/setup/catalog", s.handleSetupCatalog)
+	mux.HandleFunc("POST /api/v1/setup/plan", s.handleSetupPlan)
+	mux.HandleFunc("POST /api/v1/setup/apply", s.handleSetupApply)
+	mux.HandleFunc("GET /api/v1/setup/runs/{id}", s.handleSetupRun)
+	mux.HandleFunc("POST /api/v1/setup/verify", s.handleSetupVerify)
+	// Setup credentials (write-only) and local-plane device pairing/roster.
+	mux.HandleFunc("GET /api/v1/setup/credentials/{provider}", s.handleSetupCredentialGet)
+	mux.HandleFunc("PUT /api/v1/setup/credentials/{provider}", s.handleSetupCredentialPut)
+	mux.HandleFunc("DELETE /api/v1/setup/credentials/{provider}", s.handleSetupCredentialDelete)
+	mux.HandleFunc("POST /api/v1/setup/pair/code", s.handleSetupPairCode)
+	mux.HandleFunc("POST /api/v1/setup/pair/exchange", s.handleSetupPairExchange)
+	mux.HandleFunc("GET /api/v1/setup/devices", s.handleSetupDevices)
+	mux.HandleFunc("DELETE /api/v1/setup/devices/{id}", s.handleSetupDeviceRevoke)
+
 	// Config endpoints
 	mux.HandleFunc("GET /api/v1/config/client", s.handleGetClientConfig)
 	mux.HandleFunc("POST /api/v1/config/client", s.handleSaveClientConfig)
@@ -2152,7 +2180,11 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 	// the legacy API-key list applies exactly as before.
 	var authMiddleware func(http.Handler) http.Handler
 	if s.config.AuthStore != nil {
-		authMiddleware = NewStoreAuth(s.config.AuthStore).Middleware
+		// Multi-user mode: StoreAuth replaces legacy key auth, but the
+		// per-installation dev key stays valid for /api/v1/setup/* from a
+		// loopback peer (setup-onboarding C5, withSetupLoopbackDevKey).
+		// Every other request/path runs the unchanged StoreAuth chain.
+		authMiddleware = withSetupLoopbackDevKey(NewStoreAuth(s.config.AuthStore).Middleware)
 	} else if s.config.RequireAuth && len(s.config.APIKeys) > 0 {
 		authMiddleware = NewAPIKeyAuth(s.config.APIKeys).Middleware
 	}
@@ -2254,6 +2286,15 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			// limit (the one-time code + single-use consumption bound the
 			// risk; remote callers are rejected inside the handlers).
 			pairingHandler.ServeHTTPForPath(lrw, r)
+			return
+		}
+
+		if s.config.RESTEnabled && r.Method == http.MethodPost && r.URL.Path == setupPairExchangePath {
+			// Setup device pairing exchange: the ONE unauthenticated setup
+			// route (the one-time code is the credential). Dispatched
+			// BEFORE the auth middleware; loopback-only enforcement and the
+			// per-peer rate limiter live INSIDE the handler.
+			s.handleSetupPairExchange(lrw, r)
 			return
 		}
 

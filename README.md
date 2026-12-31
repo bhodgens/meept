@@ -246,6 +246,27 @@ Learn more: [AI Employees](docs/workflows/employees.md)
 
 ## Quick Start
 
+### Install without `make` (release binary)
+
+```bash
+# 1. Download a release archive for your platform and verify it
+#    (see docs/workflows/setup.md#release-artifacts-and-make-less-install;
+#    the CI packaging job is still a gap - until it ships, build from source below)
+tar xzf meept_<version>_darwin_arm64.tar.gz   # or linux_amd64 / linux_arm64
+sudo install -m 0755 meept meept-daemon /usr/local/bin/
+
+# 2. Run the setup wizard (config, model source, credentials, service, verify)
+meept setup
+
+# 3. Start the platform (the wizard can install it as a user service)
+meept-daemon -f        # or: meept-daemon service start
+
+# 4. Chat
+meept chat
+```
+
+### Build from source (development)
+
 ```bash
 # 1. Clone and build
 git clone https://github.com/bhodgens/meept.git
@@ -253,9 +274,9 @@ cd meept
 make build-daemon build-cli                    # headless binaries (no Flutter needed)
 make setup                                     # creates ~/.meept with shipped config templates
 
-# 2. Configure (add your API keys, or use the interactive config editor)
-cp config/models.json5 ~/.meept/models.json5   # add your API keys
-./bin/meept config                             # interactive config editor
+# 2. Configure (wizard, or the interactive config editor)
+./bin/meept setup                              # interactive setup wizard
+./bin/meept config models                      # power editor for models.json5
 
 # 3. Start platform
 ./bin/meept-daemon -f

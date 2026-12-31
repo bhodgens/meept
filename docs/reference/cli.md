@@ -188,9 +188,38 @@ meept soul path   # resolved path (honors MEEPT_HOME)
 
 See `docs/reference/cli/soul.md` for full semantics.
 
+### `meept setup` - Setup Wizard and Sections
+
+First-run setup and sectioned re-runs, backed by `internal/setup` (see
+`docs/workflows/setup.md` and `docs/workflows/wizard.md`). With no section
+and a terminal, the interactive wizard runs; `--non-interactive` or piped
+stdin applies flags directly. Re-runs are idempotent (`noop` steps).
+
+```bash
+meept setup                              # interactive wizard
+meept setup models                       # re-run one section
+meept setup status --json                # state + checks, no apply
+meept setup verify                       # doctor checks + one-token model probe
+```
+
+**Sections:** (none)=full wizard | `status` | `models` | `provider` |
+`credentials` | `security` | `service` | `verify`.
+
+**Flags:** `--role local|server|client` `--model-source local-llama|local-mlx|
+ollama|cloud` `--model <id>` `--provider <id>` `--exposure loopback|lan`
+`--service --service-scope user|system` `--install-runtime --pull-models`
+`--cloud-url <url>` (e.g. `https://hosted.meept.dev`) `--provider-env <VAR>`
+`--non-interactive --yes --json`.
+
+`--json` prints one envelope `{ok, stage, steps[], verify, state}` with
+secrets redacted (`***`). Credentials are written only to
+`$MEEPT_HOME/credentials.json` (0600); `--provider-env VAR` reads the key
+from the environment, never argv.
+
 ### `meept config` - Configuration Management
 
-Interactive configuration editor and get/set operations. This replaces the old `meept models` command.
+Interactive configuration editor and get/set operations. This is the power
+editor; `meept setup` is the guided entry point.
 
 ```bash
 # Open interactive config editor TUI
@@ -231,7 +260,7 @@ See [tool routing: mcp default catalog](../workflows/tool-routing.md#mcp-default
 
 **Examples:**
 ```bash
-# Open models section (replaces old `meept models`)
+# Open models section in the config editor (power editor; `meept setup` is the wizard)
 meept config models
 
 # Get the default model

@@ -291,11 +291,11 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-engine | PENDING | 0 | |
-| 02-api | PENDING | 0 | |
-| 03-cli-wizard | PENDING | 0 | |
-| 04-gui-mac | PENDING | 0 | |
-| 05-docs-release | PENDING | 0 | |
+| 01-engine | COMPLETE | 0 | all 4 leaves reviewed; engine + provisioning + docs/workflows/setup.md landed (27e6d4775, d536f2b80, 7ba09a4ae, leaf 03 commit) |
+| 02-api | COMPLETE | 0 | 4 leaves reviewed; setup-api 5/5 green; credentials/pairing endpoints landed |
+| 03-cli-wizard | COMPLETE | 0 | 3 leaves reviewed; meept setup command + wizard; setup-cli 5/5 green |
+| 04-gui-mac | COMPLETE | 0 | 3 leaves reviewed; SetupSection + SDK methods; setup_screen_test 6/6 |
+| 05-docs-release | COMPLETE | 0 | committed 59699ec85; docs truth + stale models-cli fix + release path; agents-check OK |
 
 ## Execution Budgets
 

@@ -1885,6 +1885,19 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 			// Build functional options based on config
 			var httpOpts []http.ServerOption
 
+			// Setup-plane audit sink (setup-onboarding C5): setup mutations
+			// emit sanitized records into the ONE shared audit-chain store
+			// (components.ToolGateAudit, over tool_audit_chain.db). A nil
+			// store leaves the sink unwired and auditSetup is a no-op.
+			if components != nil && components.ToolGateAudit != nil {
+				setupAuditStore := components.ToolGateAudit
+				httpOpts = append(httpOpts, http.WithSetupAudit(func(ctx context.Context, rec auditlog.Record) {
+					if err := setupAuditStore.EmitContext(ctx, rec); err != nil {
+						logger.Warn("setup audit: chain emit failed", "type", rec.Type, "error", err)
+					}
+				}))
+			}
+
 			// WebSocket support (if enabled)
 			if fullCfg.Transport.HTTP.WebSocket && msgBus != nil {
 				wsPath := fullCfg.Transport.HTTP.WSPath

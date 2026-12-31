@@ -92,6 +92,7 @@ Source: https://github.com/bhodgens/meept
   - Collaborative Planning
   - Computer-Use Security Rules (cua-driver)
   - Configui (interactive config editor sections)
+  - Config Writer (`internal/configwrite`)
   - Context Firewall
   - Delegation
   - single host instead:
@@ -142,7 +143,7 @@ Source: https://github.com/bhodgens/meept
   - internal/migrate
   - SQLite Schema Migrations (internal/migrate)
   - Model Rating (Work-Quality Verdicts)
-  - Models CLI
+  - Models Setup (formerly Models CLI)
   - Multi-Participant Agent Communication
   - n8n Skill-to-Workflow Promotion
   - Office Skills (docx, pptx, xlsx)
@@ -173,6 +174,7 @@ Source: https://github.com/bhodgens/meept
   - Session Title Generation and Updates
   - Session
   - Sessions
+  - Setup Engine (`internal/setup`)
   - Shadow Training
   - Skill System
   - SMS Leg (Telnyx Texting)
@@ -196,6 +198,7 @@ Source: https://github.com/bhodgens/meept
   - Voicechild (jargo voice child)
   - Voiceframe
   - Voice telemetry rendering
+  - Wizard (interactive `meept setup`)
   - worker pool
 - Reference
   - Agent Loop, Models, and Tool Architecture
@@ -2781,6 +2784,45 @@ Binaries are placed in `bin/`:
 without embedding the key in the build.
 
 ## Initial Setup and Provider Configuration
+
+### Recommended: `meept setup`
+
+Run the setup wizard (interactive on a terminal; pass `--non-interactive`
+for scripts):
+
+```bash
+meept setup
+```
+
+The wizard walks role (`local`/`server`/`client`) -> model source
+(`local-llama`, `local-mlx`, `ollama`, or `cloud`) -> provider -> credential
+(masked) -> exposure (`loopback` default, `lan`, or connect to a cloud
+instance at `https://hosted.meept.dev`) -> service install -> plan summary ->
+apply -> verify. Service install is part of setup: user-level by default,
+system scope only with `--service-scope system` and confirmation.
+
+Sections re-run one part idempotently: `meept setup status|models|provider|
+credentials|security|service|verify`. Useful flags:
+
+```bash
+meept setup --non-interactive --yes \
+  --provider openrouter --model openrouter/claude-sonnet \
+  --provider-env OPENROUTER_API_KEY
+
+meept setup --non-interactive --yes \
+  --model-source ollama --model ollama/llama3.2
+
+meept setup --json status        # machine-readable status + checks
+```
+
+Credentials are written to `$MEEPT_HOME/credentials.json` (mode 0600; never
+echoed, resolved before provider env vars and `$MEEPT_HOME/env`).
+`$MEEPT_HOME/setup.json5` records non-secret setup state (instance id, role,
+exposure, completed steps). Full reference: `docs/workflows/setup.md` and
+`docs/workflows/wizard.md`. `meept config models` opens the power editor for
+the models section.
+
+### Manual config recipe (reference)
 
 `make install-cli` and `make install` bootstrap `~/.meept/` from the shipped
 config templates. Flat config files and `env` are copy-if-absent; agent
@@ -21829,6 +21871,59 @@ Editor render failures surface in the CLI; no daemon involvement.
 
 ---
 
+## Config Writer (`internal/configwrite`)
+
+> Source: `workflows/configwrite.md`
+
+Comment-preserving JSON5 config editing for the meept home. This is the only
+writer for setup-affecting config changes (setup engine C2); it replaced the
+`ModelService.writeConfig` path that persisted expanded API keys (#573).
+
+## API
+
+```go
+// Path resolves name inside $MEEPT_HOME (else ~/.meept) and creates the
+// home directory at mode 0700 when missing.
+func Path(name string) string
+
+// Edit reads the raw file, applies fn to the hujson syntax tree, and writes
+// the packed result atomically at mode 0600, saving the previous bytes to
+// <path>.bak when the content changed.
+func Edit(path string, fn func(*hujson.Value) error) error
+
+// QuoteBareKeys double-quotes bare JSON5 object keys so hujson accepts
+// documents that use unquoted member names (hujson is HuJSON, not JSON5).
+func QuoteBareKeys(content string) string
+```
+
+## Guarantees
+
+- The raw file is read and edited in place. The code never loads a merged or
+  env-expanded struct and writes it back, so `${VAR}` references stay literal
+  text and user comments survive.
+- Writes are atomic: temp file in the same directory, mode 0600, rename.
+- A `.bak` file holds the previous content of the first change.
+- `Path` honors `$MEEPT_HOME`; callers that hold an explicit config path
+  (for example `services.NewModelService(configPath, stateDir)`) pass it to
+  `Edit` directly.
+
+## Caveats
+
+- Bare JSON5 keys are quoted on write. `hujson` rejects unquoted member
+  names, so `Edit` (and `llm.LoadProvidersConfig`) preprocess the document
+  with `QuoteBareKeys`. Comments and string values are untouched, but a file
+  that used bare keys comes back with quoted keys after the first edit.
+- `Edit` is for existing files. Creating a new file is the caller's job (copy
+  the shipped template or write through the setup engine).
+
+## Consumers
+
+- `internal/services.ModelService.SetDefault` / `Remove` edit
+  `$MEEPT_HOME/models.json5` through `Edit`.
+- The setup engine (`internal/setup`) applies config steps through `Edit`.
+
+---
+
 ## Context Firewall
 
 > Source: `workflows/context-firewall.md`
@@ -33227,39 +33322,58 @@ docs/plans/model-rating-metrics-plan/.
 
 ---
 
-## Models CLI
+## Models Setup (formerly Models CLI)
 
 > Source: `workflows/models-cli.md`
 
 ## Overview
 
-The `meept models` command provides interactive model and provider management, allowing users to configure LLM providers, select models, and manage API credentials without manually editing configuration files.
+The old `meept models` subcommand tree was removed in the config CLI cutover.
+Model, provider, and credential setup now runs through `meept setup` — the
+single setup surface backed by the setup engine (`internal/setup`) and its
+HTTP API. `meept config models` remains the power editor for the models
+section of `$MEEPT_HOME/models.json5`.
+
+- Setup engine, HTTP API, and `meept setup` CLI reference:
+  `docs/workflows/setup.md`.
+- Interactive wizard screens: `docs/workflows/wizard.md`.
+- Config editor command: `docs/reference/cli.md`.
+- Stale command list removed: the `meept models` namespace no longer exists.
 
 ## User Stories
 
-- As a user, I want to easily add new LLM providers without editing JSON config files
-- As a user, I want to see what models are available for each provider
-- As a user, I want to switch between models quickly
-- As a user, I want to manage API credentials securely
-- As a user, I want visual feedback when selecting providers and models
+- As a user, I want to set up model providers without editing JSON config files
+- As a user, I want to see what models are available for each model source
+- As a user, I want to switch models quickly by re-running one setup section
+- As a user, I want to manage API credentials securely (write-only, never echoed)
+- As a user, I want the setup steps to be idempotent and verifiable
 
 ## Requirements
 
 ### Functional
 
-1. **Provider Catalog**: Display list of supported providers with metadata
-2. **Model Catalog**: Display available models per provider with specs
-3. **Interactive Selection**: TUI with keyboard navigation for provider/model selection
-4. **Configuration Persistence**: Save selections to `~/.meept/models.json5`
-5. **Credential Management**: Store API keys securely in `~/.meept/credentials.json`
-6. **CLI Commands**: Support list, add, remove, set-default, config operations
+1. **Model Source Catalog**: display local-llama, local-mlx, ollama, and cloud
+   sources with size and recommended flags (from `setup.Catalog()`)
+2. **Provider Selection**: cloud providers with auth kind and env var
+3. **Interactive Wizard**: bubbletea screens for role, model source, provider,
+   credential (masked), exposure (including hosted.meept.dev), service, plan
+   summary, apply, and verify
+4. **Configuration Persistence**: save selections to `$MEEPT_HOME/models.json5`
+   through `internal/configwrite` (comments and `${VAR}` preserved)
+5. **Credential Management**: store API keys in `$MEEPT_HOME/credentials.json`
+   (0600); never echo or log the key
+6. **Sections and Flags**: `meept setup [status|models|provider|credentials|
+   security|service|verify]` and non-interactive flags for automation
+7. **HTTP API**: `/api/v1/setup/*` for GUI and hosted integration
 
 ### Non-Functional
 
-1. **Security**: Credential file must have 0600 permissions
-2. **Usability**: Arrow key navigation, type-to-filter filtering
-3. **Compatibility**: Work with existing models.json5 format
-4. **Discoverability**: Help text for all commands
+1. **Security**: credential file 0600; write-only credential API; secrets
+   redacted in plans, JSON output, audit records, and logs
+2. **Idempotency**: re-running setup yields `noop` steps for completed work
+3. **Verification**: `meept setup verify` runs doctor checks plus a one-token
+   live model probe
+4. **Discoverability**: `meept setup --help` lists sections and flags
 
 ## Design
 
@@ -33282,7 +33396,8 @@ type ProviderDef struct {
 
 ### Model Catalog
 
-Models are defined in `internal/llm/models_catalog.go`:
+Models are defined in `internal/llm/models_catalog.go`; the setup-facing
+catalog is `setup.Catalog()` (`internal/setup`):
 
 ```go
 type ModelCatalogEntry struct {
@@ -33297,44 +33412,56 @@ type ModelCatalogEntry struct {
 }
 ```
 
-### CLI Commands
+### CLI Surface
 
 | Command | Description |
 |---------|-------------|
-| `meept models setup` | Interactive setup wizard |
-| `meept models list` | List configured models |
-| `meept models providers` | List available providers |
-| `meept models add` | Add new provider/model |
-| `meept models remove <ref>` | Remove a model |
-| `meept models set-default <ref>` | Set default model |
-| `meept models config` | Show/edit configuration |
-| `meept models credentials` | Manage API credentials |
+| `meept setup` | Interactive wizard (no section, terminal) or full non-interactive setup |
+| `meept setup models` | Re-run the model/default-model section |
+| `meept setup provider` | Configure the provider |
+| `meept setup credentials` | Store a provider API key securely |
+| `meept setup security` | Role and exposure (loopback/lan or cloud) |
+| `meept setup service` | Install the daemon service |
+| `meept setup status` | Show setup state and verify checks (no apply) |
+| `meept setup verify` | Doctor checks + one-token model probe |
+| `meept config models` | Power editor for the models config section |
+
+Flags (`--non-interactive --yes --json --provider-env <VAR>` etc.) and the
+JSON envelope are documented in `docs/workflows/setup.md`.
 
 ## Implementation
 
 ### File Structure
 
 ```
+internal/setup/            # engine: Detect, BuildPlan, Apply, Verify, Catalog
+internal/setup/wizard/     # bubbletea wizard behind `meept setup`
+internal/configwrite/      # comment-preserving JSON5 edit (0600, .bak)
 internal/llm/
-  provider_registry.go    # Provider definitions
-  models_catalog.go       # Model definitions
-  credentials.go          # Credential storage
-
+  provider_registry.go     # Provider definitions
+  models_catalog.go        # Model definitions
+  credentials.go           # Credential storage
+internal/comm/http/
+  setup_handlers.go        # /api/v1/setup/{status,catalog,plan,apply,runs,verify}
+  setup_credentials.go     # write-only credential endpoints
+  setup_pairing.go         # device pairing + roster
 cmd/meept/
-  models.go               # CLI command implementation
+  setup.go                 # `meept setup` command (wizard + non-interactive)
 ```
 
 ### Configuration Flow
 
-1. User runs `meept models setup`
-2. User selects a provider
-3. User selects a model
-4. Configuration saved to `~/.meept/models.json5`
-5. If API key needed, prompted to store in credentials
+1. User runs `meept setup` (or a section such as `meept setup models`)
+2. Wizard / flags build `setup.Options` (role, model source, provider, model)
+3. `Runner.Plan` builds a redacted plan; the user confirms (or `--yes`)
+4. `Runner.Apply` writes `models.json5` via the config writer, stores any
+   credential in the credential store, and records `setup.json5` state
+5. `Runner.Verify` runs checks + a one-token model probe
 
 ### Credential Storage
 
 Credentials stored in JSON format:
+
 ```json
 {
   "anthropic": "sk-ant-...",
@@ -33342,27 +33469,32 @@ Credentials stored in JSON format:
 }
 ```
 
-File permissions set to 0600 (owner read/write only).
+File permissions set to 0600 (owner read/write only). Resolution order is
+credential store > provider env var (`${VAR}` in `models.json5`) >
+`$MEEPT_HOME/env`. `--provider-env <VAR>` reads the value from the process
+environment so it never appears in argv.
 
 ## Testing
 
-### Unit Tests
+### Hermetic e2e suites
 
-- `TestGetProviderByID`: Verify provider lookup
-- `TestGetProviderByEnvVar`: Verify environment variable lookup
-- `TestListProviders`: Verify filtering by transport type
-- `TestGetModelsForProvider`: Verify model catalog lookup
-- `TestGetModel`: Verify specific model retrieval
-- `TestModelCatalogEntry`: Verify model metadata
+- `setup-engine`: Detect/BuildPlan/Apply/Verify with fake Env; idempotency,
+  plan TTL, secret redaction
+- `setup-api`: auth matrix, allowlist denials, audit rows, credential
+  write-only, run polling
+- `setup-cli`: `meept setup` non-interactive flags, sections, wizard render,
+  hosted prompt text, re-run idempotency
+- `setup-credentials`: resolution order credential store > env > env script
 
 ### Manual Testing
 
 ```bash
-# Build and test
+# Build and run
 go build -o bin/meept ./cmd/meept
-./bin/meept models providers
-./bin/meept models list
-./bin/meept models setup  # Interactive
+./bin/meept setup status
+./bin/meept setup verify
+./bin/meept setup                 # Interactive wizard
+./bin/meept setup models --json   # Sectioned, machine-readable
 ```
 
 ## Future Enhancements
@@ -33376,7 +33508,9 @@ go build -o bin/meept ./cmd/meept
 
 ## Related Documentation
 
-- [Models CLI Reference](../reference/models-cli.md)
+- [Setup workflow](setup.md)
+- [Setup wizard](wizard.md)
+- [Models CLI reference](../reference/models-cli.md)
 - [LLM Management](llm-management.md)
 - [Configuration](../configuration/)
 
@@ -39643,6 +39777,417 @@ automatic: the GUI parses `last_activity` into `DateTime`
 
 ---
 
+## Setup Engine (`internal/setup`)
+
+> Source: `workflows/setup.md`
+
+The setup engine is the single writer for setup-affecting state (design C1 and
+C6, `docs/plans/2026-12-30-setup-onboarding-design.md`). Surfaces (CLI wizard,
+daemon setup API, GUI) call the engine; they never write setup config directly.
+
+## Engine functions
+
+```go
+func Detect(ctx context.Context, env Env) (*State, error)
+func BuildPlan(ctx context.Context, env Env, opts Options) (*Plan, error) // pure
+func Apply(ctx context.Context, env Env, plan *Plan, progress func(StepResult)) (*ApplyResult, error)
+func Verify(ctx context.Context, env Env) (*VerifyResult, error)
+func LoadState(env Env) (*State, error)
+func SaveState(env Env, *State) error
+func Catalog() []CatalogEntry
+```
+
+`Env` abstracts `$MEEPT_HOME`, config load/edit, the credential store, the
+model store, runtime installer, service manager, and the model probe. The
+production implementation is `RealEnv` (its zero value resolves every path
+from the process environment at call time); hermetic tests inject fakes.
+
+## Plan and apply rules
+
+- `BuildPlan` is pure: it reads state and computes a diff, with no writes and
+  no directory creation. It validates and defaults `Options`.
+- Plan IDs come from `pkg/id.Generate()` and are single-use with a five
+  minute TTL. `Apply` rejects unknown or expired plan IDs (checked against the
+  `CreatedAt` on the plan passed in) and returns the stored prior result when
+  a used plan ID is replayed.
+- `Apply` is idempotent: applying against already-applied state yields `noop`
+  steps in a fresh plan.
+- Secret changes carry `Secret: true` and `New: "***"`; secret values never
+  appear in a plan, a warning, a log, or an error.
+- Config changes are applied through `internal/configwrite` (`Edit`,
+  comment- and `${VAR}`-preserving, mode 0600). Credentials go only into the
+  credential store (`$MEEPT_HOME/credentials.json`).
+- `runtime`, `model`, `service`, and `cloud` steps are planned as `create`
+  when their option is set (`InstallRuntime`, `PullModels`,
+  `Service.Install`, `Cloud.Join`). Once a step ID is listed in
+  `setup.json5`'s `completed` array, a fresh plan marks it `noop`. The
+  runtime and service steps carry `Confirm: true` and `LocalOnly: true`; the
+  model step has `Confirm: false`.
+
+## Provisioning and live probe
+
+- **Runtime install** (`RealEnv.InstallRuntime`, `runtime.go`). Downloads the
+  pinned llama.cpp prebuilt release described in `runtime_manifest.go`
+  (`version` plus per-platform URL and SHA-256) to
+  `$MEEPT_HOME/deps/llama.cpp/<version>/`, verifies the archive SHA-256
+  before extracting, and marks `bin/llama-server` executable. A hash mismatch
+  is refused. An empty manifest hash is refused with an actionable error
+  (`runtime manifest pin missing sha256 for <platform>; fill
+  internal/setup/runtime_manifest.go`) instead of downloading unverified; the
+  current manifest pins version b9660 and assets but leaves the SHA-256 slots
+  empty until filled from the upstream release. `RealEnv.RuntimeStatus`
+  checks the installed paths and can be overridden through the status hook.
+- **Model pull** (`RealEnv.PullModel`, `provision.go`). Opens the local model
+  store through `llm.OpenModelStore` (`$MEEPT_MODELS_DIR` else
+  `$MEEPT_HOME/models`) and calls `Pull` with the HuggingFace repo id mapped
+  in `modelPullSpecs` (currently `local-gguf/lfm-8b-gguf` ->
+  `LiquidAI/LFM2.5-8B-A1B-GGUF`, quant `Q4_K_M`). Ollama/cloud sources return
+  a clear "no local pull needed" error; `Apply` marks the model step
+  `skipped` for those sources instead of failing.
+- **Service install** (`RealEnv.InstallService`, `service.go`). The setup
+  package never imports `internal/daemon` (the daemon imports
+  `internal/services`, which will import `internal/setup`, so a direct import
+  would cycle). Instead the CLI/daemon wires hooks in the same process:
+
+  ```go
+  // service install: receives the normalized scope ("user" | "system")
+  setup.SetServiceInstaller(func(ctx context.Context, scope string) error {
+      mgr, err := daemon.NewServiceManager(nil) // daemon-side wiring
+      if err != nil { return err }
+      return mgr.Install()
+  })
+  // service status for Verify's "service" check
+  setup.SetServiceStatusProvider(func() setup.ServiceStatus { /* ... */ })
+  // optional runtime status override
+  setup.SetRuntimeStatusProvider(func() setup.RuntimeStatus { /* ... */ })
+  ```
+
+  Passing `nil` clears a hook. With no installer wired, `InstallService`
+  returns an actionable error naming `SetServiceInstaller` and the manual
+  command (`meept-daemon service install`). Phase 1 plans `system` scope with
+  the same `LocalOnly + Confirm` flags; the wired installer may return a
+  clear unsupported error for `system`. Callers must ensure credentials live
+  in the credential store or `$MEEPT_HOME/env` before install (the service
+  environment does not inherit shell profile keys).
+- **Cloud connect** (`Cloud.Join`). No network call: the cloud step is
+  planned as `create` and `Apply` records the `cloud` options in
+  `$MEEPT_HOME/setup.json5` through `recordSetupState`.
+- **Live probe** (`RealEnv.Probe`, `verify.go`). Loads providers config
+  through `ProvidersConfig` (credential store, process env, and
+  `$MEEPT_HOME/env` resolution all apply), resolves `modelRef` (falling back
+  to `cfg.Model`) with `llm.ResolveModelRef`, and sends one `max_tokens: 1`
+  chat request with a 30-second context bound. It records latency and returns
+  `Probe{OK, Model, LatencyMS, Detail}`. Expected failures (unresolved model,
+  transport/provider error, timeout) return `Probe{OK: false, Detail: ...}`
+  with a nil error so `Verify` reports them in `ModelProbe` rather than
+  failing the verify call.
+
+## State file (C6)
+
+`$MEEPT_HOME/setup.json5`, mode 0600, holds only non-secret data:
+
+```json5
+{
+  "version": 1,
+  "instance_id": "inst-...",   // pkg/id.Generate()
+  "role": "local",             // local | server | client
+  "exposure": "loopback",      // loopback | lan
+  "cloud": { "join": false, "url": "" },
+  "completed": ["config"],
+  "updated_at": "2026-12-30T00:00:00Z"
+}
+```
+
+`LoadState` reads the file; a missing file returns a zero `State` with a fresh
+in-memory `instance_id` and writes nothing. `Detect` wraps `LoadState`.
+
+## Status
+
+This package ships the engine core (types, `Env`/`RealEnv`, state,
+`Detect`, `BuildPlan`, `Apply`, `Verify`, and the built-in `Catalog()`), the
+provisioning steps (`InstallRuntime`, `PullModel`, `InstallService`, the
+service hooks, and the live `Probe`), the `/api/v1/setup/*` HTTP API (below),
+the `meept setup` CLI (`cmd/meept/setup.go`, below), and the interactive
+wizard (`docs/workflows/wizard.md`). The Flutter setup screen driven by the
+same API is coming with the GUI leaf; until then GUI users run `meept setup`
+in a terminal and the existing settings editors keep working.
+
+## HTTP authorization planes (C5)
+
+`internal/comm/http/setup_auth.go` authorizes `/api/v1/setup/*` requests on
+two axes:
+
+- **Identity scope.** Admin = a store-backed identity with a human-role key
+  (any plane), the per-installation dev key presented on the local plane, or
+  a unix-socket request (owner-trusted). `api`-role keys authenticate but are
+  refused with `403 setup.forbidden`; a request with no identity gets
+  `401 setup.unauthorized`. `RequireSetupAdmin` returns the `SetupAdmin`
+  (`Subject`, `Plane`, `Role`) and writes the error body on failure. In
+  multi-user mode the auth middleware admits the dev key to `/api/v1/setup/*`
+  from loopback only (`withSetupLoopbackDevKey`); every other route still
+  rejects it with 418.
+- **Plane.** `PlaneLocal` = loopback TCP peer (`isLoopbackRequest`) or unix
+  socket; `PlaneRemote` otherwise. `X-Forwarded-For` is never trusted.
+  `StepAllowed(plane, step)` returns `*SetupLocalOnlyError` for a `LocalOnly`
+  step on the remote plane, which handlers map to `403 setup.local_only`.
+  `PlaneLocal` allows every step.
+
+Setup error responses extend the normal error shape with a top-level `code`
+field (`writeSetupError`). Every setup mutation emits one audit record
+through `auditSetup` (`WithSetupAudit` seam, wired to the daemon's shared
+audit chain with `EmitContext`); payloads pass through
+`auditlog.SanitizePayload`, so secret-named keys are redacted. The dev key is
+never logged.
+
+## HTTP API (C4)
+
+`internal/services.SetupService` (registered as `ServiceRegistry.Setup`,
+constructed over `setup.RealEnv`) backs the handlers in
+`internal/comm/http/setup_handlers.go`. Every route calls
+`RequireSetupAdmin` first; the service stores plans in memory by id, so
+`apply` only accepts `plan_id` and never trusts a client-supplied plan.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/setup/status` | status payload (state + verify checks) |
+| GET | `/api/v1/setup/catalog` | model sources, providers, hosted availability |
+| POST | `/api/v1/setup/plan` | body `setup.Options` -> `setup.Plan` |
+| POST | `/api/v1/setup/apply` | body `{plan_id}` -> `ApplyResult`, or 202 `{run_id}` |
+| GET | `/api/v1/setup/runs/{id}` | poll an async apply; 202 `{run_id, status:"running"}` while pending, 200 `ApplyResult` when done |
+| POST | `/api/v1/setup/verify` | `VerifyResult` (checks + one-token model probe) |
+
+Response shapes (`internal/setup/response.go`):
+
+- `StatusResponse`: `{version, instance_id, role, exposure, complete,
+  daemon_running, checks[], service}`. `complete` is true when the state file
+  has a non-zero `updated_at` AND `Verify` has no failing non-warn check
+  (warn-only checks such as missing runtime/service/credential do not block
+  it). The verify pass inside status is capped at 10s; `daemon_running`
+  mirrors the wired `ServiceStatus().Running`.
+- `CatalogResponse`: `{model_sources: [{id, source, provider_id, api,
+  base_url, env_var, no_auth, models: [{id, name, recommended, local, size,
+  size_bytes}]}], providers: [{id, auth, env_var}], hosted: {url:
+  "https://hosted.meept.dev", available: false}}`. All keys are emitted
+  (no `omitempty`); `auth` is `none` or `api_key`; hosted stays unavailable
+  until the hosted phase.
+
+Plan/apply lifecycle rules enforced by the service:
+
+- `Plan` wraps engine validation errors as `setup.invalid` (400).
+- `StoredPlan`/`Apply` treat unknown ids as `setup.plan_unknown` (404) and
+  plans older than the engine's five-minute TTL as `setup.plan_expired`
+  (410). A plan already applied replays its stored `ApplyResult`.
+- Before executing, the apply handler runs `StepAllowed(admin.Plane, step)`
+  over the stored plan's steps; any `LocalOnly` step on the remote plane
+  returns `403 setup.local_only` (and is audited as a denied apply).
+- Plans whose non-noop steps are only config/credential/verify run
+  synchronously and return 200 `ApplyResult` (`ok` field). Plans with
+  non-noop provisioning steps (`runtime`, `model`, `service`, `cloud`) run
+  in a background goroutine (cancelled by `SetupService.Stop`) and return 202
+  `{run_id}`; poll `GET /api/v1/setup/runs/{id}` until it returns 200
+  `ApplyResult`. Unknown run ids return `404 setup.run_unknown`.
+- Error codes: `setup.invalid` (400), `setup.unauthorized` (401),
+  `setup.forbidden` (403), `setup.local_only` (403), `setup.plan_unknown`
+  (404), `setup.run_unknown` (404), `setup.plan_expired` (410),
+  `setup.unavailable` (503), `setup.error` (500).
+- Mutations (`plan`, `apply`, `verify`) emit audit records through
+  `auditSetup` with action `plan` / `apply` / `verify`.
+
+## Credentials, pairing, and devices API
+
+`internal/comm/http/setup_credentials.go` and `setup_pairing.go` add the
+write-only credential store and the device pairing flow to the same
+`/api/v1/setup/*` prefix. Every route except `pair/exchange` calls
+`RequireSetupAdmin` first; errors use the setup error shape (`writeSetupError`)
+and mutations go through `auditSetup`.
+
+| Method | Path | Plane | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/setup/credentials/{provider}` | both | `{provider, present, last4, source}` - never the key |
+| PUT | `/api/v1/setup/credentials/{provider}` | both | body `{"api_key": "..."}` -> same shape; write-only |
+| DELETE | `/api/v1/setup/credentials/{provider}` | both | remove the stored credential (204) |
+| POST | `/api/v1/setup/pair/code` | local only | mint a one-time pairing code -> `{code, expires_at, tls_fingerprint, url}` |
+| POST | `/api/v1/setup/pair/exchange` | local only (loopback, unauthenticated, rate limited) | body `{code, device_name}` -> `{api_key, device_id, instance}` |
+| GET | `/api/v1/setup/devices` | both | device roster `{devices: [{id, name, created_at}], revocation_supported}` |
+| DELETE | `/api/v1/setup/devices/{id}` | both | revoke a paired device (204) |
+
+Credential rules:
+
+- The raw key never leaves the server. Responses carry `present`, `last4`
+  (`****` for keys of four characters or fewer), and `source`, which resolves
+  in design C3 order: `credential-store` (`$MEEPT_HOME/credentials.json`,
+  mode 0600) > `env` (the catalog provider's env var, else
+  `UPPER_SNAKE(provider)_API_KEY`) > `none`. A missing/blank provider is
+  `400 setup.invalid`; an empty `api_key` on PUT is `400 setup.invalid`.
+- PUT always writes the credential store. The audit payload carries the key
+  only under the `api_key` key so `auditlog.SanitizePayload` redacts it; the
+  key is never logged or echoed. DELETE is audited as `credential.delete` and
+  returns 204 even when nothing was stored.
+- Read (`GET`) is allowed on both planes; source resolution never reveals the
+  value, so a hosted admin can check presence without seeing the secret.
+
+Pairing and device rules:
+
+- **Pairing code**: 8 characters from 5 random bytes (unpadded base32, 40
+  bits), 5 minute TTL, single use, compared in constant time. Minting on the
+  remote plane is refused with `403 setup.local_only` (audited as
+  `pair.mint` denied `remote_plane`). A re-mint replaces any outstanding code.
+  The code is returned once to the authenticated caller and is never logged,
+  audited, or placed in a URL.
+- **Exchange**: `POST /api/v1/setup/pair/exchange` is the only unauthenticated
+  setup route. It requires a loopback peer (`isLoopbackRequest`; non-loopback
+  gets `403 setup.local_only`) and is rate limited per peer address through
+  the server's token-bucket limiter (10 requests/minute, burst 5 -> 429).
+  Wrong, expired, consumed, and missing codes all return the same
+  `403 setup.pair_invalid` body (no oracle; wrong codes leave the outstanding
+  code intact). Input is normalized (uppercase, dashes/whitespace stripped).
+  `device_name` defaults to `device` and is capped at 128 bytes.
+- **Device keys**: with multi-user auth storage configured, exchange creates
+  the dedicated `devices` user if missing and mints a human-role key labelled
+  with `device_name`, returning the raw key exactly once. `device_id` is that
+  key's id. `GET /devices` lists only human-role keys under the `devices` user,
+  sorted by `created_at` then id (`created_at` is tracked in memory per
+  process and omitted when unknown). Revoking removes the key from the auth
+  store, so later requests with it fail authentication; unknown ids return
+  `404 setup.device_unknown`.
+- **Single-user fallback**: when no auth store (or a validate-only store) is
+  configured, exchange returns the per-installation dev key, `device_id:
+  "dev"`, and `revocation_supported: false`. `GET /devices` reports one
+  `dev-key` entry with `revocation_supported: false` and a note, and
+  `DELETE /devices/{id}` returns `409 setup.revoke_unsupported`. The dev key
+  is never logged.
+- **Instance block**: exchange returns `instance: {id, url,
+  tls_fingerprint}`. `id` is `setup.json5`'s `instance_id`, `url` is
+  `https://<request host>` (falling back to the configured bind address), and
+  `tls_fingerprint` is the lowercase hex SHA-256 of the configured
+  `transport.http.tls_cert_file` (default `$MEEPT_HOME/tls/cert.pem`) DER
+  bytes, empty when the cert is unavailable.
+- Pairing and device mutations audit `pair.mint`, `pair.exchange`,
+  `device.revoke` with lifecycle facts only (never the code or key).
+
+## Hosted integration notes
+
+Design section 5 (`docs/plans/2026-12-30-setup-onboarding-design.md`) and
+`docs/workflows/hosted-portal.md` fix the hosted model: one account, one
+tenant daemon, portal proxies HTTPS + WS and injects the tenant's human key.
+For setup this means:
+
+- A hosted daemon is provisioned with private bind, TLS on, `users.json5` with
+  one human key, and `setup.json5`'s `instance_id` is the portal's handle. The
+  hosted web UI reads `/api/v1/setup/status` and, when `complete` is false,
+  runs the setup screens through the same `/api/v1/setup/*` API.
+- The remote plane is authorized by the human-role admin key and limited by
+  the operation allowlist: remote admin can read status/catalog, plan, apply
+  config-default changes, set/delete credentials, verify, and list/revoke
+  devices. Service install, exposure change, system scope, raw config writes,
+  and arbitrary base URLs or spawn commands are `LocalOnly` and return
+  `403 setup.local_only`.
+- The `cloud` option points at `https://hosted.meept.dev` (`setup.HostedURL`)
+  and records `cloud.url` in `setup.json5`; the catalog's `hosted` block stays
+  `available: false` until the hosted phase ships. Clients pair to a hosted
+  instance through the pairing endpoints above (or the portal's own login).
+- `GET`/`PUT`/`DELETE /api/v1/models/*` and `/api/v1/config/*` stay for phase-1
+  compatibility but are deprecated for setup; new clients use `/api/v1/setup/*`.
+
+## Release artifacts and make-less install
+
+Distribution without `make` (design decision 2) is: download a release
+archive, verify the checksum, put `meept` and `meept-daemon` on `PATH`, then
+run `meept setup` (the wizard handles config, runtime, model, service, and
+verify without any repo checkout).
+
+Expected release artifacts per tag `vX.Y.Z`:
+
+- `meept_<version>_linux_amd64.tar.gz`, `meept_<version>_linux_arm64.tar.gz`,
+  `meept_<version>_darwin_arm64.tar.gz` (the `.goreleaser.yml` default name
+  template is `<project>_<os>_<arch>`; goreleaser currently emits
+  `meept_linux_amd64.tar.gz`-style snapshot names, and the release naming
+  should include the version). Each archive contains the three binaries:
+  `meept`, `meept-daemon`, `meept-lite`.
+- `SHA256SUMS` covering every archive, plus a detached signature
+  `SHA256SUMS.sig` (cosign/minisign) so the download can be verified before
+  running. Today `.goreleaser.yml` emits `checksums.txt` instead of
+  `SHA256SUMS` and signs nothing.
+- macOS artifacts additionally need codesigning/notarization before users can
+  run them without a Gatekeeper override; the Flutter GUI `.app`/menubar
+  payload is not bundled in the archives (it ships as a separate artifact once
+  the GUI packaging leaf lands).
+
+**Gap:** the CI packaging job is not built yet. `.github/workflows/` has no
+release workflow; `./scripts/release.sh` + goreleaser exist for local snapshot
+and tag runs, but binaries are unsigned, not notarized, Windows is not a
+target, and no workflow publishes archives, `SHA256SUMS`, or signatures on a
+tag. The checksum file name and signing step are also still to be wired into
+`.goreleaser.yml`. Track these with the release packaging work
+(`docs/workflows/release-packaging.md`) before advertising the make-less
+install path publicly.
+
+## `meept setup` CLI (leaf 03-cli-wizard/01)
+
+`cmd/meept/setup.go` registers `meept setup [section]` with the frozen surface:
+
+```
+sections: (none)=full wizard | status | models | provider | credentials |
+          security | service | verify
+flags: --role local|server|client --model-source local-llama|local-mlx|ollama|cloud
+       --model <id> --provider <id> --exposure loopback|lan
+       --service --service-scope user|system --install-runtime --pull-models
+       --cloud-url <url> --provider-env <VAR> --non-interactive --yes --json
+```
+
+The command runs the engine in-process via `internal/setup/runner.go`:
+
+```go
+type Runner interface {
+    Detect(ctx) (*State, error)
+    Plan(ctx, Options) (*Plan, error)
+    Apply(ctx, planID string) (*ApplyResult, error)
+    Verify(ctx) (*VerifyResult, error)
+}
+func NewLocalRunner(env Env) Runner
+func NewAPIRunner(baseURL, apiKey string) Runner
+```
+
+`NewLocalRunner` drives `Detect`/`BuildPlan`/`Apply`/`Verify` directly and is
+the CLI default (first run works with no daemon). `NewAPIRunner` speaks the
+C4 `/api/v1/setup/*` endpoints with a bearer key (status, plan, apply with
+202 `{run_id}` polling of `runs/{id}`, verify) and returns the same engine
+types. Sections prefill `Options` from the persisted state (`LoadState`) and
+flags, so re-runs are idempotent (`noop` steps). `status` and `verify`
+sections skip apply and report `Detect` + `Verify`.
+
+Non-interactive defaults fill what callers omit: `--model provider/model`
+splits the provider prefix; an omitted `--model-source` follows the provider
+(catalog source when known, else `cloud` when `--provider` is set, else
+`local-llama`); an omitted `--model` takes the first catalog model for the
+source/provider (`lfm-8b-gguf` local, `llama3.2` ollama, `default` for custom
+cloud providers). `--cloud-url` sets `Cloud.Join=true` with that URL
+(`https://hosted.meept.dev` is the default hosted URL) and records
+`cloud.url` in `setup.json5`. `--provider-env VAR` reads the credential VALUE
+from the process env var and stores it in the credential store
+(`llm.NewCredentialStore(env.Home()).Set(provider, value)`) before planning,
+so the secret stays out of argv and is never echoed; an unset var leaves the
+engine's credential step to report it. Confirm-flagged provisioning steps
+require `--yes` in non-interactive mode. With a terminal and no
+`--non-interactive`/`--json` the command prints wizard guidance naming
+`hosted.meept.dev` until the interactive wizard leaf lands; piped stdin runs
+the non-interactive path.
+
+`--json` prints one object:
+
+```json
+{"ok": true, "stage": "apply", "steps": [{"id": "config", "title": "configure default model",
+ "kind": "config", "action": "create", "status": "done",
+ "changes": [{"path": "models.json5:model", "old": "", "new": "fake/default", "secret": false}]}],
+ "verify": {"checks": [...], "model_probe": {...}}, "state": {"version": 1, "role": "local", ...}}
+```
+
+`ok` is `applyResult.ok && setupVerifyOK(verify)` (the same rule as the status
+`complete` flag: no failing non-warn check). Secret changes only ever carry
+`new: "***"`; the credential value never appears in stdout or stderr.
+
+---
+
 ## Shadow Training
 
 > Source: `workflows/shadow-training.md`
@@ -45793,6 +46338,81 @@ Parity is enforced by tests, not by logging:
 
 ---
 
+## Wizard (interactive `meept setup`)
+
+> Source: `workflows/wizard.md`
+
+---
+title: Wizard
+---
+
+
+Status: Implemented.
+
+## Overview
+
+`internal/setup/wizard` is the interactive bubbletea v2 wizard behind
+`meept setup` when no section is given, stdin is a terminal, and neither
+`--non-interactive` nor `--json` is set. It is a thin UI over the setup
+`Runner` (leaf 01): it builds `setup.Options` screen by screen, renders the
+plan, applies on confirm, and shows the verify result. No engine logic lives
+in the wizard.
+
+Entry point:
+
+```go
+func Run(r setup.Runner, initial setup.Options, opts ...Option) (*setup.ApplyResult, error)
+```
+
+`WithCredentialSink(fn)` injects the callback that persists a provider api
+key entered on the credential screen (`meept setup` passes
+`llm.NewCredentialStore(env.Home()).Set`).
+
+## Screens
+
+In order, with back navigation (`esc`) on every screen after the first:
+
+1. role - `local` | `server` | `client`.
+2. model source - `local-llama` | `local-mlx` | `ollama` | `cloud`, labelled
+   from `setup.Catalog()` model names (with a `(recommended)` marker when the
+   catalog marks one).
+3. provider - cloud only: cloud catalog entries (provider id, model names,
+   env var).
+4. credential - cloud only: masked api key input. The key is never rendered
+   (only `*` per character), cleared from widget state before the sink runs,
+   and shown as `***` in the plan summary. Leaving it blank keeps the
+   catalog env var / stored credential path.
+5. exposure - `loopback` default, `lan`, or "connect to a cloud instance at
+   hosted.meept.dev" which sets `Cloud{Join: true, URL: setup.HostedURL}`.
+6. service - server role only: user service (default), system service, or
+   skip.
+7. plan summary - built via `Runner.Plan` with a `building plan...` status
+   line; lists every step and change, secret changes always render `***`;
+   `enter` applies (or retries a failed plan), `esc` goes back.
+8. apply - `applying plan...` status line while `Runner.Apply` runs.
+9. verify - step results (failing step message is surfaced), verify checks,
+   model probe, and overall `ok:`. `enter`/`q` finishes.
+
+`ctrl+c` exits without applying before the confirm; after apply it just
+exits and the result is returned.
+
+## Test seam
+
+`RenderScreenForTest(state RenderState) string` renders any screen without a
+TTY. Screen constants (`ScreenRole`, `ScreenExposure`, `ScreenSummary`, ...)
+and `RenderState` (options, plan, cursor, api key, result, verify, error)
+are exported. `e2e/suites/setup-cli/wizard_render_test.go` asserts the
+exposure screen names `hosted.meept.dev`, the summary masks secret changes,
+and the credential screen masks a typed key.
+
+## Observability
+
+Wizard errors (plan build, apply, verify) are shown on screen and returned
+from `Run` wrapped as `wizard: ...`. The non-interactive `meept setup` path
+and its JSON envelope are unchanged.
+
+---
+
 ## worker pool
 
 > Source: `workflows/worker.md`
@@ -46822,9 +47442,38 @@ meept soul path   # resolved path (honors MEEPT_HOME)
 
 See `docs/reference/cli/soul.md` for full semantics.
 
+### `meept setup` - Setup Wizard and Sections
+
+First-run setup and sectioned re-runs, backed by `internal/setup` (see
+`docs/workflows/setup.md` and `docs/workflows/wizard.md`). With no section
+and a terminal, the interactive wizard runs; `--non-interactive` or piped
+stdin applies flags directly. Re-runs are idempotent (`noop` steps).
+
+```bash
+meept setup                              # interactive wizard
+meept setup models                       # re-run one section
+meept setup status --json                # state + checks, no apply
+meept setup verify                       # doctor checks + one-token model probe
+```
+
+**Sections:** (none)=full wizard | `status` | `models` | `provider` |
+`credentials` | `security` | `service` | `verify`.
+
+**Flags:** `--role local|server|client` `--model-source local-llama|local-mlx|
+ollama|cloud` `--model <id>` `--provider <id>` `--exposure loopback|lan`
+`--service --service-scope user|system` `--install-runtime --pull-models`
+`--cloud-url <url>` (e.g. `https://hosted.meept.dev`) `--provider-env <VAR>`
+`--non-interactive --yes --json`.
+
+`--json` prints one envelope `{ok, stage, steps[], verify, state}` with
+secrets redacted (`***`). Credentials are written only to
+`$MEEPT_HOME/credentials.json` (0600); `--provider-env VAR` reads the key
+from the environment, never argv.
+
 ### `meept config` - Configuration Management
 
-Interactive configuration editor and get/set operations. This replaces the old `meept models` command.
+Interactive configuration editor and get/set operations. This is the power
+editor; `meept setup` is the guided entry point.
 
 ```bash
 # Open interactive config editor TUI
@@ -46865,7 +47514,7 @@ See [tool routing: mcp default catalog](../workflows/tool-routing.md#mcp-default
 
 **Examples:**
 ```bash
-# Open models section (replaces old `meept models`)
+# Open models section in the config editor (power editor; `meept setup` is the wizard)
 meept config models
 
 # Get the default model
@@ -105314,104 +105963,104 @@ ORDER BY time;
 
 > Source: `reference/models-cli.md`
 
-The `meept models` command provides interactive model and provider management.
+The old `meept models` subcommand tree was removed (2026-05-23 config CLI
+cutover). Model and provider configuration now has three surfaces:
 
-## Commands
+- `meept setup` — the interactive setup wizard and sectioned setup runner
+  (models, provider, credentials, security, service, verify). Recommended
+  entry point, including first-run setup.
+- `meept config models` — the power editor: opens the JSON5 config editor at
+  the `models` section, preserving comments and `${VAR}` references.
+- `meept model pull|list|test` — local model-store operations (singular
+  `meept model`; not the removed `models` namespace).
 
-### `meept models` (or `meept models setup`)
+See `docs/workflows/setup.md` for the engine/API and
+`docs/workflows/wizard.md` for the interactive screens.
 
-Launches the interactive setup wizard for adding/configuring models.
+## `meept setup`
 
-```bash
-$ meept models setup
+`meept setup [section]` with no section and a terminal runs the interactive
+wizard; with `--non-interactive` (or piped stdin) it applies flags directly.
+
+Sections:
+
+| Section | Purpose |
+|---------|---------|
+| (none) | full wizard, or full non-interactive setup |
+| `status` | show setup state + verify checks (no apply) |
+| `models` | re-run the model/default-model step |
+| `provider` | choose/configure the provider and its env var |
+| `credentials` | store a provider API key in the credential store |
+| `security` | role + exposure (loopback/lan, or connect to hosted.meept.dev) |
+| `service` | install the daemon service (user default, system opt-in) |
+| `verify` | doctor checks + one-token live model probe |
+
+Flags:
+
+```
+--role local|server|client
+--model-source local-llama|local-mlx|ollama|cloud
+--model <id>            # provider/model form sets --provider too
+--provider <id>
+--exposure loopback|lan
+--service --service-scope user|system
+--install-runtime --pull-models
+--cloud-url <url>       # e.g. https://hosted.meept.dev
+--provider-env <VAR>    # read the key value from the env var, never argv
+--non-interactive --yes --json
 ```
 
-This opens an interactive TUI with:
-- Provider selection (arrow keys to navigate, type to filter)
-- Model selection with context window, pricing, and capabilities
-- Automatic configuration saving
-
-### `meept models list`
-
-Lists all configured models.
+Example first-time setup for a cloud provider:
 
 ```bash
-# Table format
-$ meept models list
-
-# JSON format
-$ meept models list --json
+export OPENROUTER_API_KEY=sk-or-...
+meept setup --non-interactive --yes \
+  --model-source cloud --provider openrouter --model openrouter/claude-sonnet \
+  --provider-env OPENROUTER_API_KEY
 ```
 
-### `meept models providers`
-
-Lists all available providers from the catalog.
+Example local Ollama setup (no API key):
 
 ```bash
-$ meept models providers
+meept setup --non-interactive --yes \
+  --model-source ollama --model ollama/llama3.2
 ```
 
-Shows for each provider:
-- Provider ID and name
-- Authentication type
-- Transport protocol
-- Environment variable for API key
-- Supported capabilities
+Sections re-run idempotently: already-applied steps show `noop`. `--json`
+prints one envelope `{ok, stage, steps[], verify, state}` with secrets
+redacted (`***`). Details: `docs/workflows/setup.md`.
 
-### `meept models add`
+## `meept config models`
 
-Add a new provider/model interactively.
+Show or edit the models configuration through the config TUI:
 
 ```bash
-$ meept models add
+# Open the models section in the config editor
+meept config models
+
+# List config file paths and status
+meept config list
+
+# Get/set a single key
+meept config get models.model
+meept config set models.model ollama/llama3.2
 ```
 
-### `meept models remove <provider/model>`
+Other sections (`llm`, `agents`, `memory`, `security`, `mcp`, ...) are
+documented in `docs/reference/cli.md`.
 
-Remove a configured model.
+## Provider and model inspection
 
-```bash
-$ meept models remove anthropic/claude-sonnet-4-6
-```
-
-### `meept models set-default <provider/model>`
-
-Set the default model.
-
-```bash
-$ meept models set-default anthropic/claude-sonnet-4-6
-```
-
-### `meept models config`
-
-Show or edit the models configuration file.
-
-```bash
-# Show config
-$ meept models config
-
-# Edit in specific editor
-$ meept models config --editor vim
-```
-
-### `meept models credentials`
-
-Manage API credentials.
-
-```bash
-# List stored credentials
-$ meept models credentials list
-
-# Add credential interactively
-$ meept models credentials add anthropic
-
-# Remove credential
-$ meept models credentials remove anthropic
-```
+The setup catalog (`GET /api/v1/setup/catalog`) lists model sources, providers,
+auth kind, env var, and model entries with size and `recommended` flags.
+`meept setup status --json` and `meept setup verify --json` report checks and
+probe results without changing anything. `meept doctor` remains the
+report-only health check.
 
 ## Configuration
 
-Models are stored in `~/.meept/models.json5`.
+Models are stored in `$MEEPT_HOME/models.json5` (`~/.meept/models.json5` by
+default).
 
 Example configuration:
 
@@ -105443,6 +106092,10 @@ Example configuration:
 }
 ```
 
+`models.json5` keeps `${VAR}` references and may leave `apiKey` empty when
+the credential store holds the key. Config edits go through
+`internal/configwrite`, which preserves comments and `${VAR}` text.
+
 ## Provider Support
 
 Meept supports 11+ providers including:
@@ -105467,51 +106120,56 @@ When you specify a model reference like `anthropic/claude-sonnet-4-6`:
 
 1. The provider ID (`anthropic`) is looked up in the provider registry
 2. The model ID (`claude-sonnet-4-6`) is validated against the provider's models
-3. Configuration is loaded from `~/.meept/models.json5`
-4. API credentials are resolved from environment variables or credential store
+3. Configuration is loaded from `$MEEPT_HOME/models.json5`
+4. API credentials are resolved in order: credential store, provider env var,
+   `$MEEPT_HOME/env` resolver
 
 ## Credential Storage
 
-Credentials are stored in `~/.meept/credentials.json` with:
+Credentials are stored in `$MEEPT_HOME/credentials.json` with:
 - File permissions: 0600 (owner read/write only)
 - JSON format with provider ID keys
-- Secure storage (no plaintext in config files)
+- No plaintext keys in config files
+- Write-only HTTP access: `GET /api/v1/setup/credentials/{provider}` returns
+  presence, last4, and source only
+
+`meept setup credentials` (or the wizard's credential screen) writes the
+credential store. The HTTP endpoints are documented in
+`docs/workflows/setup.md`.
 
 ## Examples
 
 ### First-time setup
 
 ```bash
-# Launch interactive setup
-$ meept models setup
+# Interactive wizard (role, model source, provider, credentials, exposure, service, verify)
+meept setup
 
-# Or add a model interactively
-$ meept models add
-
-# Set credentials
-$ meept models credentials add anthropic
-Enter API key for Anthropic (ANTHROPIC_API_KEY): sk-ant-...
-Credential saved successfully
+# Non-interactive cloud provider setup using a key from the environment
+export ANTHROPIC_API_KEY=sk-ant-...
+meept setup --non-interactive --yes \
+  --provider anthropic --model anthropic/claude-sonnet-4-6 \
+  --provider-env ANTHROPIC_API_KEY
 ```
 
 ### Switch models
 
 ```bash
-# List configured models
-$ meept models list
+# Re-run the models section interactively
+meept setup models
 
-# Set a new default
-$ meept models set-default ollama/llama3.2
+# Or edit the models section in the config TUI
+meept config models
 ```
 
 ### Use with chat
 
 ```bash
 # Start chat with default model
-$ meept chat
+meept chat
 
 # Use specific model via platform RPC (when running)
-$ meept dev model set anthropic/claude-opus-4-7
+meept dev model set anthropic/claude-opus-4-7
 ```
 
 ---
@@ -105861,28 +106519,24 @@ When resolving a model reference:
 ## CLI Commands
 
 ```bash
-# Interactive setup wizard
-meept models setup
+# Interactive setup wizard (models, provider, credentials, exposure, service, verify)
+meept setup
 
-# List configured models
-meept models list
+# Re-run one setup section
+meept setup models
+meept setup provider
+meept setup credentials
 
-# Add a model interactively
-meept models add
+# Show setup state / run checks
+meept setup status
+meept setup verify
 
-# Remove a model
-meept models remove anthropic/claude-sonnet-4-6
-
-# Set default model
-meept models set-default zai/glm-5.2
-
-# View/edit config
-meept models config
-
-# Manage credentials
-meept models credentials add anthropic
-meept models credentials list
+# Power editor for the models config section
+meept config models
 ```
+
+The old `meept models` subcommand tree was removed; see
+`docs/workflows/setup.md` and `docs/reference/models-cli.md`.
 
 ## Budget Configuration
 

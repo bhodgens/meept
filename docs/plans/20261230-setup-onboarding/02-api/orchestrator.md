@@ -83,10 +83,10 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-api-tests | PENDING | 0 | |
-| 01-authz-scopes-audit | PENDING | 0 | |
-| 02-setup-handlers | PENDING | 0 | |
-| 03-credentials-pairing | PENDING | 0 | |
+| 00T-api-tests | TESTS_VALIDATED | 0 | suite tagged `e2e && setup_api_pending`; leaf 03 lifts the tag; dev-key-in-multiuser finding passed to leaf 01 |
+| 01-authz-scopes-audit | REVIEWED | 0 | setup_auth.go (planes/scopes/dev-key wrapper/audit/StepAllowed); daemon audit sink wired; orchestrator added legacy flat-key admin branch |
+| 02-setup-handlers | REVIEWED | 0 | SetupService + response.go + 6 handlers/routes; setup-api suite 4/5 pass (credential test 404 pending leaf 03); auditSetup now called (unblocks leaf 01 commit) |
+| 03-credentials-pairing | REVIEWED | 0 | credentials write-only endpoints + pair code/exchange + device roster; setup-api 5/5 pass; setup_api_pending lifted |
 
 ## Execution Budgets
 

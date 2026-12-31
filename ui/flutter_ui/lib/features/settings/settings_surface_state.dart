@@ -39,6 +39,12 @@ final settingsNestedDirtyProvider = Provider<SettingsNestedDirtyTracker>(
 /// exception or a silent revert.
 final settingsRowWriteErrorProvider = StateProvider<String?>((ref) => null);
 
+/// Section id the next [SettingsPage] mount should open at. First-run routing
+/// sets this to 'setup' when `setup/status` reports `complete: false`;
+/// [SettingsPage] reads and clears it so a later manual open lands on the
+/// normal first section.
+final initialSettingsSectionProvider = StateProvider<String?>((ref) => null);
+
 /// Strips the SDK exception wrapper so a banner shows the daemon's message.
 String friendlySettingsError(Object error) =>
     error.toString().replaceFirst('SdkApiException: ', '');

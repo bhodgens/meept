@@ -10,6 +10,7 @@ import 'settings_client_sections.dart';
 import 'settings_daemon_sections.dart';
 import 'settings_hub.dart';
 import 'settings_model.dart';
+import 'settings_surface_state.dart';
 
 /// Shell-embedded settings host (leaf 01/02).
 ///
@@ -23,20 +24,37 @@ import 'settings_model.dart';
 /// default binding) followed by the daemon sections (orchestrator, config
 /// files, users), and triggers one `clientConfigProvider.load()` on mount.
 class SettingsPage extends ConsumerStatefulWidget {
-  const SettingsPage({super.key, this.sections});
+  const SettingsPage({super.key, this.sections, this.initialSectionId});
 
   /// Sections handed to [SettingsHub]; defaults to
   /// `[...clientSettingsSections(), ...daemonSettingsSections()]`.
   final List<SettingsSection>? sections;
+
+  /// Optional section id to open at (first-run routing opens 'setup'). When
+  /// null, a pending [initialSettingsSectionProvider] value is consumed.
+  final String? initialSectionId;
 
   @override
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
+  String? _initialSectionId;
+
   @override
   void initState() {
     super.initState();
+    final pending =
+        widget.initialSectionId ?? ref.read(initialSettingsSectionProvider);
+    _initialSectionId = pending;
+    if (widget.initialSectionId == null && pending != null) {
+      // One-shot: a later manual open of settings lands on the normal first
+      // section.
+      Future<void>.microtask(() {
+        if (!mounted) return;
+        ref.read(initialSettingsSectionProvider.notifier).state = null;
+      });
+    }
     // One load on mount so the hub shows stored values. The hub itself never
     // fires network on build.
     Future<void>.microtask(() {
@@ -66,6 +84,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 title: 'settings',
                 icon: Icons.settings_outlined,
                 child: SettingsHub(
+                  initialSectionId: _initialSectionId,
                   sections:
                       widget.sections ??
                       <SettingsSection>[

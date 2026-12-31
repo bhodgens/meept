@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bhodgens/meept/internal/configwrite"
 	"github.com/bhodgens/meept/internal/pathutil"
 	"github.com/tailscale/hujson"
 )
@@ -295,7 +296,8 @@ func LoadProvidersConfig(path string) (*ProvidersConfig, error) {
 	content := expandEnvVars(string(data))
 
 	// Standardize JSON5 to strict JSON (comments, trailing commas, unquoted keys)
-	stdJSON, err := hujson.Standardize([]byte(content))
+	// Bare (unquoted) JSON5 object keys are quoted first: hujson rejects them.
+	stdJSON, err := hujson.Standardize([]byte(configwrite.QuoteBareKeys(content)))
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse JSON5: %w", err)
 	}
@@ -304,6 +306,11 @@ func LoadProvidersConfig(path string) (*ProvidersConfig, error) {
 	if err := json.Unmarshal(stdJSON, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse providers config: %w", err)
 	}
+
+	// Credential resolution order (design C3): store > env > env script.
+	// The env/env-script legs already ran via expandEnvVars; the credential
+	// store overlay is the highest precedence and runs after unmarshal.
+	applyCredentialOverlay(&cfg)
 
 	return &cfg, nil
 }
@@ -326,13 +333,20 @@ func LoadProvidersConfigDefault() (*ProvidersConfig, error) {
 	if bundled == nil && user == nil {
 		return nil, fmt.Errorf("models.json5 not found in the meept home or config/")
 	}
-	if bundled == nil {
-		return user, nil
+	var merged *ProvidersConfig
+	switch {
+	case bundled == nil:
+		merged = user
+	case user == nil:
+		merged = bundled
+	default:
+		merged = MergeProvidersConfig(bundled, user)
 	}
-	if user == nil {
-		return bundled, nil
-	}
-	return MergeProvidersConfig(bundled, user), nil
+	// Each leg already carries the overlay, but re-apply on the merged result
+	// so a provider present only in the bundled file still picks up a stored
+	// credential.
+	applyCredentialOverlay(merged)
+	return merged, nil
 }
 
 // userModelsConfigPath resolves the user's models.json5, honoring MEEPT_HOME.

@@ -165,6 +165,45 @@ without embedding the key in the build.
 
 ## Initial Setup and Provider Configuration
 
+### Recommended: `meept setup`
+
+Run the setup wizard (interactive on a terminal; pass `--non-interactive`
+for scripts):
+
+```bash
+meept setup
+```
+
+The wizard walks role (`local`/`server`/`client`) -> model source
+(`local-llama`, `local-mlx`, `ollama`, or `cloud`) -> provider -> credential
+(masked) -> exposure (`loopback` default, `lan`, or connect to a cloud
+instance at `https://hosted.meept.dev`) -> service install -> plan summary ->
+apply -> verify. Service install is part of setup: user-level by default,
+system scope only with `--service-scope system` and confirmation.
+
+Sections re-run one part idempotently: `meept setup status|models|provider|
+credentials|security|service|verify`. Useful flags:
+
+```bash
+meept setup --non-interactive --yes \
+  --provider openrouter --model openrouter/claude-sonnet \
+  --provider-env OPENROUTER_API_KEY
+
+meept setup --non-interactive --yes \
+  --model-source ollama --model ollama/llama3.2
+
+meept setup --json status        # machine-readable status + checks
+```
+
+Credentials are written to `$MEEPT_HOME/credentials.json` (mode 0600; never
+echoed, resolved before provider env vars and `$MEEPT_HOME/env`).
+`$MEEPT_HOME/setup.json5` records non-secret setup state (instance id, role,
+exposure, completed steps). Full reference: `docs/workflows/setup.md` and
+`docs/workflows/wizard.md`. `meept config models` opens the power editor for
+the models section.
+
+### Manual config recipe (reference)
+
 `make install-cli` and `make install` bootstrap `~/.meept/` from the shipped
 config templates. Flat config files and `env` are copy-if-absent; agent
 definitions and prompt templates are copied over `~/.meept/agents/` and
