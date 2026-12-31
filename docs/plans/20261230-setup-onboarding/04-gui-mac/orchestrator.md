@@ -81,7 +81,7 @@ Output: APPROVED or specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gui-tests | PENDING | 0 | |
+| 00T-gui-tests | TESTS_VALIDATED | 0 | ui/flutter_ui/test/e2e/setup_screen_test.dart (647 lines, 6 widget tests); RED on missing setup_section.dart; pins sdkClientProvider fake + section id `setup` key `settings-section-setup` |
 | 01-sdk-setup-client | PENDING | 0 | |
 | 02-setup-screen-first-run | PENDING | 0 | |
 
