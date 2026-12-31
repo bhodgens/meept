@@ -755,3 +755,25 @@ Dependency spine: #556/#557/#558 (Phase 0 gates, parallel) ->
   job-consolidation design proposed), #571 (unpinned @latest linters drift the gate).
 - PR #567 stays open pending owner ruling on #568/#570/#571 scope; all local
   gates (U1-U5, S1-S12, fmt-check, utf8 audit) are green on branch tip.
+
+## Delta Log (2026-12-31, post-completion follow-up for #568/#570/#571)
+
+- C4 shift (#570, 20-concurrent-job cap): ci.yml jobs `python-audits`,
+  `go-setter-tests`, `pkg-id-tests`, `census-selftest`, `ci-shard-selftest`
+  are folded into ONE job `misc-gates` (env MEEPT_SELFTEST_REQUIRE_GO=1;
+  runs the UTF-8 + Dart audits, census battery, pkg/id race tests, setter
+  nil-guard tests, shard selftest, contract selftest). `ci-success` needs
+  exactly 6 ids: go-static-analysis, misc-gates, go-test-race, go-test,
+  e2e-fast, deadcode. CI job count: 17 (was 21).
+- C6 shift (#570): code-quality.yml jobs `hooks`, `generated-artifacts`,
+  `runtime-instrumentation` are merged into ONE job `gates`; job ids are now
+  `gates`, `analyzers`, `build` (needs: [gates, analyzers]), `e2e-gui`.
+  Peak concurrent jobs across both workflows: 19 <= 20.
+- C5 shift (#570/#571): S10 and S12 rewritten for the new job ids/needs;
+  NEW assertion S13 asserts golangci-lint@v2.16.0, gosec@v2.31.0 (ci.yml)
+  and staticcheck@2026.2.2, gosec@v2.31.0 (code-quality.yml), and that no
+  `go install` line for those three tools uses @latest.
+- #568: 5 gosec G201/G202 sites in internal/session resolved (see commit);
+  gosec gate now exits 0.
+- Follow-up commit on branch: gosec fixes + job consolidation + pins +
+  selftest/master updates; CI rerun to be recorded below.

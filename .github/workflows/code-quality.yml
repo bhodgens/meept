@@ -11,10 +11,14 @@ concurrency:
   cancel-in-progress: true
 
 # Duplicate gates (unit tests, whole-tier e2e-fast, race detector) live in ci.yml.
+# Job consolidation (#570): the three small gates that used to be separate jobs
+# (hooks, generated-artifacts, runtime-instrumentation) are merged into one
+# `gates` job to stay under GitHub's 20-concurrent-job cap.
 jobs:
-  hooks:
+  gates:
     runs-on: ubuntu-latest
-    name: Pre-commit Hooks
+    name: Pre-commit, generated artifacts, runtime instrumentation
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,18 +72,10 @@ jobs:
           echo "Parsed $checked shell script(s)."
           [ "$fail" -eq 0 ] || exit 1
 
-  generated-artifacts:
-    runs-on: ubuntu-latest
-    name: Generated Artifacts Freshness
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          # go.mod declares the toolchain, so this job cannot drift from the
-          # module's required Go version the way the pinned '1.23' jobs can.
-          go-version-file: go.mod
+      # The generated-artifacts steps below need no second setup-go step: the
+      # one above pins go-version-file: go.mod for the whole job, so this job
+      # cannot drift from the module's required Go version the way pinned
+      # '1.23' jobs can.
 
       # MCP catalog version-pin guard: fails any unpinned npx/uvx command in
       # config/mcp_servers.json5 before a compromised upstream release can be
@@ -154,6 +150,9 @@ jobs:
       - name: Gate-speedup self-test
         run: bash scripts/gates-speedup-selftest.sh
 
+      - name: Test with bus panic mode
+        run: go test -run TestGossip_SubscriptionDrained ./internal/cluster/
+
   analyzers:
     runs-on: ubuntu-latest
     name: Static Analyzers
@@ -167,8 +166,8 @@ jobs:
 
       - name: Install analyzers
         run: |
-          go install honnef.co/go/tools/cmd/staticcheck@latest
-          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
 
       - name: Build mutexio analyzer
         run: go build -o bin/mutexio ./tools/analyzers/mutexio/
@@ -206,24 +205,10 @@ jobs:
         # tree; fixing those is tracked debt, not this gate's job.
         run: gosec -quiet -include=G201,G202 ./...
 
-  runtime-instrumentation:
-    runs-on: ubuntu-latest
-    name: Runtime Instrumentation
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Test with bus panic mode
-        run: go test -run TestGossip_SubscriptionDrained ./internal/cluster/
-
   build:
     runs-on: ubuntu-latest
     name: Build Verification
-    needs: [hooks, analyzers]
+    needs: [gates, analyzers]
     steps:
       - uses: actions/checkout@v4
 

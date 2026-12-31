@@ -4,14 +4,23 @@ name: CI
 # Covers:
 #   - Go build (daemon + CLI + tools)
 #   - Go vet
-#   - golangci-lint (with all linters from .golangci.yml)
-#   - gosec security scan (G201 SQL injection, G202 string concatenation in SQL)
+#   - golangci-lint (with all linters from .golangci.yml; pinned v2.16.0)
+#   - gosec security scan (G201 SQL injection, G202 string concatenation in
+#     SQL; pinned v2.31.0)
 #   - Project analyzers (mutexio, predid)
-#   - Python audit scripts (UTF-8 byte arithmetic, Dart enum shadowing)
+#   - Misc gates (job `misc-gates`): Python audit scripts (UTF-8 byte
+#     arithmetic, Dart enum shadowing), pkg/id race tests, setter nil-guard
+#     tests, e2e census gate self-test, CI shard + workflow contract self-tests
 #   - Go test with race detector (highest-risk packages only, 3-shard matrix)
 #   - Full Go test without race detector (4-shard matrix)
 #   - Hermetic e2e tier (make e2e-fast-shard, 6-shard matrix: fake LLM,
 #     sandboxed MEEPT_HOME, no live models; member of the ci-success gate)
+#   - deadcode reachability ratchet
+#
+# Job consolidation (#570): the five small gates (python-audits,
+# go-setter-tests, pkg-id-tests, census-selftest, ci-shard-selftest) are
+# folded into one `misc-gates` job so ci.yml stays under GitHub's
+# 20-concurrent-job cap.
 #
 # Adding a new analyzer: drop it under tools/analyzers/ and add a step below.
 
@@ -27,7 +36,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ─── Go: build + vet + lint + analyzers + audit scripts ──────────────
+  # ─── Go: build + vet + lint + analyzers ───────────────────────────────
   go-static-analysis:
     name: Go static analysis
     runs-on: ubuntu-latest
@@ -76,7 +85,7 @@ jobs:
         # real tool/config error. Do not re-add `|| true`; if you need to
         # re-baseline after a deliberate bulk edit, fix forward instead.
         run: |
-          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
           base=$(git merge-base origin/main HEAD)
           if [ -z "$base" ]; then
             echo "ERROR: could not resolve merge-base with origin/main (shallow clone?)." >&2
@@ -95,7 +104,7 @@ jobs:
 
       - name: gosec (G201, G202)
         run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
           gosec -include=G201,G202 ./...
 
       # Project analyzers — these enforce CLAUDE.md project rules.
@@ -108,18 +117,31 @@ jobs:
       - name: predid analyzer
         run: go run ./tools/analyzers/predid/ ./...
 
-  # ─── Python audit scripts ─────────────────────────────────────────────
-  python-audits:
-    name: Python audit scripts
+  # ─── Misc gates: audits, ids, setters, selftests ──────────────────────
+  # Five small gates consolidated into ONE job (#570, GitHub's 20-concurrent-
+  # job cap): Python audit scripts (python-audits), pkg/id race tests
+  # (pkg-id-tests), setter nil-guard tests (go-setter-tests), e2e census gate
+  # self-test (census-selftest), CI shard + workflow contract self-test
+  # (ci-shard-selftest). The selftests need the Go toolchain (real-tree go
+  # list), so MEEPT_SELFTEST_REQUIRE_GO=1 makes a missing go FAIL instead of
+  # [skip].
+  misc-gates:
+    name: Misc gates (audits, ids, setters, selftests)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+    env:
+      MEEPT_SELFTEST_REQUIRE_GO: "1"
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
-          python-version: '3.11'
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install cgo build deps (alsa headers for the oto audio driver)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
 
       # UTF-8 byte arithmetic: flags hand-rolled ASCII case-conversion
       # (c |= 0x20, c += 'a' - 'A') that corrupts multi-byte UTF-8.
@@ -136,6 +158,43 @@ jobs:
           else
             echo "ui/flutter_ui/lib not present; skipping dart audit"
           fi
+
+      # Pins .githooks/pre-commit-e2e Mode 2 (new-package census) contract via
+      # the fixture seams. Pure bash+python3+git: the seam path exits before
+      # the affected-suite gate.
+      - name: Run census regression battery
+        run: bash scripts/e2e-census-selftest.sh
+
+      # pkg/id is mandated by CLAUDE.md as the project's ID generator. Ensure
+      # its uniqueness, format, and concurrency-safety contracts hold.
+      - name: go test -race ./pkg/id/...
+        run: go test -race -count=3 ./pkg/id/...
+
+      # Locks in the CLAUDE.md rule that every Set* method accepting a pointer
+      # or interface must be nil-safe. Catches typed-nil panics.
+      - name: Run setter nil-safety tests
+        run: |
+          go test -count=1 -run TestAllSetters \
+            ./internal/agent/ \
+            ./internal/services/ \
+            ./internal/llm/ \
+            ./internal/llm/metrics/ \
+            ./internal/rpc/ \
+            ./internal/queue/ \
+            ./internal/security/ \
+            ./internal/skills/ \
+            ./internal/selfimprove/ \
+            ./internal/comm/telegram/ \
+            ./internal/daemon/ \
+            ./internal/code/tools/ \
+            ./internal/lint/ \
+            ./internal/tools/builtin/
+
+      - name: Run shard partition self-test
+        run: bash scripts/ci-shard-selftest.sh
+
+      - name: Run workflow contract self-test
+        run: python3 scripts/ci-contract-selftest.py
 
   # ─── Go tests (race detector, highest-risk packages) ─────────────────
   # Race detection is expensive; we run it only on packages with known
@@ -223,65 +282,6 @@ jobs:
         # `//go:build toolprov_gate`; without this step the provider-registered
         # tool-group pins are never compiled and gate nothing.
         run: make test-toolprov
-
-  # ─── Setter nil-guard regression check ────────────────────────────────
-  # Locks in the CLAUDE.md rule that every Set* method accepting a pointer
-  # or interface must be nil-safe. Catches typed-nil panics.
-  go-setter-tests:
-    name: Setter nil-guard tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Install cgo build deps (alsa headers for the oto audio driver)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
-
-      - name: Run setter nil-safety tests
-        run: |
-          go test -count=1 -run TestAllSetters \
-            ./internal/agent/ \
-            ./internal/services/ \
-            ./internal/llm/ \
-            ./internal/llm/metrics/ \
-            ./internal/rpc/ \
-            ./internal/queue/ \
-            ./internal/security/ \
-            ./internal/skills/ \
-            ./internal/selfimprove/ \
-            ./internal/comm/telegram/ \
-            ./internal/daemon/ \
-            ./internal/code/tools/ \
-            ./internal/lint/ \
-            ./internal/tools/builtin/
-
-  # ─── pkg/id tests ─────────────────────────────────────────────────────
-  # pkg/id is mandated by CLAUDE.md as the project's ID generator. Ensure
-  # its uniqueness, format, and concurrency-safety contracts hold.
-  pkg-id-tests:
-    name: pkg/id tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Install cgo build deps (alsa headers for the oto audio driver)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
-
-      - name: go test -race ./pkg/id/...
-        run: go test -race -count=3 ./pkg/id/...
 
   # ─── Hermetic e2e tier (e2e/, build tag `e2e`) ─────────────────────────
   # The hermetic fast tier: fresh scratch binaries, sandboxed HOME and
@@ -397,45 +397,6 @@ jobs:
             bash scripts/deadcode-baseline-growth-check.sh "$before"
           fi
 
-  # ─── Census-gate regression battery ───────────────────────────────────
-  # Pins .githooks/pre-commit-e2e Mode 2 (new-package census) contract via
-  # the fixture seams. Pure bash+python3+git: the seam path exits before
-  # the affected-suite gate, so no Go toolchain is needed here.
-  census-selftest:
-    name: E2E census gate self-test
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Run census regression battery
-        run: bash scripts/e2e-census-selftest.sh
-
-  # ─── CI shard + workflow contract self-test ───────────────────────────
-  # Runs the two frozen 00T gate scripts of the 20261230-ci-immediate-wins
-  # plan tree: partition invariants (cover/disjoint/determinism/weights) and
-  # the static workflow contract (matrices, ci-success wiring, hygiene).
-  ci-shard-selftest:
-    name: CI shard + workflow contract self-test
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      MEEPT_SELFTEST_REQUIRE_GO: "1"
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Run shard partition self-test
-        run: bash scripts/ci-shard-selftest.sh
-
-      - name: Run workflow contract self-test
-        run: python3 scripts/ci-contract-selftest.py
-
   # ─── Aggregate gate ───────────────────────────────────────────────────
   # Required-status-check name for branch protection. Succeeds only when
   # every job above succeeds.
@@ -444,15 +405,11 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - go-static-analysis
-      - python-audits
+      - misc-gates
       - go-test-race
       - go-test
-      - go-setter-tests
-      - pkg-id-tests
       - e2e-fast
       - deadcode
-      - census-selftest
-      - ci-shard-selftest
     steps:
       - name: Report success
         run: echo "All CI checks passed."

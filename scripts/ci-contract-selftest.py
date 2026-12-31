@@ -11,17 +11,26 @@ Assertions S7-S12 (docs/plans/20261230-ci-immediate-wins/master.md, C5):
   S9  ci.yml `go-test` (4 shards) and `go-test-race` (3 shards) matrices
       + steps, toolprov step carries `if: matrix.shard == 1`, both
       `timeout-minutes: 15`.
-  S10 ci.yml `ci-shard-selftest` job (env + both commands), `ci-success`
-      10-entry `needs:` (exact set, no duplicates, `name: CI success`),
-      no whole-tier `make e2e-fast` step anywhere in ci.yml, shard jobs
-      `runs-on: ubuntu-latest`, e2e-fast checkout `filter: blob:none`.
+  S10 ci.yml `misc-gates` job (job-level env + folded gate commands),
+      removed ci.yml job ids (python-audits, go-setter-tests,
+      pkg-id-tests, census-selftest, ci-shard-selftest) absent at 2-space
+      indent, `ci-success` 6-entry `needs:` (exact set, no duplicates,
+      `name: CI success`), no whole-tier `make e2e-fast` step anywhere in
+      ci.yml, shard jobs `runs-on: ubuntu-latest`, e2e-fast checkout
+      `filter: blob:none`.
   S11 Makefile shard targets dry-run (`make -n`), RACE_PACKAGE_PATTERNS
       contains cluster + bus, preserved `e2e-fast` recipe, `test` and
       `test-toolprov` targets.
   S12 code-quality.yml top-level `concurrency:` with
       `cancel-in-progress: true`, removed job ids absent, kept job ids
-      present, no `needs:` names a removed id, e2e-gui still runs
+      (gates, analyzers, build, e2e-gui) present, `build` needs exactly
+      {gates, analyzers}, no `needs:` names a removed id, the `gates` job
+      carries the folded commands, e2e-gui still runs
       `make e2e-affected-area AREA=gui-flows`.
+  S13 linter pins: no `go install` line in either workflow targets
+      golangci-lint, gosec, or staticcheck with `@latest`; ci.yml pins
+      golangci-lint@v2.16.0 and gosec@v2.31.0; code-quality.yml pins
+      staticcheck@2026.2.2 and gosec@v2.31.0.
 
 Stdlib only (no PyYAML): both workflows are scanned as plain text.
 Prints one `PASS: S<n> ...` / `FAIL: S<n> ...` line per assertion, runs
@@ -40,28 +49,68 @@ MAKEFILE = ROOT / "Makefile"
 
 JOB_ID_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
 SHARD_JOB_IDS = ("e2e-fast", "go-test", "go-test-race")
-CQ_REMOVED_IDS = ("test", "e2e-fast", "race-detector")
-CQ_KEPT_IDS = (
-    "hooks",
-    "generated-artifacts",
-    "analyzers",
-    "runtime-instrumentation",
-    "build",
-    "e2e-gui",
-)
-CI_SUCCESS_NEEDS = {
-    "go-static-analysis",
+CI_REMOVED_IDS = (
     "python-audits",
-    "go-test-race",
-    "go-test",
     "go-setter-tests",
     "pkg-id-tests",
-    "e2e-fast",
-    "deadcode",
     "census-selftest",
     "ci-shard-selftest",
+)
+CQ_REMOVED_IDS = (
+    "test",
+    "e2e-fast",
+    "race-detector",
+    "hooks",
+    "generated-artifacts",
+    "runtime-instrumentation",
+)
+CQ_KEPT_IDS = ("gates", "analyzers", "build", "e2e-gui")
+CI_SUCCESS_NEEDS = {
+    "go-static-analysis",
+    "misc-gates",
+    "go-test-race",
+    "go-test",
+    "e2e-fast",
+    "deadcode",
 }
-REQUIRED_NEEDS_COUNT = 10
+REQUIRED_NEEDS_COUNT = 6
+MISC_GATE_COMMANDS = (
+    (
+        r"python3\s+scripts/audit-utf8-byte-arithmetic\.py\b",
+        "`python3 scripts/audit-utf8-byte-arithmetic.py`",
+    ),
+    (
+        r"bash\s+scripts/e2e-census-selftest\.sh\b",
+        "`bash scripts/e2e-census-selftest.sh`",
+    ),
+    (
+        r"go\s+test\s+-race\s+-count=3\s+\./pkg/id/\.\.\.",
+        "`go test -race -count=3 ./pkg/id/...`",
+    ),
+    (
+        r"go\s+test\s+-count=1\s+-run\s+TestAllSetters\b",
+        "`go test -count=1 -run TestAllSetters ...`",
+    ),
+    (
+        r"bash\s+scripts/ci-shard-selftest\.sh\b",
+        "`bash scripts/ci-shard-selftest.sh`",
+    ),
+    (
+        r"python3\s+scripts/ci-contract-selftest\.py\b",
+        "`python3 scripts/ci-contract-selftest.py`",
+    ),
+)
+CQ_GATES_COMMANDS = (
+    "make mcp-pin-check",
+    "make agents-check",
+    "make graphs-check",
+    "make orphan-check",
+    "make docs-check",
+    "bash scripts/gates-speedup-selftest.sh",
+    ".githooks/pre-commit",
+    "go test -run TestGossip_SubscriptionDrained ./internal/cluster/",
+)
+PINNED_LINTER_TOOLS = ("golangci-lint", "gosec", "staticcheck")
 
 
 def read_text(path):
@@ -373,28 +422,30 @@ def check_s10(ci_text):
     jobs = parse_jobs(ci_text)
     errs = []
 
-    st = jobs.get("ci-shard-selftest")
+    st = jobs.get("misc-gates")
     if st is None:
-        errs.append("job `ci-shard-selftest` missing from ci.yml")
+        errs.append("job `misc-gates` missing from ci.yml")
     else:
         if not has(st, r"^\s+env:\s*(?:#.*)?$"):
-            errs.append("ci-shard-selftest: missing job-level `env:`")
+            errs.append("misc-gates: missing job-level `env:`")
         if re.search(
             r"(?m)^\s+MEEPT_SELFTEST_REQUIRE_GO:\s*[\"']1[\"']\s*(?:#.*)?$", st
         ) is None:
             errs.append(
-                'ci-shard-selftest: missing `MEEPT_SELFTEST_REQUIRE_GO: "1"`'
+                'misc-gates: missing `MEEPT_SELFTEST_REQUIRE_GO: "1"`'
             )
-        if re.search(
-            r"\brun:\s*bash\s+scripts/ci-shard-selftest\.sh\b", st
-        ) is None:
-            errs.append("ci-shard-selftest: missing `run: bash scripts/ci-shard-selftest.sh`")
-        if re.search(
-            r"\brun:\s*python3\s+scripts/ci-contract-selftest\.py\b", st
-        ) is None:
+        cmd_text = "\n".join(non_comment_lines(st))
+        for pat, label in MISC_GATE_COMMANDS:
+            if re.search(pat, cmd_text) is None:
+                errs.append(f"misc-gates: missing {label}")
+
+    for rid in CI_REMOVED_IDS:
+        if re.search(rf"(?m)^  {re.escape(rid)}:\s*$", ci_text):
             errs.append(
-                "ci-shard-selftest: missing `run: python3 scripts/ci-contract-selftest.py`"
+                f"removed ci.yml job id `{rid}` is still present at 2-space indent"
             )
+        elif rid in jobs:
+            errs.append(f"removed ci.yml job id `{rid}` still parsed as a job")
 
     cs = jobs.get("ci-success")
     if cs is None:
@@ -452,12 +503,12 @@ def check_s10(ci_text):
     if errs:
         return (
             False,
-            "ci.yml ci-shard-selftest + ci-success aggregate contract :: "
+            "ci.yml misc-gates + ci-success aggregate contract :: "
             + "; ".join(errs),
         )
     return (
         True,
-        "ci.yml ci-shard-selftest job + ci-success 10-id needs + no whole-tier e2e-fast + runs-on + blob:none checkout",
+        "ci.yml misc-gates job + removed job ids absent + ci-success 6-id needs + no whole-tier e2e-fast + runs-on + blob:none checkout",
     )
 
 
@@ -619,6 +670,32 @@ def check_s12(cq_text):
     )
 
 
+def check_s13():
+    errs = []
+    ci_text = read_text(CI_YML)
+    cq_text = read_text(CQ_YML)
+    pinned = ("golangci-lint", "gosec", "staticcheck")
+    for label, text in (("ci.yml", ci_text), ("code-quality.yml", cq_text)):
+        for line in text.splitlines():
+            stripped = line.strip()
+            if "go install" not in stripped:
+                continue
+            if "@latest" in stripped and any(p in stripped for p in pinned):
+                errs.append(f"{label}: @latest install for a pinned tool: {stripped}")
+    for needle in ("golangci-lint@v2.16.0", "gosec@v2.31.0"):
+        if needle not in ci_text:
+            errs.append(f"ci.yml missing pin {needle}")
+    for needle in ("staticcheck@2026.2.2", "gosec@v2.31.0"):
+        if needle not in cq_text:
+            errs.append(f"code-quality.yml missing pin {needle}")
+    if errs:
+        return (False, "linter pins :: " + "; ".join(errs))
+    return (
+        True,
+        "linter pins: golangci-lint@v2.16.0, gosec@v2.31.0, staticcheck@2026.2.2 pinned; none @latest",
+    )
+
+
 def run_check(fn):
     try:
         return fn()
@@ -638,6 +715,7 @@ def main():
         ("S10", lambda: run_check(lambda: check_s10(ci_text))),
         ("S11", lambda: run_check(check_s11)),
         ("S12", lambda: run_check(lambda: check_s12(cq_text))),
+        ("S13", check_s13),
     ]
 
     failed = 0
