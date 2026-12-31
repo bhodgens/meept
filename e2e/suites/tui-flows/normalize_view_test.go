@@ -2,12 +2,12 @@
 
 // normalizeView is the harness-side volatile-field freezer for view
 // content diffs (issue #232, decided semantics): the TUI embeds
-// genuinely volatile strings — the sidebar's daemon uptime counter and
-// HH:MM(:SS) wall clocks — so two structurally identical runs diverge on
-// timing alone. normalizeView freezes exactly those shapes before
-// diffing; the state-leak assertion in TestDeterministicRepeat stays
-// byte-exact for everything else, and the pins below prove the
-// normalizer cannot mask a real leak (content-only diffs survive).
+// genuinely volatile strings — daemon uptime counters and HH:MM(:SS) wall
+// clocks — so two structurally identical runs diverge on timing alone.
+// normalizeView freezes exactly those shapes before diffing; the
+// state-leak assertion in TestDeterministicRepeat stays byte-exact for
+// everything else, and the pins below prove the normalizer cannot mask a
+// real leak (content-only diffs survive).
 
 package tuiflows
 
@@ -29,21 +29,35 @@ var volatilePatterns = []struct {
 	repl    string
 	freezer func(string) string // set when repl is a custom freeze
 }{
-	// Sidebar daemon uptime line: "uptime:" label + styled value +
-	// whatever ANSI/padding follows on that line (label + value are
-	// the whole line's content in sidebar.go).
+	// Daemon uptime line: "uptime:" label + styled value + whatever
+	// ANSI/padding follows on that line. The shape was the retired
+	// sidebar's uptime row (since deleted; the session column has no
+	// uptime line); the freeze stays as the normalizer's documented
+	// contract pin and archives the former sidebar render.
 	{re: regexp.MustCompile(`uptime:[^\n]*`), repl: "uptime: <volatile>"},
 	// Wall clocks: 24h HH:MM with optional seconds (activity rows,
 	// chat timestamps, agents-panel rows). A digit-free boundary on
 	// each side plus the hour/minute range check keeps ordinary numeric
 	// content from matching.
 	{re: nil, repl: "<clock>", freezer: clockPattern{}.replaceAll},
+	// Truncated sandbox project-path chip (shortProjectDir: "..." + last
+	// 22 cells of the harness temp dir, <tmp>/meept-e2e-<digits>/project).
+	// The temp dir's random digit suffix has a variable length, so the
+	// left-cut window keeps a different prefix on each stack
+	// ("...e2e-.../project" vs "...-e2e-.../project"); freeze the whole
+	// chip so two runs compare equal.
+	{re: regexp.MustCompile(`\.\.\.[-A-Za-z0-9_/]*/project`), repl: "...<sandbox>/project"},
 	// Sandbox project path: harness.Start creates a random
 	// e2e-<digits> temp dir per stack, and the rail-shell status bar
 	// renders the resolved project path verbatim. Two runs therefore
 	// embed two different random ids. Freeze the digits only, so a real
 	// path change still shows (e2e-<volatile>/project).
 	{re: regexp.MustCompile(`e2e-\d+`), repl: "e2e-<volatile>"},
+	// Session / conversation UUIDs. The shell header renders the active
+	// session's conversation id (often clipped mid-segment by the column
+	// width), and harness.Start mints a fresh random id per stack. Freeze
+	// the UUID shape (the trailing group may be partial when clipped).
+	{re: regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1,12}`), repl: "<id>"},
 }
 
 // clockPattern is an ANSI-safe freezing rule for wall-clock stamps.
@@ -111,6 +125,19 @@ func TestNormalizeViewWallClockOnlyDiffNormalizesEqual(t *testing.T) {
 	second := "09:41 agent draft completed"
 	if normalizeView(first) != normalizeView(second) {
 		t.Fatalf("views differing only in wall clocks must normalize equal:\n%q\n%q",
+			normalizeView(first), normalizeView(second))
+	}
+}
+
+// TestNormalizeViewSessionIDOnlyDiffNormalizesEqual pins the session-id
+// half of the freezer: two views differing ONLY in the session/conversation
+// UUID (rendered in the shell header, possibly clipped mid-segment) are
+// timing/identity-only divergence, not leakage.
+func TestNormalizeViewSessionIDOnlyDiffNormalizesEqual(t *testing.T) {
+	first := "t ✓144d606f-0272-4dde-baca-9  resumed session: repeat"
+	second := "t ✓9bc452ad-668a-4228-92a1-e  resumed session: repeat"
+	if normalizeView(first) != normalizeView(second) {
+		t.Fatalf("views differing only in the session id must normalize equal:\n%q\n%q",
 			normalizeView(first), normalizeView(second))
 	}
 }

@@ -46,7 +46,7 @@ func TestSessionTree_GroupHeadersVisible(t *testing.T) {
 		{ID: "s3", Name: "chat three"}, // no project -> unbound
 	}
 	m := newSessionsModelWithSessions(rpc, sessions)
-	out := m.View()
+	out := treeRowText(m)
 
 	for _, header := range []string{"proj-alpha", "proj-beta", "unbound"} {
 		if !strings.Contains(out, header) {
@@ -64,7 +64,7 @@ func TestSessionTree_ProjectPathFallbackBucket(t *testing.T) {
 		{ID: "s1", Name: "path session", ProjectPath: "/work/pathproj"},
 	}
 	m := newSessionsModelWithSessions(rpc, sessions)
-	out := m.View()
+	out := treeRowText(m)
 
 	if !strings.Contains(out, "pathproj") {
 		t.Errorf("sessions View() is missing the ProjectPath fallback bucket\n%s", out)

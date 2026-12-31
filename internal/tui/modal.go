@@ -206,7 +206,6 @@ func CommandPaletteModal(styles *Styles, config *ClientConfig) *Modal {
 
 	m.SetItems([]ModalItem{
 		{Key: keys.ViewChat, Label: "chat", Description: "switch to chat view"},
-		{Key: keys.ViewSessions, Label: "sessions", Description: "switch to sessions view"},
 		{Key: keys.ViewTasks, Label: CmdTasks, Description: "switch to tasks view"},
 		{Key: keys.ViewQueue, Label: "queue", Description: "switch to queue view"},
 		{Key: keys.ViewMemory, Label: "memory", Description: "switch to memory view"},
@@ -216,7 +215,6 @@ func CommandPaletteModal(styles *Styles, config *ClientConfig) *Modal {
 		{Key: keys.ViewOverwatch, Label: "overwatch", Description: "project mission board"},
 		{Key: keys.ViewActivity, Label: "activity view", Description: "agent activity, findings + drift"},
 		{Key: keys.ViewKanban, Label: "kanban board", Description: "work-item board: move/takeover/assign cards"},
-		{Key: keys.Sidebar, Label: "toggle sidebar", Description: "show/hide sidebar"},
 		{Key: keys.Projects, Label: "projects", Description: "manage projects"},
 		{Key: keys.MemoryReview, Label: "memory review", Description: "review pending auto-claims (promote/reject)"},
 		{Key: "u", Label: "users", Description: "multi-user awareness (manage via cli)"},

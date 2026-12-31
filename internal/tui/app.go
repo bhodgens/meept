@@ -27,7 +27,6 @@ import (
 	"github.com/bhodgens/meept/internal/tui/modals"
 	"github.com/bhodgens/meept/internal/tui/models"
 	"github.com/bhodgens/meept/internal/tui/types"
-	"github.com/bhodgens/meept/internal/tui/viz"
 	"github.com/tailscale/hujson"
 )
 
@@ -45,7 +44,6 @@ type ViewType int
 
 const (
 	ViewChat ViewType = iota
-	ViewSessions
 	ViewTasks
 	ViewQueue
 	ViewMemory
@@ -101,15 +99,14 @@ type AppFocus int
 
 const (
 	FocusChat AppFocus = iota
-	FocusSidebar
 )
 
 // App is the main bubbletea model for the TUI.
 type App struct {
-	width        int
-	height       int
-	sidebarWidth int // cached for status bar width calculation
-	layoutMode   LayoutMode
+	width       int
+	height      int
+	columnWidth int // cached for status bar width calculation
+	layoutMode  LayoutMode
 	// cols is the cached shell geometry (TUI-C1) from the last
 	// WindowSizeMsg: rail | column | main | panel. View(), the status zones
 	// and the mouse hit-tests all read this one snapshot, so a click can
@@ -118,7 +115,8 @@ type App struct {
 	panel       PanelState
 	styles      *Styles
 	rpc         *RPCClient
-	eventRPC    *RPCClient // Separate connection for event polling
+	eventRPC    *RPCClient   // Separate connection for event polling
+	eventStream *EventStream // Bus event poller owned by the app (the sidebar used to own it)
 	currentView ViewType
 
 	// Overwatch view state (TUI-C2, leaf 05-02): the last project.missions
@@ -164,8 +162,10 @@ type App struct {
 	activity *models.ActivityModel
 	kanban   *KanbanPanel
 
-	// Sidebar
-	sidebar *SidebarModel
+	// sessionColumn is the shell's session column (master C6): the session
+	// list rendered in the column region in place of the sidebar. Built
+	// lazily by columnModel() so App values outside NewApp render it too.
+	sessionColumn *SessionColumnModel
 
 	// Focus management
 	appFocus AppFocus
@@ -433,7 +433,8 @@ func NewApp(socketPath string, cwd string) *App {
 		agents:           NewAgentsPanel(rpc),
 		activity:         models.NewActivityModel(rpc),
 		kanban:           NewKanbanPanel(rpc),
-		sidebar:          NewSidebarModel(rpc, eventRPC, styles, clientConfig.Rendering.SidebarAnimation),
+		eventStream:      NewEventStream(eventRPC, nil),
+		sessionColumn:    NewSessionColumnModel(styles, clientConfig),
 		keys:             DefaultKeyMap(),
 		clientConfig:     clientConfig,
 		clientConfigPath: clientConfigPath,
@@ -604,8 +605,7 @@ func (a *App) SetTargetSession(sessionID string) {
 
 // repaintDims returns the current window dimensions for the C7 live-swap
 // repaint (tea.WindowSizeMsg resend). Before the first WindowSizeMsg the
-// app falls back to the 80x24 construction default (same dims the sidebar
-// toggle repaint path at keys.Sidebar uses).
+// app falls back to the 80x24 construction default.
 func (a *App) repaintDims() (int, int) {
 	w, h := a.width, a.height
 	if w <= 0 || h <= 0 {
@@ -1032,11 +1032,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.width = msg.Width
 		a.height = msg.Height
 
-		// Calculate responsive layout based on terminal width. A
-		// compact -> non-compact transition re-inits the sidebar (its
-		// Init starts the event stream); the returned cmd MUST be
-		// delivered through the event loop, not spawned, so the
-		// poll-loop ticks it schedules are owned by the program.
+		// Calculate responsive layout based on terminal width. The
+		// returned cmd MUST be delivered through the event loop, not
+		// spawned, so any command it arms is owned by the program.
 		layoutCmd := a.calculateLayout()
 
 		// Calculate reserved height for chrome (header + status bar)
@@ -1057,35 +1055,34 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.panel.Focused = false
 			a.panel.Scroll = 0
 		}
-		a.sidebarWidth = 0
-		if a.sidebar.IsVisible() {
-			a.sidebarWidth = a.cols.Column
-		}
-		a.sidebar.SetSize(a.sidebarWidth, msg.Height-chromeHeight)
+		a.columnWidth = a.cols.Column
 
-		// Update sub-models with remaining width
-		mainWidth := max(msg.Width-a.cols.Rail-a.sidebarWidth-a.panelViewWidth(), 1)
-		a.chat.SetSize(mainWidth, msg.Height-chromeHeight)
-		a.chat.SetScreenYOffset(headerOffset)
-		a.sessions.SetSize(mainWidth, msg.Height-chromeHeight)
-		a.tasks.SetSize(mainWidth, msg.Height-chromeHeight)
-		a.queue.SetSize(mainWidth, msg.Height-chromeHeight)
-		a.memory.SetSize(mainWidth, msg.Height-chromeHeight)
-		a.plans.SetSize(mainWidth, msg.Height-chromeHeight)
+		// Update sub-models with remaining width. The main pane carries its
+		// own two-row header block (title row + bottom rule) inside the
+		// section height (C4), so every main sub-model is two rows shorter.
+		mainWidth := max(msg.Width-a.cols.Rail-a.columnWidth-a.panelViewWidth(), 1)
+		viewHeight := max(msg.Height-chromeHeight-mainHeaderHeight, 1)
+		a.chat.SetSize(mainWidth, viewHeight)
+		a.chat.SetScreenYOffset(headerOffset + mainHeaderHeight)
+		a.sessions.SetSize(mainWidth, viewHeight)
+		a.tasks.SetSize(mainWidth, viewHeight)
+		a.queue.SetSize(mainWidth, viewHeight)
+		a.memory.SetSize(mainWidth, viewHeight)
+		a.plans.SetSize(mainWidth, viewHeight)
 		if a.memoryReview != nil {
-			a.memoryReview.SetSize(mainWidth, msg.Height-chromeHeight)
+			a.memoryReview.SetSize(mainWidth, viewHeight)
 		}
 		if a.search != nil {
-			a.search.SetSize(mainWidth, msg.Height-chromeHeight)
+			a.search.SetSize(mainWidth, viewHeight)
 		}
 		if a.agents != nil {
-			a.agents.SetSize(mainWidth, msg.Height-chromeHeight)
+			a.agents.SetSize(mainWidth, viewHeight)
 		}
 		if a.activity != nil {
-			a.activity.SetSize(mainWidth, msg.Height-chromeHeight)
+			a.activity.SetSize(mainWidth, viewHeight)
 		}
 		if a.kanban != nil {
-			a.kanban.SetSize(mainWidth, msg.Height-chromeHeight)
+			a.kanban.SetSize(mainWidth, viewHeight)
 		}
 
 		if layoutCmd != nil {
@@ -1112,7 +1109,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 			now := time.Now()
 			if now.Sub(a.lastCtrlC) < a.doublePressTTL {
-				a.sidebar.Cleanup()
+				if a.eventStream != nil {
+					a.eventStream.Stop()
+				}
 				// Voice session teardown (leaf 13a): a live local call ends
 				// via voice.local.end before the app quits (no reaper wait).
 				if a.voice != nil {
@@ -1234,7 +1233,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 
-		// Check for Ctrl+S: toggle steer mode when agent active, otherwise navigate to sessions tab
+		// Check for Ctrl+S: toggle steer mode when the agent is active.
 		if msg.String() == "ctrl+s" {
 			if a.chat != nil && a.chat.IsAgentActive() {
 				// Agent is running - toggle steer mode
@@ -1246,15 +1245,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.chat.AddSystemMessage(fmt.Sprintf("steer mode: %s", status))
 				return a, nil
 			}
-			// Navigate to sessions tab
-			a.setView(ViewSessions)
-			a.statusMessage = "sessions tab (create: n, archive: d, delete: shift+d)"
+			a.statusMessage = "steer mode requires an active agent"
 			a.statusMessageTime = time.Now()
-			clearCmd := tea.Tick(3*time.Second, func(_ time.Time) tea.Msg {
+			return a, tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
 				return StatusMessageClearMsg{}
 			})
-			// Initialize the view so it fetches sessions from the daemon.
-			return a, tea.Batch(clearCmd, a.initCurrentView())
 		}
 
 		// Check for Ctrl+V: cycle verbosity level
@@ -1320,20 +1315,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Global escape handler
 		if msg.String() == KeyEsc {
-			// Sessions view: an open new-collection dialog claims esc before
-			// the non-chat escape handler leaves the view (gh#540).
-			if a.currentView == ViewSessions && a.sessions != nil && a.sessions.NewCollectionDialogOpen() {
-				return a, a.sessions.Update(msg)
-			}
-			// If sidebar is focused, unfocus and return to chat
-			if a.appFocus == FocusSidebar {
-				a.appFocus = FocusChat
-				a.sidebar.SetFocused(false)
-				if a.currentView == ViewChat {
-					return a, a.chat.HandleEscape()
-				}
-				return a, nil
-			}
 			// If on non-chat view, switch to chat
 			if a.currentView != ViewChat {
 				cmd := a.setView(ViewChat)
@@ -1345,20 +1326,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		// Delegate based on focus
-		if a.appFocus == FocusSidebar && a.sidebar.IsVisible() {
-			// If it's a printable character, redirect focus to chat input
-			if a.currentView == ViewChat && isPrintableKey(msg) {
-				a.appFocus = FocusChat
-				a.sidebar.SetFocused(false)
-				a.chat.SetFocusFromSidebar()
-				// Forward the key to the chat view
-				cmd := a.chat.Update(msg)
-				return a, cmd
-			}
-			cmd := a.sidebar.Update(msg)
-			return a, cmd
-		}
-
 		// Slash command autocomplete handling (checked before direct Enter
 		// interception so autocomplete selection takes priority when visible)
 		if a.currentView == ViewChat && a.appFocus == FocusChat && a.slashAutocomplete != nil {
@@ -1429,8 +1396,32 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ConnectSuccessMsg:
 		a.err = nil
-		// Initialize the current view, sidebar, load session, and fetch templates
-		return a, tea.Batch(a.initCurrentView(), a.sidebar.Init(), a.loadSession, a.fetchTemplateNames, a.fetchCurrentProject)
+		// Session column data (C6): fetch the session list on connect so the
+		// column is never empty after connecting; the sessions model backs
+		// the column beside every view.
+		cmds := []tea.Cmd{a.initCurrentView(), a.loadSession, a.fetchTemplateNames, a.fetchCurrentProject}
+		if a.eventStream != nil {
+			cmds = append(cmds, a.eventStream.Start())
+		}
+		if a.sessions != nil {
+			cmds = append(cmds, a.sessions.Init())
+		}
+		return a, tea.Batch(cmds...)
+
+	case models.SessionsUpdateMsg:
+		// The sessions model feeds the shell's session column, so it must
+		// consume its own update whichever view is active. Hand the model's
+		// rows to the column, then re-mark the current session.
+		if a.sessions == nil {
+			return a, nil
+		}
+		cmd := a.sessions.Update(msg)
+		col := a.columnModel()
+		col.Update(SessionListMsg{Sessions: a.sessions.Rows()})
+		if a.currentSession != nil {
+			col.selectByID(a.currentSession.ID)
+		}
+		return a, cmd
 
 	case SessionLoadedMsg:
 		// Stale startup result guard: an AutoResume-marked load that
@@ -1720,8 +1711,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case models.CloseSearchViewMsg:
-		// Return to the sessions view
-		a.setView(ViewSessions)
+		// Return to the chat view
+		a.setView(ViewChat)
 		return a, nil
 
 	case models.NavigateToSessionMsg:
@@ -1836,18 +1827,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := a.renameSession(msg.SessionID, msg.NewName)
 		return a, cmd
 
-	case SidebarDataMsg:
-		// Delegate to sidebar
-		return a, a.sidebar.Update(msg)
-
-	case SidebarRefreshTick:
-		// Route the sidebar's periodic refresh tick (armed by
-		// SidebarModel.Init / scheduleRefresh) back into the sidebar.
-		// Without this case the tick falls through to the current-view
-		// delegate and is lost, so the 2s refresh never fires after
-		// startup and an explicit tick cannot force a re-fetch.
-		return a, a.sidebar.Update(msg)
-
 	case FuzzyFinderSessionsMsg:
 		if a.fuzzyFinder != nil {
 			a.fuzzyFinder.SetSessions(msg.Sessions)
@@ -1861,8 +1840,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case EventStreamTickMsg:
-		// Forward event stream tick to sidebar for polling
-		return a, a.sidebar.Update(msg)
+		// Poll the daemon bus and arm the next tick.
+		if a.eventStream != nil {
+			return a, a.eventStream.Update(msg)
+		}
+		return a, nil
 
 	case EventStreamDataMsg:
 		// Process progress events directly to update chat model
@@ -2495,15 +2477,13 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.chat.AddSystemMessage(fmt.Sprintf("event feed dropped %d buffered event(s) under load (daemon counter total: %d)", msg.Dropped-a.lastDroppedNotice, msg.Dropped))
 			a.lastDroppedNotice = msg.Dropped
 		}
-		// Also forward to sidebar for activity feed updates. Guarded like
+		// Keep the event stream's recent-events ring current. Guarded like
 		// every other forward in this pump: an App built without NewApp
-		// (headless harness, struct literal) has no sidebar, and a nil
+		// (headless harness, struct literal) may have no stream, and a nil
 		// dereference here would swallow the whole event batch behind
 		// bubbletea's catch-panics.
-		if a.sidebar != nil {
-			if sidebarCmd := a.sidebar.Update(msg); sidebarCmd != nil {
-				cmds = append(cmds, sidebarCmd)
-			}
+		if a.eventStream != nil {
+			a.eventStream.Update(msg)
 		}
 		if len(cmds) > 0 {
 			return a, tea.Batch(cmds...)
@@ -2514,28 +2494,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Forward progress updates to chat model
 		return a, a.chat.Update(msg)
 
-	case viz.VizTickMsg:
-		// Forward viz tick to sidebar
-		if a.sidebar.IsVisible() {
-			return a, a.sidebar.Update(msg)
-		}
-		return a, nil
-
 	case models.ChatFocusSidebarMsg:
-		// Chat wants to move focus to sidebar
-		if a.sidebar.IsVisible() {
-			a.appFocus = FocusSidebar
-			a.sidebar.SetFocused(true)
-		} else {
-			// No sidebar, cycle back to chat input
-			a.chat.SetFocusFromSidebar()
-		}
-		return a, nil
-
-	case SidebarFocusChatMsg:
-		// Sidebar wants to move focus back to chat
-		a.appFocus = FocusChat
-		a.sidebar.SetFocused(false)
+		// Chat asked to hand focus to the sidebar; the sidebar surface
+		// is gone, so cycle focus straight back to the chat input.
 		a.chat.SetFocusFromSidebar()
 		return a, nil
 
@@ -3006,8 +2967,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch a.currentView {
 	case ViewChat:
 		cmd = a.chat.Update(msg)
-	case ViewSessions:
-		cmd = a.sessions.Update(msg)
 	case ViewTasks:
 		cmd = a.tasks.Update(msg)
 	case ViewQueue:
@@ -3087,9 +3046,6 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case keys.ViewChat:
 			cmd := a.setView(ViewChat)
 			return a, cmd
-		case keys.ViewSessions:
-			cmd := a.setView(ViewSessions)
-			return a, cmd
 		case keys.ViewTasks:
 			cmd := a.setView(ViewTasks)
 			return a, cmd
@@ -3125,21 +3081,6 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				cmd := a.setView(ViewKanban)
 				return a, cmd
 			}
-		case keys.Sidebar:
-			a.sidebar.Toggle()
-			return a, func() tea.Msg {
-				return tea.WindowSizeMsg{Width: a.width, Height: a.height}
-			}
-		case keys.Sessions:
-			// Navigate to sessions tab (Issue 9: replaces deprecated ModalSessionPicker).
-			a.setView(ViewSessions)
-			a.statusMessage = "sessions tab (create: n, archive: d, delete: shift+d)"
-			a.statusMessageTime = time.Now()
-			clearCmd := tea.Tick(3*time.Second, func(_ time.Time) tea.Msg {
-				return StatusMessageClearMsg{}
-			})
-			// Initialize the view so it fetches sessions from the daemon.
-			return a, tea.Batch(clearCmd, a.initCurrentView())
 		case keys.NewSession:
 			// Create a new session directly with default name
 			cmd := a.createSession(a.clientConfig.Session.DefaultName)
@@ -3429,8 +3370,6 @@ func (a *App) initCurrentView() tea.Cmd {
 	switch a.currentView {
 	case ViewChat:
 		return a.chat.Init()
-	case ViewSessions:
-		return a.sessions.Init()
 	case ViewTasks:
 		return a.tasks.Init()
 	case ViewQueue:
@@ -3461,6 +3400,16 @@ func (a *App) initCurrentView() tea.Cmd {
 		return a.fetchOverwatchCmd()
 	}
 	return nil
+}
+
+// columnModel returns the shell's session column, building it on first use so
+// App values created outside NewApp (createTestApp, struct-literal Apps)
+// render the same column as production.
+func (a *App) columnModel() *SessionColumnModel {
+	if a.sessionColumn == nil {
+		a.sessionColumn = NewSessionColumnModel(a.styles, a.clientConfig)
+	}
+	return a.sessionColumn
 }
 
 // View renders the application.
@@ -3494,8 +3443,6 @@ func (a *App) View() tea.View {
 		switch a.currentView {
 		case ViewChat:
 			mainView = a.chat.View()
-		case ViewSessions:
-			mainView = a.sessions.View()
 		case ViewTasks:
 			mainView = a.tasks.View()
 		case ViewQueue:
@@ -3529,7 +3476,7 @@ func (a *App) View() tea.View {
 				mainView = "kanban unavailable"
 			}
 		case ViewOverwatch:
-			mainView = a.overwatchView(a.mainWidth(), a.sectionHeight())
+			mainView = a.overwatchView(a.mainWidth(), max(a.sectionHeight()-mainHeaderHeight, 0))
 		}
 	}
 
@@ -3538,12 +3485,14 @@ func (a *App) View() tea.View {
 	// right, matching the GUI's arrangement (the column used to be joined on
 	// the right edge).
 	sectionH := a.sectionHeight()
+	mainH := max(sectionH-mainHeaderHeight, 0)
+	mainHeader := a.renderMainHeader(a.mainWidth())
 	rail, column, panel := "", "", ""
 	if a.cols.Rail > 0 {
 		rail = a.railView(a.cols.Rail, sectionH)
 	}
-	if a.sidebarWidth > 0 {
-		column = fitRegion(a.sidebar.View(), a.sidebarWidth, sectionH)
+	if a.columnWidth > 0 {
+		column = fitRegion(a.columnModel().View(a.columnWidth, sectionH), a.columnWidth, sectionH)
 	}
 	if w := a.panelViewWidth(); w > 0 {
 		panel = a.panelView(w, sectionH)
@@ -3553,13 +3502,16 @@ func (a *App) View() tea.View {
 		// Compact: the main pane IS the screen. Nothing sits beside it, so a
 		// view that lays out wider than the terminal keeps its own layout
 		// (unchanged from before the shell) rather than being cut here.
+		b.WriteString(mainHeader)
+		b.WriteString("\n")
 		b.WriteString(mainView)
 	} else {
 		// Multi-region: every pane is clipped to its cells, because
 		// JoinHorizontal places blocks side by side and does NOT clip — one
 		// over-wide view would push the panel off the line.
+		mainPane := mainHeader + "\n" + fitRegion(mainView, a.mainWidth(), mainH)
 		parts := make([]string, 0, 4)
-		for _, part := range []string{rail, column, fitRegion(mainView, a.mainWidth(), sectionH), panel} {
+		for _, part := range []string{rail, column, mainPane, panel} {
 			if part != "" {
 				parts = append(parts, part)
 			}
@@ -3573,7 +3525,7 @@ func (a *App) View() tea.View {
 
 	// Render toast notifications overlay (positioned above status bar)
 	if a.notifications != nil && a.notifications.HasActive() {
-		notifView := a.notifications.View(a.width - a.cols.Rail - a.sidebarWidth - a.panelViewWidth())
+		notifView := a.notifications.View(a.width - a.cols.Rail - a.columnWidth - a.panelViewWidth())
 		if notifView != "" {
 			b.WriteString("\n")
 			b.WriteString(notifView)
@@ -3640,83 +3592,154 @@ func (a *App) renderModalOverlay() string {
 	return ""
 }
 
+// mainHeaderHeight is the height of the main pane's header block: one title
+// row on the surface fill plus its full-width bottom rule (C4).
+const mainHeaderHeight = 2
+
+// sectionLabelForView returns the lowercase shell label for a view, matching
+// the rail row label where the rail has one.
+func sectionLabelForView(v ViewType) string {
+	switch v {
+	case ViewChat:
+		return "sessions"
+	case ViewPlans:
+		return "plans"
+	case ViewTasks:
+		return "tasks"
+	case ViewAgents:
+		return "agents"
+	case ViewOverwatch:
+		return "overwatch"
+	case ViewQueue:
+		return "queue"
+	case ViewMemory:
+		return "memory"
+	case ViewSearch:
+		return "search"
+	case ViewActivity:
+		return "activity"
+	case ViewKanban:
+		return "kanban"
+	default:
+		return "chat"
+	}
+}
+
+// headerSessionText returns the session name and description the header
+// line carries (both fields, keeping the old bar's content). The literal
+// "default" name is hidden, exactly as before.
+func (a *App) headerSessionText() (name, desc string) {
+	if a.currentSession != nil && a.currentSession.Name != "" && a.currentSession.Name != "default" {
+		name = a.currentSession.Name
+	}
+	if a.currentSession != nil && a.currentSession.Description != "" {
+		desc = a.currentSession.Description
+	}
+	return name, desc
+}
+
+// renderHeader draws the top header line on the surface fill (C4/R7): the
+// brand in primary, the section crumb and session name, and the right-hand
+// chips (connection green, changes warn, acp amber). It never paints the
+// primary background banner the old HeaderBar did.
 func (a *App) renderHeader() string {
-	// Check if header is disabled
 	if !a.clientConfig.Rendering.ShowHeader {
 		return ""
 	}
 
-	// Ensure we have a valid width
 	width := a.width
 	if width < 20 {
 		width = 80 // fallback
 	}
 
-	// Session name - hide "default"
-	sessionName := ""
-	if a.currentSession != nil && a.currentSession.Name != "" && a.currentSession.Name != "default" {
-		sessionName = a.currentSession.Name
-	}
+	base := a.styles.HeaderLine
+	sep := base.Foreground(ColorMuted).Render(" / ")
+	brand := base.Bold(true).Foreground(ColorPrimary).Render("meept")
+	section := base.Bold(true).Render(sectionLabelForView(a.currentView))
 
-	// Session description (always show if present)
-	desc := ""
-	if a.currentSession != nil && a.currentSession.Description != "" {
-		desc = a.currentSession.Description
-	}
-
-	// Build header content
-	var content string
-	filterName := ""
-	if a.currentView == ViewSessions && a.sessions != nil {
-		filterName = a.sessions.ActiveCollectionFilterName()
-	}
-	switch {
-	case filterName != "":
-		// C5: while the sessions feed is filtered to a collection, name the
-		// filter (not the active session, which may not be a member).
-		content = "collection: " + filterName
-	case sessionName != "" && desc != "":
-		// Both name and description
-		maxDescWidth := width - len(sessionName) - 5
-		if maxDescWidth > 10 && ansi.StringWidth(desc) > maxDescWidth {
-			desc = ansi.Truncate(desc, maxDescWidth-3, "...")
+	name, desc := a.headerSessionText()
+	session := name
+	if desc != "" {
+		if session != "" {
+			session += " │ " + desc
+		} else {
+			session = desc
 		}
-		content = sessionName + " │ " + desc
-	case sessionName != "":
-		// Just session name
-		content = sessionName
-	case desc != "":
-		// Just description (for "default" session)
-		if len(desc) > width-2 {
-			desc = desc[:width-5] + "..."
-		}
-		content = desc
-	default:
-		// Nothing to show
-		content = "meept"
 	}
 
-	// Pad content to fill width
-	if len(content) < width {
-		content += strings.Repeat(" ", width-len(content))
-	} else if len(content) > width {
-		content = content[:width]
+	// Right-side chips: connection, pending changes, live acp sessions.
+	connLabel, connColor := "○ offline", ColorError
+	if a.rpc != nil && a.rpc.IsConnected() {
+		connLabel, connColor = "● connected", ColorSuccess
+	}
+	conn := base.Foreground(connColor).Render(connLabel)
+	changes := base.Foreground(ColorMuted).Render(fmt.Sprintf("%d changes", a.pendingChangesCount))
+	if a.pendingChangesCount > 0 {
+		changes = base.Foreground(ColorWarning).Render(fmt.Sprintf("%d changes", a.pendingChangesCount))
+	}
+	acp := base.Foreground(ColorAccent).Render(fmt.Sprintf("acp %d", a.acpLive))
+	gap := base.Render("  ")
+	right := conn + gap + changes + gap + acp + base.Render(" ")
+
+	// Left side: brand / section [/ session]. The session crumb takes the
+	// remaining width and clips with an ellipsis when it cannot fit.
+	left := base.Render(" ") + brand + sep + section
+	sessionBudget := width - ansi.StringWidth(left) - ansi.StringWidth(right) - ansi.StringWidth(" / ")
+	if session != "" && sessionBudget >= 3 {
+		left += sep + base.Foreground(ColorMuted).Render(truncateCells(session, sessionBudget))
 	}
 
-	// Plan badges line (to be populated from session plan counts)
-	// plansLine := a.renderPlanBadges()
+	pad := max(width-ansi.StringWidth(left)-ansi.StringWidth(right), 0)
+	line := left + base.Render(strings.Repeat(" ", pad)) + right
+	if ansi.StringWidth(line) > width {
+		line = ansi.Truncate(line, width, "")
+	} else if w := ansi.StringWidth(line); w < width {
+		line += base.Render(strings.Repeat(" ", width-w))
+	}
+	return line
+}
 
-	// Orange background, black text - render to exact width
-	return a.styles.HeaderBar.
-		Width(width).
-		MaxWidth(width).
-		Render(content)
+// renderMainHeader renders the main pane's two-row header block: the title
+// row (session title + right key hint) on the surface fill, then a
+// full-width '─' rule in the border colour (C4).
+func (a *App) renderMainHeader(width int) string {
+	if width <= 0 {
+		return ""
+	}
+	base := a.styles.HeaderLine
+	hint := "thread: main"
+	if a.currentView != ViewChat {
+		hint = "keys: j k ⏎"
+	}
+
+	name, desc := a.headerSessionText()
+	title := name
+	if title == "" {
+		title = desc
+	}
+	if title == "" {
+		title = sectionLabelForView(a.currentView)
+	}
+
+	hintText := base.Foreground(ColorMuted).Render(hint)
+	titleBudget := max(width-ansi.StringWidth(hintText)-2, 1)
+	titleText := base.Bold(true).Render(truncateCells(title, titleBudget))
+
+	pad := max(width-ansi.StringWidth(base.Render(" "))-ansi.StringWidth(titleText)-ansi.StringWidth(hintText)-ansi.StringWidth(base.Render(" ")), 0)
+	row := base.Render(" ") + titleText + base.Render(strings.Repeat(" ", pad)) + hintText + base.Render(" ")
+	if ansi.StringWidth(row) > width {
+		row = ansi.Truncate(row, width, "")
+	} else if w := ansi.StringWidth(row); w < width {
+		row += base.Render(strings.Repeat(" ", width-w))
+	}
+	rule := a.styles.PanelRule.Render(strings.Repeat("─", width))
+	return row + "\n" + rule
 }
 
 // mainWidth is the width of the main pane: everything the rail, the session
 // column and the context panel do not take.
 func (a *App) mainWidth() int {
-	return max(a.width-a.cols.Rail-a.sidebarWidth-a.panelViewWidth(), 1)
+	return max(a.width-a.cols.Rail-a.columnWidth-a.panelViewWidth(), 1)
 }
 
 // fitRegion clips one shell region to its exact cells so a view that renders
@@ -3761,16 +3784,11 @@ func (a *App) sectionHeight() int {
 //
 // Degenerate zero-size resizes are ignored: bubbletea v2 always delivers an
 // initial WindowSizeMsg{0,0} (output without a TTY reports no size at all)
-// before the real terminal dimensions arrive. Acting on that first pass
-// hid the sidebar before ConnectSuccessMsg could run sidebar.Init, so the
-// event stream never started (no bus.subscribe) and ctrl+s steering was
-// dead for the whole session — the headless e2e tui-steer-01 seam.
+// before the real terminal dimensions arrive.
 func (a *App) calculateLayout() tea.Cmd {
 	if a.width <= 0 {
 		return nil
 	}
-
-	wasCompact := a.layoutMode == LayoutCompact
 
 	switch {
 	case a.width < shellRailMinWidth:
@@ -3779,26 +3797,6 @@ func (a *App) calculateLayout() tea.Cmd {
 		a.layoutMode = LayoutStandard
 	default:
 		a.layoutMode = LayoutWide
-	}
-
-	// Auto-hide sidebar in compact mode; restore it (and re-run Init) when
-	// the terminal grows back out of compact. The stop/re-arm is the point:
-	// sidebar.Init starts the event stream (bus.subscribe + poll loop), so a
-	// one-way hide left steering (ctrl+s) and progress delivery dead after
-	// any shrink/grow round-trip. The shrink half must Stop the stream for
-	// the same reason — EventStream.Stop is idempotent and Start re-arms it,
-	// so the grow half gets a FRESH subscription instead of discovering the
-	// still-running one and no-oping (bughunt M10).
-	if a.layoutMode == LayoutCompact {
-		if a.sidebar.IsVisible() {
-			a.sidebar.SetVisible(false)
-			a.sidebar.Cleanup()
-		}
-		return nil
-	}
-	if wasCompact && !a.sidebar.IsVisible() {
-		a.sidebar.SetVisible(true)
-		return a.sidebar.Init()
 	}
 	return nil
 }
@@ -4074,11 +4072,6 @@ func (a *App) getQuickActions() []string {
 		)
 	}
 
-	// Add sidebar toggle hint if sidebar is hidden
-	if !a.sidebar.IsVisible() {
-		actions = append(actions, a.styles.HelpKey.Render("^X y")+" "+a.styles.HelpValue.Render("sidebar"))
-	}
-
 	return actions
 }
 
@@ -4123,12 +4116,6 @@ func (a *App) renderError() string {
 				a.styles.Paragraph.Render(errMsg) + "\n\n" +
 				a.styles.Muted.Render("Make sure the meept daemon is running:\n  meept daemon start"),
 		)
-}
-
-// isPrintableKey returns true if the key message represents a printable character
-// that should trigger auto-focus to the text input.
-func isPrintableKey(msg tea.KeyPressMsg) bool {
-	return msg.Text != ""
 }
 
 // CopySuccessMsg indicates clipboard copy succeeded.

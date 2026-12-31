@@ -1,5 +1,3 @@
-//go:build tui_gate_pending
-
 package tui
 
 // TUI session column gate — plans/20261231-rail-shell-theme-parity/

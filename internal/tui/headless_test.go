@@ -267,7 +267,7 @@ func newHeadlessApp(t *testing.T, w, h int) *headlessProgram {
 	hp := newHeadlessAppSocket(t, stub.socketPath, w, h)
 	hp.stub = stub
 	// The program's own Init fires connectDaemon; on success it emits
-	// ConnectSuccessMsg (initCurrentView + sidebar + loadSession — all
+	// ConnectSuccessMsg (initCurrentView + event stream + loadSession — all
 	// served instantly by the stub). Do NOT send ConnectSuccessMsg here:
 	// App.Init already dispatched one, and a second concurrent loadSession
 	// races the first on sessionMgr (pre-existing product race the tests
@@ -315,11 +315,10 @@ func newHeadlessAppSocket(t *testing.T, socketPath string, w, h int) *headlessPr
 	app.queue = models.NewQueueModel(rpc)
 	app.memory = models.NewMemoryModel(rpc)
 	app.plans = models.NewPlansModel(rpc)
-	// Sidebar must ride the LIVE stub client too (06-planning/03): the
-	// placeholder points at a nonexistent socket, so the plan panel never
-	// received plan.list data and every sidebar surface read
-	// "disconnected". Mirror the sub-model re-wiring above.
-	app.sidebar = NewSidebarModel(rpc, nil, app.styles, app.clientConfig.Rendering.SidebarAnimation)
+	// Event stream must ride the LIVE stub client too (06-planning/03):
+	// the placeholder points at a nonexistent socket, so polls never
+	// returned anything. Mirror the sub-model re-wiring above.
+	app.eventStream = NewEventStream(rpc, nil)
 	// The review modal also holds the client; re-wire it to the live stub
 	// client like every sub-model above (createTestApp built it against the
 	// dead placeholder client before the swap).

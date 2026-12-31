@@ -135,14 +135,11 @@ type SessionsKeys struct {
 // CommandPaletteKeys defines keys for command palette actions.
 type CommandPaletteKeys struct {
 	ViewChat      string `json:"view_chat"`      // Switch to chat view (default: "c")
-	ViewSessions  string `json:"view_sessions"`  // Switch to sessions view (default: "s")
 	ViewTasks     string `json:"view_tasks"`     // Switch to tasks view (default: "t")
 	ViewQueue     string `json:"view_queue"`     // Switch to queue view (default: "q")
 	ViewMemory    string `json:"view_memory"`    // Switch to memory view (default: "m")
 	ViewPlans     string `json:"view_plans"`     // Switch to plans view (default: "l"; "p" was vacated for projects, TUI-C2)
 	ViewAgents    string `json:"view_agents"`    // Switch to agents/employees view (default: "e")
-	Sidebar       string `json:"sidebar"`        // Toggle sidebar (default: "y")
-	Sessions      string `json:"sessions"`       // Open session picker (default: "shift+s")
 	NewSession    string `json:"new_session"`    // Create new session (default: "n")
 	RenameSession string `json:"rename_session"` // Rename current session (default: "r")
 	Projects      string `json:"projects"`       // Open projects dialog (default: "p"; took "p" from plans, TUI-C2)
@@ -211,12 +208,11 @@ func DefaultClientConfig() *ClientConfig {
 			CommandPalette: CommandPaletteKeys{
 				// TUI-C2 section order + owner remap: plans moved from
 				// "p" to "l" so projects could take "p", and overwatch
-				// takes the "o" projects vacated. The seven rail actions
-				// hold seven distinct letters that collide with none of
+				// takes the "o" projects vacated. The six rail actions
+				// hold six distinct letters that collide with none of
 				// memory "m", search "/", activity "a", kanban "b",
-				// sidebar "y", new "n", rename "r" or memory review "v".
+				// new "n", rename "r" or memory review "v".
 				ViewChat:      "c",
-				ViewSessions:  "s",
 				ViewTasks:     "t",
 				ViewQueue:     "q",
 				ViewMemory:    "m",
@@ -224,8 +220,6 @@ func DefaultClientConfig() *ClientConfig {
 				ViewAgents:    "e",
 				ViewOverwatch: "o",
 				ViewSearch:    "/",
-				Sidebar:       "y",
-				Sessions:      "S",
 				NewSession:    "n",
 				RenameSession: "r",
 				Projects:      "p",

@@ -4,11 +4,11 @@
 // the hermetic harness daemon — the five top operator flows from
 // docs/workflows/tui-e2e-plan.md Phase 2 / plan leaf 02:
 //
-//	tui-palette-01        open palette (ctrl+x), execute a command, assert
-//	                      the RPC-driven effect (session list populates the
-//	                      picker) and the view change
-//	tui-session-switch-01 two sessions exist; switch via the picker keys;
-//	                      assert the switch effect + transcript reload
+//	tui-palette-01        open palette (ctrl+x), execute a surviving command,
+//	                      assert the RPC-driven effect (plan.list_by_session
+//	                      populates the plans view) and the view change
+//	tui-session-switch-01 two sessions exist; switch via the fuzzy-finder
+//	                      picker; assert the switch effect + transcript reload
 //	tui-agent-tab-01      agents view renders at a fixed size (the
 //	                      zero-width-viewport regression class, in situ)
 //	tui-quota-01          quota surfaces as the wait indicator, not an error
@@ -51,38 +51,62 @@ import (
 func settleAsync() { time.Sleep(250 * time.Millisecond) }
 
 // TestPaletteFlowOpensExecutesAndIssuesRPC covers tui-palette-01: ctrl+x
-// opens the palette; the sessions action key executes the command and the
-// sessions-view fetch (the RPC the command issues) populates the picker
-// with the seeded sessions — the effect is observable only if the RPC
-// round-tripped.
+// opens the palette; the plans action key executes a surviving palette
+// command and the plans-view fetch (plan.list_by_session — the RPC the
+// command issues) renders the seeded session's plan — the effect is
+// observable only if the RPC round-tripped. The retired sessions action
+// no longer exists (rail-shell R8: the full-screen sessions view is gone,
+// `s` is unbound), so the flow rides the plans section instead.
 func TestPaletteFlowOpensExecutesAndIssuesRPC(t *testing.T) {
 	stack := harness.Start(t)
-	_ = stack.CreateSession(t, "palette-alpha", stack.MeeptHome)
+	sessionID := stack.CreateSession(t, "palette-alpha", stack.MeeptHome)
 
-	hp := startTUIAgainst(t, stack)
+	// Seed a plan linked to the session through the real RPC surface. The
+	// plans view fetches with plan.list_by_session scoped to the loaded
+	// session, so the rendered row can only come from the daemon store.
+	const planTitle = "quartzplume deployment plan"
+	const titleFragment = "quartzplume"
+	created := harness.DialRPC(t, stack.SocketPath).CallResult("plan.create", map[string]any{
+		"title":       planTitle,
+		"description": "e2e tui-palette-01 fixture plan",
+		"session_id":  sessionID,
+	})
+	if id, _ := created["id"].(string); id == "" {
+		t.Fatalf("plan.create returned no id: %v", created)
+	}
+
+	hp := startTUIAgainst(t, stack, WithTargetSession(sessionID))
+	settleAsync()
+	if got := hp.app.ActiveSessionID(); got != sessionID {
+		t.Fatalf("target session not loaded: got %q want %q", got, sessionID)
+	}
 	hp.sendKey("ctrl+x")
 	hp.settle()
 	if got := hp.app.ActiveModal(); got != tui.ModalCommandPalette {
 		t.Fatalf("palette did not open on ctrl+x: activeModal=%v", got)
 	}
 
-	hp.sendKey("s") // palette action: switch to sessions view
-	settleAsync()
+	hp.sendKey("l") // palette action: plans view (surviving default "l" binding)
+	settleAsync()   // plans.Init -> plan.list_by_session RPC round-trip
 	app := hp.finish()
 
-	if app.ActiveView() != tui.ViewSessions {
-		t.Errorf("currentView = %v after palette action, want sessions view", app.ActiveView())
+	if app.ActiveView() != tui.ViewPlans {
+		t.Errorf("currentView = %v after palette action, want plans view", app.ActiveView())
 	}
 	if app.ActiveModal() != tui.ModalNone {
 		t.Errorf("palette still open after action: activeModal=%v", app.ActiveModal())
 	}
-	// The command's RPC effect: the sessions view fetched and rendered
-	// the daemon-side sessions (the seeded description comes from the
-	// session.list round-trip the palette action triggered).
+	// The command's RPC effect: the plans view fetched the session-scoped
+	// plan list from the daemon and rendered the seeded row plus its header
+	// count (the zero-width-viewport regression renders no rows at all).
 	view := app.View().Content
-	if !strings.Contains(view, "palette-alpha") {
-		t.Errorf("sessions view does not show the seeded session after the palette "+
-			"command executed (session.list RPC effect missing):\n%s", view)
+	if !strings.Contains(view, titleFragment) {
+		t.Errorf("plans view does not show the seeded plan after the palette "+
+			"command executed (plan.list_by_session RPC effect missing):\n%s", view)
+	}
+	if !strings.Contains(view, "(1/1)") {
+		t.Errorf("plans view header count missing (1/1) — the session-scoped plan "+
+			"fetch did not populate the model:\n%s", view)
 	}
 }
 
@@ -135,8 +159,10 @@ func TestSessionSwitchReloadsTranscript(t *testing.T) {
 	}
 
 	// Create B now and bump its activity with a real chat turn. The
-	// sessions view sorts by last activity (newest first), so the picker
-	// must land with B as row 0 — the row Enter switches to.
+	// daemon-side session.list ordering sorts by last activity (newest
+	// first) — the order the sessions model and the session column use —
+	// so the recency stamp below proves B is the newest row the picker
+	// sees.
 	idB := stack.CreateSession(t, "switch-beta", stack.MeeptHome)
 	stack.Fake.SetPostToolText("activity bump turn")
 	stack.Fake.SetClassifierOutput(`{"intent":"chat","confidence":0.95,"reasoning":"tui-flows bump pin"}`)
@@ -165,26 +191,30 @@ func TestSessionSwitchReloadsTranscript(t *testing.T) {
 		t.Fatalf("sub-second recency broken: B's stamp %q is not strictly later than A's %q", stampB, stampA)
 	}
 
-	// Sessions tab via palette, then Enter = the picker's documented
-	// switch flow (enter: switch) on row 0 = B.
-	hp.sendKey("ctrl+x")
+	// Switch through the surviving picker: ctrl+p opens the fuzzy finder
+	// (ModalFuzzyFinder), whose FetchSessions cmd issues session.list. The
+	// filtered item text is the session name, so typing B's name narrows
+	// the list to B alone and Enter selects it — the App binds the picked
+	// session (currentSession = B) and re-targets the chat model
+	// (chat.SetSession(B) reloads the transcript). The retired sessions
+	// view's picker no longer exists (rail-shell R8), and the session
+	// column only selects visually (`HandleClick` moves the highlight, it
+	// owns no switch), so the fuzzy finder is the surviving switch path.
+	hp.sendKey("ctrl+p")
 	hp.settle()
-	hp.sendKey("s")
-	// The sessions view fetches session.list via an async RPC, and Enter
-	// on a not-yet-populated table is a SILENT no-op (selectedSession()
-	// returns nil — internal/tui/models/sessions.go). The old fixed
-	// 8x250ms settle ladder then one Enter therefore only worked while
-	// the ladder happened to outlast the fetch; under CI runner load it
-	// intermittently did not, leaving the switch un-fired. No bound on
-	// the ladder can promise that, so the wait is poll-until-converged:
-	// each cycle retries Enter, uses the settle barrier (Send blocks
-	// until the loop receives it, so every earlier message is handled),
-	// and reads the accessors mid-poll — the same discipline the
-	// pre-switch ActiveSessionID check above uses. Retrying Enter is
-	// safe: before the fetch lands it is a no-op, and with the ordering
-	// guard above every populated-table Enter targets B, so the loop
-	// breaks on the first cycle that observes the switch. The 30s bound
-	// is a failure detector, not a timing assumption.
+	hp.typeText("switch-beta")
+	hp.settle()
+	// The fuzzy finder fetches session.list via an async RPC, and Enter
+	// with an empty result list is a silent no-op (HandleKey's getFilteredItems
+	// is empty -> no "select"). No fixed ladder can promise the fetch has
+	// landed, so the wait is poll-until-converged: each cycle retries
+	// Enter, uses the settle barrier (Send blocks until the loop receives
+	// it, so every earlier message is handled), and reads the accessor
+	// mid-poll — the same discipline the pre-switch ActiveSessionID check
+	// above uses. Retrying Enter is safe: before the fetch lands it is a
+	// no-op, and with the query pinned to B every populated Enter targets
+	// B, so the loop breaks on the first cycle that observes the switch.
+	// The 30s bound is a failure detector, not a timing assumption.
 	switched := false
 	for i := 0; i < 60 && !switched; i++ {
 		hp.sendKey("enter")
@@ -206,10 +236,13 @@ func TestSessionSwitchReloadsTranscript(t *testing.T) {
 	app := hp.finish()
 	gotSession := app.ActiveSessionID()
 	if gotSession != idB {
-		t.Errorf("active session after picker switch = %q, want %q (row 0 = newest)", gotSession, idB)
+		t.Errorf("active session after picker switch = %q, want %q (picked row)", gotSession, idB)
 	}
 	if got := app.ChatSessionID(); got != idB {
 		t.Errorf("chat model session after switch = %q, want %q (transcript reload)", got, idB)
+	}
+	if app.ActiveModal() != tui.ModalNone {
+		t.Errorf("picker modal still open after selection: activeModal=%v", app.ActiveModal())
 	}
 }
 
@@ -414,25 +447,31 @@ func TestAgentTabRendersTableRows(t *testing.T) {
 			"truncation form) with the whole fleet on screen:\n%s", marker, tall)
 	}
 
-	// Absence in a DIFFERENT view: the sessions view renders neither the
-	// agents sub-view tabs nor the employees panel columns. The help lines
-	// are NOT usable discriminators here — the sessions view ends with
-	// "r: refresh | enter: details" too — so the markers are the panel's
-	// own sub-view tabs and column titles.
-	sessionsApp := openViewWithKey(t, stack, "s") // palette action: sessions
-	sessionsView := sessionsApp.View().Content
+	// Absence in a DIFFERENT view: the chat view (with its session column)
+	// renders neither the agents sub-view tabs nor the employees panel
+	// columns. The help lines are NOT usable discriminators here — the
+	// chat shell ends with its own help/status line — so the markers are
+	// the panel's own sub-view tabs and column titles. The positive probe
+	// (the session column header "sessions") proves the chat view actually
+	// rendered, so the absence check cannot pass on an empty render.
+	chatApp := openViewWithKey(t, stack, "c") // palette action: chat view (surviving "c")
+	chatView := chatApp.View().Content
+	if !strings.Contains(chatView, "sessions") {
+		t.Fatalf("chat view does not render the session column header — the "+
+			"absence check below would pass vacuously:\n%s", chatView)
+	}
 	for _, foreign := range []string{
 		"1: list | 2: approvals | 3: audit", // agents sub-view help line
 		"last run",                          // agents column title
 		"findings",                          // agents column title
 	} {
-		if strings.Contains(sessionsView, foreign) {
-			t.Fatalf("the sessions view renders the agents-panel marker %q — the "+
-				"agents markers are not agents-view-specific:\n%s", foreign, sessionsView)
+		if strings.Contains(chatView, foreign) {
+			t.Fatalf("the chat view renders the agents-panel marker %q — the "+
+				"agents markers are not agents-view-specific:\n%s", foreign, chatView)
 		}
 	}
 
-	// Leg 2: a COMPACT viewport (width < 80 -> LayoutCompact, sidebar
+	// Leg 2: a COMPACT viewport (width < 80 -> LayoutCompact, shell chrome
 	// hidden) still renders the header and the row — the panel sizes its
 	// table on both axes and must not fall off a size cliff. At 40
 	// columns the id column's fitted width is 6 (FitWidthsMin over a
@@ -526,8 +565,9 @@ func containsAnyForm(view, marker string) bool {
 	return false
 }
 
-// openViewWithKey boots the TUI, runs one palette action key, and returns
-// the finished model. Used for the absence leg: another view, same driver.
+// openViewWithKey boots the TUI, runs one surviving palette action key,
+// and returns the finished model. Used for the absence leg: another view,
+// same driver.
 func openViewWithKey(t *testing.T, stack *harness.Stack, key string) *tui.App {
 	t.Helper()
 	hp := startTUIAgainst(t, stack)
@@ -605,15 +645,15 @@ func TestDeterministicRepeat(t *testing.T) {
 		app := hp.finish()
 		return app.View().Content
 	}
-	// Diff through normalizeView (#232): the rendered view embeds the
-	// sidebar's daemon uptime counter (and wall clocks), so two
+	// Diff through normalizeView (#232): the rendered view embeds volatile
+	// substrings (status uptime/clock shapes and the sandbox path), so two
 	// structurally identical runs diverge on timing alone. The freeze
 	// covers ONLY volatile substrings — normalize_view_test.go pins
 	// that real content diffs still fail the comparison.
-	// Second pass (rail-shell, 2026-12-20): the sidebar box's height
-	// depends on volatile content width (the uptime value's character
-	// count can wrap one extra row inside the 23-col box), so two
-	// identical runs can differ by a whole padded/border row and shift
+	// Second pass (rail-shell, 2026-12-20): the old sidebar box's height
+	// depended on volatile content width (the uptime value's character
+	// count could wrap one extra row inside the 23-col box), so two
+	// identical runs could differ by a whole padded/border row and shift
 	// the layout. The loose comparison strips ANSI, drops every line
 	// with no alphanumeric content (padding rows, pure box borders), and
 	// collapses whitespace — a real content diff (words, numbers) still

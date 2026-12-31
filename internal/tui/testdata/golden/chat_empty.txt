@@ -1,8 +1,8 @@
- meept
+ meept / sessions                                 ● connected  0 changes  acp 0
+ sessions                                                          thread: main
+────────────────────────────────────────────────────────────────────────────────
 ╭────────────────────────────────────────────────────────────────────────────╮
 │  welcome to meept! type a message to begin.                                │
-│                                                                            │
-│                                                                            │
 │                                                                            │
 │                                                                            │
 │                                                                            │

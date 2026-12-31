@@ -117,58 +117,6 @@ func TestGoldenChatLoadedOneAssistant(t *testing.T) {
 	assertGolden(t, "chat_loaded", captureView(t, app))
 }
 
-// Golden rationale (2026-12-28, fix-leaf-B): the sessions view now
-// auto-fetches session.lineage when a selection opens (session-fidelity
-// C-E4) instead of only on key `t`, so the detail pane carries the
-// `children: 0` summary row. The stub answers the fetch with an empty
-// lineage; the golden was regenerated from the real render.
-func TestGoldenSessionsView(t *testing.T) {
-	app := retryWithFreshApp(t, "alpha session", func(t *testing.T) *App {
-		hp := newHeadlessAppSessions(t, goldenWidth, goldenHeight)
-		switchView(t, hp, "s")
-		settleAsync()
-		return hp.finish(goldenWidth, goldenHeight)
-	})
-	assertGolden(t, "sessions_view", captureView(t, app))
-}
-
-// newHeadlessAppSessions is the sessions-golden world: the stub RPC server
-// serves two sessions whose timestamps are FROZEN (not derived from
-// time.Now()), so the rendered "mmm dd HH:MM" cells are stable forever and
-// the month/day never needs normalizing to pass.
-//
-// The freeze is what makes the month a real assertion: with a
-// time.Now()-derived stamp the fixture would roll over at a month boundary
-// and the old month+day normalizer (`\b(Jan|…|Dec) \d{1,2}\b`) hid the diff,
-// making a wrong-month render indistinguishable from a right one (bughunt
-// M8). monthDayRe still normalizes the month NAME for any future
-// wall-clock fixture, but no shipped fixture depends on it.
-//
-// 2023-03-14 09:26 UTC is deliberately far in the past so
-// formatRelativeTime keeps taking the absolute-date branch
-// (">= 30d"), which is the stable branch by construction.
-const goldenSessionStamp = "2023-03-14T09:26:53Z"
-
-func newHeadlessAppSessions(t *testing.T, w, h int) *headlessProgram {
-	t.Helper()
-	hp := newHeadlessApp(t, w, h)
-	old := goldenSessionStamp
-	sessions := []types.Session{
-		{ID: "sess-alpha", Name: "alpha", Description: "alpha session", Origin: "tui", CreatedAt: old, LastActivity: old},
-		{ID: "sess-beta", Name: "beta", Description: "beta session", Origin: "cli", CreatedAt: old, LastActivity: old},
-	}
-	raw, err := json.Marshal(map[string]any{"sessions": sessions})
-	if err != nil {
-		t.Fatalf("marshal sessions: %v", err)
-	}
-	hp.stub.setResult("session.list", json.RawMessage(raw))
-	hp.stub.setResult("session.lineage", map[string]any{
-		"ancestors": []any{},
-		"children":  []any{},
-	})
-	return hp
-}
-
 func TestGoldenTasksView(t *testing.T) {
 	// The pre-flight probe used to look for the task name ("write the gold"),
 	// but the name column is now sized to the container (M9) so a 27-char
@@ -256,9 +204,9 @@ func TestGoldenStatusBar(t *testing.T) {
 // same scripted state twice must produce byte-identical normalized
 // output (no wall-clock or map-iteration leakage into View()).
 func TestGoldenDeterministicRepeat(t *testing.T) {
-	app := retryWithFreshApp(t, "alpha session", func(t *testing.T) *App {
-		hp := newHeadlessAppSessions(t, goldenWidth, goldenHeight)
-		switchView(t, hp, "s")
+	app := retryWithFreshApp(t, "2/2", func(t *testing.T) *App {
+		hp := newHeadlessAppTasks(t, goldenWidth, goldenHeight)
+		switchView(t, hp, "t")
 		settleAsync()
 		return hp.finish(goldenWidth, goldenHeight)
 	})

@@ -10,8 +10,8 @@
 │      gruvbox                            │
 │  > * meept                              │
 │      meept-clean                        │
-│      midnight                           │
-│  (3 more below)                         │
+│      meept-lite                         │
+│  (4 more below)                         │
 │                                         │
 │  [enter select | esc cancel]            │
 ╰─────────────────────────────────────────╯

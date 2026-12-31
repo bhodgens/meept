@@ -35,7 +35,6 @@ import (
 // ViewType constants in app.go.
 var viewNames = map[ViewType]string{
 	ViewChat:      "chat",
-	ViewSessions:  "sessions",
 	ViewTasks:     "tasks",
 	ViewQueue:     "queue",
 	ViewMemory:    "memory",

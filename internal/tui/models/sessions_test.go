@@ -3,7 +3,6 @@ package models
 import (
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -284,12 +283,12 @@ func TestSessionsModel_UpdateSessionsTable_DimsArchivedRows(t *testing.T) {
 		{ID: "archived", Name: "archived", Description: "archived row", LastActivity: "2026-06-29T11:00:00Z", Archived: true},
 	}
 	m := newSessionsModelWithSessions(rpc, sessions)
-	view := m.View()
+	rowText := treeRowText(m)
 
 	// Archived rows should contain ANSI escape codes from archivedRowStyle
 	// and the "(archived)" prefix marker.
-	if !contains(view, "(archived)") {
-		t.Error("expected '(archived)' marker in rendered view")
+	if !contains(rowText, "(archived)") {
+		t.Error("expected '(archived)' marker in the session tree rows")
 	}
 }
 
@@ -417,79 +416,9 @@ func TestSessionsModel_RefreshSameSelectionSkipsPlansRefetch(t *testing.T) {
 	}
 }
 
-// L15 pin: the sessions help text advertises the sessions-scoped search,
-// not the stale "global search" label.
-func TestSessionsModel_HelpSearchLabel(t *testing.T) {
-	rpc := &mockSessionsRPC{connected: true}
-	m := newSessionsModelWithSessions(rpc, []types.Session{
-		{ID: "s1", Name: "one", LastActivity: "2026-06-29T10:00:00Z"},
-	})
-	m.Update(tea.KeyPressMsg{Code: '?', Text: "?"})
-	out := m.View()
-	if contains(out, "global search") {
-		t.Errorf("help still says 'global search'\n%s", out)
-	}
-	if !contains(out, "search sessions") {
-		t.Errorf("help missing the sessions-scoped search label\n%s", out)
-	}
-}
-
-// TestSessionsModel_DesignationBadgeLowercase pins the lowercase-UI rule for
-// the designation priority badge (bughunt 2026-11-19, L15-adjacent): an
-// urgent/high priority renders "[urgent]"/"[high]", never the strings.ToUpper
-// form "[URGENT]"/"[HIGH]". The badge text is contiguous even though lipgloss
-// wraps it in ANSI color codes.
-func TestSessionsModel_DesignationBadgeLowercase(t *testing.T) {
-	rpc := &mockSessionsRPC{connected: true}
-	m := NewSessionsModel(rpc)
-
-	for _, priority := range []string{"urgent", "high"} {
-		sess := &types.Session{
-			ID:   "s-" + priority,
-			Name: "designated session",
-			Designation: &types.SessionDesignation{
-				Status:   "requires_approval",
-				Priority: priority,
-			},
-		}
-		badge := m.getDesignationBadge(sess)
-		want := "[" + priority + "]"
-		if !contains(badge, want) {
-			t.Errorf("priority %q: badge missing lowercase %q; got %q", priority, want, badge)
-		}
-		upper := "[" + strings.ToUpper(priority) + "]"
-		if contains(badge, upper) {
-			t.Errorf("priority %q: badge still renders uppercase %q (lowercase-UI rule violated); got %q", priority, upper, badge)
-		}
-	}
-
-	// Non-urgent priorities carry no priority badge at all. (Check the
-	// bracketed priority tokens, not a bare "[": ANSI escapes contain one.)
-	normal := &types.Session{
-		ID:   "s-normal",
-		Name: "normal session",
-		Designation: &types.SessionDesignation{
-			Status:   "waiting_human",
-			Priority: "normal",
-		},
-	}
-	if badge := m.getDesignationBadge(normal); contains(badge, "[normal]") || contains(badge, "[NORMAL]") {
-		t.Errorf("normal priority should render no priority badge; got %q", badge)
-	}
-}
-
 // --- session-origin-views leaf 04: origin filter + group modes ---
 
 func pressKey(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
-
-func containsAll(s string, subs ...string) bool {
-	for _, sub := range subs {
-		if !strings.Contains(s, sub) {
-			return false
-		}
-	}
-	return true
-}
 
 // C4 default: the sessions tab's initial origin filter is HUMAN and the
 // first fetch sends origin_any ["tui","cli","gui"].
@@ -566,8 +495,8 @@ func TestSessionsModel_OriginFilter_CycleOrderAndParams(t *testing.T) {
 				}
 			}
 		}
-		if !strings.Contains(m.View(), "filter: "+s.wantLabel) {
-			t.Errorf("step %d: status line missing %q", i, "filter: "+s.wantLabel)
+		if filterLabels[m.originFilterMode] != s.wantLabel {
+			t.Errorf("step %d: filter label = %q, want %q", i, filterLabels[m.originFilterMode], s.wantLabel)
 		}
 	}
 }
@@ -609,35 +538,6 @@ func TestSessionsModel_OriginFilter_OtherComplementClientSide(t *testing.T) {
 	for _, s := range m.sessions {
 		if !want[s.ID] {
 			t.Errorf("other-mode kept %q (origin %q), want only mcp/telegram/daemon/''", s.ID, s.Origin)
-		}
-	}
-}
-
-// C4: the status/header line reports both filter and group mode, lowercase.
-func TestSessionsModel_GroupMode_HeaderReadout(t *testing.T) {
-	rpc := &mockSessionsRPC{connected: true}
-	m := newSessionsModelWithSessions(rpc, []types.Session{
-		{ID: "s1", Name: "one", Origin: "tui", EmployeeID: "companion", Agents: []string{"coder"}},
-	})
-	if !containsAll(m.View(), "filter: human", "group: project") {
-		t.Errorf("default header readout missing filter/group: %q", m.View())
-	}
-	m.Update(pressKey('g')) // -> employee
-	if !containsAll(m.View(), "group: employee") {
-		t.Errorf("header missing 'group: employee' after g")
-	}
-	m.Update(pressKey('g')) // -> agent
-	if !containsAll(m.View(), "group: agent") {
-		t.Errorf("header missing 'group: agent' after second g")
-	}
-	m.Update(pressKey('g')) // wraps -> project
-	if !containsAll(m.View(), "group: project") {
-		t.Errorf("header missing 'group: project' after wrap")
-	}
-	// lowercase UI rule: no uppercase in the mode readouts
-	for _, banned := range []string{"Filter:", "Group:", "HUMAN", "PROJECT"} {
-		if strings.Contains(m.View(), banned) {
-			t.Errorf("header renders %q (must be lowercase)", banned)
 		}
 	}
 }
@@ -692,10 +592,6 @@ func TestSessionsModel_DetailKey_OpensModalAndFetches(t *testing.T) {
 	if _, ok := extractMsg[SessionLineageUpdateMsg](msgs); !ok {
 		t.Errorf("'i' did not fetch lineage (msgs: %#v)", msgs)
 	}
-	if view := m.View(); !strings.Contains(view, "session:") {
-		t.Errorf("detail modal not rendered after 'i':\n%s", view)
-	}
-
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.showingDetail {
 		t.Error("Escape did not close the session detail modal")

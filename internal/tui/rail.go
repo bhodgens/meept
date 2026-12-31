@@ -7,15 +7,16 @@ import (
 )
 
 // Section rail (TUI-C1): the leftmost 4-cell column, one row per section in
-// the shared GUI order (chat, sessions, plans, tasks, agents, overwatch,
-// queue). Each row is "<marker><key> <glyph>"; the marker column carries the
-// active-section bar, so the four cells read as one vertical rail.
+// the shared GUI order (chat, plans, tasks, agents, overwatch, queue). The
+// chat row carries the "sessions" label (C5: the separate sessions section
+// is retired). Each row is "<marker><key> <glyph>"; the marker column carries
+// the active-section bar, so the four cells read as one vertical rail.
 //
 // Keys are NEVER literals: every row renders the keybinding the client config
 // resolves for that action, so a custom binding moves the rail with it.
 
 // viewNone marks a rail section whose view does not exist yet. The row still
-// renders (the rail is a fixed seven rows) but stays muted and inert.
+// renders (the rail is a fixed six rows) but stays muted and inert.
 const viewNone ViewType = -1
 
 // railActiveMarker is the left marker cell of the current section.
@@ -30,8 +31,8 @@ type railSection struct {
 	View   ViewType // the view the row opens; viewNone when unwired
 }
 
-// railSections returns the seven rail sections in shared contract order. All
-// seven keys come from clientConfig.Keybindings.CommandPalette; an unbound
+// railSections returns the six rail sections in shared contract order. All
+// six keys come from clientConfig.Keybindings.CommandPalette; an unbound
 // action yields an empty key and an inert row.
 func railSections(cfg *ClientConfig) []railSection {
 	var cp CommandPaletteKeys
@@ -39,8 +40,7 @@ func railSections(cfg *ClientConfig) []railSection {
 		cp = cfg.Keybindings.CommandPalette
 	}
 	return []railSection{
-		{Action: "view_chat", Key: cp.ViewChat, Label: "chat", Glyph: "●", View: ViewChat},
-		{Action: "view_sessions", Key: cp.ViewSessions, Label: "sessions", Glyph: "▤", View: ViewSessions},
+		{Action: "view_chat", Key: cp.ViewChat, Label: "sessions", Glyph: "●", View: ViewChat},
 		{Action: "view_plans", Key: cp.ViewPlans, Label: "plans", Glyph: "◇", View: ViewPlans},
 		{Action: "view_tasks", Key: cp.ViewTasks, Label: "tasks", Glyph: "✓", View: ViewTasks},
 		{Action: "view_agents", Key: cp.ViewAgents, Label: "agents", Glyph: "✦", View: ViewAgents},
@@ -49,7 +49,7 @@ func railSections(cfg *ClientConfig) []railSection {
 	}
 }
 
-// railView renders the rail at width x height. Rows past the seventh are
+// railView renders the rail at width x height. Rows past the sixth are
 // blank cells so the column keeps its width beside a taller main pane.
 func (a *App) railView(width, height int) string {
 	sections := railSections(a.clientConfig)
@@ -65,10 +65,13 @@ func (a *App) railView(width, height int) string {
 			marker = railActiveMarker
 			style = a.styles.RailActive
 		}
+		// The rail row is drawn on the surface fill across its full width
+		// (C4: rail = surface; the surface fill, not a rule, is what
+		// separates the rail from the background-coloured column).
 		lines = append(lines, style.Render(fitCells(marker+key+" "+s.Glyph, width)))
 	}
 	for len(lines) < height {
-		lines = append(lines, strings.Repeat(" ", width))
+		lines = append(lines, a.styles.RailInactive.Render(strings.Repeat(" ", width)))
 	}
 	return strings.Join(lines, "\n")
 }

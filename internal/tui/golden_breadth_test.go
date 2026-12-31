@@ -7,9 +7,8 @@ import (
 	"github.com/bhodgens/meept/internal/tui/types"
 )
 
-// Phase 3 breadth goldens (leaf 03): queue, memory, plans, search views,
-// plus the goldens-only surfaces (sidebar, vim, viz, prompts stay manual
-// per the leaf — sidebar gets a golden since it's a pure render).
+// Phase 3 breadth goldens (leaf 03): queue, memory, plans, search views.
+// The old sidebar golden is gone (plans/20261231-rail-shell-theme-parity).
 
 func TestGoldenQueueView(t *testing.T) {
 	hp := newHeadlessAppQueue(t, goldenWidth, goldenHeight)
@@ -38,32 +37,14 @@ func TestGoldenPlansView(t *testing.T) {
 
 func TestGoldenSearchView(t *testing.T) {
 	hp := newHeadlessApp(t, goldenWidth, goldenHeight)
-	// Search view: sessions view 'f' opens it (OpenSearchViewMsg) — the
-	// real key flow.
-	switchView(t, hp, "s")
-	hp.send(keyPress('f', 0))
+	// Search view: the palette's search row (key "/") switches to it.
+	switchView(t, hp, "/")
 	settleAsync()
 	app := hp.finish(goldenWidth, goldenHeight)
 	if app.ActiveView() != ViewSearch {
-		t.Fatalf("search view did not open via sessions 'f': view=%v", app.ActiveView())
+		t.Fatalf("search view did not open via palette '/': view=%v", app.ActiveView())
 	}
 	assertGolden(t, "search_view", captureView(t, app))
-}
-
-func TestGoldenSidebar(t *testing.T) {
-	// Goldens-only surface: capture the sidebar panel's own render (the
-	// full view mixes in the chat transcript, whose welcome bubble races
-	// the load — see golden_views_test.go chat_loaded).
-	//
-	// TUI-C1: the session column only exists at 90+ columns (it is the
-	// left-hand column of the rail shell), so this golden is captured at the
-	// STANDARD breakpoint instead of the 80x24 compact default — at 80 the
-	// column has no width and its render would be empty.
-	const sidebarWidth, sidebarHeight = 96, 30
-	hp := newHeadlessApp(t, sidebarWidth, sidebarHeight)
-	settleAsync()
-	app := hp.finish(sidebarWidth, sidebarHeight)
-	assertGolden(t, "sidebar", app.sidebar.View())
 }
 
 // --- shell region composition (TUI-C1) -----------------------------------
