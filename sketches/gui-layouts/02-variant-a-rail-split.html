@@ -6,9 +6,9 @@
 <title>meept gui — variant a · rail + split</title>
 <style>
 :root{
-  --bg:#0B0B0C; --sur:#141519; --sur2:#1D1F25; --sur3:#262A32; --bd:#2F333D;
-  --tx:#E8E9EC; --muted:#9AA1AE; --p:#FF6600; --pb:#FF8800; --pd:#CC5500;
-  --ok:#00D9A0; --warn:#FFC44D; --err:#FF4D72; --info:#59A6FF;
+  --bg:#000000; --sur:#0E0E10; --sur2:#16161A; --sur3:#212126; --bd:#2C2C31;
+  --tx:#E0E0E0; --muted:#8A8F98; --p:#FF6600; --pb:#FF8800; --pd:#CC5500;
+  --ok:#00FFAA; --warn:#FFCC00; --err:#FF3366; --info:#FFAA33;
   --mono:ui-monospace,"SF Mono",Menlo,monospace;
   --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   --ctx:288px; --drawer:340px; --rail:68px;
@@ -92,7 +92,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
   background:rgba(255,102,0,.12)}
 
 .rowitem{display:flex;gap:9px;padding:9px 12px;width:100%;text-align:left;
-  border-bottom:1px solid #1A1C22;align-items:flex-start}
+  border-bottom:1px solid #212126;align-items:flex-start}
 .rowitem:hover{background:var(--sur)}
 .rowitem[aria-current="true"]{background:var(--sur2);box-shadow:inset 3px 0 0 var(--p)}
 .rowitem .dotcol{width:8px;flex:0 0 8px;padding-top:6px}
@@ -215,7 +215,7 @@ details.trace pre{font:11.5px/1.6 var(--mono);margin:0;padding:0 12px 12px;
   font:12px/1.45 var(--mono)}
 .dcard .kv .k{color:var(--muted)}
 .change{display:flex;gap:8px;align-items:flex-start;padding:8px 0;
-  border-top:1px solid #1A1C22;font-size:12.5px}
+  border-top:1px solid #212126;font-size:12.5px}
 .change:first-of-type{border-top:0}
 .change .f{font:11px/1.4 var(--mono);color:var(--tx);flex:1;min-width:0;
   overflow-wrap:anywhere}
