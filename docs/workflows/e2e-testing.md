@@ -157,8 +157,19 @@ The **affected-suite sweep** is no longer part of pre-commit. It runs at
 two enforcement sites:
 
 - `pre-push-e2e` (push boundary) with `MEEPT_E2E_SCOPE=full` FORCED, and
-- CI's `make e2e-fast` (ci.yml job `e2e-fast`, required `ci-success`
-  member).
+- CI: on `pull_request` the `e2e-fast` job selects only the affected suites
+  (`scripts/e2e-affected-packages.py`, which reuses `--list` and maps suite
+  names to Go package import paths; 5% canary sample added). On push to
+  `main` and `merge_group` the job runs the full 6-shard tier. A selector
+  failure leaves no packages file and the shard recipe falls back to the
+  full `go list -tags e2e ./e2e/...` universe (fail-open). Pass the
+  selection to the recipe directly with `E2E_PACKAGES_FILE=<file>`.
+
+The unit-test tier (`go-test`, job id `go-test`) uses the same shape with
+its own selector: `scripts/go-affected.py` maps the PR diff through the
+static Go import graph (`go list -deps -json ./...`) to the affected tested
+packages, and `GO_TEST_PACKAGES_FILE=<file>` feeds the shard recipe. Local
+inner loop: `make test-affected`.
 
 Want the sweep back at commit time anyway? Opt in per invocation:
 

@@ -29,6 +29,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # merge_group: the merge queue runs the FULL suite (the affected-package
+  # selection below is pull_request-only). This is sfci-style audit mode:
+  # any failure the PR selection would have skipped surfaces here before the
+  # merge lands. Inert until the branch protection enables a merge queue.
+  merge_group:
 
 # Cancel in-progress runs for the same branch when a new commit is pushed.
 concurrency:
@@ -193,6 +198,12 @@ jobs:
       - name: Run shard partition self-test
         run: bash scripts/ci-shard-selftest.sh
 
+      - name: Run affected-package selector self-test
+        # Offline unit tests for scripts/go-affected.py (pure Python, no go
+        # toolchain): direct/imported/test-import selection, ignore list,
+        # fail-open on unknown paths, deterministic canary sampling.
+        run: python3 scripts/go-affected-selftest.py
+
       - name: Run workflow contract self-test
         run: python3 scripts/ci-contract-selftest.py
 
@@ -257,6 +268,12 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Merge-base with the PR base is required by the affected-package
+          # selector (scripts/go-affected.py). Blobless keeps the full-history
+          # fetch cheap.
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -270,10 +287,34 @@ jobs:
       - name: Install cgo build deps (alsa headers for the oto audio driver)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
 
+      - name: Select affected Go packages (pull_request only)
+        # PR: map the diff through the static import graph
+        # (scripts/go-affected.py) into a package list the shard recipe
+        # partitions. Push to main and merge_group write no file, so the
+        # shard recipe runs the full `go list ./...` universe. Any selector
+        # failure deletes the file, which is also the full-universe fallback
+        # (fail-open by construction).
+        if: github.event_name == 'pull_request'
+        env:
+          MEEPT_GO_AFFECTED_CANARY: "0.05"
+        run: |
+          set -o pipefail
+          base=$(git merge-base "origin/${{ github.base_ref }}" HEAD)
+          echo "selection diff base: $base"
+          if git diff --name-only "$base...HEAD" | python3 scripts/go-affected.py --canary-rate "$MEEPT_GO_AFFECTED_CANARY" --seed "${{ github.run_id }}" > "$RUNNER_TEMP/meept-go-pkgs.txt"; then
+            n=$(wc -l < "$RUNNER_TEMP/meept-go-pkgs.txt" | tr -d ' ')
+            echo "go-affected selected $n package(s) for this PR (canary rate $MEEPT_GO_AFFECTED_CANARY)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            rm -f "$RUNNER_TEMP/meept-go-pkgs.txt"
+            echo "go-affected selector failed; shard step falls back to the full suite (fail-open)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: "go test -short (sharded: shard ${{ matrix.shard }}/4)"
         # -p 2 = canonical package-parallelism bound (Makefile
         # TEST_PACKAGE_PARALLELISM via $(GO_TEST_PACKAGE_FLAGS)); pinned
         # inside the make go-test-shard recipe.
+        env:
+          GO_TEST_PACKAGES_FILE: ${{ runner.temp }}/meept-go-pkgs.txt
         run: make go-test-shard CI_SHARD_TOTAL=4 CI_SHARD_INDEX=${{ matrix.shard }}
 
       - name: go test (toolprov_gate wiring pins)
@@ -311,6 +352,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Merge-base with the PR base is required by the affected e2e
+          # selector (scripts/e2e-affected-packages.py). Blobless keeps the
+          # full-history fetch cheap.
+          fetch-depth: 0
           filter: blob:none
 
       - name: Set up Go
@@ -325,11 +370,32 @@ jobs:
       - name: Install cgo build deps (alsa headers for the oto audio driver)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
 
+      - name: Select affected e2e suites (pull_request only)
+        # Reuses scripts/e2e-affected.sh --list (e2e/manifest.json path_map)
+        # and maps the suite names to Go package import paths. Push to main
+        # and merge_group write no file -> full 6-shard tier (fail-open).
+        if: github.event_name == 'pull_request'
+        env:
+          MEEPT_E2E_AFFECTED_CANARY: "0.05"
+        run: |
+          set -o pipefail
+          base=$(git merge-base "origin/${{ github.base_ref }}" HEAD)
+          echo "selection diff base: $base"
+          if git diff --name-only "$base...HEAD" | python3 scripts/e2e-affected-packages.py --canary-rate "$MEEPT_E2E_AFFECTED_CANARY" --seed "${{ github.run_id }}" > "$RUNNER_TEMP/meept-e2e-pkgs.txt"; then
+            n=$(wc -l < "$RUNNER_TEMP/meept-e2e-pkgs.txt" | tr -d ' ')
+            echo "e2e affected selection: $n suite(s) for this PR (canary rate $MEEPT_E2E_AFFECTED_CANARY)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            rm -f "$RUNNER_TEMP/meept-e2e-pkgs.txt"
+            echo "e2e selector failed; shard step falls back to the full tier (fail-open)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: "Run hermetic e2e suites (sharded: shard ${{ matrix.shard }}/6)"
         # e2e-clean-tmp runs inside the target as a prerequisite; the shard
         # target pins -count=1 and -p 2 (canonical package-parallelism bound).
         # Any red suite fails this leg via go test's exit code, and the job
         # is a required member of ci-success below.
+        env:
+          E2E_PACKAGES_FILE: ${{ runner.temp }}/meept-e2e-pkgs.txt
         run: make e2e-fast-shard CI_SHARD_TOTAL=6 CI_SHARD_INDEX=${{ matrix.shard }}
 
   # ─── deadcode reachability ratchet (unwired-code gate) ────────────────

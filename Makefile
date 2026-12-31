@@ -1907,14 +1907,53 @@ e2e-fast: e2e-clean-tmp
 # CI shard targets (scripts/ci-shard.py; docs/plans/20261230-ci-immediate-wins).
 # CI_SHARD_TOTAL=0 (default) makes ci-shard.py exit 2 - inert unless the
 # caller passes a shard count. The unsharded local targets above are unchanged.
-.PHONY: e2e-fast-shard go-test-shard go-test-race-shard
+.PHONY: e2e-fast-shard go-test-shard go-test-race-shard test-affected
+# PR affected-selection file seams (scripts/go-affected.py,
+# scripts/e2e-affected-packages.py): when GO_TEST_PACKAGES_FILE /
+# E2E_PACKAGES_FILE is set AND the file exists, the shard partitions THAT
+# newline-separated package list instead of the full `go list` universe. An
+# EMPTY file is a valid "nothing affected" selection (the shard exits 0
+# without running go test). Unset variable or missing file (selector failed,
+# or a push to main) falls back to the full universe - fail-open by
+# construction. ci-shard.py exit 4 (empty shard after partitioning) is a
+# no-op success, not a failure.
 e2e-fast-shard: e2e-clean-tmp
-	@pkgs=$$(go list -tags e2e ./e2e/... | python3 scripts/ci-shard.py select --total $(CI_SHARD_TOTAL) --index $(CI_SHARD_INDEX) --weights $(CI_SHARD_WEIGHTS) --packages -) && \
-	[ -n "$$pkgs" ] && go test -tags e2e -count=1 -p 2 $$pkgs
+	@src="$(E2E_PACKAGES_FILE)"; \
+	if [ -n "$$src" ] && [ -f "$$src" ]; then :; else \
+		src="$${TMPDIR:-/tmp}/meept-e2e-pkgs-$$$$.txt"; \
+		go list -tags e2e ./e2e/... > "$$src" || exit $$?; \
+	fi; \
+	rc=0; \
+	pkgs=$$(python3 scripts/ci-shard.py select --total $(CI_SHARD_TOTAL) --index $(CI_SHARD_INDEX) --weights $(CI_SHARD_WEIGHTS) --packages "$$src") || rc=$$?; \
+	if [ "$$rc" -eq 4 ]; then \
+		echo "e2e-fast-shard: shard $(CI_SHARD_INDEX)/$(CI_SHARD_TOTAL) has no selected suites"; \
+		exit 0; \
+	fi; \
+	if [ "$$rc" -ne 0 ]; then exit "$$rc"; fi; \
+	go test -tags e2e -count=1 -p 2 $$pkgs
 
 go-test-shard:
-	@pkgs=$$(go list ./... | python3 scripts/ci-shard.py select --total $(CI_SHARD_TOTAL) --index $(CI_SHARD_INDEX) --weights $(CI_SHARD_WEIGHTS) --packages -) && \
-	[ -n "$$pkgs" ] && go test -short -count=1 $(GO_TEST_PACKAGE_FLAGS) $$pkgs
+	@src="$(GO_TEST_PACKAGES_FILE)"; \
+	if [ -n "$$src" ] && [ -f "$$src" ]; then :; else \
+		src="$${TMPDIR:-/tmp}/meept-go-pkgs-$$$$.txt"; \
+		go list ./... > "$$src" || exit $$?; \
+	fi; \
+	rc=0; \
+	pkgs=$$(python3 scripts/ci-shard.py select --total $(CI_SHARD_TOTAL) --index $(CI_SHARD_INDEX) --weights $(CI_SHARD_WEIGHTS) --packages "$$src") || rc=$$?; \
+	if [ "$$rc" -eq 4 ]; then \
+		echo "go-test-shard: shard $(CI_SHARD_INDEX)/$(CI_SHARD_TOTAL) has no selected packages"; \
+		exit 0; \
+	fi; \
+	if [ "$$rc" -ne 0 ]; then exit "$$rc"; fi; \
+	go test -short -count=1 $(GO_TEST_PACKAGE_FLAGS) $$pkgs
+
+# Local PR-style inner loop: run only the Go packages the WORKING diff can
+# affect (scripts/go-affected.py --from-diff). CI uses the same selector on
+# pull_request and stays on the full universe for pushes to main.
+test-affected:
+	@pkgs=$$(python3 scripts/go-affected.py --from-diff | tr '\n' ' '); \
+	if [ -z "$$pkgs" ]; then echo "test-affected: no Go package affected by the working diff"; exit 0; fi; \
+	go test -short -count=1 $(GO_TEST_PACKAGE_FLAGS) $$pkgs
 
 go-test-race-shard:
 	@pkgs=$$(go list $(RACE_PACKAGE_PATTERNS) | python3 scripts/ci-shard.py select --total $(CI_SHARD_TOTAL) --index $(CI_SHARD_INDEX) --weights $(CI_SHARD_WEIGHTS) --packages -) && \
