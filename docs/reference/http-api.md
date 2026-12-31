@@ -38,6 +38,79 @@ curl -H "Authorization: Bearer YOUR_API_KEY" http://localhost:8081/api/v1/chat
 | GET | `/health` | Health check |
 | GET | `/api/v1/health` | Health check (versioned) |
 
+### Capabilities
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/capabilities` | Per-tool availability for the GUI tools directory. No request body and no query parameters: the answer is the daemon's own live state. |
+
+The daemon owns this answer (`internal/comm/http/capabilities.go`,
+`handleCapabilities`). One row per GUI directory tool id, in directory order
+(`memory`, `search`, `reflection`, `prompts`, `calendar`, `skills`, `metrics`,
+`voice`, `users`, `kanban` — `kToolEntries` in
+`ui/flutter_ui/lib/features/home/tools_dropdown.dart`; a Go test parses that
+file and fails when the served id set and the directory drift):
+
+```json
+{"capabilities": [
+  {"id": "memory", "state": "ready", "reason": "memory service available",
+   "checked_at": "2026-12-30T20:49:07Z"},
+  {"id": "kanban", "state": "needs_config",
+   "reason": "kanban sidecar not reachable: dial tcp 127.0.0.1:8790: connect: connection refused",
+   "checked_at": "2026-12-30T20:49:07Z"},
+  {"id": "voice", "state": "ready",
+   "reason": "unknown: no capability probe",
+   "checked_at": "2026-12-30T20:49:07Z"}
+]}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `id` | GUI directory tool id |
+| `state` | `ready` \| `needs_config` \| `off` (below) |
+| `reason` | short machine-ish justification, rendered verbatim by the GUI |
+| `checked_at` | when the probe pass that produced the row ran — not the request time |
+
+The three states, and what each means:
+
+| State | Meaning |
+|-------|---------|
+| `ready` | A real check said the tool's dependencies answered — or there is nothing to ask (the honest-unknown case below). |
+| `needs_config` | A real check said a dependency is off or absent: the tool's service is not wired (the same nil guard its handler uses for its `503`), or `[kanban]` is switched off / its sidecar is unreachable. |
+| `off` | A real config flag disables the feature for this daemon. `multiuser.enabled = false` is the only `off` today (`users`). |
+
+Every state comes from a check the daemon can actually perform: service
+presence for `memory`, `search`, `reflection`, `prompts`, `skills`, `calendar`
+and `metrics`; `[kanban].enabled` / `[kanban].sidecar_enabled` plus a
+400 ms-bounded TCP dial of `[kanban].sidecar_bind` for `kanban`; and
+`multiuser.enabled` for `users`. `voice` has no daemon-side probe — the voice
+page talks to a local sidecar socket, not a daemon service — so it is served
+`ready` with `reason: "unknown: no capability probe"`: the surface says nobody
+checked instead of implying the feature works, and a state is never invented.
+An unreadable or unparseable main config degrades `users` and `kanban` to
+`ready` with `unknown: main config unreadable` for the same reason.
+
+Caching: the snapshot is cached for **5 s** (`capabilityCacheTTL`) and
+refreshed by **one probe pass at a time** (single-flight,
+`capabilitiesCached`), so a burst of GUI opens costs one pass and a 15 s poll
+costs one pass per tick. The pass is detached from the triggering request
+(`context.WithoutCancel`) and bounded at 3 s, so a client that hangs up
+mid-probe cannot cache a half-observed snapshot; `checked_at` stays the time
+the cached pass ran.
+
+The Flutter tools directory renders exactly these states
+(`ui/flutter_ui/lib/features/tools/tools_availability.dart`): `ready` /
+`needs config` / `off` per row plus the served reason, never a colour-only
+signal. The client's older local probes (calendar `503`, `[kanban]` flags +
+`listBoards`, `multiuser.enabled`) survive ONLY as a fallback for a daemon
+that predates this endpoint (HTTP 404), and the client state records which
+source produced the rendered answer.
+
+**Example:**
+```bash
+curl http://localhost:8081/api/v1/capabilities
+```
+
 ### Chat
 
 | Method | Path | Description |
@@ -855,6 +928,18 @@ Response: `{"events": [...], "count": N}`. Defaults to the last hour when `since
 | GET | `/api/v1/sessions/{id}/plans` | List plans for a session |
 | GET | `/api/v1/usage/rollup` | Per-plan token/cost rollup over `llm_calls` (2026-12-26 plans→projects overview redesign, leaf 01; query params: `project_id` (required, filters via the plan service), `days` (default 30, max 365)). Returns `{plans: [{plan_id, tokens, cost_usd, days: [{date, tokens, cost_usd}]}], totals: {tokens, cost_usd}, window: {from, to}, unattributed: {tokens, cost_usd, days[]}, warning?}` — `days` arrays are sparse (only days with activity) and always emitted; `unattributed` carries calls whose `task_id` matched no project plan AND whose `session_id` matched no plan `source_session` (session-fallback, 2026-12-26 follow-up: a task-less call whose session matches a plan's source session attributes to that plan, counted in `tokens`/`cost_usd` and labeled `via_session_tokens`/`via_session_cost_usd` - heuristic, not task-verified); `warning` is set only when metrics.db is unavailable and every bucket degrades to zero (HTTP 200 either way). Cost is the stored `cost_usd` sum, honestly 0.00 for uncosted providers |
 | GET | `/api/v1/usage/session/{id}` | Per-session token/cost usage over `llm_calls` (session-fidelity C-D4; query param: `days` default 30, max 365, non-numeric/out-of-range => 400). Returns `{session_id, totals: {calls, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_usd, estimated, provider_reported, unpriced}, by_model: [{model_id, provider, calls, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_usd, cost_status}]}` — provenance cost buckets split `cost_usd` by `cost_status` (estimated | provider_reported | unpriced) and sum to `cost_usd`; an unknown session answers 200 with zero totals and an empty `by_model` array |
+
+**Worktree binding fields.** A plan row carries `worktree_path` and
+`worktree_branch` (both `omitempty`, plan migration 8): the FIRST isolated
+`git worktree` the plan acquired when the per-phase provisioner (Contract D)
+started its first phase, and the base branch that worktree was created from —
+the project repo's HEAD branch at provision time (the worktree itself is
+detached at that commit). A multi-phase plan keeps the first acquisition as its
+plan-level binding; later phase worktrees are phase-scoped. Both keys are
+omitted on plans that never provisioned a worktree (serial mode, non-git
+project, provisioning failure) and on legacy rows. The GUI's drawer branches
+tab marks `worktree_branch` as `THIS PLAN` and falls back to the source
+session's recorded branch when the key is absent.
 
 **Example:**
 ```bash

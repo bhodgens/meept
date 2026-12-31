@@ -92,10 +92,15 @@ never by editing N.
 | internal/task        | task              | 1..30 (shared db between Store and StepStore) |
 | internal/metrics     | metrics           | 1..6             |
 | internal/llm/metrics | llm-metrics       | 1..2             |
-| internal/plan        | plan              | 1..3             |
+| internal/plan        | plan              | 1..8             |
 | internal/shadow      | shadow/training, shadow/examples, shadow/adapters | per-store |
 | internal/memory      | memory/<table>    | per-FTS-store    |
 
 The task database file is shared by two constructors (Store and
 StepStore); its migrations form ONE contiguous history so `user_version`
 stays a single per-file counter.
+
+The plan history reaches step 8: step 8 adds `worktree_path` and
+`worktree_branch` (the plan's worktree binding, see
+[plans](plans.md) and the plans section of
+[the HTTP API reference](../reference/http-api.md)).

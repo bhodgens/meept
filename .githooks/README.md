@@ -33,14 +33,14 @@ chmod +x .githooks/*
 
 ### pre-commit (Main Hook)
 
-Entry point that runs 23 checks. Since the gates-speedup change the chain
-dispatches INDEPENDENTLY: checks 1-15 and 17-23 run CONCURRENTLY (bash
+Entry point that runs 24 checks. Since the gates-speedup change the chain
+dispatches INDEPENDENTLY: checks 1-15 and 17-24 run CONCURRENTLY (bash
 background jobs, capped at `MEEPT_HOOKS_PARALLEL` slots, default 6), each
 writing its own output file, and every gate's full output is replayed in
-`[n/23]` numbered order after the join, so the transcript still reads like
+`[n/24]` numbered order after the join, so the transcript still reads like
 the old serial chain. Check 16 (`pre-commit-feature-docs`) is the only
 gate that can PROMPT the user (aider y/n) — it runs serially AFTER the
-parallel join with the real TTY. Check [0/23] (`pre-commit-worktreecfg`)
+parallel join with the real TTY. Check [0/24] (`pre-commit-worktreecfg`)
 stays the serial pre-flight. Any blocking gate failing => exit 1 (gates
 14/15 are report-only and never block). Escape hatches unchanged:
 `--no-verify`, and `MEEPT_PARALLEL_HOOKS=0` restores the old strictly
@@ -64,7 +64,7 @@ blobs via `git show :path` / the index and need no tree. If the snapshot
 cannot be built the dispatcher prints a loud WARN and falls back to
 working-tree mode — the mechanism itself never blocks a commit.
 
-The numbers below are the `[n/23]` labels `.githooks/pre-commit` prints:
+The numbers below are the `[n/24]` labels `.githooks/pre-commit` prints:
 
 | # | Hook | Purpose | Mode |
 |---|------|---------|------|
@@ -90,9 +90,11 @@ The numbers below are the `[n/23]` labels `.githooks/pre-commit` prints:
 | 20 | pre-commit-deadcode | Blocks NEW unwired functions (deadcode vs committed baseline; result-cached) | snapshot |
 | 21 | pre-commit-agents-check | AGENTS.md size, pointer, and package-table ratchet | parallel |
 | 22 | pre-commit-mcp-pin-check | Every `npx`/`uvx` command in `config/mcp_servers.json5` pins an exact version | parallel |
+| 23 | pre-commit-devbuild-install-pin | `make devbuild`'s voice install line stays pinned | parallel |
+| 24 | pre-commit-dart-deadcode | No orphaned public Dart widget/class (source scan; reviewed allowlist) | parallel |
 
 Steps 14 and 15 are reported but never block the commit. Steps 1-13,
-16-18, and 19-22 do.
+16-18, and 19-24 do.
 `pre-commit-staticcheck` is not in this list: it is standalone (run it directly,
 or via your editor) and additionally analyzes the tag-gated `magefiles` package
 with `-tags mage`.
@@ -126,8 +128,8 @@ the commit.
 the hook prints nothing and exits 0 — hooks run on every commit for every
 collaborator, and a machine without meept installed must never be bricked.
 
-It is deliberately kept out of the numbered `[n/23]` dispatch batch so the
-1-23 verdict replay and numbering stay intact, and it is safe to run
+It is deliberately kept out of the numbered `[n/24]` dispatch batch so the
+1-24 verdict replay and numbering stay intact, and it is safe to run
 directly:
 
 ```bash
@@ -521,6 +523,50 @@ Blocks commits that stage unformatted Dart files under `ui/flutter_ui/`.
 
 ---
 
+### Dart deadcode gate (pre-commit-dart-deadcode, entry 24)
+
+Blocks commits that leave an orphaned public Dart widget/class in
+`ui/flutter_ui`.
+
+**Why it exists:** three panels (`branches_panel.dart`, `changes_panel.dart`,
+`memory_review_panel.dart`) became fully unreferenced from `lib/` and nothing
+failed. The repo's deadcode gate (`pre-commit-deadcode`) is Go-only, and
+`dart analyze` does not report an unused public class — a public class is API
+surface, so the analyzer stays quiet.
+
+**Triggers on:** any staged path under `ui/flutter_ui/` (a widget is usually
+orphaned by *deleting* an import or a call site, not by editing the widget).
+`MEEPT_DART_DEADCODE_FULL_TREE=1` runs it with nothing staged (CI, manual).
+
+**Checks:** `ui/flutter_ui/test/qa/dart_deadcode_test.dart` — a source scan
+(no build, no codegen, no analyzer, ~3s) that walks `lib/**/*.dart`, parses
+public top-level `class`/`enum`/`mixin`/`extension`/`typedef` declarations,
+and fails when
+
+- nothing outside the declaring file names the symbol (word-boundary
+  identifier match over `lib/` + `test/`, comments and string literals
+  excluded), **and**
+- nothing in the tree imports the declaring file (so no code path can reach
+  it — the deleted-panels shape).
+
+Skipped: `lib/main.dart` (entry point), `*.g.dart` / `*.freezed.dart` /
+`*.mocks.dart` / `*.chopper.dart`, generated directories. Reviewed exemptions
+live in `ui/flutter_ui/test/qa/dart_deadcode_allowlist.txt` as
+`Symbol  # reason`; a reasonless line fails, and so does a stale entry (a
+symbol that became reachable again).
+
+**Requires:** flutter (on PATH). With something to check and no flutter
+binary the hook **FAILS** (exit 1) — same fail-closed policy as
+`pre-commit-dart-format`.
+
+**Escape hatch:** `MEEPT_SKIP_DART_DEADCODE=1` (loud warning, prints the
+bypass in the transcript) or `git commit --no-verify`.
+
+**See:** `make flutter-deadcode`, `.github/workflows/code-quality.yml`
+(`e2e-gui` job)
+
+---
+
 ### pre-commit-e2e
 
 Enforces the e2e testing policy on staged Go changes (the repo's
@@ -904,12 +950,17 @@ extract_feature_name() {
 3. Register in the main `pre-commit` chain. Hooks are NOT auto-discovered —
    `pre-commit` runs an explicit `ENTRIES` list (`idx|name|blocking|snapshot|label`)
    passed to `pre-commit-dispatch-lib`. Add one line to `ENTRIES` (e.g.
-   `23|pre-commit-new-hook|1|0|Checking new hook...`) and bump the `[n/23]`
-   denominator in `pre-commit` + `pre-commit-dispatch-lib`.
+   `25|pre-commit-new-hook|1|0|Checking new hook...`) and bump the `[n/24]`
+   denominator in `pre-commit` + `pre-commit-dispatch-lib`, plus the
+   `blocked at [1/24]` pin in `scripts/gates-speedup-selftest.sh`.
 4. Update this README
 
    `pre-commit-devbuild-install-pin` is registered as entry 23
    (`blocking=1`, `snapshot=0` — it reads the working-tree Makefile).
+   `pre-commit-dart-deadcode` is entry 24 (`blocking=1`, `snapshot=0`): it
+   runs `flutter test test/qa/dart_deadcode_test.dart` inside
+   `ui/flutter_ui` against the working tree, scoped by the staged path list —
+   see "Dart deadcode gate" in the Flutter section above.
 
 ---
 
