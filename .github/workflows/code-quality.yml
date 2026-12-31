@@ -36,6 +36,18 @@ jobs:
       - name: Install deadcode for the pre-commit chain
         run: go install golang.org/x/tools/cmd/deadcode@v0.52.0
 
+      # `.githooks/pre-commit` opens with an identity guard (gate [0/23]):
+      # `git var GIT_AUTHOR_IDENT` and `GIT_COMMITTER_IDENT` must both start
+      # with "Benjamin Hodgens <ben@hodgens.net>", or the hook exits 1 before
+      # running any gate. A fresh GitHub runner has no git identity at all
+      # (run 52925103184), so set the repo-owner identity locally for this
+      # checkout only, the same way the guard's own fix hint says. The hook
+      # stays untouched and keeps enforcing the guard on real git configs.
+      - name: Set CI-local git identity for the pre-commit identity guard
+        run: |
+          git config --local user.name "Benjamin Hodgens"
+          git config --local user.email "ben@hodgens.net"
+
       # The sub-hooks begin with `#!/usr/bin/env bash`, so they execute under
       # the runner's bash 5 (this used to fail at step [1/17] because
       # pre-commit-build/pre-commit-ascii/pre-commit-dart-format hard-coded
@@ -164,10 +176,30 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Cache the two analyzer binaries so the source build below (minutes
+      # of compile per run) is paid only on a cache miss. Same pattern as
+      # ci.yml's Go static-analysis tools cache; the key pins both versions,
+      # so a pin bump is a new key instead of a stale binary.
+      - name: Cache analyzer binaries (staticcheck, gosec)
+        uses: actions/cache@v4
+        with:
+          path: ~/go/bin
+          key: go-static-tools-${{ runner.os }}-staticcheck-2026.2.2-gosec-v2.31.0-v1
+
       - name: Install analyzers
         run: |
-          go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+          gobin="$(go env GOPATH)/bin"
+          # Reuse the cached binary only when its version matches the pin.
+          # staticcheck prints "staticcheck 2026.2.2 (0.8.2)"; gosec prints
+          # "Version: dev" for `go install`-built binaries (only goreleaser
+          # stamps it), so read gosec's module version from the embedded
+          # build info instead (same check as ci.yml).
+          if ! "$gobin/staticcheck" -version 2>/dev/null | grep -qE 'v?2026\.2\.2'; then
+            go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+          fi
+          if ! go version -m "$gobin/gosec" 2>/dev/null | grep -qE 'github\.com/securego/gosec/v2[[:space:]]+v2\.31\.0'; then
+            go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+          fi
 
       - name: Build mutexio analyzer
         run: go build -o bin/mutexio ./tools/analyzers/mutexio/
@@ -245,6 +277,15 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+
+      # Resolve Dart packages once for every Dart step below. `flutter
+      # analyze` runs with --no-pub (make flutter-analyze), so on a cold
+      # runner it failed with missing `package:flutter/material.dart` and a
+      # missing `package:flutter_lints/flutter.yaml` include from
+      # analysis_options.yaml (run 52925103184). `flutter test` also reads
+      # the resolved package config for both test tiers below.
+      - name: Resolve Flutter packages
+        run: cd ui/flutter_ui && flutter pub get
 
       # Analyzer gate (#529 / #538): warnings AND infos are failures, so a
       # lint regression cannot ride along with a green Dart test run.
