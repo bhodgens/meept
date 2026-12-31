@@ -110,8 +110,9 @@ func (o *Orchestrator) startPhase(ctx context.Context, taskID string, p *plan.Pl
 	//   - provisioner not wired (nil): silently skipped, no log spam.
 	//   - provisioner error: Warn and continue WITHOUT isolation — a
 	//     provisioning failure never fails the phase start.
-	//   - provisioner returns ("", nil): the provisioner decided no worktree is
-	//     needed (e.g. a plan that performs no file writes) — nothing cached.
+	//   - provisioner returns ("", ...): the provisioner decided no worktree is
+	//     needed (e.g. a plan that performs no file writes) — nothing cached,
+	//     nothing recorded.
 	// The whole invocation is panic-safe (same wrapper as onPhaseTransition
 	// below): a provisioner panic degrades to "no worktree", logged at Warn.
 	// Position: after the checkPhaseReady gate above and after the re-entrancy
@@ -127,16 +128,26 @@ func (o *Orchestrator) startPhase(ctx context.Context, taskID string, p *plan.Pl
 						"error", fmt.Sprintf("panic: %v", r))
 				}
 			}()
-			wt, err := provisioner(ctx, taskID, p.ID, p.Name)
+			wt, branch, err := provisioner(ctx, taskID, p.ID, p.Name)
 			switch {
 			case err != nil:
 				o.logger.Warn("phase worktree provisioning failed; phase continues without isolation",
 					"task_id", taskID, "phase", p.Name, "error", err)
 			case wt == "":
 				// Provisioner decided no worktree is needed (e.g. plan
-				// performs no file writes) — nothing to cache.
+				// performs no file writes) — nothing to cache or record.
 			default:
 				o.phaseWorktrees.Store(taskID+"\x00"+p.Name, wt)
+				// Persist the plan -> worktree/branch binding at the exact
+				// moment the plan acquires its worktree. Best-effort: a
+				// binding write failure must never fail the phase start
+				// (same posture as provisioning itself).
+				if o.planManager != nil {
+					if rerr := o.planManager.RecordWorktreeByTask(ctx, taskID, wt, branch); rerr != nil {
+						o.logger.Warn("record plan worktree binding failed; phase continues",
+							"task_id", taskID, "phase", p.Name, "worktree", wt, "error", rerr)
+					}
+				}
 			}
 		}()
 	}

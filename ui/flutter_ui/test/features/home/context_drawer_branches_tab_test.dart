@@ -89,12 +89,14 @@ Plan _draftPlan({
   required String title,
   required String session,
   String? projectId = 'proj-1',
+  String? worktreeBranch,
 }) => Plan(
   id: id,
   title: title,
   projectID: projectId,
   state: 'draft',
   sourceSession: session,
+  worktreeBranch: worktreeBranch,
   createdAt: DateTime(2026, 12, 20),
   updatedAt: DateTime(2026, 12, 21),
   phases: [_phase(id)],
@@ -144,6 +146,85 @@ Future<ProviderContainer> _pump(
 }
 
 void main() {
+  test('Plan decodes the worktree binding and tolerates its absence', () {
+    final bound = Plan.fromJson({
+      'id': 'p-bound',
+      'title': 'bound',
+      'state': 'draft',
+      'created_at': '2026-12-20T00:00:00Z',
+      'updated_at': '2026-12-20T00:00:00Z',
+      'worktree_path': '/state/phase-worktrees/task-x-build',
+      'worktree_branch': 'feat/planwt',
+    });
+    expect(bound.worktreePath, '/state/phase-worktrees/task-x-build');
+    expect(bound.worktreeBranch, 'feat/planwt');
+
+    final legacy = Plan.fromJson({
+      'id': 'p-legacy',
+      'title': 'legacy',
+      'state': 'draft',
+      'created_at': '2026-12-20T00:00:00Z',
+      'updated_at': '2026-12-20T00:00:00Z',
+    });
+    expect(legacy.worktreePath, isNull);
+    expect(legacy.worktreeBranch, isNull);
+  });
+
+  testWidgets('a plan\'s recorded worktree branch wins over the session '
+      'branch', (tester) async {
+    // The session recorded feat/branches, but the plan itself is bound to
+    // release/1.0 — the plan's own binding must win and no fallback line
+    // may render.
+    final client = _BranchClient(
+      branches: _branches(),
+      branchBySession: const {'sess-a': 'feat/branches'},
+    );
+    await _pump(
+      tester,
+      client: client,
+      plans: [
+        _draftPlan(
+          id: 'p-a',
+          title: 'Bound Plan',
+          session: 'sess-a',
+          worktreeBranch: 'release/1.0',
+        ),
+      ],
+      session: _session('sess-a'),
+    );
+
+    expect(find.byKey(branchPlanTagKey('release/1.0')), findsOneWidget);
+    expect(find.byKey(branchPlanTagKey('feat/branches')), findsNothing);
+    expect(find.text('THIS PLAN'), findsOneWidget);
+    expect(
+      find.textContaining("the plan's branch release/1.0 is marked THIS PLAN"),
+      findsOneWidget,
+    );
+    expect(find.text("shows the project's current branch"), findsNothing);
+  });
+
+  testWidgets('a plan with no binding and a branchless session still shows '
+      'the honest fallback line', (tester) async {
+    final client = _BranchClient(branches: _branches());
+    await _pump(
+      tester,
+      client: client,
+      plans: [
+        _draftPlan(
+          id: 'p-a',
+          title: 'Unbound Plan',
+          session: 'sess-a',
+          worktreeBranch: '   ',
+        ),
+      ],
+      session: _session('sess-a'),
+    );
+
+    // Blank binding is "none": never tagged, honest line renders.
+    expect(find.text('THIS PLAN'), findsNothing);
+    expect(find.text("shows the project's current branch"), findsOneWidget);
+  });
+
   testWidgets('rows render and the plan branch is tagged THIS PLAN', (
     tester,
   ) async {

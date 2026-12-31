@@ -59,8 +59,11 @@ type Orchestrator struct {
 	// phaseWorktreeProvisioner is the per-phase worktree provisioning hook
 	// (Contract D): invoked from startPhase when parallelPhases is true so
 	// concurrently-active phases sharing a project each get an isolated
-	// worktree. Wired by the daemon (leaf 04); nil by default.
-	phaseWorktreeProvisioner func(ctx context.Context, taskID, phaseID, phaseName string) (string, error)
+	// worktree. Wired by the daemon (leaf 04); nil by default. It returns
+	// the provisioned path and the project branch the worktree was created
+	// from ("" when the project repo is on a detached HEAD or the path was
+	// reused), which startPhase records on the owning plan.
+	phaseWorktreeProvisioner func(ctx context.Context, taskID, phaseID, phaseName string) (path, branch string, err error)
 
 	// phaseWorktrees caches provisioned worktree paths per phase
 	// (Contract D): key taskID+"\x00"+phaseName -> path. sync.Map — no
@@ -123,10 +126,12 @@ func (o *Orchestrator) SetPhaseTransitionHook(fn func(taskID, fromPhase, toPhase
 // (Contract D): when parallelPhases is enabled, startPhase invokes it for
 // each starting phase so concurrently-active phases can execute in isolated
 // worktrees. The returned path is cached per (taskID, phaseName) and served
-// by PhaseWorktree. Nil-guarded per CLAUDE.md setter convention; the
-// provisioner may return ("", nil) to signal "no worktree needed".
+// by PhaseWorktree; the returned branch is recorded on the owning plan
+// (plan.WorktreePath/WorktreeBranch) so the GUI can name the plan's branch.
+// Nil-guarded per CLAUDE.md setter convention; the provisioner may return
+// ("", "", nil) to signal "no worktree needed".
 func (o *Orchestrator) SetPhaseWorktreeProvisioner(
-	fn func(ctx context.Context, taskID, phaseID, phaseName string) (string, error)) {
+	fn func(ctx context.Context, taskID, phaseID, phaseName string) (path, branch string, err error)) {
 	if fn != nil {
 		o.phaseWorktreeProvisioner = fn
 	}

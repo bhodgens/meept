@@ -1336,6 +1336,13 @@ class Plan with _$Plan {
     // legacy rows ('no goal' is legacy-legal) — decodes to null.
     @JsonKey(name: 'goal_id') String? goalId,
     @JsonKey(name: 'revision_count') @Default(0) int revisionCount,
+    // Plan -> worktree/branch binding recorded at per-phase provisioning
+    // (internal/plan/plan.go WorktreePath/WorktreeBranch; the Go struct
+    // omits both when empty, so legacy daemons decode to null). The
+    // branches drawer prefers [worktreeBranch] to mark the plan's branch
+    // and falls back to the source session's recorded branch when null.
+    @JsonKey(name: 'worktree_path') String? worktreePath,
+    @JsonKey(name: 'worktree_branch') String? worktreeBranch,
     @Default([]) List<PlanPhase> phases,
   }) = _Plan;
 

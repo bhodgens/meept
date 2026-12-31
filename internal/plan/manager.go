@@ -218,6 +218,76 @@ func (m *PlanManager) SetPlanResultTopic(ctx context.Context, planID, topic stri
 	return nil
 }
 
+// SetPlanWorktree binds the plan to the isolated `git worktree` it acquired
+// when its first phase was provisioned (Contract D, the orchestrator's
+// startPhase provisioner seam). path is the provisioned directory; branch is
+// the project branch the worktree was created from (the worktree itself is
+// detached at that commit). A multi-phase plan keeps its FIRST acquisition as
+// the plan-level binding: later phase worktrees are phase-scoped and never
+// overwrite it. Best-effort by contract — the caller (the orchestrator) logs
+// a failed write and continues, because a binding write must never fail a
+// phase start.
+func (m *PlanManager) SetPlanWorktree(ctx context.Context, planID, path, branch string) error {
+	if planID == "" || path == "" {
+		return nil
+	}
+	if err := m.updatePlanColumns(ctx, planID, func(p *Plan) {
+		if p.WorktreePath != "" {
+			return // first acquisition wins
+		}
+		p.WorktreePath = path
+		p.WorktreeBranch = branch
+		p.UpdatedAt = time.Now().UTC()
+	}); err != nil {
+		return fmt.Errorf("set plan worktree: %w", err)
+	}
+	return nil
+}
+
+// RecordWorktreeByTask resolves the plan bound to taskID and records the
+// worktree binding on it. An unbound task (no Synthesize/RegisterTaskPlan
+// edge) is a silent no-op: non-plan tasks never provision a plan worktree,
+// and a race that drops the mapping must not turn into a phase failure.
+func (m *PlanManager) RecordWorktreeByTask(ctx context.Context, taskID, path, branch string) error {
+	m.mu.RLock()
+	planID := m.taskPlanMap[taskID]
+	m.mu.RUnlock()
+	if planID == "" {
+		return nil
+	}
+	return m.SetPlanWorktree(ctx, planID, path, branch)
+}
+
+// ClearPlanWorktree drops the plan's worktree/branch binding. Call it when the
+// bound worktree is actually removed, so the GUI stops advertising a branch
+// for a worktree that no longer exists. (Per-phase worktrees have no removal
+// path today; this is the persistence half a future removal sweep calls.)
+func (m *PlanManager) ClearPlanWorktree(ctx context.Context, planID string) error {
+	if planID == "" {
+		return nil
+	}
+	if err := m.updatePlanColumns(ctx, planID, func(p *Plan) {
+		p.WorktreePath = ""
+		p.WorktreeBranch = ""
+		p.UpdatedAt = time.Now().UTC()
+	}); err != nil {
+		return fmt.Errorf("clear plan worktree: %w", err)
+	}
+	return nil
+}
+
+// ClearWorktreeByTask is ClearPlanWorktree keyed by the task a removal path
+// holds. An unbound task is a silent no-op.
+func (m *PlanManager) ClearWorktreeByTask(ctx context.Context, taskID string) error {
+	m.mu.RLock()
+	planID := m.taskPlanMap[taskID]
+	m.mu.RUnlock()
+	if planID == "" {
+		return nil
+	}
+	return m.ClearPlanWorktree(ctx, planID)
+}
+
 // GetPlansForSession returns the plans linked to a session (read-through
 // to the store). Used by the dispatcher's quickplan Session execution
 // context block (quickplan-mode leaf 02).

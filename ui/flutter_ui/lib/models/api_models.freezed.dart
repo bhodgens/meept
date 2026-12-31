@@ -4359,6 +4359,10 @@ mixin _$Plan {
   String? get goalId => throw _privateConstructorUsedError;
   @JsonKey(name: 'revision_count')
   int get revisionCount => throw _privateConstructorUsedError;
+  @JsonKey(name: 'worktree_path')
+  String? get worktreePath => throw _privateConstructorUsedError;
+  @JsonKey(name: 'worktree_branch')
+  String? get worktreeBranch => throw _privateConstructorUsedError;
   List<PlanPhase> get phases => throw _privateConstructorUsedError;
 
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
@@ -4388,6 +4392,8 @@ abstract class $PlanCopyWith<$Res> {
     @JsonKey(name: 'source_session') String? sourceSession,
     @JsonKey(name: 'goal_id') String? goalId,
     @JsonKey(name: 'revision_count') int revisionCount,
+    @JsonKey(name: 'worktree_path') String? worktreePath,
+    @JsonKey(name: 'worktree_branch') String? worktreeBranch,
     List<PlanPhase> phases,
   });
 }
@@ -4421,6 +4427,8 @@ class _$PlanCopyWithImpl<$Res, $Val extends Plan>
     Object? sourceSession = freezed,
     Object? goalId = freezed,
     Object? revisionCount = null,
+    Object? worktreePath = freezed,
+    Object? worktreeBranch = freezed,
     Object? phases = null,
   }) {
     return _then(
@@ -4489,6 +4497,14 @@ class _$PlanCopyWithImpl<$Res, $Val extends Plan>
                 ? _value.revisionCount
                 : revisionCount // ignore: cast_nullable_to_non_nullable
                       as int,
+            worktreePath: freezed == worktreePath
+                ? _value.worktreePath
+                : worktreePath // ignore: cast_nullable_to_non_nullable
+                      as String?,
+            worktreeBranch: freezed == worktreeBranch
+                ? _value.worktreeBranch
+                : worktreeBranch // ignore: cast_nullable_to_non_nullable
+                      as String?,
             phases: null == phases
                 ? _value.phases
                 : phases // ignore: cast_nullable_to_non_nullable
@@ -4524,6 +4540,8 @@ abstract class _$$PlanImplCopyWith<$Res> implements $PlanCopyWith<$Res> {
     @JsonKey(name: 'source_session') String? sourceSession,
     @JsonKey(name: 'goal_id') String? goalId,
     @JsonKey(name: 'revision_count') int revisionCount,
+    @JsonKey(name: 'worktree_path') String? worktreePath,
+    @JsonKey(name: 'worktree_branch') String? worktreeBranch,
     List<PlanPhase> phases,
   });
 }
@@ -4554,6 +4572,8 @@ class __$$PlanImplCopyWithImpl<$Res>
     Object? sourceSession = freezed,
     Object? goalId = freezed,
     Object? revisionCount = null,
+    Object? worktreePath = freezed,
+    Object? worktreeBranch = freezed,
     Object? phases = null,
   }) {
     return _then(
@@ -4622,6 +4642,14 @@ class __$$PlanImplCopyWithImpl<$Res>
             ? _value.revisionCount
             : revisionCount // ignore: cast_nullable_to_non_nullable
                   as int,
+        worktreePath: freezed == worktreePath
+            ? _value.worktreePath
+            : worktreePath // ignore: cast_nullable_to_non_nullable
+                  as String?,
+        worktreeBranch: freezed == worktreeBranch
+            ? _value.worktreeBranch
+            : worktreeBranch // ignore: cast_nullable_to_non_nullable
+                  as String?,
         phases: null == phases
             ? _value._phases
             : phases // ignore: cast_nullable_to_non_nullable
@@ -4651,6 +4679,8 @@ class _$PlanImpl implements _Plan {
     @JsonKey(name: 'source_session') this.sourceSession,
     @JsonKey(name: 'goal_id') this.goalId,
     @JsonKey(name: 'revision_count') this.revisionCount = 0,
+    @JsonKey(name: 'worktree_path') this.worktreePath,
+    @JsonKey(name: 'worktree_branch') this.worktreeBranch,
     final List<PlanPhase> phases = const [],
   }) : _phases = phases;
 
@@ -4706,6 +4736,10 @@ class _$PlanImpl implements _Plan {
   @override
   @JsonKey(name: 'revision_count')
   final int revisionCount;
+  @JsonKey(name: 'worktree_path')
+  final String? worktreePath;
+  @JsonKey(name: 'worktree_branch')
+  final String? worktreeBranch;
   final List<PlanPhase> _phases;
   @override
   @JsonKey()
@@ -4717,7 +4751,7 @@ class _$PlanImpl implements _Plan {
 
   @override
   String toString() {
-    return 'Plan(id: $id, title: $title, description: $description, filePath: $filePath, projectID: $projectID, state: $state, createdAt: $createdAt, updatedAt: $updatedAt, approvedAt: $approvedAt, confirmedAt: $confirmedAt, approvedBy: $approvedBy, confirmedBy: $confirmedBy, taskID: $taskID, sourceSession: $sourceSession, goalId: $goalId, revisionCount: $revisionCount, phases: $phases)';
+    return 'Plan(id: $id, title: $title, description: $description, filePath: $filePath, projectID: $projectID, state: $state, createdAt: $createdAt, updatedAt: $updatedAt, approvedAt: $approvedAt, confirmedAt: $confirmedAt, approvedBy: $approvedBy, confirmedBy: $confirmedBy, taskID: $taskID, sourceSession: $sourceSession, goalId: $goalId, revisionCount: $revisionCount, worktreePath: $worktreePath, worktreeBranch: $worktreeBranch, phases: $phases)';
   }
 
   @override
@@ -4752,6 +4786,10 @@ class _$PlanImpl implements _Plan {
             (identical(other.goalId, goalId) || other.goalId == goalId) &&
             (identical(other.revisionCount, revisionCount) ||
                 other.revisionCount == revisionCount) &&
+            (identical(other.worktreePath, worktreePath) ||
+                other.worktreePath == worktreePath) &&
+            (identical(other.worktreeBranch, worktreeBranch) ||
+                other.worktreeBranch == worktreeBranch) &&
             const DeepCollectionEquality().equals(other._phases, _phases));
   }
 
@@ -4775,6 +4813,8 @@ class _$PlanImpl implements _Plan {
     sourceSession,
     goalId,
     revisionCount,
+    worktreePath,
+    worktreeBranch,
     const DeepCollectionEquality().hash(_phases),
   );
 
@@ -4808,6 +4848,8 @@ abstract class _Plan implements Plan {
     @JsonKey(name: 'source_session') final String? sourceSession,
     @JsonKey(name: 'goal_id') final String? goalId,
     @JsonKey(name: 'revision_count') final int revisionCount,
+    @JsonKey(name: 'worktree_path') final String? worktreePath,
+    @JsonKey(name: 'worktree_branch') final String? worktreeBranch,
     final List<PlanPhase> phases,
   }) = _$PlanImpl;
 
@@ -4860,6 +4902,12 @@ abstract class _Plan implements Plan {
   @override
   @JsonKey(name: 'revision_count')
   int get revisionCount;
+  @override
+  @JsonKey(name: 'worktree_path')
+  String? get worktreePath;
+  @override
+  @JsonKey(name: 'worktree_branch')
+  String? get worktreeBranch;
   @override
   List<PlanPhase> get phases;
   @override

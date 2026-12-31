@@ -19,10 +19,14 @@ import (
 type stubPlanStore struct {
 	mu     sync.Mutex
 	phases map[string][]*plan.PlanPhase // planID -> phases
+	plans  map[string]*plan.Plan        // planID -> last written plan
 }
 
 func newStubPlanStore() *stubPlanStore {
-	return &stubPlanStore{phases: make(map[string][]*plan.PlanPhase)}
+	return &stubPlanStore{
+		phases: make(map[string][]*plan.PlanPhase),
+		plans:  make(map[string]*plan.Plan),
+	}
 }
 
 // The synthesis-claim CAS (bughunt 2026-10-08) is part of PlanStore, so this
@@ -37,12 +41,30 @@ func (s *stubPlanStore) ReleasePlanSynthesis(_ context.Context, _ string) error 
 
 func (s *stubPlanStore) ParkPlanSynthesis(_ context.Context, _ string) error { return nil }
 
-func (s *stubPlanStore) CreatePlan(_ context.Context, p *plan.Plan) error { return nil }
+func (s *stubPlanStore) CreatePlan(_ context.Context, p *plan.Plan) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := *p
+	s.plans[p.ID] = &cp
+	return nil
+}
 func (s *stubPlanStore) GetPlan(_ context.Context, id string) (*plan.Plan, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.plans[id]; ok {
+		cp := *p
+		return &cp, nil
+	}
 	return &plan.Plan{ID: id}, nil
 }
-func (s *stubPlanStore) UpdatePlan(_ context.Context, _ *plan.Plan) error { return nil }
-func (s *stubPlanStore) DeletePlan(_ context.Context, _ string) error     { return nil }
+func (s *stubPlanStore) UpdatePlan(_ context.Context, p *plan.Plan) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := *p
+	s.plans[p.ID] = &cp
+	return nil
+}
+func (s *stubPlanStore) DeletePlan(_ context.Context, _ string) error { return nil }
 func (s *stubPlanStore) ListPlans(_ context.Context, _ string, _ int) ([]*plan.Plan, error) {
 	return nil, nil
 }

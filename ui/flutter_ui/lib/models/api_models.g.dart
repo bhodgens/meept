@@ -372,6 +372,8 @@ _$PlanImpl _$$PlanImplFromJson(Map<String, dynamic> json) => _$PlanImpl(
   sourceSession: json['source_session'] as String?,
   goalId: json['goal_id'] as String?,
   revisionCount: (json['revision_count'] as num?)?.toInt() ?? 0,
+  worktreePath: json['worktree_path'] as String?,
+  worktreeBranch: json['worktree_branch'] as String?,
   phases:
       (json['phases'] as List<dynamic>?)
           ?.map((e) => PlanPhase.fromJson(e as Map<String, dynamic>))
@@ -397,6 +399,8 @@ Map<String, dynamic> _$$PlanImplToJson(_$PlanImpl instance) =>
       'source_session': instance.sourceSession,
       'goal_id': instance.goalId,
       'revision_count': instance.revisionCount,
+      'worktree_path': instance.worktreePath,
+      'worktree_branch': instance.worktreeBranch,
       'phases': instance.phases,
     };
 

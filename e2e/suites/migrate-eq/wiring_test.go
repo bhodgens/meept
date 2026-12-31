@@ -183,6 +183,8 @@ func TestPlanStoreFreshVsLegacySchemaEqual(t *testing.T) {
 		`ALTER TABLE plans DROP COLUMN synthesis_attempts`,
 		`ALTER TABLE plans DROP COLUMN synthesis_lease_until`,
 		`ALTER TABLE plans DROP COLUMN goal_id`,
+		`ALTER TABLE plans DROP COLUMN worktree_path`,
+		`ALTER TABLE plans DROP COLUMN worktree_branch`,
 		`PRAGMA user_version = 0`,
 	} {
 		if _, err := legacyRaw.Exec(stmt); err != nil {

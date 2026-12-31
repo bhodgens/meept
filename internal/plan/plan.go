@@ -110,8 +110,23 @@ type Plan struct {
 	// (approve resumer) reads it back here so the resumed task carries the
 	// task→turn registry edge and the terminal relay reaches the ORIGINAL
 	// turn. Empty on legacy rows and non-chat lanes.
-	TurnID          string           `json:"turn_id,omitempty"`
-	RevisionCount   int              `json:"revision_count,omitempty"`
+	TurnID        string `json:"turn_id,omitempty"`
+	RevisionCount int    `json:"revision_count,omitempty"`
+	// WorktreePath/WorktreeBranch bind the plan to the isolated `git
+	// worktree` it acquired when its first phase was provisioned
+	// (Contract D, internal/agent/orchestrator_phases.go startPhase).
+	// WorktreePath is the FIRST provisioned phase worktree — a multi-phase
+	// plan keeps the first acquisition as its plan-level binding; later
+	// phase worktrees are phase-scoped. WorktreeBranch is the branch that
+	// worktree was created from (the project repo's HEAD branch at
+	// provision time; the worktree itself is detached at that commit).
+	// Both are empty on plans that never provisioned a worktree (serial
+	// mode, non-git project, provisioning failure) and on legacy rows —
+	// scans of the pre-column shape yield "". The branches drawer consumes
+	// WorktreeBranch to mark the plan's branch; an empty value keeps its
+	// session-derived fallback and honest scope line.
+	WorktreePath    string           `json:"worktree_path,omitempty"`
+	WorktreeBranch  string           `json:"worktree_branch,omitempty"`
 	Phases          []PlanPhase      `json:"phases,omitempty"`
 	PlanningContext *PlanningContext `json:"planning_context,omitempty"`
 }
