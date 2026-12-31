@@ -11,6 +11,7 @@ import (
 
 	"github.com/bhodgens/meept/internal/llm"
 	"github.com/bhodgens/meept/internal/setup"
+	"github.com/bhodgens/meept/internal/setup/wizard"
 )
 
 // setupFlags holds every flag accepted by `meept setup`.
@@ -109,17 +110,15 @@ func runSetup(ctx context.Context, f *setupFlags, section string, stdout io.Writ
 		return fmt.Errorf("setup: unknown section %q (sections: status, models, provider, credentials, security, service, verify)", section)
 	}
 
-	// The interactive wizard lands in its own leaf; until then, a terminal
-	// without --non-interactive gets guidance instead of a half-built prompt.
-	// Piped stdin falls through to the non-interactive path.
+	env := &setup.RealEnv{}
+
+	// No section, terminal stdin, and no --non-interactive/--json: run the
+	// interactive wizard. Piped stdin falls through to the non-interactive
+	// path below.
 	if section == "" && !f.nonInteractive && !f.jsonOut && stdinIsTerminal() {
-		fmt.Fprintln(stdout, "the setup wizard is not available in this build yet.")
-		fmt.Fprintln(stdout, "use --non-interactive with flags, or sign in to the hosted cloud at "+setup.HostedURL+".")
-		fmt.Fprintln(stdout, "hosted cloud: "+setup.HostedURL)
-		return nil
+		return runSetupWizard(ctx, f, env, stdout)
 	}
 
-	env := &setup.RealEnv{}
 	runner := setup.NewLocalRunner(env)
 
 	state, err := runner.Detect(ctx)
@@ -184,6 +183,55 @@ func runSetup(ctx context.Context, f *setupFlags, section string, stdout io.Writ
 		Stage:  "apply",
 		Steps:  mergePlanSteps(plan.Steps, result.Results),
 		Verify: verify,
+		State:  nextState,
+	}
+	return writeSetupOutput(stdout, f.jsonOut, envelope)
+}
+
+// runSetupWizard runs the interactive bubbletea wizard over the local runner
+// and prints the applied summary in the same shape as the non-interactive
+// path. A canceled wizard applies nothing and prints a one-line notice.
+func runSetupWizard(ctx context.Context, f *setupFlags, env *setup.RealEnv, stdout io.Writer) error {
+	runner := setup.NewLocalRunner(env)
+	state, err := runner.Detect(ctx)
+	if err != nil {
+		return err
+	}
+	initial, err := buildSetupOptions(state, f, "")
+	if err != nil {
+		return err
+	}
+	sink := func(providerID, apiKey string) error {
+		store, err := llm.NewCredentialStore(env.Home())
+		if err != nil {
+			return fmt.Errorf("setup: open credential store: %w", err)
+		}
+		if err := store.Set(providerID, apiKey); err != nil {
+			return fmt.Errorf("setup: store %s credential: %w", providerID, err)
+		}
+		return nil
+	}
+	result, err := wizard.Run(runner, initial, wizard.WithCredentialSink(sink))
+	if err != nil {
+		return err
+	}
+	if result == nil {
+		fmt.Fprintln(stdout, "setup canceled; nothing applied")
+		return nil
+	}
+	nextState, err := runner.Detect(ctx)
+	if err != nil {
+		return err
+	}
+	steps := make([]setupEnvelopeStep, 0, len(result.Results))
+	for _, res := range result.Results {
+		steps = append(steps, setupEnvelopeStep{ID: res.ID, Status: res.Status})
+	}
+	envelope := setupEnvelope{
+		OK:     result.OK && setupVerifyOK(result.Verify),
+		Stage:  "apply",
+		Steps:  steps,
+		Verify: result.Verify,
 		State:  nextState,
 	}
 	return writeSetupOutput(stdout, f.jsonOut, envelope)

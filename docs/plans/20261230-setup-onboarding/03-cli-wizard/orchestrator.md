@@ -92,7 +92,7 @@ Output: APPROVED or specific gaps.
 |-------|--------|------------|-------------|
 | 00T-cli-tests | TESTS_VALIDATED | 0 | e2e/suites/setup-cli (470 lines, 4 tests, tag e2e && setup_cli_pending); RED on unknown flags; impl leaf 01 must default --model/--model-source and map --provider-env |
 | 01-setup-command | REVIEWED | 0 | cmd/meept/setup.go + internal/setup/runner.go; setup-cli 4/4 pass; setup_cli_pending lifted; orchestrator owns docs commit |
-| 02-wizard-ui | PENDING | 0 | |
+| 02-wizard-ui | REVIEWED | 0 | internal/setup/wizard (1049 lines, screens incl. hosted.meept.dev exposure + masked credential input), cmd/meept wiring, wizard_render_test.go, docs/workflows/wizard.md, AGENTS row; 5/5 setup-cli pass |
 
 ## Execution Budgets
 
