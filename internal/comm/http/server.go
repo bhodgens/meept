@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/bhodgens/meept/internal/agent"
+	"github.com/bhodgens/meept/internal/auditlog"
 	"github.com/bhodgens/meept/internal/auth"
 	"github.com/bhodgens/meept/internal/bus"
 	"github.com/bhodgens/meept/internal/llm"
@@ -294,6 +295,10 @@ type Server struct {
 	// byte-identical (root AGENTS.md: "Two wiring debts stay open" —
 	// now closed).
 	kanbanPairing *kanbanPairingHandler
+
+	// setupAudit is the setup-plane audit sink (WithSetupAudit, design C5).
+	// Nil means setup mutations emit no audit record (tests / unwired).
+	setupAudit func(ctx context.Context, rec auditlog.Record)
 }
 
 // AgentInfo describes an agent for listing.
@@ -1706,6 +1711,15 @@ func (s *Server) setupRoutes(mux *http.ServeMux) {
 func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 
+	// Setup endpoints (setup-onboarding C4/C5): all authorize via
+	// RequireSetupAdmin and delegate to services.SetupService.
+	mux.HandleFunc("GET /api/v1/setup/status", s.handleSetupStatus)
+	mux.HandleFunc("GET /api/v1/setup/catalog", s.handleSetupCatalog)
+	mux.HandleFunc("POST /api/v1/setup/plan", s.handleSetupPlan)
+	mux.HandleFunc("POST /api/v1/setup/apply", s.handleSetupApply)
+	mux.HandleFunc("GET /api/v1/setup/runs/{id}", s.handleSetupRun)
+	mux.HandleFunc("POST /api/v1/setup/verify", s.handleSetupVerify)
+
 	// Config endpoints
 	mux.HandleFunc("GET /api/v1/config/client", s.handleGetClientConfig)
 	mux.HandleFunc("POST /api/v1/config/client", s.handleSaveClientConfig)
@@ -2132,7 +2146,11 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 	// the legacy API-key list applies exactly as before.
 	var authMiddleware func(http.Handler) http.Handler
 	if s.config.AuthStore != nil {
-		authMiddleware = NewStoreAuth(s.config.AuthStore).Middleware
+		// Multi-user mode: StoreAuth replaces legacy key auth, but the
+		// per-installation dev key stays valid for /api/v1/setup/* from a
+		// loopback peer (setup-onboarding C5, withSetupLoopbackDevKey).
+		// Every other request/path runs the unchanged StoreAuth chain.
+		authMiddleware = withSetupLoopbackDevKey(NewStoreAuth(s.config.AuthStore).Middleware)
 	} else if s.config.RequireAuth && len(s.config.APIKeys) > 0 {
 		authMiddleware = NewAPIKeyAuth(s.config.APIKeys).Middleware
 	}

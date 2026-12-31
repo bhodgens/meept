@@ -19,6 +19,7 @@ import (
 	"github.com/bhodgens/meept/internal/scheduler"
 	"github.com/bhodgens/meept/internal/selfimprove"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/setup"
 	"github.com/bhodgens/meept/internal/skills"
 	"github.com/bhodgens/meept/internal/task"
 	"github.com/bhodgens/meept/internal/templates"
@@ -47,6 +48,7 @@ type ServiceRegistry struct {
 	Templates    *TemplatesService
 	Daemon       *DaemonService
 	Model        *ModelService
+	Setup        *SetupService
 	Calendar     *CalendarService
 	Terminal     *TerminalService
 	Project      *ProjectService
@@ -201,6 +203,10 @@ func NewRegistry(cfg Config, logger *slog.Logger) (*ServiceRegistry, error) {
 		slog.Warn("model service initialization failed", "error", err)
 	}
 
+	// SetupService is always available: RealEnv resolves $MEEPT_HOME at call
+	// time and the setup engine needs no daemon-side dependencies.
+	reg.Setup = NewSetupService(&setup.RealEnv{})
+
 	// CalendarService is available if client is configured
 	if cfg.CalendarClient != nil {
 		reg.Calendar = NewCalendarService(cfg.CalendarClient)
@@ -296,5 +302,10 @@ func (r *ServiceRegistry) Start(ctx context.Context) error {
 // see Start's DESIGN NOTE and STATUS for the rationale).
 func (r *ServiceRegistry) Stop(ctx context.Context) error {
 	slog.Info("Stopping service registry")
+	if r != nil && r.Setup != nil {
+		if err := r.Setup.Stop(ctx); err != nil {
+			slog.Warn("setup service stop", "error", err)
+		}
+	}
 	return nil
 }
