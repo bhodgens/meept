@@ -777,3 +777,19 @@ Dependency spine: #556/#557/#558 (Phase 0 gates, parallel) ->
   gosec gate now exits 0.
 - Follow-up commit on branch: gosec fixes + job consolidation + pins +
   selftest/master updates; CI rerun to be recorded below.
+- Third CI run (52892191484, head dd7948192 = gosec + consolidation + pins):
+  wall 571s (9m31s, under the 720s target; baseline 2001s). Job counts: CI 17,
+  code-quality 4, peak concurrent 19 <= 20. Queue waits 5-63s (was up to 263s).
+  Go static analysis 453s -> SUCCESS (gosec 0 issues). misc-gates 190s.
+  Rerun (attempt 2) confirmed the remaining red is flaky/pre-existing:
+  - internal/cluster TestGossipTransport_SendSemaphoreBoundsConcurrentPeerSends
+    peak=35 > 32, failed in BOTH attempts identically; passed on unsharded main
+    run 52629919036 and locally 2/2 on macOS -> #577.
+  - e2e tui-flows TestDeterministicRepeat (#569), voice-omni TestOmniDualParity
+    (#569), plan-lifecycle TestSequentialCompoundRidesQuickPlanContract (#569).
+  - code-quality.yml (non-gating) is red on main independent of this branch:
+    pre-commit identity guard fails on CI runners, 5 staticcheck findings,
+    flutter analyze -> #576.
+- Issues now: #568 (fixed 5c22a7d47), #569 (flake cluster, open), #570 (fixed
+  dd7948192), #571 (fixed dd7948192), #576 (code-quality.yml red, open),
+  #577 (cluster semaphore test under sharded CI, open).
