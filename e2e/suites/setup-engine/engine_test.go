@@ -42,8 +42,9 @@ func cloudOpts() setup.Options {
 func applyOpts() setup.Options {
 	return setup.Options{
 		Role:        setup.Role("local"),
-		ModelSource: setup.ModelSource("ollama"),
-		ModelID:     "ollama/llama3.2",
+		ModelSource: setup.ModelSource("manual"),
+		ModelID:     "manual/example-model",
+		BaseURL:     "http://127.0.0.1:8080/v1",
 		Exposure:    setup.Exposure("loopback"),
 	}
 }
@@ -337,5 +338,116 @@ func TestSetupStateFile(t *testing.T) {
 	}
 	if state.UpdatedAt.IsZero() {
 		t.Fatal("Detect UpdatedAt is zero; state was never persisted")
+	}
+}
+
+// setup-engine-10: manual endpoints validate the base URL and model id at plan
+// time: missing base_url, a non-http scheme, and a missing model_id are all
+// rejected with field-naming errors.
+func TestBuildPlanManualValidation(t *testing.T) {
+	env := newEnv(t)
+	ctx := context.Background()
+	base := setup.Options{
+		Role:        setup.RoleLocal,
+		ModelSource: setup.ModelSourceManual,
+		ModelID:     "example-model",
+		BaseURL:     "http://127.0.0.1:8080/v1",
+		Exposure:    setup.ExposureLoopback,
+	}
+	noBaseURL := base
+	noBaseURL.BaseURL = ""
+	if _, err := setup.BuildPlan(ctx, env, noBaseURL); err == nil || !strings.Contains(err.Error(), "base_url") {
+		t.Fatalf("BuildPlan manual without base_url error = %v, want an error naming base_url", err)
+	}
+	badScheme := base
+	badScheme.BaseURL = "ftp://example.invalid/v1"
+	if _, err := setup.BuildPlan(ctx, env, badScheme); err == nil || !strings.Contains(err.Error(), "base_url") {
+		t.Fatalf("BuildPlan manual with non-http scheme error = %v, want an error naming base_url", err)
+	}
+	noModel := base
+	noModel.ModelID = ""
+	if _, err := setup.BuildPlan(ctx, env, noModel); err == nil || !strings.Contains(err.Error(), "model_id") {
+		t.Fatalf("BuildPlan manual without model_id error = %v, want an error naming model_id", err)
+	}
+}
+
+// setup-engine-11: applying a manual endpoint plan writes the provider's
+// options.baseURL and options.noAuth (no credential available), records
+// /model, and a fresh plan for the same options is all noop.
+func TestManualEndpointApplyWritesConfigAndIsIdempotent(t *testing.T) {
+	env := newEnv(t)
+	home := os.Getenv("MEEPT_HOME")
+	t.Setenv("MANUAL_API_KEY", "")
+	ctx := context.Background()
+	opts := applyOpts()
+
+	plan, err := setup.BuildPlan(ctx, env, opts)
+	if err != nil {
+		t.Fatalf("BuildPlan: %v", err)
+	}
+	res, err := setup.Apply(ctx, env, plan, noProgress)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if res == nil || !res.OK {
+		t.Fatalf("Apply = %+v, want OK=true", res)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(home, "models.json5"))
+	if err != nil {
+		t.Fatalf("read models.json5: %v", err)
+	}
+	std, err := hujson.Standardize(raw)
+	if err != nil {
+		t.Fatalf("models.json5 is not valid JSON5: %v\n%s", err, raw)
+	}
+	var doc struct {
+		Model     string `json:"model"`
+		Providers map[string]struct {
+			API     string `json:"api"`
+			Options struct {
+				BaseURL string `json:"baseURL"`
+				NoAuth  bool   `json:"noAuth"`
+				APIKey  string `json:"apiKey"`
+			} `json:"options"`
+			Models map[string]struct {
+				Name string `json:"name"`
+			} `json:"models"`
+		} `json:"providers"`
+	}
+	if err := json.Unmarshal(std, &doc); err != nil {
+		t.Fatalf("decode models.json5: %v\n%s", err, raw)
+	}
+	if doc.Model != "manual/example-model" {
+		t.Fatalf("models.json5 model = %q, want manual/example-model", doc.Model)
+	}
+	provider, ok := doc.Providers["manual"]
+	if !ok {
+		t.Fatalf("models.json5 has no manual provider; providers: %v", doc.Providers)
+	}
+	if provider.API != "openai" {
+		t.Fatalf("manual provider api = %q, want openai", provider.API)
+	}
+	if provider.Options.BaseURL != "http://127.0.0.1:8080/v1" {
+		t.Fatalf("manual provider options.baseURL = %q, want http://127.0.0.1:8080/v1", provider.Options.BaseURL)
+	}
+	if !provider.Options.NoAuth {
+		t.Fatal("manual provider options.noAuth = false, want true with no credential")
+	}
+	if provider.Options.APIKey != "" {
+		t.Fatalf("manual provider options.apiKey = %q, want empty when no credential is available", provider.Options.APIKey)
+	}
+	if got := provider.Models["example-model"].Name; got != "example-model" {
+		t.Fatalf("manual provider model example-model name = %q, want example-model", got)
+	}
+
+	fresh, err := setup.BuildPlan(ctx, env, opts)
+	if err != nil {
+		t.Fatalf("BuildPlan after Apply: %v", err)
+	}
+	for _, st := range fresh.Steps {
+		if st.Action != setup.ActionNoop {
+			t.Fatalf("fresh plan step %s action = %q, want noop", st.ID, st.Action)
+		}
 	}
 }

@@ -50,16 +50,12 @@ var builtinCatalog = []CatalogEntry{
 		},
 	},
 	{
-		ID:         "ollama",
-		Source:     ModelSourceOllama,
-		ProviderID: "ollama",
+		ID:         "manual",
+		Source:     ModelSourceManual,
+		ProviderID: "manual",
 		API:        "openai",
-		BaseURL:    "http://localhost:11434/v1",
 		NoAuth:     true,
-		Models: []CatalogModel{
-			{ID: "ollama/llama3.2", Name: "llama3.2", Local: true},
-			{ID: "ollama/qwen2.5-coder", Name: "qwen2.5-coder", Local: true},
-		},
+		Models:     []CatalogModel{},
 	},
 	{
 		ID:         "cloud-openai",

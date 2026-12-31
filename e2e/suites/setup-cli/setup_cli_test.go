@@ -9,8 +9,8 @@
 //     providers.<id> into $MEEPT_HOME/models.json5 and role+completed into
 //     $MEEPT_HOME/setup.json5, and never echoes the credential value.
 //   - TestSetupSectionModels: after a completed setup, `meept setup models
-//     --non-interactive --model ollama/llama3.2 --json` reports exactly one
-//     changed step (the model default) and keeps existing providers.
+//     --non-interactive --model local-gguf/lfm-8b-gguf --json` reports exactly
+//     one changed step (the model default) and keeps existing providers.
 //   - TestSetupHostedPrompt: `meept setup --role client --cloud-url
 //     https://hosted.meept.dev --non-interactive --json` records cloud.url in
 //     setup.json5 and names the hosted URL in its output. (The frozen command
@@ -342,7 +342,7 @@ func TestSetupSectionModels(t *testing.T) {
 	}
 
 	run := runMeept(t, sb, nil,
-		"setup", "models", "--non-interactive", "--model", "ollama/llama3.2", "--json")
+		"setup", "models", "--non-interactive", "--model", "local-gguf/lfm-8b-gguf", "--json")
 	if run.exit != 0 {
 		t.Fatalf("meept setup models: exit = %d, want 0\nstdout:\n%s\nstderr:\n%s",
 			run.exit, run.stdout, run.stderr)
@@ -378,8 +378,8 @@ func TestSetupSectionModels(t *testing.T) {
 
 	var models modelsConfig
 	readJSON5File(t, filepath.Join(sb.meeptHome, "models.json5"), &models)
-	if models.Model != "ollama/llama3.2" {
-		t.Fatalf("models.json5 model = %q, want %q", models.Model, "ollama/llama3.2")
+	if models.Model != "local-gguf/lfm-8b-gguf" {
+		t.Fatalf("models.json5 model = %q, want %q", models.Model, "local-gguf/lfm-8b-gguf")
 	}
 	if _, ok := models.Providers["fake"]; !ok {
 		t.Fatalf("setup models dropped the pre-existing fake provider; providers = %v",

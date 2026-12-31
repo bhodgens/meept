@@ -38,14 +38,14 @@ func modelPullSpecFor(source ModelSource, modelID string) (modelPullSpec, bool) 
 
 // PullModel downloads the model weights for modelID into the local model store
 // ($MEEPT_MODELS_DIR else $MEEPT_HOME/models) through llm.ModelStore.Pull.
-// Ollama and cloud sources need no local pull and return a clear error.
+// Manual and cloud sources need no local pull and return a clear error.
 func (e *RealEnv) PullModel(ctx context.Context, source ModelSource, modelID string, progress func(done, total int64)) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("setup: pull model %s: %w", modelID, err)
 	}
 	switch source {
-	case ModelSourceOllama:
-		return fmt.Errorf("setup: no local pull needed for ollama models (ollama manages %q itself)", modelID)
+	case ModelSourceManual:
+		return fmt.Errorf("setup: no local pull needed for manual endpoints (%q is served by its endpoint)", modelID)
 	case ModelSourceCloud:
 		return fmt.Errorf("setup: no local pull needed for cloud models (%q is served remotely)", modelID)
 	case ModelSourceLocalMLX:

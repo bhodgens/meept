@@ -36,8 +36,9 @@ Flags:
 
 ```
 --role local|server|client
---model-source local-llama|local-mlx|ollama|cloud
+--model-source local-llama|local-mlx|manual|cloud
 --model <id>            # provider/model form sets --provider too
+--base-url <url>        # base url for a manual openai-compatible endpoint
 --provider <id>
 --exposure loopback|lan
 --service --service-scope user|system
@@ -56,11 +57,12 @@ meept setup --non-interactive --yes \
   --provider-env OPENROUTER_API_KEY
 ```
 
-Example local Ollama setup (no API key):
+Example manual endpoint setup (no API key; add `--provider-env` for a key):
 
 ```bash
 meept setup --non-interactive --yes \
-  --model-source ollama --model ollama/llama3.2
+  --model-source manual --base-url http://127.0.0.1:8080/v1 \
+  --model manual/example-model
 ```
 
 Sections re-run idempotently: already-applied steps show `noop`. `--json`

@@ -296,8 +296,9 @@ func TestSetupAuthMatrix(t *testing.T) {
 	// api-role service key never gets admin -> 403 on POST plan.
 	planBody := map[string]any{
 		"role":         "local",
-		"model_source": "ollama",
-		"model_id":     "ollama/llama3.2",
+		"model_source": "manual",
+		"model_id":     "manual/example-model",
+		"base_url":     "http://127.0.0.1:8080/v1",
 		"exposure":     "loopback",
 	}
 	status, body = doRequest(t, base, http.MethodPost, "/api/v1/setup/plan", s.apiKey, planBody)
@@ -368,8 +369,9 @@ func TestRemoteLocalOnlyDenied(t *testing.T) {
 	// planning is allowed, applying it on the remote plane is 403.
 	localOnlyPlan := map[string]any{
 		"role":            "local",
-		"model_source":    "ollama",
-		"model_id":        "ollama/llama3.2",
+		"model_source":    "manual",
+		"model_id":        "manual/example-model",
+		"base_url":        "http://127.0.0.1:8080/v1",
 		"exposure":        "lan",
 		"install_runtime": true,
 		"service":         map[string]any{"install": true, "scope": "user"},
@@ -392,8 +394,9 @@ func TestRemoteLocalOnlyDenied(t *testing.T) {
 	// A catalog default-model plan is remote-allowed: apply must not 403.
 	catalogPlan := map[string]any{
 		"role":         "local",
-		"model_source": "ollama",
-		"model_id":     "ollama/llama3.2",
+		"model_source": "manual",
+		"model_id":     "manual/example-model",
+		"base_url":     "http://127.0.0.1:8080/v1",
 		"exposure":     "loopback",
 	}
 	status, body = doRequest(t, remoteBase, http.MethodPost, "/api/v1/setup/plan", s.humanKey, catalogPlan)
@@ -481,8 +484,9 @@ func TestSetupPlanApplyRun(t *testing.T) {
 
 	planBody := map[string]any{
 		"role":         "local",
-		"model_source": "ollama",
-		"model_id":     "ollama/llama3.2",
+		"model_source": "manual",
+		"model_id":     "manual/example-model",
+		"base_url":     "http://127.0.0.1:8080/v1",
 		"exposure":     "loopback",
 	}
 	status, body := doRequest(t, base, http.MethodPost, "/api/v1/setup/plan", s.humanKey, planBody)

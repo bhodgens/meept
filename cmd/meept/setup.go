@@ -22,6 +22,7 @@ type setupFlags struct {
 	role           string
 	modelSource    string
 	model          string
+	baseURL        string
 	provider       string
 	exposure       string
 	service        bool
@@ -89,8 +90,9 @@ func newSetupCmd() *cobra.Command {
 	}
 	flags := cmd.Flags()
 	flags.StringVar(&f.role, "role", "", "instance role: local|server|client")
-	flags.StringVar(&f.modelSource, "model-source", "", "model source: local-llama|local-mlx|ollama|cloud")
-	flags.StringVar(&f.model, "model", "", "model id, optionally provider/model (e.g. ollama/llama3.2)")
+	flags.StringVar(&f.modelSource, "model-source", "", "model source: local-llama|local-mlx|manual|cloud")
+	flags.StringVar(&f.model, "model", "", "model id, optionally provider/model (e.g. manual/example-model)")
+	flags.StringVar(&f.baseURL, "base-url", "", "base url for a manual openai-compatible endpoint")
 	flags.StringVar(&f.provider, "provider", "", "provider id for the model source")
 	flags.StringVar(&f.exposure, "exposure", "", "network exposure: loopback|lan")
 	flags.BoolVar(&f.service, "service", false, "install the daemon as a service")
@@ -287,6 +289,7 @@ func buildSetupOptions(state *setup.State, f *setupFlags, section string) (setup
 	opts := setup.Options{
 		InstallRuntime: f.installRuntime,
 		PullModels:     f.pullModels,
+		BaseURL:        strings.TrimSpace(f.baseURL),
 	}
 	if state != nil {
 		opts.Role = state.Role
@@ -347,8 +350,16 @@ func buildSetupOptions(state *setup.State, f *setupFlags, section string) (setup
 			}
 		}
 	}
-	if modelID == "" {
+	if modelID == "" && source != setup.ModelSourceManual {
 		modelID = defaultSetupModel(source, provider)
+	}
+	if source == setup.ModelSourceManual {
+		if opts.BaseURL == "" {
+			return opts, fmt.Errorf("setup: --model-source manual requires --base-url <url>")
+		}
+		if modelID == "" {
+			return opts, fmt.Errorf("setup: --model-source manual requires --model <model-id>")
+		}
 	}
 
 	opts.ModelSource = source
@@ -393,8 +404,8 @@ func defaultSetupModel(source setup.ModelSource, provider string) string {
 		return "lfm-8b-gguf"
 	case setup.ModelSourceLocalMLX:
 		return "lfm-combined-sft"
-	case setup.ModelSourceOllama:
-		return "llama3.2"
+	case setup.ModelSourceManual:
+		return ""
 	}
 	return "default"
 }

@@ -103,7 +103,7 @@ func BuildCatalogResponse() *CatalogResponse {
 			NoAuth:     entry.NoAuth,
 			Models:     models,
 		})
-		if entry.ProviderID == "" || seenProviders[entry.ProviderID] {
+		if entry.Source == ModelSourceManual || entry.ProviderID == "" || seenProviders[entry.ProviderID] {
 			continue
 		}
 		seenProviders[entry.ProviderID] = true

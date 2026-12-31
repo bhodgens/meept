@@ -107,31 +107,14 @@ Map<String, dynamic> _catalogPayload() => <String, dynamic>{
       ],
     },
     <String, dynamic>{
-      'id': 'ollama',
-      'source': 'ollama',
-      'provider_id': 'ollama',
+      'id': 'manual',
+      'source': 'manual',
+      'provider_id': 'manual',
       'api': 'openai',
-      'base_url': 'http://localhost:11434/v1',
+      'base_url': '',
       'env_var': '',
       'no_auth': true,
-      'models': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'id': 'ollama/llama3.2',
-          'name': 'llama3.2',
-          'recommended': false,
-          'local': true,
-          'size': '',
-          'size_bytes': 0,
-        },
-        <String, dynamic>{
-          'id': 'ollama/qwen2.5-coder',
-          'name': 'qwen2.5-coder',
-          'recommended': false,
-          'local': true,
-          'size': '',
-          'size_bytes': 0,
-        },
-      ],
+      'models': <Map<String, dynamic>>[],
     },
     <String, dynamic>{
       'id': 'cloud-openai',
@@ -173,11 +156,11 @@ Map<String, dynamic> _catalogPayload() => <String, dynamic>{
     },
   ],
   // Mirrors setup.BuildCatalogResponse: every catalog provider in order
-  // (deduped by provider id), including the local/ollama none-auth ones.
+  // (deduped by provider id), including the none-auth local/manual ones.
   'providers': <Map<String, dynamic>>[
     <String, dynamic>{'id': 'local-gguf', 'auth': 'none', 'env_var': ''},
     <String, dynamic>{'id': 'local-mlx', 'auth': 'none', 'env_var': ''},
-    <String, dynamic>{'id': 'ollama', 'auth': 'none', 'env_var': ''},
+    <String, dynamic>{'id': 'manual', 'auth': 'none', 'env_var': ''},
     <String, dynamic>{
       'id': 'openai',
       'auth': 'api_key',
@@ -817,6 +800,100 @@ void main() {
       expect(posted['exposure'], 'lan');
       expect(posted['cloud'], <String, dynamic>{'join': false});
     });
+  });
+
+  group('setup manual endpoint', () {
+    testWidgets(
+      'selecting manual shows endpoint url + model id and posts them to setupPlan',
+      (tester) async {
+        final client = _FakeSetupClient();
+        await _pumpSetupSection(tester, client);
+
+        await _pumpUntil(
+          tester,
+          () => find
+              .byKey(const ValueKey('setup-source-manual'))
+              .evaluate()
+              .isNotEmpty,
+          what: 'manual source entry in catalog',
+        );
+        // Inputs stay hidden until manual is the selected source.
+        expect(
+          find.byKey(const ValueKey('setup-manual-base-url')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('setup-manual-model-id')),
+          findsNothing,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('setup-source-manual')));
+        await tester.pump();
+
+        await _pumpUntil(
+          tester,
+          () =>
+              find
+                  .byKey(const ValueKey('setup-manual-base-url'))
+                  .evaluate()
+                  .isNotEmpty &&
+              find
+                  .byKey(const ValueKey('setup-manual-model-id'))
+                  .evaluate()
+                  .isNotEmpty,
+          what: 'manual endpoint url + model id inputs',
+        );
+        expect(find.textContaining('endpoint url'), findsWidgets);
+        expect(find.textContaining('model id'), findsWidgets);
+
+        const baseUrl = 'http://192.168.1.50:8080/v1';
+        const modelId = 'qwen2.5-coder';
+        await tester.enterText(
+          find.byKey(const ValueKey('setup-manual-base-url')),
+          baseUrl,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('setup-manual-model-id')),
+          modelId,
+        );
+        await tester.pump();
+
+        // No credential is entered: the api key stays optional for manual.
+        await tester.tap(find.byKey(const ValueKey('setup-preview-plan')));
+        await tester.pump();
+        await _pumpUntil(
+          tester,
+          () => client.planOptions.isNotEmpty,
+          what: 'setupPlan call for manual source',
+        );
+        final posted = client.planOptions.last;
+        expect(posted['model_source'], 'manual');
+        expect(posted['provider_id'], 'manual');
+        expect(posted['base_url'], baseUrl);
+        expect(posted['model_id'], modelId);
+        expect(client.credentialPuts, isEmpty);
+
+        // provider/model form is accepted verbatim too.
+        const prefixed = 'openai/gpt-4o-mini';
+        await tester.enterText(
+          find.byKey(const ValueKey('setup-manual-model-id')),
+          prefixed,
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('setup-preview-plan')));
+        await tester.pump();
+        await _pumpUntil(
+          tester,
+          () => client.planOptions.length >= 2,
+          what: 'second setupPlan call for manual source',
+        );
+        final second = client.planOptions.last;
+        expect(second['model_source'], 'manual');
+        expect(second['provider_id'], 'manual');
+        expect(second['base_url'], baseUrl);
+        expect(second['model_id'], prefixed);
+      },
+    );
   });
 
   group('setup status unavailable (R2-08)', () {

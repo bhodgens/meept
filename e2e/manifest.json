@@ -2345,7 +2345,7 @@
       "diff": "M",
       "scenarios": [
         "setup-cli-01 non-interactive local setup: exit 0, JSON ok:true, models.json5 has provider fake, setup.json5 has role local + config completed, FAKE_KEY value never echoed",
-        "setup-cli-02 setup models section: meept setup models --non-interactive --model ollama/llama3.2 --json reports exactly one changed step (the model default) and keeps existing providers",
+        "setup-cli-02 setup models section: meept setup models --non-interactive --model local-gguf/lfm-8b-gguf --json reports exactly one changed step (the model default) and keeps existing providers",
         "setup-cli-03 hosted prompt: meept setup --role client --cloud-url https://hosted.meept.dev --non-interactive --json writes cloud.url in setup.json5 and names the hosted URL in output",
         "setup-cli-04 re-run idempotency: a second identical non-interactive setup exits 0 and reports every step noop"
       ],
@@ -9243,7 +9243,7 @@
       "id": "setup-cli-02",
       "suite": "setup-cli",
       "diff": "S",
-      "title": "setup models section: meept setup models --non-interactive --model ollama/llama3.2 --json reports exactly one changed step (model default) and keeps existing providers",
+      "title": "setup models section: meept setup models --non-interactive --model local-gguf/lfm-8b-gguf --json reports exactly one changed step (model default) and keeps existing providers",
       "paths": [
         "cmd/meept/",
         "internal/setup/",

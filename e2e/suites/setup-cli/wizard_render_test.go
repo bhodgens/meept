@@ -78,4 +78,22 @@ func TestWizardRender(t *testing.T) {
 	if !strings.Contains(credential, "*") {
 		t.Fatalf("credential screen did not mask the typed api key:\n%s", credential)
 	}
+
+	endpoint := wizard.RenderScreenForTest(wizard.RenderState{
+		Screen: wizard.ScreenEndpoint,
+		Options: setup.Options{
+			Role:        setup.RoleLocal,
+			ModelSource: setup.ModelSourceManual,
+			ProviderID:  "manual",
+			BaseURL:     "http://127.0.0.1:8080/v1",
+			ModelID:     "example-model",
+		},
+	})
+	lowerEndpoint := strings.ToLower(endpoint)
+	if !strings.Contains(lowerEndpoint, "base url") {
+		t.Fatalf("manual endpoint screen does not mention base url:\n%s", endpoint)
+	}
+	if !strings.Contains(lowerEndpoint, "model id") {
+		t.Fatalf("manual endpoint screen does not mention model id:\n%s", endpoint)
+	}
 }

@@ -24,7 +24,8 @@ locations, and every destination can be overridden.
   - A local runtime: llama.cpp (installed by `make deps-llama`) and/or
     mlx-lm (Apple Silicon, installed by `make deps-mlx`), with model weights
     (installed by `make deps-models`)
-  - [Ollama](https://ollama.ai) (local, free, no API key needed)
+  - Any OpenAI-compatible HTTP endpoint as a manual endpoint: base URL +
+    model id, optional API key
   - OpenAI, Anthropic, or any OpenAI-compatible API (requires API key)
 
 Flutter is needed for the desktop GUI paths and for `make build` (which
@@ -175,11 +176,12 @@ meept setup
 ```
 
 The wizard walks role (`local`/`server`/`client`) -> model source
-(`local-llama`, `local-mlx`, `ollama`, or `cloud`) -> provider -> credential
-(masked) -> exposure (`loopback` default, `lan`, or connect to a cloud
-instance at `https://hosted.meept.dev`) -> service install -> plan summary ->
-apply -> verify. Service install is part of setup: user-level by default,
-system scope only with `--service-scope system` and confirmation.
+(`local-llama`, `local-mlx`, `manual`, or `cloud`) -> endpoint (`manual`
+only: base URL + model id) -> provider -> credential (masked, optional for
+manual endpoints) -> exposure (`loopback` default, `lan`, or connect to a
+cloud instance at `https://hosted.meept.dev`) -> service install -> plan
+summary -> apply -> verify. Service install is part of setup: user-level by
+default, system scope only with `--service-scope system` and confirmation.
 
 Sections re-run one part idempotently: `meept setup status|models|provider|
 credentials|security|service|verify`. Useful flags:
@@ -190,7 +192,8 @@ meept setup --non-interactive --yes \
   --provider-env OPENROUTER_API_KEY
 
 meept setup --non-interactive --yes \
-  --model-source ollama --model ollama/llama3.2
+  --model-source manual --base-url http://127.0.0.1:8080/v1 \
+  --model manual/example-model
 
 meept setup --json status        # machine-readable status + checks
 ```
