@@ -65,7 +65,7 @@ below names its issues and test anchor.
 | T-03 | Search `mode` has an explicit contract: GUI pins intentional omission or forwards `mode: 'substring'`. | COVERED (TH-2 #530; dated contract comment + `search_panel_test.dart`, `search_flow_test.dart`, `mock_dataset_contract_test.dart`; `SearchResultItem.sessionId` decodes `session_id`) |
 | T-04 | The mock daemon's search routes match client model wire shapes (`type`, `mode`, `err`, `scope`). | COVERED (TH-3 #531; `tool/mock_daemon/server.mjs`, `test/qa/mock_dataset_contract_test.dart`) |
 | T-05 | Search has effective unit and e2e coverage; stub daemon serves `/api/v1/search` and `/api/v1/search/semantic`. | COVERED (TH-5 #533; `test/e2e/search_flow_test.dart`, `test/e2e/stub_daemon.dart`, `test/features/search/search_panel_test.dart`) |
-| T-06 | Projects/branches, calendar panel, and automations behavior have dedicated tests, not only a QA sweep. | COVERED (TH-6 #534; `test/features/projects/branches_panel_test.dart`, `test/features/calendar/calendar_panel_test.dart`, `test/features/automations/automations_tab_test.dart`) |
+| T-06 | Projects/branches, calendar panel, and automations behavior have dedicated tests, not only a QA sweep. | COVERED (TH-6 #534; `test/features/home/context_drawer_branches_tab_test.dart` — the drawer's branches tab is the branches surface since the duplicate `/tools/branches` panel retired 2026-12-30 — `test/features/calendar/calendar_panel_test.dart`, `test/features/automations/automations_tab_test.dart`) |
 | T-07 | Structural guards (route registry, tool directory, theme scan, mock-fixture completeness) live in dependency-light tests that do not import broken QA stubs. | COVERED (TH-7 #535; `test/qa/structural_guards_test.dart`, `test/qa/uac_static_criteria_test.dart`, `test/qa/mock_dataset_contract_test.dart`) |
 | T-08 | Test fakes are consolidated and stale overrides (removed TTS `volume` getter) are removed. | COVERED (TH-4 #532; `test/mocks/fake_tts_notifier.dart`, `test/providers/tts_provider_test.dart`; all stale `volume` fakes removed) |
 | T-09 | Per-identity storage scoping and no-key-in-logs tests exist. | COVERED (TH-9 #537; `test/features/settings/storage_identity_scoping_test.dart`) |
@@ -82,7 +82,7 @@ below names its issues and test anchor.
 - `test/features/home/session_detail_dialog_test.dart`, `session_detail_lineage_test.dart` - dialog UX, lineage resolution, errors.
 - `test/features/agents/agents_list_tab_test.dart` - visibility-gated single-flight polling and error states.
 - `test/features/settings/storage_identity_scoping_test.dart`, `settings_dead_surfaces_test.dart` - identity scoping and dead-surface reachability.
-- `test/features/projects/branches_panel_test.dart`, `test/features/calendar/calendar_panel_test.dart`, `test/features/automations/automations_tab_test.dart` - dedicated surface coverage.
+- `test/features/home/context_drawer_branches_tab_test.dart`, `test/features/calendar/calendar_panel_test.dart`, `test/features/automations/automations_tab_test.dart` - dedicated surface coverage.
 - `test/providers/tts_provider_test.dart`, `test/mocks/fake_tts_notifier.dart` - shared TTS fake and conformance.
 - `test/theme/typography_theme_test.dart`, `test/theme/thread_selector_theme_test.dart`, `test/theme/user_tokens_contrast_test.dart` - theme-law and contrast gates.
 - `test/e2e/search_flow_test.dart` - search end-to-end flow.

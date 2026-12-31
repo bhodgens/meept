@@ -1,11 +1,11 @@
 /// One auto-claim offered to a human for a promote/reject verdict.
 ///
-/// Shape comes from the `memory.reviewQueue` RPC the review panel
-/// (`memory_review_panel.dart`), the TUI review modal and `meept memory
-/// review` all call: `{id, content, type, category, metadata{status,
-/// confidence}, created_at}`. Only the fields the overwatch attention queue
-/// renders are parsed — the panel keeps reading the raw map because it also
-/// paginates.
+/// Shape comes from the `memory.reviewQueue` RPC the TUI review modal,
+/// `meept memory review` and the overwatch attention queue (the review panel
+/// that used to consume it retired on 2026-12-30) all call: `{id, content,
+/// type, category, metadata{status, confidence}, created_at}`. Only the fields
+/// the overwatch attention queue renders are parsed — the paginated reader
+/// keeps the raw map.
 ///
 /// `created_at` is OPTIONAL: older daemon payloads omit it, and the merged
 /// queue sorts a timestamp-less claim last (the attention render says so)

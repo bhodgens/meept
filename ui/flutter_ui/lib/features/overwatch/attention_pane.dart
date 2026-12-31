@@ -700,7 +700,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
   }
 
   /// Memory / reflection resolve: the verb that origin's feature owns —
-  /// `promoteClaim`/`rejectClaim` (memory_review_panel.dart) or
+  /// `promoteClaim`/`rejectClaim` (the retired memory-review panel's verbs) or
   /// `applyReflectionProposal`/`skipReflectionProposal`
   /// (reflection_panel.dart). Nothing here invents an RPC, and nothing here
   /// routes a side-source row through resolveAttention. The side source is

@@ -18,7 +18,8 @@
 ///   * attention — `OverwatchNotifier.resolveAttention` (frozen leaf-06
 ///     contract, unchanged);
 ///   * memory    — `SdkApiClient.promoteClaim` / `rejectClaim`, the exact
-///     verbs `memory_review_panel.dart` uses;
+///     verbs the retired memory-review panel used (the attention queue is
+///     that surface's successor);
 ///   * reflection— `SdkApiClient.applyReflectionProposal` /
 ///     `skipReflectionProposal`, the exact verbs `reflection_panel.dart`
 ///     uses.

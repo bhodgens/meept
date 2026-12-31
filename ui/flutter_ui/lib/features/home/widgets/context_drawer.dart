@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart' show CancelToken;
 
-import '../../../features/changes/changes_models.dart' show PendingChange;
+import '../../../features/changes/changes_models.dart'
+    show ChangeJournalEntry, PendingChange;
 import '../../../models/api_models.dart' show Plan, PlanPhase, Task;
 import '../../../providers/providers.dart';
+import '../../../services/sdk_client.dart' show SdkApiException;
 import '../../overwatch/overwatch_provider.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
@@ -581,6 +583,25 @@ class _ChangesBody extends ConsumerStatefulWidget {
 /// `+n more` line names the remainder instead of pointing at a panel.
 const int _kDrawerMaxChangeRows = 8;
 
+/// How many accepted entries the journal view asks the daemon for.
+///
+/// The journal is append-only and unbounded server-side, so the read carries
+/// an explicit `limit` (`GET /api/v1/changes/journal?limit=`) and the surface
+/// renders exactly what came back — never an implied "all".
+const int _kDrawerJournalLimit = 50;
+
+/// Which half of the changes surface is showing.
+///
+/// `pending` (the default) keeps every pre-existing review behaviour: the
+/// attention-feed rows, the diff detail pane and accept/reject. `journal`
+/// lists ACCEPTED entries with per-entry revert — the surface the retired
+/// `features/changes/changes_panel.dart` was the only home of.
+enum _ChangesMode { pending, journal }
+
+/// Stable key for one half's switch pill
+/// (`drawer-changes-mode-pending` / `-journal`).
+Key _modeKey(_ChangesMode mode) => ValueKey('drawer-changes-mode-${mode.name}');
+
 /// One reviewable file: the feed card (decision envelopes) joined with the
 /// registry entry (diff bytes), projected onto what the surface renders.
 class _ChangeRow {
@@ -662,6 +683,42 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// double click.
   bool _deciding = false;
 
+  /// Selected half of the surface; `pending` is the default and keeps every
+  /// pre-existing review behaviour.
+  _ChangesMode _mode = _ChangesMode.pending;
+
+  /// Accepted entries from the journal, newest first as the daemon orders
+  /// them. Empty until the activation timer's read lands.
+  List<ChangeJournalEntry> _journal = [];
+
+  /// True while the journal read is in flight (`change journal not enabled`
+  /// and failures are separate states, below).
+  bool _journalLoading = true;
+
+  /// The one-line journal failure (`_errorLine`).
+  String? _journalError;
+
+  /// The daemon answered 503 `change journal not enabled` — a first-class
+  /// state, not an error: the journal registry is off for this install, so
+  /// the surface says so once and never retries on its own.
+  bool _journalDisabled = false;
+
+  /// True once a journal read has completed (success or 503). Switching to
+  /// the journal view re-reads only when this is false, so a disabled journal
+  /// cannot spin a retry loop.
+  bool _journalLoaded = false;
+
+  /// Entry whose revert is awaiting confirmation (the confirm gate), or null.
+  String? _confirmRevertId;
+
+  /// Entry whose revert RPC is in flight; the controls stay inert so a
+  /// double click can never dispatch the revert twice.
+  String? _revertingId;
+
+  /// One-line outcome of the last revert (`reverted: <path>` / a failure).
+  String? _revertLine;
+  bool _revertOk = true;
+
   @override
   void initState() {
     super.initState();
@@ -674,6 +731,9 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
       setState(() => _activated = true);
       unawaited(ref.read(overwatchProvider.notifier).refresh());
       unawaited(_loadDiffs());
+      // The journal read rides the SAME activation tick (POL-05): no second
+      // mount-time path, no HTTP before the timer fires.
+      unawaited(_loadJournal());
     });
   }
 
@@ -722,6 +782,108 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     });
   }
 
+  /// One journal read: `GET /api/v1/changes/journal?session=&limit=`.
+  ///
+  /// Scoped to the active session when one is selected (same rule the retired
+  /// changes panel used), else the global journal. The 503
+  /// (`change journal not enabled`, changes_handlers.go:136) is a STATE, not a
+  /// failure: it sets [_journalDisabled] and the surface says so once — no
+  /// retry, no error line, no snackbar.
+  Future<void> _loadJournal() async {
+    if (!mounted) return;
+    setState(() {
+      _journalLoading = true;
+      _journalError = null;
+      _journalDisabled = false;
+    });
+    try {
+      final raw = await ref
+          .read(sdkClientProvider)
+          .listChangesJournal(
+            sessionId: ref.read(activeSessionProvider)?.id,
+            limit: _kDrawerJournalLimit,
+          );
+      if (!mounted) return;
+      setState(() {
+        _journal = [for (final m in raw) ChangeJournalEntry.fromJson(m)];
+        _journalLoading = false;
+        _journalLoaded = true;
+      });
+    } on SdkApiException catch (e) {
+      if (!mounted) return;
+      // 503 with the registry-off message: the honest disabled state. Any
+      // other failure (including a 503 with a different body) is an error
+      // line, one line, bounded by [_errorLine].
+      final disabled =
+          e.isServiceUnavailable ||
+          (e.statusCode == 503 &&
+              e.message.toLowerCase().contains('not enabled'));
+      setState(() {
+        _journalLoading = false;
+        _journalDisabled = disabled;
+        _journalError = disabled ? null : _errorLine(e.message);
+        _journalLoaded = disabled;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _journalLoading = false;
+        _journalError = _errorLine('$e'.replaceFirst('SdkApiException: ', ''));
+        _journalLoaded = false;
+      });
+    }
+  }
+
+  /// Switch halves. Entering the journal re-reads ONLY when the activation
+  /// read never landed (a disabled or failed journal would otherwise retry
+  /// on every tap); the pending half keeps its selection untouched.
+  void _setMode(_ChangesMode mode) {
+    if (_mode == mode) return;
+    setState(() => _mode = mode);
+    if (mode == _ChangesMode.journal && !_journalLoaded && !_journalDisabled) {
+      unawaited(_loadJournal());
+    }
+  }
+
+  /// Revert one accepted entry — behind the confirm gate ([_confirmRevertId])
+  /// and the in-flight guard ([_revertingId]), so the RPC is dispatched
+  /// exactly once per confirmation.
+  Future<void> _revert(ChangeJournalEntry entry) async {
+    if (_revertingId != null || entry.terminal) return;
+    setState(() {
+      _confirmRevertId = null;
+      _revertingId = entry.id;
+      _revertLine = null;
+    });
+    String? failure;
+    String restored = entry.filePath;
+    try {
+      final res = await ref
+          .read(sdkClientProvider)
+          .revertJournalEntry(entry.id);
+      restored = res['restored_path'] as String? ?? restored;
+    } catch (e) {
+      failure = _errorLine('$e'.replaceFirst('SdkApiException: ', ''));
+    }
+    if (!mounted) return;
+    setState(() {
+      _revertingId = null;
+      _revertOk = failure == null;
+      _revertLine = failure == null
+          ? 'reverted: ${restored.toLowerCase()}'
+          : 'revert failed: $failure';
+      if (failure == null) {
+        // The row leaves the list on success; the daemon keeps the journal
+        // row (revert does not delete it), so the surface must not re-read to
+        // "learn" the revert — that would put the row straight back.
+        _journal = [
+          for (final e in _journal)
+            if (e.id != entry.id) e,
+        ];
+      }
+    });
+  }
+
   /// Ask for the diff bytes of any row the surface has not looked up yet.
   ///
   /// Deferred to a post-frame callback (a build never starts I/O) and memoized
@@ -745,24 +907,109 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = CyberpunkColors.active;
     final note = CyberpunkTypography.bodySmall.copyWith(
-      color: palette.textMuted,
+      color: CyberpunkColors.active.textMuted,
       fontSize: 11,
     );
 
+    return Column(
+      key: const ValueKey('drawer-changes-body'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _modeSwitch(),
+        const SizedBox(height: 8),
+        if (_mode == _ChangesMode.journal)
+          ..._journalView(note)
+        else
+          ..._pendingView(note),
+      ],
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // mode switch
+  // ------------------------------------------------------------------
+
+  /// The `pending | journal` switch that sits above both halves.
+  ///
+  /// Two pills, not a TabBar: the drawer body is a single scrolling column,
+  /// and a TabBarView would need a bounded height. Keys:
+  /// `drawer-changes-mode-pending` / `drawer-changes-mode-journal`; the
+  /// selected pill carries `Semantics(selected: true)` so a pin can assert
+  /// that `pending` is the default without reading private state.
+  Widget _modeSwitch() {
+    final palette = CyberpunkColors.active;
+    return Row(
+      key: const ValueKey('drawer-changes-mode'),
+      children: [
+        for (final mode in _ChangesMode.values)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Semantics(
+              button: true,
+              selected: mode == _mode,
+              label: mode.name,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  key: _modeKey(mode),
+                  onTap: () => _setMode(mode),
+                  borderRadius: BorderRadius.circular(10),
+                  focusColor: palette.primary.withValues(alpha: 0.12),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 28),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: mode == _mode ? palette.surfaceAlt : null,
+                      border: Border.all(
+                        color: mode == _mode ? palette.primary : palette.border,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      mode.name,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: mode == _mode
+                            ? palette.primary
+                            : palette.textMuted,
+                        fontSize: 11,
+                        fontWeight: mode == _mode
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // pending half (unchanged behaviour)
+  // ------------------------------------------------------------------
+
+  List<Widget> _pendingView(TextStyle note) {
+    final palette = CyberpunkColors.active;
     final cards = ref.watch(changeCardsProvider);
     final feed = ref.watch(overwatchProvider);
     if (cards.isEmpty && feed.isLoading) {
       // ignore: prefer_const_constructors
-      return LoadingNote('loading changes');
+      return [LoadingNote('loading changes')];
     }
     if (cards.isEmpty && feed.error != null) {
-      return Text(
-        'changes unavailable: ${_errorLine(feed.error!)}',
-        key: const ValueKey('drawer-changes-error'),
-        style: note.copyWith(color: palette.error),
-      );
+      return [
+        Text(
+          'changes unavailable: ${_errorLine(feed.error!)}',
+          key: const ValueKey('drawer-changes-error'),
+          style: note.copyWith(color: palette.error),
+        ),
+      ];
     }
 
     final rows = _rowsOf(cards);
@@ -774,41 +1021,245 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     final hidden = rows.length - shown.length;
     final selected = _selectedRow(shown);
 
-    return Column(
-      key: const ValueKey('drawer-changes-body'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _summaryHeader(rows.length, counts),
+    return [
+      _summaryHeader(rows.length, counts),
+      const SizedBox(height: 8),
+      if (rows.isEmpty)
+        Text(
+          'nothing pending. every change is reviewed.',
+          key: const ValueKey('changes-empty'),
+          style: note,
+        )
+      else ...[
+        for (final row in shown)
+          _ChangeRowTile(
+            row: row,
+            selected: row.changeId == selected?.changeId,
+            onTap: () => setState(() => _selectedId = row.changeId),
+          ),
+        if (hidden > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '+$hidden more',
+              key: const ValueKey('drawer-changes-more'),
+              style: note.copyWith(fontSize: 10),
+            ),
+          ),
         const SizedBox(height: 8),
-        if (rows.isEmpty)
-          Text(
-            'nothing pending. every change is reviewed.',
-            key: const ValueKey('changes-empty'),
-            style: note,
-          )
-        else ...[
-          for (final row in shown)
-            _ChangeRowTile(
-              row: row,
-              selected: row.changeId == selected?.changeId,
-              onTap: () => setState(() => _selectedId = row.changeId),
-            ),
-          if (hidden > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                '+$hidden more',
-                key: const ValueKey('drawer-changes-more'),
-                style: note.copyWith(fontSize: 10),
+        if (selected != null) _detailPane(selected),
+        const SizedBox(height: 8),
+        _bulkRow(rows),
+      ],
+    ];
+  }
+
+  // ------------------------------------------------------------------
+  // journal half (accepted entries + per-entry revert)
+  // ------------------------------------------------------------------
+
+  /// The accepted-change log: one row per journal entry, each with a
+  /// CONFIRM-GATED revert.
+  ///
+  /// States, in order: loading, disabled (503 `change journal not enabled` —
+  /// a state, never a retry loop), error (one bounded line, same
+  /// [_errorLine] treatment as the pending half), empty (`nothing accepted
+  /// yet`), list.
+  List<Widget> _journalView(TextStyle note) {
+    final palette = CyberpunkColors.active;
+    if (_journalLoading) {
+      // ignore: prefer_const_constructors
+      return [LoadingNote('loading journal')];
+    }
+    if (_journalDisabled) {
+      return [
+        Text(
+          'change journal not enabled',
+          key: const ValueKey('drawer-journal-disabled'),
+          style: note,
+        ),
+      ];
+    }
+    if (_journalError != null) {
+      return [
+        Text(
+          'journal unavailable: $_journalError',
+          key: const ValueKey('drawer-journal-error'),
+          style: note.copyWith(color: palette.error),
+        ),
+      ];
+    }
+    return [
+      if (_revertLine != null) ...[
+        Text(
+          _revertLine!,
+          key: const ValueKey('drawer-journal-result'),
+          style: note.copyWith(
+            color: _revertOk ? palette.secondary : palette.error,
+            fontSize: 10.5,
+          ),
+        ),
+        const SizedBox(height: 6),
+      ],
+      if (_journal.isEmpty)
+        Text(
+          'nothing accepted yet',
+          key: const ValueKey('drawer-journal-empty'),
+          style: note,
+        )
+      else ...[
+        Text(
+          _journal.length == 1
+              ? '1 accepted change'
+              : '${_journal.length} accepted changes',
+          key: const ValueKey('drawer-journal-count'),
+          style: note.copyWith(fontSize: 10),
+        ),
+        const SizedBox(height: 6),
+        for (final entry in _journal) _journalRow(entry),
+      ],
+    ];
+  }
+
+  /// One accepted entry: path, status word, accepted-at, the session when the
+  /// wire carries one, and the revert action (gated).
+  ///
+  /// The action is never rendered for an entry the wire marks terminal
+  /// ([ChangeJournalEntry.terminal]): a reverted/expired/superseded row shows
+  /// its status word instead of a control that cannot work.
+  Widget _journalRow(ChangeJournalEntry entry) {
+    final palette = CyberpunkColors.active;
+    final path = entry.filePath.toLowerCase();
+    return Container(
+      key: ValueKey('drawer-journal-row-${entry.id}'),
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        border: Border.all(color: palette.border),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                entry.statusWord,
+                key: ValueKey('drawer-journal-status-${entry.id}'),
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: entry.terminal ? palette.textMuted : palette.secondary,
+                  fontSize: 9.5,
+                  fontFamily: 'monospace',
+                ),
               ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  path,
+                  key: ValueKey('drawer-journal-path-${entry.id}'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: palette.textPrimary,
+                    fontSize: 11,
+                    fontFamily: 'SourceCodePro',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _journalMeta(entry),
+            key: ValueKey('drawer-journal-meta-${entry.id}'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: palette.textMuted,
+              fontSize: 9.5,
             ),
-          const SizedBox(height: 8),
-          if (selected != null) _detailPane(selected),
-          const SizedBox(height: 8),
-          _bulkRow(rows),
+          ),
+          if (!entry.terminal) _revertControl(entry),
         ],
+      ),
+    );
+  }
+
+  /// The confirm gate: `revert` only arms the confirm; the RPC fires from
+  /// `confirm revert` (exactly once, guarded by [_revertingId]).
+  Widget _revertControl(ChangeJournalEntry entry) {
+    final palette = CyberpunkColors.active;
+    final busy = _revertingId == entry.id;
+    final armed = _confirmRevertId == entry.id;
+    return Wrap(
+      spacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (busy)
+          Text(
+            'reverting…',
+            key: ValueKey('drawer-journal-reverting-${entry.id}'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: palette.textMuted,
+              fontSize: 9.5,
+            ),
+          )
+        else if (armed) ...[
+          TextButton(
+            key: ValueKey('drawer-journal-confirm-${entry.id}'),
+            onPressed: () => unawaited(_revert(entry)),
+            style: _revertLabelStyle(CyberpunkColors.redAlert),
+            child: const Text('confirm revert'),
+          ),
+          TextButton(
+            key: ValueKey('drawer-journal-cancel-${entry.id}'),
+            onPressed: () => setState(() => _confirmRevertId = null),
+            style: _revertLabelStyle(palette.textMuted),
+            child: const Text('cancel'),
+          ),
+        ] else
+          TextButton(
+            key: ValueKey('drawer-journal-revert-${entry.id}'),
+            onPressed: _revertingId == null
+                ? () => setState(() => _confirmRevertId = entry.id)
+                : null,
+            style: _revertLabelStyle(palette.warning),
+            child: const Text('revert'),
+          ),
       ],
     );
+  }
+
+  /// Compact label style for the journal actions (the drawer row is 340px).
+  static ButtonStyle _revertLabelStyle(Color color) => TextButton.styleFrom(
+    foregroundColor: color,
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    minimumSize: const Size(0, 28),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
+
+  /// `accepted 2026-12-30 09:12 · session <id>` — the session only when the
+  /// wire carries one.
+  static String _journalMeta(ChangeJournalEntry entry) {
+    final parts = <String>[
+      if (entry.appliedAt != null)
+        'accepted ${_journalTime(entry.appliedAt!)}'
+      else
+        'accepted at unknown',
+      if (entry.sessionId.isNotEmpty) 'session ${entry.sessionId}',
+      if (entry.preImageSize > 0) '${entry.preImageSize}b pre-image',
+    ];
+    return parts.join(' · ');
+  }
+
+  static String _journalTime(DateTime t) {
+    final local = t.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    final mo = local.month.toString().padLeft(2, '0');
+    final dd = local.day.toString().padLeft(2, '0');
+    return '${local.year}-$mo-$dd $hh:$mm';
   }
 
   // ------------------------------------------------------------------
@@ -1294,6 +1745,9 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     // entries so the footer chip and status bar re-read them.
     ref.invalidate(sessionPendingChangeEntriesProvider);
     ref.invalidate(sessionPendingChangesProvider);
+    // An accept journals a new entry, so the accepted log is stale: the next
+    // switch to the journal view re-reads it (never a continuous poll).
+    if (mounted) setState(() => _journalLoaded = false);
   }
 
   /// Dispatch one card's option through the rpc the feed named.

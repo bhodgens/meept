@@ -270,6 +270,25 @@ class StubDaemon {
   /// readers of this route.
   int _pendingChangesRequestCount = 0;
 
+  /// Scripted accepted-change journal rows for
+  /// GET /api/v1/changes/journal (bare array: id, session_id, file_path,
+  /// post_sha, applied_at, change_ids, pre_image_size — the
+  /// journalListItem shape in internal/comm/http/changes_handlers.go).
+  List<Map<String, dynamic>> _journalEntries = [];
+
+  /// When true GET/POST on the journal routes answer the registry-off 503 the
+  /// real daemon emits (`{"error": "change journal not enabled"}`).
+  bool _journalDisabled = false;
+
+  /// Number of GET /api/v1/changes/journal requests served, and the query the
+  /// last one carried (the surface must send an explicit `limit`).
+  int _journalRequestCount = 0;
+  Map<String, String> _lastJournalQuery = const {};
+
+  /// Journal entry ids reverted through POST
+  /// /api/v1/changes/journal/{id}/revert, in call order.
+  final List<String> _revertedJournalIds = [];
+
   /// Number of GET /api/v1/sessions/{id}/messages requests served. The
   /// session column must never hit this route to learn a row's count (issue
   /// #283): the list payload carries `message_count` for every row.
@@ -521,6 +540,27 @@ class StubDaemon {
   /// Number of GET /api/v1/sessions/{id}/pending-changes requests served.
   int get pendingChangesRequestCount => _pendingChangesRequestCount;
 
+  /// Script the accepted-change journal
+  /// (`GET /api/v1/changes/journal`), entries in the journalListItem shape.
+  void scriptJournal(List<Map<String, dynamic>> entries) {
+    _journalEntries = [for (final e in entries) Map<String, dynamic>.from(e)];
+  }
+
+  /// Answer every journal route with the registry-off 503, like a daemon
+  /// booted without the change journal.
+  void disableJournal() {
+    _journalDisabled = true;
+  }
+
+  /// Number of GET /api/v1/changes/journal requests served.
+  int get journalRequestCount => _journalRequestCount;
+
+  /// Query parameters the last journal GET carried.
+  Map<String, String> get lastJournalQuery => _lastJournalQuery;
+
+  /// Journal entry ids reverted through POST .../journal/{id}/revert.
+  List<String> get revertedJournalIds => List.unmodifiable(_revertedJournalIds);
+
   /// Push [event] to every connected WebSocket client the daemon's
   /// per-connection session filter selects for it
   /// (transformBusEventToWS envelope: {"type": <type>, "data": <payload>}).
@@ -713,6 +753,46 @@ class StubDaemon {
         }
         _busCalls.add(body);
         return _writeJson(req, 200, {'result': <String, dynamic>{}});
+      }
+      // ===== changes journal (GET list / POST per-entry revert) =====
+      //
+      // Mirrors internal/comm/http/changes_handlers.go: the list is a BARE
+      // array of journalListItem (newest first, `session` + `limit` honored),
+      // and both routes answer 503 `change journal not enabled` when the
+      // journal registry is off — a STATE the drawer renders, not an error.
+      if (path == '/api/v1/changes/journal' && req.method == 'GET') {
+        _journalRequestCount++;
+        _lastJournalQuery = req.uri.queryParameters;
+        if (_journalDisabled) {
+          return _writeJson(req, 503, {'error': 'change journal not enabled'});
+        }
+        final session = req.uri.queryParameters['session'] ?? '';
+        final limit =
+            int.tryParse(req.uri.queryParameters['limit'] ?? '') ??
+            _journalEntries.length;
+        final rows = [
+          for (final entry in _journalEntries)
+            if (session.isEmpty || entry['session_id'] == session) entry,
+        ];
+        return _writeJson(req, 200, rows.take(limit).toList());
+      }
+      final journalRevertMatch = RegExp(
+        r'^/api/v1/changes/journal/([^/]+)/revert$',
+      ).firstMatch(path);
+      if (req.method == 'POST' && journalRevertMatch != null) {
+        if (_journalDisabled) {
+          return _writeJson(req, 503, {'error': 'change journal not enabled'});
+        }
+        final id = journalRevertMatch.group(1)!;
+        Map<String, dynamic>? row;
+        for (final entry in _journalEntries) {
+          if (entry['id'] == id) row = entry;
+        }
+        if (row == null) {
+          return _writeJson(req, 404, {'error': 'entry not found: $id'});
+        }
+        _revertedJournalIds.add(id);
+        return _writeJson(req, 200, {'restored_path': row['file_path']});
       }
       final pendingChangesMatch = RegExp(
         r'^/api/v1/sessions/([^/]+)/pending-changes$',
