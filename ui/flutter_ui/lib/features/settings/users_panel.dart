@@ -60,11 +60,12 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
 
   // ERR-18 (qa-theme-ux-findings.md LOW group): the failed load must say WHY.
   // SdkApiException already carries the daemon's error message for 409/400
-  // responses; strip that prefix like changes_panel's _friendlyError so the
-  // note reads "could not load …: <reason>" instead of a bare class name.
+  // responses; strip that prefix (the same treatment the drawer's changes tab
+  // applies) so the note reads "could not load …: <reason>" instead of a bare
+  // class name.
   String? _loadFailureReason;
 
-  /// Strip the SdkApiException prefix, mirroring changes_panel.dart.
+  /// Strip the SdkApiException prefix, mirroring the drawer's changes tab.
   static String _friendlyError(Object e) =>
       e.toString().replaceFirst('SdkApiException: ', '');
 

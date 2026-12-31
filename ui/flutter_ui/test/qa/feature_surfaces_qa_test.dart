@@ -26,7 +26,6 @@ import 'package:meept_ui/features/agents/agents_tab.dart';
 import 'package:meept_ui/features/automations/automation_detail.dart';
 import 'package:meept_ui/features/automations/automations_tab.dart';
 import 'package:meept_ui/features/calendar/calendar_panel.dart';
-import 'package:meept_ui/features/changes/changes_panel.dart';
 import 'package:meept_ui/features/home/tools_dropdown.dart';
 import 'package:meept_ui/features/intake/intake_tab.dart';
 import 'package:meept_ui/features/kanban/kanban_models.dart';
@@ -34,12 +33,10 @@ import 'package:meept_ui/features/kanban/kanban_provider.dart';
 import 'package:meept_ui/features/kanban/kanban_service.dart';
 import 'package:meept_ui/features/kanban/kanban_tab.dart';
 import 'package:meept_ui/features/memory/memory_panel.dart';
-import 'package:meept_ui/features/memory/memory_review_panel.dart';
 import 'package:meept_ui/features/metrics/metrics_panel.dart';
 import 'package:meept_ui/features/overwatch/overwatch_tab.dart';
 import 'package:meept_ui/features/pairing/pairing_gate.dart';
 import 'package:meept_ui/features/plans/plans_tab.dart';
-import 'package:meept_ui/features/projects/branches_panel.dart';
 import 'package:meept_ui/features/prompts/prompt_panel.dart';
 import 'package:meept_ui/features/queue/queue_tab.dart';
 import 'package:meept_ui/features/reflection/reflection_panel.dart';
@@ -49,7 +46,6 @@ import 'package:meept_ui/features/tasks/tasks_section.dart';
 import 'package:meept_ui/features/voice/voice_page.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/voice_service.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 
@@ -778,23 +774,6 @@ void main() {
       await _pumpFetches(tester);
       expect(find.textContaining('connection refused'), findsOneWidget);
     });
-
-    testWidgets('memory review panel lists claims and promote/reject call', (
-      tester,
-    ) async {
-      final client = SurfaceSdkClient(ds);
-      await pumpSurface(tester, const MemoryReviewPanel(), client: client);
-      await _pumpFetches(tester);
-
-      expect(find.text('memory review'), findsOneWidget);
-      expect(find.text('qa auto claim fixture'), findsOneWidget);
-      expect(find.textContaining('confidence: 0.82'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('promote-claim-claim-qa-1')));
-      await _pumpFetches(tester, rounds: 4);
-      expect(client.promotedClaims, ['claim-qa-1']);
-      await _drainSnackbars(tester);
-    });
   });
 
   // ===================================================================
@@ -823,56 +802,6 @@ void main() {
       await _pumpFetches(tester);
       expect(find.text('failed to load proposals'), findsOneWidget);
       expect(find.text('retry'), findsOneWidget);
-    });
-  });
-
-  // ===================================================================
-  // Changes
-  // ===================================================================
-
-  group('changes surface', () {
-    testWidgets('pending accept/reject + journal revert wired to the API', (
-      tester,
-    ) async {
-      final client = SurfaceSdkClient(ds);
-      await pumpSurface(
-        tester,
-        const ChangesPanel(sessionId: 'qa-chat-long'),
-        client: client,
-      );
-      await _pumpFetches(tester);
-
-      expect(find.text('changes'), findsOneWidget);
-      expect(find.text('/volumes/tmp/qa-project-1/readme.md'), findsOneWidget);
-      expect(find.textContaining('old'), findsOneWidget);
-
-      await tester.tap(find.text('accept'));
-      await _pumpFetches(tester, rounds: 4);
-      expect(client.acceptedChanges, ['chg-qa-1']);
-      await _drainSnackbars(tester);
-
-      await tester.tap(find.text('journal'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('/volumes/tmp/qa-project-1/readme.md'), findsOneWidget);
-      expect(find.textContaining('sha abcdef12'), findsOneWidget);
-
-      await tester.tap(find.text('revert'));
-      await _pumpFetches(tester, rounds: 4);
-      expect(client.revertedJournal, ['journal-qa-1']);
-      await _drainSnackbars(tester);
-    });
-
-    testWidgets('daemon-down shows error banner with retry', (tester) async {
-      final client = SurfaceSdkClient(ds, fail: true);
-      await pumpSurface(
-        tester,
-        const ChangesPanel(sessionId: 'qa-chat-long'),
-        client: client,
-      );
-      await _pumpFetches(tester);
-      expect(find.textContaining('connection refused'), findsOneWidget);
-      expect(find.byTooltip('retry'), findsWidgets);
     });
   });
 
@@ -1106,57 +1035,6 @@ void main() {
   });
 
   // ===================================================================
-  // Projects / branches
-  // ===================================================================
-
-  group('branches surface', () {
-    testWidgets('resolves the active project asynchronously and lists '
-        'branches; checkout confirm calls the API', (tester) async {
-      final client = SurfaceSdkClient(ds);
-      await pumpSurface(tester, const BranchesPanel(), client: client);
-      await _pumpFetches(tester, rounds: 6);
-
-      expect(client.calls, contains('listProjects'));
-      expect(
-        find.text('main'),
-        findsWidgets,
-        reason:
-            'the panel must wait for the active-project future instead of '
-            'reading a null valueOrNull on first build',
-      );
-      expect(find.text('feature/qa'), findsOneWidget);
-
-      await tester.tap(find.text('feature/qa'));
-      await tester.pumpAndSettle();
-      expect(find.text('checkout branch'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ElevatedButton, 'checkout'));
-      await _pumpFetches(tester, rounds: 5);
-      expect(client.checkedOutBranches, ['qa-project-1:feature/qa']);
-      await _drainSnackbars(tester);
-    });
-
-    testWidgets('no registered project shows a clear message', (tester) async {
-      final client = _NoProjectsClient(ds);
-      await pumpSurface(tester, const BranchesPanel(), client: client);
-      await _pumpFetches(tester, rounds: 5);
-      expect(
-        find.textContaining('no active project registered'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('branch fetch failure renders the error state with retry', (
-      tester,
-    ) async {
-      final client = _BranchesFailingClient(ds);
-      await pumpSurface(tester, const BranchesPanel(), client: client);
-      await _pumpFetches(tester, rounds: 6);
-      expect(find.textContaining('branches fetch failed'), findsOneWidget);
-      expect(find.text('retry'), findsOneWidget);
-    });
-  });
-
-  // ===================================================================
   // Voice (lightweight smoke; voice_page_test covers the deep flows)
   // ===================================================================
 
@@ -1339,26 +1217,6 @@ class _OfflineKanbanService extends FakeKanbanService {
   @override
   Future<List<KanbanBoard>> listBoards() async {
     throw const KanbanConnectionException('connection refused');
-  }
-}
-
-class _NoProjectsClient extends SurfaceSdkClient {
-  _NoProjectsClient(super.ds);
-
-  @override
-  Future<List<Map<String, dynamic>>> listProjects() async {
-    calls.add('listProjects');
-    return const [];
-  }
-}
-
-class _BranchesFailingClient extends SurfaceSdkClient {
-  _BranchesFailingClient(super.ds);
-
-  @override
-  Future<List<Map<String, dynamic>>> listBranches(String projectId) async {
-    calls.add('listBranches');
-    throw SdkApiException(message: 'branches fetch failed', statusCode: 500);
   }
 }
 

@@ -7,9 +7,9 @@ import 'providers.dart';
 ///
 /// Wire (verified, not assumed): `GET /api/v1/projects/{id}/branches` ->
 /// `{branches: [{name, is_current, is_head}]}` via `SdkApiClient.listBranches`
-/// (`internal/project/manager_branches.go` BranchInfo). This reuses the same
-/// client call `features/projects/branches_panel.dart` makes instead of
-/// growing a second branch implementation.
+/// (`internal/project/manager_branches.go` BranchInfo). The drawer's branches
+/// tab is the only branch surface since the duplicate `/tools/branches` panel
+/// retired (2026-12-30), so this provider speaks for the whole client.
 ///
 /// autoDispose on purpose: the drawer tab is the only consumer, closing the
 /// tab drops the cache, and the next open re-reads `is_current` (a checkout

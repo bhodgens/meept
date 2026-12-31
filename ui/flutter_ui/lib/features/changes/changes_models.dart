@@ -53,6 +53,14 @@ class PendingChange {
 }
 
 /// A single applied-change record from the journal.
+///
+/// [status] / [revertedAt] / [terminal] are OPTIONAL on the wire: today's
+/// list endpoint (`journalListItem`, internal/comm/http/changes_handlers.go)
+/// carries neither, so every row reads as `accepted` and revertable. They
+/// exist so a daemon that starts marking entries `reverted`/`expired`/
+/// `superseded` can never render a live revert control on a finished entry:
+/// [terminal] is derived from whatever the wire does carry, and the drawer
+/// checks it before offering the action.
 class ChangeJournalEntry {
   final String id;
   final String sessionId;
@@ -62,6 +70,18 @@ class ChangeJournalEntry {
   final List<String> changeIds;
   final int preImageSize;
 
+  /// Wire status word (`accepted` / `reverted` / `expired` ...); '' when the
+  /// daemon does not send one.
+  final String status;
+
+  /// Set when the wire says the entry was already reverted.
+  final DateTime? revertedAt;
+
+  /// True when this entry must NOT offer a revert action: the wire marked it
+  /// reverted (flag or timestamp), or its status word is one of the closed
+  /// states the journal can report.
+  final bool terminal;
+
   const ChangeJournalEntry({
     required this.id,
     required this.sessionId,
@@ -70,7 +90,17 @@ class ChangeJournalEntry {
     this.appliedAt,
     this.changeIds = const [],
     this.preImageSize = 0,
+    this.status = '',
+    this.revertedAt,
+    this.terminal = false,
   });
+
+  /// The status word the surface prints: the wire's own word when it sends
+  /// one, else the journal's default (`accepted`).
+  String get statusWord {
+    if (status.isNotEmpty) return status.toLowerCase();
+    return revertedAt != null ? 'reverted' : 'accepted';
+  }
 
   factory ChangeJournalEntry.fromJson(Map<String, dynamic> json) {
     final idsRaw = json['change_ids'];
@@ -80,6 +110,24 @@ class ChangeJournalEntry {
         if (v is String) ids.add(v);
       }
     }
+    final revertedAt = _parseTime(json['reverted_at'] ?? json['revertedAt']);
+    final revertedFlag = json['reverted'] == true;
+    const closedStates = {
+      'reverted',
+      'expired',
+      'superseded',
+      'terminal',
+      'failed',
+      'declined',
+    };
+    // The status word the surface prints. The wire may send one, or only the
+    // reverted flag/timestamp; either way a closed state must read as closed.
+    final rawStatus =
+        (json['status'] as String? ?? json['state'] as String? ?? '')
+            .toLowerCase();
+    final status = rawStatus.isNotEmpty
+        ? rawStatus
+        : (revertedFlag || revertedAt != null ? 'reverted' : '');
     return ChangeJournalEntry(
       id: json['id'] as String? ?? '',
       sessionId: json['session_id'] as String? ?? '',
@@ -88,6 +136,9 @@ class ChangeJournalEntry {
       appliedAt: _parseTime(json['applied_at']),
       changeIds: ids,
       preImageSize: (json['pre_image_size'] as num?)?.toInt() ?? 0,
+      status: status,
+      revertedAt: revertedAt,
+      terminal: closedStates.contains(status),
     );
   }
 }

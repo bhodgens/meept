@@ -30,16 +30,20 @@ const List<String> _ownedSurfaceDirs = [
   'kanban',
   'memory',
   'reflection',
-  'changes',
   'prompts',
   'calendar',
   'metrics',
   'search',
   'skills',
   'voice',
-  'projects',
   'pairing',
 ];
+// 2026-12-30: `changes` and `projects` left this list with their panels. The
+// changes review surface (pending + the accepted-diff journal) is the drawer's
+// changes tab (`home/widgets/context_drawer.dart`), whose error branches are
+// pinned by test/features/home/context_drawer_journal_test.dart and the
+// gui_change_cards_feed e2e; `features/changes/changes_models.dart` is a model
+// file with no branch to guard, and `features/projects/` is now empty.
 
 /// Every owned surface route that must stay reachable in the shipped router.
 const List<String> _expectedSurfaceRoutes = [
@@ -174,7 +178,6 @@ const List<_SurfaceErrorGuard> _surfaceErrorGuards = [
     'reflection/reflection_panel.dart',
     '_error != null',
   ),
-  _SurfaceErrorGuard('changes', 'changes/changes_panel.dart', 'ErrorBanner('),
   _SurfaceErrorGuard('prompts', 'prompts/prompt_panel.dart', '_error != null'),
   _SurfaceErrorGuard(
     'calendar',
@@ -189,11 +192,6 @@ const List<_SurfaceErrorGuard> _surfaceErrorGuards = [
   _SurfaceErrorGuard('search', 'search/search_panel.dart', '_error != null'),
   _SurfaceErrorGuard('skills', 'skills/skill_panel.dart', '_error != null'),
   _SurfaceErrorGuard('voice', 'voice/voice_page.dart', 'state.error != null'),
-  _SurfaceErrorGuard(
-    'projects',
-    'projects/branches_panel.dart',
-    '_error != null',
-  ),
   _SurfaceErrorGuard(
     'pairing',
     'pairing/pairing_gate.dart',

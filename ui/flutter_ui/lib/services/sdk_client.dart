@@ -3030,9 +3030,10 @@ class SdkApiClient {
     }
   }
 
-  // ===== Memory Review Queue (memory_review_panel.dart; TUI
-  // ===== memory_review_modal parity via the same memory.reviewQueue RPC
-  // ===== surface the TUI and CLI `meept memory review` use). =====
+  // ===== Memory Review Queue (TUI memory_review_modal parity via the same
+  // ===== memory.reviewQueue RPC surface the TUI and CLI `meept memory
+  // ===== review` use; the GUI consumer is the overwatch attention queue
+  // ===== since the duplicate review panel retired 2026-12-30). =====
 
   /// Fetches one page of the auto-claim review queue via the
   /// `memory.reviewQueue` RPC (POST /api/v1/bus/call).

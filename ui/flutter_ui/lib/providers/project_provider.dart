@@ -66,7 +66,8 @@ class CurrentProjectNotifier extends StateNotifier<CurrentProject> {
       }
 
       // Delegate parsing to the typed Project model so defaults match
-      // other surfaces (branches_panel, resolveActiveProjectProvider, etc.):
+      // other surfaces (the drawer's branches tab, the project picker,
+      // resolveActiveProjectProvider, etc.):
       //   - name defaults to id when omitted
       //   - mode defaults to 'git' when omitted
       // Hand-rolled casts here previously diverged on both fields.

@@ -27,7 +27,6 @@ import 'package:meept_ui/features/home/tools_dropdown.dart'
     show kToolEntries, toolRouteFor;
 import 'package:meept_ui/features/home/widgets/palette_dialog.dart'
     show palettePageRoutes, paletteRouteFor;
-import 'package:meept_ui/features/memory/memory_review_panel.dart';
 import 'package:meept_ui/providers/providers.dart'
     show
         activeSessionProvider,
@@ -268,7 +267,6 @@ void main() {
       });
       expect(router.state.uri.path, '/overwatch');
       expect(find.byKey(const ValueKey('overwatch-tab')), findsOneWidget);
-      expect(find.byType(MemoryReviewPanel), findsNothing);
       expect(find.byType(ToolPanelShell), findsNothing);
     });
 
@@ -358,7 +356,6 @@ void main() {
       expect(router.state.uri.path, '/overwatch');
       expect(find.text('404'), findsNothing);
       expect(find.byKey(const ValueKey('overwatch-tab')), findsOneWidget);
-      expect(find.byType(MemoryReviewPanel), findsNothing);
     });
   });
 }
