@@ -21,6 +21,7 @@
 # What is NOT legitimate: a widget that simply lost its last importer. That is
 # dead code - import it and use it, or delete it.
 
-# --- PRE-EXISTING ORPHANS (found by this gate's first census, 2026-12-30) ---
-SkillsService  # PRE-EXISTING ORPHAN: lib/services/skills_service.dart has no importer in lib/ or test/ - the only mention of this class in the tree is a comment in lib/features/chat/chat_input.dart:313. Parked, not blessed: wire it or delete the file in a separate change; this line must then go (the stale-entry check enforces it).
-SkillSummary  # PRE-EXISTING ORPHAN: declared at lib/services/skills_service.dart:51 as SkillsService's cache element type, in the same unimported file. Dies with SkillsService; parked for the same reason.
+# --- PRE-EXISTING ORPHANS ---
+# (empty: the 2026-12-30 census parked SkillsService + SkillSummary from
+# lib/services/skills_service.dart here; both were deleted with the file when
+# the composer proved it reads the registry straight from SdkApiClient.)

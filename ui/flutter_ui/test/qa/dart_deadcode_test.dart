@@ -42,9 +42,10 @@
 // public declaration in it is dead. Candidates inside an imported file are
 // reported as informational (`file-local`) and never gate. This is the shape
 // the three deleted panels had: an unimported file full of public widgets.
-// On this tree that rule leaves exactly the two declarations in
-// `lib/services/skills_service.dart` (a file nothing imports), which are
-// parked in the allowlist rather than deleted here.
+// The census that introduced this gate found exactly one such file - the two
+// declarations in `lib/services/skills_service.dart` - parked them in the
+// allowlist, and they have since been deleted with the file, so the rule now
+// leaves zero orphans on this tree.
 //
 // WHAT IS NEVER FLAGGED
 // ---------------------

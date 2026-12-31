@@ -309,10 +309,10 @@ class _ChatInputState extends ConsumerState<ChatInput>
   /// them after `/skill `.
   Future<void> _loadSkillNames() async {
     try {
-      // Read the registry straight from the client instead of through
-      // SkillsService: that wrapper swallows a request failure into an empty
-      // list, which left `/skill ` silently empty and made the availability
-      // flag below unreachable (D-08, 2026-12-27).
+      // Read the registry straight from the client and let a failure
+      // propagate: a caching wrapper that turns an error into an empty list
+      // leaves `/skill ` silently empty and makes the availability flag below
+      // unreachable (D-08, 2026-12-27).
       final sdk = ref.read(sdkClientProvider);
       final raw = await sdk.getSkillsRaw();
       final names = raw
