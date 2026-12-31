@@ -287,7 +287,25 @@ the plans surface uses (`SdkApiClient.listPlans`,
 the cards attributed to another project AND counts the cards it cannot
 attribute at all (`N unattributed`) in a note under the strip; while
 the catalog is unreadable nothing is hidden and the note says so.
-`all projects` (the default) hides nothing.
+`all projects` hides nothing.
+
+**Two scope controls, one truth.** The board follows the app-wide
+top-bar project by default; the surface's own PROJECT selector
+overrides it for this surface only, and clearing that selector falls
+back to the top-bar project (never silently to `all projects` — an
+explicit `all projects` pick is a separate local state, so a board can
+stay open while the shell is scoped). The note names which control is
+in force: `scoped to <project> (from the top bar)` vs `(chosen here)`.
+
+**The attribution catalog is fetched whole.** `GET /api/v1/plans`
+caps `limit` at 1000 and offers no offset (`handlePlanList`,
+`internal/comm/http/api_handlers.go:3743`), so the surface reads one
+full-width page and, only when that page comes back saturated,
+finishes the catalog one project at a time. A catalog that is
+genuinely bounded (a single project holding more than a page of plans)
+is stated in the note as `catalog limited to N plans` rather than
+reported as unattributed - a page cut once mislabelled 129 of 329
+plan-backed cards on a 480-plan database.
 
 The board reaches the daemon through the SIDECAR: `KanbanService` dials
 the C7 loopback default port 8790

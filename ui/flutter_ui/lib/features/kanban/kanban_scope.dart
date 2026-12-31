@@ -20,57 +20,283 @@
 // StepRow/GoalRow), and the plans surface already reads that catalog through
 // `listPlans` (`plans_surface_providers.dart`).
 //
-// So scoping is CLIENT-SIDE on plan attribution. A card whose plan the catalog
-// cannot resolve is reported as unattributed (and, when a project is selected,
-// hidden *and counted*) — never guessed into the selected project. While the
-// catalog is unknown the surface shows every card and says so.
+// TWO SOURCES, ONE TRUTH (M10). The board follows the app-wide project (the
+// shell top bar's picker, via [scopedProjectProvider]) by default; the
+// surface's own selector can OVERRIDE it for this surface only. Clearing that
+// selector falls back to the app-wide project — never silently to "all
+// projects" — so the two scope controls on screen can never disagree about
+// which one is in force: [kanbanScopeNote] names the active project AND where
+// it came from.
+//
+// FULL CATALOG, NOT A GUESSED PAGE (H1). Attribution needs the WHOLE plans
+// catalog: a card whose plan fell outside the fetched page used to be labelled
+// `unattributed` and hidden from its own project (measured on the live DB:
+// 480 plans against a 200-row page left 129 of 329 plan-backed cards
+// unattributed). [loadPlanAttribution] drains the catalog instead of taking
+// one bounded page, and when a bound is genuinely unavoidable the scope band
+// says so in words instead of pretending the leftovers have no project.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../providers/providers.dart' show sdkClientProvider;
+import '../../providers/providers.dart'
+    show scopedProjectProvider, sdkClientProvider;
+import '../../services/sdk_client.dart' show SdkApiClient;
 import 'kanban_models.dart';
 
-/// The selected project scope of the kanban surface. `null` means
-/// `all projects` — the default, so a freshly mounted board hides nothing.
+/// The surface's own project override. `null` = follow the app-wide project
+/// (the top bar); [kanbanAllProjectsScope] = this surface shows all projects
+/// regardless of the top bar; anything else = that project id.
 ///
-/// Deliberately NOT autoDispose: the operator's scope survives a remount of
+/// Deliberately NOT autoDispose: an explicit override survives a remount of
 /// the surface (the queue's filter providers use the same posture), and a
 /// board refresh never resets it.
 final kanbanProjectScopeProvider = StateProvider<String?>((ref) => null);
+
+/// Sentinel value of [kanbanProjectScopeProvider] meaning "all projects on
+/// THIS surface" — distinct from `null`, which means "follow the top bar".
+/// The two are different states and the surface reports them differently.
+const String kanbanAllProjectsScope = '__all__';
 
 /// Free-text search over the board's cards (title, ref, employee, provenance,
 /// labels). Cleared by the empty state's `show all` escape together with the
 /// project scope.
 final kanbanSearchProvider = StateProvider<String>((ref) => '');
 
+/// Where the board's effective project scope comes from.
+enum KanbanScopeSource {
+  /// No project scope anywhere: every card shows.
+  allProjects,
+
+  /// The app-wide top-bar picker's project (the board follows it).
+  appWide,
+
+  /// This surface's own selector, overriding the top bar for this surface.
+  local,
+}
+
+/// The project the board is actually scoped to, plus which control set it.
+class KanbanEffectiveScope {
+  const KanbanEffectiveScope({required this.projectId, required this.source});
+
+  /// The project in force, or null for "all projects".
+  final String? projectId;
+
+  final KanbanScopeSource source;
+
+  /// True when a project filter is in force (before attribution is known).
+  bool get hasProject => projectId != null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is KanbanEffectiveScope &&
+      other.projectId == projectId &&
+      other.source == source;
+
+  @override
+  int get hashCode => Object.hash(projectId, source);
+
+  @override
+  String toString() => 'KanbanEffectiveScope($projectId, ${source.name})';
+}
+
+const KanbanEffectiveScope kanbanScopeAll = KanbanEffectiveScope(
+  projectId: null,
+  source: KanbanScopeSource.allProjects,
+);
+
+/// The precedence rule, as a pure function so it can be pinned without a tree.
+///
+///   1. the surface's own override ([local]) wins — `chosen here`;
+///   2. else the app-wide project ([appWideProjectId]) — `from the top bar`;
+///   3. else all projects.
+///
+/// An explicit all-projects override ([kanbanAllProjectsScope]) is a local
+/// choice, not "nothing chosen": it keeps the board on all projects even while
+/// the top bar is scoped to one.
+KanbanEffectiveScope resolveKanbanScope({
+  required String? local,
+  required String? appWideProjectId,
+}) {
+  if (local != null) {
+    if (local == kanbanAllProjectsScope) {
+      return const KanbanEffectiveScope(
+        projectId: null,
+        source: KanbanScopeSource.local,
+      );
+    }
+    return KanbanEffectiveScope(
+      projectId: local,
+      source: KanbanScopeSource.local,
+    );
+  }
+  final appWide = appWideProjectId ?? '';
+  if (appWide.isNotEmpty) {
+    return KanbanEffectiveScope(
+      projectId: appWide,
+      source: KanbanScopeSource.appWide,
+    );
+  }
+  return kanbanScopeAll;
+}
+
+/// The app-wide project the shell top-bar picker is showing, or null when the
+/// app-wide scope is "all projects" ([ProjectScope.global]) or no project
+/// resolves. This is the ONE app-wide source the board follows by default.
+final kanbanAppWideProjectIdProvider = Provider<String?>((ref) {
+  return ref.watch(scopedProjectProvider)?.id;
+});
+
+/// The one project scope in force on the board: the surface override, else the
+/// app-wide top-bar project, else all projects.
+final kanbanEffectiveScopeProvider = Provider<KanbanEffectiveScope>((ref) {
+  final local = ref.watch(kanbanProjectScopeProvider);
+  final appWide = ref.watch(kanbanAppWideProjectIdProvider);
+  return resolveKanbanScope(local: local, appWideProjectId: appWide);
+});
+
+/// Page size for the attribution catalog. It is the DAEMON'S OWN maximum:
+/// `handlePlanList` (`internal/comm/http/api_handlers.go:3743`) parses `limit`
+/// with `parseIntParam(r, "limit", 50, 1, 1000)`, so 1000 is the widest page
+/// the wire will ever return and asking for more would be a lie.
+const int kPlanCatalogPageSize = 1000;
+
+/// The fetched plans catalog, as attribution data plus the truth about how
+/// complete it is.
+///
+/// [exhaustive] is false only when the daemon refuses to yield the rest of the
+/// catalog: the global page saturated at the server's maximum AND the
+/// per-project partition could not complete it (a saturated project page, or
+/// an unreadable projects catalog). The scope band then says
+/// `catalog limited to N plans` — the board never reports the invisible tail
+/// as `unattributed`, which would be a fabricated fact.
+class PlanAttribution {
+  const PlanAttribution({
+    required this.planProjects,
+    required this.planCount,
+    required this.exhaustive,
+  });
+
+  /// `plan id -> owning project id` for every plan the catalog resolved.
+  final Map<String, String> planProjects;
+
+  /// Plans read from the catalog (including project-less ones).
+  final int planCount;
+
+  /// True when the catalog was drained: no plan is missing from
+  /// [planProjects] for want of a page.
+  final bool exhaustive;
+
+  static const PlanAttribution empty = PlanAttribution(
+    planProjects: <String, String>{},
+    planCount: 0,
+    exhaustive: true,
+  );
+
+  /// The honest one-liner for the scope band, or null when the catalog is
+  /// complete.
+  String? get limitation =>
+      exhaustive ? null : 'catalog limited to $planCount plans';
+}
+
+/// Reads `plan id -> project id` from the plans catalog.
+///
+/// One page of [kPlanCatalogPageSize] (the server's maximum) drains every real
+/// catalog in one request — the live DB holds 480 plans. If that page comes
+/// back saturated the wire has no offset cursor (`handlePlanList` parses only
+/// `limit` and `project_id`), so the remainder is reached by PARTITION: one
+/// read per project, each capped at the same maximum. A project that saturates
+/// its own page is the only genuinely unreachable case, and it flips
+/// [PlanAttribution.exhaustive] to false so the surface states the limit
+/// instead of mislabelling cards.
+PlanAttribution attributionFromPlans(
+  Iterable<Map<String, dynamic>> plans, {
+  required PlanAttribution into,
+}) {
+  final map = <String, String>{...into.planProjects};
+  var count = into.planCount;
+  for (final json in plans) {
+    final planId = json['id'];
+    if (planId is! String || planId.isEmpty) continue;
+    count++;
+    final projectId = json['project_id'];
+    if (projectId is String && projectId.isNotEmpty) {
+      map[planId] = projectId;
+    }
+  }
+  return PlanAttribution(
+    planProjects: map,
+    planCount: count,
+    exhaustive: into.exhaustive,
+  );
+}
+
+/// Drains the plans catalog for attribution (see the file header for why a
+/// single bounded page is not enough).
+Future<PlanAttribution> loadPlanAttribution(SdkApiClient client) async {
+  final first = await _readPage(client, null);
+  if (first.exhaustive) return first;
+  // The global page is saturated at the server's maximum, and the wire has no
+  // offset, so read the catalog one project at a time. A project whose own
+  // page is short is fully known; only a saturated PROJECT page leaves the
+  // read non-exhaustive. (The global page's own saturation is not evidence of
+  // incompleteness once every project has been read: it is exactly the case
+  // the partition exists to repair.)
+  final planProjects = <String, String>{...first.planProjects};
+  var planCount = first.planCount;
+  var complete = true;
+  List<Map<String, dynamic>> projects;
+  try {
+    projects = await client.listProjects();
+  } catch (_) {
+    // Without the project partition there is no way to reach the tail; say so
+    // rather than claim a complete catalog.
+    projects = const <Map<String, dynamic>>[];
+    complete = false;
+  }
+  for (final project in projects) {
+    final id = project['id'];
+    if (id is! String || id.isEmpty) continue;
+    final page = await _readPage(client, id);
+    planProjects.addAll(page.planProjects);
+    if (page.planCount > planCount) planCount = page.planCount;
+    if (!page.exhaustive) complete = false;
+  }
+  return PlanAttribution(
+    planProjects: planProjects,
+    planCount: planCount,
+    exhaustive: complete,
+  );
+}
+
+/// One catalog page. `exhaustive` is decided by the page's own width: a page
+/// shorter than [kPlanCatalogPageSize] IS the end of the catalog.
+Future<PlanAttribution> _readPage(
+  SdkApiClient client,
+  String? projectId,
+) async {
+  final rows = await client.listPlans(
+    projectId: projectId,
+    limit: kPlanCatalogPageSize,
+  );
+  return attributionFromPlans(
+    rows,
+    into: PlanAttribution(
+      planProjects: const <String, String>{},
+      planCount: 0,
+      exhaustive: rows.length < kPlanCatalogPageSize,
+    ),
+  );
+}
+
 /// `plan id -> owning project id`, read from the SAME plans catalog the plans
 /// surface consumes (`SdkApiClient.listPlans`). Watched only while a project
 /// is selected, so the all-projects path issues no extra request.
-///
-/// The catalog read is bounded ([_planCatalogLimit]); a card backed by a plan
-/// outside the page is reported as unattributed rather than assumed.
-final kanbanPlanProjectProvider =
-    FutureProvider.autoDispose<Map<String, String>>((ref) async {
-      final client = ref.watch(sdkClientProvider);
-      final raw = await client.listPlans(limit: _planCatalogLimit);
-      final out = <String, String>{};
-      for (final json in raw) {
-        final planId = json['id'];
-        final projectId = json['project_id'];
-        if (planId is String &&
-            planId.isNotEmpty &&
-            projectId is String &&
-            projectId.isNotEmpty) {
-          out[planId] = projectId;
-        }
-      }
-      return out;
-    });
-
-/// Page size for the attribution catalog. Large enough for a real workspace,
-/// bounded so a long history cannot stall the surface; anything past it shows
-/// up in the unattributed count instead of being silently mis-assigned.
-const int _planCatalogLimit = 200;
+final kanbanPlanProjectProvider = FutureProvider.autoDispose<PlanAttribution>((
+  ref,
+) async {
+  final client = ref.watch(sdkClientProvider);
+  return loadPlanAttribution(client);
+});
 
 /// The project a card can be attributed to, or null when the wire gives
 /// nothing to attribute it by.
@@ -165,17 +391,46 @@ KanbanScopedCards scopeKanbanCards({
   );
 }
 
-/// The honest one-line note for the scope band, or null when nothing is
-/// hidden. Names both hidden buckets: a card in another project is not the
-/// same thing as a card the board cannot attribute.
-String? kanbanScopeNote(KanbanScopedCards scoped) {
-  if (scoped.hidden == 0) return null;
-  final parts = <String>[
-    if (scoped.outsideProject > 0)
-      '${scoped.outsideProject} in other project'
-          '${scoped.outsideProject == 1 ? '' : 's'}',
-    if (scoped.unattributed > 0) '${scoped.unattributed} unattributed',
-  ];
-  final cards = scoped.hidden == 1 ? 'card' : 'cards';
-  return 'hiding ${scoped.hidden} $cards: ${parts.join(', ')}';
+/// The honest one-line note for the scope band, or null when there is nothing
+/// to say.
+///
+/// It names THREE separate facts, never conflated:
+///   * WHICH project scope is in force and which control set it —
+///     `scoped to alpha project (chosen here)` vs `(from the top bar)`;
+///   * what that scope hid, split into `in other project` and `unattributed`;
+///   * when the plans catalog itself was bounded, that limit in words
+///     (`catalog limited to N plans`) instead of counting its invisible tail
+///     as unattributed.
+String? kanbanScopeNote(
+  KanbanScopedCards scoped, {
+  KanbanEffectiveScope scope = kanbanScopeAll,
+  String? projectName,
+  String? catalogNote,
+}) {
+  final parts = <String>[];
+  final projectId = scope.projectId;
+  if (projectId != null) {
+    final name = (projectName == null || projectName.isEmpty)
+        ? projectId.toLowerCase()
+        : projectName.toLowerCase();
+    final source = scope.source == KanbanScopeSource.local
+        ? 'chosen here'
+        : 'from the top bar';
+    parts.add('scoped to $name ($source)');
+  }
+  if (scoped.hidden > 0) {
+    final hiddenParts = <String>[
+      if (scoped.outsideProject > 0)
+        '${scoped.outsideProject} in other project'
+            '${scoped.outsideProject == 1 ? '' : 's'}',
+      if (scoped.unattributed > 0) '${scoped.unattributed} unattributed',
+    ];
+    final cards = scoped.hidden == 1 ? 'card' : 'cards';
+    parts.add('hiding ${scoped.hidden} $cards: ${hiddenParts.join(', ')}');
+  }
+  if (catalogNote != null && catalogNote.isNotEmpty) {
+    parts.add(catalogNote);
+  }
+  if (parts.isEmpty) return null;
+  return parts.join(' · ');
 }

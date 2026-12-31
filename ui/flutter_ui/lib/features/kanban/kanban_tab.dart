@@ -293,10 +293,15 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
 
   /// The empty state's escape: drop the PROJECT scope AND the search text, so
   /// the escape actually brings cards back (queue/automations grammar).
+  ///
+  /// The escape forces ALL PROJECTS for this surface rather than clearing the
+  /// override: clearing would fall back to the app-wide project, which may be
+  /// exactly the scope that hid the cards the operator is asking to see.
   void _showAll() {
     _search.clear();
     ref.read(kanbanSearchProvider.notifier).state = '';
-    ref.read(kanbanProjectScopeProvider.notifier).state = null;
+    ref.read(kanbanProjectScopeProvider.notifier).state =
+        kanbanAllProjectsScope;
   }
 
   // ------------------------------------------------------------------
@@ -305,18 +310,22 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
 
   @override
   Widget build(BuildContext context) {
-    final projectId = ref.watch(kanbanProjectScopeProvider);
+    // ONE source of truth: the surface's own selector when it has one, else
+    // the app-wide top-bar picker (M10). The scope note names which.
+    final scope = ref.watch(kanbanEffectiveScopeProvider);
+    final projectId = scope.projectId;
     final query = ref.watch(kanbanSearchProvider);
     // The attribution catalog is only needed while a project is selected:
     // the all-projects path issues no plans request at all.
-    final AsyncValue<Map<String, String>> attribution = projectId == null
-        ? const AsyncData<Map<String, String>>(<String, String>{})
+    final AsyncValue<PlanAttribution> attribution = projectId == null
+        ? const AsyncData<PlanAttribution>(PlanAttribution.empty)
         : ref.watch(kanbanPlanProjectProvider);
     final attributionKnown = projectId == null || attribution.hasValue;
     final scoped = scopeKanbanCards(
       cards: _cards,
       projectId: projectId,
-      planProjects: attribution.valueOrNull ?? const <String, String>{},
+      planProjects:
+          attribution.valueOrNull?.planProjects ?? const <String, String>{},
       attributionKnown: attributionKnown,
       query: query,
     );
@@ -327,6 +336,13 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
     final filterActive = scoped.projectApplied || query.trim().isNotEmpty;
     final projectsAsync = ref.watch(projectsListProvider);
     final projects = projectsAsync.valueOrNull ?? const <Project>[];
+    final appWideName = _appWideProjectName(projects);
+    final note = kanbanScopeNote(
+      scoped,
+      scope: scope,
+      projectName: _scopeLabel(projectId, projects, projectsAsync),
+      catalogNote: attribution.valueOrNull?.limitation,
+    );
 
     return Container(
       color: CyberpunkColors.blackTransparent(0.0),
@@ -350,8 +366,15 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
               SurfaceScopeSelector(
                 label: 'project',
                 value: _scopeLabel(projectId, projects, projectsAsync),
-                selectedId: projectId ?? _allProjectsId,
+                // Which control is driving the board: the surface's own pick
+                // (`chosen here`) or `top bar`, the cleared state that
+                // follows the app-wide picker.
+                selectedId: _selectorId(ref.watch(kanbanProjectScopeProvider)),
                 options: [
+                  SurfaceScopeOption(
+                    _followAppWideId,
+                    'top bar · $appWideName',
+                  ),
                   const SurfaceScopeOption(_allProjectsId, 'all projects'),
                   for (final project in projects)
                     SurfaceScopeOption(
@@ -362,8 +385,13 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
                     ),
                 ],
                 onSelected: (id) =>
-                    ref.read(kanbanProjectScopeProvider.notifier).state =
-                        id == _allProjectsId ? null : id,
+                    ref
+                        .read(kanbanProjectScopeProvider.notifier)
+                        .state = id == _followAppWideId
+                    // Clearing the surface override FALLS BACK to the
+                    // app-wide project, never to "all projects".
+                    ? null
+                    : (id == _allProjectsId ? kanbanAllProjectsScope : id),
               ),
               IconButton(
                 key: const ValueKey('kanban-refresh'),
@@ -399,10 +427,10 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
                   : 'loading project attribution…',
               tone: SurfaceTone.warn,
             )
-          else if (kanbanScopeNote(scoped) != null)
+          else if (note != null)
             _NoteBand(
               noteKey: 'kanban-scope-note',
-              text: kanbanScopeNote(scoped)!,
+              text: note,
               tone: SurfaceTone.neutral,
             ),
           Expanded(child: _buildBody(scoped, filterActive: filterActive)),
@@ -571,6 +599,31 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
     return projectId.toLowerCase();
   }
 
+  /// The selector's word for the app-wide project (the `top bar · X` option):
+  /// the catalog's name, else the raw id, else `all projects` when the shell
+  /// carries no project scope at all.
+  String _appWideProjectName(List<Project> projects) {
+    final appWide = ref.watch(kanbanAppWideProjectIdProvider);
+    if (appWide == null || appWide.isEmpty) return 'all projects';
+    for (final project in projects) {
+      if (project.id == appWide) {
+        return project.name.isEmpty
+            ? project.id.toLowerCase()
+            : project.name.toLowerCase();
+      }
+    }
+    return appWide.toLowerCase();
+  }
+
+  /// Which option the selector marks as active: the surface's own override
+  /// (`all`, a project id) or the cleared `top bar` state.
+  String _selectorId(String? localOverride) {
+    if (localOverride == null) return _followAppWideId;
+    if (localOverride == kanbanAllProjectsScope) return _allProjectsId;
+    return localOverride;
+  }
+
+  static const String _followAppWideId = 'topbar';
   static const String _allProjectsId = 'all';
 }
 

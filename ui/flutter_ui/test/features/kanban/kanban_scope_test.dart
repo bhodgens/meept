@@ -13,10 +13,26 @@
 //     visible) — an unreadable catalog must not empty the board;
 //   * the search is applied after the scope, so the hidden counts describe the
 //     scope alone.
+//   * (H1) the attribution catalog is the WHOLE catalog, not one page: a
+//     workspace with more plans than a single page still resolves every
+//     plan-backed card, and a genuinely bounded catalog says so in words;
+//   * (M10) the board follows the app-wide top-bar project by default, the
+//     surface's own selector overrides it, and CLEARING that selector falls
+//     back to the app-wide project — never silently to "all projects".
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/kanban/kanban_models.dart';
 import 'package:meept_ui/features/kanban/kanban_scope.dart';
+import 'package:meept_ui/models/api_models.dart' show Project;
+import 'package:meept_ui/providers/providers.dart'
+    show
+        ProjectScope,
+        activeProjectProvider,
+        projectScopeProvider,
+        sdkClientProvider;
+
+import '../../support/hermetic_sdk_client.dart';
 
 KanbanCard _card(
   String id, {
@@ -41,6 +57,67 @@ KanbanCard _card(
 );
 
 const _catalog = <String, String>{'plan-a': 'p1', 'plan-b': 'p2'};
+
+/// A plans serving stub that behaves like `GET /api/v1/plans`
+/// (`internal/comm/http/api_handlers.go:3743`): it honours `project_id` and
+/// `limit`, and — exactly like the daemon — NEVER returns more than `limit`
+/// rows. No offset cursor exists on the wire, so a caller that asks for one
+/// page and stops gets one page.
+class _CatalogClient extends HermeticSdkClient {
+  _CatalogClient({required this.plans, required this.projects})
+    : super(host: 'localhost', port: 65432);
+
+  /// `{'id': ..., 'project_id': ...}` in daemon order (newest updated first).
+  final List<Map<String, dynamic>> plans;
+  final List<String> projects;
+
+  /// Every `limit` the surface asked for, in order (the fetch width is part of
+  /// the contract: a page nobody asked to be wide enough is how H1 happened).
+  final List<int> planLimits = <int>[];
+  final List<String?> planProjectIds = <String?>[];
+
+  @override
+  Future<List<Map<String, dynamic>>> listProjects() async => [
+    for (final id in projects)
+      {'id': id, 'name': id, 'mode': 'git', 'status': 'active'},
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> listPlans({
+    String? projectId,
+    int limit = 50,
+  }) async {
+    planLimits.add(limit);
+    planProjectIds.add(projectId);
+    final matching = projectId == null
+        ? plans
+        : plans.where((p) => p['project_id'] == projectId).toList();
+    return matching.take(limit).toList();
+  }
+}
+
+/// The live shape that broke H1: 480 plans across two projects, alternating so
+/// a page cut removes plans from BOTH projects (the measured symptom: 129 of
+/// 329 plan-backed cards labelled `unattributed`).
+List<Map<String, dynamic>> _planRows(
+  int count, {
+  List<String> projects = const ['p1', 'p2'],
+}) => [
+  for (var i = 0; i < count; i++)
+    {
+      'id': 'plan-$i',
+      'project_id': projects[i % projects.length],
+      'title': 'plan $i',
+    },
+];
+
+ProviderContainer _container(_CatalogClient client) {
+  final container = ProviderContainer(
+    overrides: [sdkClientProvider.overrideWithValue(client)],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
 
 void main() {
   group('attribution edge (card.planId -> plan.project_id)', () {
@@ -160,6 +237,263 @@ void main() {
         query: '',
       );
       expect(kanbanScopeNote(scoped), 'hiding 1 card: 1 in other project');
+    });
+  });
+
+  group('the attribution catalog is the WHOLE catalog (H1)', () {
+    test(
+      'every plan-backed card resolves with more plans than one page',
+      () async {
+        // 260 plans across two projects: 60 more than the 200-row page that
+        // shipped, and enough that a page cut removes plans from BOTH projects.
+        final client = _CatalogClient(
+          plans: _planRows(260),
+          projects: const ['p1', 'p2'],
+        );
+        final container = _container(client);
+        final attribution = await container.read(
+          kanbanPlanProjectProvider.future,
+        );
+
+        // The board the operator sees: one card per plan, scoped to p1.
+        final cards = [
+          for (var i = 0; i < 260; i++) _card('k$i', planId: 'plan-$i'),
+        ];
+        final scoped = scopeKanbanCards(
+          cards: cards,
+          projectId: 'p1',
+          planProjects: attribution.planProjects,
+          attributionKnown: true,
+          query: '',
+        );
+        expect(
+          attribution.exhaustive,
+          isTrue,
+          reason: 'the catalog was drained, so nothing is missing from it',
+        );
+        expect(
+          scoped.unattributed,
+          0,
+          reason:
+              'a plan-backed card is never "unattributed" when its plan '
+              'exists in the catalog',
+        );
+        expect(scoped.visible, hasLength(130));
+        expect(scoped.outsideProject, 130);
+        expect(attribution.planCount, 260);
+        for (var i = 0; i < 260; i++) {
+          expect(
+            attribution.planProjects['plan-$i'],
+            isNotNull,
+            reason: 'plan-$i must be attributed, not left to look unowned',
+          );
+        }
+      },
+    );
+
+    test('a catalog past the server maximum is drained by project', () async {
+      // The daemon caps `limit` at 1000 (`parseIntParam(..., 1, 1000)`), so a
+      // 1200-plan workspace cannot come back in one page. The wire has no
+      // offset, so the tail must be reached per project.
+      final client = _CatalogClient(
+        plans: _planRows(1200),
+        projects: const ['p1', 'p2'],
+      );
+      final container = _container(client);
+      final attribution = await container.read(
+        kanbanPlanProjectProvider.future,
+      );
+
+      expect(kPlanCatalogPageSize, 1000);
+      expect(client.planLimits.first, kPlanCatalogPageSize);
+      expect(
+        attribution.exhaustive,
+        isTrue,
+        reason: '600 plans per project is inside one project page',
+      );
+      expect(attribution.planProjects, hasLength(1200));
+      expect(attribution.planProjects['plan-1199'], isNotNull);
+
+      final scoped = scopeKanbanCards(
+        cards: [for (var i = 0; i < 1200; i++) _card('k$i', planId: 'plan-$i')],
+        projectId: 'p2',
+        planProjects: attribution.planProjects,
+        attributionKnown: true,
+        query: '',
+      );
+      expect(scoped.unattributed, 0);
+      expect(scoped.visible, hasLength(600));
+    });
+
+    test(
+      'a genuinely bounded catalog says so instead of inventing "unattributed"',
+      () async {
+        // One project holds more plans than even a per-project page can return:
+        // the read is honestly incomplete and the surface states the limit.
+        final client = _CatalogClient(
+          plans: _planRows(1500, projects: const ['p1']),
+          projects: const ['p1'],
+        );
+        final container = _container(client);
+        final attribution = await container.read(
+          kanbanPlanProjectProvider.future,
+        );
+
+        expect(attribution.exhaustive, isFalse);
+        expect(attribution.limitation, 'catalog limited to 1000 plans');
+        final note = kanbanScopeNote(
+          const KanbanScopedCards(visible: [], projectApplied: true),
+          scope: const KanbanEffectiveScope(
+            projectId: 'p1',
+            source: KanbanScopeSource.appWide,
+          ),
+          projectName: 'alpha project',
+          catalogNote: attribution.limitation,
+        );
+        expect(
+          note,
+          'scoped to alpha project (from the top bar) · catalog limited to 1000 plans',
+        );
+      },
+    );
+  });
+
+  group('app-wide precedence (M10)', () {
+    test('no override: the board follows the app-wide project', () {
+      expect(
+        resolveKanbanScope(local: null, appWideProjectId: 'p-app'),
+        const KanbanEffectiveScope(
+          projectId: 'p-app',
+          source: KanbanScopeSource.appWide,
+        ),
+      );
+    });
+
+    test('the surface override wins over the app-wide project', () {
+      expect(
+        resolveKanbanScope(local: 'p-local', appWideProjectId: 'p-app'),
+        const KanbanEffectiveScope(
+          projectId: 'p-local',
+          source: KanbanScopeSource.local,
+        ),
+      );
+    });
+
+    test(
+      'clearing the override falls back to the app-wide project, never "all"',
+      () {
+        final cleared = resolveKanbanScope(
+          local: null,
+          appWideProjectId: 'p-app',
+        );
+        expect(cleared.projectId, 'p-app');
+        expect(cleared.source, KanbanScopeSource.appWide);
+        expect(cleared.hasProject, isTrue);
+      },
+    );
+
+    test(
+      'an explicit all-projects override is a local choice, not "cleared"',
+      () {
+        expect(
+          resolveKanbanScope(
+            local: kanbanAllProjectsScope,
+            appWideProjectId: 'p-app',
+          ),
+          const KanbanEffectiveScope(
+            projectId: null,
+            source: KanbanScopeSource.local,
+          ),
+        );
+      },
+    );
+
+    test('nothing scoped anywhere: all projects', () {
+      expect(
+        resolveKanbanScope(local: null, appWideProjectId: null),
+        kanbanScopeAll,
+      );
+    });
+
+    test('the note names WHICH control is in force', () {
+      const scoped = KanbanScopedCards(visible: [], projectApplied: true);
+      expect(
+        kanbanScopeNote(
+          scoped,
+          scope: const KanbanEffectiveScope(
+            projectId: 'p1',
+            source: KanbanScopeSource.appWide,
+          ),
+          projectName: 'Alpha Project',
+        ),
+        'scoped to alpha project (from the top bar)',
+      );
+      expect(
+        kanbanScopeNote(
+          scoped,
+          scope: const KanbanEffectiveScope(
+            projectId: 'p1',
+            source: KanbanScopeSource.local,
+          ),
+          projectName: 'Alpha Project',
+        ),
+        'scoped to alpha project (chosen here)',
+      );
+      // All projects: nothing is scoped, so the band says nothing.
+      expect(kanbanScopeNote(scoped), isNull);
+    });
+
+    test('the provider follows activeProjectProvider both ways', () {
+      final client = _CatalogClient(
+        plans: _planRows(4),
+        projects: const ['p1', 'p2'],
+      );
+      final container = ProviderContainer(
+        overrides: [sdkClientProvider.overrideWithValue(client)],
+      );
+      addTearDown(container.dispose);
+
+      // Nothing picked anywhere: all projects.
+      expect(container.read(kanbanEffectiveScopeProvider), kanbanScopeAll);
+
+      // The top bar picks a project: the board follows it.
+      container.read(activeProjectProvider.notifier).state = const Project(
+        id: 'p-app',
+        name: 'alpha project',
+      );
+      expect(
+        container.read(kanbanEffectiveScopeProvider),
+        const KanbanEffectiveScope(
+          projectId: 'p-app',
+          source: KanbanScopeSource.appWide,
+        ),
+      );
+
+      // The surface overrides it...
+      container.read(kanbanProjectScopeProvider.notifier).state = 'p2';
+      expect(
+        container.read(kanbanEffectiveScopeProvider),
+        const KanbanEffectiveScope(
+          projectId: 'p2',
+          source: KanbanScopeSource.local,
+        ),
+      );
+
+      // ...and CLEARING the override returns to the top bar's project, not to
+      // "all projects" (the bug this pins).
+      container.read(kanbanProjectScopeProvider.notifier).state = null;
+      expect(
+        container.read(kanbanEffectiveScopeProvider),
+        const KanbanEffectiveScope(
+          projectId: 'p-app',
+          source: KanbanScopeSource.appWide,
+        ),
+      );
+
+      // The app-wide "all projects" toggle still wins when the surface has no
+      // override of its own.
+      container.read(projectScopeProvider.notifier).state = ProjectScope.global;
+      expect(container.read(kanbanEffectiveScopeProvider), kanbanScopeAll);
     });
   });
 
