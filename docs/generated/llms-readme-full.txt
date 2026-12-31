@@ -2603,15 +2603,15 @@ Get Meept installed, configured, and running your first agent task.
 
 ## Prerequisites
 
-- **Go 1.27+** (for building from source)
-- **An LLM API key** — Meept requires at least one configured LLM provider
-  - Ollama (local, free) or any OpenAI-compatible API
+- **Go 1.27+** — only for building from source; release binaries need no Go
+- **A model source** — local llama.cpp (installed by `meept setup`), local MLX
+  on Apple Silicon, Ollama, or a cloud provider API key
 
 ## Steps
 
-1. [Installation](installation.md) — Build from source or install dependencies
-2. [Quick Start](quick-start.md) — 5-minute walkthrough to a working agent
-3. [First Run](first-run.md) — What to expect and how to verify
+1. [Installation](installation.md) — Install a release binary or build from source
+2. [Quick Start](quick-start.md) — 5-minute walkthrough: `meept setup`, start the daemon, chat
+3. [First Run](first-run.md) — What to expect and how to verify everything
 4. [Troubleshooting](troubleshooting.md) — Common issues and fixes
 
 ---
@@ -2952,92 +2952,130 @@ See [Quick Start](quick-start.md#optional-using-the-flutter-gui) for more detail
 
 > Source: `getting-started/quick-start.md`
 
-Get Meept running and chatting in under 5 minutes.
+Get Meept installed, configured, and chatting in about 5 minutes.
 
-## Step 1: Start the Platform
+## Step 1: Install
 
-```bash
-# Start platform in foreground (you'll see log output)
-./bin/meept-daemon -f
-```
+### Option A: release binary (no `make`)
 
-Expected output (abridged):
-
-```
-2026/12/27 13:14:03 INFO daemon starting version="e1ac6b4b9 (commit: e1ac6b4b9, built: 2026-12-27T08:58:19Z)"
-...
-time=2026-12-27T13:14:05.123-07:00 level=INFO msg="daemon: running" socket=/Users/you/.meept/meept.sock pid=12345
-```
-
-The first line uses plain `log` format. Component lines use structured `time=`,
-`level=`, and `msg=` fields. The platform is ready when the
-`msg="daemon: running"` line appears.
-
-## Step 2: Open a New Terminal and Chat
+Download a release archive for your platform and verify it (see
+[setup: release artifacts](../workflows/setup.md#release-artifacts-and-make-less-install)
+for the exact file names and the `cosign verify-blob` recipe):
 
 ```bash
-# Start interactive TUI
-./bin/meept chat
+# release archives are named meept_<version>_<os>_<arch>.tar.gz
+tar xzf meept_<version>_darwin_arm64.tar.gz
+sudo install -m 0755 meept meept-daemon meept-lite /usr/local/bin/
 ```
 
-Or send a single message:
+Archives ship for Linux (amd64, arm64) and macOS (arm64). The CI release
+workflow is new; if no release is published yet, use Option B.
+
+### Option B: build from source
 
 ```bash
-./bin/meept chat "What tools do you have available?"
+git clone https://github.com/bhodgens/meept.git
+cd meept
+make build-daemon build-cli     # headless binaries in bin/ (no Flutter needed)
+make install-cli                # optional: installs to ~/go/bin and bootstraps ~/.meept
 ```
 
-## Step 3: Try Agent Routing
-
-Ask something that requires a specialist:
+## Step 2: Run the setup wizard
 
 ```bash
-./bin/meept chat "List all files in the current directory"
+meept setup          # sourced build: ./bin/meept setup
 ```
 
-The dispatcher will route this to the `coder` agent, which has file system tools.
+The wizard configures everything and ends with a live one-token model probe:
+
+1. **role** — `local` (single machine), `server` (daemon as a user service),
+   or `client` (connect to another instance).
+2. **model source** — local llama.cpp (recommended: `lfm-8b-gguf`, about
+   5.2 gb), local MLX on Apple Silicon (about 4.5 gb), Ollama, or a cloud
+   provider. The wizard can install the pinned llama.cpp runtime and pull the
+   weights after you confirm the download.
+3. **credentials** — for a cloud provider, a masked API key stored in
+   `~/.meept/credentials.json` (mode 0600). The key is never echoed.
+4. **exposure** — loopback only by default; the screen also offers
+   "connect to a cloud instance at hosted.meept.dev".
+5. **service** — server role only: install the daemon as a user-level service.
+6. **review and apply** — a plan preview (secrets shown as `***`), confirm,
+   apply, verify.
+
+Re-run any part later without going through the whole wizard:
 
 ```bash
-./bin/meept chat "Research the pros and cons of using SQLite vs PostgreSQL"
+meept setup status
+meept setup models
+meept setup provider
+meept setup credentials
+meept setup security
+meept setup service
+meept setup verify
 ```
 
-This gets routed to the `analyst` agent with web search capabilities.
-
-## Step 4: Check Agent Activity
-
-In the TUI, open the command palette (`Ctrl+X`) and press `y` to toggle the sidebar. You'll see:
-- Active agents and their status
-- Worker pool activity
-- Recent task completions
-- Memory access logs
-
-## Step 5: Try Scheduling
+Non-interactive (scripts, servers):
 
 ```bash
-./bin/meept chat "Set a reminder to check build status in 5 minutes"
+meept setup --non-interactive --role local \
+  --model-source cloud --provider openai \
+  --provider-env OPENAI_API_KEY --yes --json
 ```
 
-The scheduler agent creates a cron job that fires a reminder through the message bus.
+For raw config editing, `meept config models` is the interactive power editor
+for `~/.meept/models.json5`, and `meept config` edits every config file.
 
-## Common First Commands
+## Step 3: Start the daemon
 
-| Command | What It Does |
-|---------|-------------|
-| `./bin/meept status` | Check platform health and uptime |
-| `./bin/meept chat` | Interactive TUI chat |
-| `./bin/meept chat "hello"` | Single message |
-| `./bin/meept memory "topic"` | Search stored memories |
-| `./bin/meept jobs` | List scheduled jobs |
-| `./bin/meept sessions list` | List conversation sessions |
+```bash
+meept-daemon -f                 # foreground, log output on stdout
+# or, if setup installed the service:
+meept-daemon service status
+```
+
+The daemon is ready when the log prints `msg="daemon: running"`.
+
+## Step 4: Chat
+
+```bash
+meept chat                      # interactive TUI
+meept chat "What tools do you have available?"
+```
+
+Try routing and scheduling:
+
+```bash
+meept chat "List all files in the current directory"      # -> coder agent
+meept chat "Research SQLite vs PostgreSQL tradeoffs"       # -> analyst agent
+meept chat "Set a reminder to check build status in 5 minutes"
+```
+
+In the TUI, `Ctrl+X` opens the command palette; press `y` there to toggle the
+agent activity sidebar.
+
+## Common commands
+
+| Command | What it does |
+|---------|--------------|
+| `meept status` | Check daemon health and uptime |
+| `meept doctor` | Diagnose the install (config, models, sockets, services) |
+| `meept setup verify` | Live model probe plus setup checks |
+| `meept chat` | Interactive TUI chat |
+| `meept memory "topic"` | Search stored memories |
+| `meept sessions list` | List conversation sessions |
+
+Source-tree builds run the same commands as `./bin/meept ...`.
 
 ## Next Steps
 
 - [First Run](first-run.md) — What to expect and how to verify everything works
-- [Configuration](../configuration/index.md) — Customize your setup
-- [Concepts](../concepts/index.md) — Understand how Meept works
+- [Setup workflow](../workflows/setup.md) — Wizard, sections, the setup HTTP API, and remote/hosted planning
+- [Configuration](../configuration/index.md) — Customize agents, memory, and security
+- [Concepts](../concepts/index.md) — Understand the architecture
 
 ## Optional: Using the Flutter GUI
 
-Meept includes a cross-platform Flutter-based GUI for macOS, Linux, and Windows.
+Meept includes a Flutter GUI for macOS, Linux, and Windows.
 
 ### Prerequisites
 
@@ -3051,17 +3089,18 @@ Meept includes a cross-platform Flutter-based GUI for macOS, Linux, and Windows.
 ```bash
 cd ui/flutter_ui
 
-# Install dependencies
 flutter pub get
-
-# Run in development mode
-flutter run
-
-# Or build for your platform
-flutter build macos    # macOS
-flutter build linux    # Linux
-flutter build windows  # Windows
+flutter run            # development mode
+flutter build macos    # or linux / windows
 ```
+
+### First run
+
+After pairing (automatic from `~/.meept/dev_key` on desktop, or the one-time
+code the daemon prints for distribution builds), the app asks the daemon for
+setup status. An instance with incomplete setup opens the settings `setup`
+section: pick a model source, enter a credential (send-only, never shown
+again), preview the plan, apply, and verify.
 
 ### API Key Configuration
 
