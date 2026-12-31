@@ -1,4 +1,4 @@
-//go:build e2e && setup_pending
+//go:build e2e
 
 // Package setupengine covers the C1 setup engine contract and C6 state file:
 // BuildPlan is pure and redacts secrets, plan IDs are single-use with a 5

@@ -74,6 +74,7 @@ Full component map and request flow: `docs/concepts/architecture.md`,
 | n8n promotion | `internal/integrations/n8n`, `internal/integrations/n8n/promotion` | `docs/plans/20261224-n8n-promotion/master.md`, `docs/workflows/n8n-promotion.md`, `docs/workflows/external-integrations.md` |
 | Infra | `internal/config`, `internal/metrics`, `internal/transport`, `internal/pty`, `internal/process`, `internal/eval`, `internal/gate`, `internal/langcode` | `docs/workflows/langcode.md` |
 | Config writer | `internal/configwrite` | — (comment-preserving JSON5 edit; mode 0600 atomic write + .bak backup) |
+| Setup engine | `internal/setup` | `docs/workflows/setup.md` (Detect, BuildPlan, Apply, Verify; C1 engine + C6 state file) |
 | Sysutil | `internal/sysutil` | — (process-liveness helpers; used by daemon boot + e2e harness) |
 | Model rating | `internal/modelrating`, `internal/metrics/review_verdicts.go` | `docs/workflows/model-rating.md` |
 
