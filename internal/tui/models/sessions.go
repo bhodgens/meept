@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/table"
@@ -133,10 +132,6 @@ const (
 	groupAgent
 	groupModeCount
 )
-
-// groupLabels are the lowercase status-line names of the group modes,
-// indexed by groupMode.
-var groupLabels = [groupModeCount]string{"project", "employee", "agent"}
 
 // Origin filter modes (session-origin-views C4): `o` cycles
 // all -> human -> voice -> employee -> agent -> other. The numeric values
@@ -868,525 +863,6 @@ func (m *SessionsModel) formatTimeRelative(timestamp string) string {
 	return types.TruncateString(timestamp, 14)
 }
 
-// View renders the sessions view.
-func (m *SessionsModel) View() string {
-	if m.newCollection.active {
-		return m.renderNewCollectionDialog()
-	}
-
-	if m.showingDetail && m.selected != nil {
-		return m.renderSessionDetailModal()
-	}
-
-	if m.showingHelp {
-		return m.renderHelp()
-	}
-
-	if m.lane == laneCollections {
-		return m.renderCollectionsLane()
-	}
-
-	if m.loading && len(m.sessions) == 0 {
-		return m.renderLoading()
-	}
-
-	if m.err != nil && len(m.sessions) == 0 {
-		return m.renderError()
-	}
-
-	var b strings.Builder
-
-	// Header
-	b.WriteString(m.renderHeader())
-	b.WriteString("\n")
-
-	// Split into left (table) and right (detail) panes
-	detailWidth := max(m.width/3, 30)
-
-	// Table. No Width here: lipgloss treats Width as a floor on the border
-	// block, so it re-expanded the (already fitted) table past the pane and
-	// pushed the join past the terminal. MaxWidth is the bound that matters.
-	tableStyle := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(paletteColor("border"))
-
-	// Detail pane. Same: Width is a floor, MaxWidth is the ceiling. Without
-	// MaxWidth the bordered block grew to the detail CONTENT's width, so a
-	// long "created:" value rendered a pane wider than the space it was
-	// allocated (M9).
-	detailStyle := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(paletteColor("primary")).
-		MaxWidth(detailWidth).
-		Height(m.height - 8)
-
-	var detailContent string
-	if m.selected != nil {
-		detailContent = m.renderSessionDetail()
-	} else {
-		detailContent = lipgloss.NewStyle().
-			Foreground(paletteColor("textMuted")).
-			Width(max(detailWidth-4, 1)).
-			MaxWidth(max(detailWidth-4, 1)).
-			Italic(true).
-			Render("select a session")
-	}
-
-	joined := lipgloss.JoinHorizontal(lipgloss.Top, tableStyle.Render(m.table.View()), detailStyle.Render(detailContent))
-	b.WriteString(joined)
-	b.WriteString("\n")
-
-	// Help hint. Wrapped to the pane rather than rendered bare: this literal is
-	// 88 columns and lipgloss pads a style block to its widest line, so the
-	// hint — not the panes — was setting the view's width (M9). MarginTop is
-	// dropped for the same reason a margin block pads every line.
-	hintStyle := lipgloss.NewStyle().
-		Foreground(paletteColor("textMuted")).
-		Width(m.width).
-		MaxWidth(m.width)
-
-	b.WriteString("\n")
-	// E-08: the lane toggle key is config-overridable
-	// (keybindings.sessions.lane), so the hint reads it from the model
-	// instead of hardcoding "c", and the sessions lane mentions it at all
-	// (the collections lane is otherwise undiscoverable outside ? help).
-	laneKey := m.laneKey
-	if laneKey == "" {
-		laneKey = defaultSessionsLaneKey
-	}
-	b.WriteString(hintStyle.Render(fmt.Sprintf("n: new | d: archive | D: delete | t: trace | i: details | r: refresh | o: origin filter | g: group | %s: lane | enter: chat | up/down: navigate | left/right: collapse/expand | f: search | ?: help", laneKey)))
-
-	return b.String()
-}
-
-func (m *SessionsModel) renderHeader() string {
-	titleStyle := lipgloss.NewStyle().
-		Bold(true).
-		Foreground(paletteColor("primary"))
-
-	countStyle := lipgloss.NewStyle().
-		Foreground(paletteColor("textMuted"))
-
-	title := titleStyle.Render("sessions")
-	count := countStyle.Render(fmt.Sprintf("(%d)", len(m.visibleSessions())))
-	// C4 status readout: current origin filter + group mode, lowercase.
-	// The counts sit outside the golden's uppercase probe by construction
-	// (no uppercase letters in either label set).
-	mode := countStyle.Render(fmt.Sprintf("  filter: %s  group: %s",
-		filterLabels[m.originFilterMode], groupLabels[m.groupMode]))
-
-	return lipgloss.JoinHorizontal(lipgloss.Left, title, "  ", count, mode)
-}
-
-func (m *SessionsModel) renderSessionDetail() string {
-	sess := m.selected
-	if sess == nil {
-		return ""
-	}
-
-	// The value column carries every field's content, so it is the one that
-	// must be bounded: a bare 10-column label style plus an unbounded value
-	// lets one long field (a full "created: 2023-03-14 09:26" stamp) stretch
-	// the block past its pane, and the pane is then joined against the table
-	// and the sidebar (M9). The value column takes the pane's inner width
-	// minus the label.
-	inner := max(m.detailWidth-4, 1)
-	labelStyle := lipgloss.NewStyle().
-		Foreground(paletteColor("textMuted")).
-		Width(10)
-	valueStyle := lipgloss.NewStyle().
-		Foreground(paletteColor("textPrimary")).
-		Width(max(inner-10, 1)).
-		MaxWidth(max(inner-10, 1))
-
-	var content strings.Builder
-
-	// Title
-	titleStyle := lipgloss.NewStyle().
-		Bold(true).
-		Foreground(paletteColor("textPrimary"))
-
-	displayTitle := sess.DisplayTitle()
-	content.WriteString(titleStyle.Render(types.TruncateString(displayTitle, 28)))
-	if badge := m.getDesignationBadge(sess); badge != "" {
-		content.WriteString(" ")
-		content.WriteString(badge)
-	}
-	content.WriteString("\n\n")
-
-	// Session ID
-	content.WriteString(labelStyle.Render("id:"))
-	content.WriteString(valueStyle.Render(types.TruncateString(sess.ID, 30)))
-	content.WriteString("\n")
-
-	// Name
-	content.WriteString(labelStyle.Render("name:"))
-	content.WriteString(valueStyle.Render(sess.Name))
-	content.WriteString("\n")
-
-	// Created
-	content.WriteString(labelStyle.Render("created:"))
-	content.WriteString(valueStyle.Render(m.formatTime(sess.CreatedAt)))
-	content.WriteString("\n")
-
-	// Last activity
-	content.WriteString(labelStyle.Render("activity:"))
-	content.WriteString(valueStyle.Render(m.formatTimeRelative(sess.LastActivity)))
-	content.WriteString("\n")
-
-	// Attached clients
-	if len(sess.AttachedClients) > 0 {
-		content.WriteString(labelStyle.Render("clients:"))
-		content.WriteString(valueStyle.Render(fmt.Sprintf("%d", len(sess.AttachedClients))))
-		content.WriteString("\n")
-	}
-
-	// Lineage summary (session-fidelity C-E4): direct parent link + the
-	// fetched session.lineage children list.
-	content.WriteString(m.renderLineageSummary(sess, labelStyle, valueStyle))
-
-	// Plans section
-	content.WriteString("\n")
-	sectionStyle := lipgloss.NewStyle().
-		Foreground(paletteColor("warning")).
-		Bold(true)
-	content.WriteString(sectionStyle.Render("--- plans ---"))
-	content.WriteString("\n")
-
-	if m.plansLoading {
-		content.WriteString(lipgloss.NewStyle().Foreground(paletteColor("textMuted")).Italic(true).Render("loading..."))
-	} else if m.plansErr != nil {
-		errStyle := lipgloss.NewStyle().Foreground(paletteColor("error")).Italic(true)
-		content.WriteString(errStyle.Render(fmt.Sprintf("error: %s", types.TruncateString(m.plansErr.Error(), 30))))
-	} else if len(m.plans) == 0 {
-		content.WriteString(lipgloss.NewStyle().Foreground(paletteColor("textMuted")).Italic(true).Render("no plans"))
-	} else {
-		for _, plan := range m.plans {
-			stateColor := m.getPlanStateColor(plan.State)
-			stateStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(stateColor))
-			icon := m.getPlanStateIcon(plan.State)
-
-			title := plan.Title
-			if title == "" {
-				title = types.TruncateString(plan.ID, 16)
-			}
-			title = types.TruncateString(title, 20)
-
-			content.WriteString(stateStyle.Render(icon))
-			content.WriteString(" ")
-			content.WriteString(valueStyle.Render(title))
-			content.WriteString("\n")
-		}
-	}
-
-	// Dispatch trace section (09-cli-affordances task 6): the routing
-	// evidence for the selected session, fetched on demand via `t`.
-	content.WriteString("\n")
-	content.WriteString(sectionStyle.Render("--- dispatch trace ---"))
-	content.WriteString("\n")
-	content.WriteString(m.renderTraceSection(valueStyle))
-
-	return content.String()
-}
-
-// renderLineageSummary renders the parent link and the fetched children
-// summary rows for the session detail pane (session-fidelity C-E4).
-func (m *SessionsModel) renderLineageSummary(sess *types.Session, labelStyle, valueStyle lipgloss.Style) string {
-	mutedStyle := lipgloss.NewStyle().Foreground(paletteColor("textMuted")).Italic(true)
-	var b strings.Builder
-
-	parentID := sess.ParentSessionID
-	parentKind := sess.ParentKind
-	parentName := ""
-	if parentID == "" && m.lineageSessionID == sess.ID && len(m.lineageAncestors) > 0 {
-		parentID = m.lineageAncestors[0].ID
-		parentName = m.lineageAncestors[0].Name
-	}
-	if parentID != "" {
-		parentText := parentID
-		if parentName != "" {
-			parentText = parentName + " " + parentID
-		}
-		if parentKind != "" {
-			parentText += " (" + parentKind + ")"
-		}
-		b.WriteString(labelStyle.Render("parent:"))
-		b.WriteString(valueStyle.Render(types.TruncateString(parentText, 40)))
-		b.WriteString("\n")
-	}
-
-	if m.lineageLoading && m.lineageSessionID == "" {
-		b.WriteString(labelStyle.Render("children:"))
-		b.WriteString(mutedStyle.Render("loading..."))
-		b.WriteString("\n")
-		return b.String()
-	}
-	if m.lineageSessionID != sess.ID {
-		return b.String()
-	}
-	if m.lineageErr != nil {
-		b.WriteString(labelStyle.Render("children:"))
-		b.WriteString(mutedStyle.Render("error: " + types.TruncateString(m.lineageErr.Error(), 24)))
-		b.WriteString("\n")
-		return b.String()
-	}
-	b.WriteString(labelStyle.Render("children:"))
-	b.WriteString(valueStyle.Render(fmt.Sprintf("%d", len(m.lineageChildren))))
-	b.WriteString("\n")
-	for _, c := range m.lineageChildren {
-		name := c.Name
-		if name == "" {
-			name = c.Description
-		}
-		if name == "" {
-			name = c.ID
-		}
-		line := "  " + name
-		if c.ID != "" {
-			line += " " + c.ID
-		}
-		b.WriteString(valueStyle.Render(types.TruncateString(line, 40)))
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
-// renderTraceSection renders the dispatch-trace block of the detail
-// pane: loading / error / empty / one row per routing decision.
-func (m *SessionsModel) renderTraceSection(valueStyle lipgloss.Style) string {
-	mutedStyle := lipgloss.NewStyle().Foreground(paletteColor("textMuted")).Italic(true)
-	errStyle := lipgloss.NewStyle().Foreground(paletteColor("error")).Italic(true)
-
-	switch {
-	case m.traceLoading:
-		return mutedStyle.Render("loading...")
-	case m.traceErr != nil:
-		return errStyle.Render(fmt.Sprintf("error: %s", types.TruncateString(m.traceErr.Error(), 30)))
-	case len(m.trace) == 0:
-		return mutedStyle.Render("no trace loaded (press t)")
-	default:
-		var b strings.Builder
-		for _, e := range m.trace {
-			b.WriteString(fmt.Sprintf("  intent: %s  case: %s  confidence: %.2f\n",
-				e.IntentType, e.HandlerCase, e.Confidence))
-			if e.InputSummary != "" {
-				summary := types.TruncateString(e.InputSummary, 40)
-				b.WriteString(valueStyle.Render("    " + summary))
-				b.WriteString("\n")
-			}
-		}
-		return b.String()
-	}
-}
-
-func (m *SessionsModel) renderSessionDetailModal() string {
-	sess := m.selected
-	if sess == nil {
-		return ""
-	}
-
-	modalWidth := min(m.width-8, 80)
-
-	modalStyle := lipgloss.NewStyle().
-		Border(lipgloss.DoubleBorder()).
-		BorderForeground(paletteColor("primary")).
-		Padding(1, 2).
-		Width(modalWidth)
-
-	titleStyle := lipgloss.NewStyle().
-		Bold(true).
-		Foreground(paletteColor("primary")).
-		MarginBottom(1)
-
-	labelStyle := lipgloss.NewStyle().
-		Foreground(paletteColor("textMuted")).
-		Width(14)
-
-	valueStyle := lipgloss.NewStyle().
-		Foreground(paletteColor("textPrimary"))
-
-	var content strings.Builder
-
-	displayTitle := sess.DisplayTitle()
-	content.WriteString(titleStyle.Render("session: " + types.TruncateString(displayTitle, 50)))
-	content.WriteString("\n\n")
-
-	content.WriteString(labelStyle.Render("id:"))
-	content.WriteString(valueStyle.Render(sess.ID))
-	content.WriteString("\n")
-
-	content.WriteString(labelStyle.Render("name:"))
-	content.WriteString(valueStyle.Render(sess.Name))
-	content.WriteString("\n")
-
-	if sess.Description != "" {
-		content.WriteString(labelStyle.Render("description:"))
-		content.WriteString(valueStyle.Render(sess.Description))
-		content.WriteString("\n")
-	}
-
-	content.WriteString(labelStyle.Render("created:"))
-	content.WriteString(valueStyle.Render(m.formatTime(sess.CreatedAt)))
-	content.WriteString("\n")
-
-	content.WriteString(labelStyle.Render("last activity:"))
-	content.WriteString(valueStyle.Render(m.formatTimeRelative(sess.LastActivity)))
-	content.WriteString("\n")
-
-	if len(sess.AttachedClients) > 0 {
-		content.WriteString(labelStyle.Render("clients:"))
-		content.WriteString(valueStyle.Render(fmt.Sprintf("%d attached", len(sess.AttachedClients))))
-		content.WriteString("\n")
-	}
-
-	// Lineage summary (session-fidelity C-E4).
-	content.WriteString(m.renderLineageSummary(sess, labelStyle, valueStyle))
-
-	// Plans section
-	if len(m.plans) > 0 || m.plansLoading {
-		content.WriteString("\n")
-		sectionStyle := lipgloss.NewStyle().
-			Foreground(paletteColor("warning")).
-			Bold(true)
-		content.WriteString(sectionStyle.Render("--- associated plans ---"))
-		content.WriteString("\n")
-
-		if m.plansLoading {
-			content.WriteString(lipgloss.NewStyle().Foreground(paletteColor("textMuted")).Italic(true).Render("loading..."))
-		} else {
-			for _, plan := range m.plans {
-				stateColor := m.getPlanStateColor(plan.State)
-				stateStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(stateColor))
-
-				title := plan.Title
-				if title == "" {
-					title = plan.ID
-				}
-
-				progress := ""
-				if plan.TotalSteps > 0 {
-					pct := float64(plan.CompletedSteps) / float64(plan.TotalSteps) * 100
-					progress = fmt.Sprintf(" (%.0f%%)", pct)
-				}
-
-				content.WriteString(stateStyle.Render(m.getPlanStateIcon(plan.State)))
-				content.WriteString(" ")
-				content.WriteString(valueStyle.Render(types.TruncateString(title, 40)))
-				content.WriteString(stateStyle.Render(progress))
-				content.WriteString("\n")
-			}
-		}
-	}
-
-	// Footer
-	content.WriteString("\n")
-	footerStyle := lipgloss.NewStyle().
-		Foreground(paletteColor("textMuted")).
-		Italic(true)
-	content.WriteString(footerStyle.Render("[esc/q] close"))
-
-	return modalStyle.Render(content.String())
-}
-
-func (m *SessionsModel) renderLoading() string {
-	style := lipgloss.NewStyle().
-		Width(m.width-4).
-		Align(lipgloss.Center).
-		Padding(4, 0)
-
-	return style.Render("loading sessions...")
-}
-
-func (m *SessionsModel) renderError() string {
-	style := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(paletteColor("error")).
-		Padding(1, 2).
-		Width(m.width - 4)
-
-	errMsg := "unknown error"
-	if m.err != nil {
-		errMsg = fmt.Sprintf("%v", m.err)
-	}
-
-	return style.Render(
-		lipgloss.NewStyle().Foreground(paletteColor("error")).Bold(true).Render("error") +
-			"\n\n" +
-			errMsg +
-			"\n\n" +
-			lipgloss.NewStyle().Foreground(paletteColor("textMuted")).Render("press 'r' to refresh"),
-	)
-}
-
-func (m *SessionsModel) renderHelp() string {
-	panelStyle := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(paletteColor("primary")).
-		Padding(2, 4).
-		Width(m.width - 4)
-
-	titleStyle := lipgloss.NewStyle().
-		Bold(true).
-		Foreground(paletteColor("primary")).
-		MarginBottom(1)
-
-	keyStyle := lipgloss.NewStyle().
-		Foreground(paletteColor("warning")).
-		Bold(true).
-		Width(12)
-
-	descStyle := lipgloss.NewStyle().
-		Foreground(paletteColor("textPrimary"))
-
-	content := titleStyle.Render("sessions view help") + "\n\n"
-	content += keyStyle.Render("n") + descStyle.Render("create new session") + "\n"
-	content += keyStyle.Render("up/k") + descStyle.Render("move cursor up") + "\n"
-	content += keyStyle.Render("down/j") + descStyle.Render("move cursor down") + "\n"
-	content += keyStyle.Render("enter") + descStyle.Render("switch to chat for selected session") + "\n"
-	content += keyStyle.Render("i") + descStyle.Render("open session detail") + "\n"
-	content += keyStyle.Render("d") + descStyle.Render("archive session (soft-delete)") + "\n"
-	content += keyStyle.Render("D") + descStyle.Render("delete session permanently") + "\n"
-	content += keyStyle.Render("t") + descStyle.Render("show dispatch trace for selected session") + "\n"
-	content += keyStyle.Render("esc") + descStyle.Render("close detail") + "\n"
-	content += keyStyle.Render("r") + descStyle.Render("refresh sessions") + "\n"
-	content += keyStyle.Render(m.originKey) + descStyle.Render("cycle origin filter (all, human, voice, employee, agent, other)") + "\n"
-	content += keyStyle.Render(m.groupKey) + descStyle.Render("cycle group mode (project, employee, agent)") + "\n"
-	content += keyStyle.Render("f") + descStyle.Render("search sessions") + "\n"
-	content += keyStyle.Render(m.laneKey) + descStyle.Render("switch lane (sessions | collections)") + "\n"
-	content += keyStyle.Render("+") + descStyle.Render("new collection (collections lane)") + "\n"
-	content += keyStyle.Render("?") + descStyle.Render("toggle this help") + "\n"
-
-	content += "\n"
-	content += lipgloss.NewStyle().Foreground(paletteColor("textMuted")).Render("press any key to close")
-
-	return panelStyle.Render(content)
-}
-
-func (m *SessionsModel) getPlanStateIcon(state string) string {
-	switch state {
-	case "planning":
-		return "●"
-	case "draft":
-		return "○"
-	case "pending_approval":
-		return "◑"
-	case "approved":
-		return "✓"
-	case "executing":
-		return "◐"
-	case "completed":
-		return "●"
-	case "confirmed":
-		return "★"
-	case "failed":
-		return "✗"
-	case "cancelled":
-		return "○"
-	default:
-		return "?"
-	}
-}
-
 // formatRelativeTime returns a human-readable relative time string.
 func formatRelativeTime(t time.Time) string {
 	diff := time.Since(t)
@@ -1414,29 +890,46 @@ func formatRelativeTime(t time.Time) string {
 	return t.Format("Jan 2")
 }
 
-func (m *SessionsModel) getPlanStateColor(state string) string {
-	switch state {
-	case "planning":
-		return "#3B82F6"
-	case "draft":
-		return paletteHex("textMuted")
-	case "pending_approval":
-		return "#3B82F6"
-	case "approved":
-		return paletteHex("success")
-	case "executing":
-		return paletteHex("warning")
-	case "completed":
-		return paletteHex("success")
-	case "confirmed":
-		return paletteHex("success")
-	case "failed":
-		return paletteHex("error")
-	case "cancelled":
-		return paletteHex("textMuted")
-	default:
-		return paletteHex("textMuted")
+// Rows returns the sessions in the order the view renders them: the
+// grouped tree's session rows, one entry per visible session (a session
+// grouped under several buckets in agent mode appears once, at its first
+// position). Before the first table build — or when the tree holds no
+// session rows — it falls back to the stored filtered list so the shell's
+// session column still has rows to show.
+func (m *SessionsModel) Rows() []types.Session {
+	if m == nil {
+		return nil
 	}
+	if len(m.rowSessions) == 0 {
+		return append([]types.Session(nil), m.sessions...)
+	}
+	rows := make([]types.Session, 0, len(m.rowSessions))
+	seen := make(map[string]struct{}, len(m.rowSessions))
+	for _, s := range m.rowSessions {
+		if s == nil {
+			continue
+		}
+		if _, dup := seen[s.ID]; dup {
+			continue
+		}
+		seen[s.ID] = struct{}{}
+		rows = append(rows, *s)
+	}
+	return rows
+}
+
+// SelectedIndex returns the selected session's index in Rows() order, or -1
+// when nothing is selected.
+func (m *SessionsModel) SelectedIndex() int {
+	if m == nil || m.selected == nil {
+		return -1
+	}
+	for i, s := range m.Rows() {
+		if s.ID == m.selected.ID {
+			return i
+		}
+	}
+	return -1
 }
 
 // selectedSession returns the session under the table cursor, or nil when the
@@ -1528,33 +1021,4 @@ func (m *SessionsModel) sortSessions() {
 		// compare (valid stamps always take the parsed path above).
 		return m.sessions[i].LastActivity > m.sessions[j].LastActivity
 	})
-}
-
-// getDesignationBadge returns a styled badge for session designation.
-func (m *SessionsModel) getDesignationBadge(sess *types.Session) string {
-	if sess.Designation == nil || sess.Designation.Status == "none" {
-		return ""
-	}
-
-	statusInfo := map[string]struct{ icon, color string }{
-		"requires_approval": {"!", "#EF4444"},
-		"waiting_human":     {"?", "#F97316"},
-		"human_responded":   {"R", "#22C55E"},
-		"bot_thinking":      {"...", "#3B82F6"},
-	}
-
-	info := statusInfo[sess.Designation.Status]
-	if info.icon == "" {
-		info = statusInfo["waiting_human"]
-	}
-
-	priorityBadge := ""
-	if sess.Designation.Priority == "urgent" || sess.Designation.Priority == "high" {
-		// UI text is lowercase (AGENTS.md UI Conventions): render the
-		// priority as-is in lowercase, never strings.ToUpper ("[URGENT]").
-		priorityBadge = " [" + strings.ToLower(sess.Designation.Priority) + "]"
-	}
-
-	badgeStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(info.color))
-	return badgeStyle.Render(" " + info.icon + " " + sess.Designation.Status + priorityBadge + " ")
 }

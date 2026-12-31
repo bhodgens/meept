@@ -21,9 +21,11 @@ import (
 // wantVariants is the shipped variant set after leaf 01 (master ruling (c):
 // 3 existing + 3 community + 2 in-house neon + 1 light "sociopath"), plus the
 // "meept" house palette added by plan 20261219-gui-rail-shell and its
-// colour-identical "meept-clean" twin without the built-in background (11 total).
+// colour-identical "meept-clean" twin without the built-in background, plus
+// "meept-lite" (palette B) added by plan 20261231-rail-shell-theme-parity
+// leaf 01-01 (12 total).
 var wantVariants = []string{
-	"cyberpunk", "meept", "meept-clean", "midnight", "solarized",
+	"cyberpunk", "meept", "meept-clean", "meept-lite", "midnight", "solarized",
 	"nord", "gruvbox", "dracula",
 	"acid", "ember", "sociopath",
 }

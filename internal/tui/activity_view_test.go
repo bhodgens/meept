@@ -72,7 +72,7 @@ func TestActivityView_HideStopsTail(t *testing.T) {
 
 	// Switch away through the palette action path the app itself uses:
 	// any view change must hide the tail.
-	app.currentView = ViewSessions
+	app.currentView = ViewPlans
 	app.activity.Update(models.HideActivityView())
 
 	if app.activity.TailOn() {
@@ -141,7 +141,7 @@ func TestActivityView_ViewSwitchStopsTail(t *testing.T) {
 
 	// Switch away the way the app does it: reassign the view, then
 	// initialize it. No hand-delivered hide message.
-	app.currentView = ViewSessions
+	app.currentView = ViewPlans
 	app.initCurrentView()
 
 	if app.activity.TailOn() {

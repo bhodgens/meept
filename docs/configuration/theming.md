@@ -7,8 +7,9 @@ the repo root is the single source of truth.
 
 | Variant    | Look |
 |------------|------|
-| meept      | **default** — the house palette: the original GUI orange and green, no blue role (`info` is amber `#FFAA33`), on the design-mockup neutral ramp (`surface` `#1A1A1A`, `surfaceAlt` `#2A2A2A`, `border` `#333333`, `textPrimary` `#E0E0E0`, `textMuted` `#8A93A3`, `error` `#FF3366`); the ONLY palette with a bundled background image (`assets/images/gui-bg.png`) |
+| meept      | **default** — the house palette: palette C — the original GUI orange and green, no blue role (`info` is amber `#FFAA33`), on the deep charcoal neutral ladder (`surface` `#0E0E10`, `surfaceAlt` `#16161A`, `border` `#2C2C31`, `textPrimary` `#E0E0E0`, `textMuted` `#8A8F98`, `error` `#FF3366`); the ONLY palette with a bundled background image (`assets/images/gui-bg.png`) |
 | meept-clean| exact colour duplicate of `meept`, with NO bundled background image (background images are palette-scoped; see flutter_gui.md) |
+| meept-lite | palette B — the low-noise companion to the house palette (muted mint secondary `#00D9A0`, rose error `#FF4D72`, sky-blue info `#59A6FF`, cooler neutrals `surface` `#141519`, `surfaceAlt` `#1D1F25`, `border` `#2F333D`), used by the meept-lite client colours; no bundled background image |
 | cyberpunk  | orange-on-black, matches the historical GUI palette exactly |
 | midnight   | tokyo-night style blues/greens on deep indigo |
 | solarized  | classic solarized dark tones |
@@ -20,13 +21,21 @@ the repo root is the single source of truth.
 | sociopath  | LIGHT variant — blood red on off-white |
 
 `meept` keeps `cyberpunk`'s accent ramp, swaps the blue `info` for `#FFAA33`
-(cyberpunk's own `primaryGlow`), and follows the owner design-mockup block for
-everything the mockups define: `surface` `#1A1A1A`, `surfaceAlt` `#2A2A2A`,
-`border` `#333333`, `textPrimary` `#E0E0E0`, `textMuted` `#8A93A3` (5.62:1 on
-surface, 4.64:1 on surfaceAlt — AA body text) and the mockup error red
-`#FF3366` (4.04:1 on surfaceAlt; cyberpunk keeps its lifted `#FF4F7B`). This
-reverts the short-lived 2026-12-30 #101014 grey retune. It is the shipped
-default for the TUI, the Flutter GUI, and `config/client.json5`.
+(cyberpunk's own `primaryGlow`), and carries palette C's deep charcoal neutral
+ladder (plan 20261231-rail-shell-theme-parity): `surface` `#0E0E10`,
+`surfaceAlt` `#16161A`, `border` `#2C2C31`, `textPrimary` `#E0E0E0`,
+`textMuted` `#8A8F98`, plus the mockup error red `#FF3366` (cyberpunk keeps
+its lifted `#FF4F7B`). This replaces the 2026-12-30 mockup-grey ramp
+(`surface` `#1A1A1A`, `surfaceAlt` `#2A2A2A`, `border` `#333333`, `textMuted`
+`#8A93A3`). It is the shipped default for the TUI, the Flutter GUI, and
+`config/client.json5`.
+
+`meept-lite` is palette B, the low-noise companion (plan
+20261231-rail-shell-theme-parity): same orange ramp, cooler neutrals
+(`background` `#0B0B0C`, `surface` `#141519`, `surfaceAlt` `#1D1F25`,
+`border` `#2F333D`, `textPrimary` `#E8E9EC`, `textMuted` `#9AA1AE`) and
+softer status hues (`secondary`/`success`/`terminalGreen` `#00D9A0`,
+`warning`/`terminalAmber` `#FFC44D`, `error` `#FF4D72`, `info` `#59A6FF`).
 
 ## Contrast floors
 

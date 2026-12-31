@@ -103,7 +103,6 @@ func waitForLastView(t *testing.T, path, want string) {
 func TestViewNameRoundTrip(t *testing.T) {
 	expected := map[ViewType]string{
 		ViewChat:      "chat",
-		ViewSessions:  "sessions",
 		ViewTasks:     "tasks",
 		ViewQueue:     "queue",
 		ViewMemory:    "memory",
@@ -321,7 +320,7 @@ func TestTUIRapidViewSwitchesPersistLastView(t *testing.T) {
 
 	switches := []ViewType{
 		ViewAgents, ViewChat, ViewTasks, ViewAgents, ViewQueue,
-		ViewChat, ViewPlans, ViewAgents, ViewSessions, ViewTasks,
+		ViewChat, ViewPlans, ViewAgents, ViewTasks, ViewMemory,
 		ViewAgents, ViewChat, ViewQueue, ViewPlans, ViewAgents,
 	}
 	for _, v := range switches {

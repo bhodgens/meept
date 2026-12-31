@@ -204,30 +204,7 @@ func TestEvolverDocRenderPlansDetail(t *testing.T) {
 	}
 }
 
-// TestEvolverDocRenderSidebar pins the sidebar half: a 0-phase evolver
-// plan must not be silently skipped - the sidebar plan panel surfaces it
-// as a document proposal. RED today: refreshData skips plans with
-// len(Phases)==0 (sidebar.go), so the panel shows nothing.
-func TestEvolverDocRenderSidebar(t *testing.T) {
-	hp, rec := gateApprovalWorld(t)
-	rec.setResult("plan.list", map[string]any{
-		"plans": []any{map[string]any{
-			"id":        "plan-evolver-sidebar",
-			"title":     "Skill evolution: improve baz",
-			"state":     "draft",
-			"file_path": "/home/u/.meept/plans/evolver-baz.md",
-			"phases":    []any{},
-		}},
-	})
-	hp.settle(100, 30)
-	// Drive a sidebar refresh through the real tick path.
-	hp.send(SidebarRefreshTick{})
-	settleAsync()
-	hp.settle(100, 30)
-	app := hp.finish(100, 30)
-	view := app.sidebar.View()
-
-	if !strings.Contains(view, "evolver") && !strings.Contains(strings.ToLower(view), "document proposal") {
-		t.Fatalf("F13c: sidebar skips the 0-phase evolver document proposal (refreshData drops len(Phases)==0 plans); it must surface the document:\n%s", gateTailLines(view, 30))
-	}
-}
+// TestEvolverDocRenderSidebar pinned the sidebar half of the evolver
+// document render; the sidebar surface was deleted
+// (plans/20261231-rail-shell-theme-parity), so the test went with it.
+// The plans-tab and plans-detail halves stay covered above.

@@ -5,8 +5,8 @@
 // plans/20261230-palette-editor/master.md:
 //   - T1: showPaletteEditorDialog(baseVariantName: 'meept') renders the dialog
 //     with name/save/cancel, 19 role rows, and no export or how-to text.
-//   - T2: tapping the 'palette-preview-bubble' element selects the 'surface'
-//     role row inside 'palette-role-selected'.
+//   - T2: tapping the 'palette-preview-session-row' element selects its first
+//     mapped role ('textPrimary') inside 'palette-role-selected'.
 //   - T3: an invalid hex ('zz') in 'palette-role-hex-primary' disables save.
 //   - T4: settings appearance offers 'palette-editor-open' which opens the
 //     dialog.
@@ -29,6 +29,7 @@ import 'package:meept_ui/features/settings/settings_row.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/theme/colors.dart';
+import 'package:meept_ui/theme/contrast.dart';
 import 'package:meept_ui/theme/tokens_data.dart';
 import 'package:meept_ui/theme/user_tokens.dart';
 import '../../support/hermetic_sdk_client.dart';
@@ -269,17 +270,20 @@ void main() {
     }
   });
 
-  // T2 (C3): clicking the preview bubble selects its first role ('surface')
-  // and the selected wrapper contains that role row.
-  testWidgets('tapping preview bubble selects the surface role row', (
+  // T2 (C3): clicking the preview session row selects its first mapped role
+  // ('textPrimary', per kPreviewElementRoles['session-row']) and the selected
+  // wrapper contains that role row.
+  testWidgets('tapping preview session row selects the textPrimary role row', (
     tester,
   ) async {
     await _openDialog(tester, baseVariantName: 'meept');
 
-    final bubble = find.byKey(const ValueKey('palette-preview-bubble'));
-    expect(bubble, findsOneWidget);
+    const id = 'session-row';
+    final expectedRole = kPreviewElementRoles[id]!.first;
+    final element = find.byKey(const ValueKey('palette-preview-$id'));
+    expect(element, findsOneWidget);
 
-    await tester.tap(bubble);
+    await tester.tap(element);
     await tester.pumpAndSettle();
 
     final selected = find.byKey(const ValueKey('palette-role-selected'));
@@ -287,10 +291,10 @@ void main() {
     expect(
       find.descendant(
         of: selected,
-        matching: find.byKey(const ValueKey('palette-role-surface')),
+        matching: find.byKey(ValueKey('palette-role-$expectedRole')),
       ),
       findsOneWidget,
-      reason: 'preview bubble must select the surface role row',
+      reason: 'preview $id must select the $expectedRole role row',
     );
   });
 
@@ -391,10 +395,12 @@ void main() {
     Future<void> activate(String element, String role) async {
       final finder = find.byKey(ValueKey('palette-preview-$element'));
       if (element == 'bg') {
-        // The bg element wraps its own nested preview elements, so its
-        // center belongs to a child detector; tap its padding corner so the
-        // outer bg detector receives the hit and selects `background`.
-        await tester.tapAt(tester.getTopLeft(finder) + const Offset(2, 2));
+        // The bg element wraps the whole rail-split shell (topbar, rail,
+        // column, main, drawer, footer), so every hit point belongs to a
+        // child detector; invoke bg's own detector directly and then assert
+        // the highlight through the same selection state.
+        final bgGesture = tester.widget<GestureDetector>(finder);
+        bgGesture.onTap!();
       } else {
         await tester.tap(finder);
       }
@@ -425,12 +431,13 @@ void main() {
       isNotNull,
       reason: 'bg must highlight for its secondary role backgroundTint',
     );
-    await activate('bright-accent', 'primaryBright');
-    await activate('bright-accent', 'primaryDark');
-    await activate('bubble', 'surface');
-    await activate('bubble', 'textPrimary');
-    await activate('terminal', 'terminalGreen');
-    await activate('terminal', 'terminalAmber');
+    await activate('send-bright', 'primaryBright');
+    await activate('send-bright', 'primaryDark');
+    await activate('mainhead', 'surface');
+    await activate('topbar-crumb', 'textMuted');
+    await activate('topbar-crumb', 'textPrimary');
+    await activate('status-terminal', 'terminalGreen');
+    await activate('status-terminal', 'terminalAmber');
   });
 
   // D-07: preview elements and the role swatch are labelled Semantics buttons
@@ -446,10 +453,10 @@ void main() {
     expect(size.width, greaterThanOrEqualTo(44));
     expect(size.height, greaterThanOrEqualTo(44));
     expect(find.bySemanticsLabel('primary swatch'), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('bubble preview')), findsWidgets);
+    expect(find.bySemanticsLabel(RegExp('topbar-crumb preview')), findsWidgets);
     expect(
       find.ancestor(
-        of: find.byKey(const ValueKey('palette-preview-bubble')),
+        of: find.byKey(const ValueKey('palette-preview-topbar-crumb')),
         matching: find.byType(Focus),
       ),
       findsWidgets,
@@ -469,7 +476,16 @@ void main() {
     final errorBadge = tester.widget<Text>(
       find.byKey(const ValueKey('palette-role-contrast-error')),
     );
-    expect(errorBadge.data, '4.0:1');
+    // 2026-12-31: the meept neutral ramp was retuned (palette C), so the
+    // measured worst ratio for error moved off the old ramp's 4.0:1. The
+    // badge contract is the MEASURED ratio coloured by the role floor, so
+    // derive the expected string from the frozen tokens.
+    final meept = kTokensData['meept']!;
+    final expectedErrorWorst = kContrastBeds
+        .map((bed) => contrastRatio(meept['error']!, meept[bed]!))
+        .reduce((a, b) => a < b ? a : b);
+    expect(expectedErrorWorst, greaterThanOrEqualTo(kAaErrorFloor));
+    expect(errorBadge.data, '${expectedErrorWorst.toStringAsFixed(1)}:1');
     expect(errorBadge.style?.color, CyberpunkColors.active.success);
 
     final backgroundBadge = tester.widget<Text>(

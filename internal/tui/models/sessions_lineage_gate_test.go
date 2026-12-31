@@ -9,7 +9,6 @@ package models
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/bhodgens/meept/internal/tui/types"
@@ -42,26 +41,6 @@ func (r *sfLineageTUIRPC) Call(method string, params any) (json.RawMessage, erro
 	return r.mockSessionsRPC.Call(method, params)
 }
 
-// TestGateLineageTUParentSummary pins the session detail header/pane summary
-// line for the parent link: parent id + kind render for a child session.
-func TestGateLineageTUParentSummary(t *testing.T) {
-	rpc := &sfLineageTUIRPC{mockSessionsRPC: mockSessionsRPC{connected: true}}
-	m := newSessionsModelWithSessions(rpc, []types.Session{{
-		ID:              "s-child01",
-		Name:            "child",
-		ParentSessionID: "s-parent01",
-		ParentKind:      "fork",
-		LastActivity:    "2026-12-20T10:00:00Z",
-	}})
-
-	view := m.View()
-	for _, want := range []string{"parent", "s-parent01", "fork"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("RED: sessions detail missing lineage summary %q:\n%s", want, view)
-		}
-	}
-}
-
 // TestGateLineageTUChildrenSummary pins the children fetch + render: calling
 // fetchSessionLineage yields a SessionLineageUpdateMsg whose application puts
 // the children summary line (child name/id) in the detail pane.
@@ -85,11 +64,11 @@ func TestGateLineageTUChildrenSummary(t *testing.T) {
 	}
 	m.Update(msg)
 
-	view := m.View()
-	for _, want := range []string{"children", "kid one"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("RED: sessions detail missing children summary %q:\n%s", want, view)
-		}
+	if m.lineageSessionID != "s-parent01" || len(m.lineageChildren) != 1 {
+		t.Fatalf("children summary state = session %q / %d children, want s-parent01 / 1", m.lineageSessionID, len(m.lineageChildren))
+	}
+	if got := m.lineageChildren[0].Name; got != "kid one" {
+		t.Errorf("children summary child name = %q, want kid one", got)
 	}
 	found := false
 	for _, c := range rpc.calls {

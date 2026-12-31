@@ -22,12 +22,14 @@ import 'package:meept_ui/theme/tokens_data.dart';
 /// already pins mirror-vs-tokens.json5 equality; this file covers the NEW
 /// contract assertions only.
 void main() {
-  // The eleven variants pinned by the plan (C4, plus the `meept` house variant
-  // from GUI-C6 / leaf 04-02 and its `meept-clean` colour twin).
+  // The twelve variants pinned by the plan (C4, plus the `meept` house variant
+  // from GUI-C6 / leaf 04-02, its `meept-clean` colour twin, and `meept-lite`
+  // palette B from plan 20261231-rail-shell-theme-parity leaf 01-01).
   const variants = <String>[
     'cyberpunk',
     'meept',
     'meept-clean',
+    'meept-lite',
     'midnight',
     'solarized',
     'nord',
@@ -69,13 +71,15 @@ void main() {
   double relLum(String hex) => relativeLuminance(hex);
 
   group('C4 mirror + registry', () {
-    test('tokens_data mirror contains all eleven variants', () {
+    test('tokens_data mirror contains all twelve variants', () {
       expect(
         kTokensData.keys.toSet(),
         containsAll(variants),
-        reason: 'tokens_data.dart must mirror the 11-variant registry',
+        reason: 'tokens_data.dart must mirror the 12-variant registry',
       );
-      expect(kTokensData.length, 11);
+      // 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity leaf
+      // 01-01): 11 -> 12 variants (`meept-lite` palette B).
+      expect(kTokensData.length, 12);
     });
 
     test('every variant defines all 19 frozen roles incl backgroundTint', () {
@@ -147,7 +151,9 @@ void main() {
         // Proxy for the C4 `paletteVariantNames` helper (a static top-level
         // getter, not expressible without the symbol): the registry the
         // dropdown must render from.
-        expect(AppPalette.palettes.length, 11);
+        // 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity
+        // leaf 01-01): 11 -> 12 variants.
+        expect(AppPalette.palettes.length, 12);
         expect(
           AppPalette.palettes.keys.toSet(),
           kTokensData.keys.toSet(),
@@ -294,7 +300,7 @@ void main() {
       );
     });
 
-    test('all ten dark variants keep Brightness.dark', () {
+    test('all non-sociopath dark variants keep Brightness.dark', () {
       for (final name in variants.where((v) => v != 'sociopath')) {
         final palette = AppPalette.forName(name);
         expect(

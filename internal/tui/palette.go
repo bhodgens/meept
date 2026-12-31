@@ -13,7 +13,6 @@ import (
 	"github.com/bhodgens/meept/internal/tui/components/palette"
 	"github.com/bhodgens/meept/internal/tui/models"
 	"github.com/bhodgens/meept/internal/tui/themecache"
-	"github.com/bhodgens/meept/internal/tui/viz"
 	"github.com/bhodgens/meept/theme"
 )
 
@@ -190,7 +189,7 @@ func Current() *Palette {
 // leaf 06). Startup (NewApp) and the runtime /theme command (leaf 03) both
 // call it, so there is exactly one chain to keep correct:
 //
-//	SetPalette -> viz.SetPalette -> models.SetVariant -> palette.SetVariant
+//	SetPalette -> models.SetVariant -> palette.SetVariant
 //	-> re-derive the cached *Styles in place -> repaint.
 //
 // Unknown names abort at the first setter, leaving the prior theme fully
@@ -207,16 +206,13 @@ func ApplyTheme(name string) error {
 	// Setter 1 (SetPalette) validates the parsed registry first and aborts
 	// the chain untouched on unknown names; its applyPalette step
 	// re-derives the cached *Styles singleton in place (styles.go), which
-	// live-heals every component holding the same pointer — sidebar,
-	// modals, autocomplete — without a restart or per-component re-seed.
-	// viz and the two bridges validate identically against the same
-	// tokens, so a mid-chain error is effectively unreachable; if it ever
-	// fires, the earlier repoints are semantically complete (all consumers
-	// resolve the same variant).
+	// live-heals every component holding the same pointer — modals,
+	// autocomplete, the session column — without a restart or
+	// per-component re-seed. The two bridges validate identically against
+	// the same tokens, so a mid-chain error is effectively unreachable; if
+	// it ever fires, the earlier repoints are semantically complete (all
+	// consumers resolve the same variant).
 	if err := SetPalette(name); err != nil {
-		return err
-	}
-	if err := viz.SetPalette(name); err != nil {
 		return err
 	}
 	if err := models.SetVariant(name); err != nil {
@@ -280,6 +276,7 @@ func applyPalette(p *Palette) {
 	ColorMuted = p.TextMuted
 	ColorForeground = p.TextPrimary
 	ColorBackground = p.Background
+	ColorSurface = p.Surface
 	ColorBorder = p.Border
 	// Rebuild the cached Styles singleton in place (palette.go chain).
 	// Callers hold paletteMu; components sharing the pointer heal live.

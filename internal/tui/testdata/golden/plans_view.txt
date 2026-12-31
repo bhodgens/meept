@@ -1,11 +1,11 @@
- meept
+ meept / plans                                    ● connected  0 changes  acp 0
+ plans                                                              keys: j k ⏎
+────────────────────────────────────────────────────────────────────────────────
 plans   all   active   pending   completed   (1/1)
 ╭─────────────────────────────────────────────────────────────────────────────────╮
 │ title             state        phases     steps      progress       updated     │
 │─────────────────────────────────────────────────────────────────────────────────│
 │ rewrite the par…  ● draft      0          1/4        ██░░░░░░ 1/4   HH:MM:SS    │
-│                                                                                 │
-│                                                                                 │
 │                                                                                 │
 │                                                                                 │
 │                                                                                 │

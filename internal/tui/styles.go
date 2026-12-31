@@ -18,6 +18,7 @@ var (
 	ColorMuted      = Current().TextMuted   // gray
 	ColorForeground = Current().TextPrimary // light gray
 	ColorBackground = Current().Background  // dark gray
+	ColorSurface    = Current().Surface     // rail/panel fill
 	ColorBorder     = Current().Border      // medium gray
 )
 
@@ -54,10 +55,17 @@ type Styles struct {
 	// — no literal hex, and no `info` role.
 	RailActive     lipgloss.Style
 	RailInactive   lipgloss.Style
+	RailRule       lipgloss.Style
 	PanelHeader    lipgloss.Style
+	PanelRule      lipgloss.Style
 	PanelTab       lipgloss.Style
 	PanelTabActive lipgloss.Style
 	PanelEmpty     lipgloss.Style
+
+	// Shell header chrome (leaf 05, C4): the surface-coloured header line,
+	// its bottom rule, and the session column header.
+	HeaderLine   lipgloss.Style
+	ColumnHeader lipgloss.Style
 
 	// Table styles
 	TableHeader   lipgloss.Style
@@ -69,9 +77,6 @@ type Styles struct {
 	ActiveTab            lipgloss.Style
 	CommandModeTab       lipgloss.Style
 	CommandModeIndicator lipgloss.Style
-
-	// Header bar
-	HeaderBar lipgloss.Style
 
 	// Help
 	HelpKey   lipgloss.Style
@@ -191,6 +196,7 @@ func deriveStyles() *Styles {
 
 	// Panel styles
 	s.Panel = lipgloss.NewStyle().
+		Background(ColorSurface).
 		BorderStyle(lipgloss.RoundedBorder()).
 		BorderForeground(ColorBorder).
 		Padding(1, 2)
@@ -222,24 +228,49 @@ func deriveStyles() *Styles {
 	// two chrome columns read as one shell.
 	s.RailActive = lipgloss.NewStyle().
 		Foreground(ColorPrimary).
+		Background(ColorSurface).
 		Bold(true)
 
 	s.RailInactive = lipgloss.NewStyle().
-		Foreground(ColorMuted)
+		Foreground(ColorMuted).
+		Background(ColorSurface)
+
+	s.RailRule = lipgloss.NewStyle().
+		Foreground(ColorBorder).
+		Background(ColorSurface)
 
 	s.PanelHeader = lipgloss.NewStyle().
-		Foreground(ColorMuted)
+		Foreground(ColorMuted).
+		Background(ColorSurface)
+
+	s.PanelRule = lipgloss.NewStyle().
+		Foreground(ColorBorder).
+		Background(ColorSurface)
 
 	s.PanelTab = lipgloss.NewStyle().
-		Foreground(ColorMuted)
+		Foreground(ColorMuted).
+		Background(ColorSurface)
 
 	s.PanelTabActive = lipgloss.NewStyle().
 		Foreground(ColorPrimary).
+		Background(ColorSurface).
 		Bold(true)
 
 	s.PanelEmpty = lipgloss.NewStyle().
 		Foreground(ColorMuted).
+		Background(ColorSurface).
 		Italic(true)
+
+	// Shell header chrome (leaf 05): the header line and main header sit on
+	// the surface fill with primary-coloured brand segments; the column
+	// header sits on surface too, with its bottom rule in border colour.
+	s.HeaderLine = lipgloss.NewStyle().
+		Foreground(ColorForeground).
+		Background(ColorSurface)
+
+	s.ColumnHeader = lipgloss.NewStyle().
+		Foreground(ColorMuted).
+		Background(ColorSurface)
 
 	// Table styles
 	s.TableHeader = lipgloss.NewStyle().
@@ -277,13 +308,6 @@ func deriveStyles() *Styles {
 	s.CommandModeIndicator = lipgloss.NewStyle().
 		Foreground(lipgloss.Color("#FFFFFF")).
 		Background(ColorAccent).
-		Bold(true).
-		Padding(0, 1)
-
-	// Header bar (orange background, black text)
-	s.HeaderBar = lipgloss.NewStyle().
-		Background(ColorPrimary).
-		Foreground(lipgloss.Color("#000000")).
 		Bold(true).
 		Padding(0, 1)
 

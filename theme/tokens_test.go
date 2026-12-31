@@ -108,7 +108,10 @@ func TestNamesFileOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Names(TokensJSON5): %v", err)
 	}
-	want := []string{"cyberpunk", "meept", "meept-clean", "midnight", "solarized", "nord", "gruvbox",
+	// 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity leaf
+	// 01-01): 11 -> 12 variants, `meept-lite` (palette B) inserted directly
+	// after `meept-clean` at index 3.
+	want := []string{"cyberpunk", "meept", "meept-clean", "meept-lite", "midnight", "solarized", "nord", "gruvbox",
 		"dracula", "acid", "ember", "sociopath"}
 	if len(names) != len(want) {
 		t.Fatalf("Names() = %d entries %v, want %d", len(names), names, len(want))

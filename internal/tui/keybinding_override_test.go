@@ -30,10 +30,10 @@ func TestKeybindingOverrideRemapsPaletteAction(t *testing.T) {
 	// Baseline: switch to a NON-chat view so the remap has observable
 	// effect.
 	hp.send(keyPress('x', tea.ModCtrl))
-	hp.send(keyPress('s', 0)) // sessions view
+	hp.send(keyPress('l', 0)) // plans view
 	settleAsync()
-	if hp.app.ActiveView() != ViewSessions {
-		t.Fatalf("baseline: expected sessions view, got %v", hp.app.ActiveView())
+	if hp.app.ActiveView() != ViewPlans {
+		t.Fatalf("baseline: expected plans view, got %v", hp.app.ActiveView())
 	}
 
 	// New binding 'k' opens the palette and returns to chat.
@@ -52,13 +52,13 @@ func TestKeybindingOverrideRemapsPaletteAction(t *testing.T) {
 	hp2.app.clientConfig.Keybindings.CommandPalette.ViewChat = "k"
 	hp2.app.commandPalette = CommandPaletteModal(DefaultStyles(), hp2.app.clientConfig)
 	hp2.send(keyPress('x', tea.ModCtrl))
-	hp2.send(keyPress('s', 0))
+	hp2.send(keyPress('l', 0))
 	settleAsync()
 	hp2.send(keyPress('x', tea.ModCtrl))
 	hp2.send(keyPress('c', 0))
 	settleAsync()
 	app2 := hp2.finish(goldenWidth, goldenHeight)
-	if app2.ActiveView() != ViewSessions {
+	if app2.ActiveView() != ViewPlans {
 		t.Errorf("old default key 'c' still acts after the override: view=%v", app2.ActiveView())
 	}
 }

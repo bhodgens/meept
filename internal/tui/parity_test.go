@@ -26,10 +26,18 @@ import (
 // {
 //   "palette_commands": [ {"key","label","description","gui":true} ... ],
 //   "shortcuts":       [ {"key","action","gui":true} ... ],
-//   "status_elements": [ "..." ]
+//   "status_elements": [ "..." ],
+//   "sections":        [ {"id","label","key","tui":true} ... ],
+//   "shell_regions":   [ "rail","column","main","panel" ],
+//   "column_contents": [ "header","group","dot","name","age" ]
 // }
 // gui:false marks a documented TUI-only deviation (justification in the
 // "deviations" map: item -> why the other surface does not carry it).
+// sections[] is the shared rail model in GUI order (master C5/C7): the Go
+// test below pins the TUI rail against the rows with tui:true, and
+// ui/flutter_ui/test/features/home/parity_manifest_sections_test.dart pins
+// GuiSection order, kSectionLabels and kSectionKeys against every row.
+// tui:false marks a GUI-only rail entry and MUST carry a deviations entry.
 
 type guiInventory struct {
 	PaletteCommands []struct {
@@ -43,7 +51,15 @@ type guiInventory struct {
 		Action string `json:"action"`
 		GUI    bool   `json:"gui"`
 	} `json:"shortcuts"`
-	StatusElements []string          `json:"status_elements"`
+	StatusElements []string `json:"status_elements"`
+	Sections       []struct {
+		ID    string `json:"id"`
+		Label string `json:"label"`
+		Key   string `json:"key"`
+		TUI   bool   `json:"tui"`
+	} `json:"sections"`
+	ShellRegions   []string          `json:"shell_regions"`
+	ColumnContents []string          `json:"column_contents"`
 	Deviations     map[string]string `json:"deviations"`
 }
 
@@ -144,7 +160,7 @@ func TestParityShortcuts(t *testing.T) {
 	tui := map[string]string{
 		"ctrl+x": "command palette",
 		"ctrl+c": "quit",
-		"ctrl+s": "steer / sessions",
+		"ctrl+s": "steer",
 		"ctrl+t": "toggle tts",
 		"ctrl+m": "toggle markdown",
 		"ctrl+v": "cycle verbosity",
@@ -213,6 +229,79 @@ func TestParityStatusBarElements(t *testing.T) {
 		if !strings.Contains(bar, el) {
 			t.Errorf("status bar missing parity element %q; bar: %q", el, bar)
 		}
+	}
+}
+
+// TestParitySections pins the TUI rail (railSections) against the shared
+// manifest's sections[] rows that carry tui:true: same order, same section id
+// (the rail's config action without its "view_" prefix), same label and the
+// same default key. A dropped, reordered or renamed rail row fails here.
+func TestParitySections(t *testing.T) {
+	inv := loadGUIInventory(t)
+	if len(inv.Sections) != 7 {
+		t.Fatalf("manifest sections: got %d rows, want 7 (the GUI rail model)", len(inv.Sections))
+	}
+
+	rail := railSections(DefaultClientConfig())
+	// The TUI rail is the GUI list minus the GUI-only rows (automations).
+	want := make([]int, 0, len(inv.Sections))
+	for i, s := range inv.Sections {
+		if s.TUI {
+			want = append(want, i)
+		}
+	}
+	if len(rail) != len(want) {
+		t.Fatalf("TUI rail has %d rows, manifest sections with tui:true has %d — surfaces diverged",
+			len(rail), len(want))
+	}
+	for row, idx := range want {
+		sec := inv.Sections[idx]
+		got := rail[row]
+		if gotID := strings.TrimPrefix(got.Action, "view_"); gotID != sec.ID {
+			t.Errorf("rail row %d: TUI section id %q (action %q), manifest id %q — order or id diverged",
+				row, gotID, got.Action, sec.ID)
+		}
+		if got.Label != sec.Label {
+			t.Errorf("rail row %d (%s): TUI label %q, manifest label %q",
+				row, sec.ID, got.Label, sec.Label)
+		}
+		if got.Key != sec.Key {
+			t.Errorf("rail row %d (%s): TUI default key %q, manifest key %q",
+				row, sec.ID, got.Key, sec.Key)
+		}
+	}
+
+	// Every GUI-only rail row (tui:false) must explain itself in deviations.
+	for _, sec := range inv.Sections {
+		if sec.TUI {
+			continue
+		}
+		just, ok := inv.Deviations["sections:"+sec.ID]
+		if !ok {
+			t.Errorf("section %q is marked tui:false but has no deviations entry %q — document WHY the TUI does not carry it",
+				sec.ID, "sections:"+sec.ID)
+			continue
+		}
+		if strings.TrimSpace(just) == "" {
+			t.Errorf("section %q: deviations entry %q is empty — the justification is the point",
+				sec.ID, "sections:"+sec.ID)
+		}
+	}
+}
+
+// TestParityShellRegions pins the manifest's shell_regions and
+// column_contents lists (master C7). Both shells name their regions and
+// session-column parts from this shared vocabulary.
+func TestParityShellRegions(t *testing.T) {
+	inv := loadGUIInventory(t)
+
+	wantRegions := []string{"rail", "column", "main", "panel"}
+	if got := strings.Join(inv.ShellRegions, ","); got != strings.Join(wantRegions, ",") {
+		t.Errorf("manifest shell_regions: got %q, want %q (master C7)", got, strings.Join(wantRegions, ","))
+	}
+	wantColumn := []string{"header", "group", "dot", "name", "age"}
+	if got := strings.Join(inv.ColumnContents, ","); got != strings.Join(wantColumn, ",") {
+		t.Errorf("manifest column_contents: got %q, want %q (master C7)", got, strings.Join(wantColumn, ","))
 	}
 }
 

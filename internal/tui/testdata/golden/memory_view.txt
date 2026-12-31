@@ -1,4 +1,6 @@
- meept
+ meept / memory                                   ● connected  0 changes  acp 0
+ memory                                                             keys: j k ⏎
+────────────────────────────────────────────────────────────────────────────────
 memory browser
 
 

@@ -64,7 +64,7 @@ abstract class CyberpunkTheme {
               onSurface: palette.primaryGlow,
               onError: palette.background,
             ),
-      fontFamily: CyberpunkTypography.primaryFont,
+      fontFamily: CyberpunkTypography.sansFont,
       textTheme: _textTheme,
       appBarTheme: _appBarTheme(palette),
       cardTheme: _cardTheme(palette),
@@ -101,7 +101,7 @@ abstract class CyberpunkTheme {
     color: palette.surfaceAlt,
     elevation: 4,
     shadowColor: palette.primaryDark,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
   );
 
   static ElevatedButtonThemeData _elevatedButtonTheme(
@@ -114,7 +114,7 @@ abstract class CyberpunkTheme {
       elevation: 2,
       shadowColor: palette.primaryGlow,
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       textStyle: CyberpunkTypography.label,
     ),
   );
@@ -125,7 +125,7 @@ abstract class CyberpunkTheme {
           foregroundColor: palette.primary,
           side: BorderSide(color: palette.primary, width: 1.5),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
           textStyle: CyberpunkTypography.label,
         ),
       );

@@ -1,3 +1,5 @@
- meept
+ meept / search                                   ● connected  0 changes  acp 0
+ search                                                             keys: j k ⏎
+────────────────────────────────────────────────────────────────────────────────
 search unavailable
  ● idle · turn 0 │ ^X menu  ^S sessions… │ /test/project │ verbosity: quiet

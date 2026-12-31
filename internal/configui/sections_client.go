@@ -24,8 +24,6 @@ func buildClientFields() []Field {
 				NewTextField("keybindings.command_palette.view_tasks", "view tasks", cp.ViewTasks),
 				NewTextField("keybindings.command_palette.view_queue", "view queue", cp.ViewQueue),
 				NewTextField("keybindings.command_palette.view_memory", "view memory", cp.ViewMemory),
-				NewTextField("keybindings.command_palette.sidebar", "sidebar", cp.Sidebar),
-				NewTextField("keybindings.command_palette.sessions", "sessions", cp.Sessions),
 				NewTextField("keybindings.command_palette.new_session", "new session", cp.NewSession),
 				NewTextField("keybindings.command_palette.rename_session", "rename session", cp.RenameSession),
 			}},

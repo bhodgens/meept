@@ -5,7 +5,6 @@
                │  ────────────────────────────────────────────  │
                │  ──                                            │
                │    [c]  chat - switch to chat view             │
-               │    [s]  sessions - switch to sessions view     │
                │    [t]  tasks - switch to tasks view           │
                │    [q]  queue - switch to queue view           │
                │    [m]  memory - switch to memory view         │
@@ -17,7 +16,6 @@
                │  findings + drift                              │
                │    [b]  kanban board - work-item board:        │
                │  move/takeover/assign cards                    │
-               │    [y]  toggle sidebar - show/hide sidebar     │
                │    [p]  projects - manage projects             │
                │    [v]  memory review - review pending auto-   │
                │  claims (promote/reject)                       │

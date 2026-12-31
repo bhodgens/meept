@@ -326,8 +326,9 @@ func TestChatSteerMidTurnInjectsIntoQueue(t *testing.T) {
 	settleAsync()
 
 	// Toggle steer mode mid-turn. If agentActive had NOT landed, ctrl+s
-	// would navigate to the sessions tab instead — caught by the
-	// ActiveView assertion after finish.
+	// would only flash "steer mode requires an active agent" (the retired
+	// sessions-tab navigation is gone) — caught by the steer assertions
+	// after finish.
 	hp.sendKey("ctrl+s")
 	hp.settle()
 
@@ -342,13 +343,12 @@ func TestChatSteerMidTurnInjectsIntoQueue(t *testing.T) {
 	// Daemon-side seam 1: the steering queue record exists while the
 	// turn is still running (chat.steer → q.Steer → steering_depth 1).
 	// Bounded probe with a post-mortem: if depth never rises, check
-	// whether ctrl+s navigated to the sessions tab (agentActive never
-	// landed — the headless program's EventStream did not deliver
-	// lifecycle.started before the toggle) and SKIP with that precise
-	// reason instead of failing on downstream assertions. The remaining
-	// wiring gap (EventStream start/subscribe in the headless program)
-	// is tracked with this scenario; when it is fixed this probe runs
-	// the full assertions unchanged.
+	// whether agentActive was false at send time (the headless program's
+	// EventStream did not deliver lifecycle.started before the toggle)
+	// and SKIP with that precise reason instead of failing on downstream
+	// assertions. The remaining wiring gap (EventStream start/subscribe
+	// in the headless program) is tracked with this scenario; when it is
+	// fixed this probe runs the full assertions unchanged.
 	steerArmed := false
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {

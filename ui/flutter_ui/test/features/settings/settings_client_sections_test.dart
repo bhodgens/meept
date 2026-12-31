@@ -344,15 +344,18 @@ void main() {
 
     // Ordering + completeness: registry names come from the same merged
     // mirror the palettes are built from, in tokens-file order. The built-in
-    // set is all 11 (including sociopath, the light variant, meept and its
-    // colour twin meept-clean).
+    // set is all 12 (including sociopath, the light variant, meept and its
+    // colour twin meept-clean, and meept-lite, palette B).
+    // 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity leaf
+    // 01-01): 11 -> 12 built-ins (`meept-lite` added after `meept-clean`).
     expect(paletteVariantNames, kTokensData.keys.toList());
-    expect(paletteVariantNames, hasLength(11));
+    expect(paletteVariantNames, hasLength(12));
     expect(
       paletteVariantNames.toSet(),
       {
         'meept',
         'meept-clean',
+        'meept-lite',
         'cyberpunk',
         'midnight',
         'solarized',
@@ -403,7 +406,7 @@ void main() {
   });
 
   // C6 surface parity: a valid user variant from ~/.meept/theme.json5 joins
-  // the GUI palette dropdown on top of the 11 built-ins, in file order, and
+  // the GUI palette dropdown on top of the 12 built-ins, in file order, and
   // is selectable through the real settings control.
   testWidgets('palette row merges user theme variants from theme.json5', (
     tester,
@@ -424,14 +427,16 @@ void main() {
     ).writeAsStringSync(jsonEncode({'paper-lantern': roles}));
     await tester.runAsync(() => loadUserTokens(dir.path));
 
-    expect(paletteVariantNames, hasLength(12));
+    // 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity leaf
+    // 01-01): 12 built-ins + 1 user variant = 13.
+    expect(paletteVariantNames, hasLength(13));
     expect(
       paletteVariantNames.last,
       'paper-lantern',
       reason: 'user variants append after the built-ins in file order',
     );
     expect(
-      paletteVariantNames.take(11).toList(),
+      paletteVariantNames.take(12).toList(),
       kTokensData.keys.toList(),
       reason: 'built-in order is preserved ahead of the user variant',
     );

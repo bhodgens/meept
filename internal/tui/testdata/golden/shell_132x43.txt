@@ -1,0 +1,43 @@
+ meept / sessions                                                                                     ● connected  0 changes  acp 0
+▎c ●sessions                          0 sessions                                     thread: main │plan  tools  changes
+ l ◇──────────────────────────────────────────────────────────────────────────────────────────────│project: none
+ t ✓no sessions                        ╭───────────────────────────────────────────────────────╮  │session: none
+ e ✦                                   │  welcome to meept! type a message to begin.           │  │plans view: l
+ o ◈                                   │                                                       │  │
+ q ≡                                   │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
+                                       ╰───────────────────────────────────────────────────────╯  │
+                                       ╭───────────────────────────────────────────────────────╮  │
+                                       │┃ type a message...                                    │  │
+                                       │┃                                                      │  │
+                                       │┃                                                      │  │
+                                       ╰───────────────────────────────────────────────────────╯  │
+                                                                                                  │
+ ● idle · turn 0 │ ^X menu  ^S sessions  ^P find  ^C quit  esc normal  enter send                │ /test/project │ verbosity: quiet

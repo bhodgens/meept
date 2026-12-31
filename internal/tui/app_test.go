@@ -28,7 +28,6 @@ func createTestApp() *App {
 		rpc:          rpc,
 		currentView:  ViewChat,
 		keys:         DefaultKeyMap(),
-		sidebar:      NewSidebarModel(rpc, nil, styles, clientConfig.Rendering.SidebarAnimation),
 		clientConfig: clientConfig,
 		width:        80,
 		height:       24,
@@ -94,7 +93,7 @@ func TestApp_ViewSwitching_Modal(t *testing.T) {
 		expectedView ViewType
 	}{
 		{"switch to chat", "c", ViewChat},
-		{"switch to sessions", "s", ViewSessions},
+		{"switch to plans", "l", ViewPlans},
 		{"switch to tasks", "t", ViewTasks},
 		{"switch to queue", "q", ViewQueue},
 		{"switch to memory", "m", ViewMemory},
@@ -189,7 +188,7 @@ func TestApp_RenderTabs(t *testing.T) {
 	tabs := ansi.Strip(app.renderTabsForTest())
 
 	// Check that all tabs are present
-	expectedTabs := []string{"chat", "sessions", "tasks", "queue", "memory", "plans", "agents"}
+	expectedTabs := []string{"chat", "tasks", "queue", "memory", "plans", "agents"}
 	for _, tab := range expectedTabs {
 		if !strings.Contains(tabs, tab) {
 			t.Errorf("expected tabs to contain %q", tab)
@@ -302,21 +301,6 @@ func TestApp_ConnectMessages(t *testing.T) {
 	}
 }
 
-func TestApp_SidebarToggle(t *testing.T) {
-	app := createTestApp()
-	initialVisible := app.sidebar.IsVisible()
-
-	// Open command palette and toggle sidebar
-	app.activeModal = ModalCommandPalette
-	app.commandPalette.Show()
-	msg := tea.KeyPressMsg{Code: 'y', Text: "y"} // 'y' for sidebar in new keybindings
-	app.Update(msg)
-
-	if app.sidebar.IsVisible() == initialVisible {
-		t.Error("expected sidebar visibility to toggle")
-	}
-}
-
 func TestApp_EscapeToInput(t *testing.T) {
 	app := createTestApp()
 	// Focus on viewport
@@ -343,24 +327,6 @@ func TestApp_EscapeClearsInput(t *testing.T) {
 	// Verify input is focused and empty
 	if !app.chat.IsInputFocused() {
 		t.Error("expected input to remain focused after escape")
-	}
-}
-
-func TestApp_EscapeFromSidebar(t *testing.T) {
-	app := createTestApp()
-	app.appFocus = FocusSidebar
-	app.sidebar.SetFocused(true)
-
-	// Send escape
-	msg := tea.KeyPressMsg{Code: tea.KeyEscape}
-	newModel, _ := app.Update(msg)
-	newApp := newModel.(*App)
-
-	if newApp.appFocus != FocusChat {
-		t.Error("expected escape from sidebar to focus chat")
-	}
-	if newApp.sidebar.IsFocused() {
-		t.Error("expected sidebar to be unfocused")
 	}
 }
 
@@ -465,23 +431,24 @@ func TestApp_ModalOverlayRendering(t *testing.T) {
 	}
 }
 
-func TestApp_SessionsKeyNavigatesToView(t *testing.T) {
+func TestApp_PlansKeyNavigatesToView(t *testing.T) {
 	app := createTestApp()
 
 	// Open command palette first (leader-key dispatch happens via palette)
 	app.activeModal = ModalCommandPalette
 	app.commandPalette.Show()
 
-	// Press 'S' (shift+s) — now navigates to sessions view (Issue 9).
-	msg := tea.KeyPressMsg{Code: 'S', Text: "S"}
+	// Press 'l' (plans) — a still-bound palette section key navigates to
+	// its view (C5: the sessions key 's' is retired).
+	msg := tea.KeyPressMsg{Code: 'l', Text: "l"}
 	newModel, _ := app.Update(msg)
 	newApp := newModel.(*App)
 
-	if newApp.currentView != ViewSessions {
-		t.Errorf("expected current view %d (ViewSessions), got %d", ViewSessions, newApp.currentView)
+	if newApp.currentView != ViewPlans {
+		t.Errorf("expected current view %d (ViewPlans), got %d", ViewPlans, newApp.currentView)
 	}
 	if newApp.activeModal != ModalNone {
-		t.Error("expected modal to be closed after navigating to sessions view")
+		t.Error("expected modal to be closed after navigating to plans view")
 	}
 }
 
@@ -511,7 +478,6 @@ func TestApp_Program_BasicRender(t *testing.T) {
 		rpc:          rpc,
 		currentView:  ViewChat,
 		keys:         DefaultKeyMap(),
-		sidebar:      NewSidebarModel(rpc, nil, styles, clientConfig.Rendering.SidebarAnimation),
 		clientConfig: clientConfig,
 		width:        80,
 		height:       24,
@@ -573,7 +539,6 @@ func TestApp_Program_CommandPalette(t *testing.T) {
 		rpc:          rpc,
 		currentView:  ViewChat,
 		keys:         DefaultKeyMap(),
-		sidebar:      NewSidebarModel(rpc, nil, styles, clientConfig.Rendering.SidebarAnimation),
 		clientConfig: clientConfig,
 		width:        80,
 		height:       24,
@@ -847,15 +812,16 @@ func TestShellRailClickSwitchesView(t *testing.T) {
 		headerRows = 1
 	}
 
-	// Row 3 is tasks (chat, sessions, plans, tasks, agents, ...).
-	app.Update(tea.MouseClickMsg{X: 1, Y: headerRows + 3, Button: tea.MouseLeft})
+	// Row 2 is tasks (chat, plans, tasks, agents, overwatch, queue; C5
+	// retired the separate sessions row).
+	app.Update(tea.MouseClickMsg{X: 1, Y: headerRows + 2, Button: tea.MouseLeft})
 	if got := app.ActiveView(); got != ViewTasks {
-		t.Errorf("rail click on row 3 opened view %v, want ViewTasks", got)
+		t.Errorf("rail click on row 2 opened view %v, want ViewTasks", got)
 	}
 
-	// Row 5 is overwatch (chat, sessions, plans, tasks, agents, overwatch,
-	// queue): leaf 05-02 wired the seventh section, so the click opens it.
-	app.Update(tea.MouseClickMsg{X: 1, Y: headerRows + 5, Button: tea.MouseLeft})
+	// Row 4 is overwatch (chat, plans, tasks, agents, overwatch, queue):
+	// leaf 05-02 wired the section, so the click opens it.
+	app.Update(tea.MouseClickMsg{X: 1, Y: headerRows + 4, Button: tea.MouseLeft})
 	if got := app.ActiveView(); got != ViewOverwatch {
 		t.Errorf("rail click on the overwatch row opened view %v, want ViewOverwatch", got)
 	}
@@ -876,15 +842,15 @@ func TestShellPanelToggle(t *testing.T) {
 	if got := app.panelWidth(); got != shellPanelWidth {
 		t.Fatalf("panel width = %d at 132 cols, want %d", got, shellPanelWidth)
 	}
-	railWidth, columnWidth := app.cols.Rail, app.sidebarWidth
+	railWidth, columnWidth := app.cols.Rail, app.columnWidth
 
 	app.Update(keyPress('\\', tea.ModCtrl))
 	if app.panelWidth() != 0 {
 		t.Errorf("ctrl+\\ did not hide the panel: width = %d", app.panelWidth())
 	}
-	if app.cols.Rail != railWidth || app.sidebarWidth != columnWidth {
+	if app.cols.Rail != railWidth || app.columnWidth != columnWidth {
 		t.Errorf("panel toggle moved the other regions: rail %d->%d, column %d->%d",
-			railWidth, app.cols.Rail, columnWidth, app.sidebarWidth)
+			railWidth, app.cols.Rail, columnWidth, app.columnWidth)
 	}
 
 	app.Update(keyPress('\\', tea.ModCtrl))
@@ -939,21 +905,30 @@ func TestShellRegionComposition(t *testing.T) {
 				t.Errorf("rail occupies %d cells, want %d", got, tc.rail)
 			}
 
-			// Session column: its border opens immediately after the rail.
+			// Session column: it starts immediately after the rail and
+			// opens with the C6 "sessions" header row (the old bordered
+			// sidebar no longer occupies the column).
 			if tc.column > 0 {
-				if tc.rail >= len(runes) || runes[tc.rail] != '╭' {
-					t.Fatalf("session column does not start at cell %d: %q", tc.rail, lines[row])
+				end := min(tc.rail+tc.column, len(runes))
+				if tc.rail >= len(runes) || !strings.Contains(string(runes[tc.rail:end]), "sessions") {
+					t.Fatalf("session column does not start at cell %d with the sessions header: %q", tc.rail, lines[row])
 				}
 			}
 
-			// Context panel: its tab header sits flush against the right edge.
+			// Context panel: its 1-cell border rule starts at width-panel
+			// and the tab header sits directly after it, flush against the
+			// right edge (C4: the panel draws a '│' rule at its left edge).
 			if tc.panel > 0 {
 				idx := strings.Index(lines[row], "plan  tools  changes")
 				if idx < 0 {
 					t.Fatalf("panel header missing at %d cols: %q", tc.width, lines[row])
 				}
 				start := ansi.StringWidth(lines[row][:idx])
-				if want := tc.width - tc.panel; start != want {
+				want := tc.width - tc.panel
+				if tc.panel > 0 && want < len(runes) && runes[want] == '│' {
+					want++ // skip the panel's left border rule cell
+				}
+				if start != want {
 					t.Errorf("panel starts at cell %d, want %d (width %d - panel %d)", start, want, tc.width, tc.panel)
 				}
 			} else if strings.Contains(lines[row], "plan  tools  changes") {
@@ -1040,5 +1015,39 @@ func TestEventPumpFlashesTabWithoutNewApp(t *testing.T) {
 				t.Errorf("%s left tabFlashTime zero — the flash would never expire", tc.topic)
 			}
 		})
+	}
+}
+
+// TestSteerCtrlS pins Ctrl+S: with the agent active it toggles steer mode;
+// with no active agent it leaves the view alone and surfaces a status hint.
+// The old sessions-tab navigation on Ctrl+S is retired with that view.
+func TestSteerCtrlS(t *testing.T) {
+	app := createTestApp()
+	before := app.currentView
+
+	if _, cmd := app.Update(keyPress('s', tea.ModCtrl)); cmd == nil {
+		t.Error("ctrl+s with no active agent returned nil cmd, want the status-clear tick")
+	}
+	if app.chat.IsSteerMode() {
+		t.Error("ctrl+s toggled steer mode with no active agent")
+	}
+	if app.currentView != before {
+		t.Errorf("ctrl+s changed view from %v to %v with no active agent", before, app.currentView)
+	}
+	if !strings.Contains(app.statusMessage, "requires an active agent") {
+		t.Errorf("ctrl+s status hint = %q, want the active-agent hint", app.statusMessage)
+	}
+
+	app.chat.SetAgentActive(true, "")
+	if !app.chat.IsAgentActive() {
+		t.Fatal("setup: agent did not become active")
+	}
+	app.Update(keyPress('s', tea.ModCtrl))
+	if !app.chat.IsSteerMode() {
+		t.Error("ctrl+s did not toggle steer mode on with an active agent")
+	}
+	app.Update(keyPress('s', tea.ModCtrl))
+	if app.chat.IsSteerMode() {
+		t.Error("second ctrl+s did not toggle steer mode off")
 	}
 }

@@ -32,6 +32,41 @@ void main() {
     }
   });
 
+  // R9 (20261231-rail-shell-theme-parity, C8): body type is the platform
+  // sans (no fontFamily); labels, buttons and code keep the mono family.
+  test(
+    'bodyLarge/bodyMedium/bodySmall use the platform sans (fontFamily null)',
+    () {
+      final body = <String, TextStyle>{
+        'bodyLarge': CyberpunkTypography.bodyLarge,
+        'bodyMedium': CyberpunkTypography.bodyMedium,
+        'bodySmall': CyberpunkTypography.bodySmall,
+      };
+      for (final entry in body.entries) {
+        expect(
+          entry.value.fontFamily,
+          isNull,
+          reason: '${entry.key} must leave fontFamily null (platform sans)',
+        );
+      }
+    },
+  );
+
+  test('label, button and code keep SourceCodePro', () {
+    final mono = <String, TextStyle>{
+      'label': CyberpunkTypography.label,
+      'button': CyberpunkTypography.button,
+      'code': CyberpunkTypography.code,
+    };
+    for (final entry in mono.entries) {
+      expect(
+        entry.value.fontFamily,
+        'SourceCodePro',
+        reason: '${entry.key} must stay mono SourceCodePro',
+      );
+    }
+  });
+
   test('lib/theme/typography.dart uses no raw Material Colors.*', () {
     final lines = File('lib/theme/typography.dart').readAsLinesSync();
     final raw = RegExp(r'\bColors\.[A-Za-z0-9_]+');

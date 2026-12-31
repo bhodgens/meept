@@ -36,6 +36,13 @@ func (a *App) handleShellMouse(msg tea.MouseMsg) (tea.Cmd, bool) {
 		return nil, false
 	}
 
+	// Session column: a click selects the session row under the cursor.
+	// The column starts immediately after the rail and is columnWidth
+	// cells wide, matching View()'s composition.
+	if a.cols.Rail > 0 && a.columnWidth > 0 && click.X >= a.cols.Rail && click.X < a.cols.Rail+a.columnWidth {
+		return a.columnModel().HandleClick(click.X-a.cols.Rail, row), true
+	}
+
 	// Panel: the header row selects a tab; anywhere else in the column takes
 	// scroll focus so j/k scroll the panel body instead of the main view.
 	panelWidth := a.panelWidth()

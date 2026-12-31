@@ -16,7 +16,6 @@ func (a *App) renderTabsForTest() string {
 		view ViewType
 	}{
 		{"chat", ViewChat},
-		{"sessions", ViewSessions},
 		{"tasks", ViewTasks},
 		{"queue", ViewQueue},
 		{"memory", ViewMemory},

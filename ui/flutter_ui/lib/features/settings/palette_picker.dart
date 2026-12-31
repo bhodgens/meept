@@ -1,6 +1,6 @@
 // Colour picker popup for the palette editor dialog (contract C2).
 //
-// Simple HSV sliders (hue 0-360, saturation 0-1, value 0-1) plus a preview
+// Simple HSV sliders (hue 0-359.9, saturation 0-1, value 0-1) plus a preview
 // swatch and a hex field kept in sync with the sliders. No extra packages:
 // plain Material Slider + a TextField. Returns the chosen `#RRGGBB` hex in
 // upper case, or null when cancelled.
@@ -12,6 +12,7 @@ import '../../theme/colors.dart';
 
 final RegExp _hexRe = RegExp(r'^[0-9a-fA-F]{6}$');
 final RegExp _shortHexRe = RegExp(r'^[0-9a-fA-F]{3}$');
+const double _hueMax = 359.9;
 
 /// Normalise user-typed hex input to upper-case `#RRGGBB` (D-09).
 ///
@@ -69,6 +70,7 @@ class _PalettePickerDialog extends StatefulWidget {
 class _PalettePickerDialogState extends State<_PalettePickerDialog> {
   late HSVColor _hsv;
   late final TextEditingController _hexController;
+  double _lastHue = 0;
 
   @override
   void initState() {
@@ -76,6 +78,7 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
     final seed =
         parseHexColor(widget.initialHex) ?? CyberpunkColors.active.background;
     _hsv = HSVColor.fromColor(seed);
+    if (_hsv.saturation > 0) _lastHue = _hsv.hue;
     _hexController = TextEditingController(text: formatHexColor(seed));
   }
 
@@ -88,6 +91,7 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
   void _setHsv(HSVColor next) {
     setState(() {
       _hsv = next;
+      if (next.saturation > 0) _lastHue = next.hue;
       _hexController.text = formatHexColor(next.toColor());
     });
   }
@@ -107,10 +111,12 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
       return;
     }
     var next = HSVColor.fromColor(parsed);
-    // Greys carry no hue: keep the sliders' current hue so entering a grey
-    // shorthand does not snap the hue wheel back to 0 (D-09).
+    // Greys carry no hue: keep the last hue the user picked so entering a
+    // grey shorthand does not snap the hue wheel back to 0 (D-09).
     if (_isGrey(parsed)) {
-      next = HSVColor.fromAHSV(next.alpha, _hsv.hue, 0, next.value);
+      next = HSVColor.fromAHSV(next.alpha, _lastHue, 0, next.value);
+    } else {
+      _lastHue = next.hue;
     }
     setState(() => _hsv = next);
   }
@@ -150,15 +156,10 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
               ),
             ),
             const SizedBox(height: 10),
-            _sliderRow(
-              'hue',
-              'palette-picker-hue',
-              _hsv.hue,
-              0,
-              360,
-              (v) => _setHsv(_hsv.withHue(v)),
-              p,
-            ),
+            _sliderRow('hue', 'palette-picker-hue', _hsv.hue, 0, _hueMax, (v) {
+              _lastHue = v;
+              _setHsv(_hsv.withHue(v));
+            }, p),
             _sliderRow(
               'saturation',
               'palette-picker-sat',

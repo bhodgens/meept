@@ -75,7 +75,7 @@ func TestUserTheme(t *testing.T) {
 
 	home := t.TempDir() // isolated HOME — the real ~/.meept is never read or written
 	userDir := filepath.Join(home, ".meept")
-	t.Setenv("HOME", home) // os.UserHomeDir honors $HOME; Registry() resolves ~/.meept through it
+	t.Setenv("MEEPT_HOME", userDir) // single home rule: $MEEPT_HOME, else ~/.meept
 
 	// Fixture: one custom variant, one cyberpunk override (collision ->
 	// user wins), one incomplete variant (skip, no abort).

@@ -4434,7 +4434,7 @@
       "id": "tui-palette-01",
       "suite": "tui-flows",
       "diff": "M",
-      "title": "palette flow: ctrl+x opens the palette, the sessions command executes, and its session.list RPC populates the sessions view",
+      "title": "palette flow: ctrl+x opens the palette, the plans command executes, and its plan.list_by_session RPC populates the plans view",
       "paths": [
         "internal/tui/app.go",
         "internal/tui/modal.go"
@@ -4444,7 +4444,7 @@
       "id": "tui-session-switch-01",
       "suite": "tui-flows",
       "diff": "M",
-      "title": "session switch via the picker keys fires the switch effect and re-targets the chat transcript",
+      "title": "session switch via the fuzzy-finder picker fires the switch effect and re-targets the chat transcript",
       "paths": [
         "internal/tui/app.go",
         "internal/tui/models/sessions.go"
@@ -9055,16 +9055,6 @@
         "internal/session/",
         "internal/comm/http/",
         "e2e/suites/session-collections"
-      ]
-    },
-    {
-      "id": "tui-collections-01",
-      "suite": "tui-flows",
-      "diff": "M",
-      "title": "C5 TUI collections lane: c toggles sessions | collections, the lane renders the collection name, derived `hot · never archived` state and the read-only policy line (`keep hot`), picking the collection filters the feed to its members, and + opens the `new collection` dialog",
-      "paths": [
-        "internal/tui/",
-        "e2e/suites/tui-flows"
       ]
     },
     {

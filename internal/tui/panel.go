@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Context panel (TUI-C1): a 34-cell column on the right with ONE header row
@@ -67,22 +68,32 @@ func (a *App) panelWidth() int {
 func (a *App) panelViewWidth() int { return a.panelWidth() }
 
 // panelView renders the context panel at width x height: one styled header
-// row, then the scrolled body padded to the column height.
+// row, then the scrolled body padded to the column height. Every row starts
+// with a 1-cell border-coloured '│' rule inside the panel's 34 cells, so the
+// content area is width-1 cells (C4).
 func (a *App) panelView(width, height int) string {
 	if width <= 0 || height <= 0 {
 		return ""
 	}
-	body := a.panelBodyLines(width)
+	rule := a.styles.PanelRule.Render("│")
+	contentW := max(width-1, 1)
+	body := a.panelBodyLines(contentW)
 	bodyH := height - 1
 
 	lines := make([]string, 0, height)
-	lines = append(lines, fitCells(a.panelHeader(), width))
+	header := truncateCells(a.panelHeader(), contentW)
+	headerPad := max(contentW-ansi.StringWidth(header), 0)
+	// The panel header row sits on the surface fill across the full content
+	// width; the padding cells carry the same background.
+	lines = append(lines, rule+header+a.styles.PanelHeader.Render(strings.Repeat(" ", headerPad)))
 	for i := range bodyH {
 		if idx := a.panel.Scroll + i; idx < len(body) {
-			lines = append(lines, fitCells(body[idx], width))
+			content := truncateCells(body[idx], contentW)
+			pad := max(contentW-ansi.StringWidth(content), 0)
+			lines = append(lines, rule+content+a.styles.PanelHeader.Render(strings.Repeat(" ", pad)))
 			continue
 		}
-		lines = append(lines, strings.Repeat(" ", width))
+		lines = append(lines, rule+a.styles.PanelHeader.Render(strings.Repeat(" ", contentW)))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -256,9 +267,10 @@ func (a *App) panelScrollBy(delta int) {
 	a.panel.Scroll = min(max(a.panel.Scroll+delta, 0), max(len(body)-bodyH, 0))
 }
 
-// panelTabAt maps an x offset inside the header row to a tab.
+// panelTabAt maps an x offset inside the header row to a tab. The first
+// panel cell is the border rule, so tab labels start at offset 1.
 func (a *App) panelTabAt(x int) (panelTab, bool) {
-	offset := 0
+	offset := 1
 	for i, name := range panelTabNames {
 		if x >= offset && x < offset+len(name) {
 			return panelTab(i), true
