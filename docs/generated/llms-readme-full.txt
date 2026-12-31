@@ -23566,7 +23566,7 @@ tests go. Enforcement: the new-package census lives in the pre-commit hook
 
 | Tier | Command | What it is |
 |------|---------|------------|
-| **Fast (hermetic)** | `make e2e-fast` | Go tests under `e2e/suites/` with the `e2e` build tag. Fresh binaries, sandboxed `HOME`/`MEEPT_HOME`, fake LLM. Never touches `~/.meept` or a live daemon. Seconds per suite; the full tier is ~13 min wall (`-p 2`, 63 suites, measured 2026-10-25). Runs in CI (ci.yml, job `e2e-fast`, a member of the `ci-success` aggregate gate; code-quality.yml runs the same tier as `e2e-fast` too) and at the push boundary via `pre-push-e2e` (the affected-suite sweep). Since the gates-speedup change the sweep is NO LONGER part of pre-commit — see "Where the sweep runs" below. |
+| **Fast (hermetic)** | `make e2e-fast` | Go tests under `e2e/suites/` with the `e2e` build tag. Fresh binaries, sandboxed `HOME`/`MEEPT_HOME`, fake LLM. Never touches `~/.meept` or a live daemon. Seconds per suite; the full tier is ~13 min wall (`-p 2`, 63 suites, measured 2026-10-25). Runs in CI (ci.yml, job `e2e-fast`, a 6-shard matrix and a member of the `ci-success` aggregate gate; code-quality.yml no longer duplicates this tier) and at the push boundary via `pre-push-e2e` (the affected-suite sweep). Since the gates-speedup change the sweep is NO LONGER part of pre-commit — see "Where the sweep runs" below. |
 | **Fast, Dart tier** | `make e2e-affected-area AREA=gui-flows` | The `gui-flows` suite: Flutter widget/provider tests under `ui/flutter_ui/test/e2e`, driven by `flutter test test/e2e` (NOT `go test`). Runs in CI (code-quality.yml, job `e2e-gui`) and via the affected-suite gate when a `ui/**` path changes. |
 | **Live-model** | `make e2e-chat` | `scripts/e2e-naive-user-chat.sh` drives a real daemon with a real model through a naive-user chat comparison. Slow, costs tokens, needs a configured local daemon. Local-only by design — never in CI. Its scenario also ships as the hermetic twin `e2e/suites/naive-user-chat/` (manifest-registered; CI + pre-commit coverage for the A0-A6 contract). |
 
@@ -23810,12 +23810,12 @@ degrades to a no-op.
 MEEPT_E2E_SKIP=1 git push   # loud skip of this gate only (emergencies)
 ```
 
-CI's `make e2e-fast` (ci.yml, job `e2e-fast`; also run by code-quality.yml's
-`e2e-fast` job) is the third, remote-enforced line; the push gate is what
-makes the local bypass non-shippable before CI even starts. The ci.yml job
-is a member of that workflow's `ci-success` aggregate gate, so a red
-hermetic suite fails the required status check - the code-quality.yml copy
-is advisory from that gate's point of view.
+CI's sharded `make e2e-fast-shard` (ci.yml, job `e2e-fast`, 6-shard matrix) is
+the third, remote-enforced line; the push gate is what makes the local bypass
+non-shippable before CI even starts. The ci.yml job is a member of that
+workflow's `ci-success` aggregate gate, so a red hermetic suite fails the
+required status check. code-quality.yml no longer runs this tier (its duplicate
+job was removed).
 
 ## CI coverage details
 
@@ -25243,9 +25243,9 @@ The commands below assume existing Python/NumPy and Go installations.
 | `tools/memory-eval` | Ambient extraction and distillation measurement against a JSON corpus and chat endpoint. `--validate-corpus` is offline. Four local HTTP tests cover transport and parse failure accounting in both grading paths. | `GOPROXY=off GOSUMDB=off go run ./tools/memory-eval --validate-corpus` |
 | `tools/mutation` | Mutation helpers used by bus and AST rule tests. `RunMutationTest` verifies an original pass followed by a mutated failure. Three package tests cover isolated changed-source execution, missed mutations, and zero applicable mutations. | `GOPROXY=off GOSUMDB=off go test -short -count=1 -p 2 ./tools/mutation` |
 
-The full Go suite is invoked in `.github/workflows/ci.yml`. The separate
-`code-quality.yml` full-suite job still lacks the canonical `-p 2` bound;
-this review did not change workflow or Makefile ownership.
+The full Go suite is invoked in `.github/workflows/ci.yml` (sharded, `-p 2`
+per shard). The separate `code-quality.yml` full-suite job was removed when
+the duplicates were folded into ci.yml.
 
 ## Classifier OOD scoring contract
 
@@ -43225,7 +43225,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
 ## Behavior
 
 - **Views** (`internal/tui/app.go`): `ViewChat`, `ViewTasks`, `ViewPlans`, `ViewAgents`, `ViewOverwatch`, `ViewSearch`, `ViewActivity`, `ViewKanban`. The shell rail opens the six primary sections; the session column is the session list.
-- **Shell layout (gui-rail-shell TUI-C1)** (`internal/tui/layout.go`, `rail.go`, `panel.go`, `status.go`, `shell_mouse.go`): the screen is four horizontal regions that tile the width exactly — section rail | session column | main | context panel. `shellColumns(width)` returns the three fixed widths and main takes the remainder (floor 40 cells). Breakpoints: the rail (4 cells) and the session column (25 standard, `min(30%,35)` wide) appear at 90 columns; the context panel (34 cells) appears at 120. The rail carries one row per section in the shared order (sessions, plans, tasks, agents, overwatch, queue), each `<key> <glyph>` with the key READ FROM `keybindings.command_palette` (never a literal); the active section gets a left marker, and clicking a row switches view. The panel has one header row of three tabs (plan, tools, changes) and a scrolling body; `ctrl+\` toggles it (under 120 columns the toggle says so on the status line instead of resizing), clicking a tab selects it, and clicking the body takes scroll focus so `j`/`k` move the body and `esc` releases it. The status line is three zones — state (`● idle|working · turn N`) | contextual key hint | chips — where ONLY the hint truncates, at `<key> <label>` boundaries; the chips (branch, change count, claims, acp, voice, project, verbosity) never do.
+- **Shell layout (gui-rail-shell TUI-C1)** (`internal/tui/layout.go`, `rail.go`, `panel.go`, `status.go`, `shell_mouse.go`): the screen is four horizontal regions that tile the width exactly — section rail | session column | main | context panel. `shellColumns(width)` returns the three fixed widths and main takes the remainder (floor 40 cells). Breakpoints: the rail (4 cells) and the session column (25 standard, `min(30%,35)` wide) appear at 90 columns; the context panel (34 cells) appears at 120. The rail carries one row per section in the shared order (sessions, plans, tasks, agents, overwatch, queue), each `<key> <glyph>` with the key READ FROM `keybindings.command_palette` (never a literal); the active section gets a left marker, and clicking a row switches view. The panel has one header row of three tabs (plan, tools, changes) and a scrolling body; `ctrl+\` toggles it (under 120 columns the toggle says so on the status line instead of resizing), clicking a tab selects it, and clicking the body takes scroll focus so `j`/`k` move the body and `esc` releases it. The status line is three zones — state (`● idle|working · turn N`) | contextual key hint | chips — where ONLY the hint truncates, at `<key> <label>` boundaries; the chips (branch, change count, claims, acp, voice, project, verbosity) never do. **Session column** (`internal/tui/sessioncolumn.go`): the header row is `sessions` + count; each project group is labelled by the project directory name (the project id is a UUID and is never a label; a UUID-only row groups under `unbound`), and a session row is status dot + title (name, else description, else `untitled`; a UUID-looking name is treated as unset) + age. A click on a row loads that session into the chat. **Focus cycle** (`internal/tui/shell_focus.go`): `tab` / `shift+tab` cycle the three chat-view stops input -> viewport -> session column -> input; with the column focused, `up`/`down` (or `k`/`j`) move the selection and load the session, `enter` and `esc` return focus to the input. The column header title paints in `primary` while focused.
 - **Session column (plan 20261231-rail-shell-theme-parity C6)** (`internal/tui/sessioncolumn.go`): the shell's column region IS the session list (the retired full-screen sessions view's model backs it) — one header row (`sessions` + right-aligned count), a lowercase project group label per project, then per session a status dot, the ellipsis-clipped name and the compact age (`42m`, `1h`, `1d`). The selected row carries the `surfaceAlt` background and a `primary` left marker; clicking a session row selects it (`handleShellMouse`). Rows come from the sessions model's `Rows()` accessor and are refreshed on connect and on every `SessionsUpdateMsg`, so the column is never empty after connecting. Colours come from `Current()` at render time (no literal hex); the column owns no RPC. The model's `Update` still fetches `session.list` and applies the origin filter and group mode; the old full-screen sessions view and the `s` sessions key are retired.
 
 - **Overwatch view (gui-rail-shell TUI-C2)** (`internal/tui/overwatch_view.go`): the seventh rail section (default key `o`). The header names the project and the mission count; one row per mission from `project.missions` (OW-C1) shows the current phase, step progress `done/total`, an `asks N` badge when the project-scoped attention feed (OW-C2) has open items, and a state colour; the empty state is the literal lowercase text `no missions for this project`, never a blank pane. `r` re-fetches. Keys come from `keybindings.command_palette`: the TUI-C2 owner remap put plans on `l`, projects on `p` and overwatch on `o`, while memory/search/activity/kanban stay palette-only (`m`/`/`/`a`/`b`). The command palette (`ctrl+x`) lists every rail key read from config plus those palette-only entries.
@@ -80326,6 +80326,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func BridgeVerdictGrammar\(\) string](<#BridgeVerdictGrammar>)
 - [func BuildModelsInUse\(agents \[\]AgentModelRef, slots ModelSlots, aliases map\[string\]ModelAliasEntry, disabled \[\]string\) map\[string\]struct\{\}](<#BuildModelsInUse>)
 - [func CatalogSnapshot\(\) map\[string\]\[\]ModelCatalogEntry](<#CatalogSnapshot>)
+- [func ChatTransportFor\(cfg \*ModelConfig\) string](<#ChatTransportFor>)
 - [func ClassificationUserGuidance\(err error\) string](<#ClassificationUserGuidance>)
 - [func ClassifyFailure\(providerID string, modelID string, poolID string, status int, bodyExcerpt string\) \(FailureCategory, FailureScope, string\)](<#ClassifyFailure>)
 - [func ClassifyPromptSections\(sections \[\]string\) \(static \[\]string, dynamic \[\]string\)](<#ClassifyPromptSections>)
@@ -82100,6 +82101,13 @@ Values without a "/" separator are skipped \(with a debug log\) since they canno
 	func CatalogSnapshot() map[string][]ModelCatalogEntry
 
 CatalogSnapshot returns a shallow copy of the provider \-\> models catalog map for callers that need to range over the whole catalog \(e.g. the pricing syncer's merge step\). Slice contents are shared but immutable \(writers replace slices wholesale\).
+
+<a name="ChatTransportFor"></a>
+## func ChatTransportFor
+
+	func ChatTransportFor(cfg *ModelConfig) string
+
+ChatTransportFor reports the chat transport selected for cfg: "anthropic" when the Anthropic Messages client is used, else "openai". It is the exported seam for the models.json5 provider api \-\> client selection contract \(setup diagnostics and e2e pins\).
 
 <a name="ClassificationUserGuidance"></a>
 ## func ClassificationUserGuidance

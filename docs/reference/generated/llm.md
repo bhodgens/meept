@@ -91,6 +91,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func BridgeVerdictGrammar\(\) string](<#BridgeVerdictGrammar>)
 - [func BuildModelsInUse\(agents \[\]AgentModelRef, slots ModelSlots, aliases map\[string\]ModelAliasEntry, disabled \[\]string\) map\[string\]struct\{\}](<#BuildModelsInUse>)
 - [func CatalogSnapshot\(\) map\[string\]\[\]ModelCatalogEntry](<#CatalogSnapshot>)
+- [func ChatTransportFor\(cfg \*ModelConfig\) string](<#ChatTransportFor>)
 - [func ClassificationUserGuidance\(err error\) string](<#ClassificationUserGuidance>)
 - [func ClassifyFailure\(providerID string, modelID string, poolID string, status int, bodyExcerpt string\) \(FailureCategory, FailureScope, string\)](<#ClassifyFailure>)
 - [func ClassifyPromptSections\(sections \[\]string\) \(static \[\]string, dynamic \[\]string\)](<#ClassifyPromptSections>)
@@ -1865,6 +1866,13 @@ Values without a "/" separator are skipped \(with a debug log\) since they canno
 	func CatalogSnapshot() map[string][]ModelCatalogEntry
 
 CatalogSnapshot returns a shallow copy of the provider \-\> models catalog map for callers that need to range over the whole catalog \(e.g. the pricing syncer's merge step\). Slice contents are shared but immutable \(writers replace slices wholesale\).
+
+<a name="ChatTransportFor"></a>
+## func ChatTransportFor
+
+	func ChatTransportFor(cfg *ModelConfig) string
+
+ChatTransportFor reports the chat transport selected for cfg: "anthropic" when the Anthropic Messages client is used, else "openai". It is the exported seam for the models.json5 provider api \-\> client selection contract \(setup diagnostics and e2e pins\).
 
 <a name="ClassificationUserGuidance"></a>
 ## func ClassificationUserGuidance
