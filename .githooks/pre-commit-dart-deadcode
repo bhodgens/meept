@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# pre-commit-dart-deadcode — block commits that leave an orphaned public Dart
+# widget/class in the Flutter tree.
+#
+# WHY
+# ---
+# Three panels (branches_panel.dart, changes_panel.dart, memory_review_panel.dart)
+# became fully unreferenced from lib/ and nothing failed: the repo's deadcode
+# gate (pre-commit-deadcode) is Go-only, and `dart analyze` does not report an
+# unused public class — a public class is API surface, so the analyzer stays
+# quiet. This hook runs ui/flutter_ui/test/qa/dart_deadcode_test.dart, which
+# walks lib/**/*.dart, parses public top-level class/enum/mixin/extension/
+# typedef declarations, and fails when nothing outside the declaring file names
+# a symbol AND no file in the tree imports the file it lives in (there is then
+# no code path that can reach it). Reviewed exemptions live in
+# ui/flutter_ui/test/qa/dart_deadcode_allowlist.txt — every line is
+# `Symbol  # reason`, and a reasonless (or stale) line fails the gate.
+#
+# The scan is source-only: no build, no codegen, no analyzer. ~3s wall.
+#
+# SCOPE
+# -----
+# Any staged change under ui/flutter_ui/ can move the verdict (a widget is
+# usually orphaned by DELETING an import or a call site), so a commit that
+# stages anything in that tree runs the gate. A commit that stages nothing
+# there passes without paying for the run.
+#
+# Env overrides (testing/CI):
+#   MEEPT_DART_DEADCODE_FULL_TREE=1  run the gate even with nothing staged
+#                                    (CI, fresh checkout, manual invocation).
+#   MEEPT_DART_DEADCODE_ROOT=/path   package root override (default
+#                                    <repo>/ui/flutter_ui).
+#   MEEPT_DART_DEADCODE_TEST=path    test path override, relative to the root
+#                                    (default test/qa/dart_deadcode_test.dart).
+#   MEEPT_SKIP_DART_DEADCODE=1       explicit escape hatch: prints a loud
+#                                    warning and passes. Emergencies only —
+#                                    `git commit --no-verify` is the other.
+#
+# Policy when `flutter` is missing (mirrors pre-commit-dart-format / audit F90):
+#   * anything to check + no flutter binary -> FAIL (exit 1), never a silent
+#     pass: a machine that cannot run the scan cannot certify the tree.
+#   * nothing to check -> PASS (exit 0), printed.
+#
+# Install: called from .githooks/pre-commit (entry 24). Interpreter is whatever
+# `bash` resolves to on PATH (macOS 3.2 / Linux 5); a hard-coded
+# /opt/homebrew/bin/bash shebang would make the Linux CI hook job unable to
+# exec this file (audit F100).
+
+set -euo pipefail
+
+RED='\033[0;31m'
+YELLOW='\033[1;33m'
+GREEN='\033[0;32m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD")"
+PKG="${MEEPT_DART_DEADCODE_ROOT:-$ROOT/ui/flutter_ui}"
+TEST_REL="${MEEPT_DART_DEADCODE_TEST:-test/qa/dart_deadcode_test.dart}"
+FULL_TREE="${MEEPT_DART_DEADCODE_FULL_TREE:-0}"
+
+if [ "${MEEPT_SKIP_DART_DEADCODE:-0}" = "1" ]; then
+    echo ""
+    echo "============================================================"
+    echo "  !!! DART DEADCODE GATE SKIPPED — MEEPT_SKIP_DART_DEADCODE=1 !!!"
+    echo "  The orphaned-widget check was NOT run for this commit."
+    echo "  Emergencies only; follow up with a commit that runs it."
+    echo "============================================================"
+    echo ""
+    exit 0
+fi
+
+# Scope: staged paths under the Flutter tree (index, not working tree — the
+# same contract as pre-commit-dart-format). A failing git diff must not look
+# like an empty staged set, so do not swallow its status.
+if [ "$FULL_TREE" != "1" ]; then
+    if ! staged_names=$(git -c color.ui=false -c core.quotepath=false \
+            diff --cached --name-only --diff-filter=ACMR); then
+        echo -e "${RED}FAIL: git diff --cached failed — cannot tell whether ui/flutter_ui changed.${NC}" >&2
+        exit 1
+    fi
+    staged=$(printf '%s\n' "$staged_names" | grep -E '^ui/flutter_ui/' || true)
+    if [ -z "$staged" ]; then
+        echo -e "${GREEN}PASS: no staged ui/flutter_ui changes — Dart deadcode gate not needed.${NC}"
+        exit 0
+    fi
+    staged_count=$(printf '%s\n' "$staged" | grep -c . || true)
+    scope_line="scope: ${staged_count} staged ui/flutter_ui path(s)"
+else
+    scope_line="scope: full tree (MEEPT_DART_DEADCODE_FULL_TREE=1)"
+fi
+
+echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+echo -e "${BLUE}  Dart deadcode gate (orphaned public widget/class)${NC}"
+echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+echo ""
+
+if [ ! -d "$PKG" ]; then
+    echo -e "${RED}FAIL: Flutter package not found at $PKG${NC}"
+    echo -e "${YELLOW}Override the location with MEEPT_DART_DEADCODE_ROOT=/path/to/flutter_ui${NC}"
+    exit 1
+fi
+
+FLUTTER_BIN="$(command -v flutter 2>/dev/null || true)"
+if [ -z "$FLUTTER_BIN" ]; then
+    echo -e "${RED}FAIL: flutter not found on PATH — the ui/flutter_ui tree needs a deadcode verdict.${NC}"
+    echo -e "${YELLOW}Policy: this hook refuses to pass when the scan cannot run — an${NC}"
+    echo -e "${YELLOW}unverifiable tree is not a clean tree. Install Flutter or add it to PATH.${NC}"
+    echo -e "${YELLOW}Emergency bypass: MEEPT_SKIP_DART_DEADCODE=1 git commit ...${NC}"
+    exit 1
+fi
+
+echo "Checking public declarations under lib/ and their referents in lib/ + test/"
+echo "  ${scope_line}"
+echo ""
+
+set +e
+( cd "$PKG" && "$FLUTTER_BIN" test --no-pub "$TEST_REL" )
+status=$?
+set -e
+
+if [ "$status" -ne 0 ]; then
+    echo ""
+    echo -e "${RED}FAIL: orphaned public Dart declaration(s) — commit blocked.${NC}"
+    echo -e "${YELLOW}Fix: import the widget/class and use it, or delete it.${NC}"
+    echo -e "${YELLOW}Only a symbol the scan genuinely cannot judge belongs in${NC}"
+    echo -e "${YELLOW}  ui/flutter_ui/test/qa/dart_deadcode_allowlist.txt${NC}"
+    echo -e "${YELLOW}as 'Symbol  # reason' — never a widget that lost its last importer.${NC}"
+    echo -e "${YELLOW}If the failure is 'flutter pub get' / missing package config, run:${NC}"
+    echo -e "${YELLOW}  cd ui/flutter_ui && flutter pub get${NC}"
+    exit 1
+fi
+
+echo ""
+echo -e "${GREEN}PASS: no orphaned public Dart widget/class.${NC}"
+exit 0

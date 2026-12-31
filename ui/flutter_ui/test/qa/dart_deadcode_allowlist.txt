@@ -1,0 +1,26 @@
+# Dart deadcode allowlist - symbols the source scan cannot judge on its own.
+#
+# Format: one entry per line, `Symbol  # reason`. The reason is REQUIRED:
+# test/qa/dart_deadcode_test.dart fails on a reasonless line, and it also
+# fails on a STALE entry (a symbol that is reachable again), so this file can
+# never quietly accumulate exemptions.
+#
+# Three kinds of entry are legitimate:
+#   CANNOT-JUDGE  a class reached only through reflection / runtime lookup by
+#                 name, so no source identifier points at it; a class used
+#                 only from lib/main.dart (the entry point is not scanned);
+#                 generated/Riverpod plumbing the scan deliberately does not
+#                 follow.
+#   PRE-EXISTING  a genuine orphan the gate found while being introduced.
+#                 Parked, NOT blessed: the reason names the site and the
+#                 follow-up. The stale-entry check deletes this class of
+#                 exemption automatically the moment the symbol is wired or
+#                 the file is removed.
+#   (nothing else)
+#
+# What is NOT legitimate: a widget that simply lost its last importer. That is
+# dead code - import it and use it, or delete it.
+
+# --- PRE-EXISTING ORPHANS (found by this gate's first census, 2026-12-30) ---
+SkillsService  # PRE-EXISTING ORPHAN: lib/services/skills_service.dart has no importer in lib/ or test/ - the only mention of this class in the tree is a comment in lib/features/chat/chat_input.dart:313. Parked, not blessed: wire it or delete the file in a separate change; this line must then go (the stale-entry check enforces it).
+SkillSummary  # PRE-EXISTING ORPHAN: declared at lib/services/skills_service.dart:51 as SkillsService's cache element type, in the same unimported file. Dies with SkillsService; parked for the same reason.

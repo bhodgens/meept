@@ -351,3 +351,11 @@ jobs:
         # unreachable by CI (audit G-1). This runs the widget-level pin tier,
         # including features/home/drawer_tasks_tree_test.dart.
         run: make test-flutter-features
+
+      - name: Run the Dart deadcode gate
+        # Fails on a public widget/class that nothing outside its declaring
+        # file can name while nothing imports that file - how
+        # branches_panel/changes_panel/memory_review_panel died silently.
+        # Source scan only (~3s). LAST on purpose: it runs with --no-pub, so
+        # it needs the package config the steps above have already resolved.
+        run: make flutter-deadcode
