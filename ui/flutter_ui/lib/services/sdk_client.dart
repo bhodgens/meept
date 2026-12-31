@@ -3086,6 +3086,86 @@ class SdkApiClient {
   Future<Map<String, dynamic>> createEmployee(Map<String, dynamic> body) {
     return _post('/api/v1/agents', body: body);
   }
+
+  // ===== Setup engine (C4 endpoints, /api/v1/setup/*) =====
+  //
+  // All methods return the decoded JSON map as-is; secret material (API keys,
+  // pairing codes) is never logged.
+
+  /// GET /api/v1/setup/status — setup status snapshot.
+  Future<Map<String, dynamic>> setupStatus() {
+    return _get('/api/v1/setup/status');
+  }
+
+  /// GET /api/v1/setup/catalog — model sources and provider catalog.
+  Future<Map<String, dynamic>> setupCatalog() {
+    return _get('/api/v1/setup/catalog');
+  }
+
+  /// POST /api/v1/setup/plan — preview a plan for [options].
+  Future<Map<String, dynamic>> setupPlan(Map<String, dynamic> options) {
+    return _post('/api/v1/setup/plan', body: options);
+  }
+
+  /// POST /api/v1/setup/apply — apply [planId]; returns the run (run_id).
+  Future<Map<String, dynamic>> setupApply(String planId) {
+    return _post(
+      '/api/v1/setup/apply',
+      body: <String, dynamic>{'plan_id': planId},
+    );
+  }
+
+  /// GET /api/v1/setup/runs/{id} — fetch a setup run.
+  Future<Map<String, dynamic>> setupRun(String runId) {
+    final encoded = Uri.encodeComponent(runId);
+    return _get('/api/v1/setup/runs/$encoded');
+  }
+
+  /// POST /api/v1/setup/verify — run verification checks.
+  Future<Map<String, dynamic>> setupVerify() {
+    return _post('/api/v1/setup/verify');
+  }
+
+  /// GET /api/v1/setup/credentials/{provider} — credential status (never the
+  /// secret itself; only presence/last4/source).
+  Future<Map<String, dynamic>> setupCredentialGet(String provider) {
+    final encoded = Uri.encodeComponent(provider);
+    return _get('/api/v1/setup/credentials/$encoded');
+  }
+
+  /// PUT /api/v1/setup/credentials/{provider} — store an API key.
+  Future<Map<String, dynamic>> setupCredentialPut(
+    String provider,
+    String apiKey,
+  ) {
+    final encoded = Uri.encodeComponent(provider);
+    return _put(
+      '/api/v1/setup/credentials/$encoded',
+      body: <String, dynamic>{'api_key': apiKey},
+    );
+  }
+
+  /// DELETE /api/v1/setup/credentials/{provider} — remove a stored key.
+  Future<Map<String, dynamic>> setupCredentialDelete(String provider) {
+    final encoded = Uri.encodeComponent(provider);
+    return _deleteMap('/api/v1/setup/credentials/$encoded');
+  }
+
+  /// POST /api/v1/setup/pair/code — create a pairing code.
+  Future<Map<String, dynamic>> setupPairCode() {
+    return _post('/api/v1/setup/pair/code');
+  }
+
+  /// GET /api/v1/setup/devices — list paired devices.
+  Future<Map<String, dynamic>> setupDevices() {
+    return _get('/api/v1/setup/devices');
+  }
+
+  /// DELETE /api/v1/setup/devices/{id} — revoke a paired device.
+  Future<Map<String, dynamic>> setupRevokeDevice(String id) {
+    final encoded = Uri.encodeComponent(id);
+    return _deleteMap('/api/v1/setup/devices/$encoded');
+  }
 }
 
 /// The daemon's main config file (meept.json5) as returned by
