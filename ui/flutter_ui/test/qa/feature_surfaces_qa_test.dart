@@ -29,7 +29,6 @@ import 'package:meept_ui/features/calendar/calendar_panel.dart';
 import 'package:meept_ui/features/changes/changes_panel.dart';
 import 'package:meept_ui/features/home/tools_dropdown.dart';
 import 'package:meept_ui/features/intake/intake_tab.dart';
-import 'package:meept_ui/features/kanban/board_view.dart';
 import 'package:meept_ui/features/kanban/kanban_models.dart';
 import 'package:meept_ui/features/kanban/kanban_provider.dart';
 import 'package:meept_ui/features/kanban/kanban_service.dart';
@@ -702,7 +701,8 @@ void main() {
       );
       await _pumpFetches(tester);
 
-      expect(find.text('kanban board'), findsOneWidget);
+      expect(find.text('RAIL › KANBAN'), findsOneWidget);
+      expect(find.text('board'), findsOneWidget);
       expect(find.text('todo (1)'), findsOneWidget);
       expect(find.text('doing (0/2 wip)'), findsOneWidget);
       expect(find.text('verify chat scroll restoration'), findsOneWidget);
@@ -728,7 +728,7 @@ void main() {
       final fake = _OfflineKanbanService();
       await pumpWithOverrides(
         tester,
-        const KanbanBoardView(),
+        const KanbanTab(),
         overrides: [kanbanServiceProvider.overrideWith((_) => fake)],
       );
       await _pumpFetches(tester);

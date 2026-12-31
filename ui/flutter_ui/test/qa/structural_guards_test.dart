@@ -163,7 +163,11 @@ const List<_SurfaceErrorGuard> _surfaceErrorGuards = [
     'intake/intake_status_view.dart',
     'st.error != null',
   ),
-  _SurfaceErrorGuard('kanban', 'kanban/board_view.dart', '_error != null'),
+  // The kanban error branch moved into the surface root for the same reason
+  // as the queue's: the tab now owns the load, so it renders the explicit
+  // error state and the board view is only a renderer. The guard follows the
+  // branch (board_view.dart no longer holds state at all).
+  _SurfaceErrorGuard('kanban', 'kanban/kanban_tab.dart', '_error != null'),
   _SurfaceErrorGuard('memory', 'memory/memory_panel.dart', 'ErrorBanner('),
   _SurfaceErrorGuard(
     'reflection',

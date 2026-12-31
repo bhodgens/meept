@@ -34,9 +34,9 @@ import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/features/automations/automations_tab.dart';
 import 'package:meept_ui/features/intake/intake_tab.dart';
-import 'package:meept_ui/features/kanban/board_view.dart';
 import 'package:meept_ui/features/kanban/kanban_provider.dart';
 import 'package:meept_ui/features/kanban/kanban_service.dart';
+import 'package:meept_ui/features/kanban/kanban_tab.dart';
 import 'package:meept_ui/features/queue/queue_tab.dart';
 import 'package:meept_ui/features/search/search_panel.dart';
 import 'package:meept_ui/providers/plans_surface_providers.dart';
@@ -148,6 +148,12 @@ class _SurfaceStub {
   final List<Map<String, dynamic>> columns = [];
   final List<Map<String, dynamic>> cards = [];
   List<Map<String, dynamic>> timeline = [];
+
+  /// The projects catalog the kanban PROJECT selector reads (the same list
+  /// the drawer / plans surface reads) and the plans page its client-side
+  /// attribution is derived from (`card.plan_id` -> `plan.project_id`).
+  List<Map<String, dynamic>> projects = [];
+  List<Map<String, dynamic>> plans = [];
 
   /// Requests whose path is exactly [path] and whose method is [method].
   Iterable<_StubRequest> hits(String path, {String method = 'GET'}) =>
@@ -297,6 +303,16 @@ class _SurfaceStub {
           'expires_at': expires.toIso8601String(),
         },
       });
+    }
+
+    // ----- projects catalog (the kanban PROJECT selector + attribution) -----
+    if (req.method == 'GET' && path == '/api/v1/projects') {
+      return _json(req, 200, {'projects': projects});
+    }
+    if (req.method == 'GET' && path == '/api/v1/plans') {
+      // The plans page the kanban surface derives plan->project attribution
+      // from. `/api/v1/plans/{id}` is matched above and is unaffected.
+      return _json(req, 200, {'plans': plans});
     }
 
     // ----- kanban sidecar (C4 gateway restRoutes) -----
@@ -669,6 +685,7 @@ Map<String, dynamic> _kanbanCard(
   String employeeId = '',
   String refKind = '',
   String refId = '',
+  String planId = '',
   int order = 0,
 }) => {
   'id': id,
@@ -678,12 +695,24 @@ Map<String, dynamic> _kanbanCard(
   'ref': {'kind': refKind, 'id': refId},
   'labels': labels,
   'employee_id': employeeId,
+  'plan_id': planId,
   'order': order,
 };
 
 void _scriptBoard(_SurfaceStub stub) {
   stub.boards = [
     {'id': 'b1', 'name': 'Delivery'},
+  ];
+  // The catalog the PROJECT selector offers, and the plans page the surface
+  // attributes cards with (`card.plan_id` -> `plan.project_id`). The kanban
+  // wire itself carries no project on a board or a card (kanban_scope.dart).
+  stub.projects = [
+    {'id': 'p-alpha', 'name': 'alpha project', 'mode': 'git'},
+    {'id': 'p-beta', 'name': 'beta project', 'mode': 'git'},
+  ];
+  stub.plans = [
+    {'id': 'plan-alpha', 'project_id': 'p-alpha'},
+    {'id': 'plan-beta', 'project_id': 'p-beta'},
   ];
   stub.columns
     ..clear()
@@ -703,8 +732,11 @@ void _scriptBoard(_SurfaceStub stub) {
         employeeId: 'emp-engine',
         refKind: 'goal',
         refId: 'g-9',
+        planId: 'plan-alpha',
       ),
-      _kanbanCard('card-2', 'c-doing', 'wire the harness'),
+      _kanbanCard('card-2', 'c-doing', 'wire the harness', planId: 'plan-beta'),
+      // No plan provenance: the surface can never place this card in a
+      // project, so a scoped board must count it as unattributed.
       _kanbanCard('card-3', 'c-done', 'ship it'),
     ]);
   stub.timeline = [
@@ -1915,13 +1947,20 @@ void main() {
       final harness = await _pumpSurface(
         tester,
         stub,
-        const KanbanBoardView(),
+        const KanbanTab(),
         overrides: [kanbanServiceProvider.overrideWithValue(boardService)],
       );
       // Dispose inside the drain, before the pending-timer invariant.
       _extraDisposers.add(boardService.dispose);
       return harness;
     }
+
+    /// One row of the OPEN move menu. The strip's column pills carry the same
+    /// column words, so a target is addressed inside the menu.
+    Finder menuWord(String word) => find.descendant(
+      of: find.byType(PopupMenuItem<String>),
+      matching: find.text(word),
+    );
 
     surfaceTest('board renders columns with the wip legend and their cards', (
       tester,
@@ -1935,7 +1974,15 @@ void main() {
         reason: 'board columns and cards',
       );
 
-      expect(find.text('kanban board'), findsOneWidget);
+      // The surface is on the shared kit: `RAIL › KANBAN` / `board` + one
+      // pill per column counted from the visible board (the old bespoke
+      // `kanban board` header and its dropdown are gone; every datum stays).
+      expect(find.byKey(const ValueKey('surface-topbar')), findsOneWidget);
+      expect(find.text('RAIL › KANBAN'), findsOneWidget);
+      expect(find.text('board'), findsOneWidget);
+      expect(_pillValue(tester, 'todo'), '1');
+      expect(_pillValue(tester, 'doing'), '1/2');
+      expect(_pillValue(tester, 'done'), '1');
       // Header legends mirror the TUI columnLegend().
       expect(find.text('todo (1)'), findsOneWidget);
       expect(find.text('doing (1/2 wip)'), findsOneWidget);
@@ -1960,10 +2007,89 @@ void main() {
         greaterThanOrEqualTo(1),
         reason: 'the bridge mints a board-only token through the daemon',
       );
+      // The PROJECT selector offers the real catalog (nothing is scoped yet).
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('surface-scope-value')))
+            .data,
+        'all projects',
+      );
       expect(find.textContaining('kanban error'), findsNothing);
       expect(find.text('sidecar not running'), findsNothing);
       expect(tester.takeException(), isNull);
     });
+
+    surfaceTest(
+      'the project selector scopes the board to one project over real HTTP',
+      (tester) async {
+        _scriptBoard(stub);
+
+        await pumpBoard(tester);
+        await _settle(
+          tester,
+          () => find.text('tune the ignition').evaluate().isNotEmpty,
+          reason: 'board columns and cards',
+        );
+        expect(find.text('wire the harness'), findsOneWidget);
+        expect(find.text('ship it'), findsOneWidget);
+
+        // Scope to alpha: the surface must read the plans catalog (the ONLY
+        // real card->project edge) and filter client-side.
+        await tester.tap(find.byKey(const ValueKey('surface-scope')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('surface-scope-option-p-alpha')),
+        );
+        await _settle(
+          tester,
+          () =>
+              find.text('wire the harness').evaluate().isEmpty &&
+              find.text('tune the ignition').evaluate().isNotEmpty,
+          reason: 'the board to narrow to alpha project',
+        );
+
+        expect(
+          stub.count('/api/v1/plans'),
+          greaterThanOrEqualTo(1),
+          reason: 'attribution comes from the plans catalog, not a guess',
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('surface-scope-value')))
+              .data,
+          'alpha project',
+        );
+        // The beta card is another project's; the plan-less card cannot be
+        // attributed at all — both are hidden and BOTH are counted in words.
+        expect(find.text('tune the ignition'), findsOneWidget);
+        expect(find.text('wire the harness'), findsNothing);
+        expect(find.text('ship it'), findsNothing);
+        expect(_pillValue(tester, 'todo'), '1');
+        expect(_pillValue(tester, 'doing'), '0/2');
+        expect(_pillValue(tester, 'done'), '0');
+        final note = tester
+            .widget<Text>(find.byKey(const ValueKey('kanban-scope-note')))
+            .data;
+        expect(note, contains('hiding 2 cards'));
+        expect(note, contains('1 in other project'));
+        expect(note, contains('1 unattributed'));
+
+        // ... and `all projects` restores the whole board.
+        await tester.tap(find.byKey(const ValueKey('surface-scope')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('surface-scope-option-all')),
+        );
+        await _settle(
+          tester,
+          () => find.text('wire the harness').evaluate().isNotEmpty,
+          reason: 'every card back under all projects',
+        );
+        expect(find.text('ship it'), findsOneWidget);
+        expect(find.byKey(const ValueKey('kanban-scope-note')), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     surfaceTest('a card tap opens the detail sheet with its timeline', (
       tester,
@@ -2048,7 +2174,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('kanban-move-card-1')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('doing').last);
+      await tester.tap(menuWord('doing'));
       await _settle(
         tester,
         () => find.text('doing (2/2 wip)').evaluate().isNotEmpty,
@@ -2094,7 +2220,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('kanban-move-card-1')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('doing').last);
+      await tester.tap(menuWord('doing'));
       await _settle(
         tester,
         () => find.textContaining('lease held by').evaluate().isNotEmpty,

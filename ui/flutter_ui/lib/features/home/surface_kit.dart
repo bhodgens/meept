@@ -458,6 +458,119 @@ class _SurfaceSearchState extends State<_SurfaceSearch> {
   }
 }
 
+/// One option of a [SurfaceScopeSelector]: [id] is the value handed back and
+/// the key segment (`ValueKey('surface-scope-option-<id>')`); [label] is what
+/// the user reads.
+class SurfaceScopeOption {
+  const SurfaceScopeOption(this.id, this.label);
+
+  final String id;
+  final String label;
+}
+
+/// The filter strip's SCOPE selector — the one control that says which slice
+/// of the app a surface is showing (`all projects` / one project), for the
+/// surfaces whose data is project-owned.
+///
+/// Grammar: a bordered control carrying the SCOPE NAME (the label, e.g.
+/// `project`) in muted text and the active option's [label] in primary text,
+/// plus a `▾` affordance; it opens a menu of [options]. Never a colour-only
+/// control: the active scope is always spelled out in words beside the label.
+/// Keys: `surface-scope` (the control), `surface-scope-value` (the active
+/// option's word), `surface-scope-option-<id>` (each menu row).
+class SurfaceScopeSelector extends StatelessWidget {
+  const SurfaceScopeSelector({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.selectedId,
+    required this.options,
+    required this.onSelected,
+    this.enabled = true,
+  });
+
+  /// The scope's name (`project`), rendered as the control's leading word.
+  final String label;
+
+  /// The active option's label (`all projects`), rendered verbatim.
+  final String value;
+
+  /// The id of the active option.
+  final String selectedId;
+
+  final List<SurfaceScopeOption> options;
+  final ValueChanged<String> onSelected;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return PopupMenuButton<String>(
+      key: const ValueKey('surface-scope'),
+      tooltip: label,
+      enabled: enabled && options.isNotEmpty,
+      color: palette.surfaceAlt,
+      position: PopupMenuPosition.under,
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        for (final option in options)
+          PopupMenuItem<String>(
+            key: ValueKey('surface-scope-option-${option.id}'),
+            value: option.id,
+            height: 34,
+            child: Text(
+              option.label,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 11,
+                color: option.id == selectedId
+                    ? palette.accent
+                    : palette.textPrimary,
+              ),
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: palette.background,
+          border: Border.all(color: palette.border),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 10,
+                letterSpacing: .4,
+                color: palette.textMuted,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              value,
+              key: const ValueKey('surface-scope-value'),
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 11,
+                color: enabled ? palette.textPrimary : palette.textMuted,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              '▾',
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 10,
+                color: palette.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Empty / nothing-matches grammar: ONE line of muted text plus an inline
 /// accent-labelled escape hatch, never a bare string in a padded box.
 ///
