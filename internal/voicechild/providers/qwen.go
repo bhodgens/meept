@@ -40,6 +40,14 @@
 // round-trip, terminal closed, session Close); the next turn's first event
 // re-opens a fresh stream, and Events() always returns the live one.
 //
+// LATE-LATCH RETENTION (#569): a turn stream that retires before any
+// consumer latched it is NOT lost — it is queued and Events() returns it
+// first (oldest-first), so a consumer that calls Events() only after a fast
+// turn already closed (Connect returns on DIAL; the handshake plus a
+// server-proactive turn can complete before the consumer's first latch)
+// still receives Ready/TurnStart/TurnFinal in order, and then re-latches
+// the live stream after the retired one drains and closes.
+//
 // DEGRADATIONS (A9, binding): AppendTurn/InjectText(paraphrase) return
 // (a wrap of) omni.ErrUnsupported — conversation.item.create has NO
 // text-message form (Q-O2 NO), and the ErrUnsupported path is LOCAL-ONLY:
@@ -157,6 +165,22 @@ type qwenSessionImpl struct {
 	// impossible by construction.
 	chMu   sync.Mutex
 	events chan omni.Event
+	// undelivered holds retired (closed) turn streams that were retired
+	// BEFORE any consumer ever latched them via Events(). The turn-scoped
+	// stream rotates at every turn close, so a consumer that latches after
+	// a fast turn already completed (Connect returns on DIAL; the handshake
+	// and a proactive server turn can complete before the consumer's first
+	// Events() call) would otherwise be handed the fresh EMPTY channel and
+	// silently lose every event emitted on the retired one (voice-omni
+	// #569: the hosted turn's EventTurnFinal vanished). Events() hands
+	// these back oldest-first so a late latch drains them before the live
+	// stream. chMu-guarded; run goroutine appends, consumer pops.
+	undelivered []chan omni.Event
+	// eventsLatched records whether the CURRENT events channel has been
+	// handed out by Events(): a channel already handed to a reader is NOT
+	// retained at close (the reader holds the reference and observes the
+	// close itself, then re-latches). chMu-guarded.
+	eventsLatched bool
 
 	done chan struct{} // closed once by Close; aborts every blocking select
 
@@ -201,12 +225,26 @@ func newQwenSession() *qwenSessionImpl {
 // Events implements omni.EventSource: the live event stream, re-opening a
 // fresh channel when the previous turn's stream has closed (see the
 // turn-scoped close note in the package doc above).
+//
+// A retired turn stream that was NEVER handed out is returned first
+// (oldest-first, from undelivered) so a consumer that latches late still
+// drains every event the adapter already emitted — the turn-scoped close
+// must never cost a consumer events it had not yet had the chance to read
+// (#569). Once those are drained, the live stream is returned and marked
+// latched: its later close is observed by the holder itself (closeEventStream
+// does not retain a latched channel).
 func (s *qwenSessionImpl) Events() <-chan omni.Event {
 	s.chMu.Lock()
 	defer s.chMu.Unlock()
+	if len(s.undelivered) > 0 {
+		ch := s.undelivered[0]
+		s.undelivered = s.undelivered[1:]
+		return ch
+	}
 	if s.events == nil {
 		s.events = make(chan omni.Event, qwenEventBuffer)
 	}
+	s.eventsLatched = true
 	return s.events
 }
 
@@ -235,11 +273,19 @@ func (s *qwenSessionImpl) emit(ev omni.Event) {
 // never exists — late readers hold the old channel reference, drain its
 // remaining buffered events, and see its close (orchestrator delta,
 // leaf 05/01 review: close-then-nil hook).
+//
+// A stream no consumer ever latched is queued in undelivered (see
+// Events()) before the fresh one replaces it, so rotating on a turn close
+// can never drop events a consumer has not yet read (#569).
 func (s *qwenSessionImpl) closeEventStream() {
 	s.chMu.Lock()
 	if s.events != nil {
 		close(s.events)
+		if !s.eventsLatched {
+			s.undelivered = append(s.undelivered, s.events)
+		}
 		s.events = make(chan omni.Event, qwenEventBuffer)
+		s.eventsLatched = false
 	}
 	s.chMu.Unlock()
 }
