@@ -2,7 +2,12 @@ package tui
 
 // TUI shell gate — plans/20261219-gui-rail-shell/05-tui/00T-tui-gate.md (2).
 //
-// Pins TUI-C2: the seven rail sections in shared order, with keys read from
+// 2026-12-31 contract delta (plans/20261231-rail-shell-theme-parity, master
+// C5): the rail shrinks from seven rows to six — the separate sessions
+// section is retired, the chat row (key c) carries the label "sessions", and
+// the sessions key is unbound.
+//
+// Pins TUI-C2: the six rail sections in shared order, with keys read from
 // clientConfig.Keybindings.CommandPalette (never a literal), the owner remap
 // (projects -> p, view_plans -> l, view_overwatch -> o), the collision rule,
 // the palette-only views, and the key reference surface.
@@ -16,7 +21,7 @@ package tui
 //   * `railSections(cfg)` is the config-driven rail model: ordered (action,
 //     key) pairs. Action ids are the TUI-C2 config names (view_chat ...).
 //   * the key reference surface is the command palette (`ctrl+x`), the one
-//     key list the TUI already builds from config; it must list all seven
+//     key list the TUI already builds from config; it must list all six
 //     rail sections plus the palette-only views.
 
 import (
@@ -26,10 +31,10 @@ import (
 	"unicode/utf8"
 )
 
-// railOrder is TUI-C2's shared section order (same order as the GUI rail).
+// railOrder is TUI-C2's shared section order (same order as the GUI rail),
+// minus the retired sessions section (C5: six rows).
 var railActions = []string{
 	"view_chat",
-	"view_sessions",
 	"view_plans",
 	"view_tasks",
 	"view_agents",
@@ -41,14 +46,14 @@ var railActions = []string{
 func TestTUIViewKeys(t *testing.T) {
 	t.Run("defaults", func(t *testing.T) {
 		sections := railSections(DefaultClientConfig())
-		if len(sections) != 7 {
-			t.Fatalf("rail sections = %d, want 7 (TUI-C2)", len(sections))
+		if len(sections) != 6 {
+			t.Fatalf("rail sections = %d, want 6 (C5: chat plans tasks agents overwatch queue)", len(sections))
 		}
 
-		wantKeys := []string{"c", "s", "l", "t", "e", "o", "q"}
+		wantKeys := []string{"c", "l", "t", "e", "o", "q"}
 		for i, s := range sections {
 			if s.Action != railActions[i] {
-				t.Errorf("rail[%d].Action = %q, want %q (order: chat sessions plans tasks agents overwatch queue)", i, s.Action, railActions[i])
+				t.Errorf("rail[%d].Action = %q, want %q (order: chat plans tasks agents overwatch queue)", i, s.Action, railActions[i])
 			}
 			if s.Key != wantKeys[i] {
 				t.Errorf("rail[%d] (%s) key = %q, want %q", i, s.Action, s.Key, wantKeys[i])
@@ -68,18 +73,17 @@ func TestTUIViewKeys(t *testing.T) {
 		cfg := DefaultClientConfig()
 		cp := &cfg.Keybindings.CommandPalette
 		cp.ViewChat = "1"
-		cp.ViewSessions = "2"
-		cp.ViewPlans = "3"
-		cp.ViewTasks = "4"
-		cp.ViewAgents = "5"
-		cp.ViewOverwatch = "6"
-		cp.ViewQueue = "7"
+		cp.ViewPlans = "2"
+		cp.ViewTasks = "3"
+		cp.ViewAgents = "4"
+		cp.ViewOverwatch = "5"
+		cp.ViewQueue = "6"
 
 		sections := railSections(cfg)
-		if len(sections) != 7 {
-			t.Fatalf("rail sections = %d, want 7", len(sections))
+		if len(sections) != 6 {
+			t.Fatalf("rail sections = %d, want 6", len(sections))
 		}
-		want := []string{"1", "2", "3", "4", "5", "6", "7"}
+		want := []string{"1", "2", "3", "4", "5", "6"}
 		for i, s := range sections {
 			if s.Key != want[i] {
 				t.Errorf("rail[%d] (%s) key = %q, want %q read from clientConfig; a hard-coded rail cannot follow a custom binding", i, s.Action, s.Key, want[i])
@@ -105,14 +109,14 @@ func TestTUIKeyRemap(t *testing.T) {
 	}
 }
 
-// TestTUIKeyCollisions pins the collision rule: seven rail actions, seven
+// TestTUIKeyCollisions pins the collision rule: six rail actions, six
 // distinct letters, none of them equal to a palette-only or chrome binding.
 func TestTUIKeyCollisions(t *testing.T) {
 	reserved := []string{"m", "a", "b", "y", "n", "r", "v", "/"}
 
 	sections := railSections(DefaultClientConfig())
-	if len(sections) != 7 {
-		t.Fatalf("rail sections = %d, want 7", len(sections))
+	if len(sections) != 6 {
+		t.Fatalf("rail sections = %d, want 6", len(sections))
 	}
 
 	seen := make(map[string]string, len(sections))
@@ -134,8 +138,8 @@ func TestTUIKeyCollisions(t *testing.T) {
 			}
 		}
 	}
-	if len(seen) != 7 {
-		t.Errorf("distinct rail keys = %d, want 7", len(seen))
+	if len(seen) != 6 {
+		t.Errorf("distinct rail keys = %d, want 6", len(seen))
 	}
 }
 
@@ -188,18 +192,17 @@ func TestTUIUnboundViews(t *testing.T) {
 	}
 }
 
-// TestTUIHelpListsAllKeys pins that the key reference lists all seven section
+// TestTUIHelpListsAllKeys pins that the key reference lists all six section
 // keys READ FROM CONFIG (a custom binding set must appear verbatim).
 func TestTUIHelpListsAllKeys(t *testing.T) {
 	cfg := DefaultClientConfig()
 	cp := &cfg.Keybindings.CommandPalette
 	cp.ViewChat = "1"
-	cp.ViewSessions = "2"
-	cp.ViewPlans = "3"
-	cp.ViewTasks = "4"
-	cp.ViewAgents = "5"
-	cp.ViewOverwatch = "6"
-	cp.ViewQueue = "7"
+	cp.ViewPlans = "2"
+	cp.ViewTasks = "3"
+	cp.ViewAgents = "4"
+	cp.ViewOverwatch = "5"
+	cp.ViewQueue = "6"
 
 	items := CommandPaletteModal(DefaultStyles(), cfg).items
 
