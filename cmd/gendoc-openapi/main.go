@@ -276,7 +276,7 @@ func generateOpenAPI(info *APIInfo) string {
 	sb.WriteString("openapi: 3.0.3\n")
 	sb.WriteString("info:\n")
 	fmt.Fprintf(&sb, "  title: %s\n", info.Title)
-	fmt.Fprintf(&sb, "  description: %s\n", info.Description)
+	fmt.Fprintf(&sb, "  description: %s\n", yamlScalar(info.Description))
 	fmt.Fprintf(&sb, "  version: %s\n", info.Version)
 	sb.WriteString("\n")
 	sb.WriteString("servers:\n")
@@ -309,7 +309,7 @@ func generateOpenAPI(info *APIInfo) string {
 		for _, schema := range info.Schemas {
 			fmt.Fprintf(&sb, "    %s:\n", schema.Name)
 			if schema.Description != "" {
-				fmt.Fprintf(&sb, "      description: %s\n", schema.Description)
+				fmt.Fprintf(&sb, "      description: %s\n", yamlScalar(schema.Description))
 			}
 			sb.WriteString("      type: object\n")
 			if len(schema.Properties) > 0 {
@@ -317,7 +317,7 @@ func generateOpenAPI(info *APIInfo) string {
 				for _, prop := range schema.Properties {
 					fmt.Fprintf(&sb, "        %s:\n", prop.Name)
 					if prop.Description != "" {
-						fmt.Fprintf(&sb, "          description: %s\n", prop.Description)
+						fmt.Fprintf(&sb, "          description: %s\n", yamlScalar(prop.Description))
 					}
 					fmt.Fprintf(&sb, "          type: %s\n", mapGoTypeToOpenAPI(prop.Type))
 					if prop.Nullable {
@@ -328,7 +328,7 @@ func generateOpenAPI(info *APIInfo) string {
 			if len(schema.Required) > 0 {
 				sb.WriteString("      required:\n")
 				for _, req := range schema.Required {
-					fmt.Fprintf(&sb, "        - %s\n", req)
+					fmt.Fprintf(&sb, "        - %s\n", yamlScalar(req))
 				}
 			}
 		}
@@ -341,14 +341,14 @@ func generateOpenAPI(info *APIInfo) string {
 		pathKey := "/" + strings.TrimPrefix(endpoint.Path, "/")
 		fmt.Fprintf(&sb, "  %s:\n", pathKey)
 		fmt.Fprintf(&sb, "    %s:\n", strings.ToLower(endpoint.Method))
-		fmt.Fprintf(&sb, "      summary: %s\n", endpoint.Summary)
+		fmt.Fprintf(&sb, "      summary: %s\n", yamlScalar(endpoint.Summary))
 		if endpoint.Description != "" {
-			fmt.Fprintf(&sb, "      description: %s\n", endpoint.Description)
+			fmt.Fprintf(&sb, "      description: %s\n", yamlScalar(endpoint.Description))
 		}
 		if len(endpoint.Tags) > 0 {
 			sb.WriteString("      tags:\n")
 			for _, tag := range endpoint.Tags {
-				fmt.Fprintf(&sb, "        - %s\n", tag)
+				fmt.Fprintf(&sb, "        - %s\n", yamlScalar(tag))
 			}
 		}
 		sb.WriteString("      security:\n")
@@ -373,6 +373,61 @@ func handlerNameToSummary(name string) string {
 	name = strings.TrimPrefix(name, "handle")
 	name = strings.TrimSuffix(name, "Handler")
 	return strings.ReplaceAll(name, "_", " ")
+}
+
+// yamlScalar renders s as a single-line YAML scalar that always parses.
+// Free-text descriptions are lifted from Go comments, which routinely contain
+// ": " or "#" - emitted unquoted those turn into a nested mapping or a comment
+// and the spec stops parsing. Quote only when needed so plain values keep the
+// readable bare form.
+func yamlScalar(s string) string {
+	if s == "" {
+		return `""`
+	}
+	if yamlPlainSafe(s) {
+		return s
+	}
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '\\':
+			b.WriteString(`\\`)
+		case '"':
+			b.WriteString(`\"`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '	':
+			b.WriteString(`	`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// yamlPlainSafe reports whether s can be emitted as a bare YAML scalar:
+// non-empty, no YAML indicator characters, no leading indicator, and no
+// leading/trailing whitespace.
+func yamlPlainSafe(s string) bool {
+	if strings.TrimSpace(s) != s {
+		return false
+	}
+	if strings.ContainsAny(s[:1], "-?:,[]{}#&*!|>'\"%@`") {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == ' ' || r == '.' || r == '_' || r == '/' || r == '(' || r == ')' || r == ',' || r == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func pathToTag(path string) string {

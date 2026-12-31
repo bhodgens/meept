@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Meept HTTP API
-  description: REST API for Meept platform - exposes chat, memory, task queue, skills, and self-improvement capabilities
+  description: REST API for Meept daemon - exposes chat, memory, task queue, skills, and self-improvement capabilities
   version: 0.2.0
 
 servers:
@@ -9,9 +9,9 @@ servers:
     description: Local development server
 
 tags:
-  - name: health
   - name: v1
-  - name: WebSocket
+  - name: health
+  - name: kanban
 
 components:
   securitySchemes:
@@ -22,6 +22,15 @@ components:
       description: "API key authentication. Use: Authorization: Bearer YOUR_API_KEY"
 
   schemas:
+    BotContextImpl:
+      type: object
+      properties:
+        pushService:
+          type: object
+          nullable: true
+        logger:
+          type: object
+          nullable: true
     BusService:
       type: object
       properties:
@@ -160,12 +169,15 @@ components:
     ListEventsRequest:
       type: object
       properties:
-        time_min,omitempty:
+        time_min,omitzero:
           type: string
-        time_max,omitempty:
+        time_max,omitzero:
           type: string
         max_results,omitempty:
           type: integer
+      required:
+        - time_min,omitzero
+        - time_max,omitzero
     ListEventsResponse:
       type: object
       properties:
@@ -230,24 +242,48 @@ components:
         logger:
           type: object
           nullable: true
+        timeout:
+          type: object
     ChatRequest:
       type: object
       properties:
         message:
           type: string
+        parts,omitempty:
+          type: array
+          nullable: true
         conversation_id:
           type: string
         agent_id,omitempty:
           type: string
-        model:
+        model,omitempty:
+          description: "Model optionally names the model that serves THIS turn: a"
           type: string
-          description: >-
-            Optional per-request model: a "provider/model-id" ref or a
-            models.json5 alias name. One-shot for this turn (same precedence
-            slot as a parsed user directive); never persisted to config.
       required:
         - message
         - conversation_id
+    ChatSubmitRequest:
+      type: object
+      properties:
+        message:
+          type: string
+        session_id,omitempty:
+          type: string
+        conversation_id,omitempty:
+          type: string
+        agent_id,omitempty:
+          type: string
+        source_client,omitempty:
+          type: string
+        parts,omitempty:
+          type: array
+          nullable: true
+        model,omitempty:
+          type: string
+        turn_id,omitempty:
+          type: string
+      required:
+        - message
     ChatResponse:
       type: object
       properties:
@@ -257,6 +293,8 @@ components:
           type: string
         tokens_used,omitempty:
           type: integer
+        error,omitempty:
+          type: string
       required:
         - reply
     SteerRequest:
@@ -306,6 +344,11 @@ components:
         - followup_depth
         - is_active
         - generation
+    steerSpyChatter:
+      type: object
+      properties:
+        hook:
+          type: object
     DaemonStatus:
       type: object
       properties:
@@ -321,52 +364,28 @@ components:
           type: integer
         tokens_remaining:
           type: integer
+        hourly_token_limit:
+          description: "HourlyTokenLimit and DailyTokenLimit are the configured token caps; 0"
+          type: integer
+        daily_token_limit:
+          type: integer
         budget_used:
           type: number
         budget_remaining:
           type: number
-        # Hourly budget
-        hourly_used:
-          type: integer
-        hourly_remaining:
-          type: integer
-        # Daily budget
-        daily_used:
-          type: integer
-        daily_remaining:
-          type: integer
-        # Rate limiting
-        rpm_current:
-          type: integer
-        rpm_limit:
-          type: integer
-        # Cost budgets
-        daily_cost_used:
-          type: number
-        daily_cost_limit:
-          type: number
-        hourly_cost_used:
-          type: number
-        hourly_cost_limit:
-          type: number
-        # Per-task budgets
-        per_task_cost:
-          type: number
-        per_task_budget:
-          type: integer
-        # Per-session budgets
-        per_session_cost:
-          type: number
-        per_session_budget:
-          type: integer
         registered_methods:
           type: integer
         bus_subscribers:
           type: integer
+        runtimes,omitempty:
+          type: string
+          nullable: true
       required:
         - status
         - tokens_used
         - tokens_remaining
+        - hourly_token_limit
+        - daily_token_limit
         - budget_used
         - budget_remaining
         - registered_methods
@@ -382,6 +401,14 @@ components:
           type: string
         controller:
           type: object
+    EmployeeService:
+      type: object
+      properties:
+        manager:
+          type: object
+        logger:
+          type: object
+          nullable: true
     ServiceError:
       type: object
       properties:
@@ -390,6 +417,44 @@ components:
         Op:
           type: string
         Err:
+          type: object
+    GroupsService:
+      type: object
+      properties:
+        cfg:
+          description: "cfg is the loaded daemon config ([security.groups] source of truth)."
+          type: object
+          nullable: true
+        bundledAgentsDir:
+          description: "bundledAgentsDir is the bundled roster root (\"config/agents\"); it"
+          type: string
+        extraDiscoverDirs:
+          description: "extraDiscoverDirs are extra discovery tier roots (test injection);"
+          type: string
+          nullable: true
+        employeeExplain:
+          description: employeeExplain resolves an employee id when the discovered roster
+          type: object
+        groupsSectionProvider:
+          description: "groupsSectionProvider (issue #183): lock-held snapshot reader for"
+          type: object
+    EmployeeExplain:
+      type: object
+      properties:
+        ID:
+          type: string
+        ConstitutionPresent:
+          type: boolean
+        ToolsAllowed:
+          type: string
+          nullable: true
+        ToolsForbidden:
+          type: string
+          nullable: true
+    fakeEmployeeExplainResolver:
+      type: object
+      properties:
+        view:
           type: object
     MemoryService:
       type: object
@@ -421,6 +486,33 @@ components:
         - memory
         - relevance_score
         - source
+    BridgeInfo:
+      type: object
+      properties:
+        id:
+          type: string
+        content:
+          type: string
+        verified:
+          type: boolean
+        evidence_ids:
+          type: string
+          nullable: true
+        evidence_count:
+          type: integer
+        created_at,omitempty:
+          type: string
+        entity,omitempty:
+          type: string
+        metadata,omitempty:
+          type: string
+          nullable: true
+      required:
+        - id
+        - content
+        - verified
+        - evidence_ids
+        - evidence_count
     VectorSearchRequest:
       type: object
       properties:
@@ -581,6 +673,50 @@ components:
           nullable: true
         stateDir:
           type: string
+    NotificationPreferences:
+      type: object
+      properties:
+        per_type,omitempty:
+          description: PerType enables/disables specific notification types.
+          type: string
+          nullable: true
+        per_channel,omitempty:
+          description: PerChannel enables/disables specific delivery channels.
+          type: string
+          nullable: true
+        do_not_disturb:
+          description: DoNotDisturb configures quiet hours.
+          type: object
+        rate_limit:
+          description: RateLimit is the maximum number of notifications per hour.
+          type: integer
+      required:
+        - do_not_disturb
+        - rate_limit
+    DNDConfig:
+      type: object
+      properties:
+        enabled:
+          description: Enabled toggles DND mode.
+          type: boolean
+        start_time:
+          description: "StartTime is the DND start time in \"HH:MM\" format (e.g., \"22:00\")."
+          type: string
+        end_time:
+          description: "EndTime is the DND end time in \"HH:MM\" format (e.g., \"07:00\")."
+          type: string
+      required:
+        - enabled
+        - start_time
+        - end_time
+    NotificationRateLimiter:
+      type: object
+      properties:
+        window:
+          type: string
+          nullable: true
+        limit:
+          type: integer
     Pipeline:
       type: object
       properties:
@@ -635,8 +771,6 @@ components:
     PipelineService:
       type: object
       properties:
-        mu:
-          type: object
         pipelines:
           type: string
           nullable: true
@@ -754,6 +888,11 @@ components:
           nullable: true
         store:
           type: object
+        fallbackManager:
+          type: object
+          nullable: true
+        fallbackStore:
+          type: object
     CreatePlanRequest:
       type: object
       properties:
@@ -824,6 +963,8 @@ components:
         - plan_id
         - session_id
         - feedback
+    stubServiceTaskCreator:
+      type: object
     ProjectService:
       type: object
       properties:
@@ -855,10 +996,260 @@ components:
       required:
         - session_id
         - project_id
+    PromptEntry:
+      type: object
+      properties:
+        name:
+          type: string
+        tier:
+          type: object
+        source_path:
+          type: string
+        modified:
+          type: string
+      required:
+        - name
+        - tier
+        - source_path
+        - modified
+    PromptDetail:
+      type: object
+      properties:
+        content:
+          type: string
+      required:
+        - content
+    PromptService:
+      type: object
+      properties:
+        fixed:
+          description: fixed holds the runtime-immutable tiers (user, system, bundled),
+          type: array
+          nullable: true
+        mu:
+          description: mu guards projectDir. Only the project tier can change at runtime,
+          type: object
+        projectDir:
+          type: string
+    tierSpec:
+      type: object
+      properties:
+        label:
+          type: object
+        dir:
+          type: string
+    PromptDirs:
+      type: object
+      properties:
+        Project:
+          type: string
+        User:
+          type: string
+        System:
+          type: string
+        Bundled:
+          type: string
+    ValidationError:
+      type: object
+      properties:
+        name:
+          type: string
+        -:
+          type: object
+        error:
+          type: string
+      required:
+        - name
+        - "-"
+        - error
+    PushMessage:
+      type: object
+      properties:
+        session_id:
+          type: string
+        source:
+          type: string
+        channel_id,omitempty:
+          type: string
+        type:
+          type: object
+        priority:
+          type: object
+        content:
+          type: string
+        timestamp:
+          type: string
+        metadata,omitempty:
+          type: string
+          nullable: true
+      required:
+        - session_id
+        - source
+        - type
+        - priority
+        - content
+        - timestamp
+    ChannelRegistry:
+      type: object
+      properties:
+        mu:
+          type: object
+        channels:
+          type: array
+          nullable: true
+        logger:
+          type: object
+          nullable: true
+    TelegramPushChannel:
+      type: object
+      properties:
+        bot:
+          type: object
+          nullable: true
+        sidToChat:
+          type: string
+          nullable: true
+        broadcastCh:
+          type: integer
+          nullable: true
+        logger:
+          type: object
+          nullable: true
+    CLIPushChannel:
+      type: object
+      properties:
+        logger:
+          type: object
+          nullable: true
+    TUIPushChannel:
+      type: object
+      properties:
+        notifier:
+          type: object
+        logger:
+          type: object
+          nullable: true
+    HTTPPushChannel:
+      type: object
+      properties:
+        notifier:
+          type: object
+        logger:
+          type: object
+          nullable: true
+    effectsBusCounter:
+      type: object
+      properties:
+        mu:
+          type: object
+        count:
+          type: string
+          nullable: true
+    PushEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        session_id:
+          type: string
+        source:
+          type: string
+        type:
+          type: object
+        content:
+          type: string
+        priority:
+          type: object
+        timestamp:
+          type: string
+        delivered:
+          type: boolean
+      required:
+        - id
+        - session_id
+        - source
+        - type
+        - content
+        - priority
+        - timestamp
+        - delivered
+    PushHistory:
+      type: object
+      properties:
+        entries:
+          type: array
+          nullable: true
+        mu:
+          type: object
+        maxSize:
+          type: integer
+    PushService:
+      type: object
+      properties:
+        bus:
+          type: object
+          nullable: true
+        channels:
+          type: object
+          nullable: true
+        logger:
+          type: object
+          nullable: true
+        effects:
+          description: effects is the external-effect idempotency ledger. Nil (tests,
+          type: object
+        mu:
+          description: prefs is the per-user notification gate (Plan 3 Phase 5). Nil
+          type: object
+        prefs:
+          type: object
+          nullable: true
+        history:
+          description: history records delivered pushes (Plan 3 Phase 5). Nil (feature
+          type: object
+          nullable: true
+    PushRequest:
+      type: object
+      properties:
+        SessionIDs:
+          description: SessionIDs identifies the recipient sessions. Empty means all sessions.
+          type: string
+          nullable: true
+        Source:
+          description: Source identifies the subsystem originating the push.
+          type: string
+        Type:
+          description: Type categorizes the notification.
+          type: object
+        Content:
+          description: Content is the human-readable body of the notification.
+          type: string
+        Priority:
+          description: Priority indicates urgency.
+          type: object
+        -:
+          description: Extra is an optional map attached to the payload for downstream consumers.
+          type: string
+          nullable: true
+      required:
+        - "-"
+    PushResult:
+      type: object
+      properties:
+        delivered:
+          type: integer
+        skipped:
+          type: integer
+      required:
+        - delivered
+        - skipped
     QueueService:
       type: object
       properties:
         q:
+          type: object
+        sessions:
+          description: "sessions resolves the enqueue request's session_id for the interactive"
           type: object
     EnqueueRequest:
       type: object
@@ -890,6 +1281,8 @@ components:
         capabilities,omitempty:
           type: string
           nullable: true
+        agent_id,omitempty:
+          type: string
       required:
         - worker_id
     CompleteRequest:
@@ -932,6 +1325,70 @@ components:
           type: string
         limit,omitempty:
           type: integer
+    stampableQueue:
+      type: object
+      properties:
+        jobs:
+          type: array
+          nullable: true
+    QuotaNotification:
+      type: object
+      properties:
+        AgentID:
+          type: string
+        ProviderID:
+          type: string
+        ModelID:
+          type: string
+        Title:
+          type: string
+        Message:
+          type: string
+        Priority:
+          type: object
+        Escalation:
+          type: string
+    QuotaNotifier:
+      type: object
+      properties:
+        mu:
+          type: object
+        bus:
+          type: object
+          nullable: true
+        pushSvc:
+          type: object
+          nullable: true
+        logger:
+          type: object
+          nullable: true
+        seen:
+          description: seen tracks which (credential_key, escalation) pairs have already
+          type: string
+          nullable: true
+        secMu:
+          description: securitySeen is the SEPARATE dedup ledger for security.alert events,
+          type: object
+        securitySeen:
+          type: string
+          nullable: true
+        securitySub:
+          type: object
+          nullable: true
+        sub:
+          description: pump state (created in NewQuotaNotifier, guarded by mu)
+          type: object
+          nullable: true
+        stopCh:
+          type: object
+        doneCh:
+          type: object
+    ReflectionService:
+      type: object
+      properties:
+        queue:
+          type: object
+          nullable: true
     RuntimeService:
       type: object
       properties:
@@ -946,92 +1403,6 @@ components:
           nullable: true
       required:
         - runtimes
-    MCPServerConfig:
-      type: object
-      properties:
-        name:
-          type: string
-        enabled:
-          type: boolean
-          nullable: true
-          description: nil/absent = true (backward compat)
-        command:
-          type: array
-          items:
-            type: string
-          nullable: true
-        url:
-          type: string
-          nullable: true
-        type:
-          type: string
-          nullable: true
-        env:
-          type: object
-          additionalProperties:
-            type: string
-          nullable: true
-        headers:
-          type: object
-          additionalProperties:
-            type: string
-          nullable: true
-        description:
-          type: string
-          nullable: true
-        category:
-          type: string
-          nullable: true
-      required:
-        - name
-    MCPServerStats:
-      type: object
-      properties:
-        state:
-          type: string
-          enum: [active, inactive, error, disabled]
-        requests:
-          type: integer
-        errors:
-          type: integer
-        last_error:
-          type: string
-        last_error_at:
-          type: string
-          nullable: true
-        last_request_at:
-          type: string
-          nullable: true
-      required:
-        - state
-        - requests
-        - errors
-    MCPServerStatusEntry:
-      type: object
-      properties:
-        config:
-          $ref: '#/components/schemas/MCPServerConfig'
-        stats:
-          $ref: '#/components/schemas/MCPServerStats'
-      required:
-        - config
-        - stats
-    MCPServersListResponse:
-      type: object
-      properties:
-        servers:
-          type: array
-          items:
-            $ref: '#/components/schemas/MCPServerStatusEntry'
-      required:
-        - servers
-    MCPSetEnabledRequest:
-      type: object
-      properties:
-        enabled:
-          type: boolean
-      required:
-        - enabled
     SchedulerService:
       type: object
       properties:
@@ -1061,6 +1432,27 @@ components:
           type: integer
         is_running:
           type: boolean
+        type,omitempty:
+          description: "Additive C5 fields (omitempty: legacy consumers see byte-identical"
+          type: string
+        timing,omitempty:
+          type: object
+          nullable: true
+        one_shot_failed,omitempty:
+          type: boolean
+        target,omitempty:
+          type: object
+          nullable: true
+        last_run_session_id,omitempty:
+          type: string
+        floor_ends_at,omitempty:
+          type: string
+          nullable: true
+        floor_seconds,omitempty:
+          type: integer
+        config,omitempty:
+          type: object
+          nullable: true
       required:
         - id
         - name
@@ -1189,6 +1581,42 @@ components:
           type: string
       required:
         - id
+    RunJobRequest:
+      type: object
+      properties:
+        id:
+          type: string
+      required:
+        - id
+    JobDetailResponse:
+      type: object
+      properties:
+        job:
+          type: object
+        config,omitempty:
+          type: object
+          nullable: true
+      required:
+        - job
+    JobHistoryResponse:
+      type: object
+      properties:
+        job_id:
+          type: string
+        deliveries:
+          type: array
+          nullable: true
+        next_before:
+          description: "NextBefore is the cursor for the next (older) page: the message_id"
+          type: string
+        earlier_records_unavailable:
+          description: EarlierRecordsUnavailable reports that older receipts may have been
+          type: boolean
+      required:
+        - job_id
+        - deliveries
+        - next_before
+        - earlier_records_unavailable
     SearchResult:
       type: object
       properties:
@@ -1202,6 +1630,9 @@ components:
           type: string
         relevance:
           type: number
+        session_id,omitempty:
+          description: "SessionID is set for \"message\" results so clients can navigate to"
+          type: string
       required:
         - type
         - id
@@ -1218,8 +1649,12 @@ components:
         limit,omitempty:
           type: integer
         mode,omitempty:
+          description: "Mode selects the message search index: \"\" (default word search) or"
           type: string
-          description: 'Message search index selector: empty/default = word search (porter bm25), substring = FTS5 trigram substring search.'
+        include_archives,omitempty:
+          description: IncludeArchives opts into archive fan-out for session metadata and
+          type: boolean
+          nullable: true
       required:
         - query
     SearchService:
@@ -1235,6 +1670,87 @@ components:
           nullable: true
         planStore:
           type: object
+        searchArchives:
+          description: searchArchives is the configured default for include_archives
+          type: boolean
+    SemanticSearchRequest:
+      type: object
+      properties:
+        query:
+          type: string
+        scope,omitempty:
+          type: string
+        limit,omitempty:
+          type: integer
+        mode,omitempty:
+          description: "Mode selects the message search index: \"\" (default word search) or"
+          type: string
+        include_archives,omitempty:
+          description: IncludeArchives opts into archive fan-out for session metadata and
+          type: boolean
+          nullable: true
+      required:
+        - query
+    SemanticSearchResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          nullable: true
+        mode:
+          type: string
+        err,omitempty:
+          type: string
+      required:
+        - results
+        - mode
+    SecurityAlertEvent:
+      type: object
+      properties:
+        message:
+          type: string
+        source:
+          type: string
+      required:
+        - message
+        - source
+    SecurityNotification:
+      type: object
+      properties:
+        ID:
+          type: string
+        Timestamp:
+          type: string
+        Type:
+          type: string
+        Title:
+          type: string
+        Message:
+          type: string
+        Source:
+          type: string
+    SecurityNotifier:
+      type: object
+      properties:
+        channel:
+          type: string
+        b:
+          type: object
+          nullable: true
+        logger:
+          type: object
+          nullable: true
+        publisher:
+          type: object
+        seenMu:
+          description: "seenPush is the channel-B dedup ledger, keyed by source+\"|\"+message."
+          type: object
+        seenPush:
+          type: string
+          nullable: true
+        seenOrder:
+          type: object
+          nullable: true
     SecurityService:
       type: object
       properties:
@@ -1260,27 +1776,6 @@ components:
           type: string
       required:
         - allowed
-    AuditEntry:
-      type: object
-      properties:
-        timestamp:
-          type: string
-        action:
-          type: string
-        resource:
-          type: string
-        allowed:
-          type: boolean
-      required:
-        - timestamp
-        - action
-        - resource
-        - allowed
-    AuditRequest:
-      type: object
-      properties:
-        limit,omitempty:
-          type: integer
     SelfImproveService:
       type: object
       properties:
@@ -1307,13 +1802,6 @@ components:
       properties:
         force,omitempty:
           type: boolean
-    CancelRequest:
-      type: object
-      properties:
-        cycle_id:
-          type: string
-      required:
-        - cycle_id
     GenerateImprovementRequest:
       type: object
       properties:
@@ -1392,16 +1880,13 @@ components:
         Templates:
           type: object
           nullable: true
-        Platform:
+        Daemon:
           type: object
           nullable: true
         Model:
           type: object
           nullable: true
         Calendar:
-          type: object
-          nullable: true
-        Runtime:
           type: object
           nullable: true
         Terminal:
@@ -1413,7 +1898,22 @@ components:
         Plan:
           type: object
           nullable: true
+        Runtime:
+          type: object
+          nullable: true
         Search:
+          type: object
+          nullable: true
+        Upload:
+          type: object
+          nullable: true
+        Employee:
+          type: object
+          nullable: true
+        Reflection:
+          type: object
+          nullable: true
+        Prompt:
           type: object
           nullable: true
     Config:
@@ -1464,9 +1964,6 @@ components:
           nullable: true
         DaemonController:
           type: object
-        RuntimeManager:
-          type: object
-          nullable: true
         WorkingDir:
           type: string
         PidFile:
@@ -1483,15 +1980,58 @@ components:
           nullable: true
         PlanStore:
           type: object
+        FallbackPlanManager:
+          description: FallbackPlanManager/FallbackPlanStore wire the evolver sink plan
+          type: object
+          nullable: true
+        FallbackPlanStore:
+          type: object
+        RuntimeManager:
+          type: object
+          nullable: true
+        ChatTimeout:
+          type: object
+        UploadsDir:
+          type: string
+        UploadsMaxMB:
+          type: integer
+        UploadsTypes:
+          type: string
+          nullable: true
+        EmployeeManager:
+          type: object
+        ReflectionQueuePath:
+          type: string
+        PromptDirs:
+          description: PromptDirs optionally supplies daemon-resolved prompt tier directories.
+          type: object
+        SearchArchives:
+          description: SearchArchives is the default include_archives posture for search
+          type: boolean
     SessionService:
       type: object
       properties:
         store:
           type: object
+        pm:
+          type: object
+        logger:
+          type: object
+          nullable: true
     CreateSessionRequest:
       type: object
       properties:
         name,omitempty:
+          type: string
+        project_id,omitempty:
+          type: string
+        detection_context,omitempty:
+          type: object
+          nullable: true
+        owner_id,omitempty:
+          type: string
+        origin,omitempty:
+          description: Origin stamps the creation origin (session-origin-views C1) at
           type: string
     GetSessionRequest:
       type: object
@@ -1509,8 +2049,28 @@ components:
           type: integer
         limit,omitempty:
           type: integer
+        include_archives,omitempty:
+          description: IncludeArchives is accepted for surface parity with the archive-aware
+          type: boolean
+          nullable: true
       required:
         - id
+    GetSessionByConversationIDRequest:
+      type: object
+      properties:
+        conversation_id:
+          type: string
+      required:
+        - conversation_id
+    SessionToolCall:
+      type: object
+      properties:
+        ToolName:
+          type: string
+        Arguments:
+          type: string
+        Timestamp:
+          type: string
     DeleteSessionRequest:
       type: object
       properties:
@@ -1523,6 +2083,26 @@ components:
       properties:
         limit,omitempty:
           type: integer
+        designation,omitempty:
+          type: string
+          nullable: true
+        origin_any,omitempty:
+          description: OriginAny restricts results to sessions whose origin is in this
+          type: string
+          nullable: true
+        end_reason,omitempty:
+          description: EndReason restricts results to sessions whose durable end_reason
+          type: string
+        -:
+          description: Viewer restricts results to sessions owned by this multi-user viewer.
+          type: object
+          nullable: true
+        include_archives,omitempty:
+          description: IncludeArchives opts the listing into the archive-resident session
+          type: boolean
+          nullable: true
+      required:
+        - "-"
     AttachSessionRequest:
       type: object
       properties:
@@ -1593,6 +2173,54 @@ components:
           type: string
       required:
         - id
+    DesignatedSessionSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        last_activity:
+          type: string
+        designation:
+          type: object
+          nullable: true
+      required:
+        - id
+        - name
+        - last_activity
+        - designation
+    ArchiveSessionRequest:
+      type: object
+      properties:
+        id:
+          type: string
+        archived:
+          type: boolean
+      required:
+        - id
+        - archived
+    SearchMessagesRequest:
+      type: object
+      properties:
+        query:
+          type: string
+        limit,omitempty:
+          type: integer
+      required:
+        - query
+    UpdateDescriptionRequest:
+      type: object
+      properties:
+        id:
+          type: string
+        description:
+          type: string
+      required:
+        - id
+        - description
+    failingProjectResolver:
+      type: object
     SkillsService:
       type: object
       properties:
@@ -1740,6 +2368,15 @@ components:
         registry:
           type: object
           nullable: true
+        planLister:
+          description: "planLister is the optional IC2 goal_id -> plan join seam (same shape"
+          type: object
+        sessionStore:
+          description: sessionStore backs include_lineage ancestor expansion (session-
+          type: object
+        logger:
+          type: object
+          nullable: true
     CreateTaskRequest:
       type: object
       properties:
@@ -1765,6 +2402,8 @@ components:
           type: integer
         session_id,omitempty:
           type: string
+        include_lineage,omitempty:
+          type: boolean
     UpdateTaskRequest:
       type: object
       properties:
@@ -1790,6 +2429,26 @@ components:
           type: string
       required:
         - id
+    LinkSessionRequest:
+      type: object
+      properties:
+        task_id:
+          type: string
+        session_id:
+          type: string
+      required:
+        - task_id
+        - session_id
+    UnlinkSessionRequest:
+      type: object
+      properties:
+        task_id:
+          type: string
+        session_id:
+          type: string
+      required:
+        - task_id
+        - session_id
     GetTaskStepsRequest:
       type: object
       properties:
@@ -1797,6 +2456,31 @@ components:
           type: string
       required:
         - id
+    GetStepByIDRequest:
+      type: object
+      properties:
+        id:
+          type: string
+      required:
+        - id
+    logCaptureHandler:
+      type: object
+      properties:
+        mu:
+          type: object
+        records:
+          type: array
+          nullable: true
+    capturedLogRecord:
+      type: object
+      properties:
+        level:
+          type: object
+        msg:
+          type: string
+        attrs:
+          type: string
+          nullable: true
     TemplatesService:
       type: object
       properties:
@@ -1879,6 +2563,11 @@ components:
           nullable: true
       required:
         - cleared
+    stubFenceChecker:
+      type: object
+      properties:
+        rejectCmd:
+          type: string
     CommandHistory:
       type: object
       properties:
@@ -1975,12 +2664,75 @@ components:
         - items
         - total
         - has_more
+    Upload:
+      type: object
+      properties:
+        id:
+          type: string
+        path:
+          type: string
+        mime_type:
+          type: string
+        size_bytes:
+          type: integer
+        width,omitempty:
+          type: integer
+        height,omitempty:
+          type: integer
+        created_at:
+          type: string
+        ref_count:
+          type: integer
+      required:
+        - id
+        - path
+        - mime_type
+        - size_bytes
+        - created_at
+        - ref_count
+    UploadService:
+      type: object
+      properties:
+        mu:
+          type: object
+        dir:
+          type: string
+        maxSizeBytes:
+          type: integer
+        allowedTypes:
+          type: string
+          nullable: true
+        dbPath:
+          type: string
+        logger:
+          type: object
+          nullable: true
     WorkerService:
       type: object
       properties:
         pool:
           type: object
           nullable: true
+    WorkerInfo:
+      type: object
+      properties:
+        id:
+          type: string
+        capabilities:
+          type: string
+          nullable: true
+        state:
+          type: string
+        jobs_complete:
+          type: integer
+        jobs_failed:
+          type: integer
+      required:
+        - id
+        - capabilities
+        - state
+        - jobs_complete
+        - jobs_failed
     WorkerStatsResponse:
       type: object
       properties:
@@ -2009,6 +2761,8 @@ components:
         capabilities:
           type: string
           nullable: true
+        agent_id,omitempty:
+          type: string
       required:
         - id
         - capabilities
@@ -2026,55 +2780,200 @@ components:
           type: integer
       required:
         - desired_count
-    WSSubscribeMessage:
-      type: object
-      properties:
-        type:
-          type: string
-          enum:
-            - subscribe
-        channel:
-          type: string
-        session_id:
-          type: string
-
-    WSUnsubscribeMessage:
-      type: object
-      properties:
-        type:
-          type: string
-          enum:
-            - unsubscribe
-        channel:
-          type: string
-        session_id:
-          type: string
-
-    AgentProgressEvent:
-      type: object
-      properties:
-        type:
-          type: string
-          enum:
-            - agent_progress
-        session_id:
-          type: string
-        agent_id:
-          type: string
-        message:
-          type: string
-        tier:
-          type: integer
-          minimum: 0
-          maximum: 2
-        source_event:
-          type: string
-        timestamp:
-          type: string
-          format: date-time
 
 paths:
-
+  /api/v1/acp/agents:
+    get:
+      summary: s.handleACPAgentsList
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/acp/permissions:
+    get:
+      summary: s.handleACPPermissionsList
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/acp/permissions/resolve:
+    post:
+      summary: s.handleACPPermissionsResolve
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/activity:
+    get:
+      summary: s.handleActivityQuery
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/activity/findings:
+    get:
+      summary: s.handleActivityFindings
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/activity/overview:
+    get:
+      summary: s.handleActivityOverview
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/activity/recent:
+    get:
+      summary: s.handleActivityRecent
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/agents/roster:
+    get:
+      summary: s.handleAgentsRoster
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/agents/{id}/review:
+    get:
+      summary: s.handleAgentsReview
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/agents/{id}/review:
+    get:
+      summary: s.handleAgentsReview
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/attention:
+    get:
+      summary: s.handleAttentionList
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/bus/call:
+    post:
+      summary: s.handleBusCall
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/bus/publish:
     post:
       summary: s.handleBusPublish
@@ -2091,7 +2990,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/bus/stats:
     get:
       summary: s.handleBusStats
@@ -2102,17 +3000,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BusStatsResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/cache/clear:
     post:
       summary: s.handleCacheClear
@@ -2129,7 +3022,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/cache/inspect:
     get:
       summary: s.handleCacheInspect
@@ -2140,19 +3032,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/CacheInspectResult'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/cache/invalidate:
     post:
       summary: s.handleCacheInvalidate
@@ -2169,7 +3054,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/cache/stats:
     get:
       summary: s.handleCacheStats
@@ -2180,17 +3064,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CacheStatsResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/calendar/events:
     post:
       summary: s.handleCalendarCreate
@@ -2201,16 +3080,13 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CalendarEvent'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/calendar/events:
     get:
       summary: s.handleCalendarList
       tags:
@@ -2220,17 +3096,44 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ListEventsResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/calendar/events/{id}:
+    put:
+      summary: s.handleCalendarUpdate
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/calendar/events/{id}:
+    get:
+      summary: s.handleCalendarGet
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/calendar/events/{id}:
     delete:
       summary: s.handleCalendarDelete
@@ -2247,45 +3150,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-    put:
-      summary: s.handleCalendarUpdate
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CalendarEvent'
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-    get:
-      summary: s.handleCalendarGet
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CalendarEvent'
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
   /api/v1/calendar/quickadd:
     post:
       summary: s.handleCalendarQuickAdd
@@ -2296,17 +3160,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CalendarEvent'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/calendar/today:
     get:
       summary: s.handleCalendarToday
@@ -2317,17 +3176,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ListEventsResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/calendar/upcoming:
     get:
       summary: s.handleCalendarUpcoming
@@ -2338,17 +3192,60 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ListEventsResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/capabilities:
+    get:
+      summary: s.handleCapabilities
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/changes/journal:
+    get:
+      summary: s.handleListJournal
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/changes/journal/{id}/revert:
+    post:
+      summary: s.handleRevertJournalEntry
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/chat:
     post:
       summary: s.handleChat
@@ -2359,17 +3256,28 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ChatResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/chat/followup:
+    post:
+      summary: s.handleChatFollowUp
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/chat/queue/{id}:
     get:
       summary: s.handleChatQueueStatus
@@ -2386,7 +3294,38 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/chat/steer:
+    post:
+      summary: s.handleChatSteer
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/chat/steer-explicit:
+    post:
+      summary: s.handleChatSteerExplicit
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/chat/stream:
     get:
       summary: s.handleChatStream
@@ -2403,7 +3342,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/chat/submit:
+    post:
+      summary: s.handleChatSubmit
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/chat/with-agent:
     post:
       summary: s.handleChatWithAgent
@@ -2420,7 +3374,38 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/cluster/metrics:
+    get:
+      summary: s.handleClusterMetrics
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/compression/stats:
+    get:
+      summary: s.handleCompressionStats
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/config/agents:
     get:
       summary: s.handleListAgents
@@ -2437,7 +3422,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/config/agents/{id}:
     delete:
       summary: s.handleDeleteAgent
@@ -2454,21 +3438,7 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-    get:
-      summary: s.handleGetAgent
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
+  /api/v1/config/agents/{id}:
     post:
       summary: s.handleSaveAgent
       tags:
@@ -2484,7 +3454,54 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/config/agents/{id}:
+    get:
+      summary: s.handleGetAgent
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/config/client:
+    patch:
+      summary: s.handleClientConfigPatch
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/config/client:
+    post:
+      summary: s.handleSaveClientConfig
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/config/client:
     get:
       summary: s.handleGetClientConfig
@@ -2501,8 +3518,9 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/config/main:
     post:
-      summary: s.handleSaveClientConfig
+      summary: s.handleSaveMainConfig
       tags:
         - v1
       security:
@@ -2516,7 +3534,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/config/main:
+    get:
+      summary: s.handleGetMainConfig
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/config/menubar:
     post:
       summary: s.handleSaveMenubarConfig
@@ -2533,6 +3566,7 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/config/menubar:
     get:
       summary: s.handleGetMenubarConfig
       tags:
@@ -2548,7 +3582,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/config/models:
     get:
       summary: s.handleGetModelsConfig
@@ -2565,6 +3598,7 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/config/models:
     post:
       summary: s.handleSaveModelsConfig
       tags:
@@ -2580,7 +3614,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/config/normalize:
     post:
       summary: s.handleNormalizeConfig
@@ -2597,7 +3630,70 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/config/orchestrator:
+    put:
+      summary: s.handlePutOrchestratorConfig
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/config/orchestrator:
+    get:
+      summary: s.handleGetOrchestratorConfig
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/config/ui-state:
+    get:
+      summary: s.handleGetUIState
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/config/ui-state:
+    put:
+      summary: s.handleSaveUIState
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/daemon/restart:
     post:
       summary: s.handleDaemonRestart
@@ -2614,7 +3710,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/daemon/start:
     post:
       summary: s.handleDaemonStart
@@ -2631,7 +3726,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/daemon/status:
     get:
       summary: s.handleDaemonStatus
@@ -2642,17 +3736,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DaemonStatus'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/daemon/stop:
     post:
       summary: s.handleDaemonStop
@@ -2669,7 +3758,150 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/dispatch:
+    post:
+      summary: s.handleDispatchSubmit
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/dispatch/{id}/results:
+    get:
+      summary: s.handleDispatchResults
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/dispatch/{id}/status:
+    get:
+      summary: s.handleDispatchStatus
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/eval/runs:
+    get:
+      summary: h.handleList
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/eval/runs:
+    post:
+      summary: h.handleRun
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/eval/runs/:
+    get:
+      summary: h.handleGet
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/executions:
+    get:
+      summary: s.handleExecutionRuns
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/executions/histogram:
+    get:
+      summary: s.handleExecutionHistogram
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/filesystem/browse:
+    get:
+      summary: s.handleFilesystemBrowse
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/health:
     get:
       summary: s.handleHealth
@@ -2686,11 +3918,9 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
-  /api/v1/mcp/servers:
+  /api/v1/instructions:
     get:
-      summary: s.handleMCPServersList
-      description: List all configured MCP client servers with their runtime state and stats.
+      summary: h.handleList
       tags:
         - v1
       security:
@@ -2698,56 +3928,268 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MCPServersListResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-        '503':
-          description: Service unavailable (mcp service not wired)
-
-  /api/v1/mcp/servers/{name}/enabled:
-    put:
-      summary: s.handleMCPServerSetEnabled
-      description: Toggle a configured MCP client server's enabled flag. Persists atomically to mcp_servers.json5 and triggers Manager.Reload.
+  /api/v1/instructions:
+    post:
+      summary: h.handleCreate
       tags:
         - v1
       security:
         - ApiKeyAuth: []
-      parameters:
-        - name: name
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The MCP server name (the `name` field in mcp_servers.json5).
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MCPSetEnabledRequest'
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MCPServerStatusEntry'
         '400':
-          description: Bad request (missing name or malformed body)
+          description: Bad request
         '401':
           description: Unauthorized
         '500':
-          description: Internal server error (persist or reload failure)
-        '503':
-          description: Service unavailable (mcp service not wired)
-
+          description: Internal server error
+  /api/v1/instructions/:
+    delete:
+      summary: h.handleDeleteByID
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/instructions/:
+    put:
+      summary: h.handleUpdateByID
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/instructions/:
+    get:
+      summary: h.handleGetByID
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/instructions/preview:
+    post:
+      summary: h.handlePreview
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/intake/status:
+    get:
+      summary: s.handleIntakeStatus
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/mcp/servers:
+    get:
+      summary: s.handleMCPServersList
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/mcp/servers/{name}/enabled:
+    put:
+      summary: s.handleMCPServerSetEnabled
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/memory/auto-claims:
+    get:
+      summary: s.handleEpistemicListAutoClaims
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/memory/auto-claims/purge:
+    post:
+      summary: s.handleEpistemicPurgeAutoClaims
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/memory/canonical:
+    get:
+      summary: s.handleEpistemicFindCanonical
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/memory/claims:
+    post:
+      summary: s.handleEpistemicRetainClaim
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/memory/claims/{id}/promote:
+    post:
+      summary: s.handleEpistemicPromoteClaim
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/memory/claims/{id}/reject:
+    post:
+      summary: s.handleEpistemicRejectClaim
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/memory/decisions:
+    post:
+      summary: s.handleEpistemicRetainDecision
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/memory/decisions/{id}/review:
+    post:
+      summary: s.handleEpistemicRecordReview
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/memory/export:
     post:
       summary: s.handleMemoryExport
@@ -2764,7 +4206,54 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/memory/facts:
+    get:
+      summary: s.handleMemoryFacts
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/memory/predictions:
+    post:
+      summary: s.handleEpistemicRetainPrediction
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/memory/predictions/{id}/resolve:
+    post:
+      summary: s.handleEpistemicMarkResolved
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/memory/query:
     post:
       summary: s.handleMemoryQuery
@@ -2775,27 +4264,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  memories:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/MemoryResult'
-                  count:
-                    type: integer
-                required:
-                  - memories
-                  - count
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/memory/recent:
     get:
       summary: s.handleMemoryRecent
@@ -2806,27 +4280,44 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  memories:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/MemoryResult'
-                  count:
-                    type: integer
-                required:
-                  - memories
-                  - count
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/memory/review-queue:
+    get:
+      summary: s.handleEpistemicReviewQueue
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/memory/supersede:
+    post:
+      summary: s.handleEpistemicMarkSuperseded
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/memory/vector/search:
     post:
       summary: s.handleMemoryVectorSearch
@@ -2837,24 +4328,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  results:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/VectorSearchResult'
-                required:
-                  - results
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/memory/vector/stats:
     get:
       summary: s.handleMemoryVectorStats
@@ -2865,17 +4344,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VectorStats'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/memory/vector/store:
     post:
       summary: s.handleMemoryVectorStore
@@ -2892,7 +4366,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/memory/vector/{id}:
     delete:
       summary: s.handleMemoryVectorDelete
@@ -2909,7 +4382,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/metrics/firewall:
     get:
       summary: s.handleFirewallStats
@@ -2926,7 +4398,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/metrics/historical:
     get:
       summary: s.handleHistoricalMetrics
@@ -2943,7 +4414,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/metrics/live:
     get:
       summary: s.handleLiveMetrics
@@ -2960,7 +4430,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/metrics/rate-limits:
     get:
       summary: s.handleRateLimitSummary
@@ -2977,7 +4446,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/metrics/reviews:
+    get:
+      summary: s.handleReviewsMetrics
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/metrics/stream:
     get:
       summary: s.handleMetricsStream
@@ -2994,7 +4478,38 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/metrics/toolsets/{hash}:
+    get:
+      summary: s.handleToolsetGet
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/missions:
+    get:
+      summary: s.handleMissionsAll
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/models:
     get:
       summary: s.handleModelsList
@@ -3005,27 +4520,28 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  models:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/ModelInfo'
-                  count:
-                    type: integer
-                required:
-                  - models
-                  - count
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/models/credentials/{provider}:
+    get:
+      summary: s.handleModelsGetCredential
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/models/credentials/{provider}:
     post:
       summary: s.handleModelsSetCredential
@@ -3042,21 +4558,7 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-    get:
-      summary: s.handleModelsGetCredential
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
+  /api/v1/models/credentials/{provider}:
     delete:
       summary: s.handleModelsDeleteCredential
       tags:
@@ -3072,7 +4574,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/models/default:
     get:
       summary: s.handleModelsGetDefault
@@ -3083,16 +4584,13 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ModelInfo'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/models/default:
     post:
       summary: s.handleModelsSetDefault
       tags:
@@ -3108,7 +4606,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/models/providers:
     get:
       summary: s.handleModelsProviders
@@ -3119,27 +4616,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  providers:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/ProviderInfo'
-                  count:
-                    type: integer
-                required:
-                  - providers
-                  - count
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/models/{provider}/{model}:
     delete:
       summary: s.handleModelsRemove
@@ -3156,7 +4638,102 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/notifications/dnd:
+    get:
+      summary: s.handleNotificationsGetDND
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/notifications/dnd:
+    post:
+      summary: s.handleNotificationsSetDND
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/pair/exchange:
+    post:
+      summary: s.pairing.handleExchange
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/pair/status:
+    get:
+      summary: s.pairing.handleStatus
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/pending-changes/{id}/accept:
+    post:
+      summary: s.handleAcceptPendingChange
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/pending-changes/{id}/reject:
+    post:
+      summary: s.handleRejectPendingChange
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/plans:
     post:
       summary: s.handlePlanCreate
@@ -3173,6 +4750,7 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/plans:
     get:
       summary: s.handlePlanList
       tags:
@@ -3188,7 +4766,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/plans/{id}:
     get:
       summary: s.handlePlanGet
@@ -3205,7 +4782,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/plans/{id}/approve:
     post:
       summary: s.handlePlanApprove
@@ -3222,7 +4798,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/plans/{id}/confirm:
     post:
       summary: s.handlePlanConfirm
@@ -3239,7 +4814,38 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/plans/{id}/handoffs:
+    get:
+      summary: s.handlePlanHandoffs
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/plans/{id}/phases:
+    get:
+      summary: s.handlePlanPhases
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/plans/{id}/reject:
     post:
       summary: s.handlePlanReject
@@ -3256,7 +4862,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/plans/{id}/revise:
     post:
       summary: s.handlePlanRevise
@@ -3273,7 +4878,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/projects:
     post:
       summary: s.handleProjectRegister
@@ -3290,6 +4894,7 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/projects:
     get:
       summary: s.handleProjectList
       tags:
@@ -3305,7 +4910,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/projects/detect:
     post:
       summary: s.handleProjectDetect
@@ -3322,7 +4926,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/projects/mkdir:
+    post:
+      summary: s.handleProjectMkdir
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/projects/{id}:
     delete:
       summary: s.handleProjectUnregister
@@ -3339,6 +4958,7 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/projects/{id}:
     get:
       summary: s.handleProjectGet
       tags:
@@ -3354,7 +4974,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/projects/{id}/branches:
     get:
       summary: s.handleProjectBranches
@@ -3371,7 +4990,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/projects/{id}/checkout:
     post:
       summary: s.handleProjectCheckout
@@ -3388,7 +5006,54 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/projects/{id}/missions:
+    get:
+      summary: s.handleProjectMissions
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/projects/{id}/rebind:
+    post:
+      summary: s.handleProjectRebind
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/projects/{id}/rename:
+    post:
+      summary: s.handleProjectRename
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/projects/{id}/status:
     get:
       summary: s.handleProjectStatus
@@ -3405,7 +5070,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/projects/{id}/sync:
     post:
       summary: s.handleProjectSync
@@ -3422,7 +5086,86 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/prompts:
+    get:
+      summary: s.handlePromptsList
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/prompts/validate:
+    post:
+      summary: s.handlePromptsValidate
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/prompts/{path}:
+    delete:
+      summary: s.handlePromptsDelete
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/prompts/{path}:
+    put:
+      summary: s.handlePromptsPut
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/prompts/{path}:
+    get:
+      summary: s.handlePromptsGet
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/queue/followup:
     post:
       summary: s.handleQueueFollowUpRoute
@@ -3439,7 +5182,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/queue/jobs:
+    get:
+      summary: s.handleQueueList
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/queue/jobs:
     post:
       summary: s.handleQueueEnqueue
@@ -3456,22 +5214,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-    get:
-      summary: s.handleQueueList
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
   /api/v1/queue/jobs/{id}:
     get:
       summary: s.handleQueueGet
@@ -3488,7 +5230,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/queue/jobs/{id}/claim:
     post:
       summary: s.handleQueueClaim
@@ -3505,7 +5246,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/queue/jobs/{id}/complete:
     post:
       summary: s.handleQueueComplete
@@ -3522,7 +5262,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/queue/jobs/{id}/fail:
     post:
       summary: s.handleQueueFail
@@ -3539,7 +5278,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/queue/jobs/{id}/retry:
     post:
       summary: s.handleQueueRetry
@@ -3556,7 +5294,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/queue/stats:
     get:
       summary: s.handleQueueStats
@@ -3567,17 +5304,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/QueueStatusResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/queue/status/{id}:
     get:
       summary: s.handleQueueStatusRoute
@@ -3588,17 +5320,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/QueueStatusResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/queue/steer:
     post:
       summary: s.handleQueueSteerRoute
@@ -3615,7 +5342,134 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/reasoning/agents:
+    get:
+      summary: s.handleReasoningListAgents
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/reasoning/budgets:
+    get:
+      summary: s.handleReasoningGetBudgets
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/reasoning/budgets:
+    post:
+      summary: s.handleReasoningSetBudgets
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/reasoning/tiers:
+    get:
+      summary: s.handleReasoningListTiers
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/reflection/proposals:
+    get:
+      summary: s.handleReflectionList
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/reflection/proposals/{id}/apply:
+    post:
+      summary: s.handleReflectionApply
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/reflection/proposals/{id}/skip:
+    post:
+      summary: s.handleReflectionSkip
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/reflection/remember:
+    post:
+      summary: s.handleReflectionRemember
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/runtime/restart/{provider}:
     post:
       summary: s.handleRuntimeRestart
@@ -3632,7 +5486,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/runtime/start/{provider}:
     post:
       summary: s.handleRuntimeStart
@@ -3649,7 +5502,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/runtime/status:
     get:
       summary: s.handleRuntimeStatus
@@ -3660,17 +5512,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RuntimeStatusResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/runtime/status/{provider}:
     get:
       summary: s.handleRuntimeStatusProvider
@@ -3681,17 +5528,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RuntimeStatusResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/runtime/stop/{provider}:
     post:
       summary: s.handleRuntimeStop
@@ -3708,7 +5550,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/scheduler/jobs:
+    get:
+      summary: s.handleSchedulerListJobs
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/scheduler/jobs:
     post:
       summary: s.handleSchedulerAddJob
@@ -3725,8 +5582,9 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/scheduler/jobs/{id}:
     get:
-      summary: s.handleSchedulerListJobs
+      summary: s.handleSchedulerGetJob
       tags:
         - v1
       security:
@@ -3740,7 +5598,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/scheduler/jobs/{id}:
+    get:
+      summary: s.handleSchedulerGetJob
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/scheduler/jobs/{id}:
     delete:
       summary: s.handleSchedulerRemoveJob
@@ -3757,7 +5630,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/scheduler/jobs/{id}/enable:
     post:
       summary: s.handleSchedulerEnableJob
@@ -3774,7 +5646,38 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/scheduler/jobs/{id}/history:
+    get:
+      summary: s.handleSchedulerJobHistory
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/scheduler/jobs/{id}/history:
+    get:
+      summary: s.handleSchedulerJobHistory
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/scheduler/jobs/{id}/pause:
     post:
       summary: s.handleSchedulerPauseJob
@@ -3791,7 +5694,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/scheduler/jobs/{id}/resume:
     post:
       summary: s.handleSchedulerResumeJob
@@ -3808,7 +5710,38 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/scheduler/jobs/{id}/run:
+    post:
+      summary: s.handleSchedulerRunJob
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/scheduler/jobs/{id}/run:
+    post:
+      summary: s.handleSchedulerRunJob
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/search:
     post:
       summary: s.handleSearch
@@ -3819,27 +5752,28 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  results:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/SearchResult'
-                  count:
-                    type: integer
-                required:
-                  - results
-                  - count
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/search/semantic:
+    post:
+      summary: s.handleSearchSemantic
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/security/check:
     post:
       summary: s.handleSecurityCheck
@@ -3850,17 +5784,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CheckResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/selfimprove/analyze:
     post:
       summary: s.handleSelfImproveAnalyze
@@ -3877,7 +5806,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/selfimprove/apply:
     post:
       summary: s.handleSelfImproveApply
@@ -3894,7 +5822,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/selfimprove/generate:
     post:
       summary: s.handleSelfImproveGenerate
@@ -3911,7 +5838,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/selfimprove/reject:
     post:
       summary: s.handleSelfImproveReject
@@ -3928,7 +5854,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/selfimprove/status:
     get:
       summary: s.handleSelfImproveStatus
@@ -3945,7 +5870,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/selfimprove/trigger:
     post:
       summary: s.handleSelfImproveTrigger
@@ -3962,7 +5886,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/selfimprove/validate:
     post:
       summary: s.handleSelfImproveValidate
@@ -3979,7 +5902,118 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/session-collections:
+    get:
+      summary: s.handleSessionCollectionList
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/session-collections:
+    post:
+      summary: s.handleSessionCollectionCreate
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/session-collections/{id}:
+    patch:
+      summary: s.handleSessionCollectionUpdate
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/session-collections/{id}:
+    get:
+      summary: s.handleSessionCollectionGet
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/session-collections/{id}:
+    delete:
+      summary: s.handleSessionCollectionDelete
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/session-collections/{id}/members:
+    post:
+      summary: s.handleSessionCollectionAddMember
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/session-collections/{id}/members/{session_id}:
+    delete:
+      summary: s.handleSessionCollectionRemoveMember
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/sessions:
     post:
       summary: s.handleSessionCreate
@@ -3996,6 +6030,7 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/sessions:
     get:
       summary: s.handleSessionList
       tags:
@@ -4011,7 +6046,54 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/sessions/designated:
+    get:
+      summary: s.handleSessionsDesignated
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/sessions/designated/{id}:
+    put:
+      summary: s.handleSessionDesignatedAcknowledge
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/sessions/most-recent:
+    get:
+      summary: s.handleSessionMostRecent
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/sessions/{id}:
     get:
       summary: s.handleSessionGet
@@ -4028,6 +6110,7 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/sessions/{id}:
     delete:
       summary: s.handleSessionDelete
       tags:
@@ -4043,7 +6126,38 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/sessions/{id}:
+    patch:
+      summary: s.handleSessionArchive
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/sessions/{id}/acknowledge:
+    post:
+      summary: s.handleSessionAcknowledge
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/sessions/{id}/attach:
     post:
       summary: s.handleSessionAttach
@@ -4060,7 +6174,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/sessions/{id}/branch:
     post:
       summary: s.handleSessionBranch
@@ -4077,7 +6190,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/sessions/{id}/branches:
     get:
       summary: s.handleSessionBranches
@@ -4094,7 +6206,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/sessions/{id}/budget:
+    get:
+      summary: s.handleGetBudgetStatus
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/sessions/{id}/compact:
     post:
       summary: s.handleSessionCompact
@@ -4111,7 +6238,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/sessions/{id}/designation:
+    get:
+      summary: s.handleSessionDesignationGet
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/sessions/{id}/detach:
     post:
       summary: s.handleSessionDetach
@@ -4128,7 +6270,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/sessions/{id}/dispatch-trace:
+    get:
+      summary: s.handleSessionTrace
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/sessions/{id}/export:
     get:
       summary: s.handleSessionExport
@@ -4143,11 +6300,8 @@ paths:
           description: Bad request
         '401':
           description: Unauthorized
-        '404':
-          description: Session not found
         '500':
           description: Internal server error
-
   /api/v1/sessions/{id}/fork:
     post:
       summary: s.handleSessionFork
@@ -4164,7 +6318,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/sessions/{id}/lineage:
+    get:
+      summary: s.handleSessionLineage
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/sessions/{id}/messages:
     get:
       summary: s.handleSessionMessages
@@ -4181,7 +6350,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/sessions/{id}/plans:
     get:
       summary: s.handleSessionPlans
@@ -4198,7 +6366,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/sessions/{id}/resume:
     post:
       summary: s.handleSessionResume
@@ -4215,7 +6382,38 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/sessions/{id}/state:
+    get:
+      summary: s.handleGetAgentState
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/sessions/{id}/trace:
+    get:
+      summary: s.handleSessionTrace
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/sessions/{id}/tree:
     get:
       summary: s.handleSessionTree
@@ -4232,7 +6430,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/sessions/{sid}/pending-changes:
+    get:
+      summary: s.handleListPendingChanges
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/skills:
     get:
       summary: s.handleSkillsList
@@ -4243,27 +6456,44 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  skills:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/SkillInfo'
-                  count:
-                    type: integer
-                required:
-                  - skills
-                  - count
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/skills/evolve:
+    post:
+      summary: s.handleSkillsEvolve
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/skills/stats:
+    get:
+      summary: s.handleSkillsStats
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/skills/{slug}:
     get:
       summary: s.handleSkillsGet
@@ -4274,17 +6504,28 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SkillInfo'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/skills/{slug}/archive:
+    post:
+      summary: s.handleSkillsArchive
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/skills/{slug}/execute:
     post:
       summary: s.handleSkillsExecute
@@ -4295,17 +6536,44 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ExecuteResult'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/skills/{slug}/history:
+    get:
+      summary: s.handleSkillsHistory
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/skills/{slug}/restore:
+    post:
+      summary: s.handleSkillsRestore
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/skills/{slug}/ui:
     get:
       summary: s.handleSkillUI
@@ -4316,17 +6584,28 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SkillUIDescriptor'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/slack/interactions:
+    post:
+      summary: s.slackInteractions.ServeHTTP
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/tasks:
     post:
       summary: s.handleTaskCreate
@@ -4343,6 +6622,7 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/tasks:
     get:
       summary: s.handleTaskList
       tags:
@@ -4358,7 +6638,38 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/tasks/steps/{step_id}/tool-calls:
+    get:
+      summary: s.handleStepToolCalls
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/tasks/{id}:
+    put:
+      summary: s.handleTaskUpdate
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/tasks/{id}:
     get:
       summary: s.handleTaskGet
@@ -4375,21 +6686,7 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-    put:
-      summary: s.handleTaskUpdate
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
+  /api/v1/tasks/{id}:
     delete:
       summary: s.handleTaskDelete
       tags:
@@ -4405,7 +6702,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/tasks/{id}/approve:
+    post:
+      summary: s.handleTaskApprove
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/tasks/{id}/cancel:
     post:
       summary: s.handleTaskCancel
@@ -4422,7 +6734,70 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/tasks/{id}/draft:
+    get:
+      summary: s.handleTaskDraft
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/tasks/{id}/link-session:
+    post:
+      summary: s.handleTaskLinkSession
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/tasks/{id}/reject:
+    post:
+      summary: s.handleTaskReject
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/tasks/{id}/seal:
+    post:
+      summary: s.handleTaskSeal
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/tasks/{id}/steps:
     get:
       summary: s.handleTaskSteps
@@ -4439,7 +6814,86 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/tasks/{id}/unlink-session:
+    post:
+      summary: s.handleTaskUnlinkSession
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/templates:
+    get:
+      summary: s.handleTemplatesList
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/templates/{name}:
+    get:
+      summary: s.handleTemplatesGet
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/templates/{name}:
+    delete:
+      summary: s.handleTemplatesClear
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/templates/{name}/invoke:
+    post:
+      summary: s.handleTemplatesInvoke
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/terminal/clear:
     post:
       summary: s.handleTerminalClear
@@ -4456,7 +6910,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/terminal/exec:
     post:
       summary: s.handleTerminalExec
@@ -4467,19 +6920,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ExecuteResult'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
-        '403':
-          description: Command blocked by a security guard before execution
         '500':
           description: Internal server error
-
   /api/v1/terminal/history:
     get:
       summary: s.handleTerminalHistory
@@ -4490,27 +6936,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  history:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/CommandHistory'
-                  count:
-                    type: integer
-                required:
-                  - history
-                  - count
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/terminal/sessions:
     get:
       summary: s.handleTerminalSessions
@@ -4521,19 +6952,140 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/TerminalSession'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/themes:
+    post:
+      summary: s.handleThemesPost
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/themes:
+    get:
+      summary: s.handleThemesGet
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/uploads:
+    post:
+      summary: s.handleUploadCreate
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/uploads/{id}:
+    get:
+      summary: s.handleUploadGet
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/uploads/{id}:
+    delete:
+      summary: s.handleUploadDelete
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/uploads/{id}/metadata:
+    get:
+      summary: s.handleUploadMetadata
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/usage/rollup:
+    get:
+      summary: s.handleUsageRollup
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/usage/session/{id}:
+    get:
+      summary: s.handleUsageSession
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/workers:
     post:
       summary: s.handleWorkerAdd
@@ -4550,7 +7102,22 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
+  /api/v1/workers:
+    get:
+      summary: s.handleWorkerList
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/workers/scale:
     post:
       summary: s.handleWorkerScale
@@ -4567,7 +7134,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/workers/stats:
     get:
       summary: s.handleWorkerStats
@@ -4578,17 +7144,12 @@ paths:
       responses:
         '200':
           description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WorkerStatsResponse'
         '400':
           description: Bad request
         '401':
           description: Unauthorized
         '500':
           description: Internal server error
-
   /api/v1/workers/{id}:
     delete:
       summary: s.handleWorkerRemove
@@ -4605,399 +7166,6 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
-  /api/v1/agents:
-    get:
-      summary: List all AI employees
-      operationId: listAgents
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-    post:
-      summary: Create a new AI employee
-      operationId: createAgent
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
-  /api/v1/agents/migrate:
-    post:
-      summary: Scan legacy bot definitions and propose constitutions
-      operationId: migrateAgents
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
-  /api/v1/agents/{id}:
-    get:
-      summary: Get a single AI employee by ID
-      operationId: getAgent
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-    patch:
-      summary: Update an existing AI employee
-      operationId: updateAgent
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-    delete:
-      summary: Delete an AI employee
-      operationId: deleteAgent
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
-  /api/v1/agents/{id}/trigger:
-    post:
-      summary: Trigger a single invocation of an employee
-      operationId: triggerAgent
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
-  /api/v1/agents/{id}/pause:
-    post:
-      summary: Pause an employee
-      operationId: pauseAgent
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
-  /api/v1/agents/{id}/resume:
-    post:
-      summary: Resume a paused employee
-      operationId: resumeAgent
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
-  /api/v1/agents/{id}/constitution:
-    get:
-      summary: Get an employee's constitution
-      operationId: getAgentConstitution
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-    patch:
-      summary: Amend an employee's constitution
-      operationId: amendAgentConstitution
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
-  /api/v1/agents/{id}/goals:
-    get:
-      summary: List goals for an employee
-      operationId: listAgentGoals
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
-  /api/v1/agents/{id}/goals/{gid}:
-    get:
-      summary: Get a specific goal for an employee
-      operationId: getAgentGoal
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-        - name: gid
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The goal ID.
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
-  /api/v1/agents/{id}/audit:
-    get:
-      summary: List recent audit findings for an employee
-      operationId: listAgentAudit
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-        - name: since
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Duration filter (e.g. "24h", "7d").
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
-  /api/v1/agents/{id}/audit/{fid}/resolve:
-    post:
-      summary: Resolve an audit finding
-      operationId: resolveAgentFinding
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The employee ID.
-        - name: fid
-          in: path
-          required: true
-          schema:
-            type: string
-          description: The finding ID.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                resolution:
-                  type: string
-                  description: Resolution type (e.g. "false_positive", "acknowledged", "fixed").
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-
   /health:
     get:
       summary: s.handleHealth
@@ -5014,22 +7182,19 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
-
-  /ws:
-    get:
-      summary: WebSocket connection for real-time updates
-      description: |
-        Establishes a WebSocket connection for receiving real-time agent progress events.
-        Clients can subscribe to specific sessions via subscribe messages.
-      operationId: getWebSocket
+  /kanban/pair/exchange:
+    post:
+      summary: s.kanbanPairing.ServeHTTP
       tags:
-        - WebSocket
-      parameters:
-        - name: session_id
-          in: query
-          schema:
-            type: string
-          description: Optional session ID to filter events
+        - kanban
+      security:
+        - ApiKeyAuth: []
       responses:
-        '101':
-          description: Switching Protocols - WebSocket established
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
