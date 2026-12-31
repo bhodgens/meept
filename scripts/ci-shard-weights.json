@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "source": "GitHub Actions 2026-12-27..29 @ 6e4853d32, -p 2 per-package seconds (median); heuristic only",
+  "default": 1.0,
+  "weights": {
+    "github.com/bhodgens/meept/e2e/harness": 212,
+    "github.com/bhodgens/meept/e2e/suites/sovereign-parity": 201,
+    "github.com/bhodgens/meept/e2e/suites/session-affinity": 191,
+    "github.com/bhodgens/meept/e2e/suites/approval-wait": 143,
+    "github.com/bhodgens/meept/e2e/suites/delegate-seam": 135,
+    "github.com/bhodgens/meept/e2e/suites/turn-journal": 129,
+    "github.com/bhodgens/meept/e2e/suites/voice-omni": 128,
+    "github.com/bhodgens/meept/internal/daemon": 117,
+    "github.com/bhodgens/meept/internal/voicechild": 117,
+    "github.com/bhodgens/meept/internal/agent": 107,
+    "github.com/bhodgens/meept/internal/comm/http": 99,
+    "github.com/bhodgens/meept/internal/voice": 95,
+    "github.com/bhodgens/meept/internal/llm": 85
+  }
+}
