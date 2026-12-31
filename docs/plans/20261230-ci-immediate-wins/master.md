@@ -800,3 +800,20 @@ Dependency spine: #556/#557/#558 (Phase 0 gates, parallel) ->
   source at run time - it is now the co-critical path with e2e; a prebuilt
   binary or cached install is the next wall lever). go-test, go-test-race,
   misc-gates, deadcode, python/utf8 audit all green.
+- #569 + #577 fix wave (commits 2365d99ee, 969690a04, bf860e3d5, 800857750,
+  dc4bb3c69, 6597008d3):
+  - voice-omni: qwen adapter retained never-latched turn event streams
+    (production fix) + fake scripts registered before the call opens
+    (test sync); new pin qwen_events_latch_test.go.
+  - turn-journal: rehydrateTurnJournal no longer resets a job claimed by THIS
+    boot (production fix; stale pre-boot claim still resets); new unit pins.
+  - tui-flows: harness sandbox dir fixed-width suffix removes path-length
+    nondeterminism in the TUI clipped chip; harness selftest pin.
+  - plan-lifecycle: waitForPlanFile waits for a complete plan (non-empty
+    plan_id) instead of returning the O_EXCL placeholder.
+  - internal/cluster: semaphore test measures true in-flight sends (listener
+    drives teardown, per-round peak reset); production semaphore unchanged.
+  Local verification: voicechild tests ok, internal/daemon journal pins ok,
+    voice-omni suite ok (173s), tui-flows TestDeterministicRepeat count=3 ok,
+    plan-lifecycle count=5 ok, turn-journal count=3 ok, cluster
+    TestGossipTransport count=5 ok, gofmt clean.
