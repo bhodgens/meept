@@ -21,6 +21,7 @@ type userModelsDoc struct {
 }
 
 type userProviderDoc struct {
+	API     string `json:"api"`
 	Options struct {
 		BaseURL string `json:"baseURL"`
 	} `json:"options"`
@@ -52,6 +53,18 @@ func readUserModelsDoc(env Env) (userModelsDoc, bool, error) {
 		return doc, true, fmt.Errorf("setup: decode models config %s: %w", path, err)
 	}
 	return doc, true, nil
+}
+
+// providerAPIForTransport maps the normalized manual transport choice to the
+// models.json5 provider api value: "openai" for openai-compatible endpoints,
+// "anthropic_messages" for Anthropic Messages endpoints.
+func providerAPIForTransport(api string) string {
+	switch strings.ToLower(strings.TrimSpace(api)) {
+	case "anthropic", "anthropic_messages":
+		return "anthropic_messages"
+	default:
+		return "openai"
+	}
 }
 
 // providerForSource returns the built-in provider id for a non-cloud model
@@ -138,6 +151,7 @@ func normalizeOptions(opts Options) (Options, error) {
 		return out, fmt.Errorf("setup: invalid model_source %q", out.ModelSource)
 	}
 	out.BaseURL = strings.TrimSpace(out.BaseURL)
+	api := strings.ToLower(strings.TrimSpace(out.API))
 	if out.ModelSource == ModelSourceManual {
 		if out.BaseURL == "" {
 			return out, fmt.Errorf("setup: base_url is required for manual model source")
@@ -152,6 +166,21 @@ func normalizeOptions(opts Options) (Options, error) {
 		if parsed.Host == "" {
 			return out, fmt.Errorf("setup: base_url %q must include a host", out.BaseURL)
 		}
+		switch api {
+		case "":
+			api = "openai"
+		case "openai":
+		case "anthropic", "anthropic_messages":
+			api = "anthropic"
+		default:
+			return out, fmt.Errorf("setup: invalid api %q for manual model source (want openai or anthropic)", out.API)
+		}
+		out.API = api
+	} else {
+		if api != "" {
+			return out, fmt.Errorf("setup: api %q is only valid for manual model source", out.API)
+		}
+		out.API = ""
 	}
 	out.ModelID = strings.TrimSpace(out.ModelID)
 	if out.ModelID == "" {
@@ -237,12 +266,22 @@ func BuildPlan(ctx context.Context, env Env, opts Options) (*Plan, error) {
 			New:  modelName,
 		})
 	}
-	if norm.ModelSource == ModelSourceManual && providerDoc.Options.BaseURL != norm.BaseURL {
-		configChanges = append(configChanges, Change{
-			Path: "models.json5:providers." + provider + ".options.baseURL",
-			Old:  providerDoc.Options.BaseURL,
-			New:  norm.BaseURL,
-		})
+	if norm.ModelSource == ModelSourceManual {
+		if providerDoc.Options.BaseURL != norm.BaseURL {
+			configChanges = append(configChanges, Change{
+				Path: "models.json5:providers." + provider + ".options.baseURL",
+				Old:  providerDoc.Options.BaseURL,
+				New:  norm.BaseURL,
+			})
+		}
+		apiValue := providerAPIForTransport(norm.API)
+		if !hasProvider || providerDoc.API != apiValue {
+			configChanges = append(configChanges, Change{
+				Path: "models.json5:providers." + provider + ".api",
+				Old:  providerDoc.API,
+				New:  apiValue,
+			})
+		}
 	}
 	configAction := ActionNoop
 	if len(configChanges) > 0 {

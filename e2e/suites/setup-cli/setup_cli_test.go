@@ -468,3 +468,92 @@ func contains(list []string, want string) bool {
 	}
 	return false
 }
+
+// TestSetupManualAnthropicTransport pins the --api manual transport flag:
+// `meept setup --model-source manual --api anthropic` writes provider api
+// "anthropic_messages" in models.json5, and --api with a non-manual source or
+// an invalid value is rejected.
+func TestSetupManualAnthropicTransport(t *testing.T) {
+	sb := newSandbox(t)
+
+	run := runMeept(t, sb, nil,
+		"setup", "--non-interactive", "--role", "local",
+		"--model-source", "manual",
+		"--base-url", "http://127.0.0.1:1/v1",
+		"--model", "manual/example-model",
+		"--api", "anthropic",
+		"--json")
+	if run.exit != 0 {
+		t.Fatalf("meept setup manual --api anthropic: exit = %d, want 0\nstdout:\n%s\nstderr:\n%s",
+			run.exit, run.stdout, run.stderr)
+	}
+	out := parseSetupJSON(t, run)
+	if !out.OK {
+		t.Fatalf("setup manual --api anthropic --json: ok = false, want true\nstdout:\n%s\nstderr:\n%s",
+			run.stdout, run.stderr)
+	}
+
+	var models modelsConfig
+	readJSON5File(t, filepath.Join(sb.meeptHome, "models.json5"), &models)
+	provider, ok := manualProviderField(t, models.Providers["manual"])
+	if !ok {
+		t.Fatalf("models.json5 has no providers.manual; providers = %v", sortedKeys(models.Providers))
+	}
+	if provider.API != "anthropic_messages" {
+		t.Fatalf("providers.manual.api = %q, want anthropic_messages", provider.API)
+	}
+	if provider.Options.BaseURL != "http://127.0.0.1:1/v1" {
+		t.Fatalf("providers.manual.options.baseURL = %q, want http://127.0.0.1:1/v1", provider.Options.BaseURL)
+	}
+
+	nonManual := runMeept(t, sb, localSetupEnv(),
+		"setup", "--non-interactive", "--role", "local",
+		"--model-source", "cloud", "--provider", "fake",
+		"--provider-env", "FAKE_KEY", "--api", "anthropic", "--json")
+	if nonManual.exit == 0 {
+		t.Fatalf("meept setup --model-source cloud --api anthropic: exit = 0, want non-zero\nstdout:\n%s\nstderr:\n%s",
+			nonManual.stdout, nonManual.stderr)
+	}
+	if !strings.Contains(nonManual.stderr, "--api") {
+		t.Fatalf("setup --api with non-manual source stderr = %q, want it to name --api", nonManual.stderr)
+	}
+
+	invalid := runMeept(t, sb, nil,
+		"setup", "--non-interactive", "--role", "local",
+		"--model-source", "manual",
+		"--base-url", "http://127.0.0.1:1/v1",
+		"--model", "manual/example-model",
+		"--api", "soap",
+		"--json")
+	if invalid.exit == 0 {
+		t.Fatalf("meept setup manual --api soap: exit = 0, want non-zero\nstdout:\n%s\nstderr:\n%s",
+			invalid.stdout, invalid.stderr)
+	}
+	if !strings.Contains(invalid.stderr, "api") {
+		t.Fatalf("setup --api soap stderr = %q, want it to name api", invalid.stderr)
+	}
+}
+
+type manualProviderConfig struct {
+	API     string `json:"api"`
+	Options struct {
+		BaseURL string `json:"baseURL"`
+		NoAuth  bool   `json:"noAuth"`
+		APIKey  string `json:"apiKey"`
+	} `json:"options"`
+	Models map[string]struct {
+		Name string `json:"name"`
+	} `json:"models"`
+}
+
+func manualProviderField(t *testing.T, raw json.RawMessage) (manualProviderConfig, bool) {
+	t.Helper()
+	if len(raw) == 0 {
+		return manualProviderConfig{}, false
+	}
+	var p manualProviderConfig
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatalf("decode providers.manual: %v", err)
+	}
+	return p, true
+}

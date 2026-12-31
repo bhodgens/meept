@@ -27,10 +27,12 @@ section of `$MEEPT_HOME/models.json5`.
 ### Functional
 
 1. **Model Source Catalog**: display local-llama, local-mlx, manual (any
-   OpenAI-compatible endpoint: base URL + model id, optional API key), and
-   cloud sources with size and recommended flags (from `setup.Catalog()`)
+   OpenAI-compatible or Anthropic Messages-compatible endpoint: base URL +
+   model id + transport `openai` default or `anthropic`, optional API key),
+   and cloud sources with size and recommended flags (from `setup.Catalog()`)
 2. **Provider Selection**: cloud providers with auth kind and env var; manual
-   endpoints take a base URL and model id with an optional API key
+   endpoints take a base URL, model id, transport choice, and an optional API
+   key; `api: "anthropic"` writes provider `api: "anthropic_messages"`
 3. **Interactive Wizard**: bubbletea screens for role, model source, endpoint
    (manual), provider, credential (masked), exposure (including hosted.meept.dev),
    service, plan summary, apply, and verify

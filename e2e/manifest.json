@@ -2309,7 +2309,10 @@
         "setup-engine-01 BuildPlan is pure and redacted: a cloud credential option produces a plan with no planted secret text and no writes under MEEPT_HOME",
         "setup-engine-02 plan IDs are single-use with a 5 minute TTL: replaying a used plan returns the prior result, unknown or expired IDs error",
         "setup-engine-03 Apply is idempotent: a second plan against applied state is all noop steps and succeeds",
-        "setup-engine-04 $MEEPT_HOME/setup.json5 holds version and instance_id (mode 0600) after Apply and Detect reports the same instance id"
+        "setup-engine-04 $MEEPT_HOME/setup.json5 holds version and instance_id (mode 0600) after Apply and Detect reports the same instance id",
+        "setup-engine-05 manual endpoint transport choice: api anthropic validates, plan names the transport, apply writes provider api anthropic_messages + baseURL + noAuth, and switching transports updates api",
+        "setup-engine-06 manual api validation: invalid api and api with a non-manual model source are rejected",
+        "setup-engine-07 chat transport selection: provider api anthropic_messages/anthropic selects the Anthropic client for a non-anthropic-shaped provider while provider-id and baseURL heuristics still work"
       ],
       "note": "C1 engine core + C6 setup state (docs/plans/20261230-setup-onboarding/01-engine/00T-engine-tests.md)."
     },
@@ -2347,7 +2350,9 @@
         "setup-cli-01 non-interactive local setup: exit 0, JSON ok:true, models.json5 has provider fake, setup.json5 has role local + config completed, FAKE_KEY value never echoed",
         "setup-cli-02 setup models section: meept setup models --non-interactive --model local-gguf/lfm-8b-gguf --json reports exactly one changed step (the model default) and keeps existing providers",
         "setup-cli-03 hosted prompt: meept setup --role client --cloud-url https://hosted.meept.dev --non-interactive --json writes cloud.url in setup.json5 and names the hosted URL in output",
-        "setup-cli-04 re-run idempotency: a second identical non-interactive setup exits 0 and reports every step noop"
+        "setup-cli-04 re-run idempotency: a second identical non-interactive setup exits 0 and reports every step noop",
+        "setup-cli-05 manual endpoint --api anthropic: writes provider api anthropic_messages in models.json5; --api with a non-manual source or an invalid value is rejected",
+        "setup-cli-06 wizard manual endpoint screen: render mentions openai-compatible (default) and anthropic-compatible transports and selects anthropic when Options.API=anthropic"
       ],
       "note": "C4/03 meept setup CLI non-interactive + sections + hosted prompt + idempotency (docs/plans/20261230-setup-onboarding/03-cli-wizard/00T-cli-tests.md)."
     }
@@ -9151,6 +9156,36 @@
       ]
     },
     {
+      "id": "setup-engine-05",
+      "suite": "setup-engine",
+      "diff": "M",
+      "title": "manual endpoint transport choice: api anthropic validates, plan names the transport, apply writes provider api anthropic_messages + baseURL + noAuth, and switching transports updates api",
+      "paths": [
+        "internal/setup/",
+        "e2e/suites/setup-engine"
+      ]
+    },
+    {
+      "id": "setup-engine-06",
+      "suite": "setup-engine",
+      "diff": "S",
+      "title": "manual api validation: invalid api and api with a non-manual model source are rejected",
+      "paths": [
+        "internal/setup/",
+        "e2e/suites/setup-engine"
+      ]
+    },
+    {
+      "id": "setup-engine-07",
+      "suite": "setup-engine",
+      "diff": "S",
+      "title": "chat transport selection: provider api anthropic_messages/anthropic selects the Anthropic client for a non-anthropic-shaped provider while provider-id and baseURL heuristics still work",
+      "paths": [
+        "internal/llm/provider_manager.go",
+        "e2e/suites/setup-engine"
+      ]
+    },
+    {
       "id": "setup-credentials-01",
       "suite": "setup-credentials",
       "diff": "M",
@@ -9269,6 +9304,27 @@
       "paths": [
         "cmd/meept/",
         "internal/setup/",
+        "e2e/suites/setup-cli"
+      ]
+    },
+    {
+      "id": "setup-cli-05",
+      "suite": "setup-cli",
+      "diff": "M",
+      "title": "manual endpoint --api anthropic: writes provider api anthropic_messages in models.json5; --api with a non-manual source or an invalid value is rejected",
+      "paths": [
+        "cmd/meept/",
+        "internal/setup/",
+        "e2e/suites/setup-cli"
+      ]
+    },
+    {
+      "id": "setup-cli-06",
+      "suite": "setup-cli",
+      "diff": "S",
+      "title": "wizard manual endpoint screen: render mentions openai-compatible (default) and anthropic-compatible transports and selects anthropic when Options.API=anthropic",
+      "paths": [
+        "internal/setup/wizard/",
         "e2e/suites/setup-cli"
       ]
     }

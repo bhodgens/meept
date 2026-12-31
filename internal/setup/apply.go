@@ -206,6 +206,7 @@ func applyConfig(env Env, opts Options) error {
 	envVar := ""
 	noAuth := false
 	if opts.ModelSource == ModelSourceManual {
+		api = providerAPIForTransport(opts.API)
 		baseURL = opts.BaseURL
 		hasCredential := false
 		store, err := env.CredentialStore()
@@ -256,6 +257,11 @@ func applyConfig(env Env, opts Options) error {
 			})
 		default:
 			if opts.ModelSource == ModelSourceManual {
+				ops = append(ops, map[string]any{
+					"op":    "add",
+					"path":  providerPath + "/api",
+					"value": api,
+				})
 				optionsPath := providerPath + "/options"
 				if v.Find(optionsPath) == nil {
 					ops = append(ops, map[string]any{

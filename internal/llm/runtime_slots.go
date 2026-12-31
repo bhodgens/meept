@@ -275,9 +275,10 @@ func (m *RuntimeManager) rewindWarm(ctx context.Context, endpointKey string, mes
 	}
 	modelID := m.endpointModelID(endpointKey)
 	mcfg := &ModelConfig{
-		BaseURL:    base + "/v1",
-		ModelID:    modelID,
-		ProviderID: "kv-rewind",
+		ProviderAPI: "openai",
+		BaseURL:     base + "/v1",
+		ModelID:     modelID,
+		ProviderID:  "kv-rewind",
 	}
 	c := NewClient(mcfg)
 	c.logger = m.logger

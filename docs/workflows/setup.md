@@ -37,12 +37,24 @@ from the process environment at call time); hermetic tests inject fakes.
   comment- and `${VAR}`-preserving, mode 0600). Credentials go only into the
   credential store (`$MEEPT_HOME/credentials.json`).
 - `model_source` is `local-llama | local-mlx | manual | cloud`. A `manual`
-  source accepts any OpenAI-compatible HTTP endpoint: it requires
-  `model_id` and `base_url` (`http` or `https` with a host). Applying it
-  writes the provider entry with `api: "openai"`, `options.baseURL`, and
-  either `options.apiKey: "${VAR}"` (when a credential is available from the
-  credential store or env var) or `options.noAuth: true` when no credential
-  is configured. The config step's changes include the base URL.
+  source accepts any HTTP endpoint: it requires `model_id` and `base_url`
+  (`http` or `https` with a host), and takes a transport choice `api`:
+  `openai` (default, OpenAI-compatible) or `anthropic`
+  (Anthropic Messages compatible; `anthropic_messages` is accepted as an
+  alias and normalized to `anthropic`). An empty `api` defaults to `openai`;
+  any other value is rejected, and a non-empty `api` on a non-manual source
+  is a validation error. Applying writes the provider entry with
+  `api: "openai"` (for `openai`) or `api: "anthropic_messages"` (for
+  `anthropic`), `options.baseURL`, and either `options.apiKey: "${VAR}"`
+  (when a credential is available from the credential store or env var) or
+  `options.noAuth: true` when no credential is configured. The config
+  step's changes include the base URL and transport, and an existing
+  provider whose `api` differs is an `update` step (idempotent `noop` after
+  apply). The written `api` value drives chat client selection:
+  `models.json5` provider `api: "anthropic_messages"` (or `"anthropic"`)
+  selects the Anthropic Messages client even when the provider id and
+  baseURL are not anthropic-shaped (the provider-id and baseURL heuristics
+  remain for older configs).
 - `runtime`, `model`, `service`, and `cloud` steps are planned as `create`
   when their option is set (`InstallRuntime`, `PullModels`,
   `Service.Install`, `Cloud.Join`). Once a step ID is listed in
@@ -372,7 +384,7 @@ tag runs; packaging detail lives in
 sections: (none)=full wizard | status | models | provider | credentials |
           security | service | verify
 flags: --role local|server|client --model-source local-llama|local-mlx|manual|cloud
-       --model <id> --base-url <url> --provider <id> --exposure loopback|lan
+       --model <id> --base-url <url> --api openai|anthropic --provider <id> --exposure loopback|lan
        --service --service-scope user|system --install-runtime --pull-models
        --cloud-url <url> --provider-env <VAR> --non-interactive --yes --json
 ```
@@ -405,7 +417,10 @@ splits the provider prefix; an omitted `--model-source` follows the provider
 source/provider (`lfm-8b-gguf` local, `default` for custom cloud providers).
 A `--model-source manual` run requires an explicit `--base-url <url>` and
 `--model <model-id>`; both are rejected with a clear error when omitted, and
-`--base-url` is written into the provider's `options.baseURL`. `--cloud-url`
+`--base-url` is written into the provider's `options.baseURL`. `--api
+openai|anthropic` selects the manual endpoint transport (default `openai`;
+`--api anthropic` writes provider `api: "anthropic_messages"`). `--api` with
+a non-manual source, or an unknown value, is rejected. `--cloud-url`
 sets `Cloud.Join=true` with that URL
 (`https://hosted.meept.dev` is the default hosted URL) and records
 `cloud.url` in `setup.json5`. `--provider-env VAR` reads the credential VALUE

@@ -3,12 +3,15 @@
 package setupcli
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/bhodgens/meept/internal/setup"
 	"github.com/bhodgens/meept/internal/setup/wizard"
 )
+
+var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 // TestWizardRender pins the wizard render seam without a TTY:
 //   - the exposure screen lists the hosted option "connect to a cloud
@@ -95,5 +98,27 @@ func TestWizardRender(t *testing.T) {
 	}
 	if !strings.Contains(lowerEndpoint, "model id") {
 		t.Fatalf("manual endpoint screen does not mention model id:\n%s", endpoint)
+	}
+	if !strings.Contains(lowerEndpoint, "openai-compatible") {
+		t.Fatalf("manual endpoint screen does not mention the openai-compatible transport:\n%s", endpoint)
+	}
+	if !strings.Contains(lowerEndpoint, "anthropic-compatible") {
+		t.Fatalf("manual endpoint screen does not mention the anthropic-compatible transport:\n%s", endpoint)
+	}
+
+	anthropicEndpoint := wizard.RenderScreenForTest(wizard.RenderState{
+		Screen: wizard.ScreenEndpoint,
+		Options: setup.Options{
+			Role:        setup.RoleLocal,
+			ModelSource: setup.ModelSourceManual,
+			ProviderID:  "manual",
+			API:         "anthropic",
+			BaseURL:     "http://127.0.0.1:8080/v1",
+			ModelID:     "example-model",
+		},
+	})
+	plainAnthropic := ansiEscape.ReplaceAllString(anthropicEndpoint, "")
+	if !strings.Contains(plainAnthropic, "> anthropic-compatible") {
+		t.Fatalf("manual endpoint screen does not select anthropic-compatible when Options.API=anthropic:\n%s", anthropicEndpoint)
 	}
 }

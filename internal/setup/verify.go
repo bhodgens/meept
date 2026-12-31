@@ -146,7 +146,12 @@ func (e *RealEnv) Probe(ctx context.Context, modelRef string) (*Probe, error) {
 	}
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	client := llm.NewClient(mc)
+	var client llm.Chatter
+	if llm.ChatTransportFor(mc) == "anthropic" {
+		client = llm.NewAnthropicClient(mc)
+	} else {
+		client = llm.NewClient(mc)
+	}
 	start := time.Now()
 	resp, err := client.Chat(pctx, []llm.ChatMessage{{
 		Role:    llm.RoleUser,
