@@ -11,14 +11,18 @@ package http
 //
 // The other tests pin the parts the endpoint promises:
 //   - wire shape (id / state / reason / checked_at, state vocabulary),
-//   - honest derivation (every "real signal" path, and the unknown reason),
-//   - the TTL cache (a hit does not re-probe; expiry does),
-//   - single-flight (a concurrent burst costs exactly one pass).
+//   - honest derivation (every "real signal" path, the `unknown` state for
+//     unreadable config and for tools with no probe),
+//   - the TTL cache (a hit does not re-probe; expiry re-probes off-path),
+//   - single-flight (a concurrent burst costs exactly one pass),
+//   - failure containment (a panicking probe cannot wedge the gate; a slow
+//     probe cannot slow a request that has a last-good answer to serve).
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -122,9 +126,9 @@ func TestCapabilitiesShapeAndStateVocabulary(t *testing.T) {
 		}
 		state, _ := row["state"].(string)
 		switch state {
-		case capabilityReady, capabilityNeedsConfig, capabilityOff:
+		case capabilityReady, capabilityNeedsConfig, capabilityOff, capabilityUnknown:
 		default:
-			t.Fatalf("row %v has state %q outside ready|needs_config|off", row, state)
+			t.Fatalf("row %v has state %q outside ready|needs_config|off|unknown", row, state)
 		}
 		at, _ := row["checked_at"].(string)
 		if _, err := time.Parse(time.RFC3339Nano, at); err != nil {
@@ -224,10 +228,10 @@ func TestCapabilityDefaultProbesCoverServedIDs(t *testing.T) {
 	}
 }
 
-// TestCapabilitiesUnknownReasonForUnprobedTools pins the honesty rule: a tool
-// with no probe is served `ready` with an explicit unknown reason, never an
-// invented `needs_config`.
-func TestCapabilitiesUnknownReasonForUnprobedTools(t *testing.T) {
+// TestCapabilitiesUnknownStateForUnprobedTools pins the honesty rule: a tool
+// with no probe is served `unknown` with an explicit reason, never a confident
+// `ready` and never an invented `needs_config`.
+func TestCapabilitiesUnknownStateForUnprobedTools(t *testing.T) {
 	srv := NewServer(ServerConfig{}, nil, nil, nil, nil, nil)
 	srv.capProber = &staticProber{results: map[string]capabilityResult{
 		"memory": {State: capabilityReady, Reason: "memory service available"},
@@ -236,8 +240,8 @@ func TestCapabilitiesUnknownReasonForUnprobedTools(t *testing.T) {
 	rows := curlCapabilities(t, srv)
 	for _, id := range []string{"voice", "metrics", "kanban", "users"} {
 		row := rowFor(t, rows, id)
-		if row["state"] != capabilityReady {
-			t.Errorf("%s with no probe = %v, want %q (never invented)", id, row["state"], capabilityReady)
+		if row["state"] != capabilityUnknown {
+			t.Errorf("%s with no probe = %v, want %q (never ready by omission)", id, row["state"], capabilityUnknown)
 		}
 		if row["reason"] != capabilityUnknownReason {
 			t.Errorf("%s reason = %v, want %q", id, row["reason"], capabilityUnknownReason)
@@ -249,8 +253,8 @@ func TestCapabilitiesUnknownReasonForUnprobedTools(t *testing.T) {
 }
 
 // TestCapabilitiesCacheTTLHitDoesNotReprobe pins the TTL: a second request
-// inside the window is a cache hit (one pass), and a request after expiry
-// re-probes.
+// inside the window is a cache hit (one pass), and the request after expiry
+// serves last-good while ONE background pass refreshes the snapshot.
 func TestCapabilitiesCacheTTLHitDoesNotReprobe(t *testing.T) {
 	srv := NewServer(ServerConfig{}, nil, nil, nil, nil, nil)
 	prober := &staticProber{}
@@ -265,9 +269,250 @@ func TestCapabilitiesCacheTTLHitDoesNotReprobe(t *testing.T) {
 
 	time.Sleep(60 * time.Millisecond)
 	_ = curlCapabilities(t, srv)
-	if got := prober.calls.Load(); got != 2 {
-		t.Fatalf("probe passes after TTL expiry = %d, want 2", got)
+	// The refresh runs in the background now, so wait for it rather than
+	// assuming it finished inside the request.
+	if !waitForCalls(prober, 2, 2*time.Second) {
+		t.Fatalf("probe passes after TTL expiry = %d, want 2 (the stale read must "+
+			"trigger exactly one background pass)", prober.calls.Load())
 	}
+	if got := prober.calls.Load(); got != 2 {
+		t.Fatalf("probe passes after TTL expiry = %d, want 2 (one refresh, not a stampede)", got)
+	}
+}
+
+// TestCapabilitiesCheckedAtTracksThePass pins checked_at honesty: it is the
+// time the PASS ran, so a cached or last-good answer is visibly older than the
+// request that served it (staleness is visible, not disguised as now).
+func TestCapabilitiesCheckedAtTracksThePass(t *testing.T) {
+	srv := NewServer(ServerConfig{}, nil, nil, nil, nil, nil)
+	prober := &staticProber{results: map[string]capabilityResult{
+		"memory": {State: capabilityReady, Reason: "memory service available"},
+	}}
+	srv.capProber = prober
+	srv.capTestTTL = 60 * time.Millisecond
+
+	first := checkedAtOf(t, curlCapabilities(t, srv), "memory")
+	time.Sleep(25 * time.Millisecond)
+	// Inside the TTL: the same answer, so the same checked_at.
+	if got := checkedAtOf(t, curlCapabilities(t, srv), "memory"); !got.Equal(first) {
+		t.Fatalf("cached row checked_at = %s, want the pass time %s (a cache hit must not restamp)", got, first)
+	}
+
+	// After expiry a fresh pass runs; its checked_at moves forward.
+	time.Sleep(70 * time.Millisecond) // past the 60ms TTL
+	mustFetch(t, srv)                 // the stale read kicks the refresh
+	if !waitForCalls(prober, 2, 2*time.Second) {
+		t.Fatal("no second probe pass ran after the TTL expired")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := checkedAtOf(t, curlCapabilities(t, srv), "memory"); got.After(first) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("checked_at never advanced past %s after a refresh (staleness is invisible)", first)
+}
+
+// panicOnceProber panics on its first pass and answers normally afterwards —
+// the shape of a probe that died on a nil dereference.
+type panicOnceProber struct {
+	calls   atomic.Int64
+	results map[string]capabilityResult
+}
+
+func (p *panicOnceProber) probe(context.Context) map[string]capabilityResult {
+	if p.calls.Add(1) == 1 {
+		panic("probe exploded")
+	}
+	return p.results
+}
+
+// slowProber answers instantly until block is set, then blocks on gate (or on
+// the pass deadline) — the shape of a probe stuck on I/O.
+type slowProber struct {
+	calls   atomic.Int64
+	block   atomic.Bool
+	gate    chan struct{}
+	results map[string]capabilityResult
+}
+
+func (p *slowProber) probe(ctx context.Context) map[string]capabilityResult {
+	p.calls.Add(1)
+	if p.block.Load() {
+		select {
+		case <-p.gate:
+		case <-ctx.Done():
+		}
+	}
+	return p.results
+}
+
+// fetchCapabilities runs the handler without touching testing.T, so it is safe
+// from a watchdog goroutine.
+func fetchCapabilities(srv *Server) ([]map[string]any, error) {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/capabilities", http.NoBody)
+	w := httptest.NewRecorder()
+	srv.handleCapabilities(w, req)
+	if w.Code != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", w.Code)
+	}
+	var body struct {
+		Capabilities []map[string]any `json:"capabilities"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		return nil, err
+	}
+	return body.Capabilities, nil
+}
+
+// stateOf reads one row's state out of a decoded body.
+func stateOf(rows []map[string]any, id string) string {
+	for _, row := range rows {
+		if row["id"] == id {
+			state, _ := row["state"].(string)
+			return state
+		}
+	}
+	return ""
+}
+
+// waitForCalls polls until the prober has run want passes (or the deadline
+// passes).
+func waitForCalls(p *staticProber, want int64, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if p.calls.Load() >= want {
+			return true
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return p.calls.Load() >= want
+}
+
+// checkedAtOf parses one row's checked_at.
+func checkedAtOf(t *testing.T, rows []map[string]any, id string) time.Time {
+	t.Helper()
+	row := rowFor(t, rows, id)
+	at, _ := row["checked_at"].(string)
+	parsed, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		t.Fatalf("%s checked_at %q is not RFC3339: %v", id, at, err)
+	}
+	return parsed
+}
+
+// TestCapabilitiesPanickingProbeDoesNotWedge is the single-flight safety pin:
+// a pass that panics must (a) answer `unknown` instead of killing the request,
+// and (b) release the gate, so the NEXT request re-probes and recovers. Before
+// the recover was added, capInflight was never cleared: every later request
+// blocked on the wait channel forever.
+func TestCapabilitiesPanickingProbeDoesNotWedge(t *testing.T) {
+	srv := NewServer(ServerConfig{}, nil, nil, nil, nil, nil)
+	prober := &panicOnceProber{results: map[string]capabilityResult{
+		"memory": {State: capabilityReady, Reason: "memory service available"},
+	}}
+	srv.capProber = prober
+	srv.capTestTTL = 15 * time.Millisecond
+
+	rows := curlCapabilities(t, srv) // must not panic out of the handler
+	for _, row := range rows {
+		if row["state"] != capabilityUnknown {
+			t.Fatalf("after a panicking probe, row %v state = %v, want %q", row["id"], row["state"], capabilityUnknown)
+		}
+		reason, _ := row["reason"].(string)
+		if !strings.Contains(reason, "unknown: capability probe panicked") {
+			t.Fatalf("after a panicking probe, reason = %q, want the panic named", reason)
+		}
+	}
+	if got := prober.calls.Load(); got != 1 {
+		t.Fatalf("probe passes = %d, want 1", got)
+	}
+
+	// The gate must be free: a later request has to make progress (bounded, so
+	// a wedged gate fails the test instead of hanging the suite).
+	recovered := make(chan bool, 1)
+	go func() {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			rows, err := fetchCapabilities(srv)
+			if err != nil {
+				recovered <- false
+				return
+			}
+			if stateOf(rows, "memory") == capabilityReady {
+				recovered <- true
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		recovered <- false
+	}()
+	select {
+	case ok := <-recovered:
+		if !ok {
+			t.Fatal("the endpoint never recovered after a panicking probe: the single-flight gate stayed closed")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a request blocked forever after a panicking probe (single-flight wedged)")
+	}
+	if got := prober.calls.Load(); got < 2 {
+		t.Fatalf("probe passes = %d, want >= 2 (the panic must not be cached for the daemon's lifetime)", got)
+	}
+}
+
+// TestCapabilitiesSlowProbeDoesNotBlockReaders pins the off-path refresh: once
+// a snapshot exists, a request is answered from it even while a probe is stuck
+// (bounded well below capabilityProbeTimeout). Before, the pass ran on the
+// request path, so one stuck dial delayed every GUI open.
+func TestCapabilitiesSlowProbeDoesNotBlockReaders(t *testing.T) {
+	srv := NewServer(ServerConfig{}, nil, nil, nil, nil, nil)
+	prober := &slowProber{
+		gate: make(chan struct{}),
+		results: map[string]capabilityResult{
+			"memory": {State: capabilityReady, Reason: "memory service available"},
+		},
+	}
+	srv.capProber = prober
+	srv.capTestTTL = 15 * time.Millisecond
+
+	// Prime the cache with the fast pass.
+	if got := stateOf(mustFetch(t, srv), "memory"); got != capabilityReady {
+		t.Fatalf("primed memory state = %q, want %q", got, capabilityReady)
+	}
+
+	// From here every pass hangs until gate closes.
+	prober.block.Store(true)
+	time.Sleep(25 * time.Millisecond) // let the TTL expire
+
+	const readerBound = 500 * time.Millisecond
+	for i := range 3 {
+		start := time.Now()
+		rows, err := fetchCapabilities(srv)
+		elapsed := time.Since(start)
+		if err != nil {
+			t.Fatalf("stale-serving request %d failed: %v", i, err)
+		}
+		if elapsed > readerBound {
+			t.Fatalf("request %d took %s with a stuck probe; a last-good answer must not wait on a probe (bound %s)",
+				i, elapsed, readerBound)
+		}
+		if got := stateOf(rows, "memory"); got != capabilityReady {
+			t.Fatalf("request %d served memory = %q, want the last-known %q", i, got, capabilityReady)
+		}
+	}
+
+	close(prober.gate) // release the stuck pass so it does not outlive the test
+}
+
+// mustFetch fails the test on any handler error.
+func mustFetch(t *testing.T, srv *Server) []map[string]any {
+	t.Helper()
+	rows, err := fetchCapabilities(srv)
+	if err != nil {
+		t.Fatalf("capabilities: %v", err)
+	}
+	return rows
 }
 
 // TestCapabilitiesSingleFlightUnderConcurrentRequests pins the burst guard: N
@@ -470,22 +715,22 @@ func TestCapabilityStatesFromRealSignals(t *testing.T) {
 			wantReason: "kanban sidecar not reachable",
 		},
 		{
-			name:       "config unreadable: both config tools unknown, ready",
+			name:       "config unreadable: both config tools unknown, never ready",
 			reg:        full,
 			metrics:    &mockMetricsService{},
 			configErr:  errors.New("permission denied"),
 			wantID:     "users",
-			wantState:  capabilityReady,
+			wantState:  capabilityUnknown,
 			wantReason: "unknown: main config unreadable",
 			wantNoDial: true,
 		},
 		{
-			name:       "config malformed: both config tools unknown, ready",
+			name:       "config malformed: both config tools unknown, never ready",
 			reg:        full,
 			metrics:    &mockMetricsService{},
 			config:     "this is not a config document",
 			wantID:     "kanban",
-			wantState:  capabilityReady,
+			wantState:  capabilityUnknown,
 			wantReason: "unknown: main config unreadable",
 			wantNoDial: true,
 		},
@@ -555,4 +800,47 @@ func keysOf(m map[string]capabilityResult) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// TestCapabilitiesUnreadableConfigServesUnknownOnTheWire is the M8 pin at the
+// HTTP boundary (the table test above pins the prober): an unreadable or
+// malformed config must reach the client as `unknown` with the reason that
+// carries it — never `ready`. `ready` here contradicted the users panel, which
+// renders the same default-off flag as off, and it was a guess.
+func TestCapabilitiesUnreadableConfigServesUnknownOnTheWire(t *testing.T) {
+	full := &services.ServiceRegistry{Memory: &services.MemoryService{}}
+
+	cases := []struct {
+		name      string
+		config    string
+		configErr error
+	}{
+		{name: "unreadable", configErr: errors.New("permission denied")},
+		{name: "malformed", config: "this is not a config document"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := NewServer(ServerConfig{}, nil, nil, nil, nil, nil)
+			srv.capProber = capabilityTestProber(t, full, &mockMetricsService{}, tc.config, tc.configErr, nil, nil)
+
+			rows := curlCapabilities(t, srv)
+			for _, id := range []string{"users", "kanban"} {
+				row := rowFor(t, rows, id)
+				if row["state"] == capabilityReady {
+					t.Fatalf("%s with an unreadable config = ready (the exact guess this endpoint must never make)", id)
+				}
+				if row["state"] != capabilityUnknown {
+					t.Errorf("%s state = %v, want %q", id, row["state"], capabilityUnknown)
+				}
+				reason, _ := row["reason"].(string)
+				if !strings.HasPrefix(reason, "unknown: main config unreadable") {
+					t.Errorf("%s reason = %q, want it to lead with the unknown cause", id, reason)
+				}
+			}
+			// A service-backed probe is unaffected: it answered from live state.
+			if got := rowFor(t, rows, "memory")["state"]; got != capabilityReady {
+				t.Errorf("memory state = %v, want %q (a bad config must not poison unrelated probes)", got, capabilityReady)
+			}
+		})
+	}
 }

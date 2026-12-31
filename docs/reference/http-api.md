@@ -58,7 +58,7 @@ file and fails when the served id set and the directory drift):
   {"id": "kanban", "state": "needs_config",
    "reason": "kanban sidecar not reachable: dial tcp 127.0.0.1:8790: connect: connection refused",
    "checked_at": "2026-12-30T20:49:07Z"},
-  {"id": "voice", "state": "ready",
+  {"id": "voice", "state": "unknown",
    "reason": "unknown: no capability probe",
    "checked_at": "2026-12-30T20:49:07Z"}
 ]}
@@ -67,44 +67,57 @@ file and fails when the served id set and the directory drift):
 | Field | Meaning |
 |-------|---------|
 | `id` | GUI directory tool id |
-| `state` | `ready` \| `needs_config` \| `off` (below) |
+| `state` | `ready` \| `needs_config` \| `off` \| `unknown` (below) |
 | `reason` | short machine-ish justification, rendered verbatim by the GUI |
 | `checked_at` | when the probe pass that produced the row ran — not the request time |
 
-The three states, and what each means:
+The four states. `unknown` is a first-class state, never a softer `ready`: it
+means no real check produced an answer, so the surface says nobody knows.
 
 | State | Meaning |
 |-------|---------|
-| `ready` | A real check said the tool's dependencies answered — or there is nothing to ask (the honest-unknown case below). |
+| `ready` | A real check said the tool's dependencies answered. |
 | `needs_config` | A real check said a dependency is off or absent: the tool's service is not wired (the same nil guard its handler uses for its `503`), or `[kanban]` is switched off / its sidecar is unreachable. |
 | `off` | A real config flag disables the feature for this daemon. `multiuser.enabled = false` is the only `off` today (`users`). |
+| `unknown` | No real check produced an answer: the daemon has no probe for the tool (`voice`), the config document could not be read or parsed (the two config-derived tools), or the probe pass panicked. |
 
-Every state comes from a check the daemon can actually perform: service
-presence for `memory`, `search`, `reflection`, `prompts`, `skills`, `calendar`
-and `metrics`; `[kanban].enabled` / `[kanban].sidecar_enabled` plus a
-400 ms-bounded TCP dial of `[kanban].sidecar_bind` for `kanban`; and
+Every non-`unknown` state comes from a check the daemon can actually perform:
+service presence for `memory`, `search`, `reflection`, `prompts`, `skills`,
+`calendar` and `metrics`; `[kanban].enabled` / `[kanban].sidecar_enabled` plus
+a 400 ms-bounded TCP dial of `[kanban].sidecar_bind` for `kanban`; and
 `multiuser.enabled` for `users`. `voice` has no daemon-side probe — the voice
 page talks to a local sidecar socket, not a daemon service — so it is served
-`ready` with `reason: "unknown: no capability probe"`: the surface says nobody
-checked instead of implying the feature works, and a state is never invented.
-An unreadable or unparseable main config degrades `users` and `kanban` to
-`ready` with `unknown: main config unreadable` for the same reason.
+`unknown` with `reason: "unknown: no capability probe"`, and any directory id
+the prober did not answer gets that same row: a state is never invented. An
+unreadable or unparseable main config serves `users` and `kanban` as `unknown`
+with `unknown: main config unreadable: <detail>` — never `ready`, which
+contradicted the users panel rendering the same flag as default-off.
 
-Caching: the snapshot is cached for **5 s** (`capabilityCacheTTL`) and
-refreshed by **one probe pass at a time** (single-flight,
-`capabilitiesCached`), so a burst of GUI opens costs one pass and a 15 s poll
-costs one pass per tick. The pass is detached from the triggering request
-(`context.WithoutCancel`) and bounded at 3 s, so a client that hangs up
-mid-probe cannot cache a half-observed snapshot; `checked_at` stays the time
-the cached pass ran.
+Refresh is stale-while-revalidate, not a blocking cache. The snapshot is
+cached for **5 s** (`capabilityCacheTTL`) and refreshed by **one probe pass at
+a time** (single-flight, `capabilitiesCached`): a fresh cache is served as-is;
+an expired cache is served **immediately as last-good** while one background
+pass refreshes it; only the first request after boot (no snapshot yet) runs a
+pass inline, bounded at 3 s, with concurrent requests waiting on it. The pass
+is detached from the triggering request (`context.WithoutCancel`), so a client
+that hangs up mid-probe cannot cache a half-observed snapshot. A panicking
+probe becomes an explicit all-`unknown` snapshot
+(`unknown: capability probe panicked: ...`) and releases the single-flight
+gate, so the endpoint cannot wedge. `checked_at` is the pass's own timestamp,
+so a last-good answer is visibly stale rather than pretending to be current.
+A burst of GUI opens therefore costs one pass.
 
 The Flutter tools directory renders exactly these states
 (`ui/flutter_ui/lib/features/tools/tools_availability.dart`): `ready` /
-`needs config` / `off` per row plus the served reason, never a colour-only
-signal. The client's older local probes (calendar `503`, `[kanban]` flags +
-`listBoards`, `multiuser.enabled`) survive ONLY as a fallback for a daemon
-that predates this endpoint (HTTP 404), and the client state records which
-source produced the rendered answer.
+`needs config` / `off` / `unknown` per row plus the served reason, never a
+colour-only signal. The client is a patient state machine over three sources:
+a `404`/`405` means the endpoint is absent — a daemon that predates it — and
+the client's own older probes (calendar `503`, `[kanban]` flags +
+`listBoards`, `multiuser.enabled`) run as the fallback; a `5xx`, transport
+error or malformed body keeps the **last known** states (rows marked stale)
+rather than repainting every row `unknown`. Either way every tool the probes
+have no signal for stays `unknown` — never `ready` by omission — and the
+client state records which source produced the rendered answer.
 
 **Example:**
 ```bash
