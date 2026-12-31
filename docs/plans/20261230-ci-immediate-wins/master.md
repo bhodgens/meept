@@ -717,3 +717,26 @@ Dependency spine: #556/#557/#558 (Phase 0 gates, parallel) ->
   5 gofmt offenders.
 - Line-number corruption guard: `grep -rnE '^\s+[0-9]+\|'` over changed
   files before commit (Pitfall 12).
+
+## Execution Record (2026-12-31)
+
+- All 11 leaves implemented via subagent waves G0 -> G1 -> G2 -> G3 -> G4,
+  reviewed in-session, one commit per leaf (8ddcc6b80 .. 7f6303288), then the
+  tracking-table commit 9ced3a869.
+- First PR run (52876246656, branch based on local main, which sat 98 commits
+  ahead of upstream/main and pulled unrelated changes into the PR): wall 1105s
+  (was ~2001s). e2e shards 1/2/3/5/6 = 355-394s, 367s, 426s, 975s; shard 5 hit
+  975s because the first weights file only weighted 13 packages, so LPT gave
+  ~68 packages of weight 1.0 to the lightest shards. go-test shards 248-506s,
+  race shards 375-439s. Pre-existing failures from the unpushed local commits
+  (voice-omni, cli-surface, state-restart, tui-flows) and 10 golangci-lint
+  findings on unrelated files.
+- Rebase: branch rebased onto upstream/main 8f2ec52a5 (98 local commits
+  excluded). Post-rebase tree had one unformatted file the plan baseline did
+  not list (internal/agent/handler.go - clean on local main, unformatted on
+  upstream); gofmt'd under Ruling R1's scope exception.
+- Weights refreshed from run 52876246656's own per-package job logs (151 keys
+  >= 5s; source field updated; one now-absent key e2e/suites/session-fork
+  dropped after the rebase). Predicted shard weights with the new file:
+  e2e/6 = 661-662s per shard, unit/4 = 490s, race/3 = 277.5s.
+- Second PR run (post-rebase) results recorded in the epic #555 comment.
