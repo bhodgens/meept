@@ -1,4 +1,4 @@
-//go:build e2e && setup_cli_pending
+//go:build e2e
 
 // Package setupcli covers the `meept setup` CLI command surface
 // (docs/plans/20261230-setup-onboarding/03-cli-wizard/01-setup-command.md)

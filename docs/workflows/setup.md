@@ -128,3 +128,151 @@ provisioning (`InstallRuntime`, `PullModel`, `InstallService`, the service
 hooks, and the live `Probe`). The `meept setup` command and the
 `/api/v1/setup/*` HTTP API land in later leaves; their docs will extend this
 file, and the CLI/daemon wires the service hooks above.
+
+## HTTP authorization planes (C5)
+
+`internal/comm/http/setup_auth.go` authorizes `/api/v1/setup/*` requests on
+two axes:
+
+- **Identity scope.** Admin = a store-backed identity with a human-role key
+  (any plane), the per-installation dev key presented on the local plane, or
+  a unix-socket request (owner-trusted). `api`-role keys authenticate but are
+  refused with `403 setup.forbidden`; a request with no identity gets
+  `401 setup.unauthorized`. `RequireSetupAdmin` returns the `SetupAdmin`
+  (`Subject`, `Plane`, `Role`) and writes the error body on failure. In
+  multi-user mode the auth middleware admits the dev key to `/api/v1/setup/*`
+  from loopback only (`withSetupLoopbackDevKey`); every other route still
+  rejects it with 418.
+- **Plane.** `PlaneLocal` = loopback TCP peer (`isLoopbackRequest`) or unix
+  socket; `PlaneRemote` otherwise. `X-Forwarded-For` is never trusted.
+  `StepAllowed(plane, step)` returns `*SetupLocalOnlyError` for a `LocalOnly`
+  step on the remote plane, which handlers map to `403 setup.local_only`.
+  `PlaneLocal` allows every step.
+
+Setup error responses extend the normal error shape with a top-level `code`
+field (`writeSetupError`). Every setup mutation emits one audit record
+through `auditSetup` (`WithSetupAudit` seam, wired to the daemon's shared
+audit chain with `EmitContext`); payloads pass through
+`auditlog.SanitizePayload`, so secret-named keys are redacted. The dev key is
+never logged.
+
+## HTTP API (C4)
+
+`internal/services.SetupService` (registered as `ServiceRegistry.Setup`,
+constructed over `setup.RealEnv`) backs the handlers in
+`internal/comm/http/setup_handlers.go`. Every route calls
+`RequireSetupAdmin` first; the service stores plans in memory by id, so
+`apply` only accepts `plan_id` and never trusts a client-supplied plan.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/setup/status` | status payload (state + verify checks) |
+| GET | `/api/v1/setup/catalog` | model sources, providers, hosted availability |
+| POST | `/api/v1/setup/plan` | body `setup.Options` -> `setup.Plan` |
+| POST | `/api/v1/setup/apply` | body `{plan_id}` -> `ApplyResult`, or 202 `{run_id}` |
+| GET | `/api/v1/setup/runs/{id}` | poll an async apply; 202 `{run_id, status:"running"}` while pending, 200 `ApplyResult` when done |
+| POST | `/api/v1/setup/verify` | `VerifyResult` (checks + one-token model probe) |
+
+Response shapes (`internal/setup/response.go`):
+
+- `StatusResponse`: `{version, instance_id, role, exposure, complete,
+  daemon_running, checks[], service}`. `complete` is true when the state file
+  has a non-zero `updated_at` AND `Verify` has no failing non-warn check
+  (warn-only checks such as missing runtime/service/credential do not block
+  it). The verify pass inside status is capped at 10s; `daemon_running`
+  mirrors the wired `ServiceStatus().Running`.
+- `CatalogResponse`: `{model_sources: [{id, source, provider_id, api,
+  base_url, env_var, no_auth, models: [{id, name, recommended, local, size,
+  size_bytes}]}], providers: [{id, auth, env_var}], hosted: {url:
+  "https://hosted.meept.dev", available: false}}`. All keys are emitted
+  (no `omitempty`); `auth` is `none` or `api_key`; hosted stays unavailable
+  until the hosted phase.
+
+Plan/apply lifecycle rules enforced by the service:
+
+- `Plan` wraps engine validation errors as `setup.invalid` (400).
+- `StoredPlan`/`Apply` treat unknown ids as `setup.plan_unknown` (404) and
+  plans older than the engine's five-minute TTL as `setup.plan_expired`
+  (410). A plan already applied replays its stored `ApplyResult`.
+- Before executing, the apply handler runs `StepAllowed(admin.Plane, step)`
+  over the stored plan's steps; any `LocalOnly` step on the remote plane
+  returns `403 setup.local_only` (and is audited as a denied apply).
+- Plans whose non-noop steps are only config/credential/verify run
+  synchronously and return 200 `ApplyResult` (`ok` field). Plans with
+  non-noop provisioning steps (`runtime`, `model`, `service`, `cloud`) run
+  in a background goroutine (cancelled by `SetupService.Stop`) and return 202
+  `{run_id}`; poll `GET /api/v1/setup/runs/{id}` until it returns 200
+  `ApplyResult`. Unknown run ids return `404 setup.run_unknown`.
+- Error codes: `setup.invalid` (400), `setup.unauthorized` (401),
+  `setup.forbidden` (403), `setup.local_only` (403), `setup.plan_unknown`
+  (404), `setup.run_unknown` (404), `setup.plan_expired` (410),
+  `setup.unavailable` (503), `setup.error` (500).
+- Mutations (`plan`, `apply`, `verify`) emit audit records through
+  `auditSetup` with action `plan` / `apply` / `verify`.
+
+Credential and device-pairing endpoints (`/api/v1/setup/credentials/*`,
+`/pair/*`, `/devices`) belong to leaf 03 and are documented separately.
+
+## `meept setup` CLI (leaf 03-cli-wizard/01)
+
+`cmd/meept/setup.go` registers `meept setup [section]` with the frozen surface:
+
+```
+sections: (none)=full wizard | status | models | provider | credentials |
+          security | service | verify
+flags: --role local|server|client --model-source local-llama|local-mlx|ollama|cloud
+       --model <id> --provider <id> --exposure loopback|lan
+       --service --service-scope user|system --install-runtime --pull-models
+       --cloud-url <url> --provider-env <VAR> --non-interactive --yes --json
+```
+
+The command runs the engine in-process via `internal/setup/runner.go`:
+
+```go
+type Runner interface {
+    Detect(ctx) (*State, error)
+    Plan(ctx, Options) (*Plan, error)
+    Apply(ctx, planID string) (*ApplyResult, error)
+    Verify(ctx) (*VerifyResult, error)
+}
+func NewLocalRunner(env Env) Runner
+func NewAPIRunner(baseURL, apiKey string) Runner
+```
+
+`NewLocalRunner` drives `Detect`/`BuildPlan`/`Apply`/`Verify` directly and is
+the CLI default (first run works with no daemon). `NewAPIRunner` speaks the
+C4 `/api/v1/setup/*` endpoints with a bearer key (status, plan, apply with
+202 `{run_id}` polling of `runs/{id}`, verify) and returns the same engine
+types. Sections prefill `Options` from the persisted state (`LoadState`) and
+flags, so re-runs are idempotent (`noop` steps). `status` and `verify`
+sections skip apply and report `Detect` + `Verify`.
+
+Non-interactive defaults fill what callers omit: `--model provider/model`
+splits the provider prefix; an omitted `--model-source` follows the provider
+(catalog source when known, else `cloud` when `--provider` is set, else
+`local-llama`); an omitted `--model` takes the first catalog model for the
+source/provider (`lfm-8b-gguf` local, `llama3.2` ollama, `default` for custom
+cloud providers). `--cloud-url` sets `Cloud.Join=true` with that URL
+(`https://hosted.meept.dev` is the default hosted URL) and records
+`cloud.url` in `setup.json5`. `--provider-env VAR` reads the credential VALUE
+from the process env var and stores it in the credential store
+(`llm.NewCredentialStore(env.Home()).Set(provider, value)`) before planning,
+so the secret stays out of argv and is never echoed; an unset var leaves the
+engine's credential step to report it. Confirm-flagged provisioning steps
+require `--yes` in non-interactive mode. With a terminal and no
+`--non-interactive`/`--json` the command prints wizard guidance naming
+`hosted.meept.dev` until the interactive wizard leaf lands; piped stdin runs
+the non-interactive path.
+
+`--json` prints one object:
+
+```json
+{"ok": true, "stage": "apply", "steps": [{"id": "config", "title": "configure default model",
+ "kind": "config", "action": "create", "status": "done",
+ "changes": [{"path": "models.json5:model", "old": "", "new": "fake/default", "secret": false}]}],
+ "verify": {"checks": [...], "model_probe": {...}}, "state": {"version": 1, "role": "local", ...}}
+```
+
+`ok` is `applyResult.ok && setupVerifyOK(verify)` (the same rule as the status
+`complete` flag: no failing non-warn check). Secret changes only ever carry
+`new: "***"`; the credential value never appears in stdout or stderr.

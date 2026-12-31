@@ -171,6 +171,7 @@ Analytics:
 	rootCmd.AddCommand(newBranchCmd())
 	rootCmd.AddCommand(newRuntimeCmd())
 	rootCmd.AddCommand(newModelCmd())
+	rootCmd.AddCommand(newSetupCmd())
 	rootCmd.AddCommand(newProjectsCmd())
 	rootCmd.AddCommand(newPlansCmd())
 	rootCmd.SetHelpCommand(newHelpCmd(rootCmd))

@@ -91,7 +91,7 @@ Output: APPROVED or specific gaps.
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 00T-cli-tests | TESTS_VALIDATED | 0 | e2e/suites/setup-cli (470 lines, 4 tests, tag e2e && setup_cli_pending); RED on unknown flags; impl leaf 01 must default --model/--model-source and map --provider-env |
-| 01-setup-command | PENDING | 0 | |
+| 01-setup-command | REVIEWED | 0 | cmd/meept/setup.go + internal/setup/runner.go; setup-cli 4/4 pass; setup_cli_pending lifted; orchestrator owns docs commit |
 | 02-wizard-ui | PENDING | 0 | |
 
 ## Execution Budgets
