@@ -9,9 +9,12 @@ package http
 // resolves unknown ids to nothing.
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
+
+	"github.com/bhodgens/meept/internal/services"
 )
 
 // handleSessionTrace handles GET /api/v1/sessions/{id}/trace.
@@ -43,7 +46,11 @@ func (s *Server) handleSessionTrace(w http.ResponseWriter, r *http.Request) {
 
 	// Ownership filter (G-01): an unknown id answers the empty envelope, so
 	// a cross-viewer id answers that identical body (no existence oracle).
-	if !s.sessionReadableByViewer(r.Context(), id) {
+	// This route also accepts a conversation-keyed id (the RPC dual-key
+	// contract resolves conv-* rows): an id with no session row of its own
+	// falls through to the RPC, while a session row owned by another viewer
+	// stays hidden with the same empty envelope.
+	if !s.sessionTraceReadable(r.Context(), id) {
 		s.writeJSON(w, http.StatusOK, map[string]any{
 			"session_id": id,
 			"entries":    []any{},
@@ -100,4 +107,34 @@ func (s *Server) handleSessionTrace(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.writeJSON(w, http.StatusOK, envelope)
+}
+
+// sessionTraceReadable is the trace route's ownership guard (G-01). It
+// accepts either a session id or a conversation-keyed id (the RPC dual-key
+// contract): a session row hidden from this viewer answers false (the empty
+// envelope, identical to a missing id — no existence oracle), and an id that
+// resolves to no session at all answers false as well (the route's own
+// missing-id contract: empty envelope). Only a session visible to the viewer
+// (directly or via its conversation id) reaches the RPC.
+func (s *Server) sessionTraceReadable(ctx context.Context, id string) bool {
+	if s.services == nil || s.services.Session == nil {
+		return true
+	}
+	if _, err := s.services.Session.GetSessionViewable(ctx,
+		services.GetSessionRequest{ID: id}, viewerFromContext(ctx)); err == nil {
+		return true
+	}
+	if _, gerr := s.services.Session.GetSession(ctx,
+		services.GetSessionRequest{ID: id}); gerr == nil {
+		return false // exists, owned by another viewer
+	}
+	// Not a session id: try the conversation-keyed lookup the RPC resolves.
+	conv, cerr := s.services.Session.GetSessionByConversationID(ctx,
+		services.GetSessionByConversationIDRequest{ConversationID: id})
+	if cerr != nil || conv == nil {
+		return false // unknown id: empty envelope
+	}
+	_, verr := s.services.Session.GetSessionViewable(ctx,
+		services.GetSessionRequest{ID: conv.ID}, viewerFromContext(ctx))
+	return verr == nil
 }

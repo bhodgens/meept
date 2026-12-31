@@ -130,6 +130,23 @@ func renewTurnLeaseFromContext(ctx context.Context) error {
 	return r.store.RenewLease(ctx, r.sessionID, session.LeaseKindTurn, r.holder, r.ttl)
 }
 
+// withoutTurnLeaseRenewer clears the ctx-carried turn-lease renewer.
+//
+// Delegate children are async jobs that detach from the parent turn via
+// context.WithoutCancel (values kept, cancel edge dropped). Keeping the
+// parent's renewer made a child loop renew — and abort on — a lease that
+// ends with the parent turn: T8 of delegate-seam failed once G-03 armed
+// leases on the production archive facade (the parent turn's release
+// deleted the row mid-child-iteration, and the child read that as "turn
+// lease lost"). Children hold no lease of their own; drop the renewer so
+// their loops use the legacy lease-less posture.
+func withoutTurnLeaseRenewer(ctx context.Context) context.Context {
+	if ctx == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, turnLeaseCtxKey{}, (*turnLeaseRenewer)(nil))
+}
+
 // turnLeaseHeartbeatInterval is the cadence at which the heartbeat renews the
 // turn lease: one third of the TTL, so two renewals complete before the lease
 // could expire even if one is delayed. Named so a heartbeat that ever stops

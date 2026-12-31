@@ -773,6 +773,10 @@ func (m *DelegateManager) Spawn(ctx context.Context, req DelegateRequest, parent
 	// subagent_interrupt); daemon shutdown terminates children with the
 	// process.
 	childCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	// The parent's turn-lease renewer must not ride along: the lease ends
+	// with the parent turn, while the child outlives it (see
+	// withoutTurnLeaseRenewer).
+	childCtx = withoutTurnLeaseRenewer(childCtx)
 	// Call attribution (session-fidelity C-D1): the child's own turn
 	// carries its session row id + agent id, inheriting the parent turn's
 	// task/goal scope when one was stamped on ctx.

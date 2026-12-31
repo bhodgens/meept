@@ -1,12 +1,11 @@
 //go:build e2e
 
 // Package cisurface covers the CLI surface contract (cli-surface-01): the
-// session/thread/effects commands reflect the daemon's persisted state, and
+// session/effects commands reflect the daemon's persisted state, and
 // against a dead daemon they fail fast with the connect error.
 package cisurface
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +13,7 @@ import (
 	"github.com/bhodgens/meept/e2e/harness"
 )
 
-// cli-surface-01: CLI session/thread/effects commands reflect the daemon's
+// cli-surface-01: CLI session/effects commands reflect the daemon's
 // persisted state; a dead daemon fails fast.
 func TestCLIReflectsPersistedState(t *testing.T) {
 	s := harness.Start(t)
@@ -35,28 +34,17 @@ func TestCLIReflectsPersistedState(t *testing.T) {
 		t.Fatalf("session get output missing id:\n%s", out)
 	}
 
-	// Create a thread via the CLI and see it in thread list.
+	// Create a second session through the CLI and see it in session list.
+	// (The old thread new/list assertions were retired with the thread
+	// subsystem on 2026-12-30; effects list covers the remaining surface.)
 	out, _ = s.RunCLI(t, 30*time.Second, false,
-		"thread", "new", "review", "--session", sessionID)
-	if !strings.Contains(out, "created new thread") {
-		t.Fatalf("thread new output unexpected:\n%s", out)
+		"session", "create", "cli-surface-second")
+	if !strings.Contains(out, "cli-surface-second") {
+		t.Fatalf("session create output unexpected:\n%s", out)
 	}
-	out, _ = s.RunCLI(t, 30*time.Second, false,
-		"thread", "list", "--session", sessionID, "--json")
-	if !strings.Contains(out, "review") {
-		t.Fatalf("thread list --json missing the review thread:\n%s", out)
-	}
-	var threadList struct {
-		Threads []struct {
-			ID       string `json:"id"`
-			IsActive bool   `json:"is_active"`
-		} `json:"threads"`
-	}
-	if err := json.Unmarshal([]byte(out), &threadList); err != nil {
-		t.Fatalf("thread list --json decode: %v\n%s", err, out)
-	}
-	if len(threadList.Threads) == 0 {
-		t.Fatalf("thread list --json returned no threads:\n%s", out)
+	out, _ = s.RunCLI(t, 30*time.Second, false, "session", "list", "--json")
+	if !strings.Contains(out, "cli-surface-second") {
+		t.Fatalf("session list --json missing the second session:\n%s", out)
 	}
 
 	// effects list against the live daemon answers (empty ledger → empty
