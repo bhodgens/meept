@@ -1021,13 +1021,13 @@
     "plan.approved": [
       {
         "file": "internal/plan/manager.go",
-        "line": 780,
+        "line": 850,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1532,
+        "line": 1602,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1035,7 +1035,7 @@
     "plan.cancelled": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1088,
+        "line": 1158,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1043,13 +1043,13 @@
     "plan.completed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 2002,
+        "line": 2072,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2467,
+        "line": 2537,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1057,7 +1057,7 @@
     "plan.confirmed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1002,
+        "line": 1072,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1065,7 +1065,7 @@
     "plan.created": [
       {
         "file": "internal/plan/manager.go",
-        "line": 671,
+        "line": 741,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1073,13 +1073,13 @@
     "plan.executing": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1748,
+        "line": 1818,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2167,
+        "line": 2237,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1087,19 +1087,19 @@
     "plan.failed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1285,
+        "line": 1355,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1899,
+        "line": 1969,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2548,
+        "line": 2618,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1107,25 +1107,25 @@
     "plan.phase_state": [
       {
         "file": "internal/plan/manager.go",
-        "line": 2143,
+        "line": 2213,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2222,
+        "line": 2292,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2266,
+        "line": 2336,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2361,
+        "line": 2431,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1133,7 +1133,7 @@
     "plan.rejected": [
       {
         "file": "internal/plan/manager.go",
-        "line": 840,
+        "line": 910,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1141,7 +1141,7 @@
     "plan.revised": [
       {
         "file": "internal/plan/manager.go",
-        "line": 900,
+        "line": 970,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1149,7 +1149,7 @@
     "plan.revision_completed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 923,
+        "line": 993,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1157,13 +1157,13 @@
     "plan.submitting": [
       {
         "file": "internal/plan/manager.go",
-        "line": 719,
+        "line": 789,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1457,
+        "line": 1527,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1465,7 +1465,7 @@
     "reflection.complete": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 1306,
+        "line": 1311,
         "payload_keys": [
           "files",
           "fix_length",
@@ -2633,7 +2633,7 @@
     "collaboration.consensus_reached": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:collaboration.consensus_reached",
         "via_handler_table": true
       }
@@ -2641,7 +2641,7 @@
     "collaboration.divergence": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:collaboration.divergence",
         "via_handler_table": true
       }
@@ -2649,7 +2649,7 @@
     "collaboration.error": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:collaboration.error",
         "via_handler_table": true
       }
@@ -2657,7 +2657,7 @@
     "collaboration.requested": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:collaboration.requested",
         "via_handler_table": true
       }
@@ -2670,7 +2670,7 @@
       },
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:collaboration.result",
         "via_handler_table": true
       }
@@ -2678,7 +2678,7 @@
     "collaboration.session_created": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:collaboration.session_created",
         "via_handler_table": true
       }
@@ -2823,7 +2823,7 @@
     "llm.context_compressed": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:llm.context_compressed",
         "via_handler_table": true
       }
@@ -2866,7 +2866,7 @@
     "orchestrator.handoff": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:orchestrator.handoff",
         "via_handler_table": true
       }
@@ -2874,7 +2874,7 @@
     "orchestrator.plan": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:orchestrator.plan",
         "via_handler_table": true
       }
@@ -2882,7 +2882,7 @@
     "orchestrator.replan": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:orchestrator.replan",
         "via_handler_table": true
       }
@@ -2890,7 +2890,7 @@
     "orchestrator.schedule": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:orchestrator.schedule",
         "via_handler_table": true
       }
@@ -2906,7 +2906,7 @@
     "pair.converged": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:pair.converged",
         "via_handler_table": true
       }
@@ -2914,7 +2914,7 @@
     "pair.exhausted": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:pair.exhausted",
         "via_handler_table": true
       }
@@ -2929,7 +2929,7 @@
     "pair.round_failed": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:pair.round_failed",
         "via_handler_table": true
       }
@@ -2937,7 +2937,7 @@
     "pair.session_created": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:pair.session_created",
         "via_handler_table": true
       }
@@ -3118,7 +3118,7 @@
       },
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:queue.job.completed",
         "via_handler_table": true
       },
@@ -3137,7 +3137,7 @@
       },
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:queue.job.failed",
         "via_handler_table": true
       }
@@ -3605,7 +3605,7 @@
     "task.amend.applied": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:task.amend.applied",
         "via_handler_table": true
       }
@@ -3613,7 +3613,7 @@
     "task.amend.rejected": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:task.amend.rejected",
         "via_handler_table": true
       }
@@ -3839,7 +3839,7 @@
     "team.error": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:team.error",
         "via_handler_table": true
       }
@@ -3847,7 +3847,7 @@
     "team.result": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:team.result",
         "via_handler_table": true
       }
@@ -3878,7 +3878,7 @@
     "tool.execution.complete": [
       {
         "file": "internal/agent/orchestrator.go",
-        "line": 193,
+        "line": 198,
         "subscriber_id": "topics:tool.execution.complete",
         "via_handler_table": true
       },

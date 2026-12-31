@@ -1,15 +1,18 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/bhodgens/meept/internal/config"
+	"github.com/bhodgens/meept/internal/plan"
 	"github.com/spf13/cobra"
 )
 
@@ -44,10 +47,59 @@ import (
 // set is exactly the merged-present class. No liveness or ancestor logic is
 // duplicated here.
 
+// planBindingClearer drops the plan -> worktree binding recorded for a
+// worktree directory that was just removed, reporting whether a binding was
+// cleared. The plan id is NOT knowable from a directory name, so the path is
+// the key (plan.PlanManager.ClearPlanWorktreeByPath). A seam: the production
+// implementation opens <state_dir>/plans.db; tests can inject a fake so they
+// never touch a real plan store.
+type planBindingClearer func(ctx context.Context, worktreePath string) (bool, error)
+
+// defaultPlanBindingClearer opens the daemon's plan store and clears any plan
+// still bound to worktreePath. This is what keeps the GUI from advertising a
+// branch for a pruned worktree forever: prune deletes the directory, so the
+// binding it described must go with it (and the now-empty row lets a later
+// provisioning re-bind).
+//
+// State-dir resolution: the cobra --state-dir value when the command was
+// invoked through the CLI (the daemon is spawned with the same -d, so its
+// plans.db lives there), else config.MeeptHome() ($MEEPT_HOME or ~/.meept) —
+// the same resolution point cmd/meept uses for --state-dir's default.
+//
+// A missing plans.db means no plan ever bound a worktree here: that is a
+// no-op, and the file is never created (pruning must not mint store state).
+// Any error is returned for the caller to report; it never fails the prune
+// (the worktree is already gone).
+func defaultPlanBindingClearer(ctx context.Context, worktreePath string) (bool, error) {
+	root := stateDir
+	if root == "" {
+		root = config.MeeptHome()
+	}
+	dbPath := filepath.Join(root, "plans.db")
+	if _, statErr := os.Stat(dbPath); statErr != nil {
+		return false, nil
+	}
+	logger := slog.New(slog.DiscardHandler)
+	store, err := plan.NewSQLiteStore(dbPath, logger)
+	if err != nil {
+		return false, fmt.Errorf("open plan store %s: %w", dbPath, err)
+	}
+	defer store.Close()
+	mgr := plan.NewPlanManager(store, nil, config.PlansConfig{}, nil, logger)
+	return mgr.ClearPlanWorktreeByPath(ctx, worktreePath)
+}
+
 // runWorktreePrune is the prune entry point. args is argv-style (first
 // element "prune"). Output prints to stdout; the return value is the
 // process exit code.
 func runWorktreePrune(args []string, stdout io.Writer, live worktreeLiveFunc) int {
+	return runWorktreePruneWith(args, stdout, live, defaultPlanBindingClearer)
+}
+
+// runWorktreePruneWith is runWorktreePrune with the plan-binding clearer as
+// an explicit dependency (tests inject a fake; production passes
+// defaultPlanBindingClearer).
+func runWorktreePruneWith(args []string, stdout io.Writer, live worktreeLiveFunc, clear planBindingClearer) int {
 	fs := flag.NewFlagSet("worktree prune", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	dryRun := fs.Bool("dry-run", false, "report only, never remove anything")
@@ -111,12 +163,38 @@ func runWorktreePrune(args []string, stdout io.Writer, live worktreeLiveFunc) in
 		return 0
 	}
 
+	cleared := 0
 	for _, wt := range prunable {
+		// Resolve BEFORE removal: the directory disappears with it, and git
+		// reports resolved paths (macOS /var vs /private/var) while the plan
+		// binding records the configured root.
+		removed := wt
+		if real, err := filepath.EvalSymlinks(wt); err == nil {
+			removed = real
+		}
 		if code := pruneOneWorktree(repo, wt, stdout); code != 0 {
 			return code
 		}
+		// M1: the plan -> worktree binding outlives the worktree unless the
+		// removal path clears it. A stale binding would keep the GUI
+		// advertising a branch for a directory that no longer exists and
+		// "first acquisition wins" would block any re-bind.
+		if clear == nil {
+			continue
+		}
+		won, err := clear(context.Background(), removed)
+		switch {
+		case err != nil:
+			fmt.Fprintf(stdout, "worktree prune: clear plan binding for %s: %v (binding may be stale)\n", removed, err)
+		case won:
+			cleared++
+			fmt.Fprintf(stdout, "worktree prune: cleared stale plan binding for %s\n", removed)
+		}
 	}
 	fmt.Fprintf(stdout, "worktree prune: removed %d worktree(s)\n", len(prunable))
+	if cleared > 0 {
+		fmt.Fprintf(stdout, "worktree prune: cleared %d plan binding(s)\n", cleared)
+	}
 	return 0
 }
 

@@ -70,6 +70,29 @@ type PlanStore interface {
 	CountPlansBySessionAndState(ctx context.Context, sessionID string) (map[PlanState]int, error)
 }
 
+// WorktreeBindingStore is the OPTIONAL store capability behind the
+// plan->worktree binding writes (Contract D follow-up). It is deliberately
+// not part of PlanStore: stores that do not implement it (test doubles,
+// alternative backends) stay valid PlanStores and the manager falls back to
+// its guarded read-modify-write.
+//
+// Every method is a SINGLE guarded UPDATE statement, so the write is atomic
+// against concurrent frontier dispatch: the guard rides the WHERE clause,
+// never a prior read. Bind returns true only for the writer whose statement
+// changed the row (first acquisition wins, and a loser can tell that it
+// lost instead of silently overwriting the winner).
+type WorktreeBindingStore interface {
+	// BindPlanWorktreeIfUnbound sets worktree_path/worktree_branch only when
+	// the row's current worktree_path is empty/NULL.
+	BindPlanWorktreeIfUnbound(ctx context.Context, planID, path, branch string, updatedAt time.Time) (bool, error)
+	// ClearPlanWorktreeByID drops the binding on one plan row.
+	ClearPlanWorktreeByID(ctx context.Context, planID string, updatedAt time.Time) (bool, error)
+	// ClearPlanWorktreeByPath drops the binding whose recorded
+	// worktree_path equals path — the shape a removal path that knows only
+	// the directory (meept worktree prune) can call.
+	ClearPlanWorktreeByPath(ctx context.Context, path string, updatedAt time.Time) (bool, error)
+}
+
 // SynthesisReclaimer is the OPTIONAL store capability behind stranded-synthesis
 // recovery. It is deliberately not part of PlanStore: a store that does not
 // support lease reclaim (test doubles, alternative backends) stays a valid

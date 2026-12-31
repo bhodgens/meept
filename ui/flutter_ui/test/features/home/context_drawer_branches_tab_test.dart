@@ -203,6 +203,46 @@ void main() {
     expect(find.text("shows the project's current branch"), findsNothing);
   });
 
+  testWidgets('a detached binding is stated as a word and tags no branch', (
+    tester,
+  ) async {
+    // The plan's worktree is a detached HEAD (the daemon records
+    // "detached at <sha>"). The session named feat/branches and that branch
+    // exists in the project list, but claiming it would be a lie: the plan
+    // is on no branch. No row may be tagged THIS PLAN, and the header must
+    // say "detached" in words.
+    final client = _BranchClient(
+      branches: _branches(),
+      branchBySession: const {'sess-a': 'feat/branches'},
+    );
+    await _pump(
+      tester,
+      client: client,
+      plans: [
+        _draftPlan(
+          id: 'p-a',
+          title: 'Detached Plan',
+          session: 'sess-a',
+          worktreeBranch: 'detached at a1b2c3d4',
+        ),
+      ],
+      session: _session('sess-a'),
+    );
+
+    expect(
+      find.textContaining('the plan works detached at a1b2c3d4'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('no branch checked out'), findsOneWidget);
+    expect(find.text('THIS PLAN'), findsNothing);
+    expect(find.byKey(branchPlanTagKey('feat/branches')), findsNothing);
+    expect(find.byKey(branchPlanTagKey('main')), findsNothing);
+    expect(find.text("shows the project's current branch"), findsNothing);
+    // The branch rows themselves still render: only the claim is withheld.
+    expect(find.byKey(branchRowKey('feat/branches')), findsOneWidget);
+    expect(find.byKey(branchRowKey('main')), findsOneWidget);
+  });
+
   testWidgets('a plan with no binding and a branchless session still shows '
       'the honest fallback line', (tester) async {
     final client = _BranchClient(branches: _branches());

@@ -387,6 +387,71 @@ func (s *SQLiteStore) UpdatePlan(ctx context.Context, p *Plan) error {
 	return nil
 }
 
+// BindPlanWorktreeIfUnbound is the atomic first-acquisition bind: one UPDATE
+// with the emptiness guard in the WHERE clause. Concurrent frontier dispatch
+// can call this from several goroutines; exactly one statement matches the
+// unbound row and the losers see zero rows (won == false) instead of
+// overwriting the winner with a later phase's worktree.
+func (s *SQLiteStore) BindPlanWorktreeIfUnbound(ctx context.Context, id, path, branch string, updatedAt time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE plans
+		SET worktree_path = ?, worktree_branch = ?, updated_at = ?
+		WHERE id = ? AND (worktree_path IS NULL OR worktree_path = '')`,
+		path,
+		nullableString(branch),
+		updatedAt.UTC().Format(time.RFC3339),
+		id,
+	)
+	if err != nil {
+		return false, fmt.Errorf("bind plan worktree: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("bind plan worktree rows: %w", err)
+	}
+	return n == 1, nil
+}
+
+// ClearPlanWorktreeByID drops one plan's binding with a targeted two-column
+// UPDATE (never a full-row rewrite from a stale snapshot).
+func (s *SQLiteStore) ClearPlanWorktreeByID(ctx context.Context, id string, updatedAt time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE plans
+		SET worktree_path = NULL, worktree_branch = NULL, updated_at = ?
+		WHERE id = ? AND (worktree_path IS NOT NULL OR worktree_branch IS NOT NULL)`,
+		updatedAt.UTC().Format(time.RFC3339),
+		id,
+	)
+	if err != nil {
+		return false, fmt.Errorf("clear plan worktree: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("clear plan worktree rows: %w", err)
+	}
+	return n == 1, nil
+}
+
+// ClearPlanWorktreeByPath drops the binding whose recorded worktree_path
+// equals path (the removal path knows only the directory it just deleted).
+func (s *SQLiteStore) ClearPlanWorktreeByPath(ctx context.Context, path string, updatedAt time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE plans
+		SET worktree_path = NULL, worktree_branch = NULL, updated_at = ?
+		WHERE worktree_path = ?`,
+		updatedAt.UTC().Format(time.RFC3339),
+		path,
+	)
+	if err != nil {
+		return false, fmt.Errorf("clear plan worktree by path: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("clear plan worktree by path rows: %w", err)
+	}
+	return n >= 1, nil
+}
+
 func (s *SQLiteStore) DeletePlan(ctx context.Context, id string) error {
 	result, err := s.db.ExecContext(ctx, "DELETE FROM plans WHERE id = ?", id)
 	if err != nil {
