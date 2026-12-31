@@ -87,7 +87,7 @@
     "topic": "attention.list",
     "handler": "h.handleAttentionList",
     "file": "internal/rpc/attention.go",
-    "line": 309
+    "line": 326
   },
   {
     "topic": "backup.list",

@@ -218,7 +218,7 @@
       },
       {
         "file": "internal/daemon/components_boot_stages.go",
-        "line": 327,
+        "line": 337,
         "payload_keys": [
           "agent_id",
           "cap",
@@ -613,7 +613,7 @@
     "daemon.reloaded": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3725,
+        "line": 3738,
         "payload_keys": [
           "event"
         ]
@@ -622,7 +622,7 @@
     "daemon.stopping": [
       {
         "file": "internal/daemon/daemon.go",
-        "line": 3250,
+        "line": 3263,
         "payload_keys": [
           "event"
         ]
@@ -1021,13 +1021,13 @@
     "plan.approved": [
       {
         "file": "internal/plan/manager.go",
-        "line": 850,
+        "line": 912,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1602,
+        "line": 1664,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1035,7 +1035,7 @@
     "plan.cancelled": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1158,
+        "line": 1220,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1043,13 +1043,13 @@
     "plan.completed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 2072,
+        "line": 2134,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2537,
+        "line": 2599,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1057,7 +1057,7 @@
     "plan.confirmed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1072,
+        "line": 1134,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1065,7 +1065,7 @@
     "plan.created": [
       {
         "file": "internal/plan/manager.go",
-        "line": 741,
+        "line": 803,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1073,13 +1073,13 @@
     "plan.executing": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1818,
+        "line": 1880,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2237,
+        "line": 2299,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1087,19 +1087,19 @@
     "plan.failed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 1355,
+        "line": 1417,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1969,
+        "line": 2031,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2618,
+        "line": 2680,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1107,25 +1107,25 @@
     "plan.phase_state": [
       {
         "file": "internal/plan/manager.go",
-        "line": 2213,
+        "line": 2275,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2292,
+        "line": 2354,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2336,
+        "line": 2398,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 2431,
+        "line": 2493,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1133,7 +1133,7 @@
     "plan.rejected": [
       {
         "file": "internal/plan/manager.go",
-        "line": 910,
+        "line": 972,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1141,7 +1141,7 @@
     "plan.revised": [
       {
         "file": "internal/plan/manager.go",
-        "line": 970,
+        "line": 1032,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1149,7 +1149,7 @@
     "plan.revision_completed": [
       {
         "file": "internal/plan/manager.go",
-        "line": 993,
+        "line": 1055,
         "payload_keys": [],
         "via_helper": true
       }
@@ -1157,13 +1157,13 @@
     "plan.submitting": [
       {
         "file": "internal/plan/manager.go",
-        "line": 789,
+        "line": 851,
         "payload_keys": [],
         "via_helper": true
       },
       {
         "file": "internal/plan/manager.go",
-        "line": 1527,
+        "line": 1589,
         "payload_keys": [],
         "via_helper": true
       }
@@ -2472,14 +2472,14 @@
     "*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 3682,
+        "line": 3723,
         "subscriber_id": "session.sessionID"
       }
     ],
     "acp.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:acp.*.*",
         "via_topic_slice": true
       }
@@ -2530,7 +2530,7 @@
       },
       {
         "file": "internal/comm/http/server.go",
-        "line": 895,
+        "line": 906,
         "subscriber_id": "http-ws-agent.progress.synthesized"
       }
     ],
@@ -2544,7 +2544,7 @@
     "agent.turn.state": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:agent.turn.state",
         "via_topic_slice": true
       }
@@ -2572,7 +2572,7 @@
       },
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:bot.result",
         "via_topic_slice": true
       }
@@ -2580,7 +2580,7 @@
     "chat.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:chat.*",
         "via_topic_slice": true
       }
@@ -2588,7 +2588,7 @@
     "chat.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:chat.*.*",
         "via_topic_slice": true
       }
@@ -2625,7 +2625,7 @@
     "collaboration.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:collaboration.*",
         "via_topic_slice": true
       }
@@ -2700,7 +2700,7 @@
     "daemon.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:daemon.*",
         "via_topic_slice": true
       }
@@ -2722,7 +2722,7 @@
     "employee.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:employee.*",
         "via_topic_slice": true
       }
@@ -2742,7 +2742,7 @@
       },
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:employee.result",
         "via_topic_slice": true
       }
@@ -2792,7 +2792,7 @@
     "kanban.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:kanban.*",
         "via_topic_slice": true
       }
@@ -2800,7 +2800,7 @@
     "kanban.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:kanban.*.*",
         "via_topic_slice": true
       }
@@ -2815,7 +2815,7 @@
     "llm.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:llm.*",
         "via_topic_slice": true
       }
@@ -2898,7 +2898,7 @@
     "pair.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:pair.*",
         "via_topic_slice": true
       }
@@ -2952,7 +2952,7 @@
     "plan.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:plan.*",
         "via_topic_slice": true
       }
@@ -2960,7 +2960,7 @@
     "plan.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:plan.*.*",
         "via_topic_slice": true
       }
@@ -3027,7 +3027,7 @@
     "queue.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:queue.*",
         "via_topic_slice": true
       }
@@ -3035,7 +3035,7 @@
     "queue.*.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:queue.*.*",
         "via_topic_slice": true
       }
@@ -3288,7 +3288,7 @@
     "review.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:review.*",
         "via_topic_slice": true
       }
@@ -3590,7 +3590,7 @@
     "storage.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:storage.*",
         "via_topic_slice": true
       }
@@ -3862,7 +3862,7 @@
     "terminal.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:terminal.*",
         "via_topic_slice": true
       }
@@ -3870,7 +3870,7 @@
     "tool.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:tool.*",
         "via_topic_slice": true
       }
@@ -3930,7 +3930,7 @@
     "turn.*": [
       {
         "file": "internal/comm/http/server.go",
-        "line": 883,
+        "line": 894,
         "subscriber_id": "slice:topics:turn.*",
         "via_topic_slice": true
       }

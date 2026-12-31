@@ -156,6 +156,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func RuntimeHasLiveOwner\(cfgs \[\]\*RuntimeConfig, command string, pid int\) bool](<#RuntimeHasLiveOwner>)
 - [func SchemaModeValid\(s string\) bool](<#SchemaModeValid>)
 - [func SetCatalogContextWindow\(providerID, modelID string, contextWindow int\) bool](<#SetCatalogContextWindow>)
+- [func SetCredentialStore\(store \*CredentialStore\)](<#SetCredentialStore>)
 - [func SetEnvScriptResolver\(r \*envScriptResolver\)](<#SetEnvScriptResolver>)
 - [func SetGBNFConstrained\(on bool\)](<#SetGBNFConstrained>)
 - [func SetSwapOrphanSweepPIDFile\(path string\)](<#SetSwapOrphanSweepPIDFile>)
@@ -2408,6 +2409,13 @@ SchemaModeValid reports whether s is a recognized schema\-mode string: "" \(unse
 	func SetCatalogContextWindow(providerID, modelID string, contextWindow int) bool
 
 SetCatalogContextWindow updates one entry's ContextWindow. The slice is copied and replaced \(never mutated in place\) so existing snapshots stay consistent. Returns false when the provider/model is unknown.
+
+<a name="SetCredentialStore"></a>
+## func SetCredentialStore
+
+	func SetCredentialStore(store *CredentialStore)
+
+SetCredentialStore installs the daemon\-wide credential store consulted by LoadProvidersConfig. Nil clears the overlay \(env/script only, the default\).
 
 <a name="SetEnvScriptResolver"></a>
 ## func SetEnvScriptResolver

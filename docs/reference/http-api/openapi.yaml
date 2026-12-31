@@ -1886,6 +1886,9 @@ components:
         Model:
           type: object
           nullable: true
+        Setup:
+          type: object
+          nullable: true
         Calendar:
           type: object
           nullable: true
@@ -2221,6 +2224,42 @@ components:
         - description
     failingProjectResolver:
       type: object
+    setupRunState:
+      type: object
+      properties:
+        planID:
+          type: string
+        done:
+          type: boolean
+        result:
+          type: object
+          nullable: true
+        err:
+          type: object
+    SetupService:
+      type: object
+      properties:
+        env:
+          type: object
+        now:
+          type: object
+        mu:
+          type: object
+        plans:
+          type: string
+          nullable: true
+        planRuns:
+          type: string
+          nullable: true
+        runs:
+          type: string
+          nullable: true
+        baseCtx:
+          type: object
+        cancel:
+          type: object
+        wg:
+          type: object
     SkillsService:
       type: object
       properties:
@@ -3103,8 +3142,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/calendar/events/{id}:
-    put:
-      summary: s.handleCalendarUpdate
+    delete:
+      summary: s.handleCalendarDelete
       tags:
         - v1
       security:
@@ -3135,8 +3174,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/calendar/events/{id}:
-    delete:
-      summary: s.handleCalendarDelete
+    put:
+      summary: s.handleCalendarUpdate
       tags:
         - v1
       security:
@@ -3423,8 +3462,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/config/agents/{id}:
-    delete:
-      summary: s.handleDeleteAgent
+    post:
+      summary: s.handleSaveAgent
       tags:
         - v1
       security:
@@ -3439,8 +3478,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/config/agents/{id}:
-    post:
-      summary: s.handleSaveAgent
+    delete:
+      summary: s.handleDeleteAgent
       tags:
         - v1
       security:
@@ -3519,8 +3558,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/config/main:
-    post:
-      summary: s.handleSaveMainConfig
+    get:
+      summary: s.handleGetMainConfig
       tags:
         - v1
       security:
@@ -3535,8 +3574,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/config/main:
-    get:
-      summary: s.handleGetMainConfig
+    post:
+      summary: s.handleSaveMainConfig
       tags:
         - v1
       security:
@@ -3583,8 +3622,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/config/models:
-    get:
-      summary: s.handleGetModelsConfig
+    post:
+      summary: s.handleSaveModelsConfig
       tags:
         - v1
       security:
@@ -3599,8 +3638,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/config/models:
-    post:
-      summary: s.handleSaveModelsConfig
+    get:
+      summary: s.handleGetModelsConfig
       tags:
         - v1
       security:
@@ -3951,8 +3990,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/instructions/:
-    delete:
-      summary: h.handleDeleteByID
+    put:
+      summary: h.handleUpdateByID
       tags:
         - v1
       security:
@@ -3967,8 +4006,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/instructions/:
-    put:
-      summary: h.handleUpdateByID
+    delete:
+      summary: h.handleDeleteByID
       tags:
         - v1
       security:
@@ -4527,8 +4566,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/models/credentials/{provider}:
-    get:
-      summary: s.handleModelsGetCredential
+    delete:
+      summary: s.handleModelsDeleteCredential
       tags:
         - v1
       security:
@@ -4559,24 +4598,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/models/credentials/{provider}:
-    delete:
-      summary: s.handleModelsDeleteCredential
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-  /api/v1/models/default:
     get:
-      summary: s.handleModelsGetDefault
+      summary: s.handleModelsGetCredential
       tags:
         - v1
       security:
@@ -4593,6 +4616,22 @@ paths:
   /api/v1/models/default:
     post:
       summary: s.handleModelsSetDefault
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/models/default:
+    get:
+      summary: s.handleModelsGetDefault
       tags:
         - v1
       security:
@@ -4639,8 +4678,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/notifications/dnd:
-    get:
-      summary: s.handleNotificationsGetDND
+    post:
+      summary: s.handleNotificationsSetDND
       tags:
         - v1
       security:
@@ -4655,8 +4694,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/notifications/dnd:
-    post:
-      summary: s.handleNotificationsSetDND
+    get:
+      summary: s.handleNotificationsGetDND
       tags:
         - v1
       security:
@@ -4735,8 +4774,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/plans:
-    post:
-      summary: s.handlePlanCreate
+    get:
+      summary: s.handlePlanList
       tags:
         - v1
       security:
@@ -4751,8 +4790,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/plans:
-    get:
-      summary: s.handlePlanList
+    post:
+      summary: s.handlePlanCreate
       tags:
         - v1
       security:
@@ -4879,8 +4918,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/projects:
-    post:
-      summary: s.handleProjectRegister
+    get:
+      summary: s.handleProjectList
       tags:
         - v1
       security:
@@ -4895,8 +4934,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/projects:
-    get:
-      summary: s.handleProjectList
+    post:
+      summary: s.handleProjectRegister
       tags:
         - v1
       security:
@@ -5119,8 +5158,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/prompts/{path}:
-    delete:
-      summary: s.handlePromptsDelete
+    get:
+      summary: s.handlePromptsGet
       tags:
         - v1
       security:
@@ -5151,8 +5190,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/prompts/{path}:
-    get:
-      summary: s.handlePromptsGet
+    delete:
+      summary: s.handlePromptsDelete
       tags:
         - v1
       security:
@@ -5183,8 +5222,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/queue/jobs:
-    get:
-      summary: s.handleQueueList
+    post:
+      summary: s.handleQueueEnqueue
       tags:
         - v1
       security:
@@ -5199,8 +5238,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/queue/jobs:
-    post:
-      summary: s.handleQueueEnqueue
+    get:
+      summary: s.handleQueueList
       tags:
         - v1
       security:
@@ -5935,8 +5974,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/session-collections/{id}:
-    patch:
-      summary: s.handleSessionCollectionUpdate
+    get:
+      summary: s.handleSessionCollectionGet
       tags:
         - v1
       security:
@@ -5951,8 +5990,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/session-collections/{id}:
-    get:
-      summary: s.handleSessionCollectionGet
+    patch:
+      summary: s.handleSessionCollectionUpdate
       tags:
         - v1
       security:
@@ -6015,8 +6054,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/sessions:
-    post:
-      summary: s.handleSessionCreate
+    get:
+      summary: s.handleSessionList
       tags:
         - v1
       security:
@@ -6031,8 +6070,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/sessions:
-    get:
-      summary: s.handleSessionList
+    post:
+      summary: s.handleSessionCreate
       tags:
         - v1
       security:
@@ -6095,22 +6134,6 @@ paths:
         '500':
           description: Internal server error
   /api/v1/sessions/{id}:
-    get:
-      summary: s.handleSessionGet
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-  /api/v1/sessions/{id}:
     delete:
       summary: s.handleSessionDelete
       tags:
@@ -6129,6 +6152,22 @@ paths:
   /api/v1/sessions/{id}:
     patch:
       summary: s.handleSessionArchive
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/sessions/{id}:
+    get:
+      summary: s.handleSessionGet
       tags:
         - v1
       security:
@@ -6446,6 +6485,214 @@ paths:
           description: Unauthorized
         '500':
           description: Internal server error
+  /api/v1/setup/apply:
+    post:
+      summary: s.handleSetupApply
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/catalog:
+    get:
+      summary: s.handleSetupCatalog
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/credentials/{provider}:
+    delete:
+      summary: s.handleSetupCredentialDelete
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/credentials/{provider}:
+    put:
+      summary: s.handleSetupCredentialPut
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/credentials/{provider}:
+    get:
+      summary: s.handleSetupCredentialGet
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/devices:
+    get:
+      summary: s.handleSetupDevices
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/devices/{id}:
+    delete:
+      summary: s.handleSetupDeviceRevoke
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/pair/code:
+    post:
+      summary: s.handleSetupPairCode
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/pair/exchange:
+    post:
+      summary: s.handleSetupPairExchange
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/plan:
+    post:
+      summary: s.handleSetupPlan
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/runs/{id}:
+    get:
+      summary: s.handleSetupRun
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/status:
+    get:
+      summary: s.handleSetupStatus
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/setup/verify:
+    post:
+      summary: s.handleSetupVerify
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
   /api/v1/skills:
     get:
       summary: s.handleSkillsList
@@ -6655,6 +6902,22 @@ paths:
         '500':
           description: Internal server error
   /api/v1/tasks/{id}:
+    delete:
+      summary: s.handleTaskDelete
+      tags:
+        - v1
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Bad request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
+  /api/v1/tasks/{id}:
     put:
       summary: s.handleTaskUpdate
       tags:
@@ -6673,22 +6936,6 @@ paths:
   /api/v1/tasks/{id}:
     get:
       summary: s.handleTaskGet
-      tags:
-        - v1
-      security:
-        - ApiKeyAuth: []
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: Bad request
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
-  /api/v1/tasks/{id}:
-    delete:
-      summary: s.handleTaskDelete
       tags:
         - v1
       security:
@@ -6847,8 +7094,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/templates/{name}:
-    get:
-      summary: s.handleTemplatesGet
+    delete:
+      summary: s.handleTemplatesClear
       tags:
         - v1
       security:
@@ -6863,8 +7110,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/templates/{name}:
-    delete:
-      summary: s.handleTemplatesClear
+    get:
+      summary: s.handleTemplatesGet
       tags:
         - v1
       security:
@@ -6959,8 +7206,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/themes:
-    post:
-      summary: s.handleThemesPost
+    get:
+      summary: s.handleThemesGet
       tags:
         - v1
       security:
@@ -6975,8 +7222,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/themes:
-    get:
-      summary: s.handleThemesGet
+    post:
+      summary: s.handleThemesPost
       tags:
         - v1
       security:
@@ -7007,8 +7254,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/uploads/{id}:
-    get:
-      summary: s.handleUploadGet
+    delete:
+      summary: s.handleUploadDelete
       tags:
         - v1
       security:
@@ -7023,8 +7270,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/uploads/{id}:
-    delete:
-      summary: s.handleUploadDelete
+    get:
+      summary: s.handleUploadGet
       tags:
         - v1
       security:
@@ -7087,8 +7334,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/workers:
-    post:
-      summary: s.handleWorkerAdd
+    get:
+      summary: s.handleWorkerList
       tags:
         - v1
       security:
@@ -7103,8 +7350,8 @@ paths:
         '500':
           description: Internal server error
   /api/v1/workers:
-    get:
-      summary: s.handleWorkerList
+    post:
+      summary: s.handleWorkerAdd
       tags:
         - v1
       security:
