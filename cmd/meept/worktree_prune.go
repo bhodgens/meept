@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/bhodgens/meept/internal/config"
@@ -42,6 +43,19 @@ import (
 // A failing `branch -d` means the branch is genuinely unmerged relative to
 // its upstream: that is a real question for a human, so the run STOPS and
 // reports rather than force-deleting.
+//
+// PHASE BRANCHES (`meept/phase/...`, created by the per-phase worktree
+// provisioner, internal/daemon/phase_worktree.go) get the stricter rule: the
+// branch is deleted ONLY when it carries no work — zero commits beyond its
+// base (`git rev-list --count <base>..<branch>`, base = merge-base with the
+// project's HEAD) or already merged into the project's HEAD
+// (`git rev-list --count HEAD..<branch>` == 0). A branch with unmerged commits
+// is KEPT and reported as `kept branch <name>: N unmerged commit(s)`; the
+// worktree directory is still removed (it was merged+clean+not-live), but no
+// commit is ever destroyed and the run does not stop. The creation base is not
+// persisted, so merge-base with the project HEAD is the fork point used here:
+// it can only UNDER-count a branch's own commits when histories diverged,
+// which errs toward keeping the branch.
 //
 // Classification is REUSED from the audit command (leaf 05): the prunable
 // set is exactly the merged-present class. No liveness or ancestor logic is
@@ -200,8 +214,10 @@ func runWorktreePruneWith(args []string, stdout io.Writer, live worktreeLiveFunc
 
 // pruneOneWorktree runs the EXACT [C5] cleanup sequence on one worktree:
 // worktree remove -> worktree prune -> branch -d (never -D). A failing
-// `branch -d` stops the run: a non-merged branch is a real question, never
-// force-deleted.
+// `branch -d` on a human-made branch stops the run: a non-merged branch is a
+// real question, never force-deleted. A `meept/phase/...` branch instead goes
+// through prunePhaseBranch, which deletes only provably-empty branches and
+// KEEPS (and reports) one that still holds commits.
 func pruneOneWorktree(repo, wt string, stdout io.Writer) int {
 	// Capture the branch name BEFORE removal (the directory disappears).
 	// A detached HEAD reports the literal "HEAD": nothing to branch-delete.
@@ -223,6 +239,11 @@ func pruneOneWorktree(repo, wt string, stdout io.Writer) int {
 		fmt.Fprintf(stdout, "worktree prune: removed %s (no branch to delete)\n", wt)
 		return 0
 	}
+	if plan.IsPhaseWorktreeBranch(branch) {
+		// The provisioner owns this branch: its lifecycle rule (no work =>
+		// delete, work => keep) replaces the generic -d-or-stop path.
+		return prunePhaseBranch(repo, wt, branch, stdout)
+	}
 	if err := exec.Command("git", "-C", repo, "branch", "-d", branch).Run(); err != nil {
 		fmt.Fprintf(stdout,
 			"worktree prune: git branch -d %s failed: %v (STOP: branch may be unmerged; resolve by hand, never -D)\n",
@@ -231,6 +252,56 @@ func pruneOneWorktree(repo, wt string, stdout io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "worktree prune: removed %s (branch %s deleted)\n", wt, branch)
 	return 0
+}
+
+// prunePhaseBranch finishes a phase-worktree prune: the directory is already
+// gone, and the branch is the question. It deletes the branch only when it
+// carries no work (zero commits beyond its base, or already merged into the
+// project's HEAD) and otherwise KEEPS it, reporting
+// `kept branch <name>: N unmerged commit(s)` — removing the worktree must
+// never be the step that destroys a commit. Never `-D`, never a stop: a kept
+// branch is a reported outcome, not a failure.
+func prunePhaseBranch(repo, wt, branch string, stdout io.Writer) int {
+	ahead, unmerged, ok := phaseBranchDivergence(repo, branch)
+	if !ok {
+		fmt.Fprintf(stdout,
+			"worktree prune: removed %s (kept branch %s: merge state unreadable, never destroying commits)\n",
+			wt, branch)
+		return 0
+	}
+	if ahead > 0 && unmerged > 0 {
+		fmt.Fprintf(stdout, "worktree prune: removed %s (kept branch %s: %d unmerged commit(s))\n",
+			wt, branch, unmerged)
+		return 0
+	}
+	if err := exec.Command("git", "-C", repo, "branch", "-d", branch).Run(); err != nil {
+		// Our own probe said deletable but git refused: keep the branch and
+		// say so. An unreadable/odd repo state is not a licence to -D.
+		fmt.Fprintf(stdout,
+			"worktree prune: removed %s (kept branch %s: git branch -d refused: %v, never -D)\n",
+			wt, branch, err)
+		return 0
+	}
+	fmt.Fprintf(stdout, "worktree prune: removed %s (branch %s deleted)\n", wt, branch)
+	return 0
+}
+
+// phaseBranchDivergence reports how far branch has travelled from the project
+// HEAD: ahead = commits since the fork point (merge-base), unmerged = commits
+// not reachable from HEAD. ok is false when neither can be read (no common
+// history, or git failed) — callers treat that as "cannot prove it is empty"
+// and keep the branch.
+func phaseBranchDivergence(repo, branch string) (ahead, unmerged int, ok bool) {
+	base := strings.TrimSpace(gitOut(repo, "merge-base", "HEAD", branch))
+	if base == "" {
+		return 0, 0, false
+	}
+	aheadN, aerr := strconv.Atoi(strings.TrimSpace(gitOut(repo, "rev-list", "--count", base+".."+branch)))
+	unmergedN, uerr := strconv.Atoi(strings.TrimSpace(gitOut(repo, "rev-list", "--count", "HEAD.."+branch)))
+	if aerr != nil || uerr != nil {
+		return 0, 0, false
+	}
+	return aheadN, unmergedN, true
 }
 
 // gitOut runs git in dir and returns stdout ("" on any failure — callers

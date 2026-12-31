@@ -16,10 +16,12 @@ Key branchPlanTagKey(String name) => ValueKey('drawer-branch-plan:$name');
 
 /// The daemon's explicit "no branch" binding marker
 /// (internal/plan/worktree_ref.go: `detached at <sha>`). Phase worktrees are
-/// created with `git worktree add --detach`, so a plan is usually NOT on a
-/// branch at all; the daemon records this marker instead of naming one. The
-/// drawer must treat it as a statement about a detached HEAD, never as a
-/// branch name to match against the project's branch list.
+/// created on real branches (`meept/phase/<task>/<phase>`), so a plan is
+/// normally bound to a branch the drawer can tag. This marker is the edge
+/// case: a legacy row written by an older daemon, or a pre-existing worktree
+/// whose HEAD genuinely is detached. The drawer must treat it as a statement
+/// about a detached HEAD, never as a branch name to match against the
+/// project's branch list.
 const String kDetachedWorktreeRefPrefix = 'detached at ';
 
 /// The drawer's branches tab: the SELECTED PLAN's project's branches, with
@@ -36,16 +38,19 @@ const String kDetachedWorktreeRefPrefix = 'detached at ';
 ///  * `current` — the branch the daemon has checked out (`is_current`, or
 ///    `is_head` for a detached HEAD). Always spelled out, never colour-only.
 ///  * `THIS PLAN` — the branch the plan recorded on its worktree binding
-///    ([Plan.worktreeBranch]); when the plan has none (serial mode, non-git
-///    project, legacy row) the branch its SOURCE SESSION recorded in
-///    `detection_context.git_branch` (see [sessionRecordedBranchProvider])
-///    stands in. When neither names a branch the pane says it shows the
-///    project's current branch instead of guessing.
-///  * A recorded `detached at <sha>` binding (the honest state of a detached
-///    phase worktree, internal/plan/worktree_ref.go) tags NO branch: the
-///    pane says, in words, that the plan works detached at that commit.
-///    The session fallback is deliberately skipped there — claiming the
-///    session's branch would name a branch the plan is not on.
+///    ([Plan.worktreeBranch]). That is normally the REAL branch the phase
+///    worktree lives on (`meept/phase/<task>/<phase>`), so the tag lands on a
+///    normal row of the project's branch list; when the plan has no binding
+///    (serial mode, non-git project, legacy row) the branch its SOURCE SESSION
+///    recorded in `detection_context.git_branch` (see
+///    [sessionRecordedBranchProvider]) stands in. When neither names a branch
+///    the pane says it shows the project's current branch instead of guessing.
+///  * A recorded `detached at <sha>` binding (LEGACY / edge case: a row written
+///    by an older daemon, or a worktree whose HEAD genuinely is detached,
+///    internal/plan/worktree_ref.go) tags NO branch: the pane says, in words,
+///    that the plan works detached at that commit. The session fallback is
+///    deliberately skipped there — claiming the session's branch would name a
+///    branch the plan is not on.
 ///
 /// The only action is a confirm-gated `checkout` on a non-current row — the
 /// real seam `SdkApiClient.checkoutBranch` (POST /projects/{id}/checkout).

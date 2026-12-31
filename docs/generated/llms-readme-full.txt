@@ -26203,13 +26203,23 @@ never colour alone:
 - `current` on the branch the daemon has checked out (`is_current`, or `is_head`
   when the worktree is detached; such a row also tags `detached`).
 - `THIS PLAN` on the branch the plan recorded on its worktree binding
-  (`Plan.worktree_branch`, set by the phase provisioner). When the plan has no
-  binding — serial mode, a non-git project, a legacy row — the branch its SOURCE
-  SESSION recorded in `detection_context.git_branch` stands in
+  (`Plan.worktree_branch`, set by the phase provisioner). That is normally a
+  REAL branch the plan's phase worktree lives on — `meept/phase/<task>/<phase>`
+  (`internal/plan.PhaseWorktreeBranch`), which a user can list, check out and
+  merge — and the row carrying it is a normal branch row of the project. When
+  the plan has no binding — serial mode, a non-git project, a legacy row — the
+  branch its SOURCE SESSION recorded in `detection_context.git_branch` stands in
   (`sessionRecordedBranchProvider`). When neither names one, the header says
   `shows the project's current branch` instead of guessing; when the named
   branch is not in the project's list it says that too (`plan's branch <name>
   is not in this project's branches; shows the project's current branch`).
+- `detached at <sha>` (LEGACY / edge case): a binding recorded by an older
+  daemon, or one describing a pre-existing worktree whose HEAD really is
+  detached. Phase worktrees are created on named branches now, so this is no
+  longer the normal case; when it does appear the pane states it in words
+  (`the plan works detached at <sha>`) and tags NO branch — the session fallback
+  is skipped, because claiming the session's branch would name a branch the plan
+  is not on.
 - Header: `project <name-or-id>` / `plan <title>` plus that scope sentence. No
   plan → `no active plan`; a plan with no project → `plan has no project;
   branches are project-scoped` (the projects list is not a substitute: the plan
@@ -104917,14 +104927,20 @@ Response: `{"events": [...], "count": N}`. Defaults to the last hour when `since
 **Worktree binding fields.** A plan row carries `worktree_path` and
 `worktree_branch` (both `omitempty`, plan migration 8): the FIRST isolated
 `git worktree` the plan acquired when the per-phase provisioner (Contract D)
-started its first phase, and the base branch that worktree was created from —
-the project repo's HEAD branch at provision time (the worktree itself is
-detached at that commit). A multi-phase plan keeps the first acquisition as its
+started its first phase, and the branch that worktree is ON. That is normally a
+real branch the phase worktree was created on — `meept/phase/<task>/<phase>`
+(`internal/plan.PhaseWorktreeBranch`), forked from the project's current HEAD
+and therefore inspectable, check-out-able and mergeable — recorded as read back
+from the worktree itself, never as the project repo's HEAD branch. For a legacy
+row, or a pre-existing worktree whose HEAD genuinely is detached, the same key
+carries the explicit marker `detached at <sha>`; that is now the edge case, not
+the normal shape. A multi-phase plan keeps the first acquisition as its
 plan-level binding; later phase worktrees are phase-scoped. Both keys are
 omitted on plans that never provisioned a worktree (serial mode, non-git
 project, provisioning failure) and on legacy rows. The GUI's drawer branches
 tab marks `worktree_branch` as `THIS PLAN` and falls back to the source
-session's recorded branch when the key is absent.
+session's recorded branch when the key is absent; a `detached at <sha>` value
+tags no branch and is stated in words instead.
 
 **Example:**
 ```bash
