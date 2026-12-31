@@ -749,8 +749,12 @@ void main() {
         () => _textOf(tester, 'tool-row-state-users') == 'off',
         reason: 'the tools availability probe',
       );
+      // CONTRACT DELTA 2026-12-30 (fix/v-caps): this stub serves no
+      // /api/v1/capabilities (404 -> local fallback probes), and `memory` has
+      // no local probe, so its honest word is `unknown`. It used to read
+      // `ready`, which was the invented state the fix removed.
       const toolWords = {
-        'memory': 'ready',
+        'memory': 'unknown',
         'calendar': 'needs config',
         'users': 'off',
       };

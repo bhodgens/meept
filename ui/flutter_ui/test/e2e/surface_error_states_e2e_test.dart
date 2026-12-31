@@ -687,8 +687,11 @@ void main() {
           reason: 'tool row ${entry.id} is a real rendered row',
         );
       }
-      // An unreadable config is NOT a state: the surfaces stay `ready` rather
-      // than claiming `off`/`needs config` on a failure it cannot name.
+      // CONTRACT DELTA 2026-12-30 (fix/v-caps): `unknown` is now a first-class
+      // availability state on the wire AND on the row. A 500 the surface cannot
+      // name used to be painted `ready` beside an "unknown:" note; that read as
+      // a healthy daemon, so the row says `unknown` instead. The pin's intent
+      // is unchanged: never invent `off`/`needs config` from a failed read.
       expect(
         (find
                 .descendant(
@@ -699,21 +702,33 @@ void main() {
                 .map((e) => (e.widget as Text).data ?? '')
                 .toList())
             .join(' '),
-        contains('ready'),
+        contains('unknown'),
         reason:
             'a 500 on the config read is not "users off" — no signal means no '
-            'invented state',
+            'invented state, and `unknown` is the honest word for it',
       );
 
       // The topbar pills still total the directory: nothing was silently
-      // dropped while the daemon was failing.
+      // dropped while the daemon was failing. Every tool lands in the
+      // `unknown` bucket (nothing was ever observed), and the `ready` pill
+      // is empty — a failed probe no longer counts as ready.
       final ready = tester
           .widget<Text>(find.byKey(const ValueKey('surface-pill-value-ready')))
           .data;
       expect(
         ready,
+        '0',
+        reason: 'no probe answered, so nothing may count as ready',
+      );
+      final unknown = tester
+          .widget<Text>(
+            find.byKey(const ValueKey('surface-pill-value-unknown')),
+          )
+          .data;
+      expect(
+        unknown,
         '${kToolEntries.length}',
-        reason: 'every tool counts as ready when no probe could name a state',
+        reason: 'every tool counts as unknown when no probe could name a state',
       );
 
       // No exception repr anywhere in the tree — the sweep that a keyed
@@ -756,8 +771,11 @@ void main() {
                 .map((e) => (e.widget as Text).data ?? '')
                 .toList())
             .join(' '),
-        contains('ready'),
-        reason: 'transport failure is not a state the surface can name',
+        contains('unknown'),
+        reason:
+            'CONTRACT DELTA 2026-12-30 (fix/v-caps): a transport failure is not '
+            'a state the surface can name, so the row says `unknown` — it used '
+            'to say `ready`, which claimed a daemon nobody could reach was fine',
       );
       final leaked = [
         for (final text in _allRenderedText(tester))
