@@ -174,7 +174,7 @@ class _PlansTopbar extends ConsumerWidget {
               'no projects',
               key: const ValueKey('plans-project-context'),
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             );
           }
@@ -277,7 +277,7 @@ class _PlansTopbar extends ConsumerWidget {
                   : Icons.keyboard_double_arrow_right,
               size: 18,
             ),
-            color: CyberpunkColors.midGray,
+            color: CyberpunkColors.active.textMuted,
             onPressed: () {
               ref.read(plansDetailHiddenProvider.notifier).state =
                   !detailHidden;
@@ -395,10 +395,10 @@ class _TopbarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = !enabled
-        ? CyberpunkColors.midGray.withValues(alpha: 0.6)
+        ? CyberpunkColors.active.textMuted.withValues(alpha: 0.6)
         : active
         ? CyberpunkColors.orangePrimary
-        : CyberpunkColors.midGray;
+        : CyberpunkColors.active.textMuted;
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
@@ -480,7 +480,7 @@ class _TotalsStrip extends ConsumerWidget {
     }
     final states = byState.keys.toList()..sort();
 
-    final muted = CyberpunkColors.midGray;
+    final muted = CyberpunkColors.active.textMuted;
     final valueStyle = CyberpunkTypography.bodySmall.copyWith(
       color: CyberpunkColors.veryLightGray,
     );
@@ -609,7 +609,7 @@ class _PlanTablePane extends ConsumerWidget {
             child: Text(
               'no plans match the filter',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             ),
           );
@@ -633,7 +633,7 @@ class _PlanTable extends ConsumerWidget {
     final selected = ref.watch(selectedPlanIdProvider);
     final rollup = ref.watch(planUsageRollupProvider).value;
     final headerStyle = CyberpunkTypography.label.copyWith(
-      color: CyberpunkColors.midGray,
+      color: CyberpunkColors.active.textMuted,
       fontSize: 9,
       letterSpacing: 0.6,
     );
@@ -648,7 +648,7 @@ class _PlanTable extends ConsumerWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: color ?? CyberpunkColors.midGray,
+              color: color ?? CyberpunkColors.active.textMuted,
               fontSize: mono ? 10 : 11,
               fontFamily: mono ? 'SourceCodePro' : null,
             ),
@@ -744,7 +744,7 @@ class _PlanTable extends ConsumerWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: CyberpunkTypography.bodySmall.copyWith(
-                                    color: CyberpunkColors.midGray,
+                                    color: CyberpunkColors.active.textMuted,
                                     fontSize: 10,
                                   ),
                                 ),
@@ -774,7 +774,7 @@ class _PlanTable extends ConsumerWidget {
                       cell(
                         row.plan.state.replaceAll('_', ' '),
                         width: 96,
-                        color: CyberpunkColors.midGray,
+                        color: CyberpunkColors.active.textMuted,
                       ),
                     ].indexed
                     .map(
@@ -836,7 +836,7 @@ class _ProgressCell extends StatelessWidget {
           Text(
             '$pct%',
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
               fontSize: 10,
               fontFamily: 'SourceCodePro',
             ),
@@ -979,7 +979,7 @@ class _AxisHeader extends StatelessWidget {
                 child: Text(
                   axis.label(axis.startOffset + d),
                   style: CyberpunkTypography.label.copyWith(
-                    color: CyberpunkColors.midGray,
+                    color: CyberpunkColors.active.textMuted,
                     fontSize: 9,
                   ),
                 ),
@@ -1088,7 +1088,7 @@ class _PlanBar extends ConsumerWidget {
               child: Text(
                 row.plan.title.toLowerCase(),
                 style: CyberpunkTypography.label.copyWith(
-                  color: CyberpunkColors.midGray,
+                  color: CyberpunkColors.active.textMuted,
                   fontSize: 9,
                 ),
               ),
@@ -1174,7 +1174,7 @@ class _HierarchicalChart extends ConsumerWidget {
                                     ? Icons.keyboard_arrow_right
                                     : Icons.keyboard_arrow_down,
                                 size: 14,
-                                color: CyberpunkColors.midGray,
+                                color: CyberpunkColors.active.textMuted,
                               ),
                             ),
                           ),
@@ -1431,7 +1431,7 @@ class _BurnStripRow extends ConsumerWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: CyberpunkTypography.label.copyWith(
-                      color: CyberpunkColors.midGray,
+                      color: CyberpunkColors.active.textMuted,
                       fontSize: 10,
                     ),
                   ),
@@ -1525,7 +1525,7 @@ class _UnattributedRow extends StatelessWidget {
             child: Text(
               'unattributed',
               style: CyberpunkTypography.label.copyWith(
-                color: CyberpunkColors.midGray.withValues(alpha: 0.7),
+                color: CyberpunkColors.active.textMuted.withValues(alpha: 0.7),
                 fontSize: 10,
               ),
             ),
@@ -1542,7 +1542,7 @@ class _UnattributedRow extends StatelessWidget {
               height: 16,
               child: Container(
                 decoration: BoxDecoration(
-                  color: CyberpunkColors.midGray.withValues(
+                  color: CyberpunkColors.active.textMuted.withValues(
                     alpha: (0.08 + 0.5 * (day.tokens / (peak <= 0 ? 1 : peak)))
                         .clamp(0.0, 0.6),
                   ),
@@ -1677,7 +1677,7 @@ class _BurnTotalsRow extends StatelessWidget {
             child: Text(
               'tok/day · cum \$ ends \$${rollup.totalCostUsd.toStringAsFixed(2)} · peak ${_fmtTok(peak)}/day',
               style: CyberpunkTypography.label.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
                 fontSize: 9,
               ),
             ),
@@ -1765,7 +1765,7 @@ class _DetailPaneBody extends ConsumerWidget {
         Text(
           'detail',
           style: CyberpunkTypography.label.copyWith(
-            color: CyberpunkColors.midGray,
+            color: CyberpunkColors.active.textMuted,
             fontSize: 9,
             letterSpacing: 0.8,
           ),
@@ -1794,7 +1794,7 @@ class _DetailPaneBody extends ConsumerWidget {
                   'moved, or found in another project) - nothing is shown '
                   'in its place',
                   style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.midGray,
+                    color: CyberpunkColors.active.textMuted,
                   ),
                 ),
                 if (plans.isNotEmpty)
@@ -1818,7 +1818,7 @@ class _DetailPaneBody extends ConsumerWidget {
             child: Text(
               'select a plan from the table or chart',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             ),
           )
@@ -1837,7 +1837,7 @@ class _DetailPaneBody extends ConsumerWidget {
             Text(
               row.plan.description,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             ),
           ],
@@ -1872,7 +1872,7 @@ class _DetailPaneBody extends ConsumerWidget {
               Text(
                 '* session-matched spend (heuristic, not task-verified)',
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.midGray,
+                  color: CyberpunkColors.active.textMuted,
                   fontSize: 9,
                 ),
               ),
@@ -1919,7 +1919,7 @@ class _DetailPaneBody extends ConsumerWidget {
           Text(
             label,
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
               fontSize: 11,
             ),
           ),
@@ -1955,7 +1955,7 @@ class _DetailLabel extends StatelessWidget {
       child: Text(
         text,
         style: CyberpunkTypography.label.copyWith(
-          color: CyberpunkColors.midGray,
+          color: CyberpunkColors.active.textMuted,
           fontSize: 9,
           letterSpacing: 0.8,
         ),
@@ -2022,7 +2022,7 @@ class _ArtifactLine extends StatelessWidget {
               text:
                   ' (${artifact.kind.toLowerCase()}${artifact.required ? ', required' : ''})',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
                 fontSize: 10,
                 fontFamily: 'SourceCodePro',
               ),
@@ -2079,7 +2079,7 @@ class _PhaseAccordionState extends ConsumerState<_PhaseAccordion> {
                       ? Icons.keyboard_arrow_down
                       : Icons.keyboard_arrow_right,
                   size: 12,
-                  color: CyberpunkColors.midGray,
+                  color: CyberpunkColors.active.textMuted,
                 ),
                 const SizedBox(width: 6),
                 Text(
@@ -2101,7 +2101,7 @@ class _PhaseAccordionState extends ConsumerState<_PhaseAccordion> {
                 Text(
                   '${phase.completedSteps}/${phase.totalSteps} steps · $pct%',
                   style: CyberpunkTypography.label.copyWith(
-                    color: CyberpunkColors.midGray,
+                    color: CyberpunkColors.active.textMuted,
                     fontSize: 10,
                     fontFamily: 'SourceCodePro',
                   ),
@@ -2132,7 +2132,7 @@ class _PhaseAccordionState extends ConsumerState<_PhaseAccordion> {
             Text(
               'steps done ${phase.completedSteps} / ${phase.totalSteps}',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
                 fontSize: 10,
               ),
             ),
@@ -2190,7 +2190,7 @@ Color planStateColor(String state) {
     case 'failed':
       return CyberpunkColors.redAlert;
     default:
-      return CyberpunkColors.midGray; // draft / paused / unknown
+      return CyberpunkColors.active.textMuted; // draft / paused / unknown
   }
 }
 
@@ -2366,7 +2366,7 @@ class _ApprovalTaskCard extends ConsumerWidget {
             Text(
               task.description,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.lightGray,
+                color: CyberpunkColors.active.textPrimary,
               ),
             ),
             const SizedBox(height: 6),
@@ -2629,7 +2629,7 @@ class _SealTaskCardState extends ConsumerState<_SealTaskCard> {
               child: SelectableText(
                 markdown,
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.lightGray,
+                  color: CyberpunkColors.active.textPrimary,
                   fontFamily: 'SourceCodePro',
                 ),
               ),
