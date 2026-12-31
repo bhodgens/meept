@@ -295,7 +295,8 @@
       "cli-surface",
       "skills-refresh-origin",
       "employee-markdown",
-      "session-origin"
+      "session-origin",
+      "setup-cli"
     ],
     "cmd/meept-daemon/": [
       "daemon-lifecycle"
@@ -1169,7 +1170,8 @@
     ],
     "internal/setup/": [
       "setup-engine",
-      "setup-api"
+      "setup-api",
+      "setup-cli"
     ],
     "internal/services/model_service.go": [
       "setup-config-writer"
@@ -1191,6 +1193,9 @@
     ],
     "e2e/suites/setup-api": [
       "setup-api"
+    ],
+    "e2e/suites/setup-cli": [
+      "setup-cli"
     ]
   },
   "exempt": {},
@@ -2332,6 +2337,19 @@
         "setup-api-05 unknown plan id: POST apply returns 404 or 410 with error code setup.plan_unknown"
       ],
       "note": "C4 setup HTTP API + C5 auth planes (docs/plans/20261230-setup-onboarding/02-api/00T-api-tests.md)."
+    },
+    {
+      "name": "setup-cli",
+      "dir": "e2e/suites/setup-cli",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "setup-cli-01 non-interactive local setup: exit 0, JSON ok:true, models.json5 has provider fake, setup.json5 has role local + config completed, FAKE_KEY value never echoed",
+        "setup-cli-02 setup models section: meept setup models --non-interactive --model ollama/llama3.2 --json reports exactly one changed step (the model default) and keeps existing providers",
+        "setup-cli-03 hosted prompt: meept setup --role client --cloud-url https://hosted.meept.dev --non-interactive --json writes cloud.url in setup.json5 and names the hosted URL in output",
+        "setup-cli-04 re-run idempotency: a second identical non-interactive setup exits 0 and reports every step noop"
+      ],
+      "note": "C4/03 meept setup CLI non-interactive + sections + hosted prompt + idempotency (docs/plans/20261230-setup-onboarding/03-cli-wizard/00T-cli-tests.md)."
     }
   ],
   "scenarios": [
@@ -9218,6 +9236,50 @@
         "internal/comm/http/",
         "internal/services/",
         "e2e/suites/setup-api"
+      ]
+    },
+    {
+      "id": "setup-cli-01",
+      "suite": "setup-cli",
+      "diff": "M",
+      "title": "non-interactive local setup: exit 0, JSON ok:true, models.json5 has provider fake, setup.json5 role local + completed config, FAKE_KEY value never echoed",
+      "paths": [
+        "cmd/meept/",
+        "internal/setup/",
+        "e2e/suites/setup-cli"
+      ]
+    },
+    {
+      "id": "setup-cli-02",
+      "suite": "setup-cli",
+      "diff": "S",
+      "title": "setup models section: meept setup models --non-interactive --model ollama/llama3.2 --json reports exactly one changed step (model default) and keeps existing providers",
+      "paths": [
+        "cmd/meept/",
+        "internal/setup/",
+        "e2e/suites/setup-cli"
+      ]
+    },
+    {
+      "id": "setup-cli-03",
+      "suite": "setup-cli",
+      "diff": "S",
+      "title": "hosted prompt: meept setup --role client --cloud-url https://hosted.meept.dev --non-interactive --json writes cloud.url in setup.json5 and names the hosted URL in output",
+      "paths": [
+        "cmd/meept/",
+        "internal/setup/",
+        "e2e/suites/setup-cli"
+      ]
+    },
+    {
+      "id": "setup-cli-04",
+      "suite": "setup-cli",
+      "diff": "S",
+      "title": "re-run idempotency: a second identical non-interactive setup exits 0 and reports every step noop",
+      "paths": [
+        "cmd/meept/",
+        "internal/setup/",
+        "e2e/suites/setup-cli"
       ]
     }
   ]

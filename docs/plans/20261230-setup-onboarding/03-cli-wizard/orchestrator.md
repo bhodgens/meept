@@ -90,7 +90,7 @@ Output: APPROVED or specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-cli-tests | PENDING | 0 | |
+| 00T-cli-tests | TESTS_VALIDATED | 0 | e2e/suites/setup-cli (470 lines, 4 tests, tag e2e && setup_cli_pending); RED on unknown flags; impl leaf 01 must default --model/--model-source and map --provider-env |
 | 01-setup-command | PENDING | 0 | |
 | 02-wizard-ui | PENDING | 0 | |
 
