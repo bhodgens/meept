@@ -34,6 +34,42 @@ import (
 	"time"
 )
 
+// TestHarnessSandboxDirFixedWidth pins the issue #569 fix: the per-Stack
+// scratch dir name must have a CONSTANT width across calls so the TUI
+// status bar's project-path clip (shortProjectDir, last 22 cells) lands
+// on the same boundary in both legs of TestDeterministicRepeat.
+// os.MkdirTemp's unpadded decimal suffix varied 9 vs 10 digits run to
+// run, shifting the clip and making the two live sandbox paths render
+// different truncated chips that normalizeView cannot align.
+func TestHarnessSandboxDirFixedWidth(t *testing.T) {
+	seen := map[string]bool{}
+	var wantLen int
+	for i := 0; i < 5; i++ {
+		dir := newSandboxDir(t)
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		base := filepath.Base(dir)
+		suffix, ok := strings.CutPrefix(base, "meept-e2e-")
+		if !ok {
+			t.Fatalf("sandbox dir %q lost the meept-e2e- prefix", dir)
+		}
+		if len(suffix) != 10 {
+			t.Fatalf("sandbox suffix %q is not fixed-width 10 digits", suffix)
+		}
+		if _, err := strconv.Atoi(suffix); err != nil {
+			t.Fatalf("sandbox suffix %q is not decimal: %v", suffix, err)
+		}
+		if seen[dir] {
+			t.Fatalf("duplicate sandbox dir %q", dir)
+		}
+		seen[dir] = true
+		if i == 0 {
+			wantLen = len(dir)
+		} else if len(dir) != wantLen {
+			t.Fatalf("sandbox dir length changed: %d != %d (%q)", len(dir), wantLen, dir)
+		}
+	}
+}
+
 // TestHarnessConfigOverlay proves the config-override seam: the overlay
 // key lands in the sandbox meept.json5 and the daemon still boots.
 func TestHarnessConfigOverlay(t *testing.T) {
