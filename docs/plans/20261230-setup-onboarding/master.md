@@ -295,7 +295,7 @@ Output: APPROVED or a list of specific gaps.
 | 02-api | COMPLETE | 0 | 4 leaves reviewed; setup-api 5/5 green; credentials/pairing endpoints landed |
 | 03-cli-wizard | COMPLETE | 0 | 3 leaves reviewed; meept setup command + wizard; setup-cli 5/5 green |
 | 04-gui-mac | PENDING | 0 | |
-| 05-docs-release | PENDING | 0 | |
+| 05-docs-release | REVIEWED | 0 | setup.md (creds/pairing + hosted + release), models-cli docs rewritten, README/installation/cli reference updated, models.md extra stale fix, llms-readme-full regenerated; agents-check OK |
 
 ## Execution Budgets
 

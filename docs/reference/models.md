@@ -341,28 +341,24 @@ When resolving a model reference:
 ## CLI Commands
 
 ```bash
-# Interactive setup wizard
-meept models setup
+# Interactive setup wizard (models, provider, credentials, exposure, service, verify)
+meept setup
 
-# List configured models
-meept models list
+# Re-run one setup section
+meept setup models
+meept setup provider
+meept setup credentials
 
-# Add a model interactively
-meept models add
+# Show setup state / run checks
+meept setup status
+meept setup verify
 
-# Remove a model
-meept models remove anthropic/claude-sonnet-4-6
-
-# Set default model
-meept models set-default zai/glm-5.2
-
-# View/edit config
-meept models config
-
-# Manage credentials
-meept models credentials add anthropic
-meept models credentials list
+# Power editor for the models config section
+meept config models
 ```
+
+The old `meept models` subcommand tree was removed; see
+`docs/workflows/setup.md` and `docs/reference/models-cli.md`.
 
 ## Budget Configuration
 

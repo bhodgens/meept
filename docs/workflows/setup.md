@@ -123,11 +123,13 @@ in-memory `instance_id` and writes nothing. `Detect` wraps `LoadState`.
 ## Status
 
 This package ships the engine core (types, `Env`/`RealEnv`, state,
-`Detect`, `BuildPlan`, `Apply`, `Verify`, and the built-in `Catalog()`) plus
-provisioning (`InstallRuntime`, `PullModel`, `InstallService`, the service
-hooks, and the live `Probe`). The `meept setup` command and the
-`/api/v1/setup/*` HTTP API land in later leaves; their docs will extend this
-file, and the CLI/daemon wires the service hooks above.
+`Detect`, `BuildPlan`, `Apply`, `Verify`, and the built-in `Catalog()`), the
+provisioning steps (`InstallRuntime`, `PullModel`, `InstallService`, the
+service hooks, and the live `Probe`), the `/api/v1/setup/*` HTTP API (below),
+the `meept setup` CLI (`cmd/meept/setup.go`, below), and the interactive
+wizard (`docs/workflows/wizard.md`). The Flutter setup screen driven by the
+same API is coming with the GUI leaf; until then GUI users run `meept setup`
+in a terminal and the existing settings editors keep working.
 
 ## HTTP authorization planes (C5)
 
@@ -210,8 +212,134 @@ Plan/apply lifecycle rules enforced by the service:
 - Mutations (`plan`, `apply`, `verify`) emit audit records through
   `auditSetup` with action `plan` / `apply` / `verify`.
 
-Credential and device-pairing endpoints (`/api/v1/setup/credentials/*`,
-`/pair/*`, `/devices`) belong to leaf 03 and are documented separately.
+## Credentials, pairing, and devices API
+
+`internal/comm/http/setup_credentials.go` and `setup_pairing.go` add the
+write-only credential store and the device pairing flow to the same
+`/api/v1/setup/*` prefix. Every route except `pair/exchange` calls
+`RequireSetupAdmin` first; errors use the setup error shape (`writeSetupError`)
+and mutations go through `auditSetup`.
+
+| Method | Path | Plane | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/setup/credentials/{provider}` | both | `{provider, present, last4, source}` - never the key |
+| PUT | `/api/v1/setup/credentials/{provider}` | both | body `{"api_key": "..."}` -> same shape; write-only |
+| DELETE | `/api/v1/setup/credentials/{provider}` | both | remove the stored credential (204) |
+| POST | `/api/v1/setup/pair/code` | local only | mint a one-time pairing code -> `{code, expires_at, tls_fingerprint, url}` |
+| POST | `/api/v1/setup/pair/exchange` | local only (loopback, unauthenticated, rate limited) | body `{code, device_name}` -> `{api_key, device_id, instance}` |
+| GET | `/api/v1/setup/devices` | both | device roster `{devices: [{id, name, created_at}], revocation_supported}` |
+| DELETE | `/api/v1/setup/devices/{id}` | both | revoke a paired device (204) |
+
+Credential rules:
+
+- The raw key never leaves the server. Responses carry `present`, `last4`
+  (`****` for keys of four characters or fewer), and `source`, which resolves
+  in design C3 order: `credential-store` (`$MEEPT_HOME/credentials.json`,
+  mode 0600) > `env` (the catalog provider's env var, else
+  `UPPER_SNAKE(provider)_API_KEY`) > `none`. A missing/blank provider is
+  `400 setup.invalid`; an empty `api_key` on PUT is `400 setup.invalid`.
+- PUT always writes the credential store. The audit payload carries the key
+  only under the `api_key` key so `auditlog.SanitizePayload` redacts it; the
+  key is never logged or echoed. DELETE is audited as `credential.delete` and
+  returns 204 even when nothing was stored.
+- Read (`GET`) is allowed on both planes; source resolution never reveals the
+  value, so a hosted admin can check presence without seeing the secret.
+
+Pairing and device rules:
+
+- **Pairing code**: 8 characters from 5 random bytes (unpadded base32, 40
+  bits), 5 minute TTL, single use, compared in constant time. Minting on the
+  remote plane is refused with `403 setup.local_only` (audited as
+  `pair.mint` denied `remote_plane`). A re-mint replaces any outstanding code.
+  The code is returned once to the authenticated caller and is never logged,
+  audited, or placed in a URL.
+- **Exchange**: `POST /api/v1/setup/pair/exchange` is the only unauthenticated
+  setup route. It requires a loopback peer (`isLoopbackRequest`; non-loopback
+  gets `403 setup.local_only`) and is rate limited per peer address through
+  the server's token-bucket limiter (10 requests/minute, burst 5 -> 429).
+  Wrong, expired, consumed, and missing codes all return the same
+  `403 setup.pair_invalid` body (no oracle; wrong codes leave the outstanding
+  code intact). Input is normalized (uppercase, dashes/whitespace stripped).
+  `device_name` defaults to `device` and is capped at 128 bytes.
+- **Device keys**: with multi-user auth storage configured, exchange creates
+  the dedicated `devices` user if missing and mints a human-role key labelled
+  with `device_name`, returning the raw key exactly once. `device_id` is that
+  key's id. `GET /devices` lists only human-role keys under the `devices` user,
+  sorted by `created_at` then id (`created_at` is tracked in memory per
+  process and omitted when unknown). Revoking removes the key from the auth
+  store, so later requests with it fail authentication; unknown ids return
+  `404 setup.device_unknown`.
+- **Single-user fallback**: when no auth store (or a validate-only store) is
+  configured, exchange returns the per-installation dev key, `device_id:
+  "dev"`, and `revocation_supported: false`. `GET /devices` reports one
+  `dev-key` entry with `revocation_supported: false` and a note, and
+  `DELETE /devices/{id}` returns `409 setup.revoke_unsupported`. The dev key
+  is never logged.
+- **Instance block**: exchange returns `instance: {id, url,
+  tls_fingerprint}`. `id` is `setup.json5`'s `instance_id`, `url` is
+  `https://<request host>` (falling back to the configured bind address), and
+  `tls_fingerprint` is the lowercase hex SHA-256 of the configured
+  `transport.http.tls_cert_file` (default `$MEEPT_HOME/tls/cert.pem`) DER
+  bytes, empty when the cert is unavailable.
+- Pairing and device mutations audit `pair.mint`, `pair.exchange`,
+  `device.revoke` with lifecycle facts only (never the code or key).
+
+## Hosted integration notes
+
+Design section 5 (`docs/plans/2026-12-30-setup-onboarding-design.md`) and
+`docs/workflows/hosted-portal.md` fix the hosted model: one account, one
+tenant daemon, portal proxies HTTPS + WS and injects the tenant's human key.
+For setup this means:
+
+- A hosted daemon is provisioned with private bind, TLS on, `users.json5` with
+  one human key, and `setup.json5`'s `instance_id` is the portal's handle. The
+  hosted web UI reads `/api/v1/setup/status` and, when `complete` is false,
+  runs the setup screens through the same `/api/v1/setup/*` API.
+- The remote plane is authorized by the human-role admin key and limited by
+  the operation allowlist: remote admin can read status/catalog, plan, apply
+  config-default changes, set/delete credentials, verify, and list/revoke
+  devices. Service install, exposure change, system scope, raw config writes,
+  and arbitrary base URLs or spawn commands are `LocalOnly` and return
+  `403 setup.local_only`.
+- The `cloud` option points at `https://hosted.meept.dev` (`setup.HostedURL`)
+  and records `cloud.url` in `setup.json5`; the catalog's `hosted` block stays
+  `available: false` until the hosted phase ships. Clients pair to a hosted
+  instance through the pairing endpoints above (or the portal's own login).
+- `GET`/`PUT`/`DELETE /api/v1/models/*` and `/api/v1/config/*` stay for phase-1
+  compatibility but are deprecated for setup; new clients use `/api/v1/setup/*`.
+
+## Release artifacts and make-less install
+
+Distribution without `make` (design decision 2) is: download a release
+archive, verify the checksum, put `meept` and `meept-daemon` on `PATH`, then
+run `meept setup` (the wizard handles config, runtime, model, service, and
+verify without any repo checkout).
+
+Expected release artifacts per tag `vX.Y.Z`:
+
+- `meept_<version>_linux_amd64.tar.gz`, `meept_<version>_linux_arm64.tar.gz`,
+  `meept_<version>_darwin_arm64.tar.gz` (the `.goreleaser.yml` default name
+  template is `<project>_<os>_<arch>`; goreleaser currently emits
+  `meept_linux_amd64.tar.gz`-style snapshot names, and the release naming
+  should include the version). Each archive contains the three binaries:
+  `meept`, `meept-daemon`, `meept-lite`.
+- `SHA256SUMS` covering every archive, plus a detached signature
+  `SHA256SUMS.sig` (cosign/minisign) so the download can be verified before
+  running. Today `.goreleaser.yml` emits `checksums.txt` instead of
+  `SHA256SUMS` and signs nothing.
+- macOS artifacts additionally need codesigning/notarization before users can
+  run them without a Gatekeeper override; the Flutter GUI `.app`/menubar
+  payload is not bundled in the archives (it ships as a separate artifact once
+  the GUI packaging leaf lands).
+
+**Gap:** the CI packaging job is not built yet. `.github/workflows/` has no
+release workflow; `./scripts/release.sh` + goreleaser exist for local snapshot
+and tag runs, but binaries are unsigned, not notarized, Windows is not a
+target, and no workflow publishes archives, `SHA256SUMS`, or signatures on a
+tag. The checksum file name and signing step are also still to be wired into
+`.goreleaser.yml`. Track these with the release packaging work
+(`docs/workflows/release-packaging.md`) before advertising the make-less
+install path publicly.
 
 ## `meept setup` CLI (leaf 03-cli-wizard/01)
 
