@@ -196,6 +196,22 @@ type Server struct {
 	// progressRateLimiter prevents spamming WebSocket clients with rapid progress updates.
 	progressRateLimiter *progressRateLimiter
 
+	// Capabilities snapshot cache (GET /api/v1/capabilities, capabilities.go).
+	//
+	// capMu guards ONLY this block: the cached snapshot, its expiry, the
+	// single-flight channel a concurrent request waits on, and the test seams
+	// (capProber, capTestTTL). It is deliberately separate from mu (listener /
+	// running state) so a probe pass never blocks server lifecycle reads.
+	capMu           sync.Mutex
+	capCache        []capability
+	capCacheExpires time.Time
+	capInflight     chan struct{}
+	// capProber overrides the production prober in tests (counting passes /
+	// scripting states); nil means newServerProber.
+	capProber capabilityProber
+	// capTestTTL overrides capabilityCacheTTL in tests (0 = the constant).
+	capTestTTL time.Duration
+
 	// Agent API handler (optional, set via WithAgentHandlers).
 	// Replaces the former botWebhookHandler; the webhook trigger endpoint
 	// now lives under /api/v1/agents/{id}/trigger (spec line 506).
@@ -1705,6 +1721,10 @@ func (s *Server) setupRoutes(mux *http.ServeMux) {
 // setupRESTRoutes registers all /api/v1/* REST API endpoints.
 func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/health", s.handleHealth)
+
+	// Capability surface: the daemon's own per-tool availability answer for
+	// the Flutter tools directory (capabilities.go).
+	mux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
 
 	// Config endpoints
 	mux.HandleFunc("GET /api/v1/config/client", s.handleGetClientConfig)

@@ -136,8 +136,10 @@ SurfaceTone surfaceToneForAvailability(ToolAvailability availability) {
 ///   5. right: the panel host, so selecting a tool swaps the panel WITHOUT
 ///      replacing the list (master/detail, like tasks and plans).
 ///
-/// Availability is derived in [tools_availability.dart] from real signals
-/// only; a tool with no signal reads `ready`.
+/// Availability is derived in [tools_availability.dart] from the daemon's
+/// `/api/v1/capabilities` answer (with the older-daemon local probes kept as
+/// a fallback); a tool the daemon reports no probe for reads `ready` with the
+/// daemon's `unknown: no capability probe` reason.
 class ToolsHub extends ConsumerStatefulWidget {
   /// Tool shown when the hub opens; defaults to the first directory entry.
   final String? initialToolId;
@@ -175,8 +177,9 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _hubFocusNode.requestFocus();
-      // Availability comes from the daemon (config flags + the calendar 503
-      // probe); derive it once the first frame is on screen.
+      // Availability is the daemon's answer (GET /api/v1/capabilities, with
+      // the pre-endpoint local probes kept only as an older-daemon fallback);
+      // ask once the first frame is on screen.
       ref.read(toolsAvailabilityProvider.notifier).probe();
     });
   }

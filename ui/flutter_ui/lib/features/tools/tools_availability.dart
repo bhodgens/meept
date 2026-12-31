@@ -1,33 +1,36 @@
-// Honest availability for the tools surface: ready / needs config / off.
+// Availability for the tools surface: ready / needs config / off.
 //
-// The tools hub shipped a flat list with no per-tool state, so a feature that
-// is switched off on the daemon (calendar with `calendar.enabled = false`,
-// kanban with its sidecar opted out, multi-user with `multiuser.enabled =
-// false`) looked exactly like a broken one. This file is the ONE place that
-// derives availability, and it only ever reports a state it has actually
-// OBSERVED:
+// The tools hub needs one honest per-tool state, and since 2026-12-30 the
+// DAEMON owns the answer: GET /api/v1/capabilities serves
+// `{capabilities:[{id, state, reason, checked_at}]}` where state is
+// `ready|needs_config|off` and reason is a short machine-ish justification
+// (service presence, a config flag, the sidecar's transport error, or
+// `unknown: no capability probe`). This file maps that wire vocabulary onto
+// the row model the hub renders and does nothing else: it never derives a
+// state from a probe of its own when the daemon answered.
+//
+// FALLBACK (older daemon): a daemon that predates the endpoint answers 404.
+// Only then does this client fall back to the LOCAL probes the hub used
+// before the endpoint existed, and it records that it did so
+// ([ToolsAvailabilityState.source] == [AvailabilitySource.localFallback]).
+// Those probes are unchanged:
 //
 //   calendar  GET /api/v1/calendar/today answering the daemon's permanent
-//             503 `{"error":"calendar service not available"}`, which the SDK
-//             client classifies as `SdkApiException.isServiceUnavailable`.
-//   kanban    `[kanban].enabled` / `[kanban].sidecar_enabled` read off the
-//             live daemon config document (both default TRUE, so only an
-//             explicit `false` is a state), plus a sidecar reachability probe
-//             whose `KanbanConnectionException` is the "sidecar not running"
-//             signal the board itself renders.
-//   users     `multiuser.enabled` read off the same config document (default
-//             FALSE, so absent ⇒ off), which is exactly the flag the users
-//             panel reports.
+//             503 `{"error":"calendar service not available"}`.
+//   kanban    `[kanban].enabled` / `[kanban].sidecar_enabled` off the live
+//             config document, plus a sidecar reachability probe whose
+//             `KanbanConnectionException` is the "sidecar not running" signal.
+//   users     `multiuser.enabled` off the same document.
 //
-// Everything else has NO signal, so it stays `ready`. A tool is never marked
-// `needs config` to make the counts look interesting, and an unreadable
-// config is not a state either: when the document cannot be read we keep
-// `ready` and say so in the note picked up by the report.
+// Everything else has no local signal, so in fallback mode it stays `ready`
+// by construction — exactly as before. Any OTHER failure (transport, 500,
+// malformed body) is not a state either: the rows keep the ready-by-default
+// shape and nothing is invented.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/json5_ish.dart' show decodeJson5Object;
 import '../../providers/providers.dart' show sdkClientProvider;
-import '../../services/sdk_client.dart' show SdkApiException;
+import '../../services/sdk_client.dart' show SdkApiException, ToolCapability;
 import '../home/tools_dropdown.dart' show kToolEntries;
 import '../kanban/kanban_errors.dart' show KanbanConnectionException;
 import '../kanban/kanban_provider.dart' show kanbanServiceProvider;
@@ -56,26 +59,58 @@ enum ToolAvailability {
   String get slug => label.replaceAll(' ', '-');
 }
 
-/// Availability per tool id, plus the reason for every non-ready state.
+/// Where the rendered states came from. Kept on the state (not hidden in a
+/// log line) so a report or a test can say which answer the surface showed.
+enum AvailabilitySource {
+  /// The daemon answered GET /api/v1/capabilities (the normal path).
+  daemonCapabilities,
+
+  /// The endpoint is absent (older daemon); the local probes ran instead.
+  localFallback,
+}
+
+/// Maps one served capability state onto the row model.
 ///
-/// [observed] holds ONLY tools whose state came from a real signal; a tool
-/// with no entry is [ToolAvailability.ready] by construction ([forTool]), so
-/// nothing can be fabricated by omission.
+/// Total over the three wire states; an unknown state returns null so a new
+/// daemon state never gets guessed at by an older client. Switching `off`
+/// (or any case) to the wrong enum is caught by
+/// test/features/tools/tools_availability_mapping_test.dart.
+ToolAvailability? toolAvailabilityForCapabilityState(String state) {
+  switch (state) {
+    case 'ready':
+      return ToolAvailability.ready;
+    case 'needs_config':
+      return ToolAvailability.needsConfig;
+    case 'off':
+      return ToolAvailability.off;
+  }
+  return null;
+}
+
+/// Availability per tool id, plus the reason for every observed state.
+///
+/// [observed] holds the states the daemon served; a directory id the daemon
+/// did not mention is [ToolAvailability.ready] by construction ([forTool]),
+/// so nothing can be fabricated by omission.
 class ToolsAvailabilityState {
   const ToolsAvailabilityState({
     this.observed = const <String, ToolAvailability>{},
     this.notes = const <String, String>{},
     this.probing = false,
+    this.source = AvailabilitySource.daemonCapabilities,
   });
 
   final Map<String, ToolAvailability> observed;
 
   /// Why, in the daemon's own words (a config flag name, a 503 body, the
-  /// sidecar's transport error).
+  /// sidecar's transport error, or `unknown: no capability probe`).
   final Map<String, String> notes;
 
   /// True while a probe pass is in flight.
   final bool probing;
+
+  /// Which answer this state is (daemon capabilities vs local fallback).
+  final AvailabilitySource source;
 
   ToolAvailability forTool(String id) => observed[id] ?? ToolAvailability.ready;
 
@@ -89,18 +124,40 @@ class ToolsAvailabilityState {
     Map<String, ToolAvailability>? observed,
     Map<String, String>? notes,
     bool? probing,
+    AvailabilitySource? source,
   }) {
     return ToolsAvailabilityState(
       observed: observed ?? this.observed,
       notes: notes ?? this.notes,
       probing: probing ?? this.probing,
+      source: source ?? this.source,
     );
   }
 }
 
-/// Derives [ToolsAvailabilityState] by asking the daemon the three questions
-/// above. One pass per call; the hub triggers a pass when it mounts and when
-/// the operator refreshes.
+/// Folds the daemon's capability rows into the row model.
+///
+/// A row with an unknown state, or with an id that is not a directory tool, is
+/// ignored (never guessed). A non-empty reason becomes the tool's note.
+ToolsAvailabilityState availabilityFromCapabilities(List<ToolCapability> rows) {
+  final known = <String>{for (final entry in kToolEntries) entry.id};
+  final observed = <String, ToolAvailability>{};
+  final notes = <String, String>{};
+  for (final row in rows) {
+    if (!known.contains(row.id)) continue;
+    final state = toolAvailabilityForCapabilityState(row.state);
+    if (state == null) continue;
+    observed[row.id] = state;
+    if (row.reason.isNotEmpty) notes[row.id] = row.reason;
+  }
+  return ToolsAvailabilityState(observed: observed, notes: notes);
+}
+
+/// Reads [ToolsAvailabilityState] from the daemon's capabilities endpoint,
+/// falling back to the local probes only when the endpoint is absent.
+///
+/// One pass per call; the hub triggers a pass when it mounts and when the
+/// operator refreshes.
 class ToolsAvailabilityController
     extends StateNotifier<ToolsAvailabilityState> {
   ToolsAvailabilityController(this._ref)
@@ -108,17 +165,50 @@ class ToolsAvailabilityController
 
   final Ref _ref;
 
-  /// Probe every signal, newest answer wins. Never throws: a probe that fails
-  /// for a reason we cannot name leaves the tool at its default (`ready`) and
-  /// records nothing.
+  /// Ask the daemon. Never throws: a failure we cannot classify leaves the
+  /// default (every row ready) and records nothing.
   Future<void> probe() async {
     if (state.probing) return;
     state = state.copyWith(probing: true);
+
+    try {
+      final rows = await _ref.read(sdkClientProvider).getCapabilities();
+      if (!mounted) return;
+      state = availabilityFromCapabilities(rows).copyWith(probing: false);
+      return;
+    } on SdkApiException catch (e) {
+      if (!mounted) return;
+      // 404/405: an older daemon without the endpoint. That is the ONLY
+      // case the local probes run in; the state records the fallback.
+      if (e.statusCode == 404 || e.statusCode == 405) {
+        final fallback = await _probeLocal();
+        if (!mounted) return;
+        state = fallback.copyWith(
+          probing: false,
+          source: AvailabilitySource.localFallback,
+        );
+        return;
+      }
+      state = const ToolsAvailabilityState();
+    } catch (_) {
+      if (!mounted) return;
+      state = const ToolsAvailabilityState();
+    }
+  }
+
+  /// The pre-endpoint derivation, kept ONLY as the older-daemon fallback.
+  /// Same three signals as before, same honest limits: a probe that fails
+  /// for a reason we cannot name leaves the tool at its default (`ready`).
+  Future<ToolsAvailabilityState> _probeLocal() async {
     final observed = <String, ToolAvailability>{};
     final notes = <String, String>{};
 
     final config = await _readMainConfig();
-    if (!mounted) return;
+    if (!mounted) {
+      return const ToolsAvailabilityState(
+        source: AvailabilitySource.localFallback,
+      );
+    }
     if (config != null) {
       _readUsersFlag(config, observed, notes);
       _readKanbanFlags(config, observed, notes);
@@ -128,16 +218,24 @@ class ToolsAvailabilityController
     // tool's state (a configured-off kanban must not dial a socket).
     if (!observed.containsKey('kanban')) {
       await _probeKanbanSidecar(observed, notes);
-      if (!mounted) return;
+      if (!mounted) {
+        return const ToolsAvailabilityState(
+          source: AvailabilitySource.localFallback,
+        );
+      }
     }
 
     await _probeCalendar(observed, notes);
-    if (!mounted) return;
+    if (!mounted) {
+      return const ToolsAvailabilityState(
+        source: AvailabilitySource.localFallback,
+      );
+    }
 
-    state = ToolsAvailabilityState(
+    return ToolsAvailabilityState(
       observed: observed,
       notes: notes,
-      probing: false,
+      source: AvailabilitySource.localFallback,
     );
   }
 
