@@ -41,7 +41,16 @@
 /// the pane's poll listener (one load per fully-successful board poll, the
 /// same cadence the feed rides) and after every side resolve. Two extra
 /// requests per 15s poll cycle — 16/min against the daemon's 120/min cap, on
-/// top of the poll's existing 2.
+/// top of the poll's existing 2 — and a re-entered tab inside one poll
+/// interval re-pays NOTHING (the load is reused; see
+/// [AttentionSourcesNotifier.freshnessWindow]).
+///
+/// NO SILENT DROPS: the memory source renders one page, but the daemon's
+/// `total` is carried through ([CombinedAttention.memoryTotal]) so the pane
+/// can say `showing 50 of 60` and offer the full backlog list
+/// ([AttentionSourcesNotifier.loadClaimBacklog]); and an origin that fails —
+/// including a MALFORMED payload, which used to blank the queue silently —
+/// is named per origin in the header.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -160,18 +169,33 @@ class CombinedAttention {
   final String? memoryError;
   final String? reflectionError;
 
+  /// How many pending memory claims the daemon reports in total, or null
+  /// when the payload carried no `total`. When it exceeds the rows actually
+  /// shown the queue says `showing N of M` and offers the full list — rows
+  /// are never dropped silently (M5).
+  final int? memoryTotal;
+
   const CombinedAttention({
     this.rows = const [],
     this.memoryLoading = false,
     this.reflectionLoading = false,
     this.memoryError,
     this.reflectionError,
+    this.memoryTotal,
   });
 
   int get total => rows.length;
 
   int countOf(AttentionOrigin origin) =>
       rows.where((r) => r.origin == origin).length;
+
+  /// Memory claims this queue actually holds (the truncation denominator's
+  /// other half).
+  int get memoryShown => countOf(AttentionOrigin.memory);
+
+  /// True when the daemon holds more pending claims than the queue carries,
+  /// so the pane must disclose it and offer the rest.
+  bool get memoryTruncated => memoryTotal != null && memoryTotal! > memoryShown;
 }
 
 // ===== merge =====
@@ -297,6 +321,14 @@ DateTime? _parseStamp(String raw) =>
 class AttentionSources {
   final List<MemoryClaim> claims;
   final List<ReflectionProposal> proposals;
+
+  /// Pending memory claims the daemon reports in total (`total` from
+  /// `memory.reviewQueue`), null when the payload carried no usable count.
+  /// The queue loads one scannable page ([AttentionSourcesNotifier
+  /// .claimLimit]); this is what makes the remainder visible instead of
+  /// silently missing (M5).
+  final int? claimsTotal;
+
   final bool memoryLoading;
   final bool reflectionLoading;
   final String? memoryError;
@@ -305,11 +337,17 @@ class AttentionSources {
   const AttentionSources({
     this.claims = const [],
     this.proposals = const [],
+    this.claimsTotal,
     this.memoryLoading = false,
     this.reflectionLoading = false,
     this.memoryError,
     this.reflectionError,
   });
+
+  /// True when the daemon holds more pending claims than this snapshot
+  /// carries.
+  bool get claimsTruncated =>
+      claimsTotal != null && claimsTotal! > claims.length;
 }
 
 /// Loads pending memory claims and reflection proposals on demand.
@@ -323,7 +361,14 @@ class AttentionSources {
 ///
 /// Every leg is best-effort and independent: a failing memory leg keeps the
 /// previous claims and records [AttentionSources.memoryError] rather than
-/// blanking the queue or throwing into the widget tree.
+/// blanking the queue or throwing into the widget tree. A MALFORMED memory
+/// answer (no `auto_claims` list) is a failure, not an empty queue: it also
+/// keeps the previous claims and names itself, so a broken origin can never
+/// read as "nothing pending" (LOW defect, fixed here).
+///
+/// Freshness / tab re-entry: a load that fully succeeded within
+/// [freshnessWindow] is reused, so leaving and re-entering the tab inside one
+/// poll interval costs ZERO requests instead of three. A resolve forces.
 class AttentionSourcesNotifier extends StateNotifier<AttentionSources> {
   AttentionSourcesNotifier(this._client) : super(const AttentionSources());
 
@@ -332,18 +377,44 @@ class AttentionSourcesNotifier extends StateNotifier<AttentionSources> {
   Future<void>? _inFlight;
 
   /// Page size for the review queue; the daemon accepts up to 200 and the
-  /// attention queue only needs a scannable head (the review panel is the
-  /// place to work through a long backlog).
+  /// attention queue only needs a scannable head (the backlog surface —
+  /// [loadClaimBacklog] — is where a long tail is worked through).
   static const int claimLimit = 50;
 
-  /// Reload both side sources. Concurrent calls join the in-flight load
-  /// (so the poll kick and an explicit test/refresh await the same future).
-  Future<void> load() {
+  /// Page size for the full backlog read (the daemon clamps limit to 200).
+  static const int backlogPageSize = 200;
+
+  /// Safety bound on [loadClaimBacklog] pages (2000 claims). Hitting it is a
+  /// truncation, and the backlog view says so.
+  static const int backlogMaxPages = 10;
+
+  /// How long a fully-successful load is reused. Matches the board poll
+  /// cadence: within one tick there is nothing newer to read.
+  static const Duration freshnessWindow = Duration(seconds: 15);
+
+  DateTime? _lastGoodLoadAt;
+
+  /// Reload both side sources. Concurrent calls join the in-flight load (so
+  /// the poll kick and an explicit test/refresh await the same future), and a
+  /// load inside [freshnessWindow] of a fully-successful one is a no-op unless
+  /// [force] is set (tab re-entry must not re-pay the requests; a resolve
+  /// forces so the row it just cleared actually leaves).
+  Future<void> load({bool force = false}) {
     final running = _inFlight;
     if (running != null) return running;
+    if (!force && _isFresh()) return Future<void>.value();
     final future = _load();
     _inFlight = future;
     return future.whenComplete(() => _inFlight = null);
+  }
+
+  bool _isFresh() {
+    if (state.memoryError != null || state.reflectionError != null) {
+      return false; // never cache a failure: retry on the next kick
+    }
+    final at = _lastGoodLoadAt;
+    if (at == null) return false;
+    return DateTime.now().difference(at) < freshnessWindow;
   }
 
   Future<void> _load() async {
@@ -352,9 +423,11 @@ class AttentionSourcesNotifier extends StateNotifier<AttentionSources> {
     // would otherwise raise out of a dead notifier.
     var claims = state.claims;
     var proposals = state.proposals;
+    var claimsTotal = state.claimsTotal;
     state = AttentionSources(
       claims: claims,
       proposals: proposals,
+      claimsTotal: claimsTotal,
       memoryLoading: true,
       reflectionLoading: true,
       memoryError: state.memoryError,
@@ -366,13 +439,23 @@ class AttentionSourcesNotifier extends StateNotifier<AttentionSources> {
       final result = await _client.listMemoryReviewQueue(limit: claimLimit);
       final raw = result['auto_claims'];
       if (raw is List) {
-        claims = raw
+        final parsed = raw
             .whereType<Map>()
             .map((m) => MemoryClaim.fromJson(Map<String, dynamic>.from(m)))
             .where((c) => c.id.isNotEmpty)
             .toList(growable: false);
+        claims = parsed;
+        // `total` is the daemon's pending count (it pages `auto_claims`).
+        // Unknown => assume this page is everything, so an absent key never
+        // fabricates a truncation note.
+        final rawTotal = result['total'];
+        claimsTotal = rawTotal is num && rawTotal >= parsed.length
+            ? rawTotal.toInt()
+            : parsed.length;
       } else {
-        claims = const [];
+        // Malformed payload: named, not silently empty. Previous claims stay
+        // so the queue keeps working; next poll retries (no caching).
+        memoryError = 'memory review response malformed (no auto_claims list)';
       }
     } catch (e) {
       memoryError = _short(e);
@@ -391,14 +474,66 @@ class AttentionSourcesNotifier extends StateNotifier<AttentionSources> {
     }
 
     if (!mounted) return;
+    _lastGoodLoadAt = memoryError == null && reflectionError == null
+        ? DateTime.now()
+        : null;
     state = AttentionSources(
       claims: claims,
       proposals: proposals,
+      claimsTotal: claimsTotal,
       memoryLoading: false,
       reflectionLoading: false,
       memoryError: memoryError,
       reflectionError: reflectionError,
     );
+  }
+
+  /// Reads the WHOLE pending-claim backlog, paging through `memory.reviewQueue`.
+  ///
+  /// This is the reachable target behind the queue's `showing 50 of 60` note:
+  /// the attention queue renders one page, this returns every pending claim
+  /// (up to [backlogMaxPages] pages; the caller discloses if that bound was
+  /// hit). Throws on a malformed or failing page — the surface that calls it
+  /// renders the failure and keeps the queue untouched.
+  Future<({List<MemoryClaim> claims, int total, bool truncated})>
+  loadClaimBacklog() async {
+    final claims = <MemoryClaim>[];
+    final seen = <String>{};
+    var total = 0;
+    var truncated = false;
+    for (var page = 0; page < backlogMaxPages; page++) {
+      final result = await _client.listMemoryReviewQueue(
+        limit: backlogPageSize,
+        offset: claims.length,
+      );
+      final raw = result['auto_claims'];
+      if (raw is! List) {
+        throw StateError(
+          'memory review response malformed (no auto_claims list)',
+        );
+      }
+      final parsed = raw
+          .whereType<Map>()
+          .map((m) => MemoryClaim.fromJson(Map<String, dynamic>.from(m)))
+          .where((c) => c.id.isNotEmpty)
+          .toList(growable: false);
+      for (final claim in parsed) {
+        if (seen.add(claim.id)) claims.add(claim);
+      }
+      final rawTotal = result['total'];
+      if (rawTotal is num && rawTotal >= claims.length) {
+        total = rawTotal.toInt();
+      } else {
+        total = claims.length;
+      }
+      // Done: nothing left above the total, or the page came back short /
+      // empty (an unhonored offset must not spin).
+      if (parsed.isEmpty || claims.length >= total) break;
+      if (page == backlogMaxPages - 1 && total > claims.length) {
+        truncated = true;
+      }
+    }
+    return (claims: claims, total: total, truncated: truncated);
   }
 
   static String _short(Object e) {
@@ -432,5 +567,6 @@ final combinedAttentionProvider = Provider<CombinedAttention>((ref) {
     reflectionLoading: sources.reflectionLoading,
     memoryError: sources.memoryError,
     reflectionError: sources.reflectionError,
+    memoryTotal: sources.claimsTotal,
   );
 });

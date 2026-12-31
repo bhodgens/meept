@@ -280,12 +280,27 @@ type AttentionHandler struct {
 	deps     AttentionDeps
 	joinDeps ProjectMissionsDeps
 	// budgetTripped is the #290 per-goal cap trip state: goal ids whose
-	// crossing episode has been published. Guarded by budgetTrippedMu
-	// (attention.list can be called concurrently). A goal leaves the set
-	// when spend falls back under its cap (re-arm) — see
-	// budgetCapAttentionItems.
-	budgetTrippedMu sync.Mutex
+	// crossing episode has been published. A goal leaves the set when spend
+	// falls back under its cap (re-arm) — see budgetCapAttentionItems.
+	//
+	// budgetCapTripAt / taskTripAt are the TRIP EPISODE CLOCKS (M4): the
+	// instant this handler FIRST observed each trip, per capped goal and per
+	// over-cap task. They are what the two budget kinds stamp
+	// `created_at`/`age_secs` from, so a poll re-reads the ask's age instead
+	// of re-birthing it at "now" (which pinned budget asks at the top of the
+	// newest-first queue forever — see budgetAgeBasis in budget_age.go).
+	//
+	// All three maps are guarded by budgetTripMu: attention.list can be
+	// called concurrently and the arm/clock bookkeeping is a read-modify-
+	// write over the handler.
+	budgetTripMu    sync.Mutex
 	budgetTripped   map[string]struct{}
+	budgetCapTripAt map[string]time.Time
+	taskTripAt      map[string]time.Time
+
+	// nowFn is the handler clock (nil => time.Now). Tests inject a fixed
+	// clock to prove the age basis is stable across polls without sleeping.
+	nowFn func() time.Time
 }
 
 // NewAttentionHandler builds the handler from the injected seams.
@@ -295,9 +310,11 @@ func NewAttentionHandler(deps AttentionDeps) *AttentionHandler {
 		TasksDB: deps.TasksDB,
 	}
 	return &AttentionHandler{
-		deps:          deps,
-		joinDeps:      joinDeps,
-		budgetTripped: map[string]struct{}{},
+		deps:            deps,
+		joinDeps:        joinDeps,
+		budgetTripped:   map[string]struct{}{},
+		budgetCapTripAt: map[string]time.Time{},
+		taskTripAt:      map[string]time.Time{},
 	}
 }
 
@@ -333,6 +350,11 @@ func (h *AttentionHandler) handleAttentionList(ctx context.Context, raw json.Raw
 	if tasksDB == nil {
 		return nil, fmt.Errorf("attention.list: task store not configured")
 	}
+
+	// ONE clock reading per poll. Every budget ask's created_at/age_secs is
+	// computed against this — but from the trip EPISODE clock, not from it
+	// (budgetAgeBasis in budget_age.go).
+	now := h.nowClk()
 
 	items := []AttentionItem{}
 
@@ -450,75 +472,23 @@ func (h *AttentionHandler) handleAttentionList(ctx context.Context, raw json.Raw
 			}
 			caps = scoped
 		}
-		h.budgetTrippedMu.Lock()
-		capItems := budgetCapAttentionItems(caps, spend, planByGoal, goalProject, h.budgetTripped)
-		h.budgetTrippedMu.Unlock()
+		h.budgetTripMu.Lock()
+		capItems := budgetCapAttentionItems(caps, spend, planByGoal, goalProject, h.budgetTripped, h.budgetCapTripAt, now)
+		h.budgetTripMu.Unlock()
 		items = append(items, capItems...)
 	}
 
 	// Source 5 — budget (live in-memory state, NON-DURABLE: resets on
 	// daemon restart, stale entries evicted — stated in the why text).
+	//
+	// M4 fix: the item's created_at/age_secs come from taskTripAt (the trip
+	// episode clock), never from the poll instant — see budgetAgeBasis.
 	if h.deps.TaskCosts != nil {
 		costs, perTaskCap := h.deps.TaskCosts(ctx)
-		if perTaskCap > 0 {
-			for _, goalID := range goalOrder {
-				for taskID, cost := range costs {
-					if taskGoal[taskID] != goalID || cost < perTaskCap {
-						continue
-					}
-					items = append(items, AttentionItem{
-						ID:        attentionID(AttentionKindBudget, taskID),
-						Kind:      AttentionKindBudget,
-						ProjectID: goalProject[goalID],
-						GoalID:    goalID,
-						PlanID:    planByGoal[goalID],
-						TaskID:    taskID,
-						Question:  fmt.Sprintf("Task %s is over its cost cap — keep it running?", taskID),
-						Why:       fmt.Sprintf("Live in-memory budget snapshot: $%.4f spent vs the $%.4f per-task cap. The snapshot is advisory — it resets on daemon restart and evicts idle tasks — so treat it as pressure, not a ledger. Continuing only clears the ask by raising the cap (out of scope here).", cost, perTaskCap),
-						Options: []AttentionOption{
-							// #288 pro/con fold-in: one-line rationale per
-							// option, derived from the live snapshot the why
-							// text already names (continue keeps spending up
-							// to the cap; stop freezes it). Additive omitempty
-							// keys — older clients never see them change.
-							//
-							// Issue #292: option A carries its own resolve —
-							// goal.budget_continue IS a registered RPC, so
-							// the continue button dispatches the cap-raise
-							// (2x the current cap, past the spent amount)
-							// and resumes the budget-stopped goal.
-							{
-								Key:       "A",
-								Label:     "continue",
-								Rationale: "keeps the task running; future calls stay allowed until the (unchanged) cap stops it again",
-								Resolve: &AttentionResolve{
-									RPC: "goal.budget_continue",
-									Params: map[string]any{
-										"goal_id":     goalID,
-										"task_id":     taskID,
-										"new_cap_usd": perTaskCap * 2,
-										"reason":      "operator continue from the overwatch attention feed",
-									},
-								},
-							},
-							{
-								Key:       "B",
-								Label:     "stop task",
-								Rationale: "cancels the task now; spend freezes at the amount already recorded",
-							},
-						},
-						Recommendation: &AttentionRecommendation{Key: "B", Rationale: "the task already crossed its configured cost cap"},
-						// Evidence: the ask has no persisted record id
-						// (in-memory source); the task ledger scope
-						// is the ref.
-						Evidence:  []AttentionEvidence{{Kind: "journal", Ref: taskID}},
-						CreatedAt: formatAttentionTime(time.Now().UTC()),
-						AgeSecs:   0,
-						Resolve:   &AttentionResolve{RPC: "task.cancel", Params: map[string]any{"task_id": taskID}},
-					})
-				}
-			}
-		}
+		h.budgetTripMu.Lock()
+		budgetItems := h.budgetAttentionItems(costs, perTaskCap, goalOrder, taskGoal, goalProject, planByGoal, now)
+		h.budgetTripMu.Unlock()
+		items = append(items, budgetItems...)
 	}
 
 	// Source 6 — changes (staged file changes, session-scoped at the
@@ -1185,14 +1155,7 @@ func formatAttentionTime(t time.Time) string {
 }
 
 func attentionAgeSecs(t time.Time) int64 {
-	if t.IsZero() {
-		return 0
-	}
-	age := int64(time.Now().UTC().Sub(t.UTC()).Seconds())
-	if age < 0 {
-		return 0
-	}
-	return age
+	return ageSecsAt(t, time.Now().UTC())
 }
 
 // dbOrNil resolves an injected DB getter.

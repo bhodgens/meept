@@ -44,6 +44,7 @@ import 'package:intl/intl.dart' as intl;
 
 import '../../providers/providers.dart' show sdkClientProvider;
 import '../../theme/typography.dart';
+import '../memory/memory_claim.dart';
 import 'attention_combined_provider.dart';
 import 'overwatch_models.dart';
 import 'overwatch_provider.dart';
@@ -124,7 +125,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
         children: [
           if (state.stale && state.error != null) _staleBanner(state),
           _header(open),
-          _sourceNotes(combined),
+          _sourceNotes(combined, open),
           Expanded(
             child: state.isLoading && open.isEmpty && _journaled.isEmpty
                 ? _loading()
@@ -205,31 +206,109 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     );
   }
 
-  /// Names a side source that could not be read (or one still loading) —
-  /// a broken memory/reflection leg must never read as "nothing pending".
-  Widget _sourceNotes(CombinedAttention combined) {
-    final notes = <String>[
+  /// Names a side source that could not be read (or one still loading) — a
+  /// broken memory/reflection leg must never read as "nothing pending" — and
+  /// discloses a TRUNCATED source with a way to reach the rest.
+  ///
+  /// Three defects closed here:
+  ///  * M5: the memory queue renders one page; the daemon's `total` is now
+  ///    shown (`showing 50 of 60`) with a `show all` that opens the full
+  ///    backlog list, so rows are never silently dropped.
+  ///  * LOW (malformed response): a memory payload without `auto_claims` used
+  ///    to blank the origin with no word; it is now a named failure line.
+  /// Each origin gets its OWN line (keyed) so a small failure stays readable
+  /// in the header instead of being concatenated into one run-on sentence.
+  Widget _sourceNotes(CombinedAttention combined, List<AttentionRow> open) {
+    final shown = open.where((r) => r.origin == AttentionOrigin.memory).length;
+    final total = combined.memoryTotal;
+    final truncation = <String>[
+      if (total != null && total > shown)
+        'showing $shown of $total memory claims',
+    ];
+    final remaining = (total ?? 0) - shown;
+    final notes = <Widget>[
       if (combined.memoryError != null)
-        'memory unavailable: ${combined.memoryError}'.toLowerCase(),
+        _originError(
+          'memory',
+          'memory unavailable: ${combined.memoryError}'.toLowerCase(),
+        ),
       if (combined.reflectionError != null)
-        'reflection unavailable: ${combined.reflectionError}'.toLowerCase(),
+        _originError(
+          'reflection',
+          'reflection unavailable: ${combined.reflectionError}'.toLowerCase(),
+        ),
       if (combined.memoryError == null && combined.memoryLoading)
-        'memory queue loading',
+        _note('memory queue loading'),
       if (combined.reflectionError == null && combined.reflectionLoading)
-        'reflection queue loading',
+        _note('reflection queue loading'),
+      if (truncation.isNotEmpty)
+        Row(
+          key: const ValueKey('overwatch-attention-memory-truncation'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _note(truncation.first),
+            TextButton(
+              key: const ValueKey('overwatch-memory-show-all'),
+              onPressed: _showClaimBacklog,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: OverwatchColors.info,
+              ),
+              child: Text(
+                'show all ($remaining more)',
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  fontSize: 10,
+                  color: OverwatchColors.info,
+                ),
+              ),
+            ),
+          ],
+        ),
     ];
     if (notes.isEmpty) return const SizedBox.shrink();
     return Container(
       key: const ValueKey('overwatch-attention-source-notes'),
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
-      child: Text(
-        notes.join(' · '),
-        style: CyberpunkTypography.bodySmall.copyWith(
-          fontSize: 10,
-          color: OverwatchColors.textMuted,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: notes,
       ),
     );
+  }
+
+  /// One muted source note (loading / truncation text).
+  Widget _note(String text) => Text(
+    text,
+    style: CyberpunkTypography.bodySmall.copyWith(
+      fontSize: 10,
+      color: OverwatchColors.textMuted,
+    ),
+  );
+
+  /// One per-origin failure line — named, keyed, and visible in the header
+  /// area, so a source that cannot be read never reads as empty.
+  Widget _originError(String origin, String text) => Text(
+    text,
+    key: ValueKey('overwatch-attention-error-$origin'),
+    style: CyberpunkTypography.bodySmall.copyWith(
+      fontSize: 10,
+      color: OverwatchColors.error,
+    ),
+  );
+
+  /// Opens the full pending-claim list behind the truncation note (the
+  /// surface the retired memory-review panel used to be), then forces a
+  /// side-source refresh so verdicts taken there land in the queue.
+  Future<void> _showClaimBacklog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const _ClaimBacklogDialog(),
+    );
+    if (!mounted) return;
+    await ref.read(attentionSourcesProvider.notifier).load(force: true);
   }
 
   Widget _loading() {
@@ -751,7 +830,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
         DateTime.now(),
       );
     });
-    await ref.read(attentionSourcesProvider.notifier).load();
+    await ref.read(attentionSourcesProvider.notifier).load(force: true);
   }
 
   Widget _journaledStrip(_JournalEntry entry) {
@@ -958,4 +1037,317 @@ class _EvidenceJump {
     required this.mission,
     this.task,
   });
+}
+
+/// The FULL pending-claim list — the surface the retired memory-review panel
+/// used to be, re-created as a dialog behind the queue's
+/// `showing 50 of 60 memory claims · show all` note (M5).
+///
+/// Why it exists: the attention queue deliberately renders one scannable page
+/// ([AttentionSourcesNotifier.claimLimit]) and the memory review panel that
+/// used to carry the tail was retired, so a user with 60 pending claims could
+/// not reach the last 10. This lists every pending claim, paging through the
+/// daemon ([AttentionSourcesNotifier.loadClaimBacklog]), and resolves each
+/// through the same verbs the queue uses (promoteClaim / rejectClaim — no
+/// invented RPC). Closing it forces a queue refresh, so verdicts taken here
+/// land in the attention list.
+class _ClaimBacklogDialog extends ConsumerStatefulWidget {
+  const _ClaimBacklogDialog();
+
+  @override
+  ConsumerState<_ClaimBacklogDialog> createState() =>
+      _ClaimBacklogDialogState();
+}
+
+class _ClaimBacklogDialogState extends ConsumerState<_ClaimBacklogDialog> {
+  bool _loading = true;
+  String? _error;
+  bool _truncated = false;
+  int _total = 0;
+  List<MemoryClaim> _claims = const [];
+  final Set<String> _resolving = {};
+  final Map<String, String> _rowErrors = {};
+
+  static final intl.DateFormat _stamp = intl.DateFormat('MM-dd HH:mm');
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final backlog = await ref
+          .read(attentionSourcesProvider.notifier)
+          .loadClaimBacklog();
+      if (!mounted) return;
+      setState(() {
+        _claims = backlog.claims;
+        _total = backlog.total;
+        _truncated = backlog.truncated;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _verdict(MemoryClaim claim, AttentionVerdict kind) async {
+    if (_resolving.contains(claim.id)) return;
+    setState(() {
+      _resolving.add(claim.id);
+      _rowErrors.remove(claim.id);
+    });
+    final client = ref.read(sdkClientProvider);
+    try {
+      if (kind == AttentionVerdict.accept) {
+        await client.promoteClaim(id: claim.id, confirmed: true);
+      } else {
+        await client.rejectClaim(id: claim.id, confirmed: true);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _resolving.remove(claim.id);
+        _rowErrors[claim.id] = 'resolve failed: $e'.toLowerCase();
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _resolving.remove(claim.id);
+      _claims = _claims.where((c) => c.id != claim.id).toList(growable: false);
+      if (_total > 0) _total -= 1;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      key: const ValueKey('overwatch-memory-backlog'),
+      backgroundColor: OverwatchColors.background,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: OverwatchColors.border),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 560),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _header(),
+            if (_error != null) _errorLine(),
+            Divider(height: 1, color: OverwatchColors.border),
+            Flexible(child: _body()),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _header() {
+    final count = _error != null
+        ? 'unreadable'
+        : '$_total pending · showing ${_claims.length}';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
+      child: Row(
+        children: [
+          Text(
+            'memory claims',
+            style: CyberpunkTypography.label.copyWith(
+              color: OverwatchColors.attention,
+              letterSpacing: 2,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              count.toLowerCase(),
+              key: const ValueKey('overwatch-memory-backlog-count'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: OverwatchColors.textMuted,
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('overwatch-memory-backlog-close'),
+            tooltip: 'close',
+            icon: const Icon(Icons.close, size: 16),
+            color: OverwatchColors.textMuted,
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _errorLine() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+    child: Text(
+      'memory backlog unavailable: $_error'.toLowerCase(),
+      key: const ValueKey('overwatch-memory-backlog-error'),
+      style: CyberpunkTypography.bodySmall.copyWith(
+        color: OverwatchColors.error,
+      ),
+    ),
+  );
+
+  Widget _body() {
+    if (_loading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    if (_error != null) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: TextButton(
+            key: const ValueKey('overwatch-memory-backlog-retry'),
+            onPressed: _load,
+            child: const Text('retry'),
+          ),
+        ),
+      );
+    }
+    if (_claims.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          'no pending claims',
+          key: const ValueKey('overwatch-memory-backlog-empty'),
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: OverwatchColors.textMuted,
+          ),
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+      itemCount: _claims.length + (_truncated ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index == _claims.length) {
+          return Text(
+            'showing the first ${_claims.length} of $_total claims',
+            key: const ValueKey('overwatch-memory-backlog-truncation'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              fontSize: 10,
+              color: OverwatchColors.textMuted,
+            ),
+          );
+        }
+        return _row(_claims[index]);
+      },
+    );
+  }
+
+  Widget _row(MemoryClaim claim) {
+    final pending = _resolving.contains(claim.id);
+    return Container(
+      key: ValueKey('overwatch-memory-backlog-row-${claim.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: OverwatchColors.surface,
+        border: Border.all(color: OverwatchColors.border),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            claim.content,
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: OverwatchColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            claim.createdAt == null
+                ? '${claim.detail} · no timestamp'
+                : '${claim.detail} · ${_stamp.format(claim.createdAt!)}',
+            style: CyberpunkTypography.bodySmall.copyWith(
+              fontSize: 10,
+              color: OverwatchColors.textMuted,
+            ),
+          ),
+          const SizedBox(height: 6),
+          if (pending)
+            Text(
+              'resolving…'.toLowerCase(),
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 10,
+                color: OverwatchColors.textMuted,
+              ),
+            )
+          else
+            Row(
+              children: [
+                _verdictButton(claim, AttentionVerdict.accept, 'promote'),
+                const SizedBox(width: 8),
+                _verdictButton(claim, AttentionVerdict.reject, 'reject'),
+              ],
+            ),
+          if (_rowErrors.containsKey(claim.id)) ...[
+            const SizedBox(height: 6),
+            Text(
+              _rowErrors[claim.id]!,
+              key: ValueKey('overwatch-memory-backlog-error-${claim.id}'),
+              style: CyberpunkTypography.bodySmall.copyWith(
+                fontSize: 10,
+                color: OverwatchColors.error,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _verdictButton(
+    MemoryClaim claim,
+    AttentionVerdict kind,
+    String label,
+  ) {
+    final destructive = kind == AttentionVerdict.reject;
+    return OutlinedButton(
+      key: ValueKey('overwatch-memory-backlog-${claim.id}-$label'),
+      onPressed: () => _verdict(claim, kind),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        side: BorderSide(color: OverwatchColors.border),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
+      ),
+      child: Text(
+        label,
+        style: CyberpunkTypography.bodySmall.copyWith(
+          color: destructive
+              ? OverwatchColors.error
+              : OverwatchColors.textPrimary,
+        ),
+      ),
+    );
+  }
 }

@@ -28,6 +28,12 @@ package rpc
 // so kinds 1-7 keep their append positions (the header of attention.go
 // still names them as the numbered sources; this source inserts ahead
 // of the per-task budget block inside handleAttentionList).
+//
+// AGE BASIS (M4): the item used to be stamped `created_at = now` /
+// `age_secs = 0` on every poll, which pinned it at the top of the
+// newest-first GUI queue. It is now stamped from the SAME episode clock
+// the arm/un-arm rule already implies (trippedAt, owned by the caller
+// beside tripped) — see budget_age.go for the full contract.
 
 import (
 	"fmt"
@@ -48,7 +54,7 @@ type GoalSpendEntry struct {
 // under cap, so the publish edge fires exactly once per crossing
 // episode while the item itself stays present (and stable) for the
 // whole episode.
-func budgetCapAttentionItems(caps map[string]float64, spend []GoalSpendEntry, planByGoal map[string]string, goalProject map[string]string, tripped map[string]struct{}) []AttentionItem {
+func budgetCapAttentionItems(caps map[string]float64, spend []GoalSpendEntry, planByGoal map[string]string, goalProject map[string]string, tripped map[string]struct{}, trippedAt map[string]time.Time, now time.Time) []AttentionItem {
 	if len(caps) == 0 {
 		return nil
 	}
@@ -66,14 +72,18 @@ func budgetCapAttentionItems(caps map[string]float64, spend []GoalSpendEntry, pl
 	sort.Strings(ids)
 
 	items := []AttentionItem{}
+	live := make(map[string]struct{}, len(ids))
 	for _, goalID := range ids {
 		capUSD := caps[goalID]
 		spent := spentByGoal[goalID]
 		if capUSD <= 0 || spent < capUSD {
 			// Not tripped (cap unset, or spend back under the cap
 			// after a raise): a stale armed key is cleared here so a
-			// later re-crossing re-publishes.
+			// later re-crossing re-publishes — and the episode clock
+			// closes with it, so that re-crossing reports a fresh age
+			// instead of the old remainder.
 			delete(tripped, goalID)
+			delete(trippedAt, goalID)
 			continue
 		}
 		if _, already := tripped[goalID]; !already {
@@ -81,8 +91,12 @@ func budgetCapAttentionItems(caps map[string]float64, spend []GoalSpendEntry, pl
 			// episode). Later polls of the same episode keep the arm.
 			tripped[goalID] = struct{}{}
 		}
-		items = append(items, budgetCapItem(goalID, capUSD, spent, planByGoal, goalProject))
+		live[goalID] = struct{}{}
+		items = append(items, budgetCapItem(goalID, capUSD, spent, planByGoal, goalProject, tripStamp(trippedAt, goalID, now), now))
 	}
+	// A capped goal that left the map entirely (cap cleared) must not keep
+	// its clock alive either.
+	pruneTripStamps(trippedAt, live)
 	if len(items) == 0 {
 		return nil
 	}
@@ -90,7 +104,9 @@ func budgetCapAttentionItems(caps map[string]float64, spend []GoalSpendEntry, pl
 }
 
 // budgetCapItem renders one budget_cap AttentionItem for a tripped goal.
-func budgetCapItem(goalID string, capUSD, spent float64, planByGoal, goalProject map[string]string) AttentionItem {
+// trippedAt is the episode's first-observation instant (see budget_age.go):
+// the ask ages from the crossing instead of restarting at 0 per poll.
+func budgetCapItem(goalID string, capUSD, spent float64, planByGoal, goalProject map[string]string, trippedAt, now time.Time) AttentionItem {
 	proj := goalProject[goalID]
 	planID := planByGoal[goalID]
 	return AttentionItem{
@@ -142,8 +158,8 @@ func budgetCapItem(goalID string, capUSD, spent float64, planByGoal, goalProject
 			Rationale: "raising the per-goal cap keeps the mission running under a bound you choose; the trip re-arms on the new cap",
 		},
 		Evidence:  []AttentionEvidence{{Kind: "journal", Ref: goalID}},
-		CreatedAt: formatAttentionTime(time.Now().UTC()),
-		AgeSecs:   0,
+		CreatedAt: formatAttentionTime(trippedAt),
+		AgeSecs:   ageSecsAt(trippedAt, now),
 		// Item-level resolve: the raise (option B's shape) — the same
 		// posture the per-task budget item carries (resolve = the
 		// recommended action).
