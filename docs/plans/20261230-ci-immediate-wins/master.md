@@ -540,17 +540,17 @@ defect.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-utf8-audit-selftest | PENDING | 0 | |
-| 00T-shard-partition-selftest | PENDING | 0 | |
-| 00T-workflow-contract-selftest | PENDING | 0 | |
-| 01-fmt-internal-agent | PENDING | 0 | |
-| 02-fmt-e2e-suites | PENDING | 0 | |
-| 03-utf8-audit-rule | PENDING | 0 | |
-| 04-shard-partition-helper | PENDING | 0 | |
-| 05-makefile-shard-targets | PENDING | 0 | |
-| 06-ci-e2e-shards | PENDING | 0 | |
-| 07-ci-test-race-shards | PENDING | 0 | |
-| 08-code-quality-hygiene | PENDING | 0 | |
+| 00T-utf8-audit-selftest | COMPLETE | 1 | Phase 0 gate accepted; RED U1/U3 confirmed 2026-12-30; commit 8ddcc6b80 |
+| 00T-shard-partition-selftest | COMPLETE | 1 | Phase 0 gate accepted; RED S1-S6 confirmed 2026-12-30; commit 8ddcc6b80 |
+| 00T-workflow-contract-selftest | COMPLETE | 1 | Phase 0 gate accepted; RED S7-S12 confirmed 2026-12-30; commit 8ddcc6b80 |
+| 01-fmt-internal-agent | COMPLETE | 1 | gofmt only, 2 files; commit 9d4f9a5b2 |
+| 02-fmt-e2e-suites | COMPLETE | 1 | gofmt only, 3 files; commit 3e2ec3a36 |
+| 03-utf8-audit-rule | COMPLETE | 1 | evidence-gated range rule; U1-U5 PASS; commit 80b90043d |
+| 04-shard-partition-helper | COMPLETE | 1 | ci-shard.py + weights; S1-S6 PASS; commit 4e9935d28 |
+| 05-makefile-shard-targets | COMPLETE | 1 | additions-only Makefile (+31); S1-S6 PASS; smoke go-test-shard 1m23s; commit 8525545be |
+| 06-ci-e2e-shards | COMPLETE | 1 | e2e-fast 6-shard matrix + ci-shard-selftest job + ci-success 10 needs; S8/S10 PASS; commit 28d6382ae |
+| 07-ci-test-race-shards | COMPLETE | 1 | go-test 4-shard + go-test-race 3-shard matrices; S9 PASS; commit 7f6303288 |
+| 08-code-quality-hygiene | COMPLETE | 1 | concurrency cancel + 3 duplicate jobs removed; S12 PASS; commit 3f19d45f4 |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
@@ -614,16 +614,16 @@ in-session). The scripts themselves are the wired gate: the ci.yml job
 
 | # | Feature (from plan) | Source (leaf/spec) | Unit/gate assertions | E2E | Status |
 |---|---------------------|-------------------|----------------------|-----|--------|
-| F1 | Tree gofmt-clean (5 files) | 01, 02 | existing `make fmt-check` (ci.yml go-static-analysis) + S7(a) | CI run go-static-analysis | PENDING |
-| F2 | UTF-8 audit exits 0 without weakening detection | 03, Rulings R2 | U1-U5 (`utf8-audit-selftest.sh`) + S7(b) | ci.yml python-audits | PENDING |
-| F3 | `ci-shard.py select` CLI + exit codes | 04, C1 | S1 (fixture determinism/disjoint/cover), S2 (arg validation, exit 2/4), S5 | n/a (pure CLI) | PENDING |
-| F4 | Weights file schema + non-staleness | 04, C2 | S4 (schema), S3 (weights keys exist in real universes), S1 (balance with fixture weights) | n/a | PENDING |
-| F5 | Real-tree partition cover/disjoint/determinism per tier (6/4/3) | 04, C1 | S3 (e2e/unit/race universes), S6 (select == partition) | n/a | PENDING |
-| F6 | Makefile shard targets (dry-run + keep unsharded) | 05, C3 | S11 (`make -n` x3, `RACE_PACKAGE_PATTERNS` cluster/bus, `^e2e-fast:` recipe grep) | leaf 05 optional smoke | PENDING |
-| F7 | ci.yml e2e matrix 6 + selftest job + ci-success | 06, C4 | S7, S8, S10 | PR run: e2e shard wall | PENDING |
-| F8 | ci.yml go-test 4 + go-test-race 3 matrices | 07, C4 | S9, S11 | PR run: shard walls | PENDING |
-| F9 | code-quality.yml concurrency + 3 jobs removed | 08, C6 | S12 | YAML parse | PENDING |
-| F10 | Race coverage of cluster/bus preserved | 05 (`RACE_PACKAGE_PATTERNS`), 08, Rulings R3 | S11 (cluster/bus patterns present), S12 (removed job ids absent) | PR run go-test-race shard | PENDING |
+| F1 | Tree gofmt-clean (5 files) | 01, 02 | existing `make fmt-check` (ci.yml go-static-analysis) + S7(a) | CI run go-static-analysis | VALIDATED |
+| F2 | UTF-8 audit exits 0 without weakening detection | 03, Rulings R2 | U1-U5 (`utf8-audit-selftest.sh`) + S7(b) | ci.yml python-audits | VALIDATED |
+| F3 | `ci-shard.py select` CLI + exit codes | 04, C1 | S1 (fixture determinism/disjoint/cover), S2 (arg validation, exit 2/4), S5 | n/a (pure CLI) | VALIDATED |
+| F4 | Weights file schema + non-staleness | 04, C2 | S4 (schema), S3 (weights keys exist in real universes), S1 (balance with fixture weights) | n/a | VALIDATED |
+| F5 | Real-tree partition cover/disjoint/determinism per tier (6/4/3) | 04, C1 | S3 (e2e/unit/race universes), S6 (select == partition) | n/a | VALIDATED |
+| F6 | Makefile shard targets (dry-run + keep unsharded) | 05, C3 | S11 (`make -n` x3, `RACE_PACKAGE_PATTERNS` cluster/bus, `^e2e-fast:` recipe grep) | leaf 05 optional smoke | VALIDATED |
+| F7 | ci.yml e2e matrix 6 + selftest job + ci-success | 06, C4 | S7, S8, S10 | PR run: e2e shard wall | VALIDATED |
+| F8 | ci.yml go-test 4 + go-test-race 3 matrices | 07, C4 | S9, S11 | PR run: shard walls | VALIDATED |
+| F9 | code-quality.yml concurrency + 3 jobs removed | 08, C6 | S12 | YAML parse | VALIDATED |
+| F10 | Race coverage of cluster/bus preserved | 05 (`RACE_PACKAGE_PATTERNS`), 08, Rulings R3 | S11 (cluster/bus patterns present), S12 (removed job ids absent) | PR run go-test-race shard | VALIDATED |
 
 Statuses: PENDING | DELTA (mismatch, resolution in progress) | VALIDATED
 
@@ -717,3 +717,103 @@ Dependency spine: #556/#557/#558 (Phase 0 gates, parallel) ->
   5 gofmt offenders.
 - Line-number corruption guard: `grep -rnE '^\s+[0-9]+\|'` over changed
   files before commit (Pitfall 12).
+
+## Execution Record (2026-12-31)
+
+- All 11 leaves implemented via subagent waves G0 -> G1 -> G2 -> G3 -> G4,
+  reviewed in-session, one commit per leaf (8ddcc6b80 .. 7f6303288), then the
+  tracking-table commit 9ced3a869.
+- First PR run (52876246656, branch based on local main, which sat 98 commits
+  ahead of upstream/main and pulled unrelated changes into the PR): wall 1105s
+  (was ~2001s). e2e shards 1/2/3/5/6 = 355-394s, 367s, 426s, 975s; shard 5 hit
+  975s because the first weights file only weighted 13 packages, so LPT gave
+  ~68 packages of weight 1.0 to the lightest shards. go-test shards 248-506s,
+  race shards 375-439s. Pre-existing failures from the unpushed local commits
+  (voice-omni, cli-surface, state-restart, tui-flows) and 10 golangci-lint
+  findings on unrelated files.
+- Rebase: branch rebased onto upstream/main 8f2ec52a5 (98 local commits
+  excluded). Post-rebase tree had one unformatted file the plan baseline did
+  not list (internal/agent/handler.go - clean on local main, unformatted on
+  upstream); gofmt'd under Ruling R1's scope exception.
+- Weights refreshed from run 52876246656's own per-package job logs (151 keys
+  >= 5s; source field updated; one now-absent key e2e/suites/session-fork
+  dropped after the rebase). Predicted shard weights with the new file:
+  e2e/6 = 661-662s per shard, unit/4 = 490s, race/3 = 277.5s.
+- Second PR run (52885291012, rebased branch d0c9b2985): wall 815s (13m35s; was
+  ~2001s). e2e shards 511-579s (spread 68s), go-test 308-387s, race 330-460s;
+  queue waits up to 263s (shard 5) and 179s (shard 1) - see #570. CI conclusion
+  FAILURE on two classes, neither caused by this tree's diff:
+  1. `Go static analysis` -> gosec G201/G202: 5 pre-existing findings in
+     internal/session (thaw.go x4, store_sqlite.go x1). The gofmt gate used to
+     fail before gosec ran, so greening gofmt unmasked this debt (#568).
+  2. E2E flake cluster: TestSequentialCompoundRidesQuickPlanContract (plan-lifecycle),
+     TestDeterministicRepeat (tui-flows), TestOmniDualParity (voice-omni),
+     TestKill9ResumeAfterFirstRoundClose (turn-journal) (#569). TestDeterministicRepeat
+     also failed on main run 52227121026.
+- Discovered issues filed: #568 (gosec debt unmasked), #569 (e2e flake cluster),
+  #570 (20-job concurrency cap: 21 CI + 6 code-quality jobs -> shard queue waits;
+  job-consolidation design proposed), #571 (unpinned @latest linters drift the gate).
+- PR #567 stays open pending owner ruling on #568/#570/#571 scope; all local
+  gates (U1-U5, S1-S12, fmt-check, utf8 audit) are green on branch tip.
+
+## Delta Log (2026-12-31, post-completion follow-up for #568/#570/#571)
+
+- C4 shift (#570, 20-concurrent-job cap): ci.yml jobs `python-audits`,
+  `go-setter-tests`, `pkg-id-tests`, `census-selftest`, `ci-shard-selftest`
+  are folded into ONE job `misc-gates` (env MEEPT_SELFTEST_REQUIRE_GO=1;
+  runs the UTF-8 + Dart audits, census battery, pkg/id race tests, setter
+  nil-guard tests, shard selftest, contract selftest). `ci-success` needs
+  exactly 6 ids: go-static-analysis, misc-gates, go-test-race, go-test,
+  e2e-fast, deadcode. CI job count: 17 (was 21).
+- C6 shift (#570): code-quality.yml jobs `hooks`, `generated-artifacts`,
+  `runtime-instrumentation` are merged into ONE job `gates`; job ids are now
+  `gates`, `analyzers`, `build` (needs: [gates, analyzers]), `e2e-gui`.
+  Peak concurrent jobs across both workflows: 19 <= 20.
+- C5 shift (#570/#571): S10 and S12 rewritten for the new job ids/needs;
+  NEW assertion S13 asserts golangci-lint@v2.16.0, gosec@v2.31.0 (ci.yml)
+  and staticcheck@2026.2.2, gosec@v2.31.0 (code-quality.yml), and that no
+  `go install` line for those three tools uses @latest.
+- #568: 5 gosec G201/G202 sites in internal/session resolved (see commit);
+  gosec gate now exits 0.
+- Follow-up commit on branch: gosec fixes + job consolidation + pins +
+  selftest/master updates; CI rerun to be recorded below.
+- Third CI run (52892191484, head dd7948192 = gosec + consolidation + pins):
+  wall 571s (9m31s, under the 720s target; baseline 2001s). Job counts: CI 17,
+  code-quality 4, peak concurrent 19 <= 20. Queue waits 5-63s (was up to 263s).
+  Go static analysis 453s -> SUCCESS (gosec 0 issues). misc-gates 190s.
+  Rerun (attempt 2) confirmed the remaining red is flaky/pre-existing:
+  - internal/cluster TestGossipTransport_SendSemaphoreBoundsConcurrentPeerSends
+    peak=35 > 32, failed in BOTH attempts identically; passed on unsharded main
+    run 52629919036 and locally 2/2 on macOS -> #577.
+  - e2e tui-flows TestDeterministicRepeat (#569), voice-omni TestOmniDualParity
+    (#569), plan-lifecycle TestSequentialCompoundRidesQuickPlanContract (#569).
+  - code-quality.yml (non-gating) is red on main independent of this branch:
+    pre-commit identity guard fails on CI runners, 5 staticcheck findings,
+    flutter analyze -> #576.
+- Issues now: #568 (fixed 5c22a7d47), #569 (flake cluster, open), #570 (fixed
+  dd7948192), #571 (fixed dd7948192), #576 (code-quality.yml red, open),
+  #577 (cluster semaphore test under sharded CI, open).
+- Fourth CI run (52894999632, head 2a9363975, docs commit): wall 679s
+  (11m19s). ALL jobs green except the two e2e shards hit by the #569 flake
+  cluster (3/6 TestOmniDualParity 620s; 6/6 TestKill9ResumeAfterFirstRoundClose
+  490s). Go static analysis now 676s (pinned golangci-lint v2.16.0 builds from
+  source at run time - it is now the co-critical path with e2e; a prebuilt
+  binary or cached install is the next wall lever). go-test, go-test-race,
+  misc-gates, deadcode, python/utf8 audit all green.
+- #569 + #577 fix wave (commits 2365d99ee, 969690a04, bf860e3d5, 800857750,
+  dc4bb3c69, 6597008d3):
+  - voice-omni: qwen adapter retained never-latched turn event streams
+    (production fix) + fake scripts registered before the call opens
+    (test sync); new pin qwen_events_latch_test.go.
+  - turn-journal: rehydrateTurnJournal no longer resets a job claimed by THIS
+    boot (production fix; stale pre-boot claim still resets); new unit pins.
+  - tui-flows: harness sandbox dir fixed-width suffix removes path-length
+    nondeterminism in the TUI clipped chip; harness selftest pin.
+  - plan-lifecycle: waitForPlanFile waits for a complete plan (non-empty
+    plan_id) instead of returning the O_EXCL placeholder.
+  - internal/cluster: semaphore test measures true in-flight sends (listener
+    drives teardown, per-round peak reset); production semaphore unchanged.
+  Local verification: voicechild tests ok, internal/daemon journal pins ok,
+    voice-omni suite ok (173s), tui-flows TestDeterministicRepeat count=3 ok,
+    plan-lifecycle count=5 ok, turn-journal count=3 ok, cluster
+    TestGossipTransport count=5 ok, gofmt clean.

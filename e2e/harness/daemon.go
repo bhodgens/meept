@@ -3,12 +3,14 @@ package harness
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -238,6 +240,36 @@ func WithExtraEnv(env map[string]string) StartOption {
 // the harness default is a product decision, not a fix-wave change).
 var harnessFenceEnabled = false
 
+// newSandboxDir creates the per-Stack scratch directory under the OS temp
+// dir with a FIXED-WIDTH random suffix. os.MkdirTemp appends an unpadded
+// decimal random number, so its path length varies run to run (9 vs 10
+// digits); the TUI status bar clips the sandbox project path through
+// shortProjectDir (last 22 cells), and a length-varying path moves the
+// clip boundary — two structurally identical runs then render different
+// truncated chips ("...e2e-<digits>/project" vs "...-e2e-<digits>/project")
+// that normalizeView's digit freeze cannot align (issue #569). Ten
+// zero-padded digits keep the path length constant across runs; retry on
+// collision preserves MkdirTemp's uniqueness (0700 like MkdirTemp).
+func newSandboxDir(t testing.TB) string {
+	t.Helper()
+	for range 100 {
+		n, err := rand.Int(rand.Reader, big.NewInt(10_000_000_000))
+		if err != nil {
+			t.Fatalf("harness: temp dir entropy: %v", err)
+		}
+		dir := filepath.Join(os.TempDir(), fmt.Sprintf("meept-e2e-%010d", n.Int64()))
+		err = os.Mkdir(dir, 0o700)
+		if err == nil {
+			return dir
+		}
+		if !errors.Is(err, os.ErrExist) {
+			t.Fatalf("harness: temp dir: %v", err)
+		}
+	}
+	t.Fatalf("harness: temp dir: could not allocate a unique name after 100 attempts")
+	return ""
+}
+
 // Start builds the binaries once per process (sync.OnceValues), creates a
 // sandbox world under a fresh temp dir (NOT t.TempDir(): the daemon's Unix
 // socket path must stay under the macOS 104-char sun_path limit, and a
@@ -257,12 +289,10 @@ func Start(t testing.TB, opts ...StartOption) *Stack {
 	}
 	// sc.beforeWrite (when set) is deferred to just after the dirs exist (below).
 
-	// MkdirTemp("", "meept-e2e-*") yields /var/folders/.../T/meept-e2e-NNN
-	// (~70 chars); the socket at <root>/state/meept.sock stays ~85 chars.
-	work, err := os.MkdirTemp("", "meept-e2e-*")
-	if err != nil {
-		t.Fatalf("harness: temp dir: %v", err)
-	}
+	// A fixed-width suffix (newSandboxDir) keeps the work path a constant
+	// length: /var/folders/.../T/meept-e2e-NNNNNNNNNN (~77 chars), socket
+	// at <root>/state/meept.sock still under the 104-char sun_path cap.
+	work := newSandboxDir(t)
 	if os.Getenv("MEEPT_E2E_KEEP") == "" {
 		t.Cleanup(func() { os.RemoveAll(work) })
 	} else {

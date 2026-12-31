@@ -117,7 +117,22 @@ type omniDriver struct {
 // runOmniScenario boots one full-stack omni scenario. voiceExtra carries
 // the [voice] omni selectors (omni_provider/omni_model/omni_inject_mode/
 // omni_router/...); hostedExtra merges into the voice.hosted block.
-func runOmniScenario(t *testing.T, live *omniLiveServer, qwen *omniLiveServer, voiceExtra, hostedExtra map[string]any) *omniDriver {
+//
+// preCall, when non-nil, runs AFTER the stack + models overlay are wired
+// (the fake LLM and fake Live URLs exist) and BEFORE the call opens — the
+// home for fake-LLM response scripts (classifier verdict, executor reply).
+// Scripts MUST be registered there, not after runOmniScenario returns:
+// the fake Live pushes its proactive vad_turn user turn the moment the
+// child's hosted session connects (right after the keys line, before
+// "talk loop armed" is even logged), and on the qwen leg the greeting's
+// verbatim local-TTS splice makes that hosted final a barge-in-final that
+// dispatches IMMEDIATELY (no confirm-window wait). A script registered
+// after return then races the daemon's auto-router classifier consult:
+// the classifier gets the fake's default "ok" reply -> unparseable
+// verdict -> fail-open NATIVE -> no prompt_dispatch (voice-omni #569 CI
+// failure, kinds seen [said heard barge_in barge_in]). Registering
+// pre-open removes the race instead of widening a deadline.
+func runOmniScenario(t *testing.T, live *omniLiveServer, qwen *omniLiveServer, voiceExtra, hostedExtra map[string]any, preCall func(t *testing.T, s *harness.Stack)) *omniDriver {
 	t.Helper()
 	_, modelDir := omniShimPath(t)
 	modelPath := omniWritePiperModel(t, modelDir)
@@ -144,6 +159,10 @@ func runOmniScenario(t *testing.T, live *omniLiveServer, qwen *omniLiveServer, v
 		qwenBase = qwen.baseURL()
 	}
 	omniApplyModelsOverlay(t, s, live.baseURL(), qwenBase)
+
+	if preCall != nil {
+		preCall(t, s)
+	}
 
 	d := &omniDriver{t: t, s: s, fake: fake, live: live}
 
@@ -258,22 +277,23 @@ func omniTailFile(path string, n int64) string {
 // ---------------------------------------------------------------------------
 func TestOmniCall(t *testing.T) {
 	live := newOmniLiveServer(t, omniLiveScenarioAudioOut)
-	d := runOmniScenario(t, live, nil, nil, map[string]any{"record_audio": true})
+	d := runOmniScenario(t, live, nil, nil, map[string]any{"record_audio": true}, func(t *testing.T, s *harness.Stack) {
+		// DIRECTOR routing for the S1 dispatch assert: the auto router's
+		// classifier (the fake LLM, omniRouterClassifyPrompt predicate)
+		// answers "yes" so the loop dispatches. A nil-classifier fail-open
+		// (NATIVE) is S7's scenario, not this one. Registered PRE-CALL so
+		// the classifier consult can never outrun the script (#569).
+		s.Fake.Script(
+			omniClassifyPredicate(),
+			harness.TextResponse("yes"),
+		)
+		// The employee turn reply: the marker the transcript row pins.
+		s.Fake.Script(
+			harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains("hello")),
+			harness.TextResponse("OMNI_REPLY_MARKER the shipment is on Friday."),
+		)
+	})
 	ccid := d.ccid
-
-	// DIRECTOR routing for the S1 dispatch assert: the auto router's
-	// classifier (the fake LLM, omniRouterClassifyPrompt predicate)
-	// answers "yes" so the loop dispatches. A nil-classifier fail-open
-	// (NATIVE) is S7's scenario, not this one.
-	d.s.Fake.Script(
-		omniClassifyPredicate(),
-		harness.TextResponse("yes"),
-	)
-	// The employee turn reply: the marker the transcript row pins.
-	d.s.Fake.Script(
-		harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains("hello")),
-		harness.TextResponse("OMNI_REPLY_MARKER the shipment is on Friday."),
-	)
 
 	// (a) the leg ran hosted: the child dialed the fake and the fake
 	// accepted the connection. RED = leg resolution/selection broken.
@@ -335,19 +355,20 @@ func TestOmniInject(t *testing.T) {
 
 	t.Run("paraphrase", func(t *testing.T) {
 		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
-		d := runOmniScenario(t, live, nil, map[string]any{"omni_inject_mode": "paraphrase"}, nil)
-		// The omni_router default is AUTO: the classifier lane must
-		// answer "yes" or the 400 ms budget fail-opens to NATIVE (the
-		// S1 pattern — without it the conversation never dispatches and
-		// no reply inject can exist).
-		d.s.Fake.Script(
-			omniClassifyPredicate(),
-			harness.TextResponse("yes"),
-		)
-		d.s.Fake.Script(
-			harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains(employeeText)),
-			harness.TextResponse("PARA_REPLY_MARKER paraphrased reply."),
-		)
+		d := runOmniScenario(t, live, nil, map[string]any{"omni_inject_mode": "paraphrase"}, nil, func(t *testing.T, s *harness.Stack) {
+			// The omni_router default is AUTO: the classifier lane must
+			// answer "yes" or the 400 ms budget fail-opens to NATIVE (the
+			// S1 pattern — without it the conversation never dispatches and
+			// no reply inject can exist). Registered PRE-CALL (#569).
+			s.Fake.Script(
+				omniClassifyPredicate(),
+				harness.TextResponse("yes"),
+			)
+			s.Fake.Script(
+				harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains(employeeText)),
+				harness.TextResponse("PARA_REPLY_MARKER paraphrased reply."),
+			)
+		})
 		conn := live.connAt(t, 1)
 		// The greeting inject + the reply inject BOTH ride clientContent
 		// on an omni leg (the sayScripted choke); poll until the
@@ -381,17 +402,19 @@ func TestOmniInject(t *testing.T) {
 
 	t.Run("verbatim", func(t *testing.T) {
 		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
-		d := runOmniScenario(t, live, nil, map[string]any{"omni_inject_mode": "verbatim"}, nil)
-		// Same AUTO-router scripting as the paraphrase leg: the
-		// classifier must yield DIRECTOR or no turn ever runs.
-		d.s.Fake.Script(
-			omniClassifyPredicate(),
-			harness.TextResponse("yes"),
-		)
-		d.s.Fake.Script(
-			harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains(employeeText)),
-			harness.TextResponse("VERB_REPLY_MARKER exact words."),
-		)
+		d := runOmniScenario(t, live, nil, map[string]any{"omni_inject_mode": "verbatim"}, nil, func(t *testing.T, s *harness.Stack) {
+			// Same AUTO-router scripting as the paraphrase leg: the
+			// classifier must yield DIRECTOR or no turn ever runs.
+			// Registered PRE-CALL (#569).
+			s.Fake.Script(
+				omniClassifyPredicate(),
+				harness.TextResponse("yes"),
+			)
+			s.Fake.Script(
+				harness.And(harness.IsExecutorRequest(), harness.LastUserMessageContains(employeeText)),
+				harness.TextResponse("VERB_REPLY_MARKER exact words."),
+			)
+		})
 		// C-O5 hybrid evidence (A9): NO hosted text turn is ever sent
 		// (the duck gate mutes hosted output; the reply is rendered
 		// locally through the piper shim and spliced). The fake must
@@ -453,7 +476,7 @@ func TestOmniBargeIn(t *testing.T) {
 	// below. Production dials ev_path immediately after open; the test
 	// must mirror that ordering or the one-shot clear is emitted before
 	// the client attaches and silently dropped.
-	d := runOmniScenario(t, live, nil, nil, nil)
+	d := runOmniScenario(t, live, nil, nil, nil, nil)
 
 	// (a) dial the ev lane BEFORE the barge can land (the lane is
 	// live-only: Emit drops with no client attached).
@@ -656,39 +679,39 @@ func TestOmniDualParity(t *testing.T) {
 
 	runLeg := func(t *testing.T, provider, model string, live *omniLiveServer) []string {
 		t.Helper()
-		// The C-O7 auto router must DIRECTOR-dispatch on BOTH legs
-		// (the S1 scripting pattern): the classifier answers yes, the
-		// executor turn answers the marker. Without the yes script the
-		// auto router fail-opens to NATIVE and no turn ever dispatches.
-		//
+		// The C-O7 auto router must DIRECTOR-dispatch on BOTH legs and the
+		// executor turn must answer the marker. Both fake-LLM scripts are
+		// registered PRE-CALL (the runOmniScenario preCall hook): the fake
+		// Live pushes its proactive vad_turn turn the instant the child's
+		// hosted session connects, and on the qwen leg the greeting's
+		// verbatim local-TTS splice turns that hosted final into an
+		// immediate barge-in-final dispatch — a script registered only
+		// AFTER runOmniScenario returns then races the daemon's classifier
+		// consult, which gets the fake's default "ok" (unparseable) and
+		// fails open to NATIVE (kinds seen [said heard barge_in barge_in],
+		// voice-omni #569). The gemini leg's 900 ms confirm window hid the
+		// same race; neither leg relies on it now.
+		scripts := func(t *testing.T, s *harness.Stack) {
+			t.Helper()
+			s.Fake.Script(
+				omniClassifyPredicate(),
+				harness.TextResponse("yes"),
+			)
+			s.Fake.Script(
+				harness.IsExecutorRequest(),
+				harness.TextResponse("PARITY_REPLY_MARKER both vendors answered identically."),
+			)
+		}
 		// runOmniScenario is provider-parameterized through voiceExtra;
 		// the qwen leg swaps omni_provider/omni_model (A1: only config
 		// differs, zero vendor-specific branches in the body).
 		var d *omniDriver
 		if provider == "gemini" {
-			d = runOmniScenario(t, live, nil, nil, nil)
+			d = runOmniScenario(t, live, nil, nil, nil, scripts)
 		} else {
 			d = runOmniScenario(t, gemini /*unused*/, live,
-				map[string]any{"omni_provider": provider, "omni_model": model}, nil)
+				map[string]any{"omni_provider": provider, "omni_model": model}, nil, scripts)
 		}
-		// THE TWO SCRIPTS GO FIRST, before any mic work: runOmniScenario
-		// returns as soon as "talk loop armed" lands, but the fake's
-		// proactive vad_turn script has ALREADY pushed its hosted final
-		// (voiceActivity + interim + userTurnFinal) at setup, so the
-		// daemon's C-O7 auto router is classifying that turn RIGHT NOW
-		// against a 400 ms budget. Registering the "yes" verdict after
-		// ~1 s of mic writes (the S6 RED) lets that budget expire and
-		// fail-open to NATIVE — no prompt_dispatch, no reply, only
-		// [said heard] on the ring. S1 scripts immediately after open
-		// for exactly this reason; mirror it here.
-		d.s.Fake.Script(
-			omniClassifyPredicate(),
-			harness.TextResponse("yes"),
-		)
-		d.s.Fake.Script(
-			harness.IsExecutorRequest(),
-			harness.TextResponse("PARITY_REPLY_MARKER both vendors answered identically."),
-		)
 		// REUSE the client runOmniScenario already dialed + joined: the
 		// daemon's local client pair accepts EXACTLY ONE connection per
 		// socket (internal/voice/socket.go AudioPair.Accept — "one
@@ -787,13 +810,16 @@ func TestOmniDualParity(t *testing.T) {
 func TestOmniRouter(t *testing.T) {
 	t.Run("chitchat_native", func(t *testing.T) {
 		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
-		d := runOmniScenario(t, live, nil, nil, nil) // omni_router default "auto"
 		// Classifier "no" verdict: the fake LLM sees the omni-router
 		// classify prompt and answers no => NATIVE (loop call counter zero).
-		d.s.Fake.Script(
-			omniClassifyPredicate(),
-			harness.TextResponse("no"),
-		)
+		// Registered PRE-CALL (#569): the hosted turn's prompt can reach
+		// the router before runOmniScenario returns.
+		d := runOmniScenario(t, live, nil, nil, nil, func(t *testing.T, s *harness.Stack) { // omni_router default "auto"
+			s.Fake.Script(
+				omniClassifyPredicate(),
+				harness.TextResponse("no"),
+			)
+		})
 		// ALIGNMENT (06/01, landed log line): the loop's verdict
 		// telemetry reads "omni route native (classifier no)" — the
 		// skeleton's "omni route native" substring still matches it, but
@@ -815,15 +841,17 @@ func TestOmniRouter(t *testing.T) {
 
 	t.Run("tool_director", func(t *testing.T) {
 		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
-		d := runOmniScenario(t, live, nil, nil, nil)
-		d.s.Fake.Script(
-			omniClassifyPredicate(),
-			harness.TextResponse("yes"),
-		)
-		d.s.Fake.Script(
-			harness.IsExecutorRequest(),
-			harness.TextResponse("OMNI_ROUTE_DIRECTOR_MARKER reply via the loop."),
-		)
+		d := runOmniScenario(t, live, nil, nil, nil, func(t *testing.T, s *harness.Stack) {
+			// Registered PRE-CALL (#569).
+			s.Fake.Script(
+				omniClassifyPredicate(),
+				harness.TextResponse("yes"),
+			)
+			s.Fake.Script(
+				harness.IsExecutorRequest(),
+				harness.TextResponse("OMNI_ROUTE_DIRECTOR_MARKER reply via the loop."),
+			)
+		})
 		// DIRECTOR: the dispatch reached the ring (the loop ran), the
 		// inject came back (fake-side receipt) and the assistant row is
 		// omni-injected.
@@ -837,16 +865,18 @@ func TestOmniRouter(t *testing.T) {
 
 	t.Run("classifier_timeout_fail_open", func(t *testing.T) {
 		live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
-		d := runOmniScenario(t, live, nil, nil, nil)
 		// The classifier lane hangs PAST the 400 ms budget: the fake
 		// matches the omni classify prompt and holds its reply for 5 s
 		// (scripted slow-endpoint, harness DelayedTextResponse — the
 		// production omni_router_timeout_ms budget expires against it;
 		// no test-side sleep-as-sync). The verdict is fail-open NATIVE.
-		d.s.Fake.Script(
-			omniClassifyPredicate(),
-			harness.DelayedTextResponse("yes", 5*time.Second),
-		)
+		// Registered PRE-CALL (#569).
+		d := runOmniScenario(t, live, nil, nil, nil, func(t *testing.T, s *harness.Stack) {
+			s.Fake.Script(
+				omniClassifyPredicate(),
+				harness.DelayedTextResponse("yes", 5*time.Second),
+			)
+		})
 		// ALIGNMENT (06/01, landed log line): the timeout arm logs
 		// "omni route fail-open (classifier timeout)" — the skeleton's
 		// "omni route fail-open (classifier timeout)" substring named
@@ -865,7 +895,7 @@ func TestOmniRouter(t *testing.T) {
 
 	t.Run("hosted_toolcall_roundtrip", func(t *testing.T) {
 		live := newOmniLiveServer(t, omniLiveScenarioToolCall)
-		d := runOmniScenario(t, live, nil, nil, nil)
+		d := runOmniScenario(t, live, nil, nil, nil, nil)
 		// The hosted model's ToolCall must ride the vendor round-trip:
 		// the daemon answers toolResponse on the SAME session WITHOUT
 		// running the employee loop (no executor request reaches the
@@ -953,7 +983,7 @@ func omniApplyPostureOverlay(t *testing.T, s *harness.Stack, geminiBase, posture
 // ---------------------------------------------------------------------------
 func TestOmniGoAwayResume(t *testing.T) {
 	live := newOmniLiveServer(t, omniLiveScenarioGoAway)
-	d := runOmniScenario(t, live, nil, nil, nil)
+	d := runOmniScenario(t, live, nil, nil, nil, nil)
 
 	// The vendor handed out the notice: connection 1 got the resumption
 	// update + goAway (the frozen builders push them afterSetup). POLL
@@ -1026,7 +1056,7 @@ func TestOmniRetentionOff(t *testing.T) {
 			"barge_in_rms": 3000,
 			"record_audio": false,
 		},
-	}, nil)
+	}, nil, nil)
 	ccid := d.ccid
 
 	// The retention-off INFO line fired (03/04's zero-files INFO).
@@ -1075,13 +1105,15 @@ func TestOmniRetentionOff(t *testing.T) {
 // ---------------------------------------------------------------------------
 func TestOmniClassifierErrorFailOpen(t *testing.T) {
 	live := newOmniLiveServer(t, omniLiveScenarioVADTurn)
-	d := runOmniScenario(t, live, nil, nil, nil)
 	// The classifier lane answers GARBAGE: unparseable -> closure error
 	// -> fail-open NATIVE (bounded by the 400 ms budget, never a stall).
-	d.s.Fake.Script(
-		omniClassifyPredicate(),
-		harness.TextResponse("banana"),
-	)
+	// Registered PRE-CALL (#569).
+	d := runOmniScenario(t, live, nil, nil, nil, func(t *testing.T, s *harness.Stack) {
+		s.Fake.Script(
+			omniClassifyPredicate(),
+			harness.TextResponse("banana"),
+		)
+	})
 	// The fail-open telemetry line, verbatim (the talk loop's M10 lane).
 	d.awaitDaemonLog("omni route fail-open (classifier error)", 30*time.Second)
 	// NATIVE bookkeeping ran: the user row landed; NO dispatch, NO
@@ -1115,7 +1147,7 @@ func TestOmniLegClosedCascadeReArm(t *testing.T) {
 	// exist to pin. Director keeps every turn running the loop, which is
 	// the production posture for an operator who wants loop answers on
 	// the hosted leg.
-	d := runOmniScenario(t, live, nil, map[string]any{"omni_router": "director"}, nil)
+	d := runOmniScenario(t, live, nil, map[string]any{"omni_router": "director"}, nil, nil)
 	ccid := d.ccid
 
 	// The hosted leg ran: conn1 was accepted and the scripted hosted

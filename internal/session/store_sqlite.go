@@ -4161,7 +4161,7 @@ func (s *SQLiteStore) semanticSearchK(ctx context.Context, emb string, k, limit 
 	}
 	live := make(map[int64]MessageSearchResult, len(candIDs))
 	msgRows, err := s.db.QueryContext(ctx,
-		`SELECT id, session_id, role, content, timestamp FROM session_messages WHERE id IN (`+strings.Join(placeholders, ",")+`)`,
+		`SELECT id, session_id, role, content, timestamp FROM session_messages WHERE id IN (`+strings.Join(placeholders, ",")+`)`, // #nosec G202 -- placeholders are generated "?" entries; all ids are bound via args
 		args...) //nolint:mutexio // mutex serializes sqlite connection access
 	if err != nil {
 		return nil, len(candIDs), fmt.Errorf("SearchMessagesSemantic resolve messages: %w", err)

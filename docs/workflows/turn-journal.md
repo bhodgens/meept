@@ -84,6 +84,21 @@ sequence after `kill -9` mid-turn:
 4. On completion the run closes (`run_closed`); a boot-time retention sweep
    (`PruneClosedRuns`, 7-day window) prunes closed runs.
 
+**Live-claim guard (issue #569):** the worker pool starts inside
+`Components.Start`, before the boot recovery block, so after the claim reset
+re-pends a pre-boot claim a worker of THIS boot can claim the turn's job
+before `rehydrateTurnJournal` reaches its requeue closure. The closure
+therefore resets a claimed/processing job to pending ONLY when its
+`updated_at` predates the daemon start time (the same pre-boot predicate
+`ResetStaleClaimsAtStartup` applies); a claim stamped at/after start is live
+work of this boot and is left alone. Resetting it re-pended a running job,
+a second worker claimed the same job, and the step executed twice
+concurrently — the duplicate's completion carried none of the first
+attempt's tool evidence, which drove the ralph replanner into a re-plan
+storm and wrote a `run_closed` row per re-terminalized round. Pinned by
+`TestBootRehydrateLeavesThisBootsClaimAlone` /
+`TestBootRehydrateResetsStalePreBootClaim` (internal/daemon).
+
 Quota errors during a replayed turn PARK via the existing TurnParker
 (`agent.quota_wait` surface) — never short-retry (internal/llm/AGENTS.md).
 

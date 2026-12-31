@@ -29,22 +29,44 @@ import (
 	"github.com/bhodgens/meept/pkg/models"
 )
 
-// peerSendListener counts concurrent connections and holds them without
-// answering, so every send stays in flight for the measurement window.
+// peerSendHold is how long each accepted connection is held before the
+// LISTENER closes it. It must be comfortably below the sender's 5s ACK read
+// deadline so the listener, not the sender's timeout, always ends the
+// connection (see holdConn for why that ordering is what makes the
+// measurement exact).
+const peerSendHold = 250 * time.Millisecond
+
+// peerSendListener counts concurrent connections and holds each one open for
+// peerSendHold without answering, so every send stays in flight for the
+// measurement window.
+//
+// Measurement ordering contract (why peak IS the semaphore's in-flight
+// count): holdConn decrements inFlight BEFORE closing the connection, and
+// the sender cannot reuse that semaphore slot until its ACK read observes
+// the close (sendToPeer closes the conn, then its deferred `<-sem` runs). A
+// connection from a reused slot is therefore accepted (and incremented)
+// strictly after the previous connection was decremented, so inFlight never
+// over-reports the sender's live slot count.
+//
+// The previous shape instead held connections until the sender's own 5s ACK
+// timeout closed them. Then the sender's close -> slot release -> next dial
+// raced ahead of the listener goroutine noticing EOF and decrementing: on a
+// fast idle runner (a lone package at the tail of a CI shard) the 8 surplus
+// peers were accepted before the 32 retiring connections were decremented,
+// so the observed peak exceeded the real bound (peak=35 with 32 slots).
 type peerSendListener struct {
 	ln       net.Listener
 	port     int
 	inFlight atomic.Int32
 	peak     atomic.Int32
 	accepted atomic.Int32
-	acked    atomic.Int32
 
 	mu    sync.Mutex
 	conns []net.Conn
 }
 
 // newPeerSendListener starts a loopback listener that ACCEPTS but never ACKs,
-// keeping each send in flight until the connection is torn down.
+// keeping each send in flight for peerSendHold before the listener closes it.
 func newPeerSendListener(t *testing.T) *peerSendListener {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -76,40 +98,65 @@ func (l *peerSendListener) acceptLoop() {
 		cur := l.inFlight.Add(1)
 		l.accepted.Add(1)
 		for {
-			peak := l.peak.Load()
-			if cur <= peak || l.peak.CompareAndSwap(peak, cur) {
+			p := l.peak.Load()
+			if cur <= p || l.peak.CompareAndSwap(p, cur) {
 				break
 			}
 		}
 		l.mu.Lock()
 		l.conns = append(l.conns, conn)
 		l.mu.Unlock()
-		// Drain the request line so the transport's Write completes, but never
-		// ACK: the connection stays open, keeping the send in flight.
-		go func(c net.Conn) {
-			defer func() {
-				l.inFlight.Add(-1)
-				_ = c.Close()
-			}()
-			r := bufio.NewReader(c)
-			for {
-				// Long read deadline (#311): the connection must stay open until
-				// the SENDER closes it, so inFlight tracks live send goroutines
-				// (the test's round-drain signal). The sender's own ACK read
-				// deadline (5s) always closes the connection first on a held
-				// send; a 2s deadline here would drop it early and desync the
-				// drain signal.
-				_ = c.SetReadDeadline(time.Now().Add(60 * time.Second))
-				line, rerr := r.ReadString('\n')
-				if rerr != nil {
-					return
-				}
-				if line != "" {
-					l.acked.Add(1)
-				}
-			}
-		}(conn)
+		go l.holdConn(conn)
 	}
+}
+
+// holdConn drains the request line (so the transport's Write completes), holds
+// the connection for peerSendHold, then decrements inFlight BEFORE closing.
+// Never ACKs: the sender stays blocked in its ACK read until this close lands.
+//
+// The decrement-before-close order is the happens-before that keeps the
+// measurement exact: sender observes close -> sendToPeer returns (conn.Close,
+// then `<-sem`) -> slot reused -> next peer dials -> accept increments. Every
+// increment is therefore ordered after some earlier decrement.
+func (l *peerSendListener) holdConn(c net.Conn) {
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := bufio.NewReader(c).ReadString('\n'); err == nil {
+		// Only sleep on a read connection; if the sender already closed (e.g.
+		// a stall that outlived the 5s ACK deadline), don't hold the count.
+		time.Sleep(peerSendHold)
+	}
+	l.inFlight.Add(-1)
+	_ = c.Close()
+}
+
+// resetPeak clears the observed peak so each SendEvent round's bound is
+// measured on its own instead of accumulating across recovery rounds.
+func (l *peerSendListener) resetPeak() {
+	l.peak.Store(0)
+}
+
+// waitQuiescent waits until no send is in flight AND the accepted count has
+// been stable for a quiet window longer than any loopback dial needs to
+// arrive, so the next recovery round can never overlap this one. Returns
+// false on timeout.
+func (l *peerSendListener) waitQuiescent(timeout time.Duration) bool {
+	const quiet = 4 * peerSendHold
+	deadline := time.Now().Add(timeout)
+	last := l.accepted.Load()
+	stableSince := time.Now()
+	for time.Now().Before(deadline) {
+		acc := l.accepted.Load()
+		if l.inFlight.Load() == 0 && acc == last {
+			if time.Since(stableSince) >= quiet {
+				return true
+			}
+		} else {
+			last = acc
+			stableSince = time.Now()
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return false
 }
 
 // peerSendMembers builds n active members that all resolve to l's gossip port
@@ -139,19 +186,17 @@ func peerSendConfig(port int) *Config {
 
 // TestGossipTransport_SendSemaphoreBoundsConcurrentPeerSends is the L7 pin.
 // The fan-out targets maxConcurrentPeerSends+8 peers (more than the semaphore
-// has slots), the listener holds every connection open, and the observed peak
-// of simultaneously in-flight sends must never exceed the bound.
+// has slots), the listener holds every connection open for peerSendHold
+// (never ACKing), and the observed peak of simultaneously in-flight sends
+// must never exceed the bound.
 //
-// Under -p 2 full-sweep load one of the 40 sends can lose its dial or ACK to
-// backlog (#311) even though the semaphore works, so the event is re-sent in
-// RECOVERY rounds. Rounds must not overlap: SendEvent builds a FRESH
-// semaphore per call, so two overlapping fan-outs could legitimately hold
-// 64 concurrent sends and fake a bound violation. A round is therefore
-// drained — waited until every send goroutine has completed — plus a skew
-// grace before the next one fires. The drain signal is the listener's
-// in-flight connection count, which tracks sends only because the held
-// connections stay open until the SENDER closes them (drain read deadline
-// far beyond the send's 5s ACK wall).
+// Each round is drained to quiescence (inFlight == 0 AND the accepted count
+// stable for a quiet window) before the next one fires, and the peak is reset
+// per round: SendEvent builds a FRESH semaphore per call, so overlapping
+// fan-outs could legitimately hold 64 sends and fake a bound violation. The
+// drain is deterministic because the listener closes the connections itself
+// and decrements before closing (see peerSendListener/holdConn), rather than
+// racing the sender's 5s ACK-timeout close against a listener EOF read.
 func TestGossipTransport_SendSemaphoreBoundsConcurrentPeerSends(t *testing.T) {
 	const extraPeers = 8
 	totalPeers := maxConcurrentPeerSends + extraPeers
@@ -161,62 +206,67 @@ func TestGossipTransport_SendSemaphoreBoundsConcurrentPeerSends(t *testing.T) {
 	transport := NewGossipTransport(peerSendConfig(l.port), "self", nil,
 		&mockMembersProvider{members: members}, slog.Default())
 
-	event := &models.ClusterEvent{
-		EventID:   models.GenerateEventID(),
-		NodeID:    "self",
-		EventType: models.EventNodeHeartbeat,
-	}
-
 	// SendEvent must RETURN promptly even though the fan-out exceeds the
 	// semaphore's capacity: the surplus sends wait for a slot, and slots free
 	// as peers complete. A blocking acquire with no release would deadlock
-	// this call instead of bounding it.
-	done := make(chan struct{})
+	// this call instead of bounding it. (With the listener holding each
+	// connection for peerSendHold, the surplus peers get slots after about
+	// one hold window.)
+	sent := make(chan struct{})
 	go func() {
-		transport.SendEvent(event)
-		close(done)
+		transport.SendEvent(&models.ClusterEvent{
+			EventID:   models.GenerateEventID(),
+			NodeID:    "self",
+			EventType: models.EventNodeHeartbeat,
+		})
+		close(sent)
 	}()
 	select {
-	case <-done:
+	case <-sent:
 	case <-time.After(30 * time.Second):
 		t.Fatal("SendEvent blocked: the semaphore is acquired but never released")
 	}
 
-	// Wait until every round-1 send goroutine has completed (in-flight
-	// connections back to zero, bounded), then a grace for goroutine-exit
-	// scheduling skew, so a recovery round's fan-out can never overlap the
-	// previous round's in-flight sends.
-	drainSends := func() {
-		deadline := time.Now().Add(30 * time.Second)
-		for l.inFlight.Load() > 0 && time.Now().Before(deadline) {
-			time.Sleep(20 * time.Millisecond)
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	drainSends()
-
-	// Recovery rounds: a send stranded by load (failed dial or ACK under
-	// backlog) is never recorded as sent, so a later round re-dials it. The
-	// bound is checked on EVERY round's peak, so a retry can never hide a
-	// semaphore leak.
+	// Recovery rounds: a send stranded by load (failed dial under backlog) is
+	// never recorded as sent, so a later round re-dials it. The bound is
+	// checked on EVERY round's peak, so a retry can never hide a semaphore
+	// leak.
 	deadline := time.Now().Add(60 * time.Second)
-	retried := false
-	for int(l.accepted.Load()) < totalPeers && time.Now().Before(deadline) {
-		retried = true
-		transport.SendEvent(event)
-		drainSends()
+	rounds := 1
+	peak := 0
+	checkRound := func() bool {
+		if !l.waitQuiescent(30 * time.Second) {
+			t.Fatalf("round %d sends never drained (inFlight=%d, accepted=%d)",
+				rounds, l.inFlight.Load(), l.accepted.Load())
+		}
+		p := int(l.peak.Load())
+		if p > peak {
+			peak = p
+		}
+		if p > maxConcurrentPeerSends {
+			t.Errorf("round %d: peak concurrent peer sends = %d, want <= %d (semaphore must bound the fan-out)",
+				rounds, p, maxConcurrentPeerSends)
+		}
+		return int(l.accepted.Load()) >= totalPeers
+	}
+	for done := checkRound(); !done && rounds < 5 && time.Now().Before(deadline); done = checkRound() {
+		rounds++
+		l.resetPeak()
+		// None of the held sends was ACKed, so no peer is marked sent:
+		// re-sending re-dials the full fan-out.
+		transport.SendEvent(&models.ClusterEvent{
+			EventID:   models.GenerateEventID(),
+			NodeID:    "self",
+			EventType: models.EventNodeHeartbeat,
+		})
 	}
 
-	peak := int(l.peak.Load())
 	if peak == 0 {
 		t.Fatalf("no peer sends observed (accepted=%d) — the pin must exercise the send path",
 			l.accepted.Load())
 	}
-	if peak > maxConcurrentPeerSends {
-		t.Errorf("peak concurrent peer sends = %d, want <= %d (semaphore must bound the fan-out)",
-			peak, maxConcurrentPeerSends)
-	}
-	if got := int(l.accepted.Load()); retried {
+	got := int(l.accepted.Load())
+	if rounds > 1 {
 		// Across recovery rounds the listener's accepted count ACCUMULATES
 		// (every round re-dials all unrecorded peers and the listener cannot
 		// attribute a connection to a peer), so exact equality is unobservable

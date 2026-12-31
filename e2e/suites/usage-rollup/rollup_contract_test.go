@@ -126,10 +126,14 @@ func seedDB(t *testing.T, s *harness.Stack) {
 		t.Fatalf("open metrics.db: %v", err)
 	}
 	defer mdb.Close()
-	rows := []struct{ task string; sent, recv int64; cost float64 }{
+	rows := []struct {
+		task       string
+		sent, recv int64
+		cost       float64
+	}{
 		{"ur-task-a", 100, 20, 0.5},
 		{"ur-task-b", 7, 3, 0.01},
-		{"", 4, 0, 0.001},        // empty task_id -> unattributed
+		{"", 4, 0, 0.001},         // empty task_id -> unattributed
 		{"ur-task-none", 6, 0, 0}, // unknown task_id -> unattributed
 	}
 	for i, r := range rows {

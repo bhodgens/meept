@@ -59,6 +59,12 @@ RANGE_CHECK_PATTERNS = [
     re.compile(r""">=\s*0x61\b.*<=\s*0x7[aA]\b"""),
 ]
 
+# Function-name evidence for a flagged range check: a name suggesting
+# hand-rolled case conversion (matched against the enclosing signature).
+CASE_NAME_PATTERN = re.compile(
+    r"(?i)(to_?lower|to_?upper|lower_?ascii|upper_?ascii|casefold|ignore_?case)"
+)
+
 # Function name patterns that suggest hand-rolled case conversion
 FUNC_NAME_PATTERNS = [
     re.compile(r'func\s+toLower\w*', re.IGNORECASE),
@@ -189,18 +195,52 @@ def _body_has_unsafe_caseconv(body: str) -> bool:
     return False
 
 
-def scan_file(path: Path) -> List[Tuple[int, str, str]]:
+def _enclosing_function(lines: List[str], line_idx: int) -> Tuple[str, str]:
+    """Return (signature_text, body_text) of the function enclosing lines[line_idx].
+
+    Scans upward for the nearest line that (a) has strictly smaller leading
+    whitespace than the flagged line and (b) whose stripped text ends with '{'.
+    Uses _extract_function_body for the body. Returns ("", "") when none found.
+    """
+    if line_idx < 0 or line_idx >= len(lines):
+        return ("", "")
+    target = lines[line_idx]
+    target_indent = len(target) - len(target.lstrip())
+    for j in range(line_idx - 1, -1, -1):
+        stripped = lines[j].strip()
+        if not stripped:
+            continue
+        indent = len(lines[j]) - len(lines[j].lstrip())
+        if indent < target_indent and stripped.endswith('{'):
+            sig = lines[j].rstrip()
+            if j > 0:
+                prev = lines[j - 1]
+                prev_stripped = prev.strip()
+                prev_indent = len(prev) - len(prev.lstrip())
+                if (prev_stripped and prev_indent == indent
+                        and not prev_stripped.endswith(('{', ';', '}'))):
+                    sig = prev.rstrip() + '\n' + sig
+            body = _extract_function_body(lines, j)
+            return (sig, body)
+    return ("", "")
+
+
+def scan_file(path: Path) -> Tuple[List[Tuple[int, str, str]], int]:
     """
     Scan a single file for UTF-8 byte arithmetic hazards.
 
-    Returns list of (line_number, pattern_type, line_content) tuples.
+    Returns (findings, suppressed) where findings is a list of
+    (line_number, pattern_type, line_content) tuples and suppressed is the
+    number of ASCII range-check hits skipped for lack of case-conversion
+    evidence in their enclosing function.
     """
     try:
         text = path.read_text(encoding='utf-8', errors='replace')
     except Exception:
-        return []
+        return ([], 0)
 
     findings: List[Tuple[int, str, str]] = []
+    suppressed = 0
     lines = text.splitlines()
 
     for i, line in enumerate(lines, start=1):
@@ -229,29 +269,46 @@ def scan_file(path: Path) -> List[Tuple[int, str, str]]:
                     findings.append((i, "hand-rolled case function", line.rstrip()))
                 break
 
-        # Check for ASCII range check (flag for manual case conversion)
+        # Check for ASCII range check (flag for manual case conversion).
+        # Only flagged when the enclosing function carries case-conversion
+        # evidence; an empty body ("", "" from _enclosing_function) is
+        # conservative and still flags.
         for pattern in RANGE_CHECK_PATTERNS:
             if pattern.search(line):
-                findings.append((i, "ASCII range check (potential manual case conversion)", line.rstrip()))
-                break
+                sig, body = _enclosing_function(lines, i - 1)
+                evidence = (
+                    _body_has_unsafe_caseconv(body)
+                    or bool(CASE_NAME_PATTERN.search(sig))
+                    or any(p.search(body) for p, _ in BYTE_ARITH_PATTERNS)
+                )
+                if evidence:
+                    findings.append((i, "ASCII range check (potential manual case conversion)", line.rstrip()))
+                    break
+                else:
+                    suppressed += 1
 
-    return findings
+    return (findings, suppressed)
 
 
-def scan_directory(root: str) -> List[Tuple[str, int, str, str]]:
+def scan_directory(root: str) -> Tuple[List[Tuple[str, int, str, str]], int]:
     """
     Scan a directory tree.
 
-    Returns list of (file_path, line_number, pattern_type, line_content).
+    Returns (results, suppressed): results is a list of
+    (file_path, line_number, pattern_type, line_content) tuples and
+    suppressed is the total range-check hits skipped for lack of evidence.
     """
     results: List[Tuple[str, int, str, str]] = []
+    suppressed = 0
     root_path = Path(root)
 
     if root_path.is_file():
         if should_scan(root_path):
-            for line_no, ptype, content in scan_file(root_path):
+            file_findings, file_suppressed = scan_file(root_path)
+            for line_no, ptype, content in file_findings:
                 results.append((str(root_path), line_no, ptype, content))
-        return results
+            suppressed += file_suppressed
+        return (results, suppressed)
 
     for dirpath, dirnames, filenames in os.walk(root):
         # Prune skip directories
@@ -261,10 +318,12 @@ def scan_directory(root: str) -> List[Tuple[str, int, str, str]]:
             fpath = Path(dirpath) / fname
             if not should_scan(fpath):
                 continue
-            for line_no, ptype, content in scan_file(fpath):
+            file_findings, file_suppressed = scan_file(fpath)
+            for line_no, ptype, content in file_findings:
                 results.append((str(fpath), line_no, ptype, content))
+            suppressed += file_suppressed
 
-    return results
+    return (results, suppressed)
 
 
 # ── Main ───────────────────────────────────────────────────────────────
@@ -275,12 +334,19 @@ def main() -> int:
     paths = args
 
     all_findings: List[Tuple[str, int, str, str]] = []
+    total_suppressed = 0
 
     for p in paths:
         if not os.path.exists(p):
             print(f"warning: path does not exist: {p}", file=sys.stderr)
             continue
-        all_findings.extend(scan_directory(p))
+        path_findings, path_suppressed = scan_directory(p)
+        all_findings.extend(path_findings)
+        total_suppressed += path_suppressed
+
+    if total_suppressed > 0:
+        print(f"[INFO] {total_suppressed} ASCII range check(s) suppressed "
+              f"(no case-conversion evidence)")
 
     if not all_findings:
         print("[OK] No UTF-8 byte arithmetic hazards found.")

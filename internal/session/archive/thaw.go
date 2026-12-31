@@ -233,7 +233,7 @@ func readArchivedAggregate(ctx context.Context, path, sessionID string) (*archiv
 		return nil, fmt.Errorf("archive: %s has no sessions table", filepath.Base(path))
 	}
 	agg.sessionCols = hotCols
-	query := `SELECT ` + joinQuotedIdent(hotCols) + ` FROM sessions WHERE id = ?`
+	query := `SELECT ` + joinQuotedIdent(hotCols) + ` FROM sessions WHERE id = ?` // #nosec G202 -- hotCols are PRAGMA schema columns quoteIdent-escaped by joinQuotedIdent; session id is bound via ?
 	row := db.QueryRowContext(ctx, query, sessionID)
 	vals, err := scanRowValues(row.Scan, len(hotCols))
 	if err != nil {
@@ -269,7 +269,7 @@ func readArchivedAggregate(ctx context.Context, path, sessionID string) (*archiv
 
 	// Messages.
 	mrows, err := db.QueryContext(ctx,
-		`SELECT id, parent_id, `+joinQuotedIdent(messageInsertCols)+
+		`SELECT id, parent_id, `+joinQuotedIdent(messageInsertCols)+ // #nosec G202 -- messageInsertCols is a static slice quoteIdent-escaped by joinQuotedIdent; session id is bound via ?
 			` FROM session_messages WHERE session_id = ? ORDER BY id`, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("archive: read archived messages: %w", err)
@@ -307,7 +307,7 @@ func readArchivedAggregate(ctx context.Context, path, sessionID string) (*archiv
 	}
 	if ok {
 		trows, err := db.QueryContext(ctx,
-			`SELECT `+joinQuotedIdent(append([]string{"message_id"}, toolCallInsertCols[1:]...))+
+			`SELECT `+joinQuotedIdent(append([]string{"message_id"}, toolCallInsertCols[1:]...))+ // #nosec G202 -- toolCallInsertCols is a static slice quoteIdent-escaped by joinQuotedIdent; session id is bound via ?
 				` FROM session_tool_calls WHERE message_id IN (SELECT id FROM session_messages WHERE session_id = ?) ORDER BY id`, sessionID)
 		if err != nil {
 			return nil, fmt.Errorf("archive: read archived tool calls: %w", err)
@@ -397,7 +397,7 @@ func readSideTableRows(ctx context.Context, db *sql.DB, table string, cols []str
 	if !ok {
 		return nil, nil
 	}
-	query := fmt.Sprintf(`SELECT %s FROM %s WHERE %s`,
+	query := fmt.Sprintf(`SELECT %s FROM %s WHERE %s`, // #nosec G201 -- cols and table are call-site literals/schema metadata quoteIdent-escaped; where is a call-site literal with ? placeholder and args are bound
 		joinQuotedIdent(cols), quoteIdent(table), where)
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {

@@ -202,6 +202,21 @@ GO_BUILD_FLAGS := -ldflags "$(GO_LDFLAGS) $(GO_LDFLAGS_VERSION)"
 TEST_PACKAGE_PARALLELISM ?= 2
 GO_TEST_PACKAGE_FLAGS := -p $(TEST_PACKAGE_PARALLELISM)
 
+# CI shard variables (scripts/ci-shard.py; docs/plans/20261230-ci-immediate-wins
+# contract C3). CI_SHARD_INDEX is 1-based; CI_SHARD_TOTAL=0 (the default) makes
+# ci-shard.py exit 2, so the *-shard targets below are inert unless a caller
+# passes a shard count. Selection runs at recipe time via $$(...), never
+# $(shell ...) at parse time, so `make -n` never executes the helper.
+CI_SHARD_INDEX   ?= 1
+CI_SHARD_TOTAL   ?= 0
+CI_SHARD_WEIGHTS ?= scripts/ci-shard-weights.json
+
+# RACE_PACKAGE_PATTERNS is the single source of the go-test-race package
+# universe: ci.yml's 14 patterns plus ./internal/cluster/... and
+# ./internal/bus/... (previously covered only by code-quality.yml's
+# race-detector job) so folding race coverage into shards loses none.
+RACE_PACKAGE_PATTERNS := ./internal/agent/... ./internal/llm/... ./internal/memory/... ./internal/comm/http/... ./internal/rpc/... ./internal/queue/... ./internal/task/... ./internal/services/... ./internal/security/... ./internal/scheduler/... ./internal/code/... ./internal/pty/... ./internal/tts/... ./internal/cluster/... ./internal/bus/... ./pkg/...
+
 # Pin every go invocation in every recipe to the toolchain go.mod declares.
 # WHY: GOTOOLCHAIN=auto (the default) never downgrades, so a machine with a
 # newer local Go (e.g. 1.27) runs the gates itself — and its v5 export data
@@ -1888,6 +1903,22 @@ tmp-clean:
 # scripts/e2e-affected.sh.
 e2e-fast: e2e-clean-tmp
 	go test -tags e2e -count=1 ./e2e/... -p 2
+
+# CI shard targets (scripts/ci-shard.py; docs/plans/20261230-ci-immediate-wins).
+# CI_SHARD_TOTAL=0 (default) makes ci-shard.py exit 2 - inert unless the
+# caller passes a shard count. The unsharded local targets above are unchanged.
+.PHONY: e2e-fast-shard go-test-shard go-test-race-shard
+e2e-fast-shard: e2e-clean-tmp
+	@pkgs=$$(go list -tags e2e ./e2e/... | python3 scripts/ci-shard.py select --total $(CI_SHARD_TOTAL) --index $(CI_SHARD_INDEX) --weights $(CI_SHARD_WEIGHTS) --packages -) && \
+	[ -n "$$pkgs" ] && go test -tags e2e -count=1 -p 2 $$pkgs
+
+go-test-shard:
+	@pkgs=$$(go list ./... | python3 scripts/ci-shard.py select --total $(CI_SHARD_TOTAL) --index $(CI_SHARD_INDEX) --weights $(CI_SHARD_WEIGHTS) --packages -) && \
+	[ -n "$$pkgs" ] && go test -short -count=1 $(GO_TEST_PACKAGE_FLAGS) $$pkgs
+
+go-test-race-shard:
+	@pkgs=$$(go list $(RACE_PACKAGE_PATTERNS) | python3 scripts/ci-shard.py select --total $(CI_SHARD_TOTAL) --index $(CI_SHARD_INDEX) --weights $(CI_SHARD_WEIGHTS) --packages -) && \
+	[ -n "$$pkgs" ] && go test -race -count=1 $(GO_TEST_PACKAGE_FLAGS) $$pkgs
 
 e2e-fast-area: e2e-clean-tmp
 	@if [ -z "$(AREA)" ]; then \
