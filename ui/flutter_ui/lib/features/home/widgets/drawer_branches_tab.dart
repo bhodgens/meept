@@ -18,16 +18,20 @@ Key branchPlanTagKey(String name) => ValueKey('drawer-branch-plan:$name');
 ///
 /// SCOPE (wire truth, verified): git branches are PROJECT-scoped —
 /// `GET /api/v1/projects/{id}/branches` (`listBranches`) returns
-/// `{name, is_current, is_head}`. A plan carries `project_id` but NO branch
-/// and NO worktree (`internal/plan/plan.go`), so a per-plan branch list would
-/// be invented. This pane therefore renders the project's branches and marks:
+/// `{name, is_current, is_head}`. A plan carries `project_id`; the isolated
+/// worktree it was provisioned into is recorded on the plan as
+/// `worktree_path`/`worktree_branch` (internal/plan/plan.go) when parallel
+/// phase provisioning runs. This pane renders the project's branches and
+/// marks:
 ///
 ///  * `current` — the branch the daemon has checked out (`is_current`, or
 ///    `is_head` for a detached HEAD). Always spelled out, never colour-only.
-///  * `THIS PLAN` — the branch the plan's SOURCE SESSION recorded in
-///    `detection_context.git_branch` (see [sessionRecordedBranchProvider]).
-///    When the plan has no source session / a legacy row without the key,
-///    the pane says it shows the project's current branch instead of guessing.
+///  * `THIS PLAN` — the branch the plan recorded on its worktree binding
+///    ([Plan.worktreeBranch]); when the plan has none (serial mode, non-git
+///    project, legacy row) the branch its SOURCE SESSION recorded in
+///    `detection_context.git_branch` (see [sessionRecordedBranchProvider])
+///    stands in. When neither names a branch the pane says it shows the
+///    project's current branch instead of guessing.
 ///
 /// The only action is a confirm-gated `checkout` on a non-current row — the
 /// real seam `SdkApiClient.checkoutBranch` (POST /projects/{id}/checkout).
@@ -59,11 +63,15 @@ class DrawerBranchesTabBody extends ConsumerWidget {
     }
 
     final branches = ref.watch(projectBranchesProvider(projectId));
-    // Errors degrade to null: an unreadable session is not a branch fact, and
-    // the header then states that it shows the project's current branch.
-    final planBranch = ref
+    // The plan's OWN recorded binding wins; the branch its source session
+    // recorded is the fallback (an error there degrades to null — an
+    // unreadable session is not a branch fact). Null from both makes the
+    // header state it shows the project's current branch.
+    final recordedPlanBranch = _cleanBranch(plan.worktreeBranch);
+    final sessionBranch = ref
         .watch(sessionRecordedBranchProvider(plan.sourceSession ?? ''))
         .valueOrNull;
+    final planBranch = recordedPlanBranch ?? sessionBranch;
 
     return Column(
       key: const ValueKey('drawer-branches-body'),
@@ -115,6 +123,13 @@ class DrawerBranchesTabBody extends ConsumerWidget {
 
   static TextStyle _note(Color color) =>
       CyberpunkTypography.bodySmall.copyWith(color: color, fontSize: 11);
+
+  /// A recorded branch, trimmed, or null when absent/blank. The wire omits
+  /// the key when the plan has no binding, so null is the honest "none".
+  static String? _cleanBranch(String? raw) {
+    final value = (raw ?? '').trim();
+    return value.isEmpty ? null : value;
+  }
 
   /// One-line error: Dio's essays wrap the useful first line.
   static String _oneLine(String raw) {

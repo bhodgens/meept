@@ -27,12 +27,15 @@ final projectBranchesProvider = FutureProvider.autoDispose
 
 /// The branch a session recorded in `detection_context.git_branch`.
 ///
-/// A plan carries no branch and no worktree of its own (`internal/plan/plan.go`
-/// has project_id only), but the session that authored it records the git
-/// identity of its working directory (`internal/session/session.go`
+/// A plan's primary branch binding now lives ON the plan
+/// (`Plan.worktreeBranch`, recorded when its first phase worktree was
+/// provisioned); the drawer prefers that. This provider is the FALLBACK for
+/// plans written before the field existed (or plans that never provisioned a
+/// worktree): the session that authored the plan records the git identity of
+/// its working directory (`internal/session/session.go`
 /// DetectionContext.GitRepoRoot/GitBranch — stamped at create and rewritten by
-/// the project-git backfill). That recorded branch is the only REAL data that
-/// names the branch a plan runs on.
+/// the project-git backfill), and that recorded branch is real data that names
+/// the branch the work ran on.
 ///
 /// The Dart [Session] model does not parse the field (its DetectionContext is
 /// cwd / detected_project_id / cli_args only), so this reads the raw session

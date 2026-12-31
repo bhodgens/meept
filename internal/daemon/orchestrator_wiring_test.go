@@ -57,7 +57,7 @@ type wiringFixture struct {
 // tested (false = serial default, true = parallel frontier). provisioner (may
 // be nil) is wired via SetPhaseWorktreeProvisioner so worktree-consumption
 // tests can observe real per-phase provisioning through startPhase.
-func newWiringFixture(t *testing.T, enabled bool, provisioner func(ctx context.Context, taskID, phaseID, phaseName string) (string, error)) *wiringFixture {
+func newWiringFixture(t *testing.T, enabled bool, provisioner func(ctx context.Context, taskID, phaseID, phaseName string) (path, branch string, err error)) *wiringFixture {
 	t.Helper()
 
 	logger := slog.New(slog.DiscardHandler)

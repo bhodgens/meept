@@ -97,6 +97,8 @@ func (s *SQLiteStore) migrate() error {
 		synthesis_error TEXT,
 		kind TEXT,
 		turn_id TEXT,
+		worktree_path TEXT,
+		worktree_branch TEXT,
 		created_at TEXT NOT NULL,
 		updated_at TEXT NOT NULL
 	);
@@ -260,6 +262,19 @@ ALTER TABLE plans ADD COLUMN synthesis_error TEXT;`,
 			SQL:     "ALTER TABLE plans ADD COLUMN turn_id TEXT",
 			Guard:   migrate.ColumnsMissingGuard("plans", "turn_id"),
 		},
+		// Plan -> worktree/branch binding (plan-worktree binding): the
+		// per-phase worktree provisioner (Contract D) records the FIRST
+		// isolated worktree a plan acquired plus the project branch it was
+		// created from, so the GUI branches pane can name the plan's branch
+		// instead of inferring it from the source session. Both columns are
+		// cleared when the binding is released. NULL scans to "".
+		{
+			Version: 8,
+			Name:    "plans worktree path + branch binding",
+			SQL: `ALTER TABLE plans ADD COLUMN worktree_path TEXT;
+ALTER TABLE plans ADD COLUMN worktree_branch TEXT;`,
+			Guard: migrate.ColumnsMissingGuard("plans", "worktree_path", "worktree_branch"),
+		},
 	})
 	if err != nil {
 		panic(fmt.Sprintf("plan store migration registry invalid: %v", err))
@@ -283,14 +298,16 @@ const planColumns = `id, title, description, file_path, project_id, state, task_
 	source_session, approved_at, confirmed_at, approved_by, confirmed_by,
 	revision_count, synthesis_attempts, synthesis_lease_until, goal_id,
 	prompt, result_topic, synthesis_error, kind, turn_id,
+	worktree_path, worktree_branch,
 created_at, updated_at`
 
 func (s *SQLiteStore) CreatePlan(ctx context.Context, p *Plan) error {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO plans (id, title, description, file_path, project_id, state, task_id,
 		                   source_session, approved_at, confirmed_at, approved_by, confirmed_by,
-		                   revision_count, created_at, updated_at, goal_id, prompt, result_topic, kind, turn_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                   revision_count, created_at, updated_at, goal_id, prompt, result_topic, kind, turn_id,
+		                   worktree_path, worktree_branch)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID,
 		p.Title,
 		nullableString(p.Description),
@@ -311,6 +328,8 @@ func (s *SQLiteStore) CreatePlan(ctx context.Context, p *Plan) error {
 		nullableString(p.ResultTopic),
 		nullableString(p.Kind),
 		nullableString(p.TurnID),
+		nullableString(p.WorktreePath),
+		nullableString(p.WorktreeBranch),
 	)
 	if err != nil {
 		s.logger.Error("Failed to create plan", "id", p.ID, "error", err)
@@ -333,7 +352,8 @@ func (s *SQLiteStore) UpdatePlan(ctx context.Context, p *Plan) error {
 		    task_id = ?, source_session = ?, approved_at = ?, confirmed_at = ?,
 		    approved_by = ?, confirmed_by = ?, revision_count = ?,
 		    synthesis_attempts = ?, synthesis_lease_until = ?, goal_id = ?,
-		    prompt = ?, result_topic = ?, synthesis_error = ?, kind = ?, turn_id = ?, updated_at = ?
+		    prompt = ?, result_topic = ?, synthesis_error = ?, kind = ?, turn_id = ?,
+		    worktree_path = ?, worktree_branch = ?, updated_at = ?
 		WHERE id = ?`,
 		p.Title,
 		nullableString(p.Description),
@@ -355,6 +375,8 @@ func (s *SQLiteStore) UpdatePlan(ctx context.Context, p *Plan) error {
 		nullableString(p.SynthesisError),
 		nullableString(p.Kind),
 		nullableString(p.TurnID),
+		nullableString(p.WorktreePath),
+		nullableString(p.WorktreeBranch),
 		p.UpdatedAt.Format(time.RFC3339),
 		p.ID,
 	)
@@ -926,13 +948,14 @@ func (s *SQLiteStore) scanPlan(row *sql.Row) (*Plan, error) {
 		synthesisAttempts                   sql.NullInt64
 		leaseUntil, goalID                  sql.NullString
 		prompt, resultTopic, synthesisError sql.NullString
-		kind                                sql.NullString
-		turnID                              sql.NullString
+		kind, turnID                        sql.NullString
+		worktreePath, worktreeBranch        sql.NullString
 	)
 
 	err := row.Scan(&id, &title, &description, &filePath, &projectID, &state, &taskID,
 		&sourceSession, &approvedAt, &confirmedAt, &approvedBy, &confirmedBy,
-		&revisionCount, &synthesisAttempts, &leaseUntil, &goalID, &prompt, &resultTopic, &synthesisError, &kind, &turnID, &createdAt, &updatedAt)
+		&revisionCount, &synthesisAttempts, &leaseUntil, &goalID, &prompt, &resultTopic, &synthesisError, &kind, &turnID,
+		&worktreePath, &worktreeBranch, &createdAt, &updatedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ErrPlanNotFound
@@ -943,7 +966,8 @@ func (s *SQLiteStore) scanPlan(row *sql.Row) (*Plan, error) {
 	return buildPlan(id, title, filePath, state, createdAt, updatedAt,
 		description, projectID, taskID, sourceSession,
 		approvedAt, confirmedAt, approvedBy, confirmedBy, revisionCount,
-		synthesisAttempts, leaseUntil, goalID, prompt, resultTopic, synthesisError, kind, turnID)
+		synthesisAttempts, leaseUntil, goalID, prompt, resultTopic, synthesisError, kind, turnID,
+		worktreePath, worktreeBranch)
 }
 
 func (s *SQLiteStore) scanPlans(rows *sql.Rows) ([]*Plan, error) {
@@ -960,13 +984,14 @@ func (s *SQLiteStore) scanPlans(rows *sql.Rows) ([]*Plan, error) {
 			synthesisAttempts                   sql.NullInt64
 			leaseUntil, goalID                  sql.NullString
 			prompt, resultTopic, synthesisError sql.NullString
-			kind                                sql.NullString
-			turnID                              sql.NullString
+			kind, turnID                        sql.NullString
+			worktreePath, worktreeBranch        sql.NullString
 		)
 
 		err := rows.Scan(&id, &title, &description, &filePath, &projectID, &state, &taskID,
 			&sourceSession, &approvedAt, &confirmedAt, &approvedBy, &confirmedBy,
-			&revisionCount, &synthesisAttempts, &leaseUntil, &goalID, &prompt, &resultTopic, &synthesisError, &kind, &turnID, &createdAt, &updatedAt)
+			&revisionCount, &synthesisAttempts, &leaseUntil, &goalID, &prompt, &resultTopic, &synthesisError, &kind, &turnID,
+			&worktreePath, &worktreeBranch, &createdAt, &updatedAt)
 		if err != nil {
 			s.logger.Error("Failed to scan plan row", "error", err)
 			continue
@@ -975,7 +1000,8 @@ func (s *SQLiteStore) scanPlans(rows *sql.Rows) ([]*Plan, error) {
 		p, err := buildPlan(id, title, filePath, state, createdAt, updatedAt,
 			description, projectID, taskID, sourceSession,
 			approvedAt, confirmedAt, approvedBy, confirmedBy, revisionCount,
-			synthesisAttempts, leaseUntil, goalID, prompt, resultTopic, synthesisError, kind, turnID)
+			synthesisAttempts, leaseUntil, goalID, prompt, resultTopic, synthesisError, kind, turnID,
+			worktreePath, worktreeBranch)
 		if err != nil {
 			s.logger.Error("Failed to build plan", "error", err)
 			continue
@@ -992,7 +1018,8 @@ func buildPlan(id, title, filePath, state, createdAt, updatedAt string,
 	description, projectID, taskID, sourceSession sql.NullString,
 	approvedAt, confirmedAt, approvedBy, confirmedBy sql.NullString,
 	revisionCount int, synthesisAttempts sql.NullInt64, leaseUntil, goalID sql.NullString,
-	prompt, resultTopic, synthesisError, kind, turnID sql.NullString) (*Plan, error) {
+	prompt, resultTopic, synthesisError, kind, turnID sql.NullString,
+	worktreePath, worktreeBranch sql.NullString) (*Plan, error) {
 
 	p := &Plan{
 		ID:            id,
@@ -1036,6 +1063,12 @@ func buildPlan(id, title, filePath, state, createdAt, updatedAt string,
 	}
 	if turnID.Valid {
 		p.TurnID = turnID.String
+	}
+	if worktreePath.Valid {
+		p.WorktreePath = worktreePath.String
+	}
+	if worktreeBranch.Valid {
+		p.WorktreeBranch = worktreeBranch.String
 	}
 	if sourceSession.Valid {
 		p.SourceSession = sourceSession.String

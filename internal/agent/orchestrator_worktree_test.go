@@ -67,7 +67,7 @@ func TestPhaseWorktreeProvisioner(t *testing.T) {
 		taskID     string
 		parallel   bool
 		wire       bool
-		provision  func(ctx context.Context, taskID, phaseID, phaseName string) (string, error)
+		provision  func(ctx context.Context, taskID, phaseID, phaseName string) (string, string, error)
 		wantCached string // PhaseWorktree(taskID, "B") after the trigger
 		wantCalls  int
 		check      func(t *testing.T, f *frontierFixtures, probe *worktreeProbe, logBuf *bytes.Buffer)
@@ -77,8 +77,8 @@ func TestPhaseWorktreeProvisioner(t *testing.T) {
 			taskID:   "task-wt-serial",
 			parallel: false,
 			wire:     true,
-			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, error) {
-				return "/tmp/wt-" + phaseName, nil
+			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, string, error) {
+				return "/tmp/wt-" + phaseName, "feat/plan-branch", nil
 			},
 			wantCached: "",
 			wantCalls:  0,
@@ -95,8 +95,8 @@ func TestPhaseWorktreeProvisioner(t *testing.T) {
 			taskID:   "task-wt-wired",
 			parallel: true,
 			wire:     true,
-			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, error) {
-				return "/tmp/wt-" + phaseName, nil
+			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, string, error) {
+				return "/tmp/wt-" + phaseName, "feat/plan-branch", nil
 			},
 			wantCached: "/tmp/wt-B",
 			wantCalls:  2, // one per started phase: B and C in this advance
@@ -132,8 +132,8 @@ func TestPhaseWorktreeProvisioner(t *testing.T) {
 			taskID:   "task-wt-err",
 			parallel: true,
 			wire:     true,
-			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, error) {
-				return "", errors.New("worktree clone failed")
+			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, string, error) {
+				return "", "", errors.New("worktree clone failed")
 			},
 			wantCached: "",
 			wantCalls:  2, // B and C both attempted; both errored
@@ -151,8 +151,8 @@ func TestPhaseWorktreeProvisioner(t *testing.T) {
 			taskID:   "task-wt-empty",
 			parallel: true,
 			wire:     true,
-			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, error) {
-				return "", nil // no-file-write plan: provisioner's decision
+			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, string, error) {
+				return "", "", nil // no-file-write plan: provisioner's decision
 			},
 			wantCached: "",
 			wantCalls:  2, // invoked for every starting phase, cached for none
@@ -167,7 +167,7 @@ func TestPhaseWorktreeProvisioner(t *testing.T) {
 			taskID:   "task-wt-panic",
 			parallel: true,
 			wire:     true,
-			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, error) {
+			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, string, error) {
 				panic("provisioner exploded")
 			},
 			wantCached: "",
@@ -186,8 +186,8 @@ func TestPhaseWorktreeProvisioner(t *testing.T) {
 			taskID:   "task-wt-idem",
 			parallel: true,
 			wire:     true,
-			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, error) {
-				return "/tmp/wt-" + phaseName, nil
+			provision: func(ctx context.Context, taskID, phaseID, phaseName string) (string, string, error) {
+				return "/tmp/wt-" + phaseName, "feat/plan-branch", nil
 			},
 			wantCached: "/tmp/wt-B",
 			wantCalls:  2, // advance 1 starts B+C (asserted here); advance 2's D is asserted per-phase in check
@@ -225,10 +225,10 @@ func TestPhaseWorktreeProvisioner(t *testing.T) {
 			probe := &worktreeProbe{}
 			inner := tt.provision
 			if tt.wire {
-				f.o.SetPhaseWorktreeProvisioner(func(c context.Context, taskID, phaseID, phaseName string) (string, error) {
+				f.o.SetPhaseWorktreeProvisioner(func(c context.Context, taskID, phaseID, phaseName string) (string, string, error) {
 					probe.record(taskID, phaseID, phaseName)
 					if inner == nil {
-						return "", nil
+						return "", "", nil
 					}
 					return inner(c, taskID, phaseID, phaseName)
 				})
@@ -250,6 +250,37 @@ func TestPhaseWorktreeProvisioner(t *testing.T) {
 				tt.check(t, f, probe, &buf)
 			}
 		})
+	}
+}
+
+// TestPhaseWorktreeProvisioner_RecordsPlanBinding pins the persistence half of
+// Contract D: startPhase records the provisioned worktree path and the
+// provisioner's branch on the plan bound to the task, so the GUI branches pane
+// can name the plan's branch from real data. The write is best-effort and must
+// leave the cached path serving PhaseWorktree unchanged.
+func TestPhaseWorktreeProvisioner_RecordsPlanBinding(t *testing.T) {
+	ctx := context.Background()
+	const taskID = "task-wt-bind"
+	f := newFrontierFixtures(t, ctx, taskID)
+	f.o.SetParallelPhases(true)
+	f.o.SetPhaseWorktreeProvisioner(func(c context.Context, taskID, phaseID, phaseName string) (string, string, error) {
+		return "/tmp/wt-" + phaseName, "feat/plan-branch", nil
+	})
+
+	f.o.artifacts.Add(Artifact{Name: "x", Kind: "file"}, "fsA2")
+	completeEquivalenceStep(t, f.store, "fsA1")
+	completeEquivalenceStep(t, f.store, "fsA2")
+	f.o.maybeTransitionPhase(ctx, "fsA2", taskID)
+
+	p, err := f.o.planManager.GetPlan(ctx, "plan-frontier")
+	if err != nil {
+		t.Fatalf("GetPlan: %v", err)
+	}
+	if p.WorktreePath == "" || !strings.HasPrefix(p.WorktreePath, "/tmp/wt-") {
+		t.Errorf("plan WorktreePath = %q; want a provisioned /tmp/wt-* path", p.WorktreePath)
+	}
+	if p.WorktreeBranch != "feat/plan-branch" {
+		t.Errorf("plan WorktreeBranch = %q; want feat/plan-branch", p.WorktreeBranch)
 	}
 }
 

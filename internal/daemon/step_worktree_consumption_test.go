@@ -49,8 +49,8 @@ func TestResolveStepWorkingDirFor_NoWorktree(t *testing.T) {
 				orch := agent.NewOrchestrator(agent.OrchestratorDeps{})
 				orch.SetParallelPhases(tt.parallel)
 				if tt.wireProv {
-					orch.SetPhaseWorktreeProvisioner(func(context.Context, string, string, string) (string, error) {
-						return "/phase-wt/never-invoked", nil
+					orch.SetPhaseWorktreeProvisioner(func(context.Context, string, string, string) (string, string, error) {
+						return "/phase-wt/never-invoked", "feat/never-invoked", nil
 					})
 				}
 				p.WithOrchestrator(orch)
@@ -110,8 +110,8 @@ func TestDaemonWiring_PhaseWorktreeWinsInDispatch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := newWiringFixture(t, tt.parallel, func(_ context.Context, _, _, phaseName string) (string, error) {
-				return "/phase-wt/" + phaseName, nil
+			f := newWiringFixture(t, tt.parallel, func(_ context.Context, _, _, phaseName string) (string, string, error) {
+				return "/phase-wt/" + phaseName, "feat/planwt", nil
 			})
 			f.seedPlan(t)
 

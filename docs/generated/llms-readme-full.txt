@@ -32861,7 +32861,7 @@ never by editing N.
 | internal/task        | task              | 1..30 (shared db between Store and StepStore) |
 | internal/metrics     | metrics           | 1..6             |
 | internal/llm/metrics | llm-metrics       | 1..2             |
-| internal/plan        | plan              | 1..3             |
+| internal/plan        | plan              | 1..8             |
 | internal/shadow      | shadow/training, shadow/examples, shadow/adapters | per-store |
 | internal/memory      | memory/<table>    | per-FTS-store    |
 
@@ -48867,7 +48867,7 @@ Package agent provides the agent loop and related components.
   - [func \(o \*Orchestrator\) ReflectionEngine\(\) \*ReflectionEngine](<#Orchestrator.ReflectionEngine>)
   - [func \(o \*Orchestrator\) SetParallelPhases\(enabled bool\)](<#Orchestrator.SetParallelPhases>)
   - [func \(o \*Orchestrator\) SetPhaseTransitionHook\(fn func\(taskID, fromPhase, toPhase string\)\)](<#Orchestrator.SetPhaseTransitionHook>)
-  - [func \(o \*Orchestrator\) SetPhaseWorktreeProvisioner\(fn func\(ctx context.Context, taskID, phaseID, phaseName string\) \(string, error\)\)](<#Orchestrator.SetPhaseWorktreeProvisioner>)
+  - [func \(o \*Orchestrator\) SetPhaseWorktreeProvisioner\(fn func\(ctx context.Context, taskID, phaseID, phaseName string\) \(path, branch string, err error\)\)](<#Orchestrator.SetPhaseWorktreeProvisioner>)
   - [func \(o \*Orchestrator\) SetPlanManager\(pm \*plan.PlanManager\)](<#Orchestrator.SetPlanManager>)
   - [func \(o \*Orchestrator\) SetReflectionEngine\(reflection \*ReflectionEngine\)](<#Orchestrator.SetReflectionEngine>)
   - [func \(o \*Orchestrator\) SetRepoMapGenerator\(gen \*repomap.RepoMapGenerator\)](<#Orchestrator.SetRepoMapGenerator>)
@@ -61992,9 +61992,9 @@ SetPhaseTransitionHook wires a callback invoked on plan phase transitions. Used 
 <a name="Orchestrator.SetPhaseWorktreeProvisioner"></a>
 ### func \(\*Orchestrator\) SetPhaseWorktreeProvisioner
 
-	func (o *Orchestrator) SetPhaseWorktreeProvisioner(fn func(ctx context.Context, taskID, phaseID, phaseName string) (string, error))
+	func (o *Orchestrator) SetPhaseWorktreeProvisioner(fn func(ctx context.Context, taskID, phaseID, phaseName string) (path, branch string, err error))
 
-SetPhaseWorktreeProvisioner wires the per\-phase worktree provisioning hook \(Contract D\): when parallelPhases is enabled, startPhase invokes it for each starting phase so concurrently\-active phases can execute in isolated worktrees. The returned path is cached per \(taskID, phaseName\) and served by PhaseWorktree. Nil\-guarded per CLAUDE.md setter convention; the provisioner may return \("", nil\) to signal "no worktree needed".
+SetPhaseWorktreeProvisioner wires the per\-phase worktree provisioning hook \(Contract D\): when parallelPhases is enabled, startPhase invokes it for each starting phase so concurrently\-active phases can execute in isolated worktrees. The returned path is cached per \(taskID, phaseName\) and served by PhaseWorktree; the returned branch is recorded on the owning plan \(plan.WorktreePath/WorktreeBranch\) so the GUI can name the plan's branch. Nil\-guarded per CLAUDE.md setter convention; the provisioner may return \("", "", nil\) to signal "no worktree needed".
 
 <a name="Orchestrator.SetPlanManager"></a>
 ### func \(\*Orchestrator\) SetPlanManager

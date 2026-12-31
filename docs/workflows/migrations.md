@@ -92,7 +92,7 @@ never by editing N.
 | internal/task        | task              | 1..30 (shared db between Store and StepStore) |
 | internal/metrics     | metrics           | 1..6             |
 | internal/llm/metrics | llm-metrics       | 1..2             |
-| internal/plan        | plan              | 1..3             |
+| internal/plan        | plan              | 1..8             |
 | internal/shadow      | shadow/training, shadow/examples, shadow/adapters | per-store |
 | internal/memory      | memory/<table>    | per-FTS-store    |
 
