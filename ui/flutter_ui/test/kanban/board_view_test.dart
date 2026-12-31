@@ -28,7 +28,8 @@ import 'package:meept_ui/features/kanban/kanban_provider.dart';
 import 'package:meept_ui/features/kanban/kanban_scope.dart';
 import 'package:meept_ui/features/kanban/kanban_tab.dart';
 import 'package:meept_ui/models/api_models.dart' show Project;
-import 'package:meept_ui/providers/providers.dart' show projectsListProvider;
+import 'package:meept_ui/providers/providers.dart'
+    show activeProjectProvider, projectsListProvider;
 
 import 'fake_kanban_service.dart';
 
@@ -66,6 +67,12 @@ const _projects = <Project>[
 /// `card.planId` → `Plan.project_id` — is the only real edge.
 const _planProjects = <String, String>{'plan-a': 'p1', 'plan-b': 'p2'};
 
+const _attribution = PlanAttribution(
+  planProjects: _planProjects,
+  planCount: 2,
+  exhaustive: true,
+);
+
 KanbanCard _card(
   String id,
   String columnId, {
@@ -92,12 +99,20 @@ KanbanCard _card(
 Widget _host(
   FakeKanbanService service, {
   List<Project> projects = _projects,
-  Map<String, String> planProjects = _planProjects,
+  PlanAttribution attribution = _attribution,
+  String? appWideProject,
 }) => ProviderScope(
   overrides: [
     kanbanServiceProvider.overrideWithValue(service),
     projectsListProvider.overrideWith((ref) async => projects),
-    kanbanPlanProjectProvider.overrideWith((ref) async => planProjects),
+    kanbanPlanProjectProvider.overrideWith((ref) async => attribution),
+    // The app-wide (top-bar) project the board follows by default. `null` is
+    // the shell's "all projects" — the board then hides nothing.
+    activeProjectProvider.overrideWith(
+      (ref) => appWideProject == null
+          ? null
+          : Project(id: appWideProject, name: appWideProject),
+    ),
   ],
   child: const MaterialApp(home: Scaffold(body: KanbanTab())),
 );
@@ -502,6 +517,108 @@ void main() {
         contains('attribution unavailable'),
       );
       expect(find.byKey(const ValueKey('surface-empty')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('app-wide project precedence (M10)', () {
+    setUp(() {
+      service.cards = [
+        _card('k1', 'c-todo', title: 'alpha work', planId: 'plan-a'),
+        _card('k2', 'c-doing', title: 'beta work', planId: 'plan-b'),
+        _card('k3', 'c-todo', title: 'manual errand'),
+      ];
+    });
+
+    testWidgets('the board follows the top-bar project, the surface overrides '
+        'it, and clearing the override falls back to the top bar', (
+      tester,
+    ) async {
+      // The shell's app-wide picker is on alpha project (p1).
+      await tester.pumpWidget(_host(service, appWideProject: 'p1'));
+      await _pumpBoard(tester);
+
+      // No local pick yet: the board ALREADY follows the top bar — the two
+      // scope controls agree instead of disagreeing.
+      expect(_scopeWord(tester), 'alpha project');
+      expect(find.text('alpha work'), findsOneWidget);
+      expect(find.text('beta work'), findsNothing);
+      expect(find.text('manual errand'), findsNothing);
+      var note = tester
+          .widget<Text>(find.byKey(const ValueKey('kanban-scope-note')))
+          .data!;
+      expect(
+        note,
+        contains('scoped to alpha project (from the top bar)'),
+        reason: 'the band names WHICH control scoped the board',
+      );
+      expect(
+        note,
+        contains('hiding 2 cards: 1 in other project, 1 unattributed'),
+      );
+
+      // The surface's own selector overrides it for this surface only.
+      await _pickScope(tester, 'p2');
+      expect(_scopeWord(tester), 'beta project');
+      expect(find.text('beta work'), findsOneWidget);
+      expect(find.text('alpha work'), findsNothing);
+      note = tester
+          .widget<Text>(find.byKey(const ValueKey('kanban-scope-note')))
+          .data!;
+      expect(note, contains('scoped to beta project (chosen here)'));
+
+      // Clearing the surface override returns to the APP-WIDE project, not to
+      // "all projects" — the precedence rule, in the UI.
+      await _pickScope(tester, 'topbar');
+      expect(_scopeWord(tester), 'alpha project');
+      expect(find.text('alpha work'), findsOneWidget);
+      expect(find.text('beta work'), findsNothing);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('kanban-scope-note')))
+            .data,
+        contains('(from the top bar)'),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the surface can open up to all projects while the top bar is '
+        'scoped', (tester) async {
+      await tester.pumpWidget(_host(service, appWideProject: 'p1'));
+      await _pumpBoard(tester);
+      expect(find.text('beta work'), findsNothing);
+
+      // An explicit "all projects" is a LOCAL choice, not the cleared state:
+      // it keeps the whole board on screen while the top bar stays on p1.
+      await _pickScope(tester, 'all');
+      expect(find.text('alpha work'), findsOneWidget);
+      expect(find.text('beta work'), findsOneWidget);
+      expect(find.text('manual errand'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kanban-scope-note')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a top-bar change re-scopes the board with no surface pick', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(service, appWideProject: 'p1'));
+      await _pumpBoard(tester);
+      expect(find.text('alpha work'), findsOneWidget);
+      expect(find.text('beta work'), findsNothing);
+
+      // The operator switches the app-wide picker; the board follows.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(KanbanTab)),
+      );
+      container.read(activeProjectProvider.notifier).state = const Project(
+        id: 'p2',
+        name: 'beta project',
+      );
+      await _pumpBoard(tester);
+
+      expect(_scopeWord(tester), 'beta project');
+      expect(find.text('beta work'), findsOneWidget);
+      expect(find.text('alpha work'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
