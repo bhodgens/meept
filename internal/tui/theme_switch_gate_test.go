@@ -52,6 +52,7 @@ func gateIsolateHome(t *testing.T) (home, clientPath string) {
 	t.Helper()
 	home = t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("MEEPT_HOME", "") // config.MeeptHome prefers $MEEPT_HOME; clear it so HOME is the only source
 	cwd := t.TempDir()
 	t.Chdir(cwd)
 	// os.UserHomeDir on darwin honors $HOME.
