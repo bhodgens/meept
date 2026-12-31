@@ -38,6 +38,12 @@ curl -H "Authorization: Bearer YOUR_API_KEY" http://localhost:8081/api/v1/chat
 | GET | `/health` | Health check |
 | GET | `/api/v1/health` | Health check (versioned) |
 
+### Capabilities
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/capabilities` | Per-tool availability for the GUI tools directory: `{capabilities:[{id, state, reason, checked_at}]}`, one row per directory tool id in directory order. `state` is `ready`, `needs_config` or `off`; `reason` is a short machine-ish justification (a config flag name, the handler's own 503 text, the sidecar transport error, or `unknown: no capability probe`). The daemon derives the states from real checks (service presence, `[kanban]` enablement + sidecar reachability, `multiuser.enabled`); a tool with no probe is served `ready` with the unknown reason, never an invented state. The snapshot is cached for 5s with a single-flight refresh, so a burst of GUI opens costs one probe pass. |
+
 ### Chat
 
 | Method | Path | Description |

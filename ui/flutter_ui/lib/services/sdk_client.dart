@@ -2805,6 +2805,39 @@ class SdkApiClient {
     await _post('/api/v1/terminal/clear');
   }
 
+  // ===== Capabilities =====
+
+  /// GET /api/v1/capabilities — the daemon's own per-tool availability
+  /// snapshot for the Flutter tools directory.
+  ///
+  /// Wire shape: `{"capabilities":[{"id","state","reason","checked_at"}]}`
+  /// where `state` is one of `ready|needs_config|off`. The daemon owns the
+  /// derivation (service presence, config flags, sidecar reachability); this
+  /// client only renders it. An older daemon that predates the endpoint
+  /// answers 404, which the caller treats as "fall back to local probes"
+  /// (the [SdkApiException.statusCode] carries the 404).
+  Future<List<ToolCapability>> getCapabilities() async {
+    final raw = await _get('/api/v1/capabilities');
+    final rows = raw['capabilities'];
+    if (rows is! List) {
+      throw SdkApiException(
+        message:
+            'malformed capabilities response: expected a "capabilities" list '
+            '(got keys ${raw.keys.toList()})',
+        statusCode: 0,
+      );
+    }
+    final out = <ToolCapability>[];
+    for (final row in rows) {
+      if (row is! Map) continue;
+      final capability = ToolCapability.fromJson(
+        Map<String, dynamic>.from(row),
+      );
+      if (capability != null) out.add(capability);
+    }
+    return out;
+  }
+
   // ===== Calendar =====
 
   Future<sdk.CalendarEvent?> getCalendarToday() async {
@@ -3085,6 +3118,53 @@ class SdkApiClient {
   /// tools, constitution). Returns the server's RPC result map.
   Future<Map<String, dynamic>> createEmployee(Map<String, dynamic> body) {
     return _post('/api/v1/agents', body: body);
+  }
+}
+
+/// One row of GET /api/v1/capabilities: the daemon's answer for one GUI tool
+/// id. `state` is the wire vocabulary (`ready|needs_config|off`) — the tools
+/// availability controller maps it onto `ToolAvailability`; `reason` is the
+/// daemon's short machine-ish justification (shown verbatim beside the row's
+/// panel header).
+class ToolCapability {
+  const ToolCapability({
+    required this.id,
+    required this.state,
+    required this.reason,
+    this.checkedAt,
+  });
+
+  /// Tool id, matching `kToolEntries` entries (`memory`, `calendar`, ...).
+  final String id;
+
+  /// `ready` | `needs_config` | `off` (unknown values are ignored client-side).
+  final String state;
+
+  /// Short machine-ish reason: a config flag, a 503 body, a transport error,
+  /// or `unknown: no capability probe`.
+  final String reason;
+
+  /// When the daemon's probe pass ran (null when the field is absent).
+  final DateTime? checkedAt;
+
+  /// Parses one wire row; null when `id`/`state` are missing (a malformed row
+  /// is skipped rather than guessed at).
+  static ToolCapability? fromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final state = json['state'];
+    if (id is! String || id.isEmpty || state is! String || state.isEmpty) {
+      return null;
+    }
+    final reason = json['reason'];
+    final checkedAtRaw = json['checked_at'];
+    return ToolCapability(
+      id: id,
+      state: state,
+      reason: reason is String ? reason : '',
+      checkedAt: checkedAtRaw is String
+          ? DateTime.tryParse(checkedAtRaw)
+          : null,
+    );
   }
 }
 

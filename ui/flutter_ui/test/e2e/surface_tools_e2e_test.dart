@@ -22,10 +22,13 @@
 //   selection   selecting a row swaps the right panel while the list stays
 //               mounted.
 //
-// Wire shapes: GET /api/v1/config/main -> {path, content, writable}
-// (handleGetMainConfig); GET /api/v1/calendar/today -> {events:[...]} or the
-// switched-off 503 body internal/comm/http emits when calendar.enabled=false;
-// POST /api/v1/bus/call -> the kanban board-token mint.
+// Wire shapes: GET /api/v1/capabilities -> {capabilities:[{id,state,reason,
+// checked_at}]} (handleCapabilities, capabilities.go) is the source of truth
+// for every row; the older-daemon fallback routes are still scripted here so
+// the fallback can be proven: GET /api/v1/config/main -> {path, content,
+// writable} (handleGetMainConfig); GET /api/v1/calendar/today -> {events:[...]}
+// or the switched-off 503 body; POST /api/v1/bus/call -> the kanban
+// board-token mint.
 //
 // DO NOT import from production code beyond the surfaces under test.
 import 'dart:async';
@@ -58,16 +61,43 @@ import 'stub_daemon.dart' show useRealHttp;
 // Stub daemon (this file only)
 // ---------------------------------------------------------------------------
 
-/// In-process daemon serving the three routes the tools surface reads.
+/// Builds a GET /api/v1/capabilities body for every directory tool: `ready`
+/// unless [states] names a different state, with [reasons] as the daemon's
+/// justification string. Mirrors the Go handler's shape
+/// (internal/comm/http/capabilities.go).
+Map<String, dynamic> capabilitiesPayload({
+  Map<String, String> states = const <String, String>{},
+  Map<String, String> reasons = const <String, String>{},
+}) => {
+  'capabilities': [
+    for (final entry in kToolEntries)
+      {
+        'id': entry.id,
+        'state': states[entry.id] ?? 'ready',
+        'reason': reasons[entry.id] ?? '',
+        'checked_at': '2026-12-30T00:00:00Z',
+      },
+  ],
+};
+
+/// In-process daemon serving the routes the tools surface reads.
 class ToolsStub {
   ToolsStub._(this._server);
 
   final HttpServer _server;
   final Set<WebSocket> _sockets = <WebSocket>{};
 
-  /// Raw meept.json5 text served by GET /api/v1/config/main.
+  /// Raw meept.json5 text served by GET /api/v1/config/main (the
+  /// older-daemon FALLBACK probes read it; a capabilities-serving daemon does
+  /// not).
   String mainConfig =
       '{"multiuser":{"enabled":true},"kanban":{"enabled":true}}';
+
+  /// GET /api/v1/capabilities body. Default: every directory tool ready (the
+  /// daemon's answer for a healthy install). Set to null to script an OLDER
+  /// daemon that predates the endpoint — the stub then answers 404, which is
+  /// the client's fallback signal.
+  Map<String, dynamic>? capabilitiesBody = capabilitiesPayload();
 
   /// GET /api/v1/calendar/today answer: 200 by default, or a scripted status
   /// with [calendarError] as the body's `error`.
@@ -128,6 +158,13 @@ class ToolsStub {
           'content': mainConfig,
           'writable': true,
         });
+      }
+      if (method == 'GET' && path == '/api/v1/capabilities') {
+        final body = capabilitiesBody;
+        if (body == null) {
+          return _json(req, 404, {'error': 'no route: GET $path'});
+        }
+        return _json(req, 200, body);
       }
       if (method == 'GET' && path == '/api/v1/calendar/today') {
         if (calendarStatus == 200) {
@@ -537,26 +574,35 @@ void main() {
   });
 
   group('honest availability', () {
-    testWidgets('needs config / off come only from real signals: the '
-        'calendar 503, multiuser.enabled, and the dead kanban sidecar', (
+    testWidgets('every state comes from the daemon capabilities answer: the '
+        'client asks the endpoint and never re-derives the rows itself', (
       tester,
     ) async {
-      stub.calendarStatus = 503;
-      stub.calendarError = 'calendar service not available';
-      stub.mainConfig =
-          '{"multiuser":{"enabled":false},"kanban":{"enabled":true,'
-          '"sidecar_enabled":true}}';
+      // Calendar needs config, users off, kanban needs config, voice unknown —
+      // the daemon's answer, scripted exactly as internal/comm/http serves it.
+      stub.capabilitiesBody = capabilitiesPayload(
+        states: {
+          'calendar': 'needs_config',
+          'users': 'off',
+          'kanban': 'needs_config',
+        },
+        reasons: {
+          'calendar': 'calendar service not available',
+          'users': 'multiuser.enabled = false',
+          'kanban': 'kanban sidecar not reachable (connection refused)',
+          'voice': 'unknown: no capability probe',
+        },
+      );
 
       await pumpTools(
         tester,
         stub: stub,
         child: const ToolsHub(initialToolId: 'kanban'),
-        // The sidecar lane throws a real transport refusal (nothing listens
-        // on 127.0.0.1:1), which is the `sidecar not running` signal.
+        // A live sidecar lane would ALSO answer; the point of this test is
+        // that the client never dials it for availability any more.
         sidecarDio: closedPortDio(),
       );
 
-      // Wait for all three signals to land.
       await waitForOutcome(
         tester,
         () =>
@@ -566,14 +612,13 @@ void main() {
         describe: 'the three availability signals',
       );
 
-      // The counts follow the observed signals: 10 tools (3 duplicates left
-      // the directory 2026-12-30), 2 needing config (calendar, kanban), 1 off
-      // (users), 7 ready.
+      // The counts follow the daemon's answer: 10 tools, 2 needing config
+      // (calendar, kanban), 1 off (users), 7 ready.
       expect(pillValue(tester, 'ready'), '7');
       expect(pillValue(tester, 'needs-config'), '2');
       expect(pillValue(tester, 'off'), '1');
 
-      // The panel header names WHY, in the daemon's / config's own terms.
+      // The panel header names WHY, in the daemon's own terms.
       expect(
         tester
             .widget<Text>(find.byKey(const ValueKey('tools-hub-state-note')))
@@ -585,13 +630,76 @@ void main() {
         'needs config',
       );
 
-      // A tool with no signal is still `ready` — never invented.
+      // A tool the daemon reports no probe for is still `ready`, and its
+      // reason says nobody checked — never an invented state.
+      expect(rowState(tester, 'voice'), 'ready');
       expect(rowState(tester, 'memory'), 'ready');
       expect(rowState(tester, 'metrics'), 'ready');
+
+      // The daemon owns the answer: the endpoint was asked, and the local
+      // probes (config document / calendar 503) were NOT.
+      expect(stub.requestCount('GET /api/v1/capabilities'), 1);
+      expect(stub.requestCount('GET /api/v1/config/main'), 0);
+      expect(stub.requestCount('GET /api/v1/calendar/today'), 0);
     });
 
-    testWidgets('a config flag alone decides a tool without dialing it: '
-        'kanban.enabled = false', (tester) async {
+    testWidgets('an absent endpoint (older daemon) falls back to the local '
+        'probes without an error', (tester) async {
+      // No capabilities route: the stub answers 404, the pre-endpoint
+      // daemon's behaviour.
+      stub.capabilitiesBody = null;
+      stub.calendarStatus = 503;
+      stub.calendarError = 'calendar service not available';
+      stub.mainConfig =
+          '{"multiuser":{"enabled":false},"kanban":{"enabled":true,'
+          '"sidecar_enabled":true}}';
+
+      await pumpTools(
+        tester,
+        stub: stub,
+        child: const ToolsHub(initialToolId: 'kanban'),
+        // The sidecar lane throws a real transport refusal (nothing listens
+        // on 127.0.0.1:1), which is the fallback's `sidecar not running`
+        // signal.
+        sidecarDio: closedPortDio(),
+      );
+
+      await waitForOutcome(
+        tester,
+        () =>
+            rowState(tester, 'calendar') == 'needs config' &&
+            rowState(tester, 'users') == 'off' &&
+            rowState(tester, 'kanban') == 'needs config',
+        describe: 'the fallback availability signals',
+      );
+
+      // Same three states the surface showed before the endpoint existed:
+      // 7 ready / 2 needs config / 1 off.
+      expect(pillValue(tester, 'ready'), '7');
+      expect(pillValue(tester, 'needs-config'), '2');
+      expect(pillValue(tester, 'off'), '1');
+
+      // The endpoint was attempted first, and the fallback really ran.
+      expect(stub.requestCount('GET /api/v1/capabilities'), 1);
+      expect(
+        stub.requestCount('GET /api/v1/config/main'),
+        greaterThan(0),
+        reason: 'the older-daemon fallback reads the config document',
+      );
+      expect(
+        stub.requestCount('GET /api/v1/calendar/today'),
+        greaterThan(0),
+        reason: 'the older-daemon fallback keeps the calendar 503 probe',
+      );
+
+      // No error surface: the rows rendered from the fallback answer.
+      expect(presentKey('tools-rows'), isTrue);
+      expect(rowState(tester, 'memory'), 'ready');
+    });
+
+    testWidgets('fallback: a config flag alone decides a tool without dialing '
+        'it — kanban.enabled = false', (tester) async {
+      stub.capabilitiesBody = null;
       stub.mainConfig = '{"kanban":{"enabled":false}}';
 
       await pumpTools(
@@ -617,8 +725,9 @@ void main() {
       );
     });
 
-    testWidgets('a 500 is a failure, not a configuration state: the calendar '
-        'row stays ready', (tester) async {
+    testWidgets('fallback: a 500 is a failure, not a configuration state — '
+        'the calendar row stays ready', (tester) async {
+      stub.capabilitiesBody = null;
       stub.calendarStatus = 500;
       stub.calendarError = 'calendar backend crashed: ical feed unreadable';
 
@@ -645,8 +754,11 @@ void main() {
       expect(pillValue(tester, 'needs-config'), '0');
     });
 
-    testWidgets('an unreadable config is not a state either', (tester) async {
-      // Not valid JSON5: the probe reads nothing and must not guess.
+    testWidgets('fallback: an unreadable config is not a state either', (
+      tester,
+    ) async {
+      stub.capabilitiesBody = null;
+      // Not valid JSON5: the fallback reads nothing and must not guess.
       stub.mainConfig = 'this is not a config document';
       stub.calendarStatus = 200;
 
@@ -663,6 +775,35 @@ void main() {
       expect(pillValue(tester, 'off'), '0');
       expect(rowState(tester, 'users'), 'ready');
       expect(rowState(tester, 'kanban'), 'ready');
+    });
+
+    testWidgets('the daemon answer is asked again on refresh, never derived', (
+      tester,
+    ) async {
+      await pumpTools(tester, stub: stub, child: const ToolsHub());
+      await waitForOutcome(
+        tester,
+        () => stub.requestCount('GET /api/v1/capabilities') >= 1,
+        describe: 'the capabilities probe',
+      );
+
+      stub.capabilitiesBody = capabilitiesPayload(
+        states: {'calendar': 'needs_config'},
+        reasons: {'calendar': 'calendar service not available'},
+      );
+
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('tools-hub-refresh')));
+        await tester.pump();
+      });
+
+      await waitForOutcome(
+        tester,
+        () => rowState(tester, 'calendar') == 'needs config',
+        describe: 'the refreshed calendar state',
+      );
+      expect(stub.requestCount('GET /api/v1/capabilities'), 2);
+      expect(stub.requestCount('GET /api/v1/config/main'), 0);
     });
   });
 

@@ -304,6 +304,12 @@ class HermeticSdkClient extends SdkApiClient {
   Future<Map<String, dynamic>> getCalendarTodayRaw() async =>
       const <String, dynamic>{};
 
+  // No capability rows: the tools directory keeps its ready-by-default shape
+  // in hermetic widget tests (an empty answer is "the daemon said nothing").
+  @override
+  Future<List<ToolCapability>> getCapabilities() async =>
+      const <ToolCapability>[];
+
   @override
   Future<List<String>> getChildTasks({required String sessionId}) async =>
       const <String>[];
