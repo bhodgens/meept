@@ -793,3 +793,10 @@ Dependency spine: #556/#557/#558 (Phase 0 gates, parallel) ->
 - Issues now: #568 (fixed 5c22a7d47), #569 (flake cluster, open), #570 (fixed
   dd7948192), #571 (fixed dd7948192), #576 (code-quality.yml red, open),
   #577 (cluster semaphore test under sharded CI, open).
+- Fourth CI run (52894999632, head 2a9363975, docs commit): wall 679s
+  (11m19s). ALL jobs green except the two e2e shards hit by the #569 flake
+  cluster (3/6 TestOmniDualParity 620s; 6/6 TestKill9ResumeAfterFirstRoundClose
+  490s). Go static analysis now 676s (pinned golangci-lint v2.16.0 builds from
+  source at run time - it is now the co-critical path with e2e; a prebuilt
+  binary or cached install is the next wall lever). go-test, go-test-race,
+  misc-gates, deadcode, python/utf8 audit all green.
