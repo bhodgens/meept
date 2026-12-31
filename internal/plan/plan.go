@@ -118,10 +118,13 @@ type Plan struct {
 	// WorktreePath is the FIRST provisioned phase worktree — a multi-phase
 	// plan keeps the first acquisition as its plan-level binding; later
 	// phase worktrees are phase-scoped. WorktreeBranch records the ACTUAL
-	// state of that worktree: the checked-out branch when it is on one, else
-	// the explicit detached marker "detached at <sha>"
-	// (DetachedWorktreeRef) — never the project repo's HEAD branch, which the
-	// detached worktree is not on, and never the literal "HEAD".
+	// state of that worktree: the branch it is on — normally the named phase
+	// branch meept/phase/<task>/<phase> it was created on (see
+	// PhaseWorktreeBranch), which is what makes a plan's work inspectable and
+	// mergeable — else, for a legacy row or a genuinely detached pre-existing
+	// worktree, the explicit marker "detached at <sha>"
+	// (DetachedWorktreeRef). It is never the project repo's HEAD branch, and
+	// never the literal "HEAD".
 	// Both are empty on plans that never provisioned a worktree (serial
 	// mode, non-git project, provisioning failure) and on legacy rows —
 	// scans of the pre-column shape yield "". The branches drawer consumes

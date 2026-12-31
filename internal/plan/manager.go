@@ -221,10 +221,12 @@ func (m *PlanManager) SetPlanResultTopic(ctx context.Context, planID, topic stri
 // SetPlanWorktree binds the plan to the isolated `git worktree` it acquired
 // when a phase was provisioned (Contract D, the orchestrator's startPhase
 // provisioner seam). path is the provisioned directory; branch is the ACTUAL
-// state of that worktree as the provisioner read it — the checked-out branch
-// when it is on one, else the explicit detached marker
-// plan.DetachedWorktreeRef("<sha>"). It is never the project repo's HEAD
-// branch (a detached phase worktree is not on it) and never "HEAD".
+// state of that worktree as the provisioner read it — the branch it is on
+// (normally the named phase branch meept/phase/<task>/<phase>, which makes the
+// plan's work check-out-able and mergeable), else the explicit detached marker
+// plan.DetachedWorktreeRef("<sha>") for a legacy row or a genuinely detached
+// pre-existing worktree. It is never the project repo's HEAD branch and never
+// "HEAD".
 //
 // A multi-phase plan keeps its FIRST acquisition as the plan-level binding:
 // later phase worktrees are phase-scoped and never overwrite it. That

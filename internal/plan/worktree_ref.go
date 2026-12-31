@@ -4,10 +4,12 @@ import "strings"
 
 // DetachedWorktreeRefPrefix is the marker prefix carried in
 // Plan.WorktreeBranch when the plan's worktree is NOT on a branch. Phase
-// worktrees are created with `git worktree add --detach`, so "the branch the
-// plan is on" is usually no branch at all; recording the project's HEAD
-// branch name (the old behavior) made the GUI tag a branch the plan never
-// checked out. The binding now records what is true: "detached at <sha>".
+// worktrees are created on real branches (`meept/phase/<task>/<phase>`, see
+// PhaseWorktreeBranch), so this marker is the EDGE case: a legacy row written
+// by an older daemon whose provisioner used `git worktree add --detach`, or a
+// pre-existing worktree whose HEAD genuinely is detached. It is still recorded
+// verbatim when that is the truth — "detached at <sha>" — and the GUI renders
+// it as a statement rather than a branch name.
 const DetachedWorktreeRefPrefix = "detached at "
 
 // DetachedWorktreeRef renders the honest no-branch binding for a plan whose

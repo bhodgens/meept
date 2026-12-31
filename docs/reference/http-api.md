@@ -945,14 +945,20 @@ Response: `{"events": [...], "count": N}`. Defaults to the last hour when `since
 **Worktree binding fields.** A plan row carries `worktree_path` and
 `worktree_branch` (both `omitempty`, plan migration 8): the FIRST isolated
 `git worktree` the plan acquired when the per-phase provisioner (Contract D)
-started its first phase, and the base branch that worktree was created from —
-the project repo's HEAD branch at provision time (the worktree itself is
-detached at that commit). A multi-phase plan keeps the first acquisition as its
+started its first phase, and the branch that worktree is ON. That is normally a
+real branch the phase worktree was created on — `meept/phase/<task>/<phase>`
+(`internal/plan.PhaseWorktreeBranch`), forked from the project's current HEAD
+and therefore inspectable, check-out-able and mergeable — recorded as read back
+from the worktree itself, never as the project repo's HEAD branch. For a legacy
+row, or a pre-existing worktree whose HEAD genuinely is detached, the same key
+carries the explicit marker `detached at <sha>`; that is now the edge case, not
+the normal shape. A multi-phase plan keeps the first acquisition as its
 plan-level binding; later phase worktrees are phase-scoped. Both keys are
 omitted on plans that never provisioned a worktree (serial mode, non-git
 project, provisioning failure) and on legacy rows. The GUI's drawer branches
 tab marks `worktree_branch` as `THIS PLAN` and falls back to the source
-session's recorded branch when the key is absent.
+session's recorded branch when the key is absent; a `detached at <sha>` value
+tags no branch and is stated in words instead.
 
 **Example:**
 ```bash

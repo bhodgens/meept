@@ -490,13 +490,23 @@ never colour alone:
 - `current` on the branch the daemon has checked out (`is_current`, or `is_head`
   when the worktree is detached; such a row also tags `detached`).
 - `THIS PLAN` on the branch the plan recorded on its worktree binding
-  (`Plan.worktree_branch`, set by the phase provisioner). When the plan has no
-  binding — serial mode, a non-git project, a legacy row — the branch its SOURCE
-  SESSION recorded in `detection_context.git_branch` stands in
+  (`Plan.worktree_branch`, set by the phase provisioner). That is normally a
+  REAL branch the plan's phase worktree lives on — `meept/phase/<task>/<phase>`
+  (`internal/plan.PhaseWorktreeBranch`), which a user can list, check out and
+  merge — and the row carrying it is a normal branch row of the project. When
+  the plan has no binding — serial mode, a non-git project, a legacy row — the
+  branch its SOURCE SESSION recorded in `detection_context.git_branch` stands in
   (`sessionRecordedBranchProvider`). When neither names one, the header says
   `shows the project's current branch` instead of guessing; when the named
   branch is not in the project's list it says that too (`plan's branch <name>
   is not in this project's branches; shows the project's current branch`).
+- `detached at <sha>` (LEGACY / edge case): a binding recorded by an older
+  daemon, or one describing a pre-existing worktree whose HEAD really is
+  detached. Phase worktrees are created on named branches now, so this is no
+  longer the normal case; when it does appear the pane states it in words
+  (`the plan works detached at <sha>`) and tags NO branch — the session fallback
+  is skipped, because claiming the session's branch would name a branch the plan
+  is not on.
 - Header: `project <name-or-id>` / `plan <title>` plus that scope sentence. No
   plan → `no active plan`; a plan with no project → `plan has no project;
   branches are project-scoped` (the projects list is not a substitute: the plan

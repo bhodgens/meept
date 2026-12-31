@@ -203,6 +203,48 @@ void main() {
     expect(find.text("shows the project's current branch"), findsNothing);
   });
 
+  testWidgets('a phase worktree branch — the normal binding — is a real '
+      'project branch tagged THIS PLAN', (tester) async {
+    // Phase worktrees live on meept/phase/<task>/<phase> now, so the plan's
+    // recorded binding names a branch that really is in the project's list:
+    // it must be taggable, not reported as missing and not spoken of as
+    // detached.
+    const phaseBranch =
+        'meept/phase/task-20261231120000-000000000-0001/implementation-phase-9f2c1a';
+    final client = _BranchClient(
+      branches: const [
+        {'name': 'main', 'is_current': true, 'is_head': false},
+        {'name': phaseBranch, 'is_current': false, 'is_head': false},
+      ],
+      branchBySession: const {'sess-a': 'main'},
+    );
+    await _pump(
+      tester,
+      client: client,
+      plans: [
+        _draftPlan(
+          id: 'p-a',
+          title: 'Phase Branch Plan',
+          session: 'sess-a',
+          worktreeBranch: phaseBranch,
+        ),
+      ],
+      session: _session('sess-a'),
+    );
+
+    expect(find.byKey(branchRowKey(phaseBranch)), findsOneWidget);
+    expect(find.byKey(branchPlanTagKey(phaseBranch)), findsOneWidget);
+    // The plan's own binding wins: the session's branch is not claimed.
+    expect(find.byKey(branchPlanTagKey('main')), findsNothing);
+    expect(find.text('THIS PLAN'), findsOneWidget);
+    expect(
+      find.textContaining("the plan's branch $phaseBranch is marked THIS PLAN"),
+      findsOneWidget,
+    );
+    expect(find.textContaining('works detached at'), findsNothing);
+    expect(find.textContaining('is not in this project'), findsNothing);
+  });
+
   testWidgets('a detached binding is stated as a word and tags no branch', (
     tester,
   ) async {
