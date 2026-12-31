@@ -17,6 +17,7 @@ import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../providers/status_message_provider.dart';
 import '../../widgets/loading.dart' show TransientStatusLine;
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'slash_autocomplete.dart';
 
 /// Image file extensions that should be uploaded as multimodal image parts
@@ -67,10 +68,16 @@ const double _kComposerPadH = 16;
 /// Vertical padding above/below the composer band.
 const double _kComposerPadV = 8;
 
-/// Icon-rail hit box size (C2: three 30x30 buttons).
+/// Icon-rail visual button size (C2: three 30x30 visuals, each inside a
+/// [_kRailHitTarget] hit box).
 const double _kRailButtonSize = 30;
 
-/// Vertical gap between icon-rail buttons (C2).
+/// Minimum pointer/touch hit target for an icon-rail button (#349 / UX-4:
+/// 44px floor). The 30px visual sits at the top-centre of this box so the
+/// rail keeps its top alignment and gains 7px slack on the right/bottom.
+const double _kRailHitTarget = 44;
+
+/// Vertical gap between icon-rail hit boxes (C2).
 const double _kRailGap = 4;
 
 /// Icon-rail glyph size (C2: 14-16px, spec 15px).
@@ -603,7 +610,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       // not linger looking like it will attach — and say why loudly,
       // naming the cause so a 413 (too large) reads differently from a
       // dropped connection.
-      final cause = e is SdkApiException ? e.message : '$e';
+      final cause = surfaceErrorLine(e);
       setState(() {
         _pendingFilePaths.remove(path);
         _failedUploadNames.add(_basename(path));
@@ -972,7 +979,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('debug session failed: $e'),
+            content: Text('debug session failed: ${surfaceErrorLine(e)}'),
             backgroundColor: CyberpunkColors.redAlert,
           ),
         );
@@ -1040,7 +1047,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('worktree error: $e'),
+            content: Text('worktree error: ${surfaceErrorLine(e)}'),
             backgroundColor: CyberpunkColors.redAlert,
           ),
         );
@@ -1097,7 +1104,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('dnd failed: $e'),
+            content: Text('dnd failed: ${surfaceErrorLine(e)}'),
             backgroundColor: CyberpunkColors.redAlert,
           ),
         );
@@ -1182,7 +1189,9 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('implement-improvements failed: $e'),
+            content: Text(
+              'implement-improvements failed: ${surfaceErrorLine(e)}',
+            ),
             backgroundColor: CyberpunkColors.redAlert,
           ),
         );
@@ -1240,7 +1249,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('project set failed: $e'),
+            content: Text('project set failed: ${surfaceErrorLine(e)}'),
             backgroundColor: CyberpunkColors.redAlert,
           ),
         );
@@ -1291,7 +1300,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('project rename failed: $e'),
+            content: Text('project rename failed: ${surfaceErrorLine(e)}'),
             backgroundColor: CyberpunkColors.redAlert,
           ),
         );
@@ -1400,7 +1409,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('usage failed: $e'),
+            content: Text('usage failed: ${surfaceErrorLine(e)}'),
             backgroundColor: CyberpunkColors.redAlert,
           ),
         );
@@ -1455,7 +1464,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('status failed: $e'),
+            content: Text('status failed: ${surfaceErrorLine(e)}'),
             backgroundColor: CyberpunkColors.redAlert,
           ),
         );
@@ -1496,7 +1505,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('model lookup failed: $e'),
+            content: Text('model lookup failed: ${surfaceErrorLine(e)}'),
             backgroundColor: CyberpunkColors.redAlert,
           ),
         );
@@ -1556,7 +1565,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('diff failed: $e'),
+            content: Text('diff failed: ${surfaceErrorLine(e)}'),
             backgroundColor: CyberpunkColors.redAlert,
           ),
         );
@@ -1710,7 +1719,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('stop failed: $e'),
+            content: Text('stop failed: ${surfaceErrorLine(e)}'),
             backgroundColor: CyberpunkColors.redAlert,
           ),
         );
@@ -2565,9 +2574,13 @@ class _ChatInputState extends ConsumerState<ChatInput>
                 ),
               ),
             // Owner pick (2026-12-29): icon rail. Three 30x30 icon buttons in
-            // a 30px column at the entry's top-left (4px gaps), top-aligned
-            // with the entry so no blank band sits above it; the entry + mic +
-            // send sit in a bottom-aligned row taking all remaining width.
+            // a 44px-wide column at the entry's top-left, top-aligned with the
+            // entry so no blank band sits above it. Each button is a 44x44 hit
+            // target (UX-4 floor) with its 30px visual top-centred, and the
+            // _kRailGap (4px) sits between the hit boxes — so the visible
+            // glyphs sit 44 + 4 = 48px apart and the column is 140px tall. The
+            // entry + mic + send sit in a bottom-aligned row taking all
+            // remaining width.
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -2763,7 +2776,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
         if (!mounted) return;
         _applyTranscript(transcript, autoSend: prefs.autoSend);
       } catch (e) {
-        _showSttError('speech-to-text failed: $e');
+        _showSttError('speech-to-text failed: ${surfaceErrorLine(e)}');
       }
       return;
     }
@@ -2774,7 +2787,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
         onResult: (_) {},
         onError: (message) {
           if (!mounted) return;
-          _showSttError('speech-to-text error: $message');
+          _showSttError('speech-to-text error: ${surfaceErrorLine(message)}');
         },
       );
       if (!mounted) return;
@@ -2782,7 +2795,7 @@ class _ChatInputState extends ConsumerState<ChatInput>
         _showSttError('speech-to-text unavailable');
       }
     } catch (e) {
-      _showSttError('speech-to-text failed: $e');
+      _showSttError('speech-to-text failed: ${surfaceErrorLine(e)}');
     }
   }
 
@@ -2878,7 +2891,7 @@ class _MicButton extends StatelessWidget {
   }
 }
 
-/// 30 x 30 icon button for one composer mode (C2 icon rail).
+/// Composer icon-rail button: a 44x44 hit target wrapping the 30x30 visual.
 ///
 /// Off: muted glyph on transparent. On: accent 14% tint, 1px inset ring at
 /// 55%, and a 3px left bar (shape cue, never colour-only). Wrapped in a
@@ -2960,52 +2973,59 @@ class _ComposerRailButtonState extends State<_ComposerRailButton> {
         child: ExcludeSemantics(
           child: Material(
             type: MaterialType.transparency,
-            child: InkWell(
-              focusNode: _focusNode,
-              onTap: widget.onTap,
-              excludeFromSemantics: true,
-              mouseCursor: SystemMouseCursors.click,
-              borderRadius: BorderRadius.circular(4),
-              focusColor: accent.withValues(alpha: 0.15),
-              hoverColor: roles.surfaceAlt.withValues(alpha: 0.4),
-              splashColor: Colors.transparent,
-              highlightColor: Colors.transparent,
-              child: Container(
-                key: ValueKey(widget.controlKey),
-                width: _kRailButtonSize,
-                height: _kRailButtonSize,
-                decoration: BoxDecoration(
-                  color: on
-                      ? accent.withValues(alpha: 0.14)
-                      : Colors.transparent,
-                  border: Border.all(
-                    color: on
-                        ? accent.withValues(alpha: 0.55)
-                        : (_focused ? roles.primary : Colors.transparent),
-                    width: 1,
-                  ),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    widget.icon,
-                    if (on)
-                      Positioned(
-                        left: 0,
-                        top: 5,
-                        bottom: 5,
-                        child: Container(
-                          width: 3,
-                          decoration: BoxDecoration(
-                            color: accent,
-                            borderRadius: const BorderRadius.horizontal(
-                              right: Radius.circular(2),
+            child: SizedBox(
+              width: _kRailHitTarget,
+              height: _kRailHitTarget,
+              child: InkWell(
+                focusNode: _focusNode,
+                onTap: widget.onTap,
+                excludeFromSemantics: true,
+                mouseCursor: SystemMouseCursors.click,
+                borderRadius: BorderRadius.circular(4),
+                focusColor: accent.withValues(alpha: 0.15),
+                hoverColor: roles.surfaceAlt.withValues(alpha: 0.4),
+                splashColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Container(
+                    key: ValueKey(widget.controlKey),
+                    width: _kRailButtonSize,
+                    height: _kRailButtonSize,
+                    decoration: BoxDecoration(
+                      color: on
+                          ? accent.withValues(alpha: 0.14)
+                          : Colors.transparent,
+                      border: Border.all(
+                        color: on
+                            ? accent.withValues(alpha: 0.55)
+                            : (_focused ? roles.primary : Colors.transparent),
+                        width: 1,
+                      ),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        widget.icon,
+                        if (on)
+                          Positioned(
+                            left: 0,
+                            top: 5,
+                            bottom: 5,
+                            child: Container(
+                              width: 3,
+                              decoration: BoxDecoration(
+                                color: accent,
+                                borderRadius: const BorderRadius.horizontal(
+                                  right: Radius.circular(2),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),

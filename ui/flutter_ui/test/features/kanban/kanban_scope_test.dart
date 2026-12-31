@@ -358,10 +358,10 @@ void main() {
     );
   });
 
-  group('app-wide precedence (M10)', () {
-    test('no override: the board follows the app-wide project', () {
+  group('app-wide scope only (B-17)', () {
+    test('the board follows the app-wide project', () {
       expect(
-        resolveKanbanScope(local: null, appWideProjectId: 'p-app'),
+        resolveKanbanScope(appWideProjectId: 'p-app'),
         const KanbanEffectiveScope(
           projectId: 'p-app',
           source: KanbanScopeSource.appWide,
@@ -369,53 +369,11 @@ void main() {
       );
     });
 
-    test('the surface override wins over the app-wide project', () {
-      expect(
-        resolveKanbanScope(local: 'p-local', appWideProjectId: 'p-app'),
-        const KanbanEffectiveScope(
-          projectId: 'p-local',
-          source: KanbanScopeSource.local,
-        ),
-      );
-    });
-
-    test(
-      'clearing the override falls back to the app-wide project, never "all"',
-      () {
-        final cleared = resolveKanbanScope(
-          local: null,
-          appWideProjectId: 'p-app',
-        );
-        expect(cleared.projectId, 'p-app');
-        expect(cleared.source, KanbanScopeSource.appWide);
-        expect(cleared.hasProject, isTrue);
-      },
-    );
-
-    test(
-      'an explicit all-projects override is a local choice, not "cleared"',
-      () {
-        expect(
-          resolveKanbanScope(
-            local: kanbanAllProjectsScope,
-            appWideProjectId: 'p-app',
-          ),
-          const KanbanEffectiveScope(
-            projectId: null,
-            source: KanbanScopeSource.local,
-          ),
-        );
-      },
-    );
-
     test('nothing scoped anywhere: all projects', () {
-      expect(
-        resolveKanbanScope(local: null, appWideProjectId: null),
-        kanbanScopeAll,
-      );
+      expect(resolveKanbanScope(appWideProjectId: null), kanbanScopeAll);
     });
 
-    test('the note names WHICH control is in force', () {
+    test('the note names the app-wide scope', () {
       const scoped = KanbanScopedCards(visible: [], projectApplied: true);
       expect(
         kanbanScopeNote(
@@ -427,17 +385,6 @@ void main() {
           projectName: 'Alpha Project',
         ),
         'scoped to alpha project (from the top bar)',
-      );
-      expect(
-        kanbanScopeNote(
-          scoped,
-          scope: const KanbanEffectiveScope(
-            projectId: 'p1',
-            source: KanbanScopeSource.local,
-          ),
-          projectName: 'Alpha Project',
-        ),
-        'scoped to alpha project (chosen here)',
       );
       // All projects: nothing is scoped, so the band says nothing.
       expect(kanbanScopeNote(scoped), isNull);
@@ -469,29 +416,7 @@ void main() {
         ),
       );
 
-      // The surface overrides it...
-      container.read(kanbanProjectScopeProvider.notifier).state = 'p2';
-      expect(
-        container.read(kanbanEffectiveScopeProvider),
-        const KanbanEffectiveScope(
-          projectId: 'p2',
-          source: KanbanScopeSource.local,
-        ),
-      );
-
-      // ...and CLEARING the override returns to the top bar's project, not to
-      // "all projects" (the bug this pins).
-      container.read(kanbanProjectScopeProvider.notifier).state = null;
-      expect(
-        container.read(kanbanEffectiveScopeProvider),
-        const KanbanEffectiveScope(
-          projectId: 'p-app',
-          source: KanbanScopeSource.appWide,
-        ),
-      );
-
-      // The app-wide "all projects" toggle still wins when the surface has no
-      // override of its own.
+      // The app-wide "all projects" toggle still wins.
       container.read(projectScopeProvider.notifier).state = ProjectScope.global;
       expect(container.read(kanbanEffectiveScopeProvider), kanbanScopeAll);
     });

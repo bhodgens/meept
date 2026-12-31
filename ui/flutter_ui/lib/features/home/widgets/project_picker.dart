@@ -7,8 +7,10 @@ import '../../../models/api_models.dart' show Project;
 import '../../../providers/providers.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
-import '../../overwatch/overwatch_provider.dart'
-    show overwatchAllProjectsViewProvider;
+
+/// Request counter for opening the project picker without a button tap (the
+/// command palette's `projects` row bumps it). Increment to request an open.
+final projectPickerOpenRequestProvider = StateProvider<int>((ref) => 0);
 
 /// App-wide project selector for the shell top bar.
 ///
@@ -17,78 +19,121 @@ import '../../overwatch/overwatch_provider.dart'
 /// anchored dropdown with a typeahead search field. Choosing a project writes
 /// [activeProjectProvider], which re-scopes Tasks and Plans and highlights the
 /// matching project group in the sessions column.
-class ProjectPicker extends ConsumerWidget {
+class ProjectPicker extends ConsumerStatefulWidget {
   const ProjectPicker({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProjectPicker> createState() => _ProjectPickerState();
+}
+
+class _ProjectPickerState extends ConsumerState<ProjectPicker> {
+  final GlobalKey _anchorKey = GlobalKey();
+  ProviderSubscription<int>? _openRequestSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // Registered ONCE (not in build): a ref.listen in build is re-subscribed
+    // on every rebuild and re-fires for the same pending bump, which opened
+    // the picker once per rebuild (3 dialogs stacked).
+    _openRequestSub = ref.listenManual<int>(projectPickerOpenRequestProvider, (
+      _,
+      _,
+    ) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openFromRequest();
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _openRequestSub?.close();
+    super.dispose();
+  }
+
+  /// Open the dropdown from a palette request (no tap on the chip).
+  void _openFromRequest() {
+    // Only the picker on the CURRENT route responds: during a route
+    // transition more than one shell can still be mounted, and a shared
+    // request bump would otherwise open one dialog per mounted picker.
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final anchor = _anchorKey.currentContext;
+    if (anchor == null) return;
+    _pickScope();
+    _openPicker(anchor, ref, ref.read(scopedProjectProvider)?.id);
+  }
+
+  /// Clicking the project selector in global scope de-toggles global and
+  /// opens the dropdown (owner ruling 2026-12-30).
+  void _pickScope() {
+    if (ref.read(projectScopeProvider) != ProjectScope.global) return;
+    ref.read(projectScopeProvider.notifier).state = ProjectScope.project;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
     final global = ref.watch(projectScopeProvider) == ProjectScope.global;
-    final explicit = ref.watch(activeProjectProvider);
-    final current = ref.watch(currentProjectProvider);
-    final effective =
-        explicit ??
-        (current.isActive
-            ? Project(
-                id: current.id,
-                name: current.name,
-                mode: current.mode,
-                branch: current.branch,
-                localPath: current.localPath,
-              )
-            : null);
+    // R4-10 (bughunt 2026-12-31 iter-2): ONE resolver — [scopedProjectProvider]
+    // (null in global scope, else the explicit pick, else the daemon-active
+    // project). The two inline copies here could drift from it.
+    final effective = ref.watch(scopedProjectProvider);
     final label = global
         ? 'all projects'
         : (effective?.name ?? 'no project').toLowerCase();
-    // Global scope disables the picker: the dropdown cannot pick a project
-    // scope while every surface shows all projects.
-    final muted = global || effective == null;
+    // Clicking the selector in global scope de-toggles global and opens the
+    // project dropdown, so the control stays live (not disabled) there.
+    final muted = !global && effective == null;
 
     return Builder(
       builder: (buttonContext) => Material(
         type: MaterialType.transparency,
-        child: InkWell(
-          key: const ValueKey('topbar-project-picker'),
-          borderRadius: BorderRadius.circular(4),
-          onTap: () {
-            if (global) {
-              // Owner ruling 2026-12-30: clicking the project name selector
-              // de-toggles global and opens the project dropdown.
-              ref.read(projectScopeProvider.notifier).state =
-                  ProjectScope.project;
-              ref.read(overwatchAllProjectsViewProvider.notifier).state = false;
-            }
-            _openPicker(buttonContext, ref, effective?.id);
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.folder_outlined,
-                  size: 14,
-                  color: muted ? palette.textMuted : palette.primary,
-                ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    label,
-                    key: const ValueKey('topbar-project-name'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: muted ? palette.textMuted : palette.textPrimary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+        child: KeyedSubtree(
+          key: _anchorKey,
+          child: InkWell(
+            key: const ValueKey('topbar-project-picker'),
+            borderRadius: BorderRadius.circular(4),
+            onTap: () {
+              _pickScope();
+              _openPicker(
+                buttonContext,
+                ref,
+                ref.read(scopedProjectProvider)?.id,
+              );
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.folder_outlined,
+                    size: 14,
+                    color: muted ? palette.textMuted : palette.primary,
+                  ),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      label,
+                      key: const ValueKey('topbar-project-name'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: muted ? palette.textMuted : palette.textPrimary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-                if (!global) ...[
                   const SizedBox(width: 2),
-                  Icon(Icons.expand_more, size: 15, color: palette.textMuted),
+                  Icon(
+                    Icons.expand_more,
+                    size: 15,
+                    color: muted ? palette.textMuted : palette.primary,
+                  ),
                 ],
-              ],
+              ),
             ),
           ),
         ),

@@ -19,5 +19,6 @@ func Detect(ctx context.Context, env Env) (*State, error) {
 	if err != nil {
 		return nil, fmt.Errorf("setup: detect: %w", err)
 	}
+	st.Complete = !st.UpdatedAt.IsZero()
 	return st, nil
 }

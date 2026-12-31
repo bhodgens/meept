@@ -7,6 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/bhodgens/meept/internal/tui/themecache"
 	"github.com/bhodgens/meept/theme"
 )
 
@@ -21,23 +22,23 @@ var (
 	roleMap      map[string]string
 	errRoleParse error
 
-	rolesMu      sync.RWMutex
-	cachedTokens theme.Tokens
-	activeRoles  map[string]string
+	rolesMu     sync.RWMutex
+	activeRoles map[string]string
 )
 
 func loadRoles() (map[string]string, error) {
 	roleOnce.Do(func() {
 		// Leaf 07 (C6): source is the merged registry (built-ins +
-		// ~/.meept/theme.json5), so user variants join SetVariant.
-		tokens := theme.Registry()
+		// ~/.meept/theme.json5), so user variants join SetVariant. E-17:
+		// themecache re-reads the user file, so variants saved after
+		// startup join without a restart.
+		tokens := themecache.Registry()
 		roles, ok := tokens[theme.FrozenVariants[0]]
 		if !ok {
 			errRoleParse = errThemeVariant(theme.FrozenVariants[0])
 			return
 		}
 		roleMap = roles
-		cachedTokens = tokens
 		rolesMu.Lock()
 		activeRoles = roles
 		rolesMu.Unlock()
@@ -81,9 +82,12 @@ func SetVariant(name string) error {
 	if _, err := loadRoles(); err != nil {
 		return &unknownVariantError{name: name, valid: theme.FrozenVariants, loadErr: err}
 	}
-	roles, ok := cachedTokens[name]
+	// E-17: re-read the registry per call so a user variant saved after
+	// startup validates live.
+	tokens := themecache.Registry()
+	roles, ok := tokens[name]
 	if !ok {
-		return &unknownVariantError{name: name, valid: cachedTokens.Names()}
+		return &unknownVariantError{name: name, valid: tokens.Names()}
 	}
 	rolesMu.Lock()
 	activeRoles = roles

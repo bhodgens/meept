@@ -7,7 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/bhodgens/meept/theme"
+	"github.com/bhodgens/meept/internal/tui/themecache"
 )
 
 // Visualization colors, derived from the shared theme tokens. The mapping to
@@ -38,8 +38,10 @@ var (
 // the current colors untouched.
 func SetPalette(name string) error {
 	// Leaf 07 (C6): validate against the merged registry (built-ins +
-	// ~/.meept/theme.json5 user variants), not the raw embed.
-	tokens := theme.Registry()
+	// ~/.meept/theme.json5 user variants), not the raw embed. E-17: the
+	// TUI cache re-reads the user file, so a variant saved after startup
+	// joins the live swap without a restart.
+	tokens := themecache.Registry()
 	roles, ok := tokens[name] // Registry validation covered the role set of every entry
 	if !ok {
 		return fmt.Errorf("viz: unknown ui theme %q (valid: %s)",

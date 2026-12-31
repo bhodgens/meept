@@ -88,6 +88,11 @@ func TestCommandHandler_ForkLeaf(t *testing.T) {
 	if !strings.Contains(res.Output, "forked session s1-fork") {
 		t.Errorf("/fork output = %q, want it to name the forked session s1-fork", res.Output)
 	}
+	// E-01: the fork becomes the active session (the app switches to
+	// SwitchSessionID and refreshes the session list).
+	if res.SwitchSessionID != "s1-fork" {
+		t.Errorf("/fork SwitchSessionID = %q, want s1-fork (the fork must be switched to)", res.SwitchSessionID)
+	}
 
 	sawGet := false
 	for _, c := range stub.recorded() {
@@ -149,7 +154,62 @@ func TestCommandHandler_ForkMessageID(t *testing.T) {
 		t.Errorf("session.fork from_message_id = %v, want 9", calls[0].params["from_message_id"])
 	}
 	if got, _ := calls[0].params["name"].(string); got != "myname" {
-		t.Errorf("session.fork name = %v, want myname", calls[0].params["name"])
+		t.Errorf("session.fork name = %v, want myname", got)
+	}
+}
+
+// E-02: a non-numeric first argument is the new session's NAME on a leaf
+// fork (previously /fork my-name failed with "invalid message id: my-name"
+// even though the advertised syntax shows [name]).
+func TestCommandHandler_ForkBareName(t *testing.T) {
+	stub := newGateCallStub(t)
+	stub.setResult("session.get", map[string]any{"id": "s1", "leaf_message_id": 7})
+	stub.setResult("session.fork", map[string]any{"new_session_id": "s1-named"})
+	h := newForkCommandHandler(t, stub, "s1")
+
+	res := h.executeSync(&SlashCommand{Name: "fork", Args: []string{"my-fork", "branch"}})
+	if res == nil {
+		t.Fatal("executeSync(/fork my-fork branch) = nil result")
+	}
+	if res.IsError {
+		t.Fatalf("/fork my-fork branch returned an error: %q", res.Output)
+	}
+	if !strings.Contains(res.Output, "forked session s1-named") {
+		t.Errorf("/fork output = %q, want it to name the forked session s1-named", res.Output)
+	}
+	if res.SwitchSessionID != "s1-named" {
+		t.Errorf("/fork SwitchSessionID = %q, want s1-named", res.SwitchSessionID)
+	}
+	if !gateStubCalled(stub, "session.get") {
+		t.Error("/fork <name> must resolve the leaf via session.get")
+	}
+	calls := forkCalls(stub)
+	if len(calls) != 1 {
+		t.Fatalf("session.fork calls = %d, want 1 (%v)", len(calls), stub.recorded())
+	}
+	if got, _ := calls[0].params["from_message_id"].(float64); got != 7 {
+		t.Errorf("session.fork from_message_id = %v, want 7 (leaf)", got)
+	}
+	if got, _ := calls[0].params["name"].(string); got != "my-fork branch" {
+		t.Errorf("session.fork name = %q, want %q", got, "my-fork branch")
+	}
+}
+
+// E-02: a numeric non-positive first argument is still rejected as an
+// invalid message id (not silently treated as a name).
+func TestCommandHandler_ForkInvalidID(t *testing.T) {
+	stub := newGateCallStub(t)
+	h := newForkCommandHandler(t, stub, "s1")
+
+	res := h.executeSync(&SlashCommand{Name: "fork", Args: []string{"0"}})
+	if res == nil || !res.IsError {
+		t.Fatalf("/fork 0 = %#v, want an error", res)
+	}
+	if res.Output != "invalid message id: 0" {
+		t.Errorf("/fork 0 output = %q, want invalid message id: 0", res.Output)
+	}
+	if len(forkCalls(stub)) != 0 {
+		t.Errorf("session.fork must not be called for an invalid id; calls=%v", stub.recorded())
 	}
 }
 

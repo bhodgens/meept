@@ -26,6 +26,7 @@ import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/features/settings/settings_row.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/theme/app_palette.dart';
+import 'package:meept_ui/theme/palette_provider.dart';
 import 'package:meept_ui/theme/tokens_data.dart';
 import 'package:meept_ui/theme/user_tokens.dart';
 import '../../support/hermetic_sdk_client.dart';
@@ -464,5 +465,22 @@ void main() {
     expect(client.patches.single, {
       'rendering': {'ui_theme': 'paper-lantern'},
     });
+  });
+
+  // D-15: the `image path` reveal flag resets when the palette changes so a
+  // previous palette's `choose image file...` selection does not leak.
+  test('backgroundPathVisibleProvider resets on palette switch', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final previousTheme = container.read(themeNameProvider);
+    addTearDown(() {
+      container.read(themeNameProvider.notifier).state = previousTheme;
+    });
+
+    container.read(backgroundPathVisibleProvider.notifier).state = true;
+    expect(container.read(backgroundPathVisibleProvider), isTrue);
+
+    container.read(themeNameProvider.notifier).state = 'cyberpunk';
+    expect(container.read(backgroundPathVisibleProvider), isFalse);
   });
 }

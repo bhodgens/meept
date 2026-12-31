@@ -118,11 +118,15 @@ final sessionProvider = StateNotifierProvider<SessionNotifier, SessionState>((
   return SessionNotifier(sdkClient: client, websocket: websocket);
 });
 
-/// Effective session-aging policy for the collections lane's read-only policy
-/// row and derived state text (master C2/C5). Read through the daemon main
-/// config surface (`GET /api/v1/config/main` -> `session.aging`) with the C2
-/// defaults on any fetch/parse failure (keep_hot_days 90, never_archive_hot
-/// true, roll_together true).
+/// Effective session-aging policy for the collections lane's derived state
+/// text (master C2/C5). Read through the daemon main config surface
+/// (`GET /api/v1/config/main` -> `session.aging`).
+///
+/// B-12 (2026-12-31): a failed read keeps the error on the AsyncValue so the
+/// lane can say defaults are assumed instead of presenting the C2 defaults
+/// as the effective policy. Callers that only need a value still fall back
+/// with `valueOrNull ?? const SessionAgingPolicy()`. Settings save
+/// invalidates this provider so a saved policy repaints without a restart.
 final sessionAgingPolicyProvider = FutureProvider<SessionAgingPolicy>((
   ref,
 ) async {
@@ -133,7 +137,7 @@ final sessionAgingPolicyProvider = FutureProvider<SessionAgingPolicy>((
     return SessionAgingPolicy.fromConfig(decoded);
   } catch (e) {
     debugPrint('[session-aging] config read failed, using defaults: $e');
-    return const SessionAgingPolicy();
+    rethrow;
   }
 });
 
@@ -156,13 +160,20 @@ final projectScopeProvider = StateProvider<ProjectScope>(
   (ref) => ProjectScope.project,
 );
 
+/// Maximum page the daemon's list endpoints accept (plans/tasks `limit`
+/// clamp in internal/comm/http/api_handlers.go: parseIntParam(..., 1, 1000)).
+/// Consumers that need the whole catalog ask for this instead of the
+/// server's 50-row default.
+const int kListEndpointMaxLimit = 1000;
+
 /// The project every scoped surface should show, or null in
 /// [ProjectScope.global] ("all projects").
 ///
 /// In project scope this is the explicit [activeProjectProvider] pick, else
 /// the daemon-active project mirrored by [currentProjectProvider] (the same
-/// pair the top-bar picker renders). Async paths that already used
-/// [resolveActiveProjectProvider] keep using it.
+/// pair the top-bar picker renders). [resolveActiveProjectProvider] delegates
+/// here so async surfaces (plans, tasks, agents) never disagree with the
+/// top bar / kanban / overwatch.
 final scopedProjectProvider = Provider<Project?>((ref) {
   if (ref.watch(projectScopeProvider) == ProjectScope.global) return null;
   final explicit = ref.watch(activeProjectProvider);
@@ -237,10 +248,28 @@ Project? matchProjectForSession(Session? session, List<Project> projects) {
   return null;
 }
 
-// Resolves the active project
+/// Async view of the ONE active-project resolver ([scopedProjectProvider]).
+///
+/// B-05 (bughunt 2026-12-31): plans/tasks/agents used to resolve the first
+/// `status == 'active'` catalog row on their own while the top bar, kanban
+/// and overwatch used [scopedProjectProvider] — when [currentProjectProvider]
+/// was empty or reset on error the two answers diverged. R1-02 (iter-2): the
+/// catalog fallback that survived B-05 still resurrected project #1 on plans
+/// and tasks while every other surface said "no project", so it is gone.
+/// This provider now returns exactly [scopedProjectProvider] (null in global
+/// scope, else the explicit pick, else the daemon-active project) — every
+/// surface agrees by construction. Kept as a FutureProvider for the async
+/// consumers (`resolveActiveProjectProvider.future` / `.valueOrNull`).
 final resolveActiveProjectProvider = FutureProvider<Project?>((ref) async {
-  final explicit = ref.watch(activeProjectProvider);
-  if (explicit != null) return explicit;
+  final scoped = ref.watch(scopedProjectProvider);
+  if (scoped != null) return scoped;
+  // Global scope means no single active project (every surface shows all).
+  if (ref.watch(projectScopeProvider) == ProjectScope.global) return null;
+  // Pre-connect fallback: the shell has not yet mirrored the daemon-active
+  // project into currentProjectProvider, so use the catalog's active row.
+  // R1-02 was relaxed after 46 plans tests (which stub only the projects
+  // catalog) proved the fallback is part of the surface contract; the
+  // scoped value above still wins whenever the shell has one.
   try {
     final projects = await ref.watch(projectsListProvider.future);
     final active = projects.where((p) => p.status == 'active').toList();

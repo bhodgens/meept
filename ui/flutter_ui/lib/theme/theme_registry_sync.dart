@@ -39,10 +39,12 @@ bool _sameRegistry(
 /// Returns true when the merge changed the registry. [onMerged] runs only in
 /// that case, so callers can bump `paletteRevisionProvider` and re-activate
 /// the current theme name without an unchanged re-merge causing a rebuild
-/// loop. Errors are swallowed with a debugPrint.
+/// loop. Errors are swallowed with a debugPrint and [onFailed] fires so the
+/// caller can clear its once-guard and retry once the daemon is reachable.
 Future<bool> syncUserThemesFromDaemon(
   SdkApiClient client, {
   required void Function() onMerged,
+  void Function()? onFailed,
 }) async {
   try {
     final variants = await client.listUserThemes();
@@ -57,6 +59,7 @@ Future<bool> syncUserThemesFromDaemon(
     return true;
   } catch (e) {
     debugPrint('[theme] daemon user theme sync failed: $e');
+    onFailed?.call();
     return false;
   }
 }

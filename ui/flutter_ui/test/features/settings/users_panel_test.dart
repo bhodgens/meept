@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/settings/users_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/theme/colors.dart';
 import '../../support/hermetic_sdk_client.dart';
 
 /// Stub client for the users panel: answers the single main-config endpoint
@@ -108,6 +109,21 @@ void main() {
 
     expect(find.text('multi-user: off'), findsOneWidget);
     expect(find.textContaining('multi-user is disabled'), findsOneWidget);
+  });
+
+  // D-14: instructional text uses readable palette roles (textMuted /
+  // textPrimary), never legacy surfaceAlt/border aliases.
+  testWidgets('users panel text uses readable palette roles', (tester) async {
+    final client = _StubUsersClient(_mainConfig(enabled: false));
+    await _pump(tester, client);
+
+    final disabled = tester.widget<Text>(
+      find.textContaining('multi-user is disabled'),
+    );
+    expect(disabled.style?.color, CyberpunkColors.active.textMuted);
+
+    final guidance = tester.widget<Text>(find.textContaining('meept users'));
+    expect(guidance.style?.color, CyberpunkColors.active.textPrimary);
   });
 
   testWidgets('reports unknown when the config fetch fails', (tester) async {

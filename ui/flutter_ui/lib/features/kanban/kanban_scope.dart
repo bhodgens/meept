@@ -20,13 +20,11 @@
 // StepRow/GoalRow), and the plans surface already reads that catalog through
 // `listPlans` (`plans_surface_providers.dart`).
 //
-// TWO SOURCES, ONE TRUTH (M10). The board follows the app-wide project (the
-// shell top bar's picker, via [scopedProjectProvider]) by default; the
-// surface's own selector can OVERRIDE it for this surface only. Clearing that
-// selector falls back to the app-wide project — never silently to "all
-// projects" — so the two scope controls on screen can never disagree about
-// which one is in force: [kanbanScopeNote] names the active project AND where
-// it came from.
+// ONE SOURCE, ONE TRUTH (B-17). The board follows the app-wide project (the
+// shell top bar's picker, via [scopedProjectProvider]); the surface carries
+// NO project-override selector of its own, so the top bar and the board can
+// never disagree about which project is in force. [kanbanScopeNote] names the
+// active project.
 //
 // FULL CATALOG, NOT A GUESSED PAGE (H1). Attribution needs the WHOLE plans
 // catalog: a card whose plan fell outside the fetched page used to be labelled
@@ -43,23 +41,8 @@ import '../../providers/providers.dart'
 import '../../services/sdk_client.dart' show SdkApiClient;
 import 'kanban_models.dart';
 
-/// The surface's own project override. `null` = follow the app-wide project
-/// (the top bar); [kanbanAllProjectsScope] = this surface shows all projects
-/// regardless of the top bar; anything else = that project id.
-///
-/// Deliberately NOT autoDispose: an explicit override survives a remount of
-/// the surface (the queue's filter providers use the same posture), and a
-/// board refresh never resets it.
-final kanbanProjectScopeProvider = StateProvider<String?>((ref) => null);
-
-/// Sentinel value of [kanbanProjectScopeProvider] meaning "all projects on
-/// THIS surface" — distinct from `null`, which means "follow the top bar".
-/// The two are different states and the surface reports them differently.
-const String kanbanAllProjectsScope = '__all__';
-
 /// Free-text search over the board's cards (title, ref, employee, provenance,
-/// labels). Cleared by the empty state's `show all` escape together with the
-/// project scope.
+/// labels). Cleared by the empty state's `show all` escape.
 final kanbanSearchProvider = StateProvider<String>((ref) => '');
 
 /// Where the board's effective project scope comes from.
@@ -69,9 +52,6 @@ enum KanbanScopeSource {
 
   /// The app-wide top-bar picker's project (the board follows it).
   appWide,
-
-  /// This surface's own selector, overriding the top bar for this surface.
-  local,
 }
 
 /// The project the board is actually scoped to, plus which control set it.
@@ -104,31 +84,12 @@ const KanbanEffectiveScope kanbanScopeAll = KanbanEffectiveScope(
   source: KanbanScopeSource.allProjects,
 );
 
-/// The precedence rule, as a pure function so it can be pinned without a tree.
+/// The scope rule, as a pure function so it can be pinned without a tree.
 ///
-///   1. the surface's own override ([local]) wins — `chosen here`;
-///   2. else the app-wide project ([appWideProjectId]) — `from the top bar`;
-///   3. else all projects.
-///
-/// An explicit all-projects override ([kanbanAllProjectsScope]) is a local
-/// choice, not "nothing chosen": it keeps the board on all projects even while
-/// the top bar is scoped to one.
-KanbanEffectiveScope resolveKanbanScope({
-  required String? local,
-  required String? appWideProjectId,
-}) {
-  if (local != null) {
-    if (local == kanbanAllProjectsScope) {
-      return const KanbanEffectiveScope(
-        projectId: null,
-        source: KanbanScopeSource.local,
-      );
-    }
-    return KanbanEffectiveScope(
-      projectId: local,
-      source: KanbanScopeSource.local,
-    );
-  }
+/// The board follows the app-wide project ([appWideProjectId]); when the shell
+/// carries no project scope the board shows all projects. There is no
+/// per-surface override (B-17).
+KanbanEffectiveScope resolveKanbanScope({required String? appWideProjectId}) {
   final appWide = appWideProjectId ?? '';
   if (appWide.isNotEmpty) {
     return KanbanEffectiveScope(
@@ -141,17 +102,16 @@ KanbanEffectiveScope resolveKanbanScope({
 
 /// The app-wide project the shell top-bar picker is showing, or null when the
 /// app-wide scope is "all projects" ([ProjectScope.global]) or no project
-/// resolves. This is the ONE app-wide source the board follows by default.
+/// resolves. This is the ONE app-wide source the board follows.
 final kanbanAppWideProjectIdProvider = Provider<String?>((ref) {
   return ref.watch(scopedProjectProvider)?.id;
 });
 
-/// The one project scope in force on the board: the surface override, else the
-/// app-wide top-bar project, else all projects.
+/// The one project scope in force on the board: the app-wide top-bar project,
+/// else all projects.
 final kanbanEffectiveScopeProvider = Provider<KanbanEffectiveScope>((ref) {
-  final local = ref.watch(kanbanProjectScopeProvider);
   final appWide = ref.watch(kanbanAppWideProjectIdProvider);
-  return resolveKanbanScope(local: local, appWideProjectId: appWide);
+  return resolveKanbanScope(appWideProjectId: appWide);
 });
 
 /// Page size for the attribution catalog. It is the DAEMON'S OWN maximum:
@@ -394,9 +354,9 @@ KanbanScopedCards scopeKanbanCards({
 /// The honest one-line note for the scope band, or null when there is nothing
 /// to say.
 ///
-/// It names THREE separate facts, never conflated:
-///   * WHICH project scope is in force and which control set it —
-///     `scoped to alpha project (chosen here)` vs `(from the top bar)`;
+/// It names TWO separate facts, never conflated:
+///   * WHICH project scope is in force — `scoped to alpha project (from the
+///     top bar)`;
 ///   * what that scope hid, split into `in other project` and `unattributed`;
 ///   * when the plans catalog itself was bounded, that limit in words
 ///     (`catalog limited to N plans`) instead of counting its invisible tail
@@ -413,10 +373,7 @@ String? kanbanScopeNote(
     final name = (projectName == null || projectName.isEmpty)
         ? projectId.toLowerCase()
         : projectName.toLowerCase();
-    final source = scope.source == KanbanScopeSource.local
-        ? 'chosen here'
-        : 'from the top bar';
-    parts.add('scoped to $name ($source)');
+    parts.add('scoped to $name (from the top bar)');
   }
   if (scoped.hidden > 0) {
     final hiddenParts = <String>[

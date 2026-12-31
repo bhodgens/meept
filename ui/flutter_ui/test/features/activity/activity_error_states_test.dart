@@ -103,10 +103,7 @@ void main() {
       await tester.pumpWidget(_host(const ActivityDriftPanel()));
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('error: SdkApiException: daemon down (HTTP 503)'),
-        findsOneWidget,
-      );
+      expect(find.text('error: daemon down'), findsOneWidget);
       expect(find.text('no agent data'), findsNothing);
     });
 
@@ -116,10 +113,7 @@ void main() {
       await tester.pumpWidget(_host(const ActivityFindingsPanel()));
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('error: SdkApiException: daemon down (HTTP 503)'),
-        findsOneWidget,
-      );
+      expect(find.text('error: daemon down'), findsOneWidget);
       expect(find.text('no findings'), findsNothing);
     });
 

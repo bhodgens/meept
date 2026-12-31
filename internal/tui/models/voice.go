@@ -114,12 +114,17 @@ type voiceEventRow struct {
 
 // voiceEventsResult mirrors the voice.local.events result envelope.
 // Cursor is the highest seq returned (daemon echo semantics: advance by
-// assignment); found=false for a ring-less call.
+// assignment); found=false for a ring-less call. Truncated/HasMore mirror
+// the wire envelope (E-18): truncated=true means the daemon evicted ring
+// rows the poller's cursor pointed at, the same condition the CLI prints
+// a "rows were lost" note for.
 type voiceEventsResult struct {
-	CallID string          `json:"call_id"`
-	Events []voiceEventRow `json:"events"`
-	Cursor uint64          `json:"cursor"`
-	Found  bool            `json:"found"`
+	CallID    string          `json:"call_id"`
+	Events    []voiceEventRow `json:"events"`
+	Cursor    uint64          `json:"cursor"`
+	Truncated bool            `json:"truncated"`
+	HasMore   bool            `json:"has_more"`
+	Found     bool            `json:"found"`
 }
 
 // VoiceHaruEventMsg is the bubbletea message the voice session model
@@ -137,6 +142,10 @@ type voiceEventsResult struct {
 // cannot import package tui, so no Line rides the message). Removing the
 // case from App.Update removes the render (the red-proof contract).
 type VoiceHaruEventMsg struct {
+	// Seq is the ring row's monotonic sequence number (0 when the sender
+	// did not stamp one, e.g. synthetic test rows). It gates commits so a
+	// row delivered late can never overwrite a newer one (E-10).
+	Seq uint64
 	// Kind is the raw ring kind (heard, turn_final, haru_leg_attached, ...).
 	Kind string
 	// At is the ring stamp (RFC3339Nano; the renderer takes the time part).
@@ -233,6 +242,13 @@ type VoiceSessionModel struct {
 	// call (highest seq already consumed). Reset to 0 by stopLocked
 	// together with the call state.
 	eventsCursor uint64
+	// lastSeq is the highest ring seq committed into the last* row fields
+	// (E-10): ApplyHaruEvent refuses anything older so out-of-order
+	// bubbletea batch delivery can never regress the telemetry chip.
+	lastSeq uint64
+	// eventsTruncated records that a poll envelope reported truncated=true
+	// (evicted backlog, E-18). Cleared when the next call starts.
+	eventsTruncated bool
 }
 
 // VoiceSessionRPC is the RPC surface the model needs (satisfied by
@@ -316,6 +332,19 @@ func (m *VoiceSessionModel) Start(employeeID, label string) error {
 	m.empID = employeeID
 	m.since = time.Now()
 	m.stopped = false
+	// E-11: the last telemetry row (kept across a stop so the call_ended
+	// line stays visible) and the seq/truncation gates belong to the
+	// finished call; a new call starts from a clean row.
+	m.lastSeq = 0
+	m.eventsTruncated = false
+	m.haruLegAttached = false
+	m.lastHaruKind = ""
+	m.lastHaruAt = ""
+	m.lastHaruText = ""
+	m.lastWords = 0
+	m.lastMs = 0
+	m.lastHaruReason = ""
+	m.lastSource = ""
 	m.mu.Unlock()
 	return nil
 }
@@ -342,27 +371,61 @@ func (m *VoiceSessionModel) stopLocked() error {
 		}
 	}
 	callID := m.callID
+	cursor := m.eventsCursor
+	rpc := m.rpc
 	m.callID = ""
 	m.empID = ""
 	m.since = time.Time{}
 	// Haru leg state dies with the call (leaf 06 T3 wiring half): the
-	// next Start starts from the plain cascade posture and a zero
-	// cursor, and the status row drops the stale haru row.
+	// next Start starts from the plain cascade posture and a zero cursor.
+	// E-11: the LAST telemetry row is deliberately kept across the stop so
+	// the call_ended line stays in the status bar until the next call
+	// starts (Start clears it).
 	m.haruLegAttached = false
-	m.lastHaruKind = ""
-	m.lastHaruAt = ""
-	m.lastHaruText = ""
-	m.lastHaruReason = ""
 	m.eventsCursor = 0
-	if m.rpc == nil || !m.rpc.IsConnected() {
+	if rpc == nil || !rpc.IsConnected() {
 		return nil
 	}
-	if _, err := m.rpc.Call("voice.local.end", map[string]any{"call_id": callID}); err != nil {
+	if _, err := rpc.Call("voice.local.end", map[string]any{"call_id": callID}); err != nil {
 		// The daemon may have reaped the call already; surface the
 		// refusal but keep the model clean.
 		return fmt.Errorf("voice.local.end: %w", err)
 	}
+	// E-11: the daemon appends the call_ended ring row during teardown
+	// (the CLI's drainOnce reads the same tail after its end call). One
+	// final best-effort events read after end surfaces it; the poll chain
+	// itself has already stopped with the call.
+	m.drainTailLocked(rpc, callID, cursor)
 	return nil
+}
+
+// drainTailLocked issues one best-effort voice.local.events read after the
+// end call and commits any rows the ring still holds (the call_ended line).
+// Errors and malformed payloads are ignored: the call is already over.
+func (m *VoiceSessionModel) drainTailLocked(rpc VoiceSessionRPC, callID string, cursor uint64) {
+	raw, err := rpc.Call("voice.local.events", map[string]any{
+		"call_id": callID,
+		"cursor":  cursor,
+	})
+	if err != nil {
+		return
+	}
+	var res voiceEventsResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return
+	}
+	for _, ev := range res.Events {
+		m.applyEventLocked(VoiceHaruEventMsg{
+			Seq:    ev.Seq,
+			Kind:   ev.Kind,
+			At:     ev.At,
+			Text:   ev.Text,
+			Words:  ev.Words,
+			Ms:     ev.Ms,
+			Reason: ev.Reason,
+			Source: ev.Source,
+		})
+	}
 }
 
 // PollHaruEvents is the bubbletea Cmd that issues ONE voice.local.events
@@ -413,11 +476,17 @@ func (m *VoiceSessionModel) PollHaruEvents() tea.Msg {
 	if res.Cursor > m.eventsCursor {
 		m.eventsCursor = res.Cursor
 	}
+	// E-18: the daemon reports evicted backlog through the truncated
+	// envelope flag (the CLI prints a "rows were lost" note for it).
+	if res.Truncated {
+		m.eventsTruncated = true
+	}
 	m.mu.Unlock()
 
 	var msgs []tea.Msg
 	for _, ev := range res.Events {
 		msg := VoiceHaruEventMsg{
+			Seq:    ev.Seq,
 			Kind:   ev.Kind,
 			At:     ev.At,
 			Text:   ev.Text,
@@ -426,14 +495,15 @@ func (m *VoiceSessionModel) PollHaruEvents() tea.Msg {
 			Reason: ev.Reason,
 			Source: ev.Source,
 		}
-		// Haru-family rows also commit HERE, on the poll goroutine, so the
-		// status-line leg flips without waiting for the Update hop; the
-		// message still rides the batch for the render. Every other kind
-		// commits in ApplyHaruEvent via Update (delta-audit D-7: no kind is
-		// dropped any more — the CLI feed and the GUI render them all).
-		if isHaruVoiceEventKind(ev.Kind) {
-			m.ApplyHaruEvent(msg)
-		}
+		// E-10: every row commits HERE, on the poll goroutine, in the
+		// ring's seq order. tea.Batch delivery order is unspecified, so
+		// committing in the ordered loop (plus the seq gate inside
+		// ApplyHaruEvent) is what guarantees the chip shows the HIGHEST
+		// seq row rather than whichever batch result happened to land
+		// last; the Update-path messages are idempotent re-applies. Every
+		// kind commits (delta-audit D-7 — the CLI feed and the GUI render
+		// them all).
+		m.ApplyHaruEvent(msg)
 		msgs = append(msgs, msg)
 	}
 
@@ -513,6 +583,7 @@ func (m *VoiceSessionModel) HaruEventRow() *VoiceHaruEventMsg {
 		return nil
 	}
 	return &VoiceHaruEventMsg{
+		Seq:    m.lastSeq,
 		Kind:   m.lastHaruKind,
 		At:     m.lastHaruAt,
 		Text:   m.lastHaruText,
@@ -532,13 +603,34 @@ func (m *VoiceSessionModel) HaruEventRow() *VoiceHaruEventMsg {
 // comes from the parity-pinned renderer family in App.Update; this method
 // only commits the model state the row derives from. An empty kind is the
 // one rejection: it carries nothing to render.
+//
+// E-10: a row carrying a ring Seq older than the highest one already
+// committed is ignored, so out-of-order batch delivery (or a poll-side
+// commit racing the Update hop) can never regress the chip to an older
+// row. Seq 0 (synthetic rows without ring order) always commits.
 func (m *VoiceSessionModel) ApplyHaruEvent(msg VoiceHaruEventMsg) {
 	if msg.Kind == "" {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if msg.Kind == tuiHaruKindAttached {
+	m.applyEventLocked(msg)
+}
+
+// applyEventLocked is ApplyHaruEvent's body with the mutex held (E-11's
+// stop-time tail drain commits through it too).
+func (m *VoiceSessionModel) applyEventLocked(msg VoiceHaruEventMsg) {
+	if msg.Kind == "" {
+		return
+	}
+	if msg.Seq != 0 {
+		if msg.Seq < m.lastSeq {
+			return
+		}
+		m.lastSeq = msg.Seq
+	}
+	// The leg column flips ONLY on a real haru-family attach ring row.
+	if isHaruVoiceEventKind(msg.Kind) && msg.Kind == tuiHaruKindAttached {
 		m.haruLegAttached = true
 	}
 	m.lastHaruKind = msg.Kind
@@ -548,6 +640,15 @@ func (m *VoiceSessionModel) ApplyHaruEvent(msg VoiceHaruEventMsg) {
 	m.lastMs = msg.Ms
 	m.lastHaruReason = msg.Reason
 	m.lastSource = msg.Source
+}
+
+// HaruEventsTruncated reports whether any poll envelope for the live (or
+// just-ended) call carried truncated=true — evicted ring rows the poller
+// never saw (E-18). The status bar renders a short gap token when true.
+func (m *VoiceSessionModel) HaruEventsTruncated() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.eventsTruncated
 }
 
 // Teardown is the app-quit hook: ends a live call if one is active,

@@ -81,6 +81,12 @@ type pinLeaseStore interface {
 	RenewLease(ctx context.Context, sessionID, kind, holder string, ttl time.Duration) error
 }
 
+// mirrors internal/agent/handler.go:94 compactionLeaseStore
+// (asserted at handler.go:319 on the agent loop's session store).
+type pinCompactionLeaseStore interface {
+	AcquireCompactionLease(ctx context.Context, sessionID, holder string, ttl time.Duration) (session.ReleaseFunc, error)
+}
+
 // mirrors internal/agent/handler.go:227 sessionToolCallSaver
 // (asserted at handler.go:2405).
 type pinToolCallSaver interface {
@@ -301,11 +307,15 @@ func TestArchivedStoreCapabilityPin(t *testing.T) {
 				"internal/agent/handler.go:1436 (turn lease, C-G2)",
 				"internal/services/session_service.go:989 (compaction lease)",
 			},
-			want: false,
-			why: "forwarding ARMS a concurrency control that is dormant in production today; " +
-				"that is a runtime behavior change needing its own review, not a drive-by " +
-				"capability add. The hot store implements it (proved by the control below).",
-			has: func(v any) bool { _, ok := v.(pinLeaseStore); return ok },
+			want: true,
+			has:  func(v any) bool { _, ok := v.(pinLeaseStore); return ok },
+		},
+		{
+			name:       "compactionLeaseStore (agent loop)",
+			declaredIn: "internal/agent/handler.go:94",
+			probes:     []string{"internal/agent/handler.go:319 (progressive compaction lock)"},
+			want:       true,
+			has:        func(v any) bool { _, ok := v.(pinCompactionLeaseStore); return ok },
 		},
 		{
 			name:       "sessionRowEnsurer (agent)",

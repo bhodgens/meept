@@ -7,6 +7,7 @@ import 'package:meept_ui/features/queue/queue_detail.dart';
 import 'package:meept_ui/features/queue/queue_list.dart';
 import 'package:meept_ui/features/queue/queue_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
+import 'package:meept_ui/services/sdk_client.dart' show SdkApiException;
 import 'package:meept_ui/services/websocket_service.dart';
 import '../../support/hermetic_sdk_client.dart';
 
@@ -46,11 +47,15 @@ class _QueueSdkClient extends HermeticSdkClient {
   /// Every write the surface fired, in order (`retry:<id>`, `fail:<id>`,
   /// `enqueue:<prompt>`), so a test can prove the buttons reach the wire.
   final List<String> writes = [];
+  int listJobsCalls = 0;
 
   _QueueSdkClient(this.jobs) : super(host: 'localhost', port: 65450);
 
   @override
-  Future<List<Map<String, dynamic>>> listJobs({String? agentId}) async => jobs;
+  Future<List<Map<String, dynamic>>> listJobs({String? agentId}) async {
+    listJobsCalls++;
+    return jobs;
+  }
 
   @override
   Future<Map<String, dynamic>> getQueueStats() async => {
@@ -84,12 +89,12 @@ class _FailingQueueSdkClient extends HermeticSdkClient {
 
   @override
   Future<List<Map<String, dynamic>>> listJobs({String? agentId}) async {
-    throw Exception('connection refused');
+    throw SdkApiException(message: 'queue store unavailable', statusCode: 500);
   }
 
   @override
   Future<Map<String, dynamic>> getQueueStats() async {
-    throw Exception('connection refused');
+    throw SdkApiException(message: 'queue store unavailable', statusCode: 500);
   }
 }
 
@@ -270,8 +275,44 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('failed to load queue'), findsOneWidget);
+      // C-03: the error line goes through surfaceErrorLine — no exception
+      // class name and no HTTP suffix.
+      final line = tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(const ValueKey('queue-error')),
+              matching: find.byType(Text),
+            ),
+          )
+          .data!;
+      expect(line, 'failed to load queue: queue store unavailable');
+      expect(line.contains('SdkApiException'), isFalse);
+      expect(line.contains('HTTP'), isFalse);
       // A failed load never reads as an empty queue.
       expect(find.text('no jobs'), findsNothing);
+    });
+
+    testWidgets('the displayed queue rows refresh on the 15s visibility-gated '
+        'cadence (C-07)', (tester) async {
+      final queueClient = _QueueSdkClient([_jobJson(id: 'job-poll')]);
+      await tester.pumpWidget(
+        _wrap([
+          queueViewProvider.overrideWith(
+            (ref) => QueueViewController(queueClient),
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      final initial = queueClient.listJobsCalls;
+      expect(initial, greaterThanOrEqualTo(1));
+
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pump();
+      expect(
+        queueClient.listJobsCalls,
+        greaterThan(initial),
+        reason: 'the rows the surface renders must poll, not just jobProvider',
+      );
     });
 
     testWidgets('filter chips narrow the jobs list', (tester) async {
@@ -384,68 +425,77 @@ void main() {
     });
   });
 
-  group('QueueTab job polling lifecycle (FQ-12)', () {
-    testWidgets('mount activates the jobProvider poll and dispose pauses it', (
+  group('QueueTab polling lifecycle (FQ-12/R2-18)', () {
+    testWidgets('mount polls queueViewProvider and dispose pauses the poll', (
       tester,
     ) async {
-      final sdk = _StubJobSdk();
-      late JobNotifier notifier;
+      final queueClient = _QueueSdkClient([_jobJson(id: 'job-poll')]);
+      var jobProviderRead = false;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            sdkClientProvider.overrideWith((_) => sdk),
+            sdkClientProvider.overrideWith((_) => _StubJobSdk()),
             websocketProvider.overrideWith((_) => _SilentWebSocket()),
             jobProvider.overrideWith((_) {
-              notifier = JobNotifier(
-                sdkClient: sdk,
+              jobProviderRead = true;
+              return JobNotifier(
+                sdkClient: _StubJobSdk(),
                 websocket: _SilentWebSocket(),
               );
-              return notifier;
             }),
             queueViewProvider.overrideWith(
-              (ref) => QueueViewController(_QueueSdkClient([])),
+              (ref) => QueueViewController(queueClient),
             ),
           ],
           child: const MaterialApp(home: Scaffold(body: QueueTab())),
         ),
       );
       await tester.pump();
-      expect(notifier.isPollingActive, isTrue);
-      expect(sdk.listJobsCalls, 1);
+      await tester.pump();
+      expect(
+        jobProviderRead,
+        isFalse,
+        reason: 'R2-18: the unread jobProvider poll must not be activated',
+      );
+      final initial = queueClient.listJobsCalls;
+      expect(initial, greaterThanOrEqualTo(1));
+
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pump();
+      expect(queueClient.listJobsCalls, greaterThan(initial));
+      final afterTick = queueClient.listJobsCalls;
 
       await tester.pumpWidget(const SizedBox.shrink());
-      expect(notifier.isPollingActive, isFalse);
-
       await tester.pump(const Duration(seconds: 45));
       expect(
-        sdk.listJobsCalls,
-        1,
-        reason: 'a disposed host must not tick the 15s fallback poll',
+        queueClient.listJobsCalls,
+        afterTick,
+        reason: 'a disposed host must not tick the 15s poll',
       );
     });
 
     testWidgets('hidden Visibility host stays paused; reveal resumes polling', (
       tester,
     ) async {
-      final sdk = _StubJobSdk();
-      late JobNotifier notifier;
+      final queueClient = _QueueSdkClient([]);
+      var jobProviderRead = false;
       final visible = ValueNotifier<bool>(false);
       addTearDown(visible.dispose);
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            sdkClientProvider.overrideWith((_) => sdk),
+            sdkClientProvider.overrideWith((_) => _StubJobSdk()),
             websocketProvider.overrideWith((_) => _SilentWebSocket()),
             jobProvider.overrideWith((_) {
-              notifier = JobNotifier(
-                sdkClient: sdk,
+              jobProviderRead = true;
+              return JobNotifier(
+                sdkClient: _StubJobSdk(),
                 websocket: _SilentWebSocket(),
               );
-              return notifier;
             }),
             queueViewProvider.overrideWith(
-              (ref) => QueueViewController(_QueueSdkClient([])),
+              (ref) => QueueViewController(queueClient),
             ),
           ],
           child: MaterialApp(
@@ -464,26 +514,25 @@ void main() {
       );
       await tester.pump();
       await tester.pump();
-      expect(notifier.isPollingActive, isFalse);
-      final callsWhileHidden = sdk.listJobsCalls;
+      expect(jobProviderRead, isFalse);
+      final callsWhileHidden = queueClient.listJobsCalls;
       expect(callsWhileHidden, 1, reason: 'only the construction load ran');
 
       await tester.pump(const Duration(seconds: 45));
       expect(
-        sdk.listJobsCalls,
+        queueClient.listJobsCalls,
         callsWhileHidden,
-        reason: 'hidden host must not tick the 15s fallback poll',
+        reason: 'hidden host must not tick the 15s poll',
       );
 
       visible.value = true;
       await tester.pump();
       await tester.pump();
-      expect(notifier.isPollingActive, isTrue);
-      expect(sdk.listJobsCalls, greaterThan(callsWhileHidden));
-      final callsOnReveal = sdk.listJobsCalls;
+      expect(queueClient.listJobsCalls, greaterThan(callsWhileHidden));
+      final callsOnReveal = queueClient.listJobsCalls;
 
       await tester.pump(const Duration(seconds: 15));
-      expect(sdk.listJobsCalls, callsOnReveal + 1);
+      expect(queueClient.listJobsCalls, callsOnReveal + 1);
     });
   });
 

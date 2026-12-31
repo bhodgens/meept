@@ -6,6 +6,7 @@ import '../../services/sdk_client.dart';
 import '../../providers/providers.dart';
 import '../../models/api_models.dart' show Task;
 import '../../theme/colors.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import '../tasks/tasks_selection.dart' show activeTaskProvider;
 import 'activity_models.dart';
 
@@ -68,7 +69,7 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
         isLoading: false,
       );
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: surfaceErrorLine(e));
     }
   }
 }

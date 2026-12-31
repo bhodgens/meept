@@ -6,6 +6,7 @@ import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../services/sdk_client.dart';
 import '../../widgets/tool_panel_shell.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'prompt_models.dart';
 
 /// Prompt-editor panel — lists discoverable prompt templates from the
@@ -85,12 +86,14 @@ class _PromptPanelState extends ConsumerState<PromptPanel> {
               'daemon, then retry';
         default:
           if (error.statusCode > 0) {
-            return 'daemon error (http ${error.statusCode}): ${error.message}';
+            return surfaceErrorLine(
+              'daemon error (http ${error.statusCode}): ${error.message}',
+            );
           }
-          return error.message;
+          return surfaceErrorLine(error.message);
       }
     }
-    return error.toString();
+    return surfaceErrorLine(error);
   }
 
   Future<void> _openDetail(PromptSummary summary) async {
@@ -398,7 +401,7 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = surfaceErrorLine(e);
           _isLoading = false;
         });
       }
@@ -433,7 +436,7 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'failed to copy: $e',
+            'failed to copy: ${surfaceErrorLine(e)}',
             style: CyberpunkTypography.bodySmall.copyWith(
               color: CyberpunkColors.redAlert,
               fontFamily: 'SourceCodePro',
@@ -475,7 +478,7 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'failed to delete: $e',
+            'failed to delete: ${surfaceErrorLine(e)}',
             style: CyberpunkTypography.bodySmall.copyWith(
               color: CyberpunkColors.redAlert,
               fontFamily: 'SourceCodePro',
@@ -522,7 +525,7 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'failed to validate: $e',
+            'failed to validate: ${surfaceErrorLine(e)}',
             style: CyberpunkTypography.bodySmall.copyWith(
               color: CyberpunkColors.redAlert,
               fontFamily: 'SourceCodePro',

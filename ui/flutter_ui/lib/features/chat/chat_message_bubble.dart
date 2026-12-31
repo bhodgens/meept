@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../providers/providers.dart';
 import '../../features/tasks/tasks_selection.dart' show activeTaskProvider;
-import '../../dialogs/fork_thread_dialog.dart' show showForkThreadDialog;
+import '../../dialogs/fork_session_dialog.dart' show showForkSessionDialog;
 import '../../providers/status_message_provider.dart' show showStatusMessage;
 import '../../theme/palette_provider.dart';
 import '../../theme/colors.dart';
@@ -292,7 +292,7 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
     // takes 92% of that measure and stays right-aligned; the assistant
     // bubble may use the whole measure because it carries the content.
     // Bubble context menu (fork contract C5, ruling 3a): secondary tap or
-    // long-press opens a one-item menu. `fork thread` is enabled only when
+    // long-press opens a one-item menu. `fork session` is enabled only when
     // the message carries a persisted (int-parseable) backend id; live turn
     // bubbles with synthetic ids show it disabled rather than hidden.
     return GestureDetector(
@@ -446,8 +446,8 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
     );
   }
 
-  /// Open the bubble context menu at [globalPosition] and fork the thread
-  /// when `fork thread` is chosen.
+  /// Open the bubble context menu at [globalPosition] and fork the session
+  /// when `fork session` is chosen.
   Future<void> _showMessageMenu(Offset globalPosition) async {
     final fromMessageId = int.tryParse(message.id);
     var position = RelativeRect.fromLTRB(
@@ -474,14 +474,14 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
       color: palette.surfaceAlt,
       items: [
         PopupMenuItem<String>(
-          value: 'fork-thread',
+          value: 'fork-session',
           enabled: fromMessageId != null,
           height: 32,
-          child: const Text('fork thread'),
+          child: const Text('fork session'),
         ),
       ],
     );
-    if (selected != 'fork-thread' || fromMessageId == null || !mounted) return;
+    if (selected != 'fork-session' || fromMessageId == null || !mounted) return;
     await _forkFromMessage(fromMessageId);
   }
 
@@ -508,7 +508,7 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
       if (active != null && active.id == sessionId) title = active.title;
     }
     if (title.isEmpty) title = 'session';
-    final name = await showForkThreadDialog(
+    final name = await showForkSessionDialog(
       context,
       defaultName: 'fork of $title',
     );

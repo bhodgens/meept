@@ -46,13 +46,61 @@ func (s *Server) writeCollectionError(w http.ResponseWriter, err error) {
 	}
 }
 
+// collectionCaller returns the authenticated user id and whether an
+// authenticated principal is present at all. The boolean distinguishes
+// legacy mode (no identity: unfiltered) from a principal whose UserID is
+// empty, which must NOT widen to "all owners".
+func collectionCaller(r *http.Request) (ownerID string, authenticated bool) {
+	if identity, ok := IdentityFromContext(r.Context()); ok && identity != nil {
+		return identity.UserID, true
+	}
+	return "", false
+}
+
 // collectionOwnerFromContext returns the authenticated user id, or "" in
 // legacy (unauthenticated) mode.
 func collectionOwnerFromContext(r *http.Request) string {
-	if identity, ok := IdentityFromContext(r.Context()); ok && identity != nil {
-		return identity.UserID
+	ownerID, _ := collectionCaller(r)
+	return ownerID
+}
+
+// collectionAccessibleByRequest enforces per-id ownership (G-05). Legacy
+// callers (no identity) keep the unfiltered behavior; an authenticated
+// principal may act on its own collections and on unowned (owner_id "") ones,
+// never on another owner's. R3-04: an authenticated principal with an EMPTY
+// user id owns nothing and may act on nothing (fail closed, consistent with
+// the list handler and the create refusal).
+func collectionAccessibleByRequest(r *http.Request, c *session.Collection) bool {
+	if c == nil {
+		return false
 	}
-	return ""
+	ownerID, authenticated := collectionCaller(r)
+	if !authenticated {
+		return true
+	}
+	if ownerID == "" {
+		return false
+	}
+	if c.OwnerID == "" {
+		return true
+	}
+	return c.OwnerID == ownerID
+}
+
+// loadCollectionForRequest fetches the collection and applies the per-id
+// ownership filter. A cross-owner id answers the same 404 as an unknown id
+// (no existence oracle) and returns ok=false.
+func (s *Server) loadCollectionForRequest(w http.ResponseWriter, r *http.Request, store session.Store, id string) (*session.Collection, bool) {
+	c, err := store.GetCollection(r.Context(), id)
+	if err != nil {
+		s.writeCollectionError(w, err)
+		return nil, false
+	}
+	if !collectionAccessibleByRequest(r, c) {
+		s.writeError(w, http.StatusNotFound, session.ErrCollectionNotFound.Error())
+		return nil, false
+	}
+	return c, true
 }
 
 // handleSessionCollectionList handles GET /api/v1/session-collections.
@@ -61,7 +109,14 @@ func (s *Server) handleSessionCollectionList(w http.ResponseWriter, r *http.Requ
 	if store == nil {
 		return
 	}
-	collections, err := store.ListCollections(r.Context(), collectionOwnerFromContext(r))
+	ownerID, authenticated := collectionCaller(r)
+	if authenticated && ownerID == "" {
+		// An authenticated principal with an empty user id owns nothing; do
+		// not let ListCollections("") fall back to every owner's collections.
+		s.writeJSON(w, http.StatusOK, map[string]any{"collections": []*session.Collection{}})
+		return
+	}
+	collections, err := store.ListCollections(r.Context(), ownerID)
 	if err != nil {
 		s.writeCollectionError(w, err)
 		return
@@ -95,7 +150,16 @@ func (s *Server) handleSessionCollectionCreate(w http.ResponseWriter, r *http.Re
 	// Multi-user: the authenticated identity's user id wins over the body
 	// (same posture as handleSessionCreate). Legacy mode honors the body.
 	ownerID := req.OwnerID
-	if identityOwner := collectionOwnerFromContext(r); identityOwner != "" {
+	if identityOwner, authenticated := collectionCaller(r); authenticated {
+		// R3-04 / fail closed: an authenticated principal with an empty
+		// UserID cannot own a collection. Stamping owner_id "" would mint a
+		// row its own list hides (list treats empty-user as owning nothing)
+		// while every other authenticated caller could read it. Refuse the
+		// create instead of widening an unowned row.
+		if identityOwner == "" {
+			s.writeError(w, http.StatusForbidden, "authenticated identity has no user id")
+			return
+		}
 		ownerID = identityOwner
 	}
 	collection, err := store.CreateCollection(r.Context(), session.CollectionCreateParams{
@@ -124,9 +188,8 @@ func (s *Server) handleSessionCollectionGet(w http.ResponseWriter, r *http.Reque
 		s.writeError(w, http.StatusBadRequest, "collection id is required")
 		return
 	}
-	collection, err := store.GetCollection(r.Context(), id)
-	if err != nil {
-		s.writeCollectionError(w, err)
+	collection, ok := s.loadCollectionForRequest(w, r, store, id)
+	if !ok {
 		return
 	}
 	members, err := store.ListCollectionMembers(r.Context(), id)
@@ -163,6 +226,9 @@ func (s *Server) handleSessionCollectionUpdate(w http.ResponseWriter, r *http.Re
 		s.writeError(w, http.StatusBadRequest, "collection id is required")
 		return
 	}
+	if _, ok := s.loadCollectionForRequest(w, r, store, id); !ok {
+		return
+	}
 	var req struct {
 		Name        *string `json:"name"`
 		Description *string `json:"description"`
@@ -196,6 +262,9 @@ func (s *Server) handleSessionCollectionDelete(w http.ResponseWriter, r *http.Re
 		s.writeError(w, http.StatusBadRequest, "collection id is required")
 		return
 	}
+	if _, ok := s.loadCollectionForRequest(w, r, store, id); !ok {
+		return
+	}
 	if err := store.DeleteCollection(r.Context(), id); err != nil {
 		s.writeCollectionError(w, err)
 		return
@@ -213,6 +282,9 @@ func (s *Server) handleSessionCollectionAddMember(w http.ResponseWriter, r *http
 	id := r.PathValue("id")
 	if id == "" {
 		s.writeError(w, http.StatusBadRequest, "collection id is required")
+		return
+	}
+	if _, ok := s.loadCollectionForRequest(w, r, store, id); !ok {
 		return
 	}
 	var req struct {
@@ -262,6 +334,9 @@ func (s *Server) handleSessionCollectionRemoveMember(w http.ResponseWriter, r *h
 	memberID := r.PathValue("session_id")
 	if memberID == "" {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
+		return
+	}
+	if _, ok := s.loadCollectionForRequest(w, r, store, id); !ok {
 		return
 	}
 	kind := r.URL.Query().Get("kind")

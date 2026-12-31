@@ -2,12 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/gui_section.dart';
-import '../../../models/api_models.dart' show Session;
 import '../../../providers/providers.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
-import '../../overwatch/overwatch_provider.dart'
-    show overwatchAllProjectsViewProvider;
+import 'connection_status.dart' show ReconnectingIndicator;
 import 'project_picker.dart';
 
 /// GUI-C2: frozen top bar height.
@@ -52,11 +50,6 @@ class GuiBrandCell extends StatelessWidget {
   }
 }
 
-/// GUI-C2: the session part of the breadcrumb ellipsises at this many
-/// characters so a long session title can never push the right-hand controls
-/// off the bar.
-const int kBreadcrumbSessionMaxChars = 38;
-
 /// Centre-pane top bar: brand, breadcrumb, search, find, drawer toggle and the
 /// connection chip.
 ///
@@ -67,7 +60,6 @@ class GuiTopBar extends ConsumerWidget {
   const GuiTopBar({
     super.key,
     required this.section,
-    this.session,
     this.breadcrumbLabel,
     this.drawerOpen = true,
     this.onToggleDrawer,
@@ -79,12 +71,9 @@ class GuiTopBar extends ConsumerWidget {
   /// Section the breadcrumb starts from.
   final GuiSection section;
 
-  /// Active session, or null for a bare section breadcrumb.
-  final Session? session;
-
-  /// Overrides the section label (and drops the session suffix) for
-  /// shell-embedded routes that belong to no [GuiSection], such as the tools
-  /// hub, activity, intake and kanban surfaces.
+  /// Overrides the section label for shell-embedded routes that belong to no
+  /// [GuiSection], such as the tools hub, activity, intake and kanban
+  /// surfaces.
   final String? breadcrumbLabel;
 
   /// Drawer toggle state, drawn with `selected:`.
@@ -189,6 +178,10 @@ class GuiTopBar extends ConsumerWidget {
             connecting: connecting,
             onTap: onConnectionTap,
           ),
+          // Rate-limit absorb: mounted beside the live top-bar chip so the
+          // retry state is visible in the shell (renders nothing when idle).
+          // ignore: prefer_const_constructors (reads CyberpunkColors; const would freeze the palette)
+          ReconnectingIndicator(),
         ],
       ),
     );
@@ -202,9 +195,9 @@ class GuiTopBar extends ConsumerWidget {
   }
 }
 
-/// Single `global` scope toggle beside the project picker.
+/// Single `all projects` scope toggle beside the project picker.
 ///
-/// Lit = `global` (all projects across every surface); unlit = `project`.
+/// Lit = `all projects` across every surface; unlit = `project`.
 /// Clicking the project name selector also de-toggles global. The button is a
 /// 44px tall hit target; the lit state paints primary.
 class _ProjectScopeToggle extends ConsumerWidget {
@@ -227,11 +220,9 @@ class _ProjectScopeToggle extends ConsumerWidget {
             borderRadius: BorderRadius.circular(4),
             onTap: () {
               // Single toggle: lit = global (all projects), off = project.
-              final next = active ? ProjectScope.project : ProjectScope.global;
-              ref.read(projectScopeProvider.notifier).state = next;
-              // Keep overwatch's ALL bucket coherent with the app-wide scope.
-              ref.read(overwatchAllProjectsViewProvider.notifier).state =
-                  next == ProjectScope.global;
+              ref.read(projectScopeProvider.notifier).state = active
+                  ? ProjectScope.project
+                  : ProjectScope.global;
             },
             child: Container(
               height: 44,
@@ -262,7 +253,7 @@ class _ProjectScopeToggle extends ConsumerWidget {
 
     return Row(
       mainAxisSize: MainAxisSize.min,
-      children: [side('project-scope-global', 'global')],
+      children: [side('project-scope-global', 'all projects')],
     );
   }
 }

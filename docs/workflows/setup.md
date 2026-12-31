@@ -111,7 +111,7 @@ from the process environment at call time); hermetic tests inject fakes.
   "instance_id": "inst-...",   // pkg/id.Generate()
   "role": "local",             // local | server | client
   "exposure": "loopback",      // loopback | lan
-  "cloud": { "join": false, "url": "" },
+  "cloud": { "join": false },   // url is omitempty (absent when empty)
   "completed": ["config"],
   "updated_at": "2026-12-30T00:00:00Z"
 }
@@ -126,10 +126,10 @@ This package ships the engine core (types, `Env`/`RealEnv`, state,
 `Detect`, `BuildPlan`, `Apply`, `Verify`, and the built-in `Catalog()`), the
 provisioning steps (`InstallRuntime`, `PullModel`, `InstallService`, the
 service hooks, and the live `Probe`), the `/api/v1/setup/*` HTTP API (below),
-the `meept setup` CLI (`cmd/meept/setup.go`, below), and the interactive
-wizard (`docs/workflows/wizard.md`). The Flutter setup screen driven by the
-same API is coming with the GUI leaf; until then GUI users run `meept setup`
-in a terminal and the existing settings editors keep working.
+the `meept setup` CLI (`cmd/meept/setup.go`, below), the interactive wizard
+(`docs/workflows/wizard.md`), and the Flutter setup screen (settings section
+`setup`, `ui/flutter_ui/lib/features/settings/setup_section.dart`) driven by
+the same API.
 
 ## HTTP authorization planes (C5)
 
@@ -177,8 +177,8 @@ constructed over `setup.RealEnv`) backs the handlers in
 
 Response shapes (`internal/setup/response.go`):
 
-- `StatusResponse`: `{version, instance_id, role, exposure, complete,
-  daemon_running, checks[], service}`. `complete` is true when the state file
+- `StatusResponse`: `{version, instance_id, role, exposure, cloud: {join, url (omitempty)},
+  complete, daemon_running, checks[], service}`. `complete` is true when the state file
   has a non-zero `updated_at` AND `Verify` has no failing non-warn check
   (warn-only checks such as missing runtime/service/credential do not block
   it). The verify pass inside status is capped at 10s; `daemon_running`
@@ -404,9 +404,8 @@ from the process env var and stores it in the credential store
 so the secret stays out of argv and is never echoed; an unset var leaves the
 engine's credential step to report it. Confirm-flagged provisioning steps
 require `--yes` in non-interactive mode. With a terminal and no
-`--non-interactive`/`--json` the command prints wizard guidance naming
-`hosted.meept.dev` until the interactive wizard leaf lands; piped stdin runs
-the non-interactive path.
+`--non-interactive`/`--json` the command runs the interactive wizard
+(`docs/workflows/wizard.md`); piped stdin runs the non-interactive path.
 
 `--json` prints one object:
 
@@ -417,6 +416,11 @@ the non-interactive path.
  "verify": {"checks": [...], "model_probe": {...}}, "state": {"version": 1, "role": "local", ...}}
 ```
 
-`ok` is `applyResult.ok && setupVerifyOK(verify)` (the same rule as the status
-`complete` flag: no failing non-warn check). Secret changes only ever carry
+`ok` for `apply` is `applyResult.ok && setupVerifyOK(verify)` (verify has no
+failing non-warn check). For the `status` section `ok` is
+`(state.complete || state.updated_at non-zero) && setupVerifyOK(verify)` —
+`state.complete` carries the server's completeness answer for the API runner
+(`--transport http`, whose state has zero `updated_at`) and `updated_at
+non-zero` the locally applied marker; a fresh unapplied install reports
+`ok: false`. Secret changes only ever carry
 `new: "***"`; the credential value never appears in stdout or stderr.

@@ -883,6 +883,13 @@ void main() {
               scheme: 'http',
             ),
           ),
+          // These tests pin the redirect/routing contract, not plan loading.
+          // B-02's PlanNotifier auto-seeds plans when constructed with a
+          // websocket; build it without one here so no plans HTTP starts
+          // inside the fake-async zone.
+          planProvider.overrideWith(
+            (ref) => PlanNotifier(sdkClient: ref.watch(sdkClientProvider)),
+          ),
           kanbanSidecarDioProvider.overrideWithValue(
             Dio(BaseOptions(baseUrl: 'http://127.0.0.1:${stub.port}')),
           ),

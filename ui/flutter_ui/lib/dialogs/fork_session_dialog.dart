@@ -1,4 +1,4 @@
-/// Shared fork-thread dialog.
+/// Shared fork-session dialog.
 ///
 /// Returns the trimmed fork name, or null when the user cancels. An empty
 /// submit keeps the dialog open with an inline error, mirroring the rename
@@ -9,31 +9,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../theme/palette_provider.dart';
 
-/// Show the fork-thread dialog, prefilled with [defaultName]
+/// Show the fork-session dialog, prefilled with [defaultName]
 /// (`fork of <session title>`). Resolves to the trimmed name, or null on
 /// cancel / dismiss.
-Future<String?> showForkThreadDialog(
+Future<String?> showForkSessionDialog(
   BuildContext context, {
   required String defaultName,
 }) {
   return showDialog<String>(
     context: context,
-    builder: (_) => ForkThreadDialog(defaultName: defaultName),
+    builder: (_) => ForkSessionDialog(defaultName: defaultName),
   );
 }
 
 /// Fork dialog: owns its TextEditingController so the controller's lifetime
 /// matches the dialog widget's (same reason as [RenameSessionDialog]).
-class ForkThreadDialog extends ConsumerStatefulWidget {
+class ForkSessionDialog extends ConsumerStatefulWidget {
   final String defaultName;
 
-  const ForkThreadDialog({super.key, required this.defaultName});
+  const ForkSessionDialog({super.key, required this.defaultName});
 
   @override
-  ConsumerState<ForkThreadDialog> createState() => _ForkThreadDialogState();
+  ConsumerState<ForkSessionDialog> createState() => _ForkSessionDialogState();
 }
 
-class _ForkThreadDialogState extends ConsumerState<ForkThreadDialog> {
+class _ForkSessionDialogState extends ConsumerState<ForkSessionDialog> {
   late final TextEditingController _controller;
 
   /// Inline error shown when the user submits an empty name.
@@ -67,7 +67,7 @@ class _ForkThreadDialogState extends ConsumerState<ForkThreadDialog> {
     final palette = ref.watch(paletteProvider);
     return AlertDialog(
       backgroundColor: palette.surfaceAlt,
-      title: Text('fork thread', style: TextStyle(color: palette.primary)),
+      title: Text('fork session', style: TextStyle(color: palette.primary)),
       content: TextField(
         controller: _controller,
         autofocus: true,

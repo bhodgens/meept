@@ -292,6 +292,66 @@ void main() {
       expect(find.text('high'), findsOneWidget);
     });
 
+    testWidgets('dead letter state word fits its column without ellipsis '
+        '(C-08/R2-20)', (tester) async {
+      final sdk = _DetailSdk([_job(id: 'job-dead', state: 'dead')]);
+      await _pumpSurface(tester, sdk);
+
+      final stateFinder = find.byKey(
+        const ValueKey('queue-row-state-job-dead'),
+      );
+      final stateText = tester.widget<Text>(stateFinder);
+      expect(stateText.data, 'dead letter');
+      expect(stateText.maxLines, 1);
+      expect(stateText.overflow, TextOverflow.ellipsis);
+      // C-08/R2-20: the label must fit the widened 82px column at the real
+      // 11px monospace font. (A TextPainter measurement is useless here:
+      // flutter_test renders with the Ahem test font where every glyph is a
+      // full em wide, so 11 chars measure 121px regardless of the real font.)
+      expect(stateText.style?.fontSize, 11);
+      expect(tester.getSize(stateFinder).width, greaterThanOrEqualTo(82));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the attempts timeline does not repeat an attempt number '
+        '(C-16)', (tester) async {
+      final job = QueueJobView.fromJson(_job(id: 'job-fresh'));
+      final sdk = _DetailSdk([_job(id: 'job-fresh')]);
+      await _pumpDetail(tester, sdk, job);
+
+      expect(find.text('attempts'), findsOneWidget);
+      // The clock rows are labelled without the duplicate `#1` index.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('queue-detail')),
+          matching: find.textContaining('#'),
+        ),
+        findsNothing,
+      );
+      expect(find.text('created'), findsOneWidget);
+      expect(find.text('last update · pending'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('queue-detail-attempt-0')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('queue-detail-attempt-1')),
+        findsOneWidget,
+      );
+      // R2-11: the dead 52px attempt-number gutter is gone.
+      final attemptRow = find.byKey(const ValueKey('queue-detail-attempt-0'));
+      expect(
+        find.descendant(
+          of: attemptRow,
+          matching: find.byWidgetPredicate(
+            (w) => w is SizedBox && w.width == 52,
+          ),
+        ),
+        findsNothing,
+        reason: 'attempt rows must not reserve a blank 52px column',
+      );
+    });
+
     testWidgets('the state word rides beside the badge colour', (tester) async {
       final job = QueueJobView.fromJson(
         _job(id: 'job-dead', state: 'dead', error: 'retried 3 times'),

@@ -6,6 +6,7 @@ import '../../../providers/providers.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
 import '../../../widgets/loading.dart' show LoadingNote;
+import '../surface_kit.dart' show surfaceErrorLine;
 
 /// Row handle for one branch: `drawer-branch-row:<name>`.
 Key branchRowKey(String name) => ValueKey('drawer-branch-row:$name');
@@ -115,7 +116,7 @@ class DrawerBranchesTabBody extends ConsumerWidget {
           LoadingNote('loading branches')
         else if (branches.hasError)
           Text(
-            'branches unavailable: ${_oneLine('${branches.error}')}',
+            'branches unavailable: ${surfaceErrorLine(branches.error!)}',
             key: const ValueKey('drawer-branches-error'),
             style: _note(palette.error),
           )
@@ -136,13 +137,22 @@ class DrawerBranchesTabBody extends ConsumerWidget {
     );
   }
 
-  /// The project's display name when the app-wide project context already
-  /// names it (the drawer's own scope), else the real project id. No extra
-  /// request: [scopedProjectProvider] is the picker's already-loaded value.
+  /// The project's display name: the app-wide project context when it names
+  /// this id, else the already-loaded project catalog, else the real id.
+  /// B-15 (2026-12-31): a plan whose project differs from the active project
+  /// used to render the raw id here; the catalog lookup resolves the name.
   static String _projectName(WidgetRef ref, String projectId) {
     final scoped = ref.watch(scopedProjectProvider);
     if (scoped != null && scoped.id == projectId && scoped.name.isNotEmpty) {
       return scoped.name;
+    }
+    final known = ref.watch(projectsListProvider).valueOrNull;
+    if (known != null) {
+      for (final project in known) {
+        if (project.id == projectId && project.name.isNotEmpty) {
+          return project.name;
+        }
+      }
     }
     return projectId;
   }
@@ -155,18 +165,6 @@ class DrawerBranchesTabBody extends ConsumerWidget {
   static String? _cleanBranch(String? raw) {
     final value = (raw ?? '').trim();
     return value.isEmpty ? null : value;
-  }
-
-  /// One-line error: Dio's essays wrap the useful first line.
-  static String _oneLine(String raw) {
-    var s = raw.trim();
-    final newline = s.indexOf('\n');
-    if (newline > 0) s = s.substring(0, newline).trim();
-    if (s.startsWith('SdkApiException: ')) {
-      s = s.substring('SdkApiException: '.length);
-    }
-    if (s.length > 140) s = '${s.substring(0, 137)}…';
-    return s;
   }
 }
 
@@ -424,7 +422,7 @@ class _BranchRow extends ConsumerWidget {
     try {
       await client.checkoutBranch(projectId, branch.name);
     } catch (e) {
-      failure = DrawerBranchesTabBody._oneLine('$e');
+      failure = surfaceErrorLine(e);
     }
     if (!context.mounted) return;
     // The checkout (or its failure) changed what the daemon reports either

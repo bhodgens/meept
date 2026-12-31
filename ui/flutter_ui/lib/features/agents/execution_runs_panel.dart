@@ -5,6 +5,7 @@ import '../../models/ws_events.dart';
 import '../../providers/execution_runs_provider.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 
 /// Executions panel (issue #160 follow-up).
 ///
@@ -87,7 +88,7 @@ class ExecutionRunsPanel extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                state.error!,
+                surfaceErrorLine(state.error!),
                 style: TextStyle(color: CyberpunkColors.redAlert, fontSize: 10),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -163,7 +164,7 @@ class _RunRow extends StatelessWidget {
           '$label\n'
           'trigger: ${run.triggerRef.isEmpty ? 'unknown' : run.triggerRef}\n'
           '${run.status} - ${run.tokensUsed} tokens - ${run.durationMs} ms'
-          '${run.error.isEmpty ? '' : '\nerror: ${run.error}'}',
+          '${run.error.isEmpty ? '' : '\nerror: ${surfaceErrorLine(run.error)}'}',
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(

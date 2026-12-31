@@ -130,6 +130,7 @@ func (s *SetupService) Status(ctx context.Context) (*setup.StatusResponse, error
 		InstanceID:    st.InstanceID,
 		Role:          role,
 		Exposure:      exposure,
+		Cloud:         st.Cloud,
 		Complete:      complete,
 		DaemonRunning: service.Running,
 		Checks:        checks,

@@ -284,7 +284,7 @@ void main() {
       expect(provider, contains("'system notification'"));
       expect(
         read('lib/features/automations/automations_list.dart'),
-        contains('no automations yet - create one via the scheduler'),
+        contains('no automations yet - use + new automation'),
       );
       expect(
         read('lib/features/chat/chat_input.dart'),

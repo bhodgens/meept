@@ -320,7 +320,7 @@ void main() {
       tester
           .widget<Text>(find.byKey(const ValueKey('agents-project-context')))
           .data,
-      'context: global · all projects',
+      'context: all projects',
     );
 
     h.container.read(projectScopeProvider.notifier).state =
@@ -330,7 +330,7 @@ void main() {
       tester
           .widget<Text>(find.byKey(const ValueKey('agents-project-context')))
           .data,
-      isNot('context: global · all projects'),
+      isNot('context: all projects'),
     );
   });
 

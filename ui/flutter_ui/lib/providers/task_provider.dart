@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../features/home/surface_kit.dart' show surfaceErrorLine;
 import '../models/api_models.dart';
 import '../services/sdk_client.dart';
 import 'providers.dart';
@@ -50,7 +51,7 @@ class TaskNotifier extends StateNotifier<TaskState> {
           .toList(growable: false);
       state = state.copyWith(tasks: tasks, isLoading: false);
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: surfaceErrorLine(e));
     }
   }
 
@@ -66,7 +67,7 @@ class TaskNotifier extends StateNotifier<TaskState> {
       state = state.copyWith(tasks: [...state.tasks, task], isLoading: false);
       return task;
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: surfaceErrorLine(e));
       return null;
     }
   }
@@ -80,7 +81,7 @@ class TaskNotifier extends StateNotifier<TaskState> {
       await loadTasks();
       return true;
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: surfaceErrorLine(e));
       return false;
     }
   }
@@ -93,7 +94,7 @@ class TaskNotifier extends StateNotifier<TaskState> {
       await loadTasks();
       return true;
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: surfaceErrorLine(e));
       return false;
     }
   }
@@ -115,7 +116,7 @@ class TaskNotifier extends StateNotifier<TaskState> {
       await loadTasks();
       return true;
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: surfaceErrorLine(e));
       return false;
     }
   }
@@ -128,7 +129,7 @@ class TaskNotifier extends StateNotifier<TaskState> {
       await loadTasks();
       return true;
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: surfaceErrorLine(e));
       return false;
     }
   }

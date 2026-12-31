@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/providers.dart';
 import '../../theme/colors.dart';
 import '../../widgets/error_banner.dart' show ErrorText;
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'activity_models.dart';
 
 /// Drift panel - shows per-employee drift scores
@@ -39,7 +40,7 @@ class _ActivityDriftPanelState extends ConsumerState<ActivityDriftPanel> {
       debugPrint('activity overview fetch failed: $e');
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = surfaceErrorLine(e);
       });
     }
   }

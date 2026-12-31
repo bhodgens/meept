@@ -185,6 +185,25 @@ func pickerRow(text string) string {
 	return fmt.Sprintf("│  %-39s│\n", text)
 }
 
+// pickerCurrentRow renders the "current: <name>" row inside the box's
+// 39-column text budget. D-16: variant names are validated up to 32 chars,
+// so "current: " (9) + a 31-32-char user variant overflowed the fixed box
+// and pushed the right border out. Longer names are ellipsized (ASCII "..."
+// keeps byte-width == display-width, which %-39s needs).
+func pickerCurrentRow(current string) string {
+	const prefix = "current: "
+	const textCols = 39
+	text := prefix + current
+	if len(text) > textCols {
+		keep := textCols - len(prefix) - 3
+		if keep < 1 {
+			keep = 1
+		}
+		text = prefix + current[:keep] + "..."
+	}
+	return pickerRow(text)
+}
+
 // View renders the picker. All UI text is lowercase (repo rule).
 func (m *ThemePickerModal) View() tea.View {
 	var b strings.Builder
@@ -192,7 +211,7 @@ func (m *ThemePickerModal) View() tea.View {
 	// Box interior is exactly 41 columns between the │ borders.
 	b.WriteString(pickerRow("theme picker"))
 	if m.current != "" {
-		b.WriteString(pickerRow("current: " + m.current))
+		b.WriteString(pickerCurrentRow(m.current))
 	} else {
 		b.WriteString("│                                         │\n")
 	}

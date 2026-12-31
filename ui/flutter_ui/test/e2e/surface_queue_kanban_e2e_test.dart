@@ -39,6 +39,7 @@ import 'package:meept_ui/features/kanban/kanban_service.dart';
 import 'package:meept_ui/features/kanban/kanban_tab.dart';
 import 'package:meept_ui/features/queue/queue_tab.dart';
 import 'package:meept_ui/features/search/search_panel.dart';
+import 'package:meept_ui/models/api_models.dart' show Project;
 import 'package:meept_ui/providers/plans_surface_providers.dart';
 import 'package:meept_ui/providers/providers.dart'
     show
@@ -2007,24 +2008,20 @@ void main() {
         greaterThanOrEqualTo(1),
         reason: 'the bridge mints a board-only token through the daemon',
       );
-      // The PROJECT selector offers the real catalog (nothing is scoped yet).
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('surface-scope-value')))
-            .data,
-        'all projects',
-      );
+      // The board carries no per-surface project selector (B-17): it follows
+      // the app-wide top-bar picker only, so nothing is scoped yet.
+      expect(find.byKey(const ValueKey('surface-scope')), findsNothing);
       expect(find.textContaining('kanban error'), findsNothing);
       expect(find.text('sidecar not running'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
     surfaceTest(
-      'the project selector scopes the board to one project over real HTTP',
+      'the board follows the app-wide top-bar project, never a local override',
       (tester) async {
         _scriptBoard(stub);
 
-        await pumpBoard(tester);
+        final harness = await pumpBoard(tester);
         await _settle(
           tester,
           () => find.text('tune the ignition').evaluate().isNotEmpty,
@@ -2032,32 +2029,28 @@ void main() {
         );
         expect(find.text('wire the harness'), findsOneWidget);
         expect(find.text('ship it'), findsOneWidget);
-
-        // Scope to alpha: the surface must read the plans catalog (the ONLY
-        // real card->project edge) and filter client-side.
-        await tester.tap(find.byKey(const ValueKey('surface-scope')));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('surface-scope-option-p-alpha')),
+        expect(
+          find.byKey(const ValueKey('surface-scope')),
+          findsNothing,
+          reason: 'B-17: no per-surface project override selector',
         );
+
+        // The app-wide top-bar project is the ONLY scope control: narrowing it
+        // reads the plans catalog (the only real card->project edge) and
+        // filters client-side.
+        harness.container.read(activeProjectProvider.notifier).state =
+            const Project(id: 'p-alpha', name: 'alpha project');
         await _settle(
           tester,
           () =>
               find.text('wire the harness').evaluate().isEmpty &&
               find.text('tune the ignition').evaluate().isNotEmpty,
-          reason: 'the board to narrow to alpha project',
+          reason: 'the board to narrow to the app-wide alpha project',
         );
-
         expect(
           stub.count('/api/v1/plans'),
           greaterThanOrEqualTo(1),
           reason: 'attribution comes from the plans catalog, not a guess',
-        );
-        expect(
-          tester
-              .widget<Text>(find.byKey(const ValueKey('surface-scope-value')))
-              .data,
-          'alpha project',
         );
         // The beta card is another project's; the plan-less card cannot be
         // attributed at all — both are hidden and BOTH are counted in words.
@@ -2074,12 +2067,8 @@ void main() {
         expect(note, contains('1 in other project'));
         expect(note, contains('1 unattributed'));
 
-        // ... and `all projects` restores the whole board.
-        await tester.tap(find.byKey(const ValueKey('surface-scope')));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('surface-scope-option-all')),
-        );
+        // ... and clearing the app-wide project restores the whole board.
+        harness.container.read(activeProjectProvider.notifier).state = null;
         await _settle(
           tester,
           () => find.text('wire the harness').evaluate().isNotEmpty,
@@ -2278,12 +2267,15 @@ void main() {
       await pumpBoard(tester);
       await _settle(
         tester,
-        () => find.textContaining('no boards found').evaluate().isNotEmpty,
+        () => find.text('no boards yet').evaluate().isNotEmpty,
         reason: 'the no-boards empty state',
       );
 
-      expect(find.text('kanban error: no boards found'), findsOneWidget);
-      expect(find.text('retry'), findsOneWidget);
+      // C-19: an empty collection is an empty state, not a failure.
+      expect(find.byKey(const ValueKey('surface-empty')), findsOneWidget);
+      expect(find.text('no boards yet'), findsOneWidget);
+      expect(find.textContaining('kanban error'), findsNothing);
+      expect(find.text('retry'), findsNothing);
       expect(find.text('no columns yet'), findsNothing);
       expect(tester.takeException(), isNull);
     });

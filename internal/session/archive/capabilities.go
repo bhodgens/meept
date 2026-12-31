@@ -20,9 +20,28 @@ package archive
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"github.com/bhodgens/meept/internal/session"
 )
+
+// sessionLeaseCapability mirrors the structural durable-lease capability
+// production probes on the session store: internal/agent's sessionLeaseStore
+// (internal/agent/handler.go) and internal/services' sessionLeaseStore
+// (internal/services/session_service.go). Kept here so deleting a forward
+// breaks the build instead of silently disarming turn leases.
+type sessionLeaseCapability interface {
+	AcquireLease(ctx context.Context, sessionID, kind, holder string, ttl time.Duration) (session.ReleaseFunc, error)
+	LeaseHeldBy(ctx context.Context, sessionID, kind string) (holder string, expiresAt time.Time, ok bool, err error)
+	RenewLease(ctx context.Context, sessionID, kind, holder string, ttl time.Duration) error
+}
+
+// compactionLeaseCapability mirrors internal/agent's compactionLeaseStore
+// (internal/agent/handler.go), the progressive-compaction lock probe.
+type compactionLeaseCapability interface {
+	AcquireCompactionLease(ctx context.Context, sessionID, holder string, ttl time.Duration) (session.ReleaseFunc, error)
+}
 
 // Compile-time assertions: the facade's capability surface. Each entry names
 // the production probe(s) that depend on it.
@@ -81,6 +100,14 @@ var (
 	// (internal/session/session.go, handleList) to union hot + archive
 	// metadata.
 	_ session.ArchiveSessionLister = (*ArchivedStore)(nil)
+
+	// Durable turn/compaction leases (G-03) — probed by the agent chat path
+	// (internal/agent/handler.go, sessionLeaseStore + compactionLeaseStore)
+	// and the compaction lock (internal/services/session_service.go). Without
+	// these forwards the facade hides the capability and every lease fix is
+	// dormant on the production default store.
+	_ sessionLeaseCapability    = (*ArchivedStore)(nil)
+	_ compactionLeaseCapability = (*ArchivedStore)(nil)
 )
 
 // Capabilities production code probes for that this facade deliberately does
@@ -95,13 +122,6 @@ var (
 //     GetForViewer carry NO archive fan-out: an owner's archived sessions would
 //     become invisible on the scoped path while Get() still sees them. That is
 //     a behavior change in the auth surface, outside the C-01/C-02 class.
-//
-//   - the durable-lease capability (internal/agent/handler.go:85
-//     sessionLeaseStore, internal/services/session_service.go:53). The facade
-//     never forwarded it, so turn leases (C-G2) and the compaction lock are
-//     dormant while aging is on. Forwarding it ARMS a concurrency control that
-//     is currently inactive in production — a runtime behavior change that
-//     needs its own review, not a drive-by capability addition.
 //
 //   - the row-ensure capability (internal/agent/handler.go:239
 //     sessionRowEnsurer, probed on the message saver, which the daemon wires to
@@ -175,4 +195,68 @@ func (s *ArchivedStore) UpdateSessionGitContext(ctx context.Context, sessionID s
 		return err
 	}
 	return s.hot.UpdateSessionGitContext(ctx, sessionID, dc)
+}
+
+// prepareLeaseAccess resolves the archive guard for the lease capabilities
+// (R3-03 / G-03). With AutoThaw on, an archive-resident id is THAWED into hot
+// first — the same policy prepareMessageRead applies to message reads — so
+// the first turn/resume on an archived session acquires a real lease on the
+// thawed row instead of warning and running unleased. With AutoThaw off (or
+// when the thaw fails) archived ids stay refused with ErrArchivedReadOnly, so
+// no lock row is ever created for a dead snapshot.
+func (s *ArchivedStore) prepareLeaseAccess(ctx context.Context, sessionID string) error {
+	if !s.archivedReadOnly(sessionID) {
+		return nil
+	}
+	if !s.opts.AutoThaw {
+		return fmt.Errorf("%w: %s", ErrArchivedReadOnly, sessionID)
+	}
+	if err := s.Thaw(ctx, sessionID); err != nil {
+		return fmt.Errorf("archive: auto-thaw %s: %w", sessionID, err)
+	}
+	if s.archivedReadOnly(sessionID) {
+		return fmt.Errorf("%w: %s", ErrArchivedReadOnly, sessionID)
+	}
+	return nil
+}
+
+// AcquireLease implements the durable-lease capability (G-03): turn leases
+// (C-G2) and the compaction lock must see the same store through the facade
+// as through the hot store. An archive-resident id is refused with
+// ErrArchivedReadOnly when AutoThaw is off; with AutoThaw on (the default) it
+// is thawed first and the lease lands on the hot row (R3-03).
+func (s *ArchivedStore) AcquireLease(ctx context.Context, sessionID, kind, holder string, ttl time.Duration) (session.ReleaseFunc, error) {
+	if err := s.prepareLeaseAccess(ctx, sessionID); err != nil {
+		return nil, err
+	}
+	return s.hot.AcquireLease(ctx, sessionID, kind, holder, ttl)
+}
+
+// LeaseHeldBy implements the durable-lease capability (G-03). Archive-resident
+// ids follow the same AutoThaw policy as AcquireLease (R3-03): thaw on access
+// when enabled, refuse with ErrArchivedReadOnly when disabled.
+func (s *ArchivedStore) LeaseHeldBy(ctx context.Context, sessionID, kind string) (string, time.Time, bool, error) {
+	if err := s.prepareLeaseAccess(ctx, sessionID); err != nil {
+		return "", time.Time{}, false, err
+	}
+	return s.hot.LeaseHeldBy(ctx, sessionID, kind)
+}
+
+// RenewLease implements the durable-lease capability (G-03): the turn
+// heartbeat renews through the facade. AutoThaw policy as AcquireLease.
+func (s *ArchivedStore) RenewLease(ctx context.Context, sessionID, kind, holder string, ttl time.Duration) error {
+	if err := s.prepareLeaseAccess(ctx, sessionID); err != nil {
+		return err
+	}
+	return s.hot.RenewLease(ctx, sessionID, kind, holder, ttl)
+}
+
+// AcquireCompactionLease implements the compaction-lock capability (G-03):
+// progressive compaction and out-of-band session compaction acquire the
+// cross-kind lock through the facade. AutoThaw policy as AcquireLease.
+func (s *ArchivedStore) AcquireCompactionLease(ctx context.Context, sessionID, holder string, ttl time.Duration) (session.ReleaseFunc, error) {
+	if err := s.prepareLeaseAccess(ctx, sessionID); err != nil {
+		return nil, err
+	}
+	return s.hot.AcquireCompactionLease(ctx, sessionID, holder, ttl)
 }

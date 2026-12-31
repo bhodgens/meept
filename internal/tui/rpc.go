@@ -263,7 +263,11 @@ func (c *RPCClient) callOnce(method string, params any) (json.RawMessage, error)
 	}
 
 	if resp.Error != nil {
-		return nil, fmt.Errorf("[%d] %s", resp.Error.Code, resp.Error.Message)
+		// E-16: the numeric JSON-RPC code is for logs/diagnostics, never
+		// user-facing copy. The GUI/HTTP surfaces show the plain daemon
+		// message, so the TUI error string carries the message alone.
+		slog.Debug("rpc error response", "method", method, "code", resp.Error.Code, "message", resp.Error.Message)
+		return nil, fmt.Errorf("%s", resp.Error.Message)
 	}
 
 	return resp.Result, nil

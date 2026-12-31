@@ -168,13 +168,22 @@ void main() {
     await press(tester, LogicalKeyboardKey.keyC);
     expect(pathOf(router), '/');
 
-    // 'p' projects -> the branches/projects panel.
+    // 'p' projects -> opens the top-bar project picker (the projects surface;
+    // /tools/branches now redirects to the plan-scoped drawer branches tab).
     await press(tester, LogicalKeyboardKey.keyP);
+    await tester.pumpAndSettle();
     expect(
       pathOf(router),
-      '/tools/branches',
-      reason: "'p' is projects on both surfaces",
+      '/',
+      reason: "'p' opens the project picker in place, not the branches drawer",
     );
+    expect(
+      find.byKey(const ValueKey('project-picker-search')),
+      findsOneWidget,
+      reason: "'p' must open the projects management surface",
+    );
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
     router.go('/');
     await tester.pump();
 

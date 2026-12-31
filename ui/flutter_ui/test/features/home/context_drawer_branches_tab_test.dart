@@ -5,7 +5,8 @@ import 'package:meept_ui/features/home/widgets/context_drawer.dart';
 import 'package:meept_ui/features/home/widgets/drawer_branches_tab.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/services/sdk_client.dart' show SdkApiClient;
+import 'package:meept_ui/services/sdk_client.dart'
+    show SdkApiClient, SdkApiException;
 
 import '../../support/hermetic_sdk_client.dart';
 
@@ -400,9 +401,11 @@ void main() {
     tester,
   ) async {
     final client = _BranchClient(
-      error: StateError(
-        'git branch: not a git repository\n'
-        'and a second line that must never reach the pane',
+      error: SdkApiException(
+        message:
+            'git branch: not a git repository\n'
+            'and a second line that must never reach the pane',
+        statusCode: 500,
       ),
     );
     await _pump(
@@ -416,6 +419,11 @@ void main() {
         .widget<Text>(find.byKey(const ValueKey('drawer-branches-error')))
         .data!;
     expect(text, startsWith('branches unavailable: '));
+    // C-11: the error line goes through the kit's surfaceErrorLine — the
+    // SdkApiException prefix and HTTP suffix are stripped, first line only.
+    expect(text, 'branches unavailable: git branch: not a git repository');
+    expect(text.contains('SdkApiException'), isFalse);
+    expect(text.contains('HTTP'), isFalse);
     expect(text.contains('\n'), isFalse);
     expect(text.contains('second line'), isFalse);
   });

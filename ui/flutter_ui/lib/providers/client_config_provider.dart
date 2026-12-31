@@ -6,6 +6,7 @@ import '../core/client_config_parse.dart';
 import '../services/sdk_client.dart';
 import '../services/storage_service.dart';
 import '../theme/palette_provider.dart';
+import '../theme/user_tokens.dart' show mergedTokensData;
 import 'providers.dart';
 
 /// Builds a nested RFC 7396 merge-patch fragment from a dotted client key:
@@ -141,7 +142,16 @@ class ClientConfigNotifier extends StateNotifier<ClientConfigState> {
     try {
       final raw = await _client.getClientConfig();
       if (!mounted) return;
-      state = ClientConfigState(config: parseClientConfig(raw));
+      final parsed = parseClientConfig(raw);
+      state = ClientConfigState(config: parsed);
+      // D-02: a theme selected from the TUI/CLI (`meept config set
+      // rendering.ui_theme …`) or another client must reach the live palette,
+      // not just the settings dropdown. Sync it on every successful load (and
+      // leave local storage untouched when the key is absent/empty).
+      final theme = readDottedClientValue(parsed, 'rendering.ui_theme');
+      if (theme is String && theme.isNotEmpty) {
+        _syncLiveProviders('rendering.ui_theme', theme);
+      }
     } catch (e) {
       if (!mounted) return;
       state = ClientConfigState(
@@ -249,13 +259,20 @@ class ClientConfigNotifier extends StateNotifier<ClientConfigState> {
             .setUseDeviceTimeForQuota(value == 'local');
       case 'rendering.ui_theme':
         final name = value is String && value.isNotEmpty ? value : 'meept';
+        // R2-06: an unknown variant (a user variant not yet merged on web, a
+        // failed /api/v1/themes, or an unparseable local theme.json5) resolves
+        // to the house fallback; never persist that fallback over the stored
+        // preference — only persist when the name actually resolves.
+        final resolves = mergedTokensData.containsKey(name);
         // One write: the observable static layer AND the provider the theme
         // watches, so no element can be left on the previous variant.
         final palette = activatePaletteName(
           name,
           setThemeName: (n) => _ref.read(themeNameProvider.notifier).state = n,
         );
-        unawaited(StorageService.instance.setUiTheme(palette.name));
+        if (resolves) {
+          unawaited(StorageService.instance.setUiTheme(palette.name));
+        }
       case 'chat.verbosity':
         final level = switch (value) {
           'quiet' => VerbosityLevel.quiet,

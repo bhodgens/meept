@@ -946,7 +946,15 @@ func (m *SessionsModel) View() string {
 		MaxWidth(m.width)
 
 	b.WriteString("\n")
-	b.WriteString(hintStyle.Render("n: new | d: archive | D: delete | t: trace | i: details | r: refresh | o: origin filter | g: group | enter: chat | up/down: navigate | left/right: collapse/expand | f: search | ?: help"))
+	// E-08: the lane toggle key is config-overridable
+	// (keybindings.sessions.lane), so the hint reads it from the model
+	// instead of hardcoding "c", and the sessions lane mentions it at all
+	// (the collections lane is otherwise undiscoverable outside ? help).
+	laneKey := m.laneKey
+	if laneKey == "" {
+		laneKey = defaultSessionsLaneKey
+	}
+	b.WriteString(hintStyle.Render(fmt.Sprintf("n: new | d: archive | D: delete | t: trace | i: details | r: refresh | o: origin filter | g: group | %s: lane | enter: chat | up/down: navigate | left/right: collapse/expand | f: search | ?: help", laneKey)))
 
 	return b.String()
 }

@@ -490,7 +490,7 @@ class _AutomationsListState extends ConsumerState<AutomationsList> {
           child: SurfaceEmptyState(
             message: filtered
                 ? 'no automations match this filter'
-                : 'no automations yet - create one via the scheduler',
+                : 'no automations yet - use + new automation',
             escapeLabel: filtered ? 'show all' : null,
             onEscape: filtered ? widget.onShowAll : null,
           ),
@@ -637,9 +637,10 @@ class _AutomationRow extends ConsumerWidget {
       ),
     );
     final kebab = SizedBox(
-      width: 26,
+      width: 28,
       child: SurfaceKebab(
         key: ValueKey('automation-${job.id}-actions'),
+        tooltip: 'actions for ${job.name.isEmpty ? job.id : job.name}',
         menuStateKey: menuStateKey,
         items: automationMenuItems(job),
         onSelected: (action) => onAutomationMenu(context, ref, job, action),

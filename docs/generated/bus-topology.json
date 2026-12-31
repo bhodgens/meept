@@ -2518,14 +2518,14 @@
       },
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 322,
+        "line": 323,
         "subscriber_id": "subID+\"-agent\""
       }
     ],
     "agent.progress.synthesized": [
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 328,
+        "line": 329,
         "subscriber_id": "subID+\"-synth\""
       },
       {
@@ -2596,14 +2596,14 @@
     "chat.processing": [
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 346,
+        "line": 347,
         "subscriber_id": "subID+\"-chatprocessing\""
       }
     ],
     "chat.progress": [
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 340,
+        "line": 341,
         "subscriber_id": "subID+\"-chatprogress\""
       }
     ],
@@ -3884,7 +3884,7 @@
       },
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 334,
+        "line": 335,
         "subscriber_id": "subID+\"-complete\""
       },
       {
@@ -3896,7 +3896,7 @@
     "tool.execution.progress": [
       {
         "file": "internal/comm/http/api_handlers.go",
-        "line": 312,
+        "line": 313,
         "subscriber_id": "subID"
       }
     ],

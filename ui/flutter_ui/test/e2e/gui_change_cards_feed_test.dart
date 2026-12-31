@@ -172,7 +172,14 @@ Future<ProviderContainer> pumpChangesTab(
 
 /// Poll the feed once more through the real notifier.
 Future<void> refreshFeed(WidgetTester tester, ProviderContainer c) async {
-  await tester.runAsync(() => c.read(overwatchProvider.notifier).refresh());
+  // Pump inside runAsync: the re-poll callback can schedule the changes
+  // tab's C-06 diff re-read from a post-frame callback, and that HTTP must
+  // start in the real zone so it settles before teardown.
+  await tester.runAsync(() async {
+    await c.read(overwatchProvider.notifier).refresh();
+    await tester.pump();
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+  });
   await tester.pump();
 }
 
@@ -195,6 +202,10 @@ Future<void> tapDecision(WidgetTester tester, String key) async {
   expect(button.onPressed, isNotNull, reason: '$key must be live');
   await tester.runAsync(() async {
     button.onPressed!();
+    // The accept/reject path re-reads pending changes and journals; pump
+    // INSIDE runAsync so those HTTP futures are created in the real zone and
+    // can settle here instead of leaving fake timers pending at teardown.
+    await tester.pump();
     await Future<void>.delayed(const Duration(milliseconds: 250));
   });
   await tester.pump();
@@ -392,6 +403,7 @@ void main() {
       daemon.enqueueAttentionItems([changesItem()]);
       final container = await pumpChangesTab(tester, daemon);
       await refreshFeed(tester, container);
+      await activate(tester);
       expect(
         find.byKey(const ValueKey('drawer-change-row-chg-1')),
         findsOneWidget,
@@ -404,6 +416,14 @@ void main() {
       await refreshFeed(tester, container);
 
       expect(daemon.acceptedChangeIds, ['chg-1']);
+      // Drain the changes tab's C-06 diff re-read (started from a post-frame
+      // callback during the settle pump); its HTTP completes against the
+      // stub once the fake zone advances.
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 250)),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
       expect(
         find.byKey(const ValueKey('drawer-change-row-chg-1')),
         findsNothing,
@@ -425,6 +445,7 @@ void main() {
       daemon.enqueueAttentionItems([taskApprovalItem()]);
       final container = await pumpChangesTab(tester, daemon);
       await refreshFeed(tester, container);
+      await activate(tester);
 
       expect(
         container.read(overwatchProvider).attention,
@@ -437,10 +458,7 @@ void main() {
         reason: 'a non-changes item is never a file row',
       );
       expect(find.byKey(const ValueKey('changes-empty')), findsOneWidget);
-      expect(
-        find.text('nothing pending. every change is reviewed.'),
-        findsOneWidget,
-      );
+      expect(find.text('nothing pending for this session.'), findsOneWidget);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('drawer-changes-count')),

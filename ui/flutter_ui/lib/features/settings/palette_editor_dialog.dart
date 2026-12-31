@@ -18,6 +18,7 @@ import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 import '../../theme/contrast.dart';
 import '../../theme/theme_default.dart';
+import '../../theme/tokens_data.dart';
 import '../../theme/user_tokens.dart';
 import 'palette_picker.dart';
 import 'palette_preview.dart';
@@ -96,10 +97,37 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
 
   late Map<String, String> _base;
   late Map<String, String> _values;
+  late String _initialName;
 
   String? _selectedRole;
   String? _error;
   bool _saving = false;
+
+  /// D-10: never prefill a built-in variant name — saving over one writes a
+  /// user-file variant that shadows the built-in forever (C6 user-wins). A
+  /// built-in base gets a fresh `<name>-custom` suggestion (deduped against
+  /// the registry); an existing user variant keeps its name so editing it
+  /// updates the same entry.
+  static String _suggestName(String base) {
+    final trimmed = base.trim();
+    final baseName = _variantNameRe.hasMatch(trimmed)
+        ? trimmed
+        : kDefaultPaletteName;
+    if (!kTokensData.containsKey(baseName)) return baseName;
+    String fit(String value) =>
+        value.length <= 32 ? value : value.substring(0, 32);
+    var candidate = fit('$baseName-custom');
+    var n = 2;
+    while (mergedTokensData.containsKey(candidate)) {
+      final suffix = '-$n';
+      final stem = baseName.length + suffix.length > 32
+          ? baseName.substring(0, 32 - suffix.length)
+          : baseName;
+      candidate = '$stem$suffix';
+      n++;
+    }
+    return candidate;
+  }
 
   @override
   void initState() {
@@ -110,10 +138,9 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
     _base = Map<String, String>.of(mergedTokensData[resolved]!);
     _values = Map<String, String>.of(_base);
     _nameController = TextEditingController(
-      text: _variantNameRe.hasMatch(widget.baseVariantName)
-          ? widget.baseVariantName
-          : kDefaultPaletteName,
+      text: _suggestName(widget.baseVariantName),
     );
+    _initialName = _nameController.text;
     for (final role in kPaletteRoles) {
       _hexControllers[role] = TextEditingController(text: _values[role]!);
       _rowKeys[role] = GlobalKey();
@@ -138,8 +165,10 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
 
   bool get _canSave => _nameValid && _allHexValid && !_saving;
 
+  bool get _nameDirty => _nameController.text.trim() != _initialName;
+
   int get _dirtyCount {
-    var count = 0;
+    var count = _nameDirty ? 1 : 0;
     for (final role in kPaletteRoles) {
       final value = _values[role] ?? '';
       if (value.toUpperCase() != (_base[role] ?? '').toUpperCase()) count++;
@@ -174,10 +203,14 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
 
   Future<void> _openPicker(String role) async {
     final current = _values[role] ?? '';
+    // D-11: no literal hex fallback outside lib/theme — seed from the base
+    // variant's role value (or the active palette background).
+    final fallback =
+        parseHexColor(_base[role] ?? '') ?? CyberpunkColors.active.background;
     final picked = await showPaletteColorPicker(
       context,
       role: role,
-      initialHex: _hexRe.hasMatch(current) ? current : '#000000',
+      initialHex: _hexRe.hasMatch(current) ? current : formatHexColor(fallback),
     );
     if (!mounted || picked == null) return;
     setState(() {
@@ -236,6 +269,9 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
         PaletteSaveStatus.invalidRoles =>
           'every role needs a #rrggbb hex value',
         PaletteSaveStatus.ioError => 'could not write the theme file',
+        PaletteSaveStatus.existingUnparseable =>
+          'the existing ~/.meept/theme.json5 is not valid JSON5; fix or '
+              'remove it before saving',
       };
     });
   }
@@ -351,7 +387,7 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
         ),
         const Spacer(),
         Text(
-          '$_dirtyCount of ${kPaletteRoles.length} roles changed',
+          '$_dirtyCount of ${kPaletteRoles.length + 1} changes',
           style: TextStyle(fontSize: 11, color: p.textMuted),
         ),
       ],
@@ -383,7 +419,7 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
                 ),
                 const Spacer(),
                 Text(
-                  'contrast on bg / sf / alt',
+                  'text contrast on bg / sf / alt',
                   style: TextStyle(fontSize: 10, color: p.textMuted),
                 ),
               ],
@@ -424,24 +460,7 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
           child: Row(
             children: [
-              Semantics(
-                button: true,
-                label: '$role swatch',
-                child: GestureDetector(
-                  key: ValueKey('palette-role-swatch-$role'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _openPicker(role),
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: color,
-                      border: Border.all(color: p.border),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-                ),
-              ),
+              _roleSwatch(role, color, p),
               const SizedBox(width: 6),
               SizedBox(
                 width: 102,
@@ -486,7 +505,7 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
                 ),
               ),
               const SizedBox(width: 6),
-              _contrastBadge(_worstRatio(value), p),
+              _contrastBadge(role, _worstRatio(value), p),
             ],
           ),
         ),
@@ -505,19 +524,66 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
     );
   }
 
-  Widget _contrastBadge(double? ratio, AppPalette p) {
-    if (ratio == null) {
+  /// D-07: 44x44 focusable, labelled tap target around the 24x24 colour
+  /// swatch (project convention: Semantics label + keyboard activation on
+  /// every control, >=44 tap targets).
+  Widget _roleSwatch(String role, Color color, AppPalette p) {
+    return Semantics(
+      button: true,
+      label: '$role swatch',
+      child: Focus(
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.enter ||
+                  event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                  event.logicalKey == LogicalKeyboardKey.space)) {
+            _openPicker(role);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: GestureDetector(
+          key: ValueKey('palette-role-swatch-$role'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openPicker(role),
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  color: color,
+                  border: Border.all(color: p.border),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// D-08: per-role floors — text roles use [kTextRoleFloors] (4.5:1 body,
+  /// 4.0:1 error floor, 3.0:1 UI-only marks) and non-text roles show `-`
+  /// instead of a meaningless ratio against the beds they render as.
+  Widget _contrastBadge(String role, double? ratio, AppPalette p) {
+    final floor = kTextRoleFloors[role];
+    if (floor == null || ratio == null) {
       return SizedBox(
         width: 44,
         child: Text(
           '-',
+          key: ValueKey('palette-role-contrast-$role'),
           textAlign: TextAlign.right,
           style: TextStyle(fontSize: 10, color: p.textMuted),
         ),
       );
     }
     final Color color;
-    if (ratio >= kAaTextFloor) {
+    if (ratio >= floor) {
       color = p.success;
     } else if (ratio >= kAaUiFloor) {
       color = p.warning;
@@ -528,6 +594,7 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
       width: 44,
       child: Text(
         '${ratio.toStringAsFixed(1)}:1',
+        key: ValueKey('palette-role-contrast-$role'),
         textAlign: TextAlign.right,
         style: TextStyle(fontSize: 9, fontFamily: 'monospace', color: color),
       ),
@@ -578,9 +645,14 @@ class _PaletteEditorDialogState extends ConsumerState<_PaletteEditorDialog> {
   }
 
   Widget _footer(AppPalette p) {
+    final name = _nameController.text.trim();
     final hint =
         _error ??
-        (_nameValid ? '' : 'name must be lowercase a-z, 0-9 and hyphens');
+        (!_nameValid
+            ? 'name must be lowercase a-z, 0-9 and hyphens'
+            : (kTokensData.containsKey(name)
+                  ? 'this name shadows the built-in palette for your user'
+                  : ''));
     return Row(
       children: [
         Expanded(

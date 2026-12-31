@@ -1,5 +1,5 @@
 // GUI fork contract C5 (ruling 3a): the message bubble carries a context menu
-// whose `fork thread` item is enabled only when the message has a persisted
+// whose `fork session` item is enabled only when the message has a persisted
 // backend id (int-parseable). Live/unpersisted bubbles carry synthetic ids
 // (`tmp-...`); the item stays visible but disabled rather than hidden.
 //
@@ -36,39 +36,43 @@ Future<void> _openBubbleMenu(WidgetTester tester, String content) async {
   await tester.pumpAndSettle();
 }
 
-/// The popup menu item that renders `fork thread`.
+/// The popup menu item that renders `fork session`.
 PopupMenuItem<Object?> _forkMenuItem(WidgetTester tester) {
   final finder = find.ancestor(
-    of: find.text('fork thread'),
+    of: find.text('fork session'),
     matching: find.byWidgetPredicate((w) => w is PopupMenuItem),
   );
-  expect(finder, findsOneWidget, reason: 'exactly one fork thread menu item');
+  expect(finder, findsOneWidget, reason: 'exactly one fork session menu item');
   return tester.widget<PopupMenuItem<Object?>>(finder);
 }
 
 void main() {
-  testWidgets('persisted message id: bubble menu offers an enabled fork thread '
-      'item', (tester) async {
-    await tester.pumpWidget(
-      _buildApp(_message(id: '42', content: 'fork from this reply')),
-    );
-    await tester.pump();
+  testWidgets(
+    'persisted message id: bubble menu offers an enabled fork session '
+    'item',
+    (tester) async {
+      await tester.pumpWidget(
+        _buildApp(_message(id: '42', content: 'fork from this reply')),
+      );
+      await tester.pump();
 
-    await _openBubbleMenu(tester, 'fork from this reply');
+      await _openBubbleMenu(tester, 'fork from this reply');
 
-    expect(
-      find.text('fork thread'),
-      findsOneWidget,
-      reason: 'right-clicking a bubble must open a menu carrying fork thread',
-    );
-    expect(
-      _forkMenuItem(tester).enabled,
-      isTrue,
-      reason: 'a persisted int id is forkable',
-    );
-  });
+      expect(
+        find.text('fork session'),
+        findsOneWidget,
+        reason:
+            'right-clicking a bubble must open a menu carrying fork session',
+      );
+      expect(
+        _forkMenuItem(tester).enabled,
+        isTrue,
+        reason: 'a persisted int id is forkable',
+      );
+    },
+  );
 
-  testWidgets('synthetic message id: fork thread is present but disabled', (
+  testWidgets('synthetic message id: fork session is present but disabled', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -79,7 +83,7 @@ void main() {
     await _openBubbleMenu(tester, 'live unpersisted reply');
 
     expect(
-      find.text('fork thread'),
+      find.text('fork session'),
       findsOneWidget,
       reason:
           'ruling 3a: unpersisted bubbles show the action disabled, '
@@ -92,11 +96,11 @@ void main() {
     );
 
     // Tapping the disabled item must not fork or dismiss into a prompt.
-    await tester.tap(find.text('fork thread'));
+    await tester.tap(find.text('fork session'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect(
-      find.text('fork thread'),
+      find.text('fork session'),
       findsOneWidget,
       reason: 'the disabled menu item leaves the menu open',
     );

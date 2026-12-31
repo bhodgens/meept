@@ -48,23 +48,37 @@ Then wire it into the server via config:
 
 ### 2. Rate Limiting
 
-**Status:** Implemented, per-IP, enabled by default.
+**Status:** Implemented, per-identity token bucket, enabled by default.
 
-Defaults: 120 requests/minute per IP with burst 30. Configurable:
+Defaults: 1200 requests/minute per identity with burst 200 (`rate_limit_rpm: 0`
+and `rate_limit_burst: 0` select these defaults; a negative `rate_limit_rpm`
+disables the limiter entirely). A request carrying a bearer credential is keyed
+on a truncated sha256 of that credential, so two GUI windows, two CLI processes,
+or two clients behind one NAT do not share a bucket; requests without a
+credential fall back to the client IP. Configurable:
 
 ```json5
 {
   transport: {
     http: {
-      rate_limit_rpm: 120,
-      rate_limit_burst: 30,
+      rate_limit_rpm: 1200,
+      rate_limit_burst: 200,
+      trust_xff: false,   // key the per-IP fallback on X-Forwarded-For/X-Real-IP
     },
   },
 }
 ```
 
-Health endpoints are exempt. The limiter runs before auth, so unauthenticated
-floods cannot burn CPU in the auth path.
+Loopback callers (127.0.0.0/8 or ::1, including IPv4-mapped forms) and health
+endpoints are exempt from the limiter; auth still applies to loopback. The
+limiter runs before auth, so unauthenticated floods cannot burn CPU in the auth
+path.
+
+Brute force is held off by a separate per-IP failed-auth throttle rather than a
+tight request budget: more than 10 auth rejections from one IP within a 60 s
+window earn a 429 (with `Retry-After`) for the rest of the window, and a
+successful auth resets the counter. A request presenting a valid credential
+still succeeds while its IP is over the failed-auth budget.
 
 ### 3. Request Size Limits
 

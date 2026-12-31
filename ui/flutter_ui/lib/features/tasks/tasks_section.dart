@@ -42,8 +42,9 @@ import 'tasks_selection.dart' show activeTaskProvider;
 ///    switching the active project re-scopes and refetches — a previous
 ///    project's rows can never leak into the new one.
 ///  * tree: [taskProvider] (the shell/connection refresh owns the load; a
-///    project switch re-reads it) + [planProvider] (the plan/task join via
-///    plan.task_id / goal_id, with the IC2 plan_id/plan_name fallbacks).
+///    project switch re-reads it) + [planProvider] (auto-seeded on first
+///    construction — B-02 — and joined via plan.task_id / goal_id, with the
+///    IC2 plan_id/plan_name fallbacks).
 ///  * phase data: listTasks rows carry no steps, so the tree's phase level
 ///    comes from a bounded, generation-guarded steps prefetch
 ///    ([_prefetchPhaseSteps]) armed on the POL-05 activation-timer idiom
@@ -74,6 +75,11 @@ class TasksSection extends ConsumerStatefulWidget {
 /// projects"): distinct from the '' no-project key so a scope switch always
 /// clears per-project caches and re-groups every plan.
 const String _kGlobalProjectKey = '__global__';
+
+/// Server default page for `GET /api/v1/tasks` (internal/comm/http/api_handlers.go
+/// parseIntParam(..., 50, 1, 1000)). A saturated page is disclosed in the tree
+/// (B-04) instead of silently dropping project-scoped tasks.
+const int _taskPageLimit = 50;
 
 class _TasksSectionState extends ConsumerState<TasksSection> {
   /// State filter ('all' + the real task-state vocabulary, mockup `#filters`).
@@ -133,6 +139,15 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
   /// fetch and clears every per-project cache (cross-project safety).
   String? _projectKey;
 
+  /// A task fetched through the cross-surface seam ([activeTaskProvider])
+  /// that is not in the provider's newest-50 page: appended to the scoped
+  /// list so the click-through is always visible (B-04 / B-09).
+  Task? _externalTask;
+
+  /// Task id to select on the frame after a project-switch reset consumes it
+  /// (a click-through that adopts its owning project first).
+  String? _pendingSelectAfterSwitch;
+
   @override
   void initState() {
     super.initState();
@@ -141,12 +156,86 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
     // adopt the pending request once on the first frame as well.
     final pending = ref.read(activeTaskProvider);
     if (pending != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _selectedTaskId != null) return;
-        _openTask(pending.id);
-      });
+      _consumeActiveTask(pending);
     }
     _schedulePhasePrefetch();
+  }
+
+  /// B-19: the cross-surface selection is a ONE-SHOT request — clear the
+  /// seam once consumed so a later remount never re-opens a stale task.
+  void _consumeActiveTask(Task pending) {
+    final notifier = ref.read(activeTaskProvider.notifier);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (notifier.state?.id == pending.id) notifier.state = null;
+    });
+    if (pending.id.isEmpty || _selectedTaskId != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selectedTaskId != null) return;
+      unawaited(_openFromLink(pending));
+    });
+  }
+
+  /// Open a task linked from another surface: fetch its document when the
+  /// provider page does not carry it, adopt the project that owns its
+  /// `project_dir`, then select it (B-09). Never silently lands unselected.
+  Future<void> _openFromLink(Task pending) async {
+    var task = pending;
+    var inProvider = ref
+        .read(taskProvider)
+        .tasks
+        .any((t) => t.id == pending.id);
+    if (!inProvider) {
+      try {
+        final raw = await ref.read(sdkClientProvider).getTask(pending.id);
+        if (!mounted) return;
+        task = Task.fromJson(raw);
+        setState(() => _externalTask = task);
+      } catch (e) {
+        debugPrint('[tasks] linked task fetch failed for ${pending.id}: $e');
+      }
+    }
+    if (!mounted) return;
+    if (!await _adoptProjectForTask(task)) {
+      if (!mounted) return;
+      _openTask(task.id);
+      return;
+    }
+    if (!mounted) return;
+    _pendingSelectAfterSwitch = task.id;
+    setState(() {});
+  }
+
+  /// Adopt the project whose local path contains [task.projectDir] (project
+  /// scope only). Returns true when the active project changed (the project
+  /// switch resets the section, so the caller re-selects after the switch).
+  Future<bool> _adoptProjectForTask(Task task) async {
+    if (ref.read(projectScopeProvider) == ProjectScope.global) return false;
+    final dir = _normPath(task.projectDir);
+    if (dir.isEmpty) return false;
+    try {
+      final projects = await ref.read(projectsListProvider.future);
+      Project? match;
+      var matchLen = -1;
+      for (final p in projects) {
+        final path = _normPath(p.localPath);
+        if (path.isEmpty) continue;
+        if ((dir == path || dir.startsWith('$path/')) &&
+            path.length > matchLen) {
+          match = p;
+          matchLen = path.length;
+        }
+      }
+      if (match == null || !mounted) return false;
+      final current = ref.read(activeProjectProvider);
+      if (current?.id == match.id && (current?.localPath ?? '').isNotEmpty) {
+        return false;
+      }
+      ref.read(activeProjectProvider.notifier).state = match;
+      return true;
+    } catch (e) {
+      debugPrint('[tasks] linked task project lookup failed: $e');
+      return false;
+    }
   }
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
@@ -293,19 +382,38 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
 
     // Cross-surface selection (chat bubble / activity / search): those
     // surfaces write [activeTaskProvider] and navigate here; adopt the
-    // request as this section's selection (one-way — the section never
-    // writes the seam back, so a link cannot fight the owner's keyboard).
+    // request as this section's selection and clear the one-shot seam
+    // (B-19: it used to remain set and re-open on every remount).
     ref.listen<Task?>(activeTaskProvider, (previous, next) {
-      if (next == null || next.id == _selectedTaskId) return;
-      _openTask(next.id);
+      if (next == null) return;
+      if (next.id == _selectedTaskId) {
+        Future<void>.microtask(() {
+          if (!mounted) return;
+          if (ref.read(activeTaskProvider)?.id == next.id) {
+            ref.read(activeTaskProvider.notifier).state = null;
+          }
+        });
+        return;
+      }
+      _consumeActiveTask(next);
     });
 
     final taskState = ref.watch(taskProvider);
     final planState = ref.watch(planProvider);
+    final explicitProject = ref.watch(activeProjectProvider);
+    // B-10: watch the projects catalog so a failed list renders an explicit
+    // 'projects unavailable' state instead of masquerading as 'no active
+    // project'. Also watched when an adopted placeholder lacks localPath
+    // (B-01: overwatch/search picks) so the full catalog row upgrades it.
+    final needsCatalog =
+        explicitProject == null || explicitProject.localPath.isEmpty;
+    final projectsAsync = needsCatalog ? ref.watch(projectsListProvider) : null;
     // Global scope = every task across all projects, including rows without
     // a project_dir (no project scope filter, no unattributed-hidden note).
     final global = ref.watch(projectScopeProvider) == ProjectScope.global;
-    final project = global ? null : _activeProject();
+    final project = global
+        ? null
+        : _activeProject(explicitProject, projectsAsync?.valueOrNull);
 
     // Cross-project safety: a project switch clears every per-project cache
     // and re-reads the task list, so the previous project's tree can never
@@ -325,6 +433,13 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
           if (mounted) unawaited(_reloadProjectTasks());
         });
       }
+    }
+    if (_pendingSelectAfterSwitch != null) {
+      final pendingId = _pendingSelectAfterSwitch!;
+      _pendingSelectAfterSwitch = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _selectedTaskId == null) _openTask(pendingId);
+      });
     }
 
     final palette = CyberpunkColors.active;
@@ -346,13 +461,52 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
         ],
       );
     }
+    // B-10 + R1-07 (bughunt 2026-12-31 iter-2): the 'projects unavailable'
+    // branch only applies when NO project resolves. A failed catalog fetch
+    // while [scopedProjectProvider] still resolves an active project (from
+    // currentProjectProvider) must render that project's tasks, not hide
+    // them behind the catalog error.
+    if (!global &&
+        explicitProject == null &&
+        project == null &&
+        projectsAsync?.hasError == true) {
+      return Column(
+        key: const ValueKey('tasks-projects-error'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'projects unavailable',
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: palette.error,
+              fontSize: 11,
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('tasks-projects-retry'),
+            onPressed: () {
+              ref.invalidate(projectsListProvider);
+              ref.invalidate(resolveActiveProjectProvider);
+            },
+            child: const Text('retry', style: CyberpunkTypography.bodySmall),
+          ),
+        ],
+      );
+    }
 
+    // A linked task fetched from outside the provider's newest-50 page rides
+    // along so the click-through is visible in scope (B-04 / B-09).
+    final scopedSource =
+        _externalTask != null &&
+            !taskState.tasks.any((t) => t.id == _externalTask!.id)
+        ? <Task>[...taskState.tasks, _externalTask!]
+        : taskState.tasks;
     if (global) {
-      _scopedTasks = taskState.tasks;
+      _scopedTasks = scopedSource;
       _unattributedTasks = 0;
     } else {
       _scopedTasks = _scopeTasks(
-        taskState.tasks,
+        scopedSource,
         project,
         out: (skipped) {
           _unattributedTasks = skipped;
@@ -360,9 +514,19 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
       );
     }
 
-    // The tree groups the FULL project scope; the state filter only narrows
-    // the rows, so a filter can never skew a plan's done count or hide a
-    // phase head (mockup: filters dim/hide rows, never restructure).
+    // B-14: the blocked chip also matches tasks with a blocked/needs_info
+    // step, which depends on the bounded steps prefetch; expose whether the
+    // prefetch has covered the scope so the chip can say it is still loading
+    // instead of silently narrowing over time.
+    final stepsCoverageComplete = _scopedTasks.every(
+      (t) =>
+          _phaseStepsCache.containsKey(t.id) || _phaseAttempted.contains(t.id),
+    );
+
+    // The tree groups every task in the scoped page; the state filter only
+    // narrows the rows, so a filter can never skew a plan's done count or
+    // hide a phase head (mockup: filters dim/hide rows, never restructure).
+    // A saturated server page (50 by default) is disclosed by _TreePane (B-04).
     final goals = _groupGoals(_scopedTasks, planState.plans);
     _groups = goals;
     _visibleTaskIds = [
@@ -393,7 +557,13 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
         children: [
           _FilterStrip(
             active: _filter,
-            onPick: (chip) => setState(() => _filter = chip),
+            blockedStepsPending: !stepsCoverageComplete,
+            onPick: (chip) {
+              setState(() => _filter = chip);
+              if (chip == 'blocked' && !stepsCoverageComplete) {
+                _schedulePhasePrefetch();
+              }
+            },
           ),
           Expanded(
             child: LayoutBuilder(
@@ -425,6 +595,8 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
                               : project == null
                               ? 'no active project'
                               : 'no tasks in this project',
+                          taskListCapped:
+                              taskState.tasks.length >= _taskPageLimit,
                           unattributed: _unattributedTasks,
                           onOpenTask: (task) => _openTask(task.id),
                           onSelectStep: _selectStep,
@@ -450,8 +622,11 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(14, 12, 14, 40),
                         child: selected == null
-                            // ignore: prefer_const_constructors
-                            ? _EmptyDetail()
+                            ? (_selectedTaskId == null
+                                  // ignore: prefer_const_constructors (colour-bearing widget; const freezes the palette)
+                                  ? _EmptyDetail()
+                                  // ignore: prefer_const_constructors (colour-bearing widget; const freezes the palette)
+                                  : _OutOfScopeDetail())
                             : _TaskInspectorPane(
                                 key: const ValueKey('tasks-inspector'),
                                 task: selected,
@@ -460,7 +635,9 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
                                 stepsLoading:
                                     _stepsLoading == selected.id &&
                                     _stepsFor(selected.id) == null,
-                                stepsError: _stepsErrors[selected.id],
+                                stepsError:
+                                    _stepsErrors[selected.id] ??
+                                    selected.stepsError,
                                 inspectedStepId: _inspectedStepId,
                                 now: _now(),
                                 onInspectStep: _selectStep,
@@ -486,12 +663,22 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
     );
   }
 
-  /// The project this section is scoped to: the explicit app-wide pick
-  /// wins, else the daemon's resolved active project.
-  Project? _activeProject() {
-    final explicit = ref.watch(activeProjectProvider);
-    if (explicit != null) return explicit;
-    return ref.watch(resolveActiveProjectProvider).valueOrNull;
+  /// The project this section is scoped to: the explicit app-wide pick wins,
+  /// else the shared resolver [scopedProjectProvider] (the same single source
+  /// the top bar, plans, agents, kanban and overwatch read — R1-02 removed
+  /// the old catalog fallback). A placeholder explicit pick without
+  /// `localPath` is upgraded from [catalog] (B-01).
+  Project? _activeProject(Project? explicit, List<Project>? catalog) {
+    if (explicit != null) {
+      if (explicit.localPath.isEmpty && catalog != null) {
+        for (final p in catalog) {
+          if (p.id == explicit.id && p.localPath.isNotEmpty) return p;
+        }
+      }
+      return explicit;
+    }
+    return ref.watch(scopedProjectProvider) ??
+        ref.watch(resolveActiveProjectProvider).valueOrNull;
   }
 
   void _openTask(String id) {
@@ -579,13 +766,8 @@ class _TasksSectionState extends ConsumerState<TasksSection> {
     return scoped;
   }
 
-  static String _normPath(String? path) {
-    var p = (path ?? '').trim();
-    while (p.length > 1 && p.endsWith('/')) {
-      p = p.substring(0, p.length - 1);
-    }
-    return p;
-  }
+  static String _normPath(String? path) =>
+      normaliseProjectMatchPath(path ?? '');
 
   // ---------------------------------------------------------------------
   // filters + grouping
@@ -883,10 +1065,19 @@ const List<String> _chipOrder = [
 ];
 
 class _FilterStrip extends StatelessWidget {
-  const _FilterStrip({required this.active, required this.onPick});
+  const _FilterStrip({
+    required this.active,
+    required this.onPick,
+    this.blockedStepsPending = false,
+  });
 
   final String active;
   final ValueChanged<String> onPick;
+
+  /// B-14: the blocked chip also matches blocked/needs_info steps, which are
+  /// fetched asynchronously (bounded prefetch). Until coverage completes the
+  /// chip says so instead of presenting an incomplete result as final.
+  final bool blockedStepsPending;
 
   @override
   Widget build(BuildContext context) {
@@ -915,7 +1106,9 @@ class _FilterStrip extends StatelessWidget {
                 for (final chip in _chipOrder)
                   _FilterChip(
                     key: ValueKey('tasks-filter-chip-$chip'),
-                    label: chip,
+                    label: chip == 'blocked' && blockedStepsPending
+                        ? 'blocked (steps loading…)'
+                        : chip,
                     active: active == chip,
                     onTap: () => onPick(chip),
                   ),
@@ -1028,6 +1221,7 @@ class _TreePane extends StatelessWidget {
     required this.now,
     required this.emptyLabel,
     required this.unattributed,
+    this.taskListCapped = false,
     required this.onOpenTask,
     required this.onSelectStep,
     required this.onToggleGoal,
@@ -1048,6 +1242,10 @@ class _TreePane extends StatelessWidget {
   final DateTime now;
   final String emptyLabel;
   final int unattributed;
+
+  /// True when the provider page is saturated at the server's default limit,
+  /// so the tree discloses that older tasks may be outside the page (B-04).
+  final bool taskListCapped;
   final ValueChanged<Task> onOpenTask;
   final void Function(String taskId, String stepId) onSelectStep;
   final ValueChanged<String> onToggleGoal;
@@ -1080,12 +1278,36 @@ class _TreePane extends StatelessWidget {
                 ),
               ),
             ),
+          if (taskListCapped)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'tasks limited to $_taskPageLimit (newest first)',
+                key: const ValueKey('tasks-limit-note'),
+                style: CyberpunkTypography.bodySmall.copyWith(
+                  color: palette.textMuted,
+                  fontSize: 11,
+                ),
+              ),
+            ),
         ],
       );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (taskListCapped)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              'tasks limited to $_taskPageLimit (newest first)',
+              key: const ValueKey('tasks-limit-note'),
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: palette.textMuted,
+                fontSize: 11,
+              ),
+            ),
+          ),
         if (unattributed > 0)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
@@ -1735,6 +1957,32 @@ class _EmptyDetail extends StatelessWidget {
   }
 }
 
+/// B-09: a selected task that is not in the current scope/tree (e.g. a link
+/// whose project could not be adopted, or a row outside the page) renders a
+/// visible explanation instead of-looking like no selection at all.
+class _OutOfScopeDetail extends StatelessWidget {
+  const _OutOfScopeDetail();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Column(
+      key: const ValueKey('tasks-detail-out-of-scope'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 24),
+        Text(
+          'selected task is outside this project scope',
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: palette.textMuted,
+            fontSize: 12,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _TaskInspectorPane extends StatelessWidget {
   const _TaskInspectorPane({
     super.key,
@@ -1909,7 +2157,9 @@ class _TaskInspectorPane extends StatelessWidget {
                   child: Text(
                     '${group.label} (${group.steps.length})',
                     style: CyberpunkTypography.bodySmall.copyWith(
-                      color: palette.textMuted,
+                      color: group.label == 'failed'
+                          ? palette.error
+                          : palette.textMuted,
                       fontSize: 10,
                       letterSpacing: 0.5,
                     ),
@@ -2000,11 +2250,20 @@ class _TaskInspectorPane extends StatelessWidget {
     List<TaskStepDetail> steps,
   ) {
     final active = <TaskStepDetail>[];
+    final failed = <TaskStepDetail>[];
     final queued = <TaskStepDetail>[];
     final done = <TaskStepDetail>[];
     for (final s in steps) {
       final st = s.status.toLowerCase();
-      if (st == 'completed' || st == 'approved') {
+      if (st == 'failed' ||
+          st == 'rejected' ||
+          st == 'cancelled' ||
+          st == 'skipped' ||
+          st == 'needs_info' ||
+          st == 'error') {
+        // B-13: failed/rejected/skipped/needs_info are errors, never "queued".
+        failed.add(s);
+      } else if (st == 'completed' || st == 'approved') {
         done.add(s);
       } else if (st == 'running' ||
           st == 'scheduled' ||
@@ -2018,6 +2277,7 @@ class _TaskInspectorPane extends StatelessWidget {
     }
     return [
       if (active.isNotEmpty) (label: 'active', steps: active),
+      if (failed.isNotEmpty) (label: 'failed', steps: failed),
       if (queued.isNotEmpty) (label: 'queued', steps: queued),
       if (done.isNotEmpty) (label: 'done', steps: done),
     ];

@@ -17,7 +17,10 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../providers/providers.dart'
+    show ProjectScope, activeProjectProvider, projectScopeProvider;
 import '../../theme/typography.dart';
+import 'attention_combined_provider.dart';
 import 'attention_pane.dart';
 import 'board_view.dart';
 import 'mission_panes.dart';
@@ -78,7 +81,30 @@ class _OverwatchTabState extends ConsumerState<OverwatchTab> {
 
   @override
   Widget build(BuildContext context) {
-    final selectedProject = ref.watch(selectedProjectProvider);
+    final scope = ref.watch(projectScopeProvider);
+    final rawSelected = ref.watch(selectedProjectProvider);
+    // B-08 / A-18: the drill is a sub-view of project scope. Switching the
+    // top bar to global (or to another project) must not leave the board and
+    // attention pinned to the drilled project.
+    ref.listen<ProjectScope>(projectScopeProvider, (_, next) {
+      if (next == ProjectScope.global) _clearDrill();
+    });
+    ref.listen<String?>(activeProjectProvider.select((p) => p?.id), (_, next) {
+      final drilled = ref.read(selectedProjectProvider);
+      if (drilled != null &&
+          drilled.isNotEmpty &&
+          next != null &&
+          next.isNotEmpty &&
+          next != drilled) {
+        _clearDrill();
+      }
+    });
+    // B-01: an overwatch pick adopts a Project that can lack localPath until
+    // the project catalog (watched by the shell top-bar picker and by the
+    // tasks section itself) resolves. The tasks section upgrades the
+    // placeholder from the catalog it already watches; no fetch is started
+    // from overwatch (that would mount the autoDispose provider per tap).
+    final selectedProject = scope == ProjectScope.global ? null : rawSelected;
     // The shell root paints the background image once; the tab stays
     // transparent over it (owner ruling 2026-12-25).
     return Container(
@@ -104,8 +130,20 @@ class _OverwatchTabState extends ConsumerState<OverwatchTab> {
     );
   }
 
+  void _clearDrill() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(selectedProjectProvider) != null) {
+        ref.read(selectedProjectProvider.notifier).state = null;
+      }
+      ref.read(selectedMissionProvider.notifier).state = null;
+    });
+  }
+
   Widget _buildHeader(BuildContext context) {
-    final state = ref.watch(overwatchProvider);
+    // B-06: header asks count the SAME scoped combined queue the board rail
+    // and the attention pane count (one count source).
+    final queueTotal = ref.watch(combinedAttentionProvider).total;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
@@ -121,11 +159,11 @@ class _OverwatchTabState extends ConsumerState<OverwatchTab> {
             ),
           ),
           const Spacer(),
-          if (state.attention.isNotEmpty)
+          if (queueTotal > 0)
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: Text(
-                '${state.attention.length} asks',
+                '$queueTotal asks',
                 style: CyberpunkTypography.bodySmall.copyWith(
                   color: OverwatchColors.attention,
                 ),

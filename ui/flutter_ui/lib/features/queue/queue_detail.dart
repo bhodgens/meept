@@ -276,26 +276,19 @@ class _AttemptsTimeline extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    final rows = <({String n, String what, String when})>[
-      (n: '#1', what: 'created', when: formatQueueAge(job.createdAt)),
+    final rows = <({String what, String when})>[
+      // The wire carries no per-attempt log, so the timeline lists the job's
+      // clock fields without an attempt index: repeating `#${retryCount+1}`
+      // on every row made four identical `#1` lines for a fresh job.
+      (what: 'created', when: formatQueueAge(job.createdAt)),
       if (job.updatedAt != null)
         (
-          n: '#${job.retryCount + 1}',
           what: 'last update · ${job.stateWord}',
           when: formatQueueAge(job.updatedAt),
         ),
       if (job.nextRetryAt != null)
-        (
-          n: '#${job.retryCount + 1}',
-          what: 'retry scheduled',
-          when: formatQueueAge(job.nextRetryAt),
-        ),
-      if (job.claimedBy.isNotEmpty)
-        (
-          n: '#${job.retryCount + 1}',
-          what: 'worker ${job.claimedBy}',
-          when: '',
-        ),
+        (what: 'retry scheduled', when: formatQueueAge(job.nextRetryAt)),
+      if (job.claimedBy.isNotEmpty) (what: 'worker ${job.claimedBy}', when: ''),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -313,16 +306,6 @@ class _AttemptsTimeline extends StatelessWidget {
             ),
             child: Row(
               children: [
-                SizedBox(
-                  width: 52,
-                  child: Text(
-                    row.n,
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      fontSize: 11,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                ),
                 Expanded(
                   child: Text(
                     row.what,

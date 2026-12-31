@@ -282,7 +282,7 @@ void main() {
         expect(find.text('rename'), findsOneWidget);
 
         final items = find.byWidgetPredicate((w) => w is PopupMenuItem);
-        // 4 pre-existing row actions + the `fork thread` action added by
+        // 4 pre-existing row actions + the `fork session` action added by
         // leaf 04-gui-fork/02-fork-thread-actions.
         expect(items, findsNWidgets(5));
         final rects = [

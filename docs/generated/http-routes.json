@@ -179,7 +179,7 @@
     "path": "GET ",
     "handler": "",
     "file": "internal/comm/http/voice_plain.go",
-    "line": 98
+    "line": 100
   },
   {
     "method": "ANY",
@@ -1285,7 +1285,7 @@
     "path": "POST ",
     "handler": "",
     "file": "internal/comm/http/voice_plain.go",
-    "line": 97
+    "line": 99
   },
   {
     "method": "ANY",

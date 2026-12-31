@@ -120,6 +120,18 @@ class RetryInterceptor extends Interceptor {
   /// Statuses that mean "daemon is busy, try again shortly".
   final Set<int> retryStatusCodes;
 
+  /// HTTP methods safe to replay. A mutating request (POST/PATCH) whose
+  /// response was lost behind a 502/504 may already have been applied by the
+  /// daemon, so replaying it can duplicate the mutation; those are never
+  /// retried. GET/HEAD/OPTIONS/PUT/DELETE are idempotent by contract.
+  static const Set<String> idempotentMethods = {
+    'GET',
+    'HEAD',
+    'OPTIONS',
+    'PUT',
+    'DELETE',
+  };
+
   /// Backoff base: `baseDelay * 2^attempt`.
   final Duration baseDelay;
 
@@ -156,6 +168,7 @@ class RetryInterceptor extends Interceptor {
         err.type == DioExceptionType.badResponse &&
         status != null &&
         retryStatusCodes.contains(status) &&
+        idempotentMethods.contains(options.method.toUpperCase()) &&
         !CancelToken.isCancel(err) &&
         // A 503 that says a feature service is switched off is permanent
         // (the daemon booted with that feature's config gate false). Retrying

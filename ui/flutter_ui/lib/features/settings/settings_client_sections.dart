@@ -10,6 +10,7 @@ import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 import '../../theme/palette_provider.dart';
 import '../../theme/typography.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'background_picker.dart';
 import 'palette_editor_dialog.dart';
 import 'settings_hub.dart';
@@ -19,8 +20,13 @@ import 'settings_surface_state.dart';
 
 /// Whether the custom `image path` row is revealed under the palette topic
 /// (true after choosing `choose image file...`, or while a custom file is
-/// stored).
-final backgroundPathVisibleProvider = StateProvider<bool>((ref) => false);
+/// stored). Resets to false whenever the active palette changes so a previous
+/// palette's `choose image file...` selection cannot leak onto one with a
+/// built-in background (D-15).
+final backgroundPathVisibleProvider = StateProvider<bool>((ref) {
+  ref.watch(paletteNameProvider);
+  return false;
+});
 
 /// Bumped whenever the connection api token is saved or cleared so the token
 /// status row re-reads storage instead of showing the previous state.
@@ -123,7 +129,7 @@ List<SettingsSection> clientSettingsSections() {
               label: 'palette',
               help:
                   'the colour variant. meept is the house palette. the change '
-                  'previews live and is saved when you press save',
+                  'applies immediately and is saved for this client',
               hint: 'applies immediately and is saved for this client',
               kind: SettingKind.choice,
               rowBuilder: _paletteRow,
@@ -623,7 +629,7 @@ class _PaletteRow extends ConsumerWidget {
       label: 'palette',
       help:
           'the colour variant. meept is the house palette. the change '
-          'previews live and is saved when you press save',
+          'applies immediately and is saved for this client',
       hint: 'applies immediately and is saved for this client',
       dirty: hasPending,
       trailing: LayoutBuilder(
@@ -682,15 +688,21 @@ class _PaletteEditorOpenRow extends ConsumerWidget {
       baseVariantName: current,
     );
     if (saved == null || !context.mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final notifier = ref.read(clientConfigProvider.notifier);
     ref.read(paletteRevisionProvider.notifier).state++;
     try {
-      await ref
-          .read(clientConfigProvider.notifier)
-          .setValue('rendering.ui_theme', saved);
+      await notifier.setValue('rendering.ui_theme', saved);
     } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('could not save palette choice: $e')),
+      // R2-07: the revision bump re-keys /settings before this PATCH
+      // resolves, so this row's context may be gone; the messenger captured
+      // above still surfaces the failure.
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'could not save palette choice: ${surfaceErrorLine(e)}',
+          ),
+        ),
       );
     }
   }

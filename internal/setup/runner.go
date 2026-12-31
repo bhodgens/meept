@@ -98,6 +98,8 @@ func (r *apiRunner) Detect(ctx context.Context) (*State, error) {
 		InstanceID: status.InstanceID,
 		Role:       status.Role,
 		Exposure:   status.Exposure,
+		Cloud:      status.Cloud,
+		Complete:   status.Complete,
 	}, nil
 }
 

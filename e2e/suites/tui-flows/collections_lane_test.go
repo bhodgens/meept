@@ -6,9 +6,9 @@
 // Pins the TUI collections lane against a real harness daemon: `c` toggles
 // the sessions | collections lane in the sessions view, the lane renders the
 // collection name and the derived `hot · never archived` state (C2 default
-// never_archive_hot), the read-only aging policy line (`keep hot`), picking
-// a collection filters the feed to its members, and `+` opens the
-// `new collection` dialog.
+// never_archive_hot), picking a collection filters the feed to its members,
+// and `+` opens the `new collection` dialog. The removed aging policy line
+// (`keep hot`, F-07) must stay absent from the lane.
 //
 // RED intent today: the TUI has no collections lane, no `c` lane toggle and
 // no `+` dialog, so the lane assertions fail RED until 02-ui/01-tui-collections
@@ -71,9 +71,9 @@ func openSessionsViewWithKeys(t *testing.T, stack *harness.Stack, keys ...string
 }
 
 // TestCollectionsLane covers tui-collections-01: `c` toggles the
-// collections lane, the lane renders the collection row + derived state +
-// policy line, picking the collection filters the feed, and `+` opens the
-// new-collection dialog.
+// collections lane, the lane renders the collection row + derived state
+// (the removed policy line must stay absent), picking the collection filters
+// the feed, and `+` opens the new-collection dialog.
 func TestCollectionsLane(t *testing.T) {
 	stack := harness.Start(t)
 	sidAlpha := stack.CreateSession(t, "collections-alpha", stack.MeeptHome)
@@ -83,9 +83,9 @@ func TestCollectionsLane(t *testing.T) {
 
 	// Lane render: `c` switches the sessions view to the collections lane;
 	// the row carries the name and the derived state with never_archive_hot
-	// at its C2 default (true), and the read-only policy line shows
-	// `keep hot`.
-	t.Run("lane renders collection row and policy line", func(t *testing.T) {
+	// at its C2 default (true). The read-only policy row was removed (F-07 /
+	// owner ruling 2026-12-29), so the lane no longer prints `keep hot`.
+	t.Run("lane renders collection row", func(t *testing.T) {
 		view := openSessionsViewWithKeys(t, stack, "c").View().Content
 		lower := strings.ToLower(view)
 		if !strings.Contains(lower, "collections") {
@@ -97,8 +97,8 @@ func TestCollectionsLane(t *testing.T) {
 		if !strings.Contains(lower, "hot · never archived") {
 			t.Errorf("C5: collection row lacks the derived state `hot · never archived` (never_archive_hot default true):\n%s", view)
 		}
-		if !strings.Contains(lower, "keep hot") {
-			t.Errorf("C5: collections lane lacks the read-only policy line (`keep hot`):\n%s", view)
+		if strings.Contains(lower, "keep hot") {
+			t.Errorf("C5: collections lane still renders the removed aging policy line (`keep hot`):\n%s", view)
 		}
 	})
 

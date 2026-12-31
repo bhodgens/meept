@@ -8,6 +8,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'kanban_models.dart';
 import 'kanban_service.dart';
 import '../../theme/colors.dart';
@@ -73,7 +74,7 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = e.toString();
+        _error = surfaceErrorLine(e);
       });
     }
   }
@@ -108,7 +109,7 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
     } catch (e) {
       if (mounted) {
         setState(() => _posting = false);
-        _showError('comment failed: ${e.toString().toLowerCase()}');
+        _showError('comment failed: ${surfaceErrorLine(e).toLowerCase()}');
       }
     }
   }

@@ -284,6 +284,9 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
     try {
       await _client.saveMainConfig(content);
       if (!mounted) return;
+      // B-12 (2026-12-31): the collections lane derives its state from this
+      // policy; invalidate so a saved policy repaints without a restart.
+      ref.invalidate(sessionAgingPolicyProvider);
       final doc = decodeJson5Object(content);
       setState(() {
         _saving = false;

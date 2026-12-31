@@ -53,7 +53,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/router.dart';
 import '../../../core/session_steer.dart';
-import '../../../dialogs/fork_thread_dialog.dart' show showForkThreadDialog;
+import '../../../dialogs/fork_session_dialog.dart' show showForkSessionDialog;
 import '../../../dialogs/rename_session_dialog.dart'
     show showRenameSessionDialog;
 import '../../../models/api_models.dart';
@@ -69,6 +69,13 @@ import '../../../services/session_notifier.dart'
 import '../../../theme/app_palette.dart';
 import '../../../theme/palette_provider.dart';
 import '../../../theme/typography.dart' show CyberpunkTypography;
+import '../../automations/automations_tab.dart'
+    show
+        AutomationFilter,
+        activeAutomationProvider,
+        automationFilterProvider,
+        automationSearchProvider;
+import '../surface_kit.dart' show surfaceErrorLine;
 import '../../../widgets/error_banner.dart' show ErrorText;
 // TransientStatusLine renders the create-failure feedback the `+ new` menu
 // raises through [statusMessageProvider] (the chat pane mounts no StatusBar).
@@ -1037,7 +1044,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     final groups = _groupsForSessions(
       ref,
       _visibleSessions(pillFiltered, sessionState, viewLane),
-      activeProject: ref.read(activeProjectProvider),
+      activeProject: ref.read(scopedProjectProvider),
     );
     final rows = _visibleRows(groups, collapsed);
     if (rows.isEmpty) return KeyEventResult.ignored;
@@ -1393,8 +1400,11 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     SessionState sessionState,
   ) {
     if (sessionState.error != null) {
+      // R4-01 (bughunt 2026-12-31 iter-2): the provider stores the raw
+      // `e.toString()`, so render through surfaceErrorLine — no
+      // `SdkApiException:` class prefix or `(HTTP n)` suffix in the UI.
       return SingleChildScrollView(
-        child: ErrorText(message: sessionState.error!),
+        child: ErrorText(message: surfaceErrorLine(sessionState.error!)),
       );
     }
     if (visible.isEmpty) {
@@ -1413,13 +1423,12 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     final palette = ref.watch(paletteProvider);
     final sessionState = ref.watch(sessionProvider);
     final activeSession = ref.watch(activeSessionProvider);
-    // activeProjectProvider (plain state) rather than resolveActiveProject
-    // Provider: resolving would fire a projects GET from inside the widget
-    // build, and the column only needs the binding to name the
-    // no-project bucket and to merge path-only sessions under it.
+    // scopedProjectProvider: the project scope's active project (explicit
+    // pick else the daemon-active project the top bar names), or null in
+    // global scope. Watched so the column agrees with the top bar and
+    // resolveActiveProjectProvider, without firing a projects GET in build.
     // In global scope no project is highlighted/aliased (all groups show).
-    final global = ref.watch(projectScopeProvider) == ProjectScope.global;
-    final activeProject = global ? null : ref.watch(activeProjectProvider);
+    final activeProject = ref.watch(scopedProjectProvider);
     final filter = ref.watch(sessionFilterProvider);
     final runStates = ref.watch(sessionRunStatusProvider);
     final viewLane = ref.watch(sessionColumnViewLaneProvider);
@@ -1602,10 +1611,10 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
           child: Text('copy id'),
         ),
         PopupMenuItem(
-          value: 'fork-thread',
+          value: 'fork-session',
           height: 32,
           enabled: session.leafMessageId != null,
-          child: const Text('fork thread'),
+          child: const Text('fork session'),
         ),
         const PopupMenuItem(
           value: 'delete',
@@ -1630,7 +1639,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         case 'copy-id':
           unawaited(_copySessionId(session.id));
           break;
-        case 'fork-thread':
+        case 'fork-session':
           unawaited(_showForkDialog(context, ref, session));
           break;
         case 'delete':
@@ -1653,7 +1662,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
   ) async {
     final leaf = session.leafMessageId;
     if (leaf == null) return;
-    final value = await showForkThreadDialog(
+    final value = await showForkSessionDialog(
       context,
       defaultName: 'fork of ${session.title}',
     );
@@ -2437,7 +2446,16 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
               _AutomationRow(
                 key: ValueKey('automation-row-${job.id}'),
                 job: job,
-                onTap: () => ctx.goAutomationDetail(job),
+                onTap: () {
+                  // Rebuilt automations surface (pane), not the legacy
+                  // full-screen detail page: select the rule and land on
+                  // /automations with a filter that cannot hide it.
+                  ref.read(automationSearchProvider.notifier).state = '';
+                  ref.read(automationFilterProvider.notifier).state =
+                      AutomationFilter.all;
+                  ref.read(activeAutomationProvider.notifier).state = job;
+                  ctx.goAutomations();
+                },
               ),
             );
           }
@@ -2465,10 +2483,17 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
         final projects = await ref.read(projectsListProvider.future);
         project = projectForSessionGroup(group, projects, active);
       } catch (_) {
+        showStatusMessage(ref, 'project unavailable');
         return;
       }
     }
     if (project == null || !mounted) return;
+    // In global scope a group pick must leave global (the scoped surfaces
+    // short-circuit on the scope, so writing only activeProjectProvider was a
+    // silent no-op).
+    if (ref.read(projectScopeProvider) == ProjectScope.global) {
+      ref.read(projectScopeProvider.notifier).state = ProjectScope.project;
+    }
     if (ref.read(activeProjectProvider)?.id == project.id) return;
     ref.read(activeProjectProvider.notifier).state = project;
   }
@@ -2488,9 +2513,9 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     required ValueChanged<SessionProjectGroup> onSelectGroup,
   }) {
     // Project identity for the info dialog and project selection: resolve
-    // from the active project (or the catalog when already loaded), so the
+    // from the scoped project (null in global ⇒ nothing highlighted), so the
     // header can highlight the active project and click-select it.
-    final activeProject = ref.watch(activeProjectProvider);
+    final activeProject = ref.watch(scopedProjectProvider);
     final project = projectForSessionGroup(group, const [], activeProject);
     final selectedProject = project != null && activeProject?.id == project.id;
     final badges = collapsed

@@ -8,6 +8,7 @@ import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
 import '../../../widgets/loading.dart' show LoadingNote;
 import '../../../widgets/error_banner.dart' show ErrorText;
+import '../surface_kit.dart' show surfaceErrorLine;
 
 /// Wave B (2026-12-26, session-consolidation ruling): the drawer's trace tab
 /// — the ACTIVE session's dispatch trace, promoted from a session-sub-tab to
@@ -107,7 +108,7 @@ class _DrawerTraceTabBodyState extends ConsumerState<DrawerTraceTabBody> {
       }
       setState(() {
         _loading = false;
-        _error = e.toString();
+        _error = surfaceErrorLine(e);
       });
     }
   }
@@ -139,7 +140,7 @@ class _DrawerTraceTabBodyState extends ConsumerState<DrawerTraceTabBody> {
     if (_error != null) {
       return ErrorText(
         key: const ValueKey('drawer-trace-error'),
-        message: _oneLine(_error!),
+        message: _error!,
       );
     }
     final rows = _rows;
@@ -221,14 +222,5 @@ class _DrawerTraceTabBodyState extends ConsumerState<DrawerTraceTabBody> {
       });
       unawaited(_loadTrace());
     });
-  }
-
-  /// One-line error: Dio's 429/timeout essays wrap the useful first line.
-  static String _oneLine(String raw) {
-    var s = raw.trim();
-    final newline = s.indexOf('\n');
-    if (newline > 0) s = s.substring(0, newline).trim();
-    if (s.length > 160) s = '${s.substring(0, 157)}…';
-    return s;
   }
 }

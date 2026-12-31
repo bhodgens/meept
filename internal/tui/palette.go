@@ -12,6 +12,7 @@ import (
 
 	"github.com/bhodgens/meept/internal/tui/components/palette"
 	"github.com/bhodgens/meept/internal/tui/models"
+	"github.com/bhodgens/meept/internal/tui/themecache"
 	"github.com/bhodgens/meept/internal/tui/viz"
 	"github.com/bhodgens/meept/theme"
 )
@@ -45,10 +46,6 @@ type Palette struct {
 // paletteMu so a runtime swap on the program goroutine never tears against a
 // concurrent read; reads take the RLock via Current()/PaletteNames.
 var (
-	paletteOnce     sync.Once
-	paletteTokens   theme.Tokens
-	errPaletteParse error
-
 	paletteMu sync.RWMutex
 
 	// Initialized as a var initializer (not in init()): styles.go's Color*
@@ -84,21 +81,18 @@ func newDefaultPalette() *Palette {
 	}
 }
 
-// loadTokens resolves the theme tokens exactly once. Leaf 07 (C6): the
-// source is theme.Registry() — built-ins merged with the user file
-// ~/.meept/theme.json5 — not the raw embed, so user variants join palette
-// validation for free. Registry() itself is once-cached and never fails;
-// errPaletteParse stays only for the empty-registry guard (embedded tokens
-// unusable). SetPalette surfaces it.
+// loadTokens resolves the theme tokens. Leaf 07 (C6): the source is the
+// merged registry — built-ins from the embedded tokens.json5 plus the user
+// file ~/.meept/theme.json5 — so user variants join palette validation for
+// free. E-17: the registry is read through themecache, which re-reads the
+// user file on every call, so a variant saved after the TUI started (e.g.
+// from the GUI palette editor) validates without a restart.
 func loadTokens() (theme.Tokens, error) {
-	paletteOnce.Do(func() {
-		tokens := theme.Registry()
-		if len(tokens) == 0 {
-			errPaletteParse = errors.New("theme: registry empty (embedded tokens unusable)")
-		}
-		paletteTokens = tokens
-	})
-	return paletteTokens, errPaletteParse
+	tokens := themecache.Registry()
+	if len(tokens) == 0 {
+		return nil, errors.New("theme: registry empty (embedded tokens unusable)")
+	}
+	return tokens, nil
 }
 
 // PaletteNames lists the selectable theme variants. (Kept as the frozen

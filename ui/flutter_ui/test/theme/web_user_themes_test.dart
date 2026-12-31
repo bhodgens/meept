@@ -136,14 +136,17 @@ void main() {
 
     test('swallows fetch errors and returns false', () async {
       var mergedCalls = 0;
+      var failedCalls = 0;
 
       final ok = await syncUserThemesFromDaemon(
         _ThrowingListClient(),
         onMerged: () => mergedCalls++,
+        onFailed: () => failedCalls++,
       );
 
       expect(ok, isFalse);
       expect(mergedCalls, 0);
+      expect(failedCalls, 1, reason: 'D-03: failure must signal retry hook');
     });
   });
 }

@@ -8,6 +8,7 @@ import '../../providers/providers.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/background_image.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'automations_list.dart';
 
 /// Automation detail page (leaf 04/03): a full-screen route
@@ -182,7 +183,7 @@ class _RulesTab extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
-              'refresh failed: ${detailError!.toLowerCase()}',
+              'refresh failed: ${surfaceErrorLine(detailError!).toLowerCase()}',
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: CyberpunkColors.yellowWarning,
               ),
@@ -383,7 +384,7 @@ class _RecordsTab extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  'error: ${detail.historyError!.toLowerCase()}',
+                  'error: ${surfaceErrorLine(detail.historyError!).toLowerCase()}',
                   style: CyberpunkTypography.bodySmall.copyWith(
                     color: CyberpunkColors.redAlert,
                   ),

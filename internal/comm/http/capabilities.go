@@ -26,8 +26,9 @@ package http
 //
 // HONESTY RULE: a state is served only when a real check produced it.
 // Service presence (the exact nil guard the tool's handler uses to answer
-// 503), [kanban] enablement + sidecar reachability, and multiuser.enabled are
-// real checks. Everything else is served `unknown` with the
+// 503), [kanban] enablement + sidecar reachability, multiuser.enabled, and
+// [voice.local].enabled (the local voice leg's master switch) are real
+// checks. Everything else is served `unknown` with the
 // capabilityUnknownReason string — never an invented `ready` or `needs_config`.
 // A config document that cannot be read or parsed is `unknown` too, for the
 // tools that depend on it: guessing `ready` there contradicted the users
@@ -138,10 +139,10 @@ type capabilityProber interface {
 //     when both are on.
 //   - users: multiuser.enabled read off the same document (default FALSE,
 //     exactly the flag the users panel reports).
-//
-// It knows NOTHING about voice (the voice page talks to a local sidecar
-// socket, not a daemon service); the registry fills that id with the unknown
-// reason instead of inventing a state.
+//   - voice: [voice.local].enabled read off the same document (the local
+//     voice leg's opt-in master switch, default false; the voice page's
+//     voice.local.* RPC refuses opens with "voice: local leg is disabled"
+//     when it is off).
 type serverProber struct {
 	services   *services.ServiceRegistry
 	metrics    MetricsService
@@ -196,10 +197,15 @@ type capabilityConfigDoc struct {
 		SidecarEnabled *bool  `json:"sidecar_enabled"`
 		SidecarBind    string `json:"sidecar_bind"`
 	} `json:"kanban"`
+	Voice struct {
+		Local struct {
+			Enabled bool `json:"enabled"`
+		} `json:"local"`
+	} `json:"voice"`
 }
 
-// probeConfig fills the users and kanban rows from the live config document
-// and, for kanban, the sidecar's reachability.
+// probeConfig fills the users, kanban and voice rows from the live config
+// document and, for kanban, the sidecar's reachability.
 func (p *serverProber) probeConfig(ctx context.Context, out map[string]capabilityResult) {
 	text, err := p.readConfig()
 	if err != nil {
@@ -228,6 +234,12 @@ func (p *serverProber) probeConfig(ctx context.Context, out map[string]capabilit
 		out["users"] = capabilityResult{State: capabilityReady, Reason: "multiuser.enabled = true"}
 	} else {
 		out["users"] = capabilityResult{State: capabilityOff, Reason: "multiuser.enabled = false"}
+	}
+
+	if doc.Voice.Local.Enabled {
+		out["voice"] = capabilityResult{State: capabilityReady, Reason: "voice.local.enabled = true"}
+	} else {
+		out["voice"] = capabilityResult{State: capabilityNeedsConfig, Reason: "voice.local.enabled = false"}
 	}
 
 	enabled := doc.Kanban.Enabled == nil || *doc.Kanban.Enabled
@@ -262,7 +274,7 @@ func (p *serverProber) probeConfig(ctx context.Context, out map[string]capabilit
 	out["kanban"] = capabilityResult{State: capabilityReady, Reason: "kanban sidecar reachable"}
 }
 
-// markConfigUnknown answers the two config-derived tools with an explicit
+// markConfigUnknown answers the config-derived tools with an explicit
 // `unknown` state plus the reason that carried it, never a guess.
 //
 // This used to answer `ready` with an "unknown:" reason, which the GUI paints
@@ -277,6 +289,7 @@ func (p *serverProber) markConfigUnknown(out map[string]capabilityResult, detail
 	unknown := capabilityResult{State: capabilityUnknown, Reason: reason}
 	out["users"] = unknown
 	out["kanban"] = unknown
+	out["voice"] = unknown
 }
 
 // capabilityDialTCP is the sidecar reachability check: a TCP connect bounded

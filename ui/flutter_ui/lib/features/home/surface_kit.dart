@@ -362,22 +362,35 @@ class _SurfaceChip extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(6),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: active
-                  ? palette.accent.withValues(alpha: 0.12)
-                  : CyberpunkColors.blackTransparent(0.0),
-              border: Border.all(
-                color: active ? palette.accent : palette.border,
-              ),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              chip.label,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                fontSize: 11,
-                color: color,
+          child: ConstrainedBox(
+            // 44px hit target (the repo's tap-target floor) around the
+            // compact 28px visual chip; the strip grammar stays 11px.
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 28),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: active
+                      ? palette.accent.withValues(alpha: 0.12)
+                      : CyberpunkColors.blackTransparent(0.0),
+                  border: Border.all(
+                    color: active ? palette.accent : palette.border,
+                  ),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  chip.label,
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    fontSize: 11,
+                    color: color,
+                  ),
+                ),
               ),
             ),
           ),
@@ -728,11 +741,25 @@ class SurfaceKebab extends StatelessWidget {
             ),
           ),
       ],
-      child: Text(
-        '⋯',
-        style: CyberpunkTypography.bodyMedium.copyWith(
-          fontSize: 13,
-          color: palette.textMuted,
+      // 44x44 hit target (the repo's tap-target floor) around the compact
+      // 28px visual slot the row grammar provides for the kebab.
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Center(
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: Center(
+              child: Text(
+                '⋯',
+                style: CyberpunkTypography.bodyMedium.copyWith(
+                  fontSize: 13,
+                  color: palette.textMuted,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -756,7 +783,8 @@ class SurfaceKebab extends StatelessWidget {
 ///     [SizedBox]-boxed and `maxLines: 1`.
 ///  7. **right-aligned time/state** — `42s ago`, `next 09:00`, right-aligned
 ///     and single-line.
-///  8. **kebab** ([SurfaceKebab]) — the row menu, last, fixed 26px.
+///  8. **kebab** ([SurfaceKebab]) — the row menu, last, a 44px hit target
+///     with a compact 28px visual slot.
 ///
 /// Geometry: `EdgeInsets.symmetric(horizontal: 14, vertical: 9)`, 10px gaps,
 /// a hairline bottom divider between rows, `surfaceAlt` on hover and
@@ -786,6 +814,9 @@ String surfaceErrorLine(Object error, {int maxChars = 140}) {
   var line = raw.replaceFirst('SdkApiException: ', '').trim();
   final breakAt = line.indexOf(RegExp(r'[\r\n]'));
   if (breakAt > 0) line = line.substring(0, breakAt).trim();
+  // A pre-formatted exception string (`... (HTTP 500)`) still carries the
+  // transport suffix even after the class-name strip; drop it too.
+  line = line.replaceFirst(RegExp(r'\s*\(HTTP \d+\)$'), '').trim();
   if (line.length > maxChars) {
     line = '${line.substring(0, maxChars - 1)}…';
   }

@@ -41,6 +41,17 @@ func (s *Server) handleSessionTrace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Ownership filter (G-01): an unknown id answers the empty envelope, so
+	// a cross-viewer id answers that identical body (no existence oracle).
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeJSON(w, http.StatusOK, map[string]any{
+			"session_id": id,
+			"entries":    []any{},
+			"count":      0,
+		})
+		return
+	}
+
 	params := map[string]any{"session_id": id}
 	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
 		limit, err := strconv.Atoi(rawLimit)

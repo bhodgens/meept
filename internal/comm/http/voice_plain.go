@@ -23,10 +23,11 @@
 // listener (including a caller pre-opened one) is re-verified against
 // IsLoopback() before Serve; a mismatch closes the fd and errors.
 //
-// The mux is wrapped with the same per-IP rate limiter and access logging
-// the main listener's middleware chain applies to the voice routes
-// (audit MED: a bare mux bypassed both). Defaults match server.go
-// (120 req/min, burst 30); tune via PlainListenerOptions.
+// The mux is wrapped with the same rate limiter and access logging the main
+// listener's middleware chain applies to the voice routes (audit MED: a bare
+// mux bypassed both). Defaults match the main listener (1200 req/min, burst
+// 200, per-identity when a bearer is presented, loopback exempt); a negative
+// rate_limit_rpm disables the limiter. Tune via PlainListenerOptions.
 package http
 
 import (
@@ -46,7 +47,8 @@ var ErrNonLoopbackVoiceAddr = errors.New("voice.loopback_plain_addr must bind a 
 
 // PlainListenerOptions configures the optional middleware on the plain
 // listener. Zero values fall back to the main listener's defaults
-// (120 req/min, burst 30, no XFF trust, slog.Default()).
+// (1200 req/min, burst 200, no XFF trust, slog.Default()); a negative
+// RateLimitPerMinute disables the rate limiter, matching rate_limit_rpm.
 type PlainListenerOptions struct {
 	RateLimitPerMinute int
 	RateLimitBurst     int
@@ -106,11 +108,14 @@ func voicePlainMux(voice *VoiceRoutes) *http.ServeMux {
 func plainVoiceHandler(voice *VoiceRoutes, opts *PlainListenerOptions) http.Handler {
 	// Same budget as the main listener (rate_limit_rpm 0 = shared default,
 	// negative = disabled), so the voice webhook cannot be the one path with a
-	// 120 req/min ceiling.
+	// 120 req/min ceiling. A negative value MUST be forwarded (not dropped by
+	// the > 0 check): RateLimitMiddleware treats it as pass-through.
 	limitPerMinute, burst, trustXFF := DefaultRateLimitPerMinute, DefaultRateLimitBurst, false
 	logger := slog.Default()
 	if opts != nil {
-		if opts.RateLimitPerMinute > 0 {
+		if opts.RateLimitPerMinute < 0 {
+			limitPerMinute = opts.RateLimitPerMinute
+		} else if opts.RateLimitPerMinute > 0 {
 			limitPerMinute = opts.RateLimitPerMinute
 		}
 		if opts.RateLimitBurst > 0 {

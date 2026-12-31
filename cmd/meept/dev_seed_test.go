@@ -17,6 +17,7 @@ import (
 	"github.com/bhodgens/meept/internal/queue"
 	"github.com/bhodgens/meept/internal/scheduler"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/setup"
 	"github.com/bhodgens/meept/internal/skills"
 	"github.com/bhodgens/meept/internal/task"
 )
@@ -144,6 +145,22 @@ func TestDevSeed_SeedsEverySectionAndIsIdempotent(t *testing.T) {
 		t.Errorf("threads section = %+v, want skipped", got)
 	}
 
+	// Seeding writes a minimal applied setup.json5 state so the injected GUI QA
+	// home does not first-run into the setup screen.
+	if got := sectionReport(rep, "setup"); got.Created != 1 || got.Status != "seeded" {
+		t.Errorf("setup section = %+v, want seeded with created=1", got)
+	}
+	st, err := setup.LoadState(&setup.RealEnv{})
+	if err != nil {
+		t.Fatalf("load setup state: %v", err)
+	}
+	if st.UpdatedAt.IsZero() {
+		t.Error("setup.json5 updated_at is zero after dev seed; GUI would first-run into setup")
+	}
+	if st.Role != setup.RoleLocal || st.Exposure != setup.ExposureLoopback {
+		t.Errorf("setup state role/exposure = %q/%q, want local/loopback", st.Role, st.Exposure)
+	}
+
 	// Readback every seeded store.
 	projects, err := project.NewStore(filepath.Join(home, "projects.db"), nil)
 	if err != nil {
@@ -261,6 +278,10 @@ func TestDevSeed_SeedsEverySectionAndIsIdempotent(t *testing.T) {
 		if got.Status != "already-present" {
 			t.Errorf("second run section %s status = %q, want already-present", name, got.Status)
 		}
+	}
+	secondSetup := sectionReport(rep2, "setup")
+	if secondSetup.Created != 0 || secondSetup.Existing != 1 || secondSetup.Status != "already-present" {
+		t.Errorf("second run setup section = %+v, want already-present existing=1", secondSetup)
 	}
 	list2, lerr := sessions.List()
 	if lerr != nil || len(list2) != 2 {

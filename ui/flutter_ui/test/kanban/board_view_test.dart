@@ -124,17 +124,17 @@ Future<void> _pumpBoard(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// Open the project scope menu and pick [optionId] (`all` for all projects).
-Future<void> _pickScope(WidgetTester tester, String optionId) async {
-  await tester.tap(find.byKey(const ValueKey('surface-scope')));
-  await tester.pumpAndSettle();
-  await tester.tap(find.byKey(ValueKey('surface-scope-option-$optionId')));
+/// Pick the app-wide (top-bar) project: the ONLY scope control the board
+/// follows (B-17). `null` is the shell's "all projects".
+Future<void> _setAppWide(WidgetTester tester, String? id) async {
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(KanbanTab)),
+  );
+  container.read(activeProjectProvider.notifier).state = id == null
+      ? null
+      : Project(id: id, name: id);
   await tester.pumpAndSettle();
 }
-
-/// The word the scope control currently shows.
-String? _scopeWord(WidgetTester tester) =>
-    tester.widget<Text>(find.byKey(const ValueKey('surface-scope-value'))).data;
 
 /// One row of the OPEN move menu. The filter strip's column pills carry the
 /// same column words, so a move target must be addressed inside the menu.
@@ -260,14 +260,88 @@ void main() {
             .data,
         '1/2',
       );
-      // The scope control names itself and its value in words.
+      // The board carries NO project-override selector (B-17): the app-wide
+      // top-bar picker is the only scope control. With no app-wide project
+      // the board is not silently pre-filtered.
+      expect(find.byKey(const ValueKey('surface-scope')), findsNothing);
       expect(
         tester
-            .widget<Text>(find.byKey(const ValueKey('surface-scope-value')))
+            .widget<Text>(
+              find.byKey(const ValueKey('surface-pill-value-doing')),
+            )
             .data,
-        'all projects',
+        '1/2',
       );
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a failed refresh marks the loaded board stale (C-04)', (
+      tester,
+    ) async {
+      final flaky = _FlakyLoadService()
+        ..columns = const [_todo, _doing, _done]
+        ..cards = [
+          _card('k1', 'c-todo', title: 'write the brief', refKind: 'goal'),
+        ];
+      await tester.pumpWidget(_host(flaky));
+      await _pumpBoard(tester);
+      expect(find.text('write the brief'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kanban-stale')), findsNothing);
+
+      // The sidecar starts failing while the board stays loaded.
+      flaky.loadError = const KanbanUpstreamException(
+        'rpc failed: board.list',
+        rpc: 'kanban.board.list',
+      );
+      await tester.tap(find.byKey(const ValueKey('kanban-refresh')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('kanban-stale')), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('kanban-stale'))).data,
+        'stale - last refresh failed: rpc failed: board.list',
+      );
+      // The last known board is kept (and now marked stale).
+      expect(find.text('write the brief'), findsOneWidget);
+    });
+
+    testWidgets('an empty board collection renders an empty state, not an '
+        'error (C-19)', (tester) async {
+      service.boards = const [];
+      await tester.pumpWidget(_host(service));
+      await _pumpBoard(tester);
+
+      expect(find.byKey(const ValueKey('surface-empty')), findsOneWidget);
+      expect(find.text('no boards yet'), findsOneWidget);
+      expect(find.textContaining('kanban error'), findsNothing);
+      expect(find.text('retry'), findsNothing);
+    });
+
+    testWidgets('embedded mode suppresses only the kit topbar, keeping the '
+        'filter strip (C-02/R2-03)', (tester) async {
+      service.columns = const [_todo, _doing, _done];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            kanbanServiceProvider.overrideWithValue(service),
+            projectsListProvider.overrideWith((ref) async => _projects),
+            kanbanPlanProjectProvider.overrideWith((ref) async => _attribution),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: KanbanTab(embedded: true)),
+          ),
+        ),
+      );
+      await _pumpBoard(tester);
+
+      expect(find.byKey(const ValueKey('surface-topbar')), findsNothing);
+      // R2-03: the board chips / card search / refresh stay reachable.
+      expect(find.byKey(const ValueKey('surface-filter')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('surface-filter-search')),
+        findsOneWidget,
+      );
+      expect(find.byType(KanbanBoardView), findsOneWidget);
     });
 
     testWidgets(
@@ -351,8 +425,7 @@ void main() {
       expect(find.text('manual errand'), findsOneWidget);
       expect(find.byKey(const ValueKey('kanban-scope-note')), findsNothing);
 
-      await _pickScope(tester, 'p1');
-      expect(_scopeWord(tester), 'alpha project');
+      await _setAppWide(tester, 'p1');
       expect(find.text('alpha work'), findsOneWidget);
       expect(find.text('beta work'), findsNothing);
       expect(find.text('manual errand'), findsNothing);
@@ -393,9 +466,8 @@ void main() {
         contains('1 unattributed'),
       );
 
-      // Restore: the "all projects" option brings every card back.
-      await _pickScope(tester, 'all');
-      expect(_scopeWord(tester), 'all projects');
+      // Restore: clearing the app-wide project brings every card back.
+      await _setAppWide(tester, null);
       expect(find.text('alpha work'), findsOneWidget);
       expect(find.text('beta work'), findsOneWidget);
       expect(find.text('manual errand'), findsOneWidget);
@@ -404,9 +476,8 @@ void main() {
     });
 
     testWidgets('the scope survives a board refresh', (tester) async {
-      await tester.pumpWidget(_host(service));
+      await tester.pumpWidget(_host(service, appWideProject: 'p1'));
       await _pumpBoard(tester);
-      await _pickScope(tester, 'p1');
       expect(find.text('beta work'), findsNothing);
 
       final loadsBefore = service.boardLoads;
@@ -416,22 +487,18 @@ void main() {
       await _pumpBoard(tester);
 
       expect(service.boardLoads, greaterThan(loadsBefore));
-      // The reload re-read the wire; the SCOPE is operator state and did not
+      // The reload re-read the wire; the SCOPE is app state and did not
       // reset with the data.
-      expect(_scopeWord(tester), 'alpha project');
       expect(find.text('alpha work'), findsOneWidget);
       expect(find.text('beta work'), findsNothing);
       expect(find.text('manual errand'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the empty state escape clears BOTH scope and search', (
-      tester,
-    ) async {
-      await tester.pumpWidget(_host(service));
+    testWidgets('the empty state escape clears the search', (tester) async {
+      await tester.pumpWidget(_host(service, appWideProject: 'p1'));
       await _pumpBoard(tester);
 
-      await _pickScope(tester, 'p1');
       await tester.enterText(
         find.byKey(const ValueKey('surface-filter-search')),
         'no-such-card',
@@ -443,8 +510,6 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('surface-empty-escape')));
       await _pumpBoard(tester);
 
-      // Both controls are cleared — not just one of them.
-      expect(_scopeWord(tester), 'all projects');
       expect(
         tester
             .widget<TextField>(
@@ -453,12 +518,12 @@ void main() {
             .controller
             ?.text,
         isEmpty,
-        reason: 'show all clears the search field too',
+        reason: 'show all clears the search field',
       );
       expect(find.byKey(const ValueKey('surface-empty')), findsNothing);
+      // The app-wide project scope is unchanged by the surface escape.
       expect(find.text('alpha work'), findsOneWidget);
-      expect(find.text('beta work'), findsOneWidget);
-      expect(find.text('manual errand'), findsOneWidget);
+      expect(find.text('beta work'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -473,9 +538,8 @@ void main() {
           createdAt: DateTime(2026, 11, 15, 8),
         ),
       ];
-      await tester.pumpWidget(_host(service));
+      await tester.pumpWidget(_host(service, appWideProject: 'p1'));
       await _pumpBoard(tester);
-      await _pickScope(tester, 'p1');
 
       await tester.tap(find.byKey(const ValueKey('kanban-card-k1')));
       await _pumpBoard(tester);
@@ -499,14 +563,15 @@ void main() {
             kanbanPlanProjectProvider.overrideWith(
               (ref) async => throw const KanbanApiException('plans down'),
             ),
+            activeProjectProvider.overrideWith(
+              (ref) => const Project(id: 'p1', name: 'alpha project'),
+            ),
           ],
           child: const MaterialApp(home: Scaffold(body: KanbanTab())),
         ),
       );
       await _pumpBoard(tester);
-      await _pickScope(tester, 'p1');
 
-      expect(_scopeWord(tester), 'alpha project');
       expect(find.text('alpha work'), findsOneWidget);
       expect(find.text('beta work'), findsOneWidget);
       expect(find.text('manual errand'), findsOneWidget);
@@ -521,7 +586,7 @@ void main() {
     });
   });
 
-  group('app-wide project precedence (M10)', () {
+  group('app-wide project scope (B-17)', () {
     setUp(() {
       service.cards = [
         _card('k1', 'c-todo', title: 'alpha work', planId: 'plan-a'),
@@ -530,77 +595,32 @@ void main() {
       ];
     });
 
-    testWidgets('the board follows the top-bar project, the surface overrides '
-        'it, and clearing the override falls back to the top bar', (
-      tester,
-    ) async {
+    testWidgets('the board follows the top-bar project and has no override '
+        'selector', (tester) async {
       // The shell's app-wide picker is on alpha project (p1).
       await tester.pumpWidget(_host(service, appWideProject: 'p1'));
       await _pumpBoard(tester);
 
-      // No local pick yet: the board ALREADY follows the top bar — the two
-      // scope controls agree instead of disagreeing.
-      expect(_scopeWord(tester), 'alpha project');
       expect(find.text('alpha work'), findsOneWidget);
       expect(find.text('beta work'), findsNothing);
       expect(find.text('manual errand'), findsNothing);
-      var note = tester
+      expect(
+        find.byKey(const ValueKey('surface-scope')),
+        findsNothing,
+        reason: 'B-17: the board has no per-surface project override',
+      );
+      final note = tester
           .widget<Text>(find.byKey(const ValueKey('kanban-scope-note')))
           .data!;
-      expect(
-        note,
-        contains('scoped to alpha project (from the top bar)'),
-        reason: 'the band names WHICH control scoped the board',
-      );
+      expect(note, contains('scoped to alpha project (from the top bar)'));
       expect(
         note,
         contains('hiding 2 cards: 1 in other project, 1 unattributed'),
       );
-
-      // The surface's own selector overrides it for this surface only.
-      await _pickScope(tester, 'p2');
-      expect(_scopeWord(tester), 'beta project');
-      expect(find.text('beta work'), findsOneWidget);
-      expect(find.text('alpha work'), findsNothing);
-      note = tester
-          .widget<Text>(find.byKey(const ValueKey('kanban-scope-note')))
-          .data!;
-      expect(note, contains('scoped to beta project (chosen here)'));
-
-      // Clearing the surface override returns to the APP-WIDE project, not to
-      // "all projects" — the precedence rule, in the UI.
-      await _pickScope(tester, 'topbar');
-      expect(_scopeWord(tester), 'alpha project');
-      expect(find.text('alpha work'), findsOneWidget);
-      expect(find.text('beta work'), findsNothing);
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('kanban-scope-note')))
-            .data,
-        contains('(from the top bar)'),
-      );
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the surface can open up to all projects while the top bar is '
-        'scoped', (tester) async {
-      await tester.pumpWidget(_host(service, appWideProject: 'p1'));
-      await _pumpBoard(tester);
-      expect(find.text('beta work'), findsNothing);
-
-      // An explicit "all projects" is a LOCAL choice, not the cleared state:
-      // it keeps the whole board on screen while the top bar stays on p1.
-      await _pickScope(tester, 'all');
-      expect(find.text('alpha work'), findsOneWidget);
-      expect(find.text('beta work'), findsOneWidget);
-      expect(find.text('manual errand'), findsOneWidget);
-      expect(find.byKey(const ValueKey('kanban-scope-note')), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a top-bar change re-scopes the board with no surface pick', (
-      tester,
-    ) async {
+    testWidgets('a top-bar change re-scopes the board', (tester) async {
       await tester.pumpWidget(_host(service, appWideProject: 'p1'));
       await _pumpBoard(tester);
       expect(find.text('alpha work'), findsOneWidget);
@@ -616,7 +636,6 @@ void main() {
       );
       await _pumpBoard(tester);
 
-      expect(_scopeWord(tester), 'beta project');
       expect(find.text('beta work'), findsOneWidget);
       expect(find.text('alpha work'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -858,6 +877,21 @@ class _ThrowingService extends FakeKanbanService {
   @override
   Future<List<KanbanBoard>> listBoards() async {
     if (error != null) throw error!;
+    return super.listBoards();
+  }
+}
+
+/// Succeeds on the first load and fails once [loadError] is set, so the
+/// stale-after-refresh path (C-04) can be pinned.
+class _FlakyLoadService extends FakeKanbanService {
+  Object? loadError;
+
+  @override
+  Future<List<KanbanBoard>> listBoards() async {
+    if (loadError != null) {
+      boardLoads++;
+      throw loadError!;
+    }
     return super.listBoards();
   }
 }

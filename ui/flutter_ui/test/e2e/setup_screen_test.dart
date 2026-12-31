@@ -19,11 +19,14 @@
 // RED until leaf 02 creates lib/features/settings/setup_section.dart and leaf
 // 01 adds the setup* methods to SdkApiClient.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meept_ui/features/settings/settings_page.dart';
+import 'package:meept_ui/features/settings/settings_surface_state.dart';
 import 'package:meept_ui/features/settings/setup_section.dart';
 import 'package:meept_ui/providers/providers.dart' show sdkClientProvider;
 
@@ -38,6 +41,7 @@ Map<String, dynamic> _incompleteStatus() => <String, dynamic>{
   'instance_id': 'inst-e2e-1',
   'role': 'local',
   'exposure': 'loopback',
+  'cloud': <String, dynamic>{'join': false},
   'complete': false,
   'daemon_running': true,
   'checks': <Map<String, dynamic>>[],
@@ -70,6 +74,7 @@ Map<String, dynamic> _catalogPayload() => <String, dynamic>{
       'provider_id': 'local-gguf',
       'api': 'openai',
       'base_url': 'http://127.0.0.1:8080/v1',
+      'env_var': '',
       'no_auth': true,
       'models': <Map<String, dynamic>>[
         <String, dynamic>{
@@ -77,8 +82,54 @@ Map<String, dynamic> _catalogPayload() => <String, dynamic>{
           'name': 'lfm-8b-gguf',
           'recommended': true,
           'local': true,
-          'size': '4.6 gb',
-          'size_bytes': 4939212390,
+          'size': '5.2 gb',
+          'size_bytes': 5200000000,
+        },
+      ],
+    },
+    <String, dynamic>{
+      'id': 'local-mlx',
+      'source': 'local-mlx',
+      'provider_id': 'local-mlx',
+      'api': 'openai',
+      'base_url': 'http://127.0.0.1:8143/v1',
+      'env_var': '',
+      'no_auth': true,
+      'models': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'local-mlx/lfm-combined-sft',
+          'name': 'lfm-combined-sft',
+          'recommended': false,
+          'local': true,
+          'size': '4.5 gb',
+          'size_bytes': 4500000000,
+        },
+      ],
+    },
+    <String, dynamic>{
+      'id': 'ollama',
+      'source': 'ollama',
+      'provider_id': 'ollama',
+      'api': 'openai',
+      'base_url': 'http://localhost:11434/v1',
+      'env_var': '',
+      'no_auth': true,
+      'models': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'ollama/llama3.2',
+          'name': 'llama3.2',
+          'recommended': false,
+          'local': true,
+          'size': '',
+          'size_bytes': 0,
+        },
+        <String, dynamic>{
+          'id': 'ollama/qwen2.5-coder',
+          'name': 'qwen2.5-coder',
+          'recommended': false,
+          'local': true,
+          'size': '',
+          'size_bytes': 0,
         },
       ],
     },
@@ -89,17 +140,50 @@ Map<String, dynamic> _catalogPayload() => <String, dynamic>{
       'api': 'openai',
       'base_url': 'https://api.openai.com/v1',
       'env_var': 'OPENAI_API_KEY',
+      'no_auth': false,
       'models': <Map<String, dynamic>>[
-        <String, dynamic>{'id': 'openai/gpt-image-1', 'name': 'gpt-image-1'},
+        <String, dynamic>{
+          'id': 'openai/gpt-image-1',
+          'name': 'gpt-image-1',
+          'recommended': false,
+          'local': false,
+          'size': '',
+          'size_bytes': 0,
+        },
+      ],
+    },
+    <String, dynamic>{
+      'id': 'cloud-xai',
+      'source': 'cloud',
+      'provider_id': 'xai',
+      'api': 'openai',
+      'base_url': 'https://api.x.ai/v1',
+      'env_var': 'XAI_API_KEY',
+      'no_auth': false,
+      'models': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'xai/grok-imagine-image-2.0',
+          'name': 'grok-imagine-image-2.0',
+          'recommended': false,
+          'local': false,
+          'size': '',
+          'size_bytes': 0,
+        },
       ],
     },
   ],
+  // Mirrors setup.BuildCatalogResponse: every catalog provider in order
+  // (deduped by provider id), including the local/ollama none-auth ones.
   'providers': <Map<String, dynamic>>[
+    <String, dynamic>{'id': 'local-gguf', 'auth': 'none', 'env_var': ''},
+    <String, dynamic>{'id': 'local-mlx', 'auth': 'none', 'env_var': ''},
+    <String, dynamic>{'id': 'ollama', 'auth': 'none', 'env_var': ''},
     <String, dynamic>{
       'id': 'openai',
       'auth': 'api_key',
       'env_var': 'OPENAI_API_KEY',
     },
+    <String, dynamic>{'id': 'xai', 'auth': 'api_key', 'env_var': 'XAI_API_KEY'},
   ],
   'hosted': <String, dynamic>{
     'url': 'https://hosted.meept.dev',
@@ -107,12 +191,14 @@ Map<String, dynamic> _catalogPayload() => <String, dynamic>{
   },
 };
 
+// A cloud plan as the engine would build it for model_source=cloud,
+// provider_id=openai (the credential step carries a `***` secret change).
 Map<String, dynamic> _planPayload() => <String, dynamic>{
   'id': 'plan-e2e-1',
   'options': <String, dynamic>{
     'role': 'local',
-    'model_source': 'local-llama',
-    'model_id': 'local-gguf/lfm-8b-gguf',
+    'model_source': 'cloud',
+    'model_id': 'openai/gpt-image-1',
     'provider_id': 'openai',
     'exposure': 'loopback',
     'service': <String, dynamic>{'install': false},
@@ -122,13 +208,13 @@ Map<String, dynamic> _planPayload() => <String, dynamic>{
   },
   'steps': <Map<String, dynamic>>[
     <String, dynamic>{
-      'id': 'config-default-model',
-      'title': 'set default model',
+      'id': 'config',
+      'title': 'configure default model',
       'kind': 'config',
       'action': 'update',
       'changes': <Map<String, dynamic>>[
         <String, dynamic>{
-          'path': 'models.default',
+          'path': 'models.json5:model',
           'old': 'old-value-aaa',
           'new': 'new-value-bbb',
           'secret': false,
@@ -138,13 +224,13 @@ Map<String, dynamic> _planPayload() => <String, dynamic>{
       'local_only': false,
     },
     <String, dynamic>{
-      'id': 'credential-openai',
+      'id': 'credential:openai',
       'title': 'store openai credential',
       'kind': 'credential',
       'action': 'create',
       'changes': <Map<String, dynamic>>[
         <String, dynamic>{
-          'path': 'credentials.openai.api_key',
+          'path': 'credentials.json:openai',
           'old': '',
           'new': '***',
           'secret': true,
@@ -191,20 +277,39 @@ class _FakeSetupClient extends HermeticSdkClient {
     Map<String, dynamic>? catalog,
     Map<String, dynamic>? plan,
     Map<String, dynamic>? verify,
+    Map<String, dynamic>? devicesResponse,
+    this.devicesGate,
   }) : _status = status ?? _incompleteStatus(),
        _catalog = catalog ?? _catalogPayload(),
        _plan = plan ?? _planPayload(),
        _verify = verify ?? _verifyPayload(),
+       _devicesResponse =
+           devicesResponse ??
+           <String, dynamic>{
+             'devices': <Map<String, dynamic>>[
+               <String, dynamic>{'id': 'dev', 'name': 'dev-key'},
+             ],
+             'revocation_supported': false,
+             'note':
+                 'single-user install: the dev key backs the single device '
+                 'entry and device revocation is unsupported',
+           },
        super(host: 'localhost', port: 8081);
 
   final Map<String, dynamic> _status;
   final Map<String, dynamic> _catalog;
   final Map<String, dynamic> _plan;
   final Map<String, dynamic> _verify;
+  final Map<String, dynamic> _devicesResponse;
+  final Completer<Map<String, dynamic>>? devicesGate;
+
+  /// When set, [setupStatus] throws it (R2-08 status-unavailable path).
+  Object? statusError;
 
   int statusCalls = 0;
   int catalogCalls = 0;
   int verifyCalls = 0;
+  int deviceCalls = 0;
   final List<Map<String, dynamic>> planOptions = <Map<String, dynamic>>[];
   final List<({String provider, String key})> credentialPuts =
       <({String provider, String key})>[];
@@ -213,6 +318,8 @@ class _FakeSetupClient extends HermeticSdkClient {
   @override
   Future<Map<String, dynamic>> setupStatus() async {
     statusCalls++;
+    final err = statusError;
+    if (err != null) throw err;
     return _status;
   }
 
@@ -302,9 +409,12 @@ class _FakeSetupClient extends HermeticSdkClient {
   };
 
   @override
-  Future<Map<String, dynamic>> setupDevices() async => <String, dynamic>{
-    'devices': <Map<String, dynamic>>[],
-  };
+  Future<Map<String, dynamic>> setupDevices() async {
+    deviceCalls++;
+    final gate = devicesGate;
+    if (gate != null) return gate.future;
+    return _devicesResponse;
+  }
 
   @override
   Future<Map<String, dynamic>> setupRevokeDevice(String id) async =>
@@ -344,7 +454,7 @@ Future<void> _pumpSetupSection(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [sdkClientProvider.overrideWith((_) => client)],
-      child: MaterialApp(home: Scaffold(body: SetupSection())),
+      child: const MaterialApp(home: Scaffold(body: SetupSection())),
     ),
   );
   await tester.pump();
@@ -463,7 +573,7 @@ void main() {
       expect(find.textContaining('lfm-8b-gguf'), findsWidgets);
 
       final sizeFinder = find.textContaining(
-        RegExp(r'(4\.6|4\.9|4\.94)\s*(gb|gib)', caseSensitive: false),
+        RegExp(r'(4\.8\s*gib|5\.2\s*gb)', caseSensitive: false),
       );
       expect(
         sizeFinder,
@@ -518,8 +628,10 @@ void main() {
         expect(put.key, secretKey);
         expect(
           put.provider,
-          isNotEmpty,
-          reason: 'PUT /api/v1/setup/credentials/{provider} names a provider',
+          'local-gguf',
+          reason:
+              'the default local-llama source derives provider_id local-gguf, '
+              'never a decoupled provider',
         );
 
         // Give the widget pumps to clear its controller after the response.
@@ -568,6 +680,13 @@ void main() {
         what: 'catalog load before plan preview',
       );
 
+      // Pick the cloud source so the posted options match the cloud plan
+      // fixture the fake returns (provider_id must follow the source).
+      await tester.tap(
+        find.byKey(const ValueKey('setup-model-openai/gpt-image-1')),
+      );
+      await tester.pump();
+
       await _tapAction(tester, const <String>[
         'preview plan',
         'generate plan',
@@ -583,6 +702,16 @@ void main() {
       );
 
       expect(client.planOptions, isNotEmpty);
+      final posted = client.planOptions.last;
+      expect(posted['model_source'], 'cloud');
+      expect(posted['model_id'], 'openai/gpt-image-1');
+      expect(
+        posted['provider_id'],
+        'openai',
+        reason: 'provider_id must be derived from the selected cloud source',
+      );
+      expect(posted['role'], 'local');
+      expect(posted['cloud'], <String, dynamic>{'join': false});
       // Changed (non-secret) step value is rendered...
       expect(
         find.textContaining('new-value-bbb'),
@@ -591,6 +720,215 @@ void main() {
       );
       // ...and the secret change is redacted, never a real key.
       expect(find.textContaining('***'), findsWidgets);
+    });
+
+    testWidgets('local preview keeps the source provider local-gguf', (
+      tester,
+    ) async {
+      final client = _FakeSetupClient();
+      await _pumpSetupSection(tester, client);
+
+      await _pumpUntil(
+        tester,
+        () => find.textContaining('lfm-8b-gguf').evaluate().isNotEmpty,
+        what: 'catalog load before local plan preview',
+      );
+      await tester.tap(find.byKey(const ValueKey('setup-preview-plan')));
+      await tester.pump();
+      await _pumpUntil(
+        tester,
+        () => client.planOptions.isNotEmpty,
+        what: 'setupPlan call for local source',
+      );
+      final posted = client.planOptions.last;
+      expect(posted['model_source'], 'local-llama');
+      expect(posted['model_id'], 'local-gguf/lfm-8b-gguf');
+      expect(
+        posted['provider_id'],
+        'local-gguf',
+        reason: 'local-llama must pair with local-gguf, not another provider',
+      );
+    });
+  });
+
+  group('setup options preserve status', () {
+    testWidgets('status role/cloud are preserved in plan options', (
+      tester,
+    ) async {
+      final status = <String, dynamic>{
+        ..._completeStatus(),
+        'role': 'client',
+        'exposure': 'loopback',
+        'cloud': <String, dynamic>{
+          'join': true,
+          'url': 'https://hosted.meept.dev',
+        },
+      };
+      final client = _FakeSetupClient(status: status);
+      await _pumpSetupSection(tester, client);
+
+      await _pumpUntil(
+        tester,
+        () => find.textContaining('lfm-8b-gguf').evaluate().isNotEmpty,
+        what: 'catalog load before options check',
+      );
+      await tester.tap(find.byKey(const ValueKey('setup-preview-plan')));
+      await tester.pump();
+      await _pumpUntil(
+        tester,
+        () => client.planOptions.isNotEmpty,
+        what: 'setupPlan call preserving status',
+      );
+      final posted = client.planOptions.last;
+      expect(posted['role'], 'client');
+      expect(posted['exposure'], 'loopback');
+      expect(posted['cloud'], <String, dynamic>{
+        'join': true,
+        'url': 'https://hosted.meept.dev',
+      });
+    });
+
+    testWidgets('server + lan status keeps role server and exposure lan', (
+      tester,
+    ) async {
+      final status = <String, dynamic>{
+        ..._completeStatus(),
+        'role': 'server',
+        'exposure': 'lan',
+        'cloud': <String, dynamic>{'join': false},
+      };
+      final client = _FakeSetupClient(status: status);
+      await _pumpSetupSection(tester, client);
+
+      await _pumpUntil(
+        tester,
+        () => find.textContaining('lfm-8b-gguf').evaluate().isNotEmpty,
+        what: 'catalog load before server options check',
+      );
+      await tester.tap(find.byKey(const ValueKey('setup-preview-plan')));
+      await tester.pump();
+      await _pumpUntil(
+        tester,
+        () => client.planOptions.isNotEmpty,
+        what: 'setupPlan call for server status',
+      );
+      final posted = client.planOptions.last;
+      expect(posted['role'], 'server');
+      expect(posted['exposure'], 'lan');
+      expect(posted['cloud'], <String, dynamic>{'join': false});
+    });
+  });
+
+  group('setup status unavailable (R2-08)', () {
+    testWidgets('failed status load blocks preview/apply with error + retry', (
+      tester,
+    ) async {
+      final client = _FakeSetupClient()
+        ..statusError = StateError('status store offline');
+      await _pumpSetupSection(tester, client);
+      await _pumpUntil(
+        tester,
+        () => find
+            .byKey(const ValueKey('setup-status-unavailable'))
+            .evaluate()
+            .isNotEmpty,
+        what: 'setup-status-unavailable',
+      );
+
+      final preview = tester.widget<OutlinedButton>(
+        find.byKey(const ValueKey('setup-preview-plan')),
+      );
+      expect(
+        preview.onPressed,
+        isNull,
+        reason: 'preview must stay disabled without a status snapshot',
+      );
+      final apply = tester.widget<OutlinedButton>(
+        find.byKey(const ValueKey('setup-apply-plan')),
+      );
+      expect(apply.onPressed, isNull);
+      expect(find.textContaining('setup status unavailable'), findsWidgets);
+      expect(client.planOptions, isEmpty);
+
+      // Retry loads status+catalog and re-enables preview.
+      client.statusError = null;
+      await tester.tap(find.byKey(const ValueKey('setup-status-retry')));
+      await tester.pump();
+      await _pumpUntil(
+        tester,
+        () => find.textContaining('lfm-8b-gguf').evaluate().isNotEmpty,
+        what: 'catalog after status retry',
+      );
+      expect(
+        find.byKey(const ValueKey('setup-status-unavailable')),
+        findsNothing,
+      );
+      final retryPreview = tester.widget<OutlinedButton>(
+        find.byKey(const ValueKey('setup-preview-plan')),
+      );
+      expect(retryPreview.onPressed, isNotNull);
+      expect(client.statusCalls, greaterThanOrEqualTo(2));
+    });
+  });
+
+  group('setup pairing', () {
+    testWidgets('loads devices on mount, honors revocation_supported', (
+      tester,
+    ) async {
+      final gate = Completer<Map<String, dynamic>>();
+      final client = _FakeSetupClient(devicesGate: gate);
+      await _pumpSetupSection(tester, client);
+
+      await _pumpUntil(
+        tester,
+        () => find
+            .byKey(const ValueKey('setup-devices-loading'))
+            .evaluate()
+            .isNotEmpty,
+        what: 'loading devices state before roster resolves',
+      );
+      expect(find.text('no paired devices'), findsNothing);
+
+      gate.complete(<String, dynamic>{
+        'devices': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'dev', 'name': 'dev-key'},
+        ],
+        'revocation_supported': false,
+        'note': 'single-user install: revocation unsupported',
+      });
+      await _pumpUntil(
+        tester,
+        () => find.text('dev-key').evaluate().isNotEmpty,
+        what: 'device roster row',
+      );
+      expect(client.deviceCalls, 1);
+      expect(find.text('no paired devices'), findsNothing);
+      expect(find.text('revoke'), findsNothing);
+      expect(find.byKey(const ValueKey('setup-devices-note')), findsOneWidget);
+    });
+
+    testWidgets('renders revoke only when revocation_supported is true', (
+      tester,
+    ) async {
+      final client = _FakeSetupClient(
+        devicesResponse: <String, dynamic>{
+          'devices': <Map<String, dynamic>>[
+            <String, dynamic>{'id': 'device-1', 'name': 'laptop'},
+          ],
+          'revocation_supported': true,
+        },
+      );
+      await _pumpSetupSection(tester, client);
+
+      await _pumpUntil(
+        tester,
+        () => find.text('laptop').evaluate().isNotEmpty,
+        what: 'multi-user device row',
+      );
+      expect(
+        find.byKey(const ValueKey('setup-revoke-device-1')),
+        findsOneWidget,
+      );
     });
   });
 
@@ -628,5 +966,72 @@ void main() {
         reason: 'an ok verify result must render its ok status',
       );
     });
+  });
+
+  group('first-run pending settings section', () {
+    testWidgets(
+      'pending initial section opens setup once, then lands on the default',
+      (tester) async {
+        _useTallSurface(tester);
+        final client = _FakeSetupClient();
+        final container = ProviderContainer(
+          overrides: [sdkClientProvider.overrideWith((_) => client)],
+        );
+        addTearDown(container.dispose);
+        container.read(initialSettingsSectionProvider.notifier).state = 'setup';
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: Scaffold(body: SettingsPage())),
+          ),
+        );
+        await tester.pump();
+
+        await _pumpUntil(
+          tester,
+          () => find
+              .textContaining('pick the default model source')
+              .evaluate()
+              .isNotEmpty,
+          what: 'setup section selected from pending first-run handoff',
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(
+          container.read(initialSettingsSectionProvider),
+          isNull,
+          reason: 'the pending section handoff is one-shot',
+        );
+
+        // A later mount must land on the normal first section, not setup.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: SettingsPage(key: ValueKey('settings-second-mount')),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await _pumpUntil(
+          tester,
+          () => find
+              .byKey(const ValueKey('settings-section-setup'))
+              .evaluate()
+              .isNotEmpty,
+          what: 'settings hub on second mount',
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(
+          find.textContaining('pick the default model source'),
+          findsNothing,
+          reason: 'the setup section opens only on the first-run mount',
+        );
+      },
+    );
   });
 }

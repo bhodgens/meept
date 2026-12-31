@@ -34,8 +34,15 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
   String? _selectedModelId;
   String _selectedProvider = '';
 
+  /// Instance role seeded from status; preserved on plan/apply so a GUI apply
+  /// never downgrades a server/client instance to local.
+  String _role = 'local';
+
   /// 'loopback' | 'lan' | 'cloud'
   String _exposureChoice = 'loopback';
+
+  /// Cloud join URL restored from status (empty falls back to the catalog).
+  String _cloudUrl = '';
 
   bool _savingKey = false;
   String? _credentialNote;
@@ -56,12 +63,19 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
   String? _pairCode;
   String? _pairExpiry;
   bool _devicesBusy = false;
+  bool _devicesLoaded = false;
+  bool _devicesFailed = false;
+  bool _revocationSupported = false;
+  String _devicesNote = '';
   List<Map<String, dynamic>> _devices = const <Map<String, dynamic>>[];
 
   @override
   void initState() {
     super.initState();
     _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadDevices();
+    });
   }
 
   @override
@@ -138,28 +152,88 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
         _selectedModelId = modelId;
       }
     }
-    final providers = _maps(catalog['providers']);
-    if (_selectedProvider.isEmpty && providers.isNotEmpty) {
-      _selectedProvider = (providers.first['id'] ?? '').toString();
+    final selected = _selectedSource();
+    final sourceProvider = (selected?['provider_id'] ?? '').toString().trim();
+    if (sourceProvider.isNotEmpty) {
+      _selectedProvider = sourceProvider;
+    } else if (_selectedProvider.isEmpty) {
+      final providers = _maps(catalog['providers']);
+      if (providers.isNotEmpty) {
+        _selectedProvider = (providers.first['id'] ?? '').toString();
+      }
     }
     final status = _status;
     if (status != null) {
-      final exposure = (status['exposure'] ?? '').toString();
-      if (exposure == 'loopback' || exposure == 'lan') {
-        _exposureChoice = exposure;
+      final role = (status['role'] ?? '').toString();
+      if (role == 'local' || role == 'server' || role == 'client') {
+        _role = role;
+      }
+      final cloud = status['cloud'];
+      if (cloud is Map && cloud['join'] == true) {
+        _exposureChoice = 'cloud';
+        final url = (cloud['url'] ?? '').toString().trim();
+        if (url.isNotEmpty) _cloudUrl = url;
+      } else {
+        final exposure = (status['exposure'] ?? '').toString();
+        if (exposure == 'loopback' || exposure == 'lan') {
+          _exposureChoice = exposure;
+        }
       }
     }
   }
 
   // ---- actions -------------------------------------------------------------
 
+  Map<String, dynamic>? _selectedSource() {
+    final sources = _maps(_catalog?['model_sources']);
+    for (final candidate in sources) {
+      if (_sourceId(candidate) == _selectedSourceId) return candidate;
+    }
+    return null;
+  }
+
+  static String _sourceKind(Map<String, dynamic>? source) {
+    if (source == null) return '';
+    return (source['source'] ?? _sourceId(source)).toString();
+  }
+
   String _effectiveProvider() {
+    final source = _selectedSource();
+    final sourceProvider = (source?['provider_id'] ?? '').toString().trim();
+    if (sourceProvider.isNotEmpty) return sourceProvider;
     if (_selectedProvider.isNotEmpty) return _selectedProvider;
     final providers = _maps(_catalog?['providers']);
     if (providers.isNotEmpty) {
       return (providers.first['id'] ?? '').toString();
     }
     return 'openai';
+  }
+
+  /// Provider rows only override the provider when a cloud source is selected:
+  /// for local/ollama sources the provider is a property of the source, so a
+  /// tap re-aligns (or ignores) instead of decoupling provider from source.
+  void _selectProvider(String id) {
+    final source = _selectedSource();
+    if (_sourceKind(source) != 'cloud') return;
+    Map<String, dynamic>? match;
+    for (final candidate in _maps(_catalog?['model_sources'])) {
+      if (_sourceKind(candidate) == 'cloud' &&
+          (candidate['provider_id'] ?? '').toString() == id) {
+        match = candidate;
+        break;
+      }
+    }
+    if (match == null) return;
+    final matched = match;
+    setState(() {
+      _selectedProvider = id;
+      _selectedSourceId = _sourceId(matched);
+      final models = _maps(matched['models']);
+      if (models.isNotEmpty) {
+        _selectedModelId = (models.first['id'] ?? models.first['name'] ?? '')
+            .toString();
+      }
+    });
   }
 
   Future<void> _saveCredential() async {
@@ -199,7 +273,7 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
   }
 
   Future<void> _previewPlan() async {
-    if (_planBusy) return;
+    if (_planBusy || _status == null) return;
     final options = _buildOptions();
     setState(() {
       _planBusy = true;
@@ -243,9 +317,9 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
     }
     final cloud = _exposureChoice == 'cloud';
     final exposure = cloud ? 'loopback' : _exposureChoice;
-    final hostedUrl = _hostedUrl();
+    final hostedUrl = _cloudUrl.isNotEmpty ? _cloudUrl : _hostedUrl();
     return <String, dynamic>{
-      'role': 'local',
+      'role': _role,
       'model_source': sourceKind,
       'model_id': modelId,
       'provider_id': _effectiveProvider(),
@@ -262,7 +336,7 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
 
   Future<void> _applyPlan() async {
     final plan = _plan;
-    if (plan == null || _applyBusy) return;
+    if (plan == null || _applyBusy || _status == null) return;
     final planId = (plan['id'] ?? '').toString();
     if (planId.isEmpty) return;
     setState(() {
@@ -375,12 +449,18 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
       if (!mounted) return;
       setState(() {
         _devicesBusy = false;
+        _devicesLoaded = true;
+        _devicesFailed = false;
         _devices = _maps(result['devices']);
+        _revocationSupported = result['revocation_supported'] == true;
+        _devicesNote = (result['note'] ?? '').toString();
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _devicesBusy = false;
+        _devicesLoaded = true;
+        _devicesFailed = true;
         _error = friendlySettingsError(e);
       });
     }
@@ -674,6 +754,8 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
         onTap: () => setState(() {
           _selectedSourceId = sourceId;
           _selectedModelId = modelId;
+          final providerId = (source['provider_id'] ?? '').toString().trim();
+          if (providerId.isNotEmpty) _selectedProvider = providerId;
         }),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -748,7 +830,7 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
       padding: const EdgeInsets.only(top: 4),
       child: InkWell(
         key: ValueKey('setup-provider-$id'),
-        onTap: () => setState(() => _selectedProvider = id),
+        onTap: () => _selectProvider(id),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(
@@ -863,8 +945,22 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
     ], palette);
   }
 
+  /// Reload status + catalog after a failed initial load (R2-08): preview and
+  /// apply stay disabled until the status snapshot exists so the defaults
+  /// (role local / cloud.join false) can never be posted over a server/cloud
+  /// instance.
+  void _retrySetupLoad() {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    _load();
+  }
+
   Widget _buildPlanCard(AppPalette palette) {
     final plan = _plan;
+    final statusReady = _status != null;
     return _card('plan', <Widget>[
       Text(
         'preview the exact changes before applying them. secret values are '
@@ -878,16 +974,41 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
         children: <Widget>[
           OutlinedButton(
             key: const ValueKey('setup-preview-plan'),
-            onPressed: _planBusy ? null : _previewPlan,
+            onPressed: (_planBusy || !statusReady) ? null : _previewPlan,
             child: const Text('preview plan'),
           ),
           OutlinedButton(
             key: const ValueKey('setup-apply-plan'),
-            onPressed: (plan == null || _applyBusy) ? null : _applyPlan,
+            onPressed: (plan == null || _applyBusy || !statusReady)
+                ? null
+                : _applyPlan,
             child: const Text('apply plan'),
           ),
         ],
       ),
+      if (!statusReady && !_loading)
+        Padding(
+          key: const ValueKey('setup-status-unavailable'),
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'setup status unavailable'
+                  '${_error != null ? ': $_error' : ''} - preview and apply '
+                  'are disabled until the status loads',
+                  style: _muted(palette).copyWith(color: palette.error),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                key: const ValueKey('setup-status-retry'),
+                onPressed: _retrySetupLoad,
+                child: const Text('retry'),
+              ),
+            ],
+          ),
+        ),
       if (_planBusy)
         Padding(
           padding: const EdgeInsets.only(top: 6),
@@ -1070,10 +1191,32 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
             style: _body(palette),
           ),
         ),
-      if (_devices.isEmpty)
+      if (!_devicesLoaded)
         Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: Text('no paired devices', style: _muted(palette)),
+          child: Text(
+            'loading devices...',
+            key: const ValueKey('setup-devices-loading'),
+            style: _muted(palette),
+          ),
+        )
+      else if (_devicesFailed)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'devices unavailable',
+            key: const ValueKey('setup-devices-error'),
+            style: _muted(palette),
+          ),
+        )
+      else if (_devices.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'no paired devices',
+            key: const ValueKey('setup-devices-empty'),
+            style: _muted(palette),
+          ),
         )
       else
         for (final device in _devices)
@@ -1091,15 +1234,28 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
                     style: _body(palette),
                   ),
                 ),
-                TextButton(
-                  onPressed: () => _revokeDevice(
-                    (device['id'] ?? device['device_id'] ?? '').toString(),
+                if (_revocationSupported)
+                  TextButton(
+                    key: ValueKey(
+                      'setup-revoke-${device['id'] ?? device['device_id'] ?? ''}',
+                    ),
+                    onPressed: () => _revokeDevice(
+                      (device['id'] ?? device['device_id'] ?? '').toString(),
+                    ),
+                    child: const Text('revoke'),
                   ),
-                  child: const Text('revoke'),
-                ),
               ],
             ),
           ),
+      if (_devicesNote.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            _devicesNote,
+            key: const ValueKey('setup-devices-note'),
+            style: _muted(palette),
+          ),
+        ),
     ], palette);
   }
 }

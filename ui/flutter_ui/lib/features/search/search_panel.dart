@@ -13,6 +13,7 @@ import '../../providers/session_project_provider.dart';
 import '../../providers/status_message_provider.dart';
 import '../tasks/tasks_selection.dart' show activeTaskProvider;
 import '../../widgets/tool_panel_shell.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 
 /// SearchPanel provides full-text search across sessions, tasks, memories, and plans.
 ///
@@ -131,14 +132,14 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
       if (!mounted) return;
       setState(() {
         _isSearching = false;
-        _error = e.message;
+        _error = surfaceErrorLine(e);
         // Keep previous results on network failure
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isSearching = false;
-        _error = 'search failed: $e';
+        _error = 'search failed: ${surfaceErrorLine(e)}';
       });
     }
   }
@@ -563,7 +564,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
     } catch (e) {
       debugPrint('[search_panel] task selection failed for $id: $e');
       if (!mounted) return;
-      showStatusMessage(ref, 'failed to select task: $e');
+      showStatusMessage(ref, 'failed to select task: ${surfaceErrorLine(e)}');
     }
   }
 
@@ -617,7 +618,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
       // say WHY before bouncing — the silent redirect looked like search
       // had simply decided to navigate.
       if (!mounted) return;
-      showStatusMessage(ref, 'failed to open session: $e');
+      showStatusMessage(ref, 'failed to open session: ${surfaceErrorLine(e)}');
       context.go('/sessions');
     }
   }

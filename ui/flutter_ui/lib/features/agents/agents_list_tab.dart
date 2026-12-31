@@ -11,6 +11,7 @@ import '../../services/voice_service.dart';
 import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import '../home/widgets/session_column.dart' show relativeSessionTime;
 import 'agents_tab.dart' show EmployeeGoal;
 import 'new_employee_dialog.dart';
@@ -147,7 +148,7 @@ class AgentsListTabState extends ConsumerState<AgentsListTab> {
         });
       } catch (e) {
         if (!mounted) return;
-        final message = e.toString();
+        final message = surfaceErrorLine(e);
         if (_voiceCallsError == message && _liveCalls.isEmpty) return;
         setState(() {
           _liveCalls = const [];
@@ -202,7 +203,7 @@ class AgentsListTabState extends ConsumerState<AgentsListTab> {
       setState(() {
         _goals = const [];
         _goalsLoading = false;
-        _goalsError = e.toString();
+        _goalsError = surfaceErrorLine(e);
       });
     }
   }
@@ -228,9 +229,9 @@ class AgentsListTabState extends ConsumerState<AgentsListTab> {
       await ref.read(voiceServiceProvider).end(callId);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('hang up failed: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('hang up failed: ${surfaceErrorLine(e)}')),
+        );
       }
       return;
     }
@@ -276,7 +277,7 @@ class AgentsListTabState extends ConsumerState<AgentsListTab> {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            agentState.error!,
+            surfaceErrorLine(agentState.error!),
             style: CyberpunkTypography.bodySmall.copyWith(color: palette.error),
           ),
         ),

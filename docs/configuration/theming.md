@@ -109,18 +109,28 @@ dropdown is registry-driven the same way.
   meept config set rendering.ui_theme midnight
   ```
 
-- Unknown or stale values in the config fall back to cyberpunk with a warn.
+- Unknown or stale values in the config fall back to the house `meept`
+  palette with a warn (both clients).
 - Note: `rendering.theme` is a different key — it selects the *syntax
   highlighting* theme (chroma), not the UI palette.
 
 ### GUI (Flutter)
 
-- Settings panel → "theme" dropdown (lists every registry variant). The
+- Settings panel → "palette" dropdown (lists every registry variant). The
   swap applies immediately and is saved to the `ui_theme` key in local
   storage.
-- The preference also mirrors to client config (`rendering.ui_theme`) when
-  saved through settings.
-- Unknown or stale values fall back to cyberpunk.
+- The preference also mirrors to client config (`rendering.ui_theme`) and
+  the GUI syncs the active palette from `rendering.ui_theme` on client-config
+  load, so a theme chosen from the TUI/CLI is applied without a reload.
+- Unknown or stale values fall back to the house `meept` palette.
+- The palette editor is available on both desktop and web: desktop saves via
+  `saveUserThemeVariant`, web saves through the daemon (`POST
+  /api/v1/themes`, then refreshes the registry from `GET /api/v1/themes`).
+  The daemon theme write is **loopback-only**: `POST /api/v1/themes` answers
+  `403` (`theme write is restricted to loopback clients`) to any non-loopback
+  client, so a web GUI on the same host as the daemon saves normally while a
+  remote web browser (LAN/Tailscale) cannot persist a palette. The `GET` list
+  is not loopback-gated; normal auth still applies.
 - Brightness follows the palette, not the name: a palette whose background
   luminance exceeds 0.5 (e.g. sociopath, or a light user variant) renders
   with `Brightness.light` and a light ColorScheme automatically.
@@ -134,8 +144,8 @@ The file has the same shape as the embedded `theme/tokens.json5`:
 
 ```json5
 {
-  // JSON with // line comments is accepted (both sides strip comments
-  // before parsing); trailing commas are tolerated.
+  // JSON with comments, trailing commas and unquoted keys is accepted (both
+  // sides parse with a tolerant JSON5-ish reader).
   "mytheme": {
     "primary": "#FFAA00",
     // ... all 19 roles, each a #RRGGBB hex

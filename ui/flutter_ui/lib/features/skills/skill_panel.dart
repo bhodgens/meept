@@ -5,6 +5,7 @@ import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../models/api_models.dart';
 import '../../widgets/tool_panel_shell.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 
 /// SkillPanel displays available skills and allows skill execution.
 ///
@@ -82,7 +83,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = surfaceErrorLine(e);
           _isLoading = false;
         });
       }
@@ -124,7 +125,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
       if (mounted) {
         setState(() {
           _isLoadingUi = false;
-          _uiError = e.toString();
+          _uiError = surfaceErrorLine(e);
         });
       }
     }
@@ -213,7 +214,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
           _executeResult = SkillExecuteResult(
             output: '',
             success: false,
-            error: e.toString(),
+            error: surfaceErrorLine(e),
           );
         });
       }

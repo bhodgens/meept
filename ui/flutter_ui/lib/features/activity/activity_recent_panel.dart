@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/poll_guard.dart';
 import '../../providers/providers.dart';
 import '../../theme/colors.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'activity_models.dart';
 
 /// Live recent events panel - polls activity/recent on a timer
@@ -86,7 +87,7 @@ class ActivityRecentPanelState extends ConsumerState<ActivityRecentPanel> {
         debugPrint('activity recent poll failed: $e');
         if (!mounted) return;
         setState(() {
-          _error = e.toString();
+          _error = surfaceErrorLine(e);
         });
       }
     });

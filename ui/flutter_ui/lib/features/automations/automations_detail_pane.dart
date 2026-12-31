@@ -182,7 +182,7 @@ class _DetailHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              _muted('${job.scheduleLabel} · next ${job.nextLabel}'),
+              _muted(_headerLine()),
               _muted('last ${job.outcomeWord} · ${job.lastDurationLabel}'),
             ],
           ),
@@ -198,6 +198,17 @@ class _DetailHeader extends StatelessWidget {
       color: CyberpunkColors.active.textMuted,
     ),
   );
+
+  /// `schedule · next <time>` only when the next-run label is a time (or
+  /// `-`). The badge already spells `paused` / `ended` / `running`, so the
+  /// muted line must not repeat `next paused` beside it.
+  String _headerLine() {
+    final next = job.nextLabel;
+    if (next.startsWith('in ') || next == '-') {
+      return '${job.scheduleLabel} · next $next';
+    }
+    return job.scheduleLabel;
+  }
 }
 
 /// The rule block: only fields the wire carries, `-` where it carries none.
@@ -293,7 +304,7 @@ class _RecordsBlock extends ConsumerWidget {
             key: const ValueKey('automation-records-empty'),
             message: error == null
                 ? 'no delivery records yet'
-                : 'records unavailable: $error',
+                : 'records unavailable: ${surfaceErrorLine(error)}',
           ),
           const SizedBox(height: 6),
           if (error != null) _link(context, 'retry', () => _reload(ref)),

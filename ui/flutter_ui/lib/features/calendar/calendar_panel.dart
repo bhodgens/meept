@@ -7,6 +7,7 @@ import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../services/sdk_client.dart' show SdkApiException;
 import '../../widgets/error_banner.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import '../../widgets/tool_panel_shell.dart';
 
 /// Calendar panel - displays upcoming events and allows creating new ones
@@ -61,7 +62,7 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
         final unavailable = e is SdkApiException && e.isServiceUnavailable;
         setState(() {
           _notConfigured = unavailable;
-          _error = unavailable ? null : e.toString();
+          _error = unavailable ? null : surfaceErrorLine(e);
           _isLoading = false;
         });
       }
@@ -113,7 +114,7 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
       }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('failed to create event: $e'),
+          content: Text('failed to create event: ${surfaceErrorLine(e)}'),
           backgroundColor: CyberpunkColors.redAlert,
         ),
       );

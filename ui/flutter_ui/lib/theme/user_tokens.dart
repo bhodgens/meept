@@ -11,11 +11,11 @@
 //   * file absent / empty / malformed -> silent no-op, built-ins only,
 //     never fatal
 //
-// JSON5 decision (pinned by the leaf): Dart has no json5 dependency and we
-// do NOT add one. The user file path accepts plain JSON with `//` line
-// comments stripped by hand — the stripper is string-aware so comment
-// markers inside values (e.g. a name containing "//") never corrupt the
-// document. Documented in docs (leaf 05).
+// JSON5 decision: the user file is parsed with the shared tolerant decoder
+// (`lib/core/json5_ish.dart`, the same one the settings editors and the client
+// config loader use), so comments, trailing commas, unquoted keys and
+// single-quoted strings are accepted exactly like the Go/TUI side (`hujson`).
+// Documented in docs (leaf 05).
 //
 // NATIVE-ONLY I/O: `dart:io` is touched only behind `kIsWeb` guards, the
 // same pattern as services/daemon_cert_pinner.dart (web builds have no
@@ -27,6 +27,7 @@ import 'dart:io' show Directory, File, FileSystemException, Platform, Process;
 
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 
+import '../core/json5_ish.dart' show decodeJson5Object;
 import 'contrast.dart';
 import 'tokens_data.dart';
 
@@ -125,22 +126,14 @@ Future<void> loadUserTokens(String dir) async {
     return;
   }
 
-  final stripped = _stripLineComments(raw).trim();
-  if (stripped.isEmpty) return; // empty file = silent no-op (C6)
+  if (raw.trim().isEmpty) return; // empty file = silent no-op (C6)
 
-  Object? decoded;
+  final Map<String, dynamic> decoded;
   try {
-    decoded = jsonDecode(stripped);
+    decoded = decodeJson5Object(raw);
   } on FormatException catch (e) {
     debugPrint(
-      '[theme] user theme.json5 is not valid JSON: $e '
-      '— keeping built-ins only',
-    );
-    return;
-  }
-  if (decoded is! Map<String, dynamic>) {
-    debugPrint(
-      '[theme] user theme.json5 must be a variant map '
+      '[theme] user theme.json5 is not valid JSON5: $e '
       '— keeping built-ins only',
     );
     return;
@@ -281,42 +274,6 @@ void mergeUserVariants(Map<String, Map<String, String>> variants) {
   }
 }
 
-/// Remove `//` line comments outside JSON string literals. String-aware:
-/// a `//` inside a quoted value (e.g. a variant name "u//rl") is data, not
-/// a comment, and must survive verbatim so hex values are never corrupted.
-String _stripLineComments(String src) {
-  final out = StringBuffer();
-  var inString = false;
-  var escaped = false;
-  for (var i = 0; i < src.length; i++) {
-    final ch = src[i];
-    if (inString) {
-      out.write(ch);
-      if (escaped) {
-        escaped = false;
-      } else if (ch == r'\') {
-        escaped = true;
-      } else if (ch == '"') {
-        inString = false;
-      }
-      continue;
-    }
-    if (ch == '"') {
-      inString = true;
-      out.write(ch);
-      continue;
-    }
-    if (ch == '/' && i + 1 < src.length && src[i + 1] == '/') {
-      final nl = src.indexOf('\n', i);
-      if (nl == -1) break; // comment runs to end of document
-      i = nl - 1; // for-loop i++ lands on the newline itself, which is kept
-      continue;
-    }
-    out.write(ch);
-  }
-  return out.toString();
-}
-
 /// Outcome of [saveUserThemeVariant] (contract C1).
 enum PaletteSaveStatus {
   saved,
@@ -324,6 +281,7 @@ enum PaletteSaveStatus {
   invalidName,
   invalidRoles,
   ioError,
+  existingUnparseable,
 }
 
 /// Validate [roles] against the C1 rules — keys must be exactly
@@ -342,23 +300,20 @@ Map<String, String>? _validRoleMap(Object? roles) {
 }
 
 /// Valid variants already present in a `theme.json5` document, keyed in file
-/// order with their roles normalized to [kPaletteRoles] order. Malformed or
-/// partially invalid content is skipped (the save replaces the file anyway).
-Map<String, Map<String, String>> _parseValidVariants(String raw) {
-  final out = <String, Map<String, String>>{};
-  final stripped = _stripLineComments(raw).trim();
-  if (stripped.isEmpty) return out;
-  Object? decoded;
+/// order with their roles normalized to [kPaletteRoles] order. Returns null
+/// when the file text itself is not a decodable JSON5 object, so callers can
+/// refuse to overwrite (and silently truncate) sibling variants. Individually
+/// invalid variant entries inside a valid document are skipped.
+Map<String, Map<String, String>>? _tryParseValidVariants(String raw) {
+  if (raw.trim().isEmpty) return <String, Map<String, String>>{};
+  final Map<String, dynamic> decoded;
   try {
-    decoded = jsonDecode(stripped);
+    decoded = decodeJson5Object(raw);
   } on FormatException catch (e) {
-    debugPrint(
-      '[theme] existing theme.json5 is not valid JSON: $e '
-      '— replacing it on save',
-    );
-    return out;
+    debugPrint('[theme] existing theme.json5 is not valid JSON5: $e');
+    return null;
   }
-  if (decoded is! Map<String, dynamic>) return out;
+  final out = <String, Map<String, String>>{};
   for (final entry in decoded.entries) {
     if (!_variantNameRe.hasMatch(entry.key)) continue;
     final roles = _validRoleMap(entry.value);
@@ -412,9 +367,18 @@ Future<PaletteSaveStatus> saveUserThemeVariant({
     if (!existed) _chmodDirBestEffort(dirPath, '700');
 
     // Merge with the valid variants already on disk (same name replaced).
+    // A file that cannot be decoded is never overwritten: rewriting it from
+    // an empty map would silently delete every sibling user variant.
     final merged = <String, Map<String, String>>{};
     if (await target.exists()) {
-      merged.addAll(_parseValidVariants(await target.readAsString()));
+      final existing = _tryParseValidVariants(await target.readAsString());
+      if (existing == null) {
+        debugPrint(
+          '[theme] refusing to overwrite unparseable theme.json5 in $dirPath',
+        );
+        return PaletteSaveStatus.existingUnparseable;
+      }
+      merged.addAll(existing);
     }
     merged[name] = validated;
 

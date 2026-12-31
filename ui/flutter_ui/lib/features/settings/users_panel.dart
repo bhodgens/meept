@@ -196,6 +196,7 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
   }
 
   Widget _buildBody() {
+    final palette = CyberpunkColors.active;
     // Config fetch failed — say so rather than implying anything about mode,
     // and name the failure reason (ERR-18).
     if (!_isLoading && _multiUserEnabled == null) {
@@ -221,7 +222,7 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
               'multi-user is disabled - set multiuser.enabled = true in '
               'meept.json5 and restart the daemon',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: palette.textMuted,
                 fontStyle: FontStyle.italic,
               ),
             ),
@@ -233,14 +234,14 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
               'multi-user auth is active: clients authenticate per user/key '
               '(ids, labels, expiry managed server-side)',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.lightGray,
+                color: palette.textPrimary,
               ),
             ),
           ),
         Text(
           '// manage via cli on the daemon host:',
           style: CyberpunkTypography.bodySmall.copyWith(
-            color: CyberpunkColors.midGray,
+            color: palette.textMuted,
             fontFamily: 'SourceCodePro',
             fontSize: 10,
           ),
@@ -248,7 +249,7 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
         Text(
           AppConstants.defaultCliGuidance,
           style: CyberpunkTypography.bodySmall.copyWith(
-            color: CyberpunkColors.lightGray,
+            color: palette.textPrimary,
             fontFamily: 'SourceCodePro',
             fontSize: 10,
           ),

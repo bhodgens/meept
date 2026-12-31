@@ -200,8 +200,8 @@ func flutterToolEntryIDs(t *testing.T) []string {
 
 // TestCapabilityDefaultProbesCoverServedIDs keeps the probe map and the served
 // id set honest with each other: a probe may only answer ids the daemon
-// serves, and voice (which has no daemon-side probe) must be absent so the
-// registry can fill its unknown reason.
+// serves, and the config-derived probes (including voice.local.enabled) must
+// answer their ids instead of leaving them to the unknown fallback.
 func TestCapabilityDefaultProbesCoverServedIDs(t *testing.T) {
 	p := &serverProber{
 		services:   &services.ServiceRegistry{},
@@ -219,12 +219,58 @@ func TestCapabilityDefaultProbesCoverServedIDs(t *testing.T) {
 			t.Errorf("default prober answers %q, which the daemon does not serve", id)
 		}
 	}
-	if _, ok := results["voice"]; ok {
-		t.Error("voice has no daemon-side probe (the voice page talks to a local sidecar socket); " +
-			"it must stay unprobed so the registry serves the unknown reason")
+	// Empty config: the local voice leg is opt-in and off by default, so the
+	// probe reports needs_config instead of leaving voice permanently unknown.
+	voice, ok := results["voice"]
+	if !ok {
+		t.Fatal("voice has no daemon-side probe; expected a voice.local.enabled probe")
+	}
+	if voice.State != capabilityNeedsConfig {
+		t.Errorf("voice state = %q, want %q with voice.local.enabled absent", voice.State, capabilityNeedsConfig)
+	}
+	if voice.Reason != "voice.local.enabled = false" {
+		t.Errorf("voice reason = %q, want voice.local.enabled = false", voice.Reason)
 	}
 	if len(results) == 0 {
 		t.Fatal("default prober answered nothing — the probes stopped running")
+	}
+}
+
+// TestCapabilityVoiceProbeReadsConfig pins the voice row against the live
+// config: [voice.local].enabled true -> ready, false -> needs_config, and an
+// unreadable document -> unknown (like users and kanban).
+func TestCapabilityVoiceProbeReadsConfig(t *testing.T) {
+	cases := []struct {
+		name     string
+		config   string
+		readErr  error
+		want     string
+		wantText string
+	}{
+		{"enabled", `{"voice":{"local":{"enabled":true}}}`, nil, capabilityReady, "voice.local.enabled = true"},
+		{"disabled", `{"voice":{"local":{"enabled":false}}}`, nil, capabilityNeedsConfig, "voice.local.enabled = false"},
+		{"absent", `{}`, nil, capabilityNeedsConfig, "voice.local.enabled = false"},
+		{"unreadable", "", errors.New("boom"), capabilityUnknown, "unknown: main config unreadable"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &serverProber{
+				services:   &services.ServiceRegistry{},
+				readConfig: func() (string, error) { return tc.config, tc.readErr },
+				dialTCP:    func(context.Context, string) error { return nil },
+			}
+			results := p.probe(context.Background())
+			voice, ok := results["voice"]
+			if !ok {
+				t.Fatal("voice row missing from probe results")
+			}
+			if voice.State != tc.want {
+				t.Errorf("voice state = %q, want %q", voice.State, tc.want)
+			}
+			if !strings.Contains(voice.Reason, tc.wantText) {
+				t.Errorf("voice reason = %q, want it to contain %q", voice.Reason, tc.wantText)
+			}
+		})
 	}
 }
 

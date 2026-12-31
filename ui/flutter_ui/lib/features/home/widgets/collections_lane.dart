@@ -1,11 +1,10 @@
 // Collections lane for the session column (plan 20261228-collections, leaf
 // 02-flutter-sessions-collections; master C5).
 //
-// Renders the collections list (name, member count, derived hot state), the
-// read-only aging policy row (chips + settings link routing to /settings).
+// Renders the collections list (name, member count, derived hot state).
 // Picking a row filters the session feed to its members; picking the active
 // collection again clears the filter.
-// No per-collection retention controls (C5): only the read-only policy row.
+// No per-collection retention controls (C5).
 // Owner correction 2026-12-29: the lane's own `+` was removed — the column
 // header `+` (key `session-new`) is lane-aware and opens the new-collection
 // dialog while the collections lane is active. [searchQuery] filters the
@@ -41,9 +40,9 @@ class CollectionsLane extends ConsumerWidget {
               )
               .toList(growable: false);
     final activeId = state.activeCollectionId;
-    final policy =
-        ref.watch(sessionAgingPolicyProvider).valueOrNull ??
-        const SessionAgingPolicy();
+    final policyAsync = ref.watch(sessionAgingPolicyProvider);
+    final policy = policyAsync.valueOrNull ?? const SessionAgingPolicy();
+    final policyDefaultsAssumed = policyAsync.hasError;
 
     final memberActivity = <String, DateTime>{
       for (final s in state.sessions) s.id: s.lastActivity ?? s.createdAt,
@@ -74,6 +73,15 @@ class CollectionsLane extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 4),
+          if (policyDefaultsAssumed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'aging policy unavailable - defaults shown',
+                key: const ValueKey('collections-policy-defaults-note'),
+                style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+              ),
+            ),
           if (collections.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -97,6 +105,13 @@ class CollectionsLane extends ConsumerWidget {
                       palette: palette,
                       collection: collection,
                       active: collection.id == activeId,
+                      // B-11 (2026-12-31): the lane can only show members that
+                      // are on the fetched (hot, capped) session page; disclose
+                      // a partial membership count instead of claiming all of
+                      // them are shown.
+                      shownSessions: collection.memberIds
+                          .where(memberActivity.containsKey)
+                          .length,
                       derivedState: collectionDerivedState(
                         collection: collection,
                         policy: policy,
@@ -115,6 +130,27 @@ class CollectionsLane extends ConsumerWidget {
   }
 }
 
+/// The count label for a collection row: members + automations, disclosing a
+/// partial member count (only the fetched session page is visible) as
+/// `showing N of M sessions`.
+///
+/// R1-11 (bughunt 2026-12-31 iter-2): the disclosure applies to the singular
+/// case too — a 1-member collection whose member is not on the hot session
+/// page reads `showing 0 of 1 session`, never a bare `1 session`.
+String collectionCountLabel(Collection collection, int shownSessions) {
+  final sessions = collection.memberIds.length;
+  final unit = sessions == 1 ? 'session' : 'sessions';
+  final sessionLabel = shownSessions < sessions
+      ? 'showing $shownSessions of $sessions $unit'
+      : (sessions == 1 ? '1 session' : '$sessions sessions');
+  final automations = collection.automationIds.length;
+  if (automations == 0) return sessionLabel;
+  final automationLabel = automations == 1
+      ? '1 automation'
+      : '$automations automations';
+  return '$sessionLabel · $automationLabel';
+}
+
 class _CollectionRow extends StatelessWidget {
   const _CollectionRow({
     required this.palette,
@@ -122,6 +158,7 @@ class _CollectionRow extends StatelessWidget {
     required this.active,
     required this.derivedState,
     required this.onTap,
+    this.shownSessions = 0,
   });
 
   final AppPalette palette;
@@ -129,17 +166,10 @@ class _CollectionRow extends StatelessWidget {
   final bool active;
   final String derivedState;
   final VoidCallback onTap;
+  final int shownSessions;
 
-  String _countLabel(Collection collection) {
-    final sessions = collection.memberIds.length;
-    final sessionLabel = sessions == 1 ? '1 session' : '$sessions sessions';
-    final automations = collection.automationIds.length;
-    if (automations == 0) return sessionLabel;
-    final automationLabel = automations == 1
-        ? '1 automation'
-        : '$automations automations';
-    return '$sessionLabel · $automationLabel';
-  }
+  String _countLabel(Collection collection) =>
+      collectionCountLabel(collection, shownSessions);
 
   @override
   Widget build(BuildContext context) {

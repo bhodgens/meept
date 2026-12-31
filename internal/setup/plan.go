@@ -53,6 +53,21 @@ func readUserModelsDoc(env Env) (userModelsDoc, bool, error) {
 	return doc, true, nil
 }
 
+// providerForSource returns the built-in provider id for a non-cloud model
+// source, or "" when the source has no fixed provider (cloud providers are
+// selected per provider entry instead).
+func providerForSource(source ModelSource) string {
+	if source == ModelSourceCloud {
+		return ""
+	}
+	for _, entry := range builtinCatalog {
+		if entry.Source == source && entry.ProviderID != "" {
+			return entry.ProviderID
+		}
+	}
+	return ""
+}
+
 func (o Options) providerID() string {
 	if o.ProviderID != "" {
 		return o.ProviderID
@@ -126,8 +141,19 @@ func normalizeOptions(opts Options) (Options, error) {
 		return out, fmt.Errorf("setup: model_id is required")
 	}
 	out.ProviderID = strings.TrimSpace(out.ProviderID)
-	if out.ModelSource == ModelSourceCloud && out.ProviderID == "" {
-		return out, fmt.Errorf("setup: provider_id is required for cloud model source")
+	if out.ModelSource == ModelSourceCloud {
+		if out.ProviderID == "" {
+			return out, fmt.Errorf("setup: provider_id is required for cloud model source")
+		}
+	} else if out.ProviderID != "" {
+		// The provider is a property of the model source: a local/ollama
+		// source paired with an unrelated provider (for example local-llama +
+		// openai) would write the model under the wrong provider and store a
+		// credential against it. Clients derive provider_id from the source;
+		// a mismatched pair is rejected instead of silently applied.
+		if expected := providerForSource(out.ModelSource); expected != "" && out.ProviderID != expected {
+			return out, fmt.Errorf("setup: provider_id %q does not match model_source %q (want %q)", out.ProviderID, out.ModelSource, expected)
+		}
 	}
 	if out.Service.Scope == "" {
 		out.Service.Scope = "user"

@@ -22,6 +22,7 @@
 //   * the 503 `change journal not enabled` answer is a state (an honest line,
 //     no retry loop), and empty / error / loading each render their own line;
 //   * switching to the journal and back keeps the selected pending row.
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,10 +46,28 @@ class _JournalClient extends HermeticSdkClient {
   /// Thrown by the journal read when set (a 503 or a transport failure).
   SdkApiException? journalError;
 
+  /// Scripted diff-bytes read (`GET /api/v1/changes/pending`).
+  SdkApiException? pendingError;
+  List<Map<String, dynamic>> pendingEntries = const [];
+  int pendingReads = 0;
+
   int journalReads = 0;
   int? lastLimit;
   String? lastSessionId;
   final List<String> reverted = <String>[];
+
+  @override
+  Future<List<Map<String, dynamic>>> listPendingChanges(
+    String sessionId, {
+    CancelToken? cancelToken,
+  }) async {
+    pendingReads++;
+    final err = pendingError;
+    if (err != null) throw err;
+    return [
+      for (final entry in pendingEntries) Map<String, dynamic>.from(entry),
+    ];
+  }
 
   @override
   Future<List<Map<String, dynamic>>> listChangesJournal({
@@ -137,13 +156,22 @@ Future<ProviderContainer> _pump(
   String? sessionId = 'sess-1',
   List<ChangeCardModel> cards = const [],
   bool activate = true,
+  String? feedError,
 }) async {
   final container = ProviderContainer(
     overrides: [
       sdkClientProvider.overrideWith((ref) => client),
-      overwatchProvider.overrideWith(
-        (ref) => _QuietOverwatch(ref.watch(sdkClientProvider)),
-      ),
+      overwatchProvider.overrideWith((ref) {
+        final notifier = _QuietOverwatch(ref.watch(sdkClientProvider));
+        if (feedError != null) {
+          notifier.state = OverwatchState(
+            attention: const [],
+            isLoading: false,
+            error: feedError,
+          );
+        }
+        return notifier;
+      }),
       changeCardsProvider.overrideWith((ref) => cards),
       if (sessionId != null)
         activeSessionProvider.overrideWith((ref) => _session(sessionId)),
@@ -779,6 +807,173 @@ void main() {
         reason: 'the surviving half renders its own rows once re-read',
       );
       expect(_text(tester, 'drawer-journal-status-j-1'), 'accepted');
+    });
+
+    testWidgets('pending half waits for activation before claiming nothing '
+        'is pending (C-10)', (tester) async {
+      final client = _JournalClient();
+      await _pump(tester, client: client, activate: false);
+
+      // Mount frame: the 1s activation read has not run yet.
+      expect(find.byKey(const ValueKey('changes-empty')), findsNothing);
+      expect(find.text('nothing pending for this session.'), findsNothing);
+      expect(find.text('loading changes'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('changes-empty')), findsOneWidget);
+      expect(find.text('nothing pending for this session.'), findsOneWidget);
+    });
+
+    testWidgets('no active session reads no session selected, not nothing '
+        'pending (C-10)', (tester) async {
+      final client = _JournalClient();
+      await _pump(tester, client: client, sessionId: null);
+
+      expect(find.byKey(const ValueKey('changes-empty')), findsOneWidget);
+      expect(find.text('no session selected.'), findsOneWidget);
+      expect(find.text('nothing pending for this session.'), findsNothing);
+    });
+
+    testWidgets('a diff-bytes read failure is shown with a retry and not '
+        'memoized (C-06)', (tester) async {
+      final client = _JournalClient()
+        ..pendingError = SdkApiException(
+          message: 'changes store offline',
+          statusCode: 500,
+        );
+      await _pump(
+        tester,
+        client: client,
+        cards: [_card('sess-1', 'chg-1', 'lib/a.dart')],
+      );
+
+      expect(client.pendingReads, greaterThanOrEqualTo(1));
+      expect(
+        find.byKey(const ValueKey('drawer-changes-diff-error')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('diff unavailable: changes store offline'),
+        findsOneWidget,
+      );
+      expect(find.text('no diff bytes for this file yet'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('drawer-changes-diff-retry')),
+        findsOneWidget,
+      );
+
+      // The registry recovers; the retry re-reads and renders the diff.
+      client.pendingError = null;
+      client.pendingEntries = [
+        {
+          'id': 'chg-1',
+          'file_path': 'lib/a.dart',
+          'diff': '@@ -1 +1 @@\n+added line',
+        },
+      ];
+      await tester.tap(find.byKey(const ValueKey('drawer-changes-diff-retry')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('drawer-changes-diff-error')),
+        findsNothing,
+      );
+      final body = tester.widget<SelectableText>(
+        find.descendant(
+          of: find.byKey(const ValueKey('drawer-changes-diff')),
+          matching: find.byType(SelectableText),
+        ),
+      );
+      expect(body.data, contains('+added line'));
+    });
+
+    testWidgets('a failed re-read keeps cached diff visible with the error '
+        'and retry (R1-10/R2-09)', (tester) async {
+      final client = _JournalClient()
+        ..pendingEntries = [
+          {
+            'id': 'chg-1',
+            'file_path': 'lib/a.dart',
+            'diff': '@@ -1 +1 @@\n+added line',
+          },
+        ];
+      await _pump(
+        tester,
+        client: client,
+        cards: [_card('sess-1', 'chg-1', 'lib/a.dart')],
+      );
+
+      expect(
+        find.byKey(const ValueKey('drawer-changes-diff-error')),
+        findsNothing,
+      );
+      final body = tester.widget<SelectableText>(
+        find.descendant(
+          of: find.byKey(const ValueKey('drawer-changes-diff')),
+          matching: find.byType(SelectableText),
+        ),
+      );
+      expect(body.data, contains('+added line'));
+
+      // A later re-read (triggered by accept) fails: the cached diff stays
+      // visible AND the error + retry are surfaced above it.
+      client.pendingError = SdkApiException(
+        message: 'changes store offline',
+        statusCode: 500,
+      );
+      await tester.tap(find.byKey(const ValueKey('drawer-change-accept')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('drawer-changes-diff-error')),
+        findsOneWidget,
+        reason: 'a stale failure must stay visible over cached diffs',
+      );
+      expect(
+        find.byKey(const ValueKey('drawer-changes-diff-retry')),
+        findsOneWidget,
+      );
+      final texts = tester
+          .widgetList<SelectableText>(
+            find.descendant(
+              of: find.byKey(const ValueKey('drawer-changes-diff')),
+              matching: find.byType(SelectableText),
+            ),
+          )
+          .map((w) => w.data ?? '')
+          .toList();
+      expect(
+        texts.any((t) => t.contains('+added line')),
+        isTrue,
+        reason: 'the error banner must not mask the cached diff',
+      );
+    });
+
+    testWidgets('a failed feed poll with rows loaded is marked stale (C-05)', (
+      tester,
+    ) async {
+      final client = _JournalClient();
+      await _pump(
+        tester,
+        client: client,
+        cards: [_card('sess-1', 'chg-1', 'lib/a.dart')],
+        feedError: 'feed down',
+      );
+
+      expect(
+        find.byKey(const ValueKey('drawer-change-row-chg-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('drawer-changes-stale')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('drawer-changes-stale')))
+            .data,
+        'stale - last refresh failed: feed down',
+      );
     });
   });
 }

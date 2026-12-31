@@ -41,6 +41,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/json5_ish.dart' show decodeJson5Object;
 import '../../providers/providers.dart' show sdkClientProvider;
 import '../../services/sdk_client.dart' show SdkApiException, ToolCapability;
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import '../home/tools_dropdown.dart' show kToolEntries;
 import '../kanban/kanban_errors.dart' show KanbanConnectionException;
 import '../kanban/kanban_provider.dart' show kanbanServiceProvider;
@@ -251,7 +252,11 @@ class ToolsAvailabilityController
       return;
     } catch (e) {
       if (!mounted) return;
-      state = _endpointFailed('capabilities endpoint unreachable: $e');
+      state = _endpointFailed(
+        surfaceErrorLine(
+          'capabilities endpoint unreachable: ${surfaceErrorLine(e)}',
+        ),
+      );
     }
   }
 
@@ -396,7 +401,9 @@ class ToolsAvailabilityController
       notes['kanban'] = 'kanban sidecar not reachable: ${e.message}';
     } catch (e) {
       observed['kanban'] = ToolAvailability.unknown;
-      notes['kanban'] = 'unknown: kanban sidecar probe failed ($e)';
+      notes['kanban'] = surfaceErrorLine(
+        'unknown: kanban sidecar probe failed (${surfaceErrorLine(e)})',
+      );
     }
   }
 
@@ -422,7 +429,9 @@ class ToolsAvailabilityController
       notes['calendar'] = e.serverMessage ?? 'calendar service not available';
     } catch (e) {
       observed['calendar'] = ToolAvailability.unknown;
-      notes['calendar'] = 'unknown: calendar probe failed ($e)';
+      notes['calendar'] = surfaceErrorLine(
+        'unknown: calendar probe failed (${surfaceErrorLine(e)})',
+      );
     }
   }
 }

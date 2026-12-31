@@ -8,15 +8,17 @@
 /// objective, employee, rounds started/max, cost rollup, amber asks badge.
 ///
 /// Selection contract (frozen surface from leaf 03):
-///  - the board's project scope follows the app-wide project context
+///  * the board's project scope follows the app-wide project scope
 ///    ([overwatchScopeProjectIdProvider]); a project-card tap writes
 ///    [activeProjectProvider] so the whole shell agrees, while the ALL
-///    bucket is a local view (never clears the app-wide project);
+///    bucket flips the app-wide scope to global (no local mirror — B-16);
 ///  - mission-card tap writes selectedProjectProvider + selectedMission-
 ///    Provider (plus the app-wide project), which is what flips the shell
 ///    into drill mode (leaf 05's panes take over there);
-///  - asks badges count the SAME single /attention feed the shell header
-///    shows (master Notes: never a second count path).
+///  - asks badges: the mission grid + header + ALL bucket count the scoped
+///    combined attention queue the attention pane shows (B-06: never a second
+///    count path), while each per-PROJECT rail card counts its own rows of the
+///    UNFILTERED attention feed so other projects never read `0 asks` (R1-04).
 ///
 /// Theme: OverwatchColors getters only — zero literal hex colors (the
 /// test/e2e/overwatch_no_hex_test.dart gate scans this file). All UI text
@@ -31,6 +33,7 @@ import 'package:intl/intl.dart' as intl;
 import '../../providers/providers.dart' show ProjectScope, projectScopeProvider;
 import '../../theme/typography.dart';
 import '../../widgets/loading.dart' show LoadBar;
+import 'attention_combined_provider.dart';
 import 'overwatch_models.dart';
 import 'overwatch_provider.dart';
 import 'overwatch_theme.dart';
@@ -79,15 +82,18 @@ class _BoardViewState extends ConsumerState<BoardView> {
     final result = ref
         .read(overwatchProvider)
         .resultsByProject[entry.projectId];
-    adoptOverwatchActiveProject(
+    // R1-01 (bughunt 2026-12-31 iter-2): entering a drill from the ALL ("all
+    // projects") view must leave global scope — the shared helper switches
+    // projectScopeProvider to project and adopts the project, so the drill
+    // actually opens instead of being forced back to the board.
+    enterOverwatchDrill(
       ref,
-      id: entry.projectId,
+      projectId: entry.projectId,
       name: result?.project.name,
       mode: result?.project.mode ?? '',
       status: result?.project.status ?? 'active',
+      mission: entry.mission,
     );
-    ref.read(selectedProjectProvider.notifier).state = entry.projectId;
-    ref.read(selectedMissionProvider.notifier).state = entry.mission;
   }
 
   /// Footer hint parity: j/k and the arrow keys move the mission card cursor,
@@ -168,10 +174,11 @@ class _BoardViewState extends ConsumerState<BoardView> {
       }
     });
     final state = ref.watch(overwatchProvider);
-    // Board counts read the SAME unfiltered /attention feed the shell header
-    // counts (never a second query path): per-project and ALL-bucket badges
-    // stay truthful even while the grid itself is scoped to one project.
-    final attention = state.attention;
+    // Board counts read the SAME scoped combined attention queue the header
+    // and the attention pane count (B-06: one count source, never a second
+    // query path). Feed rows keep their project/goal ids for per-card and
+    // per-mission badges; the ALL bucket counts the whole scoped queue.
+    final queue = ref.watch(combinedAttentionProvider).rows;
     final scopeProjectId = ref.watch(overwatchScopeProjectIdProvider) ?? '';
 
     final projectIds = state.resultsByProject.keys.toList()..sort();
@@ -197,12 +204,12 @@ class _BoardViewState extends ConsumerState<BoardView> {
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _rail(projectIds, state, attention, scopeProjectId),
+                        _rail(projectIds, state, queue, scopeProjectId),
                         Expanded(
                           child: _grid(
                             projectIds,
                             state,
-                            attention,
+                            queue,
                             scopeProjectId,
                           ),
                         ),
@@ -290,7 +297,7 @@ class _BoardViewState extends ConsumerState<BoardView> {
   Widget _rail(
     List<String> projectIds,
     OverwatchState state,
-    List<AttentionItem> attention,
+    List<AttentionRow> queue,
     String scopeProjectId,
   ) {
     return Padding(
@@ -301,7 +308,8 @@ class _BoardViewState extends ConsumerState<BoardView> {
         children: [
           _projectCard(
             keyPrefix: 'overwatch-all-bucket',
-            label: 'all',
+            keyName: 'all',
+            label: 'all projects',
             status: '',
             mode: '',
             selected: scopeProjectId.isEmpty,
@@ -309,12 +317,11 @@ class _BoardViewState extends ConsumerState<BoardView> {
               0,
               (n, id) => n + state.resultsByProject[id]!.missions.length,
             ),
-            asks: attention.length,
+            asks: queue.length,
             costUsd: _totalCost(state, projectIds, null),
             onTap: () {
-              // ALL = app-wide global scope, and the local all-projects view
-              // stays coherent with the top-bar toggle.
-              ref.read(overwatchAllProjectsViewProvider.notifier).state = true;
+              // ALL = app-wide global scope (the single scope bit; the old
+              // local mirror is no longer written — B-16 / A-10).
               ref.read(projectScopeProvider.notifier).state =
                   ProjectScope.global;
               setState(() => _cursor = -1);
@@ -328,15 +335,18 @@ class _BoardViewState extends ConsumerState<BoardView> {
               mode: state.resultsByProject[id]!.project.mode,
               selected: scopeProjectId == id,
               missions: state.resultsByProject[id]!.missions.length,
-              // Same-source asks: count the unfiltered /attention feed.
-              asks: attention.where((a) => a.projectId == id).length,
+              // R1-04 (bughunt 2026-12-31 iter-2): the per-project rail badge
+              // counts the UNFILTERED feed rows for this project. Counting
+              // the scoped combined queue made every non-active project card
+              // read `0 asks` in project scope (the queue only carries the
+              // scoped project's rows). The header and the ALL bucket keep
+              // the scoped queue.
+              asks: _feedAsksFor(state, id),
               costUsd: _totalCost(state, projectIds, id),
               onTap: () {
                 final project = state.resultsByProject[id]!.project;
                 // A project pick in overwatch IS the app-wide project pick:
                 // top bar, plans, tasks and sessions all agree.
-                ref.read(overwatchAllProjectsViewProvider.notifier).state =
-                    false;
                 ref.read(projectScopeProvider.notifier).state =
                     ProjectScope.project;
                 adoptOverwatchActiveProject(
@@ -353,6 +363,12 @@ class _BoardViewState extends ConsumerState<BoardView> {
       ),
     );
   }
+
+  /// Per-project asks: the unscoped attention feed rows belonging to
+  /// [projectId] (R1-04). Never the scoped combined queue — that one only
+  /// holds the active project, so other cards always counted zero.
+  static int _feedAsksFor(OverwatchState state, String projectId) =>
+      state.attention.where((a) => a.projectId == projectId).length;
 
   static double _totalCost(
     OverwatchState state,
@@ -372,6 +388,7 @@ class _BoardViewState extends ConsumerState<BoardView> {
   Widget _projectCard({
     required String keyPrefix,
     required String label,
+    String? keyName,
     required String status,
     required String mode,
     required bool selected,
@@ -381,7 +398,7 @@ class _BoardViewState extends ConsumerState<BoardView> {
     required VoidCallback onTap,
   }) {
     return InkWell(
-      key: ValueKey('$keyPrefix-$label'),
+      key: ValueKey('$keyPrefix-${keyName ?? label}'),
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -444,7 +461,7 @@ class _BoardViewState extends ConsumerState<BoardView> {
   Widget _grid(
     List<String> projectIds,
     OverwatchState state,
-    List<AttentionItem> attention,
+    List<AttentionRow> queue,
     String scopeProjectId,
   ) {
     final scoped = _scopedMissions(projectIds, state, scopeProjectId);
@@ -474,10 +491,14 @@ class _BoardViewState extends ConsumerState<BoardView> {
             _missionCard(
               scoped[i],
               i,
-              // Asks badge = count of the SAME attentionProvider list for
-              // this goal (T2 same-source pin — never a second query).
-              attention
-                  .where((a) => a.goalId == scoped[i].mission.goal.id)
+              // Asks badge = count of the SAME scoped combined queue for this
+              // goal (T2 same-source pin — never a second query).
+              queue
+                  .where(
+                    (r) =>
+                        r.origin == AttentionOrigin.attention &&
+                        r.feed?.goalId == scoped[i].mission.goal.id,
+                  )
                   .length,
               selected: i == selected,
             ),

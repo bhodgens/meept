@@ -74,3 +74,10 @@ func VoiceTelemetryLine(m models.VoiceHaruEventMsg) string {
 func voiceTelemetryChip(m models.VoiceHaruEventMsg) string {
 	return truncateCells(VoiceTelemetryLine(m), voiceTelemetryChipCells)
 }
+
+// voiceTelemetryGapChip is the short gap token appended to the status chips
+// when a poll envelope reported truncated=true (E-18): the daemon evicted
+// ring rows before the poller read them. The CLI prints the longer
+// "telemetry backlog truncated (poller fell behind; rows were lost)" note
+// for the same condition; this is its chip-sized form.
+const voiceTelemetryGapChip = "voice: gap (rows lost)"

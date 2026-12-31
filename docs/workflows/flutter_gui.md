@@ -59,7 +59,7 @@ When no transient message is set, segments render in code order, joined by `' ·
 |---|---------|--------|-------|
 | 1 | connection | `connectionStateProvider` + `connectionStatusProvider` | `● connected` or `○ disconnected` followed by the status string |
 | 2 | session | `activeSessionProvider` | `session: <title.lowercase>`; **omitted entirely** when no session active or title is empty or `"default"` |
-| 3 | fork lineage | `activeSessionProvider` + `sessionProvider` | `fork of <parent title.lowercase>` when the active session has `parentKind == 'fork'` and the parent row is loaded; bare `fork` when the parent is unloaded/archived; **conditional** (TUI parity with app.go's fork-lineage span) |
+| 3 | fork lineage | `activeSessionProvider` + `sessionProvider` | `fork of <parent title.lowercase>` when the active session has `parentKind == 'fork'` and the parent row is loaded; bare `fork` when the parent is unloaded/archived; **conditional** (GUI-only: the TUI status bar has no fork-lineage span) |
 | 4 | keybind hint | derived from `selectedTabIndex` (constructor param) | tab-specific: chat=`^k focus · / cmd · ^f find · ^v verbosity`, sessions=`dbl-click open · ⌫ archive`, other=`j/k navigate · enter select`. plans->projects overview redesign (2026-12-26): the GUI plans section dropped list keyboard nav, so its footer hint (the `kSectionHints` copy of this mapping, `gui_section.dart`) reads `project · mode · filter · select plan for detail`; the status-bar legacy-tab fallback is unchanged because the tabbed bar predates the rebuilt section |
 | 5 | project | `currentProjectProvider` | `[name branch*]` (git mode, `*` appended when dirty) or `[local:name]`; **omitted entirely** when project is not active |
 | 6 | verbosity | `verbosityProvider` | `verbosity: quiet\|normal\|verbose` — see [verbosity](#verbosity) below |
@@ -131,7 +131,7 @@ The terminal tool is not part of the GUI: there is no `/tools/terminal` route, n
 
 #### Palette editor
 
-Under `appearance` -> `palette`, the `rendering.ui_theme` row is registry-driven (every merged variant: built-ins plus `~/.meept/theme.json5`). An `edit palette` button opens the palette editor modal (`ui/flutter_ui/lib/features/settings/palette_editor_dialog.dart`): 19 role rows with hex fields and an HSV picker, a clickable miniature shell preview where tapping an element selects the role that styles it, and Save, which writes the variant into `~/.meept/theme.json5` via `saveUserThemeVariant` (`lib/theme/user_tokens.dart`) and applies it; the variant list refreshes through `paletteRevisionProvider`. Desktop only: on web the dialog shows a notice and save is disabled.
+Under `appearance` -> `palette`, the `rendering.ui_theme` row is registry-driven (every merged variant: built-ins plus `~/.meept/theme.json5`). An `edit palette` button opens the palette editor modal (`ui/flutter_ui/lib/features/settings/palette_editor_dialog.dart`): 19 role rows with hex fields and an HSV picker, a clickable miniature shell preview where tapping an element selects the role that styles it (activating a multi-role element again cycles through its roles), and Save, which writes the variant and applies it; the variant list refreshes through `paletteRevisionProvider`. On desktop Save writes `~/.meept/theme.json5` via `saveUserThemeVariant`; on web the dialog saves through the daemon (`POST /api/v1/themes`) and refreshes the registry from `GET /api/v1/themes`. The daemon write is loopback-only: a browser on the daemon host saves normally, while a remote web GUI (LAN/Tailscale) gets `403` `theme write is restricted to loopback clients` (shown as the dialog's error line) and cannot persist a palette; the `GET` list stays readable.
 
 #### Background image
 
@@ -331,7 +331,8 @@ is untouched and no new item kind is asked of it.
   for origins that actually hold open asks (an all-feed queue reads exactly as
   before), or `queue drained` when empty.
 - Side sources ride the board's 15 s poll (one load per fully-successful poll —
-  two extra requests per tick, ~16/min against the daemon's 120/min cap) and
+  two extra requests per tick, ~16/min against the daemon's default 1200/min
+  per-identity budget, burst 200; loopback callers are exempt) and
   reload after every side resolve. Each leg is independent and best-effort: a
   failing or still-loading memory/reflection leg is named in the pane and never
   reads as `nothing pending`.
@@ -358,7 +359,7 @@ Branch switches through the projects panel invalidate the project-status
 provider, so the chip and the status bar's project part pick up the new
 branch instead of a cached one.
 
-### Fork thread action (threads-removal 04-gui-fork)
+### Fork session action (threads-removal 04-gui-fork)
 
 The GUI's session fork action lives on two surfaces and hits the same HTTP
 endpoint (`POST /api/v1/sessions/{id}/fork`, `SdkApiClient.forkSession`) via
@@ -366,14 +367,14 @@ endpoint (`POST /api/v1/sessions/{id}/fork`, `SdkApiClient.forkSession`) via
 list and makes it the active session):
 
 - **Message bubble** (`ui/flutter_ui/lib/features/chat/chat_message_bubble.dart`):
-  secondary tap or long-press opens a one-item context menu with `fork thread`,
+  secondary tap or long-press opens a one-item context menu with `fork session`,
   enabled only when the bubble carries a persisted (int-parseable) message id;
   live turn bubbles with synthetic ids show it disabled. The shared
-  `fork thread` dialog (`ui/flutter_ui/lib/dialogs/fork_thread_dialog.dart`)
+  `fork session` dialog (`ui/flutter_ui/lib/dialogs/fork_session_dialog.dart`)
   prefills `fork of <session title>`; on submit the fork is anchored at that
   message id.
 - **Session row** (`ui/flutter_ui/lib/features/home/widgets/session_column.dart`):
-  the row context menu carries `fork thread`, enabled only when the session
+  the row context menu carries `fork session`, enabled only when the session
   has a `leaf_message_id`; it forks at the leaf with the same dialog.
 
 On success the fork becomes the active session and the status line shows

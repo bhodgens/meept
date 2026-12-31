@@ -16,7 +16,9 @@ import 'package:meept_ui/features/overwatch/attention_combined_provider.dart';
 import 'package:meept_ui/features/overwatch/overwatch_models.dart';
 import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
 import 'package:meept_ui/features/reflection/reflection_models.dart';
-import 'package:meept_ui/providers/providers.dart' show sdkClientProvider;
+import 'package:meept_ui/models/api_models.dart' show Project;
+import 'package:meept_ui/providers/providers.dart'
+    show activeProjectProvider, sdkClientProvider;
 
 import '../../support/hermetic_sdk_client.dart';
 
@@ -446,6 +448,88 @@ void main() {
       await notifier.load();
       expect(client.queueCalls, 2, reason: 'retry, never serve a failure');
     });
+
+    test(
+      'B-07: project-scoped queue withholds daemon-wide side sources',
+      () async {
+        final client = _SourceStub(
+          claims: [_claimJson('c1')],
+          proposals: [
+            {
+              'id': 'r1',
+              'type': 'skill_create',
+              'target': '.meept/skills/x/SKILL.md',
+              'justification': 'recurring',
+              'status': 'pending',
+              'created_at': _now.toIso8601String(),
+            },
+          ],
+        );
+        final container = ProviderContainer(
+          overrides: [
+            sdkClientProvider.overrideWith((_) => client),
+            attentionProvider.overrideWithValue([_feed('a')]),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.read(activeProjectProvider.notifier).state = const Project(
+          id: 'alpha',
+          name: 'alpha',
+        );
+        await container.read(attentionSourcesProvider.notifier).load();
+
+        final combined = container.read(combinedAttentionProvider);
+        expect(combined.rows.map((r) => r.id).toList(), ['a']);
+        expect(combined.total, 1);
+        expect(combined.memoryShown, 0);
+        expect(combined.daemonWideScopedOut, isTrue);
+      },
+    );
+
+    test(
+      'R1-13: project-scoped load() skips the memory/reflection fetches',
+      () async {
+        final client = _SourceStub(
+          claims: [_claimJson('c1')],
+          proposals: [
+            {
+              'id': 'r1',
+              'type': 'skill_create',
+              'target': '.meept/skills/x/SKILL.md',
+              'justification': 'recurring',
+              'status': 'pending',
+              'created_at': _now.toIso8601String(),
+            },
+          ],
+        );
+        final container = ProviderContainer(
+          overrides: [
+            sdkClientProvider.overrideWith((_) => client),
+            attentionProvider.overrideWithValue([_feed('a')]),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.read(activeProjectProvider.notifier).state = const Project(
+          id: 'alpha',
+          name: 'alpha',
+        );
+
+        // Project scope: the side sources are withheld (B-07), so the loader
+        // must not pay for `memory.reviewQueue` / reflection requests at all.
+        await container.read(attentionSourcesProvider.notifier).load();
+        await container
+            .read(attentionSourcesProvider.notifier)
+            .load(force: true);
+        expect(client.queueCalls, 0);
+        expect(client.proposalCalls, 0);
+
+        // Leaving project scope (global) re-enables the fetch.
+        container.read(activeProjectProvider.notifier).state = null;
+        await container.read(attentionSourcesProvider.notifier).load();
+        expect(client.queueCalls, 1);
+        expect(client.proposalCalls, 1);
+      },
+    );
   });
 }
 

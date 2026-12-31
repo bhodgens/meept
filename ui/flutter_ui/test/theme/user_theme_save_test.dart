@@ -79,6 +79,7 @@ void main() {
         PaletteSaveStatus.invalidName,
         PaletteSaveStatus.invalidRoles,
         PaletteSaveStatus.ioError,
+        PaletteSaveStatus.existingUnparseable,
       ]);
     });
 
@@ -265,6 +266,91 @@ void main() {
         reason: 'bumping paletteRevisionProvider must republish the palette',
       );
       expect(seen.last.primary, const Color(0xFF00FF00));
+    });
+  });
+
+  // D-04 (bughunt 2026-12-31): the desktop loader uses the shared tolerant
+  // JSON5 decoder (comments, trailing commas, unquoted keys), and a save
+  // never truncates sibling variants when the existing file cannot be parsed.
+  group('D-04 JSON5 tolerance and no-truncation save', () {
+    late Directory tempDir;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('user_theme_d04');
+    });
+
+    tearDown(() async {
+      resetUserTokens();
+      await tempDir.delete(recursive: true);
+    });
+
+    String json5Doc(String name, Map<String, String> roles) {
+      final body = roles.entries
+          .map(
+            (e) => '    ${e.key}: \'${e.value}\',',
+          ) // unquoted key + trailing comma
+          .join('\n');
+      return '''{
+  // hand-written JSON5 variant
+  "$name": {
+$body
+  },
+}
+''';
+    }
+
+    test('loadUserTokens accepts JSON5 trailing commas and comments', () async {
+      final roles = _houseRoles()..['primary'] = '#112233';
+      await File(
+        '${tempDir.path}/theme.json5',
+      ).writeAsString(json5Doc('json5-theme', roles));
+
+      await loadUserTokens(tempDir.path);
+
+      expect(mergedTokensData.containsKey('json5-theme'), isTrue);
+      expect(mergedTokensData['json5-theme']!['primary'], '#112233');
+    });
+
+    test(
+      'save keeps sibling variants in a JSON5 file with trailing commas',
+      () async {
+        final existing = _houseRoles()..['primary'] = '#123456';
+        await File(
+          '${tempDir.path}/theme.json5',
+        ).writeAsString(json5Doc('custom-a', existing));
+
+        final roles = _houseRoles()..['primary'] = '#445566';
+        final status = await saveUserThemeVariant(
+          name: 'my-theme',
+          roles: roles,
+          dir: tempDir.path,
+        );
+
+        expect(status, PaletteSaveStatus.saved);
+        final decoded = _decodeThemeFile(
+          await File('${tempDir.path}/theme.json5').readAsString(),
+        );
+        expect(decoded.keys, containsAll(<String>['custom-a', 'my-theme']));
+        expect(
+          (decoded['custom-a'] as Map<String, dynamic>)['primary'],
+          '#123456',
+        );
+      },
+    );
+
+    test('save refuses to overwrite an unparseable file', () async {
+      final file = File('${tempDir.path}/theme.json5');
+      await file.writeAsString('{ not valid json5');
+      final before = await file.readAsString();
+
+      final status = await saveUserThemeVariant(
+        name: 'my-theme',
+        roles: _houseRoles(),
+        dir: tempDir.path,
+      );
+
+      expect(status, PaletteSaveStatus.existingUnparseable);
+      expect(await file.readAsString(), before);
     });
   });
 }

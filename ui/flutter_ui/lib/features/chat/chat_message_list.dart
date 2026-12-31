@@ -17,9 +17,10 @@ import 'scroll_state.dart';
 
 /// Horizontal inset applied to the transcript column on each side.
 ///
-/// Matches the composer's `_kComposerPadH` (chat_input.dart) so the
-/// conversation text lines up with the message entry below it. The column
-/// itself (C1) fills the centre pane; the inset lives on the list padding.
+/// Matches the composer's 16px side inset (`_kComposerPadH` in
+/// chat_input.dart) so the conversation text lines up with the message entry
+/// below it. The column itself (C1) fills the centre pane; the inset lives on
+/// the list padding.
 const double _kChatColumnInset = 16.0;
 
 /// Thickness of the transcript's scrollbar track and thumb.
@@ -692,7 +693,15 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: ErrorBanner(
-                    message: chatState.error!,
+                    // Keep the daemon's status text for the banner contract
+                    // (the operator reads what broke + HTTP status); only the
+                    // SDK class-name prefix and multi-line essay are dropped.
+                    // surfaceErrorLine would also strip '(HTTP 500)'.
+                    message: chatState.error!
+                        .split('\n')
+                        .first
+                        .replaceFirst('SdkApiException: ', '')
+                        .trim(),
                     onRetry: () => ref
                         .read(chatProvider(widget.sessionId).notifier)
                         .retryLastSend(),

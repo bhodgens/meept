@@ -15732,18 +15732,28 @@ dropdown is registry-driven the same way.
   meept config set rendering.ui_theme midnight
   ```
 
-- Unknown or stale values in the config fall back to cyberpunk with a warn.
+- Unknown or stale values in the config fall back to the house `meept`
+  palette with a warn (both clients).
 - Note: `rendering.theme` is a different key — it selects the *syntax
   highlighting* theme (chroma), not the UI palette.
 
 ### GUI (Flutter)
 
-- Settings panel → "theme" dropdown (lists every registry variant). The
+- Settings panel → "palette" dropdown (lists every registry variant). The
   swap applies immediately and is saved to the `ui_theme` key in local
   storage.
-- The preference also mirrors to client config (`rendering.ui_theme`) when
-  saved through settings.
-- Unknown or stale values fall back to cyberpunk.
+- The preference also mirrors to client config (`rendering.ui_theme`) and
+  the GUI syncs the active palette from `rendering.ui_theme` on client-config
+  load, so a theme chosen from the TUI/CLI is applied without a reload.
+- Unknown or stale values fall back to the house `meept` palette.
+- The palette editor is available on both desktop and web: desktop saves via
+  `saveUserThemeVariant`, web saves through the daemon (`POST
+  /api/v1/themes`, then refreshes the registry from `GET /api/v1/themes`).
+  The daemon theme write is **loopback-only**: `POST /api/v1/themes` answers
+  `403` (`theme write is restricted to loopback clients`) to any non-loopback
+  client, so a web GUI on the same host as the daemon saves normally while a
+  remote web browser (LAN/Tailscale) cannot persist a palette. The `GET` list
+  is not loopback-gated; normal auth still applies.
 - Brightness follows the palette, not the name: a palette whose background
   luminance exceeds 0.5 (e.g. sociopath, or a light user variant) renders
   with `Brightness.light` and a light ColorScheme automatically.
@@ -15757,8 +15767,8 @@ The file has the same shape as the embedded `theme/tokens.json5`:
 
 ```json5
 {
-  // JSON with // line comments is accepted (both sides strip comments
-  // before parsing); trailing commas are tolerated.
+  // JSON with comments, trailing commas and unquoted keys is accepted (both
+  // sides parse with a tolerant JSON5-ish reader).
   "mytheme": {
     "primary": "#FFAA00",
     // ... all 19 roles, each a #RRGGBB hex
@@ -25752,7 +25762,7 @@ When no transient message is set, segments render in code order, joined by `' ·
 |---|---------|--------|-------|
 | 1 | connection | `connectionStateProvider` + `connectionStatusProvider` | `● connected` or `○ disconnected` followed by the status string |
 | 2 | session | `activeSessionProvider` | `session: <title.lowercase>`; **omitted entirely** when no session active or title is empty or `"default"` |
-| 3 | fork lineage | `activeSessionProvider` + `sessionProvider` | `fork of <parent title.lowercase>` when the active session has `parentKind == 'fork'` and the parent row is loaded; bare `fork` when the parent is unloaded/archived; **conditional** (TUI parity with app.go's fork-lineage span) |
+| 3 | fork lineage | `activeSessionProvider` + `sessionProvider` | `fork of <parent title.lowercase>` when the active session has `parentKind == 'fork'` and the parent row is loaded; bare `fork` when the parent is unloaded/archived; **conditional** (GUI-only: the TUI status bar has no fork-lineage span) |
 | 4 | keybind hint | derived from `selectedTabIndex` (constructor param) | tab-specific: chat=`^k focus · / cmd · ^f find · ^v verbosity`, sessions=`dbl-click open · ⌫ archive`, other=`j/k navigate · enter select`. plans->projects overview redesign (2026-12-26): the GUI plans section dropped list keyboard nav, so its footer hint (the `kSectionHints` copy of this mapping, `gui_section.dart`) reads `project · mode · filter · select plan for detail`; the status-bar legacy-tab fallback is unchanged because the tabbed bar predates the rebuilt section |
 | 5 | project | `currentProjectProvider` | `[name branch*]` (git mode, `*` appended when dirty) or `[local:name]`; **omitted entirely** when project is not active |
 | 6 | verbosity | `verbosityProvider` | `verbosity: quiet\|normal\|verbose` — see [verbosity](#verbosity) below |
@@ -25824,7 +25834,7 @@ The terminal tool is not part of the GUI: there is no `/tools/terminal` route, n
 
 #### Palette editor
 
-Under `appearance` -> `palette`, the `rendering.ui_theme` row is registry-driven (every merged variant: built-ins plus `~/.meept/theme.json5`). An `edit palette` button opens the palette editor modal (`ui/flutter_ui/lib/features/settings/palette_editor_dialog.dart`): 19 role rows with hex fields and an HSV picker, a clickable miniature shell preview where tapping an element selects the role that styles it, and Save, which writes the variant into `~/.meept/theme.json5` via `saveUserThemeVariant` (`lib/theme/user_tokens.dart`) and applies it; the variant list refreshes through `paletteRevisionProvider`. Desktop only: on web the dialog shows a notice and save is disabled.
+Under `appearance` -> `palette`, the `rendering.ui_theme` row is registry-driven (every merged variant: built-ins plus `~/.meept/theme.json5`). An `edit palette` button opens the palette editor modal (`ui/flutter_ui/lib/features/settings/palette_editor_dialog.dart`): 19 role rows with hex fields and an HSV picker, a clickable miniature shell preview where tapping an element selects the role that styles it (activating a multi-role element again cycles through its roles), and Save, which writes the variant and applies it; the variant list refreshes through `paletteRevisionProvider`. On desktop Save writes `~/.meept/theme.json5` via `saveUserThemeVariant`; on web the dialog saves through the daemon (`POST /api/v1/themes`) and refreshes the registry from `GET /api/v1/themes`. The daemon write is loopback-only: a browser on the daemon host saves normally, while a remote web GUI (LAN/Tailscale) gets `403` `theme write is restricted to loopback clients` (shown as the dialog's error line) and cannot persist a palette; the `GET` list stays readable.
 
 #### Background image
 
@@ -26024,7 +26034,8 @@ is untouched and no new item kind is asked of it.
   for origins that actually hold open asks (an all-feed queue reads exactly as
   before), or `queue drained` when empty.
 - Side sources ride the board's 15 s poll (one load per fully-successful poll —
-  two extra requests per tick, ~16/min against the daemon's 120/min cap) and
+  two extra requests per tick, ~16/min against the daemon's default 1200/min
+  per-identity budget, burst 200; loopback callers are exempt) and
   reload after every side resolve. Each leg is independent and best-effort: a
   failing or still-loading memory/reflection leg is named in the pane and never
   reads as `nothing pending`.
@@ -26051,7 +26062,7 @@ Branch switches through the projects panel invalidate the project-status
 provider, so the chip and the status bar's project part pick up the new
 branch instead of a cached one.
 
-### Fork thread action (threads-removal 04-gui-fork)
+### Fork session action (threads-removal 04-gui-fork)
 
 The GUI's session fork action lives on two surfaces and hits the same HTTP
 endpoint (`POST /api/v1/sessions/{id}/fork`, `SdkApiClient.forkSession`) via
@@ -26059,14 +26070,14 @@ endpoint (`POST /api/v1/sessions/{id}/fork`, `SdkApiClient.forkSession`) via
 list and makes it the active session):
 
 - **Message bubble** (`ui/flutter_ui/lib/features/chat/chat_message_bubble.dart`):
-  secondary tap or long-press opens a one-item context menu with `fork thread`,
+  secondary tap or long-press opens a one-item context menu with `fork session`,
   enabled only when the bubble carries a persisted (int-parseable) message id;
   live turn bubbles with synthetic ids show it disabled. The shared
-  `fork thread` dialog (`ui/flutter_ui/lib/dialogs/fork_thread_dialog.dart`)
+  `fork session` dialog (`ui/flutter_ui/lib/dialogs/fork_session_dialog.dart`)
   prefills `fork of <session title>`; on submit the fork is anchored at that
   message id.
 - **Session row** (`ui/flutter_ui/lib/features/home/widgets/session_column.dart`):
-  the row context menu carries `fork thread`, enabled only when the session
+  the row context menu carries `fork session`, enabled only when the session
   has a `leaf_message_id`; it forks at the leaf with the same dialog.
 
 On success the fork becomes the active session and the status line shows
@@ -39990,7 +40001,7 @@ from the process environment at call time); hermetic tests inject fakes.
   "instance_id": "inst-...",   // pkg/id.Generate()
   "role": "local",             // local | server | client
   "exposure": "loopback",      // loopback | lan
-  "cloud": { "join": false, "url": "" },
+  "cloud": { "join": false },   // url is omitempty (absent when empty)
   "completed": ["config"],
   "updated_at": "2026-12-30T00:00:00Z"
 }
@@ -40005,10 +40016,10 @@ This package ships the engine core (types, `Env`/`RealEnv`, state,
 `Detect`, `BuildPlan`, `Apply`, `Verify`, and the built-in `Catalog()`), the
 provisioning steps (`InstallRuntime`, `PullModel`, `InstallService`, the
 service hooks, and the live `Probe`), the `/api/v1/setup/*` HTTP API (below),
-the `meept setup` CLI (`cmd/meept/setup.go`, below), and the interactive
-wizard (`docs/workflows/wizard.md`). The Flutter setup screen driven by the
-same API is coming with the GUI leaf; until then GUI users run `meept setup`
-in a terminal and the existing settings editors keep working.
+the `meept setup` CLI (`cmd/meept/setup.go`, below), the interactive wizard
+(`docs/workflows/wizard.md`), and the Flutter setup screen (settings section
+`setup`, `ui/flutter_ui/lib/features/settings/setup_section.dart`) driven by
+the same API.
 
 ## HTTP authorization planes (C5)
 
@@ -40056,8 +40067,8 @@ constructed over `setup.RealEnv`) backs the handlers in
 
 Response shapes (`internal/setup/response.go`):
 
-- `StatusResponse`: `{version, instance_id, role, exposure, complete,
-  daemon_running, checks[], service}`. `complete` is true when the state file
+- `StatusResponse`: `{version, instance_id, role, exposure, cloud: {join, url (omitempty)},
+  complete, daemon_running, checks[], service}`. `complete` is true when the state file
   has a non-zero `updated_at` AND `Verify` has no failing non-warn check
   (warn-only checks such as missing runtime/service/credential do not block
   it). The verify pass inside status is capped at 10s; `daemon_running`
@@ -40283,9 +40294,8 @@ from the process env var and stores it in the credential store
 so the secret stays out of argv and is never echoed; an unset var leaves the
 engine's credential step to report it. Confirm-flagged provisioning steps
 require `--yes` in non-interactive mode. With a terminal and no
-`--non-interactive`/`--json` the command prints wizard guidance naming
-`hosted.meept.dev` until the interactive wizard leaf lands; piped stdin runs
-the non-interactive path.
+`--non-interactive`/`--json` the command runs the interactive wizard
+(`docs/workflows/wizard.md`); piped stdin runs the non-interactive path.
 
 `--json` prints one object:
 
@@ -40296,8 +40306,13 @@ the non-interactive path.
  "verify": {"checks": [...], "model_probe": {...}}, "state": {"version": 1, "role": "local", ...}}
 ```
 
-`ok` is `applyResult.ok && setupVerifyOK(verify)` (the same rule as the status
-`complete` flag: no failing non-warn check). Secret changes only ever carry
+`ok` for `apply` is `applyResult.ok && setupVerifyOK(verify)` (verify has no
+failing non-warn check). For the `status` section `ok` is
+`(state.complete || state.updated_at non-zero) && setupVerifyOK(verify)` —
+`state.complete` carries the server's completeness answer for the API runner
+(`--transport http`, whose state has zero `updated_at`) and `updated_at
+non-zero` the locally applied marker; a fresh unapplied install reports
+`ok: false`. Secret changes only ever carry
 `new: "***"`; the credential value never appears in stdout or stderr.
 
 ---
@@ -43138,9 +43153,9 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
 - **Overwatch view (gui-rail-shell TUI-C2)** (`internal/tui/overwatch_view.go`): the seventh rail section (default key `o`). The header names the project and the mission count; one row per mission from `project.missions` (OW-C1) shows the current phase, step progress `done/total`, an `asks N` badge when the project-scoped attention feed (OW-C2) has open items, and a state colour; the empty state is the literal lowercase text `no missions for this project`, never a blank pane. `r` re-fetches. Keys come from `keybindings.command_palette`: the TUI-C2 owner remap put plans on `l`, projects on `p` and overwatch on `o`, while memory/search/activity/kanban stay palette-only (`m`/`/`/`a`/`b`). The command palette (`ctrl+x`) lists every rail key read from config plus those palette-only entries.
 - **Changes panel (gui-rail-shell TUI-C3 / leaf 05-03)** (`internal/tui/change_card.go`, `changes.go`, `panel.go`): `ctrl+d` opens the context panel on its changes tab (unhiding the panel first, and saying `context panel needs 120 columns` under the 120-column breakpoint), listing the session's staged changes as GUI-C4 decision cards — one card per directory, each a bordered box with 1-cell padding: dim `file change` tag and age row, the question at `textPrimary` (wrapped, never truncated), a `why:` line behind a 2-cell border-coloured left rule, the recommendation in `secondary` when the data supports one (small, additive-only group), and option rows `A approve all` / `B review one by one` with the recommendation marked `apply`. A destructive accept takes two keystrokes — `a` arms the option, `enter` activates it — so `enter` alone never accepts anything. Option `A` accepts every change the card owns through the same `changes.accept` path the HTTP/Flutter surfaces use; option `B` opens a per-file list (`j`/`k` move, `a` accept, `r` reject, `esc` back). `j`/`k` move between cards and `esc` releases focus. After a resolve the card disappears and the status chip count drops, because one `changes.list` fetch feeds both. The older pending-changes modal is gone. Zero changes renders the literal `nothing pending.` See [change review](change-review.md).
 - **ACP permission relay modal** (`internal/tui/acp_permission.go`, acp-human-permission-relay leaf 04): when the daemon's human relay publishes `acp.permission.requested` (permission_mode "human" or decision-lane escalation), the TUI opens a modal showing agent id, session id, bounded summary, created time, and request id. Keys reuse the destructive-confirm precedent's vocabulary — `y` allow, `a` always (acp-always-allow leaf 02: resolves decision `always`, echoing the agent's own `allow_always` option; the modal footer advertises `[a] always` ONLY when the pending head carries an `allow_always`-kind option in the frame's additive `options` key, otherwise the 3-key footer stays), `n` deny, `esc` dismiss without answering (the request stays pending and the daemon's `relay_timeout` fails it closed). No new global keybinding, so the palette manifest (`gui_inventory.json`) and parity test are untouched. `y`/`a`/`n` answer via RPC `acp.permissions.resolve`; the modal auto-dismisses (or walks to the next queued head, FIFO) when the `acp.permission.resolved` frame lands — including when another client (GUI/CLI) or the timeout answered it — and toasts the decision. A failed resolve keeps the modal open and allows retry (press `y`/`n` again). Pending count line "acp perms: N pending" shows in the modal footer while open and in the status bar after an esc-dismiss.
-- **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting. `/fork [message-id] [name]` forks the current session into a new session (no arguments: fork at the leaf message; `/help fork` shows the usage) and switches to the fork.
+- **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting. `/fork [message-id] [name]` forks the current session into a new session (no arguments: fork at the leaf message; a positive message id forks at that message with the remaining words as the new name; a non-numeric first word is the new name and the fork lands at the leaf) and switches to the fork, refreshing the sessions list; `/help fork` shows the usage.
 - **Sessions view** (`internal/tui/models/sessions.go`): list sessions, switch, delete. Press `i` to open the session detail modal (plans + lineage auto-fetched; `esc`/`q` closes); `enter` switches to chat. Press `f` to open global search. Press `t` fetches the dispatch trace and the session lineage summary (`session.lineage`); the detail pane shows a `parent:` row (parent id + link kind) when `parent_session_id` is set and a `children:` summary after a lineage fetch. Origin filter + grouping (session-origin-views C4): `o` cycles the origin filter `all -> human -> voice -> employee -> agent -> other` (default `human` = origins `tui`/`cli`/`gui`; `other` is the client-side complement — an unfiltered fetch with the known origins dropped, so legacy `''` rows and any future origin value land there instead of vanishing). `g` cycles the tree group mode `project -> employee -> agent` (project buckets from `project_id`/`project_path`/`unbound`; employee from `employee_id` with an `unassigned` catch-all; agent fans a session out under every id in its `agents` array). Each bucket shows the newest 20 sessions; the remainder collapses into a `show more (N)` row that `Enter`/`Right` extends by another 20 per press (per-bucket caps, reset on refresh, no refetch — the full filtered list is cached). The header carries a lowercase `filter: <mode>  group: <mode>` readout. The explicit human/voice/employee/agent modes are server-side: the fetch sends `session.list` `origin_any` (`ListSessionsFiltered`); `all`/`other` fetch unfiltered. Keys are overridable via `keybindings.sessions.origin_filter` / `keybindings.sessions.group_mode` in `~/.meept/client.json5` (defaults `o`/`g`).
-- **Sessions view - collections lane (session-collections C5)** (`internal/tui/models/sessions.go`, `internal/tui/models/collections.go`): the sessions view has two lanes, `sessions | collections`; `c` toggles the lane (overridable via `keybindings.sessions.lane` in `~/.meept/client.json5`, default `c`) and switching lane clears the picked-collection filter. The collections lane reloads `session.collection.list` and lists each collection with its name, member count and derived hot state, read through the live config: `hot · never archived` when `session.aging.never_archive_hot` is effectively true (the default), else `hot until <YYYY-MM-DD>` computed from the most recently active member's `last_activity` + `keep_hot_days` (UTC date). Above the table sits the read-only aging policy row `keep hot <N>d  never archive  rolls together` (the last two chips render only when their effective knobs are on) plus the settings hint `settings: meept gui settings` - the TUI has no retention toggle; the settings live in the Flutter GUI session aging card. `enter` on a collection row picks it and filters the session feed to its members (picking the active collection again or switching lane clears the filter); rows in the feed carry a lowercase `[<collection name>]` chip for every collection containing that session (no extra RPC per row). `+` in the collections lane opens the `new collection` dialog: name (required), description, a searchable multi-select picker with a `tabs: [sessions] | automations` row between the search field and the picker list (`tab`/`shift+tab` move focus through name -> description -> search -> tabs -> picker, typing in the picker searches the active source case-insensitively over session title/name/id or job name/id, `space` or `enter` on the tabs row toggles `sessions` <-> `automations`, `space` on a picker row toggles that session/job, `up`/`down` move), an `<N> selected` footer counting selected sessions plus selected automations, and `enter` submits `session.collection.create {name, description, session_ids, automation_ids}` (from the picker or the submit row); `esc` cancels. Opening the dialog fetches the automations source through `scheduler.list_jobs`; an RPC error renders lowercase inside the dialog and leaves it usable. On create the collection appears in the lane, its member count is the total of session and automation members (`N sessions` when session-only, `N items` once automations are attached), and member session rows get the chip. There is no per-collection retention control.
+- **Sessions view - collections lane (session-collections C5)** (`internal/tui/models/sessions.go`, `internal/tui/models/collections.go`): the sessions view has two lanes, `sessions | collections`; `c` toggles the lane (overridable via `keybindings.sessions.lane` in `~/.meept/client.json5`, default `c`) and switching lane clears the picked-collection filter. The collections lane reloads `session.collection.list` and lists each collection with its name, member count and derived hot state, read through the live config: `hot · never archived` when `session.aging.never_archive_hot` is effectively true (the default), else `hot until <YYYY-MM-DD>` computed from the most recently active member's `last_activity` + `keep_hot_days` (UTC date); when no member session activity is known (an automation-only collection or a member outside the loaded feed) the base falls back to the collection's `updated_at`, then `created_at`, then now — the same rule as the GUI's `collectionDerivedState`. The lane carries no aging policy row: the GUI dropped its inline policy row on the 2026-12-29 owner correction and the TUI matches it (the TUI has no retention toggle; the settings live in the Flutter GUI session aging card). Before the first `session.collection.list` response lands the lane renders `loading collections...` rather than the empty state; a failed `r` refresh over cached rows keeps the rows and shows a `refresh failed: <message>` line above the table. `enter` on a collection row picks it and filters the session feed to its members (picking the active collection again or switching lane clears the filter); rows in the feed carry a lowercase `[<collection name>]` chip for every collection containing that session (no extra RPC per row). `+` in the collections lane opens the `new collection` dialog: name (required), description, a searchable multi-select picker with a `tabs: [sessions] | automations` row between the search field and the picker list (`tab`/`shift+tab` move focus through name -> description -> search -> tabs -> picker, typing in the picker searches the active source case-insensitively over session title/name/id or job name/id, `space` or `enter` on the tabs row toggles `sessions` <-> `automations`, `space` on a picker row toggles that session/job, `up`/`down` move), an `<N> selected` footer counting selected sessions plus selected automations, and `enter` submits `session.collection.create {name, description, session_ids, automation_ids}` (from the picker or the submit row; on the name/description/search fields `enter` advances to the next field and on the tabs row it switches source), `esc` cancels. Opening the dialog fetches the automations source through `scheduler.list_jobs`; an RPC error renders lowercase inside the dialog and leaves it usable. On create the collection appears in the lane, its member count is the GUI's split label (`N sessions` when session-only, `N sessions · M automations` once automations are attached, `1 session` / `1 automation` singular forms), and member session rows get the chip. There is no per-collection retention control. The collections lane hint reads the lane toggle key from `keybindings.sessions.lane` (nothing hardcodes `c`) and the sessions-lane hint lists it too; `?` in either lane opens the sessions help overlay.
 - **Search view** (`internal/tui/models/search.go`): debounced semantic search (250ms) across all scopes. Scope cycling via `tab`, navigate via `up`/`down`/`j`/`k`, open via `enter`, close via `esc`.
 - **Tasks view** (`internal/tui/models/tasks.go`): three modes cycled with `tab` — tasks, scheduled jobs, lineage (`t` toggles lineage). Each mode has its own column set; switching modes reinstalls the columns and re-renders the cached rows together. Rows are only ever written for the mode that is displayed, so a fetch that lands after a mode switch is ignored.
 - **Table rendering** (`internal/tui/models/*.go`, `internal/tui/agents_panel.go`): every table is sized on both axes through `internal/tui/tableutil.Size` and its rows written through `tableutil.SetRows`. Two failures come from skipping that: a table given only a height keeps a zero-width viewport and renders a header over an empty body, and a row with more cells than the column list panics (`index out of range`) inside `bubbles/table`. Changing columns must clear the rows first (`SetColumns` re-renders them) and repopulate from cache afterwards, or every terminal resize blanks the table.
@@ -43150,7 +43165,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
   - **Parked quick-plan turns** (`5f7b2c210`): `publishTaskTerminalRelay` recovers the originating turn id with the live task→turn registry edge first, then falls back to the persisted `Task.TurnID` when no live edge exists (the parked turn completed long before the approval resume minted the task); with neither, it mints a fresh id (headless/legacy, no turn-scoped awaiter). The handler keeps the task→turn registry edge alive at the parked ack so the later task-end relay can reuse it.
   - **Idempotency per turn id** (`660da856c`, pin b): the task-end relay is idempotent per turn id - `claimTurnTerminalRelay` is mutex-guarded first-claim-wins, so a duplicate `task.completed` delivery, a completed/failed race on one task, or a rejected event arriving after the outcome relay can never publish a SECOND `turn.terminal` under an id whose client already got its answer.
   - **Claim-first-wins contrast**: the handler's own async-ack `parked` terminal (`publishTurnTerminal` direct, not the relay funnel) never claims the relay slot, so the real result relay still flows after the ack - suppressing it would reintroduce the #172 hang.
-- **Theme swap (`/theme`, plan 20261219-theme-variants leaf 03)** (`internal/tui/command_handler_theme.go`, `internal/tui/modals/theme_picker.go`): `/theme` opens a picker modal listing every registry variant (built-ins from `theme/tokens.json5` + user variants from `~/.meept/theme.json5`, via `theme.Registry()`), current one highlighted, `j`/`k`/up/down move, enter selects, esc dismisses without touching anything. Built-ins include the house `meept` palette and its colour-identical `meept-clean` twin (the GUI's bundled background picture belongs to `meept` only; `meept-clean` renders without it). The body is a fixed 9-row window over the registry: when the registry holds more variants than that it scrolls, and rows outside the window are announced as `(N more below)` / `(N more above)` rather than silently dropped (issue #279), so every `theme.Registry()` name stays reachable and selectable. `/theme <name>` applies the palette LIVE for the running session (`ApplyTheme` + repaint — no restart) and then persists `rendering.ui_theme` to `~/.meept/client.json5`; semantics are apply-then-persist, so if the config save fails the theme stays applied for the session and the status line says so. An unknown name errors with the valid variant list and leaves config and palettes untouched. Full behavior: `docs/configuration/theming.md`.
+- **Theme swap (`/theme`, plan 20261219-theme-variants leaf 03)** (`internal/tui/command_handler_theme.go`, `internal/tui/modals/theme_picker.go`): `/theme` opens a picker modal listing every registry variant (built-ins from `theme/tokens.json5` + user variants from `~/.meept/theme.json5`; the TUI reads the user file through `internal/tui/themecache`, which re-reads it on every picker open and `/theme` call, so a variant saved from the GUI palette editor after the TUI started joins the list and validates live without a restart — E-17), current one highlighted, `j`/`k`/up/down move, enter selects, esc dismisses without touching anything. Built-ins include the house `meept` palette and its colour-identical `meept-clean` twin (the GUI's bundled background picture belongs to `meept` only; `meept-clean` renders without it). The body is a fixed 9-row window over the registry: when the registry holds more variants than that it scrolls, and rows outside the window are announced as `(N more below)` / `(N more above)` rather than silently dropped (issue #279), so every registry name stays reachable and selectable. `/theme <name>` applies the palette LIVE for the running session (`ApplyTheme` + repaint — no restart) and then persists `rendering.ui_theme` to `~/.meept/client.json5`; semantics are apply-then-persist, so if the config save fails the theme stays applied for the session and the status line says so. An unknown name errors with the valid variant list and leaves config and palettes untouched. An unknown/stale `rendering.ui_theme` at startup falls back to the house `meept` variant (the same fallback the GUI resolves), never the historical hardcoded palette (D-05). Full behavior: `docs/configuration/theming.md`.
 - **RPC client** (`internal/tui/rpc.go`): calls `search.semantic` and other RPC methods on the platform.
 - **View restore (ui-view-restore leaf 01; issue #299 fix A)** (`internal/tui/view_restore.go`): every view switch (rail click, number key, palette, search/sessions/tasks deep jumps) routes through `setView`, which persists `last_view.tui` into the machine-owned `ui-state.json5` (sibling of client.json5) asynchronously (coalesced write: rapid switches land only the latest, failures log and never block the key handler). At startup `NewApp` restores the saved view when `ui.restore.tui` (from client.json5) is not explicitly `false`; an unknown saved name falls back to chat, and a legacy client.json5 `ui.last_view` section is migrated into the state file once. Explicit session targets (`meept chat --session <id>`) change the session, never the view, so restore and targeting compose. client.json5 is never written by a view switch — hand-written comments there survive.
 
@@ -103347,7 +103362,7 @@ The platform will log a **security warning** at startup if you're using the defa
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/capabilities` | Per-tool availability for the GUI tools directory: `{capabilities:[{id,state,reason,checked_at}]}`, one row per directory tool id in directory order, `state` one of `ready` / `needs_config` / `off`, `reason` a short justification (config flag, the handler's `503` text, the sidecar transport error, or `unknown: no capability probe`). Cached 5 s, refreshed single-flight. See [HTTP API reference](http-api.md#capabilities). |
+| GET | `/api/v1/capabilities` | Per-tool availability for the GUI tools directory: `{capabilities:[{id,state,reason,checked_at}]}`, one row per directory tool id in directory order, `state` one of `ready` / `needs_config` / `off` / `unknown`, `reason` a short justification (config flag, the handler's `503` text, the sidecar transport error, or `unknown: no capability probe`). Cached 5 s, refreshed single-flight. See [HTTP API reference](http-api.md#capabilities). |
 
 ---
 
@@ -103728,23 +103743,37 @@ Then wire it into the server via config:
 
 ### 2. Rate Limiting
 
-**Status:** Implemented, per-IP, enabled by default.
+**Status:** Implemented, per-identity token bucket, enabled by default.
 
-Defaults: 120 requests/minute per IP with burst 30. Configurable:
+Defaults: 1200 requests/minute per identity with burst 200 (`rate_limit_rpm: 0`
+and `rate_limit_burst: 0` select these defaults; a negative `rate_limit_rpm`
+disables the limiter entirely). A request carrying a bearer credential is keyed
+on a truncated sha256 of that credential, so two GUI windows, two CLI processes,
+or two clients behind one NAT do not share a bucket; requests without a
+credential fall back to the client IP. Configurable:
 
 ```json5
 {
   transport: {
     http: {
-      rate_limit_rpm: 120,
-      rate_limit_burst: 30,
+      rate_limit_rpm: 1200,
+      rate_limit_burst: 200,
+      trust_xff: false,   // key the per-IP fallback on X-Forwarded-For/X-Real-IP
     },
   },
 }
 ```
 
-Health endpoints are exempt. The limiter runs before auth, so unauthenticated
-floods cannot burn CPU in the auth path.
+Loopback callers (127.0.0.0/8 or ::1, including IPv4-mapped forms) and health
+endpoints are exempt from the limiter; auth still applies to loopback. The
+limiter runs before auth, so unauthenticated floods cannot burn CPU in the auth
+path.
+
+Brute force is held off by a separate per-IP failed-auth throttle rather than a
+tight request budget: more than 10 auth rejections from one IP within a 60 s
+window earn a 429 (with `Retry-After`) for the rest of the window, and a
+successful auth resets the counter. A request presenting a valid credential
+still succeeds while its IP is over the failed-auth budget.
 
 ### 3. Request Size Limits
 

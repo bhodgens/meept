@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/providers.dart';
 import '../../theme/colors.dart';
 import '../../widgets/error_banner.dart' show ErrorText;
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'activity_models.dart';
 
 /// Findings panel - lists audit findings with severity/resolved status
@@ -40,7 +41,7 @@ class _ActivityFindingsPanelState extends ConsumerState<ActivityFindingsPanel> {
       debugPrint('activity findings fetch failed: $e');
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = surfaceErrorLine(e);
       });
     }
   }

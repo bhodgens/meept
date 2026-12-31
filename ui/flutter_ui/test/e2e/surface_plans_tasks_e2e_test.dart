@@ -1818,13 +1818,11 @@ void main() {
         ];
         daemon.attention = const [];
         await pumpChanges(tester);
+        await tester.pump(const Duration(seconds: 1));
         await _pumpUntil(tester, find.byKey(const ValueKey('changes-empty')));
 
         expect(find.byKey(const ValueKey('changes-empty')), findsOneWidget);
-        expect(
-          find.text('nothing pending. every change is reviewed.'),
-          findsOneWidget,
-        );
+        expect(find.text('nothing pending for this session.'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('drawer-changes-error')),
           findsNothing,

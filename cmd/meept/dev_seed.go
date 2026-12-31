@@ -24,6 +24,7 @@ import (
 	"github.com/bhodgens/meept/internal/queue"
 	"github.com/bhodgens/meept/internal/scheduler"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/setup"
 	"github.com/bhodgens/meept/internal/skills"
 	"github.com/bhodgens/meept/internal/task"
 )
@@ -38,7 +39,9 @@ import (
 // Sections seeded (store-backed): projects, employees (bots + constitutions
 // + goals), tasks (+ task_steps), plans, queue_jobs, scheduler_jobs, memory,
 // agents (AGENT.md files), skills (SKILL.md files), sessions (through the
-// meept-session-v1 import path with binding validation).
+// meept-session-v1 import path with binding validation), and setup (a minimal
+// applied setup.json5 state so a seeded QA home does not first-run into the
+// setup screen).
 //
 // Sections with no local store are reported as skipped with the reason; the
 // dataset key list is part of the output so nothing is silently dropped.
@@ -297,6 +300,7 @@ var seedSectionOrder = []seedSectionDef{
 	{"agents", seedAgents},
 	{"skills", seedSkills},
 	{"sessions", seedSessions},
+	{"setup", seedSetup},
 }
 
 // seedSkippedReasons documents every dataset section with no local store.
@@ -344,8 +348,8 @@ selected by MEEPT_HOME. It refuses to touch the default ~/.meept home unless
 and a second run reports every row as already present.
 
 Sections: projects, employees, tasks, plans, queue_jobs, scheduler_jobs,
-memory, agents, skills, sessions. Dataset sections with no local store are
-reported as skipped with the reason.
+memory, agents, skills, sessions, setup. Dataset sections with no local store
+are reported as skipped with the reason.
 
 Examples:
   MEEPT_HOME=~/.meept-mock meept dev seed
@@ -556,6 +560,45 @@ func guardSeedTargetHome(home string, force bool) error {
 		return fmt.Errorf("refusing to seed the default home %s without --force: set MEEPT_HOME to a scratch home (e.g. MEEPT_HOME=~/.meept-mock) or pass --force", home)
 	}
 	return nil
+}
+
+// --- setup state ------------------------------------------------------------
+
+// seedSetup writes a minimal applied setup.json5 state so a QA home seeded for
+// the GUI does not first-run into the setup screen (the GUI routes there when
+// setup/status reports complete=false). Existing applied state is preserved.
+func seedSetup(ctx context.Context, ds *seedDataset, home string, logger *slog.Logger) (seedCounts, error) {
+	var counts seedCounts
+	if err := ctx.Err(); err != nil {
+		return counts, err
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return counts, fmt.Errorf("create home %s: %w", home, err)
+	}
+	env := &setup.RealEnv{}
+	st, err := setup.LoadState(env)
+	if err != nil {
+		return counts, fmt.Errorf("load setup state: %w", err)
+	}
+	if !st.UpdatedAt.IsZero() {
+		counts.existing = 1
+		return counts, nil
+	}
+	if st.Role == "" {
+		st.Role = setup.RoleLocal
+	}
+	if st.Exposure == "" {
+		st.Exposure = setup.ExposureLoopback
+	}
+	st.UpdatedAt = time.Now().UTC()
+	if err := setup.SaveState(env, st); err != nil {
+		return counts, fmt.Errorf("save setup state: %w", err)
+	}
+	counts.created = 1
+	if logger != nil {
+		logger.Info("seed: wrote applied setup state", "home", home)
+	}
+	return counts, nil
 }
 
 // closeSeedStore logs a close error without failing the seed run.

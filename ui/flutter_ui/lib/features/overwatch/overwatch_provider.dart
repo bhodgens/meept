@@ -42,6 +42,7 @@ import '../../providers/providers.dart'
         activeProjectProvider,
         currentProjectProvider,
         projectScopeProvider,
+        projectsListProvider,
         sdkClientProvider;
 import '../../services/sdk_client.dart';
 import 'overwatch_models.dart';
@@ -428,25 +429,21 @@ final overwatchProvider =
 /// project context via [overwatchScopeProjectIdProvider].
 final selectedProjectProvider = StateProvider<String?>((ref) => null);
 
-/// Local "all projects" view toggle for the board rail. This is the closest
-/// thing to a global view today and stays LOCAL to overwatch — it is NOT the
-/// app-wide context and never clears [activeProjectProvider].
-final overwatchAllProjectsViewProvider = StateProvider<bool>((ref) => false);
-
 /// The project id overwatch is scoped to:
+///  - null (all projects) while the app-wide scope is global;
 ///  - the drilled project when in drill mode ([selectedProjectProvider]);
-///  - null (all projects) while the local ALL bucket view is active;
 ///  - otherwise the app-wide project context, resolved WITHOUT starting a
 ///    new projects fetch: explicit [activeProjectProvider] first, else the
 ///    daemon-active project mirrored by [currentProjectProvider] (refreshed
 ///    by the shell on connect — the same pair the top-bar picker renders).
 ///    null when no project resolves, which reads as the ALL view.
 final overwatchScopeProjectIdProvider = Provider<String?>((ref) {
+  // App-wide global scope = ALL projects; checked BEFORE drill so the top-bar
+  // toggle is never silently overridden by a stale drill selection (B-08 /
+  // A-18). The tab also clears the drill on a scope change.
+  if (ref.watch(projectScopeProvider) == ProjectScope.global) return null;
   final drilled = ref.watch(selectedProjectProvider);
   if (drilled != null && drilled.isNotEmpty) return drilled;
-  // Global app-wide scope = ALL projects (coherent with the top-bar toggle).
-  if (ref.watch(projectScopeProvider) == ProjectScope.global) return null;
-  if (ref.watch(overwatchAllProjectsViewProvider)) return null;
   final explicit = ref.watch(activeProjectProvider);
   if (explicit != null) return explicit.id;
   final current = ref.watch(currentProjectProvider);
@@ -455,21 +452,107 @@ final overwatchScopeProjectIdProvider = Provider<String?>((ref) {
 
 /// Adopt [id] as the app-wide active project so overwatch picks agree with
 /// the shell top bar, plans, tasks and sessions. No-op when already active.
+///
+/// B-01 (bughunt 2026-12-31): the pick used to build a [Project] without
+/// `localPath`, so project-scoped Tasks (which scope by `project_dir` under
+/// the project's local path) dropped every task. The full catalog row is now
+/// resolved from [projectsListProvider] (already-loaded value first, else
+/// async fill) so the adopted project carries `localPath`.
 void adoptOverwatchActiveProject(
   WidgetRef ref, {
   required String id,
   String? name,
+  String? localPath,
   String mode = '',
   String status = 'active',
 }) {
   if (id.isEmpty) return;
-  if (ref.read(activeProjectProvider)?.id == id) return;
-  ref.read(activeProjectProvider.notifier).state = Project(
+  final existing = ref.read(activeProjectProvider);
+  if (existing?.id == id && (existing?.localPath ?? '').isNotEmpty) return;
+
+  // Prefer the catalog's full row when it is ALREADY loaded (carries
+  // localPath and the real name/mode/status). `ref.exists` avoids mounting
+  // the autoDispose provider from a tap handler: reading it unconditionally
+  // started a projects fetch on every pick (pending HTTP timers in fake-async
+  // widget tests) and duplicated the shell top-bar picker's one fetch.
+  if (ref.exists(projectsListProvider)) {
+    final cached = ref.read(projectsListProvider).valueOrNull;
+    if (cached != null) {
+      for (final p in cached) {
+        if (p.id != id) continue;
+        if (existing?.id == id &&
+            existing?.localPath == p.localPath &&
+            existing?.name == p.name) {
+          return;
+        }
+        ref.read(activeProjectProvider.notifier).state = p;
+        return;
+      }
+    }
+  }
+
+  final notifier = ref.read(activeProjectProvider.notifier);
+  final fallback = Project(
     id: id,
     name: (name == null || name.isEmpty) ? id : name,
     mode: mode.isEmpty ? 'git' : mode,
     status: status.isEmpty ? 'active' : status,
+    localPath: localPath ?? '',
   );
+  // R1-12 (bughunt 2026-12-31 iter-2): the guard used to compare only
+  // id + localPath, so a same-id placeholder (localPath == '') kept its
+  // bare-id name and dropped the real name/mode/status a later pick supplies.
+  final changed =
+      existing?.id != id ||
+      (existing?.localPath ?? '') != fallback.localPath ||
+      existing?.name != fallback.name ||
+      existing?.mode != fallback.mode ||
+      existing?.status != fallback.status;
+  if (changed) {
+    notifier.state = fallback;
+  }
+  // No eager catalog fetch here: the shell's top-bar picker watches
+  // [projectsListProvider] (so the catalog loads in the real app), and the
+  // overwatch tab upgrades a catalog-less active project through a listen
+  // when that load lands. An eager future from a tap handler left pending
+  // HTTP timers in fake-async widget tests and duplicated the picker's fetch.
+}
+
+/// Enter overwatch drill mode on [projectId] (mission-card tap, Enter, or an
+/// attention evidence jump).
+///
+/// R1-01 (bughunt 2026-12-31 iter-2): the drill is a sub-view of project
+/// scope — [overwatchScopeProjectIdProvider] and the tab both force the ALL
+/// view while the app-wide scope is [ProjectScope.global], so writing only the
+/// drill providers from the ALL ("all projects") view was a silent no-op.
+/// Entering a drill from global now switches the app-wide scope to project and
+/// adopts the project, so the drill actually opens and every other surface
+/// (top bar, plans, tasks, sessions) agrees on the project.
+void enterOverwatchDrill(
+  WidgetRef ref, {
+  required String projectId,
+  String? name,
+  String? localPath,
+  String mode = '',
+  String status = 'active',
+  ProjectMission? mission,
+}) {
+  if (projectId.isEmpty) return;
+  if (ref.read(projectScopeProvider) == ProjectScope.global) {
+    ref.read(projectScopeProvider.notifier).state = ProjectScope.project;
+  }
+  adoptOverwatchActiveProject(
+    ref,
+    id: projectId,
+    name: name,
+    localPath: localPath,
+    mode: mode,
+    status: status,
+  );
+  ref.read(selectedProjectProvider.notifier).state = projectId;
+  if (mission != null) {
+    ref.read(selectedMissionProvider.notifier).state = mission;
+  }
 }
 
 /// Currently selected mission inside the drilled project (detail pane focus

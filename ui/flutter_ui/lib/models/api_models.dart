@@ -869,8 +869,26 @@ class Task with _$Task {
     return false;
   }
 
+  /// Daemon `task.get` steps_error: the step listing failed while the task
+  /// row itself loaded (G-04 wire field). Stashed into [metadata] during
+  /// normalisation so the generated freezed constructor stays unchanged.
+  String? get stepsError {
+    final raw = metadata?['steps_error'];
+    if (raw is String && raw.trim().isNotEmpty) return raw.trim();
+    return null;
+  }
+
   /// Normalise backend JSON before freezed parsing.
   static Map<String, dynamic> _normaliseTaskJson(Map<String, dynamic> json) {
+    final rawMeta = json['metadata'];
+    Map<String, dynamic>? meta;
+    final stepsErr = json['steps_error'];
+    if (stepsErr is String && stepsErr.trim().isNotEmpty) {
+      meta = rawMeta is Map
+          ? Map<String, dynamic>.from(rawMeta)
+          : <String, dynamic>{};
+      meta['steps_error'] = stepsErr;
+    }
     return {
       ...json,
       'name': json['name'] as String? ?? json['title'] as String? ?? '',
@@ -878,6 +896,7 @@ class Task with _$Task {
           json['state'] as String? ?? json['status'] as String? ?? 'pending',
       'agent_id':
           json['agent_id'] as String? ?? json['assigned_agent'] as String?,
+      if (meta != null) 'metadata': meta,
     };
   }
 }

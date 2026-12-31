@@ -62,8 +62,9 @@ Widget toolPanelFor(String toolId) {
         child: SingleChildScrollView(child: UsersPanel()),
       );
     case 'kanban':
-      // ignore: prefer_const_constructors
-      return KanbanTab();
+      // Embedded mode: the hub owns the topbar and panel header; the nested
+      // `RAIL › KANBAN` topbar + filter strip stay out of the panel host.
+      return const KanbanTab(embedded: true);
   }
   // #353: an unknown tool id must be visible as unavailable instead of
   // silently rendering a different tool's panel (the old MemoryPanel
@@ -256,6 +257,22 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
       onKeyEvent: (node, event) {
         if (event is KeyDownEvent &&
             event.logicalKey == LogicalKeyboardKey.escape) {
+          // Typing in the search field (or an embedded panel field) owns
+          // Escape: blur the field instead of leaving the hub and discarding
+          // the filter state.
+          final primary = FocusManager.instance.primaryFocus;
+          final focusContext = primary?.context;
+          // R2-16: the primary focus sits on the Focus widget inside a real
+          // EditableText, never on the EditableText itself, so only the
+          // ancestor check is reachable.
+          final inTextInput =
+              focusContext != null &&
+              focusContext.findAncestorWidgetOfExactType<EditableText>() !=
+                  null;
+          if (inTextInput) {
+            FocusScope.of(context).unfocus();
+            return KeyEventResult.handled;
+          }
           _leaveHub();
           return KeyEventResult.handled;
         }
@@ -440,7 +457,7 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
               ),
             )
           // A Column inside a scroll view (not a lazy builder): the whole
-          // directory is 13 rows, and every row must exist in the tree even
+          // directory is 10 rows, and every row must exist in the tree even
           // when the viewport is short — finders, keyboard order and the
           // "list stays mounted" contract all depend on it.
           : SingleChildScrollView(

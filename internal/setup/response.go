@@ -16,6 +16,7 @@ type StatusResponse struct {
 	InstanceID    string        `json:"instance_id"`
 	Role          Role          `json:"role"`
 	Exposure      Exposure      `json:"exposure"`
+	Cloud         CloudOptions  `json:"cloud"`
 	Complete      bool          `json:"complete"`
 	DaemonRunning bool          `json:"daemon_running"`
 	Checks        []Check       `json:"checks"`

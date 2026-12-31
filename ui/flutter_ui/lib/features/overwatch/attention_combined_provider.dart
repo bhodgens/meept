@@ -175,6 +175,12 @@ class CombinedAttention {
   /// are never dropped silently (M5).
   final int? memoryTotal;
 
+  /// True when the queue is project-scoped and the daemon-wide memory /
+  /// reflection sources were therefore withheld (they carry no project link;
+  /// B-07: mixing them into project-scoped overwatch made the queue disagree
+  /// with the scope indicator). The pane renders a scope note for this.
+  final bool daemonWideScopedOut;
+
   const CombinedAttention({
     this.rows = const [],
     this.memoryLoading = false,
@@ -182,6 +188,7 @@ class CombinedAttention {
     this.memoryError,
     this.reflectionError,
     this.memoryTotal,
+    this.daemonWideScopedOut = false,
   });
 
   int get total => rows.length;
@@ -370,9 +377,18 @@ class AttentionSources {
 /// [freshnessWindow] is reused, so leaving and re-entering the tab inside one
 /// poll interval costs ZERO requests instead of three. A resolve forces.
 class AttentionSourcesNotifier extends StateNotifier<AttentionSources> {
-  AttentionSourcesNotifier(this._client) : super(const AttentionSources());
+  AttentionSourcesNotifier(this._client, {bool Function()? isProjectScoped})
+    : _isProjectScoped = isProjectScoped ?? _neverProjectScoped,
+      super(const AttentionSources());
 
   final SdkApiClient _client;
+
+  /// True while a project is scoped: the side sources are daemon-wide and
+  /// withheld in project scope (B-07), so [load] must not fetch them there
+  /// (R1-13: the 15 s poll used to fetch both legs and discard them).
+  final bool Function() _isProjectScoped;
+
+  static bool _neverProjectScoped() => false;
 
   Future<void>? _inFlight;
 
@@ -400,6 +416,9 @@ class AttentionSourcesNotifier extends StateNotifier<AttentionSources> {
   /// [force] is set (tab re-entry must not re-pay the requests; a resolve
   /// forces so the row it just cleared actually leaves).
   Future<void> load({bool force = false}) {
+    // R1-13: never fetch the daemon-wide side sources in project scope —
+    // the combined queue withholds them (B-07) and the fetch is pure waste.
+    if (_isProjectScoped()) return Future<void>.value();
     final running = _inFlight;
     if (running != null) return running;
     if (!force && _isFresh()) return Future<void>.value();
@@ -546,27 +565,39 @@ class AttentionSourcesNotifier extends StateNotifier<AttentionSources> {
 /// [AttentionSourcesNotifier] for why loading is on demand.
 final attentionSourcesProvider =
     StateNotifierProvider<AttentionSourcesNotifier, AttentionSources>((ref) {
-      return AttentionSourcesNotifier(ref.watch(sdkClientProvider));
+      return AttentionSourcesNotifier(
+        ref.watch(sdkClientProvider),
+        isProjectScoped: () =>
+            (ref.read(overwatchScopeProjectIdProvider) ?? '').isNotEmpty,
+      );
     });
 
 /// THE combined queue: feed + claims + proposals, merged and ordered.
 ///
 /// This is the single watch site the attention pane holds (drift rule,
 /// inherited from leaf 06: one watch, one count path).
+///
+/// B-07 (bughunt 2026-12-31): memory claims and reflection proposals carry
+/// no project link, so in project scope (the board/attention scope is a
+/// project id) they are withheld and [CombinedAttention.daemonWideScopedOut]
+/// lets the pane say so; they appear in the all-projects (global) queue.
 final combinedAttentionProvider = Provider<CombinedAttention>((ref) {
   final feed = ref.watch(attentionProvider);
+  final scopeProjectId = ref.watch(overwatchScopeProjectIdProvider);
+  final projectScoped = scopeProjectId != null && scopeProjectId.isNotEmpty;
   final sources = ref.watch(attentionSourcesProvider);
   return CombinedAttention(
     rows: mergeAttentionRows(
       feed: feed,
-      claims: sources.claims,
-      proposals: sources.proposals,
+      claims: projectScoped ? const [] : sources.claims,
+      proposals: projectScoped ? const [] : sources.proposals,
       now: DateTime.now(),
     ),
-    memoryLoading: sources.memoryLoading,
-    reflectionLoading: sources.reflectionLoading,
-    memoryError: sources.memoryError,
-    reflectionError: sources.reflectionError,
-    memoryTotal: sources.claimsTotal,
+    memoryLoading: projectScoped ? false : sources.memoryLoading,
+    reflectionLoading: projectScoped ? false : sources.reflectionLoading,
+    memoryError: projectScoped ? null : sources.memoryError,
+    reflectionError: projectScoped ? null : sources.reflectionError,
+    memoryTotal: projectScoped ? null : sources.claimsTotal,
+    daemonWideScopedOut: projectScoped,
   );
 });

@@ -187,7 +187,7 @@ class _AutomationsTabState extends ConsumerState<AutomationsTab> {
               padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
               color: CyberpunkColors.active.error.withValues(alpha: 0.08),
               child: Text(
-                'error: ${state.error}',
+                'error: ${surfaceErrorLine(state.error!)}',
                 style: CyberpunkTypography.bodySmall.copyWith(
                   fontSize: 11,
                   color: CyberpunkColors.active.error,
@@ -308,7 +308,7 @@ class _NewAutomationDialogState extends ConsumerState<_NewAutomationDialog> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = e.toString();
+        _error = surfaceErrorLine(e);
       });
     }
   }

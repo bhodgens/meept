@@ -593,10 +593,10 @@ String? _ownerOf(Plan plan, List<Task> tasks) {
 // ---------------------------------------------------------------------------
 
 // The current-turn tool-call list tab was folded away with the consolidation
-// (owner ruling): the drawer's surface is session | plans | trace | tasks |
-// changes, and tool calls remain visible in the transcript bubbles plus the
-// tools dropdown (rail/top bar). Its body and helpers were deleted with the
-// tab.
+// (owner ruling): the drawer's surface is session | plans | branches | trace
+// | changes (tasks retired 2026-12-29), and tool calls remain visible in the
+// transcript bubbles plus the tools dropdown (rail/top bar). Its body and
+// helpers were deleted with the tab.
 
 // ---------------------------------------------------------------------------
 // changes tab
@@ -825,6 +825,11 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// rebuild.
   final Set<String> _diffAttempted = <String>{};
 
+  /// Last diff-bytes read failure ([surfaceErrorLine]), or null. A failure
+  /// is shown in the detail pane with a retry instead of masquerading as
+  /// "no diff bytes yet", and is NOT memoized in [_diffAttempted].
+  String? _diffError;
+
   /// True while a per-file decision (or the bulk accept) is in flight: the
   /// controls stay disabled so one file can never be accepted twice by a
   /// double click.
@@ -897,9 +902,9 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// One aggregate pending-changes read: the diff bytes the attention feed does
   /// not carry (the feed carries the DECISION, the registry carries the file).
   ///
-  /// Failure is deliberately quiet: the rows keep rendering from the feed and
-  /// the detail pane says the bytes are unavailable. A cancel (dispose) is not
-  /// a failure at all.
+  /// A failed read is surfaced in the detail pane (`diff unavailable: …` with
+  /// a retry) instead of being swallowed and memoized as "no diff bytes yet".
+  /// A cancel (dispose/session switch) is not a failure at all.
   Future<void> _loadDiffs() async {
     final sessionId = ref.read(activeSessionProvider)?.id;
     if (sessionId == null || sessionId.isEmpty) return;
@@ -909,15 +914,15 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     _diffCancel = cancel;
     _diffsInFlight = true;
     List<PendingChange> entries;
+    Object? failure;
     try {
       final raw = await ref
           .read(sdkClientProvider)
           .listPendingChanges(sessionId, cancelToken: cancel);
       entries = [for (final m in raw) PendingChange.fromJson(m)];
-    } catch (_) {
-      // Rows keep rendering from the feed; the detail pane says the bytes are
-      // unavailable. A dispose-cancel lands here too, and is not a failure.
-      return;
+    } catch (e) {
+      failure = e;
+      entries = const <PendingChange>[];
     } finally {
       _diffsInFlight = false;
     }
@@ -926,13 +931,29 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     // that asked for them, and applying them to the new session's rows would
     // show one session's diff under another's paths.
     if (sessionId != _sessionId) return;
+    if (failure != null) {
+      setState(() {
+        _diffError = surfaceErrorLine(failure!);
+        // A transient failure must not be memoized: clear the attempted ids so
+        // the explicit retry asks the registry again.
+        _diffAttempted.clear();
+      });
+      return;
+    }
     setState(() {
       _entries = {
         for (final entry in entries)
           if (entry.id.isNotEmpty) entry.id: entry,
       };
       _entriesSession = sessionId;
+      _diffError = null;
     });
+  }
+
+  /// Retry the diff-bytes read after a failure.
+  void _retryDiffs() {
+    setState(() => _diffError = null);
+    unawaited(_loadDiffs());
   }
 
   /// One journal read: `GET /api/v1/changes/journal?session=&limit=`.
@@ -1024,6 +1045,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
       _entries = const {};
       _entriesSession = null;
       _diffAttempted.clear();
+      _diffError = null;
       _confirmRevertId = null;
       _revertingId = null;
       _revertLine = null;
@@ -1097,7 +1119,9 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// per change id through [_diffAttempted], so a feed item the registry will
   /// never list cannot spin a request loop.
   void _ensureDiffs(List<_ChangeRow> rows) {
-    if (!_activated || _diffsInFlight) return;
+    // Do not auto-retry a failed read on every rebuild; the detail pane's
+    // explicit retry clears [_diffError].
+    if (!_activated || _diffsInFlight || _diffError != null) return;
     final wanted = <String>[
       for (final row in rows)
         if (!_entries.containsKey(row.changeId) &&
@@ -1248,16 +1272,25 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
         : rows;
     final hidden = rows.length - shown.length;
     final selected = _selectedRow(shown, view.selectedId);
+    // A failed poll with rows already loaded is marked stale instead of
+    // rendering the last rows as current (C-05).
+    final staleLine = feed.error != null && cards.isNotEmpty
+        ? 'stale - last refresh failed: ${surfaceErrorLine(feed.error!)}'
+        : null;
 
     return [
+      if (staleLine != null) ...[
+        Text(
+          staleLine,
+          key: const ValueKey('drawer-changes-stale'),
+          style: note.copyWith(color: palette.warning),
+        ),
+        const SizedBox(height: 6),
+      ],
       _summaryHeader(rows.length, counts),
       const SizedBox(height: 8),
       if (rows.isEmpty)
-        Text(
-          'nothing pending. every change is reviewed.',
-          key: const ValueKey('changes-empty'),
-          style: note,
-        )
+        ..._emptyPendingState(note, sessionId)
       else ...[
         for (final row in shown)
           _ChangeRowTile(
@@ -1279,6 +1312,26 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
         const SizedBox(height: 8),
         _bulkRow(rows),
       ],
+    ];
+  }
+
+  /// The pending half's empty state: loading until the activation timer has
+  /// fired (never "nothing pending" on the mount frame), then a session-scoped
+  /// sentence (C-10).
+  List<Widget> _emptyPendingState(TextStyle note, String? sessionId) {
+    if (!_activated) {
+      // ignore: prefer_const_constructors
+      return [LoadingNote('loading changes')];
+    }
+    final noSession = sessionId == null || sessionId.isEmpty;
+    return [
+      Text(
+        noSession
+            ? 'no session selected.'
+            : 'nothing pending for this session.',
+        key: const ValueKey('changes-empty'),
+        style: note,
+      ),
     ];
   }
 
@@ -1676,9 +1729,70 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
 
   Widget _diffPane(_ChangeRow row) {
     final palette = CyberpunkColors.active;
-    final body = row.diff.trim().isEmpty
-        ? 'no diff bytes for this file yet'
-        : row.diff;
+    final diffText = row.diff.trim().isEmpty ? null : row.diff;
+    // R1-10: a failed re-read must stay visible (with its retry) even when
+    // cached diff bytes exist; the error never masks the diff.
+    final errorBanner = _diffError == null
+        ? null
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SelectableText(
+                'diff unavailable: $_diffError',
+                key: const ValueKey('drawer-changes-diff-error'),
+                style: CyberpunkTypography.code.copyWith(
+                  fontSize: 11,
+                  height: 1.4,
+                  color: palette.error,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  key: const ValueKey('drawer-changes-diff-retry'),
+                  onTap: _retryDiffs,
+                  child: Text(
+                    'retry',
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      fontSize: 11,
+                      color: palette.accent,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+    final Widget content;
+    if (diffText != null) {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (errorBanner != null) ...[errorBanner, const SizedBox(height: 8)],
+          SelectableText(
+            diffText,
+            style: CyberpunkTypography.code.copyWith(
+              fontSize: 11,
+              height: 1.4,
+              color: CyberpunkColors.terminalGreen,
+            ),
+          ),
+        ],
+      );
+    } else if (errorBanner != null) {
+      content = errorBanner;
+    } else {
+      content = SelectableText(
+        'no diff bytes for this file yet',
+        style: CyberpunkTypography.code.copyWith(
+          fontSize: 11,
+          height: 1.4,
+          color: CyberpunkColors.terminalGreen,
+        ),
+      );
+    }
     return Container(
       key: const ValueKey('drawer-changes-diff'),
       width: double.infinity,
@@ -1689,16 +1803,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
         border: Border.all(color: palette.border),
         borderRadius: BorderRadius.circular(4),
       ),
-      child: SingleChildScrollView(
-        child: SelectableText(
-          body,
-          style: CyberpunkTypography.code.copyWith(
-            fontSize: 11,
-            height: 1.4,
-            color: CyberpunkColors.terminalGreen,
-          ),
-        ),
-      ),
+      child: SingleChildScrollView(child: content),
     );
   }
 
@@ -1943,7 +2048,10 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
       failure = surfaceErrorLine(e);
     }
     if (!mounted) return;
-    setState(() => _deciding = false);
+    setState(() {
+      _deciding = false;
+      _diffError = null;
+    });
     if (!viaEnvelope) {
       // The envelope path re-polls inside _dispatch; the seam path does it here.
       unawaited(ref.read(overwatchProvider.notifier).refresh());
@@ -1986,6 +2094,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     if (!mounted) return;
     unawaited(ref.read(overwatchProvider.notifier).refresh());
     _diffAttempted.clear();
+    _diffError = null;
     unawaited(_loadDiffs());
     _invalidateCounts();
     _viewNotifier.select(null);

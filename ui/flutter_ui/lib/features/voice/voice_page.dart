@@ -23,6 +23,7 @@ import '../../services/voice_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/tool_panel_shell.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 
 /// Poll cadence for the live status list (leaf 13b T2: 2s).
 const Duration voiceStatusPollInterval = Duration(seconds: 2);
@@ -343,7 +344,7 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
       state = state.copyWith(error: e.message);
     } catch (e) {
       if (_disposed) return;
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: surfaceErrorLine(e));
     }
   }
 
@@ -420,7 +421,7 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
       state = state.copyWith(opening: false, error: e.message);
     } catch (e) {
       if (_disposed) return;
-      state = state.copyWith(opening: false, error: e.toString());
+      state = state.copyWith(opening: false, error: surfaceErrorLine(e));
     }
   }
 
@@ -437,7 +438,7 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
       state = state.copyWith(error: e.message);
     } catch (e) {
       if (_disposed) return;
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: surfaceErrorLine(e));
     }
   }
 

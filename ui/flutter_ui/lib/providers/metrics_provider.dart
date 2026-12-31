@@ -276,7 +276,7 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
     } catch (e) {
       if (_disposed) return;
       state = state.copyWith(
-        error: 'failed to load metrics: ${e.toString()}',
+        error: 'failed to load metrics: ${_describeFailure(e)}',
         isLoading: false,
       );
     }
@@ -293,7 +293,7 @@ class MetricsNotifier extends StateNotifier<MetricsState> {
         state = _stateFromPayload(msg);
       } catch (e) {
         state = state.copyWith(
-          error: 'failed to parse metrics: ${e.toString()}',
+          error: 'failed to parse metrics: ${_describeFailure(e)}',
         );
       }
     });

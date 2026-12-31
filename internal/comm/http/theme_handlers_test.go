@@ -66,6 +66,7 @@ func TestThemesPost_ValidWritesAndGetReturns(t *testing.T) {
 
 	roles := themeTestRoles(0x21)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/themes", themeRequestBody(t, "my-theme", roles))
+	req.RemoteAddr = "127.0.0.1:40001" // POST is loopback-gated (G-08)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, req)
 
@@ -138,6 +139,7 @@ func TestThemesPost_InvalidReturns400(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/themes", strings.NewReader(tc.body))
+			req.RemoteAddr = "127.0.0.1:40001" // POST is loopback-gated (G-08)
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, req)
 			if w.Code != http.StatusBadRequest {
@@ -154,6 +156,46 @@ func TestThemesPost_InvalidReturns400(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, "theme.json5")); !os.IsNotExist(err) {
 		t.Errorf("theme file written on rejected POSTs (stat err=%v)", err)
+	}
+}
+
+// TestThemesPost_RemoteRejected pins G-08: the theme write endpoint writes
+// <MEEPT_HOME>/theme.json5 and matches the sibling main-config write policy
+// (loopback only). A remote caller gets 403 and nothing is written.
+func TestThemesPost_RemoteRejected(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+	_, mux := newMainConfigTestServer(t)
+
+	roles := themeTestRoles(0x31)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/themes", themeRequestBody(t, "remote-theme", roles))
+	req.RemoteAddr = "203.0.113.5:5555"
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("remote POST status = %d, want 403; body: %s", w.Code, w.Body.String())
+	}
+	// R3-01: the refusal must name the loopback restriction clearly so a
+	// remote web client understands why palette save cannot persist.
+	var forbidden map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &forbidden); err != nil {
+		t.Fatalf("decode 403 body: %v; body: %s", err, w.Body.String())
+	}
+	msg := strings.ToLower(forbidden["error"])
+	if !strings.Contains(msg, "loopback") || !strings.Contains(msg, "restricted") {
+		t.Errorf("403 error = %q, want it to state the loopback restriction", forbidden["error"])
+	}
+	if _, err := os.Stat(filepath.Join(home, "theme.json5")); !os.IsNotExist(err) {
+		t.Errorf("theme file written by a remote caller (stat err=%v)", err)
+	}
+	// The owner's read surface stays reachable from any client.
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/themes", http.NoBody)
+	req.RemoteAddr = "203.0.113.5:5555"
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Errorf("remote GET status = %d, want 200", w.Code)
 	}
 }
 

@@ -355,6 +355,31 @@ func TestRPCClientWithMockServer(t *testing.T) {
 	}
 }
 
+// E-16: a JSON-RPC error envelope surfaces the daemon message alone — the
+// numeric code is logged, never leaked into user-facing copy (the GUI/HTTP
+// surfaces show the plain message).
+func TestRPCClientErrorStripsJSONRPCCode(t *testing.T) {
+	server := newMockServer(t)
+	server.handler = func(method string, params json.RawMessage) (any, error) {
+		return nil, errors.New("message 9 not found in session s1")
+	}
+	defer server.Close()
+
+	client := NewRPCClient(server.sockPath)
+	if err := client.Connect(); err != nil {
+		t.Fatalf("failed to connect: %v", err)
+	}
+	defer client.Close()
+
+	_, err := client.Call("session.fork", nil)
+	if err == nil {
+		t.Fatal("Call with an error envelope = nil error")
+	}
+	if got, want := err.Error(), "message 9 not found in session s1"; got != want {
+		t.Errorf("Call error = %q, want %q (no [-32603] prefix)", got, want)
+	}
+}
+
 func TestRPCClientChat(t *testing.T) {
 	server := newMockServer(t)
 	server.handler = func(method string, params json.RawMessage) (any, error) {

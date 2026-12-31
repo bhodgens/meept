@@ -52,6 +52,10 @@ type CommandResult struct {
 	// (tui.RepaintCmd) after a successful live theme swap, so the new
 	// palette renders in the same session without a restart.
 	Repaint bool
+	// SwitchSessionID requests the app to switch to (and reload the
+	// session list for) this session id. Set by /fork so the fork becomes
+	// the active session, matching the GUI (E-01).
+	SwitchSessionID string
 }
 
 // CommandResultMsg is a bubbletea message containing a command result.
@@ -294,7 +298,7 @@ func (h *CommandHandler) executeHelp(args []string) *CommandResult {
 	sb.WriteString("available commands:\n\n")
 	sb.WriteString("  /help [command]     show help for commands\n")
 	sb.WriteString("  /new                create a new session (kept history)\n")
-	sb.WriteString("  /fork [message-id] [name] fork the session at a message (default: leaf)\n")
+	sb.WriteString("  /fork [message-id] [name] fork the session (default: leaf; a name alone forks the leaf)\n")
 	sb.WriteString("  /clear              clear the current conversation in place\n")
 	sb.WriteString("  /retry              retry last response\n")
 	sb.WriteString("  /undo               remove last exchange\n")
@@ -348,16 +352,20 @@ under its own session; you switch to an empty one. same as the
 gui's /new. use /clear to wipe the current conversation in place.`,
 
 		"fork": `usage: /fork [message-id] [name]
+                /fork [name]
 
-fork the current session into a new session. without arguments, forks
-at the current leaf message (the latest message in the session). with a
-message id, forks at that message instead. an optional name labels the
-new session.
+fork the current session into a new session and switch to the fork.
+without arguments, forks at the current leaf message (the latest message
+in the session). with a positive message id, forks at that message
+instead. a first argument that is not a number is the new session's
+name, and the fork lands at the leaf message; words after a message id
+join the name.
 
 examples:
   /fork                  fork at the leaf message
   /fork 9                fork at message 9
-  /fork 9 my-branch      fork at message 9 with name "my-branch"`,
+  /fork 9 my-fork        fork at message 9 with name "my-fork"
+  /fork my-fork          fork at the leaf message with name "my-fork"`,
 
 		"clear": `usage: /clear
 
@@ -642,7 +650,27 @@ func (h *CommandHandler) executeFork(args []string) *CommandResult {
 
 	var fromMessageID int64
 	var name string
-	if len(args) == 0 {
+	leafFork := true
+	if len(args) > 0 {
+		// E-02: the first argument is a message id only when it parses as
+		// a positive integer; any other first word is the new session's
+		// name on a leaf fork (so `/fork my-name` names a leaf fork
+		// instead of failing with "invalid message id").
+		if id, err := strconv.ParseInt(args[0], 10, 64); err == nil {
+			if id <= 0 {
+				return &CommandResult{
+					Output:  fmt.Sprintf("invalid message id: %s", args[0]),
+					IsError: true,
+				}
+			}
+			fromMessageID = id
+			leafFork = false
+			name = strings.Join(args[1:], " ")
+		} else {
+			name = strings.Join(args, " ")
+		}
+	}
+	if leafFork {
 		sess, err := h.rpc.GetSession(sessionID)
 		if err != nil {
 			return &CommandResult{
@@ -657,18 +685,6 @@ func (h *CommandHandler) executeFork(args []string) *CommandResult {
 			}
 		}
 		fromMessageID = *sess.LeafMessageID
-	} else {
-		id, err := strconv.ParseInt(args[0], 10, 64)
-		if err != nil || id <= 0 {
-			return &CommandResult{
-				Output:  fmt.Sprintf("invalid message id: %s", args[0]),
-				IsError: true,
-			}
-		}
-		fromMessageID = id
-		if len(args) > 1 {
-			name = strings.Join(args[1:], " ")
-		}
 	}
 
 	newSessionID, err := h.rpc.ForkSession(sessionID, fromMessageID, name)
@@ -680,6 +696,9 @@ func (h *CommandHandler) executeFork(args []string) *CommandResult {
 	}
 	return &CommandResult{
 		Output: fmt.Sprintf("forked session %s", newSessionID),
+		// E-01: the fork becomes the active session, matching the GUI
+		// (session_column.dart sets activeSessionProvider to the fork).
+		SwitchSessionID: newSessionID,
 	}
 }
 

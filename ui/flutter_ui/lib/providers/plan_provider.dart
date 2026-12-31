@@ -41,6 +41,19 @@ class PlanNotifier extends StateNotifier<PlanState> {
       } catch (e) {
         debugPrint('[warn] PlanNotifier WebSocket subscribe failed: $e');
       }
+      // B-02 (bughunt 2026-12-31): the WS plan event was the ONLY load
+      // trigger, and no snapshot is sent on subscribe — a fresh GUI showed
+      // `no active plan` in the drawer and an unjoined Tasks tree until a
+      // plan-update frame happened to arrive. Seed once on first construction
+      // (production always passes the websocket; test notifiers that seed
+      // through loadPlans() or override the provider opt out).
+      unawaited(
+        Future<void>.microtask(() {
+          if (mounted && state.plans.isEmpty && !state.isLoading) {
+            return loadPlans();
+          }
+        }),
+      );
     }
   }
 
@@ -64,7 +77,10 @@ class PlanNotifier extends StateNotifier<PlanState> {
       // the OpenAPI spec leaves the Plan entity untyped.
       final rawPlans = sessionID != null
           ? await sdkClient.listPlansBySession(sessionID)
-          : await sdkClient.listPlans(projectId: projectID);
+          : await sdkClient.listPlans(
+              projectId: projectID,
+              limit: kListEndpointMaxLimit,
+            );
       final plans = rawPlans
           .map((p) => Plan.fromJson(p))
           .toList(growable: false);
@@ -139,6 +155,17 @@ class PlanNotifier extends StateNotifier<PlanState> {
     state = state.copyWith(error: null);
   }
 
+  /// R1-05 (bughunt 2026-12-31 iter-2): the one-shot seed has no retry — if
+  /// the first [loadPlans] fails (daemon not reachable yet on cold start) the
+  /// state keeps `error` and empty plans until a WS plan event happens to
+  /// arrive. Called when the shell's connection reaches the daemon again:
+  /// reload only when the seed never landed (plans empty or an error kept).
+  Future<void> retrySeedIfNeeded() async {
+    if (!mounted || state.isLoading) return;
+    if (state.plans.isNotEmpty && state.error == null) return;
+    await loadPlans(sessionID: _lastSessionID, projectID: _lastProjectID);
+  }
+
   @override
   void dispose() {
     _plansSubscription?.cancel();
@@ -150,7 +177,14 @@ class PlanNotifier extends StateNotifier<PlanState> {
 final planProvider = StateNotifierProvider<PlanNotifier, PlanState>((ref) {
   final client = ref.watch(sdkClientProvider);
   final ws = ref.watch(websocketProvider);
-  return PlanNotifier(sdkClient: client, webSocketService: ws);
+  final notifier = PlanNotifier(sdkClient: client, webSocketService: ws);
+  // R1-05: a failed auto-seed (daemon not yet reachable) had no retry — the
+  // shell's reconnect refresh never touched planProvider. Retry the seed when
+  // the connection (re)establishes; a healthy notifier returns immediately.
+  ref.listen<bool>(connectionStateProvider, (_, next) {
+    if (next) unawaited(notifier.retrySeedIfNeeded());
+  });
+  return notifier;
 });
 
 /// The plan the context drawer describes.
@@ -166,18 +200,20 @@ final drawerActivePlanProvider = Provider<Plan?>((ref) {
   return activeDrawerPlan(plans, sessionId);
 });
 
-/// The plan the drawer describes: a live plan wins, then the newest
-/// session-bound plan, then the newest plan at all.
+/// The plan the drawer describes: when a session is active its bound plan
+/// wins, then a live plan, then the first plan at all. (B-15: a live plan
+/// from another project used to beat the active session's own plan, so the
+/// drawer described the wrong project in session context.)
 Plan? activeDrawerPlan(List<Plan> plans, String? sessionId) {
   if (plans.isEmpty) return null;
-  const live = {'executing', 'approved', 'pending_approval', 'completed'};
-  for (final plan in plans) {
-    if (live.contains(plan.state) && plan.phases.isNotEmpty) return plan;
-  }
   if (sessionId != null && sessionId.isNotEmpty) {
     for (final plan in plans) {
       if (plan.sourceSession == sessionId) return plan;
     }
+  }
+  const live = {'executing', 'approved', 'pending_approval', 'completed'};
+  for (final plan in plans) {
+    if (live.contains(plan.state) && plan.phases.isNotEmpty) return plan;
   }
   return plans.first;
 }

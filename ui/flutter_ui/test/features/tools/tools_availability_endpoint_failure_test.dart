@@ -50,10 +50,14 @@ class _ScriptedSdk extends HermeticSdkClient {
     writable: true,
   );
 
+  Object? calendarError;
+
   @override
-  Future<Map<String, dynamic>> getCalendarTodayRaw() async => <String, dynamic>{
-    'events': <dynamic>[],
-  };
+  Future<Map<String, dynamic>> getCalendarTodayRaw() async {
+    final err = calendarError;
+    if (err != null) throw err;
+    return <String, dynamic>{'events': <dynamic>[]};
+  }
 }
 
 ToolCapability _row(String id, String state, {String reason = ''}) =>
@@ -122,6 +126,31 @@ void main() {
           'exactly the row that was ready stays ready; nothing else is conjured',
     );
   });
+
+  test(
+    'a local-probe failure note is bounded, never raw exception text (C-18)',
+    () async {
+      sdk.configContent = '{"kanban":{"enabled":false}}';
+      sdk.capabilitiesError = SdkApiException(
+        message: 'not found',
+        statusCode: 404,
+      );
+      sdk.calendarError = StateError(
+        'calendar transport broke ${'x' * 200}\n'
+        'second line that must not leak',
+      );
+      final controller = await _controller(container);
+      await controller.probe();
+
+      final note = controller.state.noteFor('calendar')!;
+      expect(note, contains('unknown: calendar probe failed ('));
+      expect(note, contains('Bad state: calendar transport broke'));
+      expect(note.contains('\n'), isFalse);
+      expect(note.contains('second line'), isFalse);
+      // R2-04: the WHOLE composed line (prefix included) is bounded.
+      expect(note.length, lessThanOrEqualTo(140));
+    },
+  );
 
   test(
     'a transport failure on the first load shows unknown, never ready',

@@ -10,12 +10,31 @@ import 'package:flutter/material.dart';
 import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 
-final RegExp _hexRe = RegExp(r'^#[0-9a-fA-F]{6}$');
+final RegExp _hexRe = RegExp(r'^[0-9a-fA-F]{6}$');
+final RegExp _shortHexRe = RegExp(r'^[0-9a-fA-F]{3}$');
 
-/// Parse a `#RRGGBB` string into an opaque [Color], or null when malformed.
+/// Normalise user-typed hex input to upper-case `#RRGGBB` (D-09).
+///
+/// Trims whitespace, accepts an optional leading `#`, and expands a 3-digit
+/// shorthand (`#fff` / `fff` -> `#FFFFFF`). Returns null when the input is
+/// not a 3- or 6-digit hex colour.
+String? normalizeHexInput(String input) {
+  var value = input.trim();
+  if (value.startsWith('#')) value = value.substring(1);
+  if (_shortHexRe.hasMatch(value)) {
+    value = value.split('').map((c) => '$c$c').join();
+  } else if (!_hexRe.hasMatch(value)) {
+    return null;
+  }
+  return '#${value.toUpperCase()}';
+}
+
+/// Parse a `#RRGGBB` (or tolerantly normalised) string into an opaque
+/// [Color], or null when malformed.
 Color? parseHexColor(String hex) {
-  if (!_hexRe.hasMatch(hex)) return null;
-  return Color(int.parse(hex.substring(1), radix: 16) | 0xFF000000);
+  final normalized = normalizeHexInput(hex);
+  if (normalized == null) return null;
+  return Color(int.parse(normalized.substring(1), radix: 16) | 0xFF000000);
 }
 
 /// Format a [Color] as an upper-case `#RRGGBB` string.
@@ -73,16 +92,35 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
     });
   }
 
+  bool _isGrey(Color color) {
+    final rgb = color.toARGB32() & 0xFFFFFF;
+    final r = (rgb >> 16) & 0xFF;
+    final g = (rgb >> 8) & 0xFF;
+    final b = rgb & 0xFF;
+    return r == g && g == b;
+  }
+
   void _onHexChanged(String text) {
-    final parsed = parseHexColor(text.trim());
-    if (parsed == null) return;
-    setState(() => _hsv = HSVColor.fromColor(parsed));
+    final parsed = parseHexColor(text);
+    if (parsed == null) {
+      setState(() {});
+      return;
+    }
+    var next = HSVColor.fromColor(parsed);
+    // Greys carry no hue: keep the sliders' current hue so entering a grey
+    // shorthand does not snap the hue wheel back to 0 (D-09).
+    if (_isGrey(parsed)) {
+      next = HSVColor.fromAHSV(next.alpha, _hsv.hue, 0, next.value);
+    }
+    setState(() => _hsv = next);
   }
 
   @override
   Widget build(BuildContext context) {
     final current = _hsv.toColor();
-    final hexValid = _hexRe.hasMatch(_hexController.text.trim());
+    final normalizedHex = normalizeHexInput(_hexController.text);
+    final hexValid = normalizedHex != null;
+    final showInvalid = !hexValid && _hexController.text.trim().isNotEmpty;
     final p = CyberpunkColors.active;
     return Dialog(
       backgroundColor: p.surface,
@@ -141,16 +179,21 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
             ),
             const SizedBox(height: 6),
             TextField(
+              key: ValueKey('palette-picker-hex-${widget.role}'),
               controller: _hexController,
               style: TextStyle(
                 fontSize: 12,
                 color: p.textPrimary,
                 fontFamily: 'monospace',
               ),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
                 labelText: 'hex',
+                hintText: '#RRGGBB (or #RGB)',
+                errorText: showInvalid
+                    ? 'use 3 or 6 hex digits, # optional'
+                    : null,
               ),
               onChanged: _onHexChanged,
             ),
@@ -164,10 +207,9 @@ class _PalettePickerDialogState extends State<_PalettePickerDialog> {
                 ),
                 const SizedBox(width: 8),
                 FilledButton(
+                  key: ValueKey('palette-picker-apply-${widget.role}'),
                   onPressed: hexValid
-                      ? () => Navigator.of(
-                          context,
-                        ).pop(_hexController.text.trim().toUpperCase())
+                      ? () => Navigator.of(context).pop(normalizedHex)
                       : null,
                   child: const Text('apply'),
                 ),

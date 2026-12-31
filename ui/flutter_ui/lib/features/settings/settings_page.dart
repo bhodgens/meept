@@ -41,9 +41,19 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   String? _initialSectionId;
 
+  /// Hub state handed to [SettingsHub] so it survives palette-live remounts
+  /// (D-01). Reset only when the settings route itself unmounts: a palette
+  /// change disposes and re-inflates this State in the same frame, so the
+  /// live-instance count never drops to zero for that case.
+  SettingsHubPersistedState? _hubState;
+
+  static int _liveSettingsPages = 0;
+
   @override
   void initState() {
     super.initState();
+    _liveSettingsPages++;
+    _hubState = ref.read(settingsHubPersistedStateProvider);
     final pending =
         widget.initialSectionId ?? ref.read(initialSettingsSectionProvider);
     _initialSectionId = pending;
@@ -61,6 +71,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       if (!mounted) return;
       ref.read(clientConfigProvider.notifier).load();
     });
+  }
+
+  @override
+  void dispose() {
+    _liveSettingsPages--;
+    if (_liveSettingsPages == 0) {
+      final state = _hubState;
+      if (state != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_liveSettingsPages == 0) state.reset();
+        });
+      }
+    }
+    super.dispose();
   }
 
   @override

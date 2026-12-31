@@ -68,7 +68,7 @@ type RenderingConfig struct {
 	Markdown           bool          `json:"markdown"`            // Enable markdown rendering (default: true)
 	SyntaxHighlighting bool          `json:"syntax_highlighting"` // Enable syntax highlighting (default: true)
 	Theme              string        `json:"theme"`               // Syntax theme (default: "monokai")
-	UITheme            string        `json:"ui_theme"`            // UI color palette variant: any name in theme.Registry() — built-ins from theme/tokens.json5 plus user variants from ~/.meept/theme.json5 (default: "meept")
+	UITheme            string        `json:"ui_theme"`            // UI color palette variant: any name in the TUI theme registry — built-ins from theme/tokens.json5 plus user variants from ~/.meept/theme.json5, re-read on theme operations (default: "meept")
 	WordWrap           bool          `json:"word_wrap"`           // Enable word wrap (default: true)
 	ShowHeader         bool          `json:"show_header"`         // Show header bar with session info (default: true)
 	SidebarAnimation   bool          `json:"sidebar_animation"`   // Enable animated dispatch visualization in sidebar (default: true)

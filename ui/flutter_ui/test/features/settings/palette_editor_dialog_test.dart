@@ -15,16 +15,20 @@
 // and leaf 03 wires the settings row.
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/core/client_config_parse.dart';
 import 'package:meept_ui/features/settings/palette_editor_dialog.dart';
+import 'package:meept_ui/features/settings/palette_picker.dart';
 import 'package:meept_ui/features/settings/settings_client_sections.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
+import 'package:meept_ui/features/settings/settings_row.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/theme/colors.dart';
 import 'package:meept_ui/theme/tokens_data.dart';
 import 'package:meept_ui/theme/user_tokens.dart';
 import '../../support/hermetic_sdk_client.dart';
@@ -376,5 +380,195 @@ void main() {
     expect(find.byKey(const ValueKey('palette-editor-dialog')), findsOneWidget);
     expect(find.textContaining('name rejected by daemon'), findsOneWidget);
     expect(mergedTokensData.containsKey('my-web-theme'), isFalse);
+  });
+
+  // D-06: activating a multi-role preview element again cycles to the
+  // secondary roles (backgroundTint, primaryDark, textPrimary, terminalAmber)
+  // and the element stays highlighted for any of its roles.
+  testWidgets('preview cycles to secondary roles', (tester) async {
+    await _openDialog(tester, baseVariantName: 'meept');
+
+    Future<void> activate(String element, String role) async {
+      final finder = find.byKey(ValueKey('palette-preview-$element'));
+      if (element == 'bg') {
+        // The bg element wraps its own nested preview elements, so its
+        // center belongs to a child detector; tap its padding corner so the
+        // outer bg detector receives the hit and selects `background`.
+        await tester.tapAt(tester.getTopLeft(finder) + const Offset(2, 2));
+      } else {
+        await tester.tap(finder);
+      }
+      await tester.pumpAndSettle();
+      final selected = find.byKey(const ValueKey('palette-role-selected'));
+      expect(
+        find.descendant(
+          of: selected,
+          matching: find.byKey(ValueKey('palette-role-$role')),
+        ),
+        findsOneWidget,
+        reason: '$element should select $role',
+      );
+    }
+
+    await activate('bg', 'background');
+    await activate('bg', 'backgroundTint');
+    final bgContainer = tester.widget<Container>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('palette-preview-bg')),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect(
+      bgContainer.foregroundDecoration,
+      isNotNull,
+      reason: 'bg must highlight for its secondary role backgroundTint',
+    );
+    await activate('bright-accent', 'primaryBright');
+    await activate('bright-accent', 'primaryDark');
+    await activate('bubble', 'surface');
+    await activate('bubble', 'textPrimary');
+    await activate('terminal', 'terminalGreen');
+    await activate('terminal', 'terminalAmber');
+  });
+
+  // D-07: preview elements and the role swatch are labelled Semantics buttons
+  // with keyboard focus, and the swatch tap target is at least 44x44.
+  testWidgets('preview and swatch expose semantics and 44px swatch target', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await _openDialog(tester, baseVariantName: 'meept');
+
+    final swatch = find.byKey(const ValueKey('palette-role-swatch-primary'));
+    final size = tester.getSize(swatch);
+    expect(size.width, greaterThanOrEqualTo(44));
+    expect(size.height, greaterThanOrEqualTo(44));
+    expect(find.bySemanticsLabel('primary swatch'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('bubble preview')), findsWidgets);
+    expect(
+      find.ancestor(
+        of: find.byKey(const ValueKey('palette-preview-bubble')),
+        matching: find.byType(Focus),
+      ),
+      findsWidgets,
+    );
+    // The semantics handle must be disposed BEFORE the test ends (a
+    // tearDown runs after the framework's end-of-test verification).
+    handle.dispose();
+  });
+
+  // D-08: contrast badge uses the per-role floor (error 4.0) and shows `-`
+  // for non-text roles.
+  testWidgets('contrast badge uses role floor and skips non-text roles', (
+    tester,
+  ) async {
+    await _openDialog(tester, baseVariantName: 'meept');
+
+    final errorBadge = tester.widget<Text>(
+      find.byKey(const ValueKey('palette-role-contrast-error')),
+    );
+    expect(errorBadge.data, '4.0:1');
+    expect(errorBadge.style?.color, CyberpunkColors.active.success);
+
+    final backgroundBadge = tester.widget<Text>(
+      find.byKey(const ValueKey('palette-role-contrast-background')),
+    );
+    expect(backgroundBadge.data, '-');
+
+    final surfaceBadge = tester.widget<Text>(
+      find.byKey(const ValueKey('palette-role-contrast-surface')),
+    );
+    expect(surfaceBadge.data, '-');
+  });
+
+  // D-09: hex input accepts optional #, 3-digit shorthand and shows a hint
+  // instead of silently refusing input.
+  test('normalizeHexInput accepts optional # and 3-digit shorthand', () {
+    expect(normalizeHexInput('FF6600'), '#FF6600');
+    expect(normalizeHexInput('#fff'), '#FFFFFF');
+    expect(normalizeHexInput('  abc  '), '#AABBCC');
+    expect(normalizeHexInput('#12345'), isNull);
+    expect(normalizeHexInput('zzz'), isNull);
+  });
+
+  testWidgets('picker normalises hex input, hints on invalid, applies', (
+    tester,
+  ) async {
+    await _openDialog(tester, baseVariantName: 'meept');
+
+    await tester.tap(find.byKey(const ValueKey('palette-role-swatch-primary')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('palette-picker-hex-primary'));
+
+    await tester.enterText(field, 'zz');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('3 or 6 hex digits'), findsOneWidget);
+    final disabled = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('palette-picker-apply-primary')),
+    );
+    expect(disabled.onPressed, isNull);
+
+    await tester.enterText(field, 'ff6600');
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('palette-picker-apply-primary')),
+    );
+    await tester.pumpAndSettle();
+
+    final hex = tester.widget<TextField>(
+      find.byKey(const ValueKey('palette-role-hex-primary')),
+    );
+    expect(hex.controller!.text, '#FF6600');
+  });
+
+  // D-10: built-in base prefills a fresh non-builtin name, and the dirty
+  // counter includes name edits.
+  testWidgets('editor prefills a non-builtin name and counts name changes', (
+    tester,
+  ) async {
+    await _openDialog(tester, baseVariantName: 'meept');
+
+    final nameField = tester.widget<TextField>(
+      find.byKey(const ValueKey('palette-editor-name')),
+    );
+    expect(nameField.controller!.text, 'meept-custom');
+    expect(kTokensData.containsKey(nameField.controller!.text), isFalse);
+    expect(find.text('0 of 20 changes'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('palette-editor-name')),
+      'my-variant',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 20 changes'), findsOneWidget);
+  });
+
+  // D-11: no literal hex fallback in the editor (palette-law compliance).
+  test('palette editor has no literal #000000 fallback', () {
+    final source = File(
+      'lib/features/settings/palette_editor_dialog.dart',
+    ).readAsStringSync();
+    expect(source.contains("'#000000'"), isFalse);
+  });
+
+  // D-12: palette row help matches the immediate-apply behaviour.
+  testWidgets('palette row help says applies immediately, not press save', (
+    tester,
+  ) async {
+    final client = _StubConfigClient();
+    await _pumpClientHub(tester, client);
+    await tester.tap(find.text('appearance').first);
+    await tester.pumpAndSettle();
+
+    final row = tester.widget<SettingsRow>(
+      find.descendant(
+        of: find.byKey(const ValueKey('settings-row-rendering.ui_theme')),
+        matching: find.byType(SettingsRow),
+      ),
+    );
+    expect(row.help, contains('applies immediately'));
+    expect(row.help, isNot(contains('press save')));
   });
 }

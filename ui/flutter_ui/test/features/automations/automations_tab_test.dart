@@ -317,7 +317,7 @@ void main() {
     await _pumpTab(tester, client);
 
     expect(
-      find.text('no automations yet - create one via the scheduler'),
+      find.text('no automations yet - use + new automation'),
       findsOneWidget,
     );
   });
@@ -331,6 +331,10 @@ void main() {
 
       expect(find.textContaining('error:'), findsOneWidget);
       expect(find.textContaining('daemon unreachable'), findsOneWidget);
+      // C-03: the error line is the kit's bounded surfaceErrorLine, never
+      // the SdkApiException repr / HTTP suffix.
+      expect(find.textContaining('SdkApiException'), findsNothing);
+      expect(find.textContaining('HTTP '), findsNothing);
 
       client.failList = false;
       await tester.tap(find.byTooltip('refresh'));
@@ -490,6 +494,28 @@ void main() {
           .widget<Text>(find.byKey(const ValueKey('automation-detail-title')))
           .data,
       'weekly digest',
+    );
+  });
+
+  testWidgets('the detail header never repeats the state word as "next paused" '
+      '(C-14)', (tester) async {
+    final client = _AutomationsSdkClient();
+    await _pumpTab(tester, client);
+
+    await tester.tap(find.byKey(const ValueKey('automation-j-paused')));
+    await _pumpFetches(tester);
+
+    expect(find.textContaining('next paused'), findsNothing);
+    final header = find.byKey(const ValueKey('automation-detail-header'));
+    expect(
+      find.descendant(of: header, matching: find.text('paused')),
+      findsOneWidget,
+      reason: 'the state word appears once, in the badge',
+    );
+    expect(
+      find.descendant(of: header, matching: find.text('mon 08:00')),
+      findsOneWidget,
+      reason: 'the muted header line carries the schedule only',
     );
   });
 

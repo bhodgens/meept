@@ -13,6 +13,7 @@ import (
 
 	"github.com/bhodgens/meept/internal/agent"
 	configCli "github.com/bhodgens/meept/internal/config"
+	"github.com/bhodgens/meept/internal/plan"
 	"github.com/bhodgens/meept/internal/queue"
 	"github.com/bhodgens/meept/internal/services"
 	"github.com/bhodgens/meept/internal/session"
@@ -807,8 +808,12 @@ func (s *Server) handleTaskGet(w http.ResponseWriter, r *http.Request) {
 	resp := &task.TaskGetResponse{Task: tk}
 	steps, stepErr := s.services.Task.GetSteps(r.Context(), services.GetTaskStepsRequest{ID: id})
 	if stepErr != nil {
-		s.logger.Warn("task get: step listing failed; returning task without steps",
+		// G-04: mirror task.Registry's RPC twin (setSteps) — surface the
+		// failure as steps_error so the GUI can tell "no steps" from
+		// "step listing failed" instead of seeing a silent empty list.
+		s.logger.Warn("task get: step listing failed; returning task with steps_error",
 			"task_id", id, "error", stepErr)
+		resp.StepsError = stepErr.Error()
 	} else {
 		resp.Steps = steps
 	}
@@ -1004,6 +1009,14 @@ func (s *Server) handleSessionDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
+		return
+	}
+
+	// Ownership filter (G-01): DELETE is session-id addressed like PATCH, so
+	// it takes the same shared viewer guard. A session owned by another user
+	// answers exactly like a missing one (404, no existence oracle).
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
 		return
 	}
 
@@ -1923,13 +1936,67 @@ func (s *Server) handleBusCall(w http.ResponseWriter, r *http.Request) {
 
 	result, err := s.rpcCall(r.Context(), req.Method, req.Params)
 	if err != nil {
-		s.handleServiceError(w, err)
+		s.writeBusCallError(w, err)
 		return
 	}
 
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"result": result,
 	})
+}
+
+// writeBusCallError maps an RPC error from the bus/call bridge onto an HTTP
+// status without discarding its message (G-02). Typed service sentinels keep
+// the shared handleServiceError ladder; plain RPC errors — such as the
+// session handler's {"error": "..."} envelope that sessionErrorProxy
+// promotes — carry the caller-facing handler text, so they are answered with
+// that text and an RPC-ish status instead of the catch-all 500.
+func (s *Server) writeBusCallError(w http.ResponseWriter, err error) {
+	if isTypedBusCallError(err) {
+		s.handleServiceError(w, err)
+		return
+	}
+	status := http.StatusBadGateway
+	lower := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(lower, "not found"):
+		status = http.StatusNotFound
+	case strings.Contains(lower, "is required"),
+		strings.Contains(lower, "must not be empty"),
+		strings.Contains(lower, "invalid input"),
+		strings.Contains(lower, "invalid "):
+		status = http.StatusBadRequest
+	}
+	// G-02 regression (R3-08): non-typed RPC failures used to flow through
+	// handleServiceError, whose default branch logged "service error". Log
+	// them here so ordinary bridge failures stay observable in the daemon
+	// log; server-side statuses keep Error, client-side ones Warn.
+	if s.logger != nil {
+		if status >= http.StatusInternalServerError {
+			s.logger.Error("bus call rpc error", "status", status, "error", err)
+		} else {
+			s.logger.Warn("bus call rpc error", "status", status, "error", err)
+		}
+	}
+	s.writeError(w, status, err.Error())
+}
+
+// isTypedBusCallError reports whether err matches a sentinel that
+// handleServiceError classifies. Anything else is a raw RPC error whose text
+// must reach the client verbatim.
+func isTypedBusCallError(err error) bool {
+	return errors.Is(err, services.ErrNotFound) ||
+		errors.Is(err, services.ErrAlreadyExists) ||
+		errors.Is(err, services.ErrInvalidInput) ||
+		errors.Is(err, services.ErrUnauthorized) ||
+		errors.Is(err, services.ErrTimeout) ||
+		errors.Is(err, services.ErrUnavailable) ||
+		errors.Is(err, services.ErrInternal) ||
+		errors.Is(err, security.ErrCommandBlocked) ||
+		errors.Is(err, tools.ErrNoWorkingDir) ||
+		errors.Is(err, agent.ErrQueueNotFound) ||
+		errors.Is(err, queue.ErrJobNotClaimable) ||
+		errors.Is(err, queue.ErrRetryBudgetExhausted)
 }
 
 // handleBusPublish handles POST /api/v1/bus/publish.
@@ -2216,6 +2283,12 @@ func (s *Server) handleSessionAttach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Ownership filter (G-01): same viewer guard as GET/PATCH.
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
+		return
+	}
+
 	var req struct {
 		AgentID string `json:"agent_id"`
 	}
@@ -2245,6 +2318,12 @@ func (s *Server) handleSessionDetach(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
+		return
+	}
+
+	// Ownership filter (G-01): same viewer guard as GET/PATCH.
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
 		return
 	}
 
@@ -2281,6 +2360,12 @@ func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Ownership filter (G-01): same viewer guard as GET/PATCH.
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
+		return
+	}
+
 	session, err := s.services.Session.ResumeSession(r.Context(), services.ResumeSessionRequest{
 		ID: id,
 	})
@@ -2303,6 +2388,12 @@ func (s *Server) handleSessionBranch(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
+		return
+	}
+
+	// Ownership filter (G-01): same viewer guard as GET/PATCH.
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
 		return
 	}
 
@@ -2452,6 +2543,12 @@ func (s *Server) handleSessionCompact(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
+		return
+	}
+
+	// Ownership filter (G-01): same viewer guard as GET/PATCH.
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
 		return
 	}
 
@@ -4012,11 +4109,23 @@ func (s *Server) handleSessionPlans(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
 		return
 	}
+	// Ownership filter (R3-02 / G-01 sibling): this session-id read takes the
+	// same viewer guard as GET/PATCH/DELETE /sessions/{id}. A foreign session
+	// must answer the route's own missing-session shape (an empty list — the
+	// same body an unknown id produces through ListBySession), never another
+	// owner's plans.
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeJSON(w, http.StatusOK, map[string]any{"plans": []*plan.Plan{}})
+		return
+	}
 
 	plans, err := s.services.Plan.ListBySession(r.Context(), id)
 	if err != nil {
 		s.handleServiceError(w, err)
 		return
+	}
+	if plans == nil {
+		plans = []*plan.Plan{}
 	}
 
 	s.writeJSON(w, http.StatusOK, map[string]any{
@@ -4719,6 +4828,12 @@ func (s *Server) handleSessionDesignatedAcknowledge(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// Ownership filter (G-01): same viewer guard as GET/PATCH.
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
+		return
+	}
+
 	// Acknowledge the session designation
 	if err := s.services.Session.AcknowledgeDesignation(r.Context(), id); err != nil {
 		s.handleServiceError(w, err)
@@ -4739,6 +4854,12 @@ func (s *Server) handleSessionDesignationGet(w http.ResponseWriter, r *http.Requ
 	id := r.PathValue("id")
 	if id == "" {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
+		return
+	}
+
+	// Ownership filter (G-01): same viewer guard as GET/PATCH.
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
 		return
 	}
 
@@ -4765,6 +4886,12 @@ func (s *Server) handleSessionAcknowledge(w http.ResponseWriter, r *http.Request
 	id := r.PathValue("id")
 	if id == "" {
 		s.writeError(w, http.StatusBadRequest, "session id is required")
+		return
+	}
+
+	// Ownership filter (G-01): same viewer guard as GET/PATCH.
+	if !s.sessionReadableByViewer(r.Context(), id) {
+		s.writeError(w, http.StatusNotFound, "session not found: "+id)
 		return
 	}
 

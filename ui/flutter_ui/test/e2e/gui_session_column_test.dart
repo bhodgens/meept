@@ -221,7 +221,7 @@ void main() {
     );
 
     testWidgets('TestSessionColumnSelectionUpdatesHeader: selecting a session '
-        'rewrites the top bar breadcrumb', (tester) async {
+        'syncs the top-bar project', (tester) async {
       await pumpSessions(tester, daemon);
 
       final crumb = find.byKey(k('topbar-breadcrumb'));

@@ -112,7 +112,12 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
       // poll (two extra requests per 15s tick; see the provider doc). Kicked
       // here, not from build — a request started in a build would spin a
       // fake-async widget test's clock forever.
-      ref.read(attentionSourcesProvider.notifier).load();
+      //
+      // R1-13 (bughunt 2026-12-31 iter-2): memory claims and reflection
+      // proposals are daemon-wide and withheld in project scope (B-07), so
+      // fetching them there wasted two HTTP legs per tick on data the queue
+      // discards. Skip the load whenever a project is scoped.
+      _loadSideSources();
     });
 
     final open = _open(combined.rows);
@@ -227,6 +232,13 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     ];
     final remaining = (total ?? 0) - shown;
     final notes = <Widget>[
+      if (combined.daemonWideScopedOut)
+        KeyedSubtree(
+          key: const ValueKey('overwatch-attention-daemon-wide-note'),
+          child: _note(
+            'memory & reflection are daemon-wide (shown in all projects)',
+          ),
+        ),
       if (combined.memoryError != null)
         _originError(
           'memory',
@@ -299,6 +311,16 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
     ),
   );
 
+  /// Loads the daemon-wide side sources (memory claims + reflection
+  /// proposals) only in the ALL view — in project scope they are withheld
+  /// (B-07) and fetching them would burn two HTTP legs on discarded data
+  /// (R1-13). Returns immediately in project scope.
+  Future<void> _loadSideSources({bool force = false}) {
+    final scope = ref.read(overwatchScopeProjectIdProvider) ?? '';
+    if (scope.isNotEmpty) return Future<void>.value();
+    return ref.read(attentionSourcesProvider.notifier).load(force: force);
+  }
+
   /// Opens the full pending-claim list behind the truncation note (the
   /// surface the retired memory-review panel used to be), then forces a
   /// side-source refresh so verdicts taken there land in the queue.
@@ -308,7 +330,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
       builder: (_) => const _ClaimBacklogDialog(),
     );
     if (!mounted) return;
-    await ref.read(attentionSourcesProvider.notifier).load(force: true);
+    await _loadSideSources(force: true);
   }
 
   Widget _loading() {
@@ -830,7 +852,7 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
         DateTime.now(),
       );
     });
-    await ref.read(attentionSourcesProvider.notifier).load(force: true);
+    await _loadSideSources(force: true);
   }
 
   Widget _journaledStrip(_JournalEntry entry) {
@@ -936,8 +958,6 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
 
   void _jumpToEvidence(AttentionItem item, AttentionEvidence ev) {
     final jump = _jumpFor(item, ev);
-    final read = ref.read(selectedProjectProvider.notifier);
-    final readMission = ref.read(selectedMissionProvider.notifier);
     if (jump == null) {
       // Unknown id: inert with a status message (never a wrong jump).
       setState(
@@ -946,17 +966,18 @@ class _AttentionPaneState extends ConsumerState<AttentionPane> {
       return;
     }
     // Drill + app-wide project context stay in sync: the jumped project is
-    // also adopted as the active project (top bar, plans, tasks, sessions).
+    // also adopted as the active project (top bar, plans, tasks, sessions),
+    // and a jump from the ALL view leaves global scope so the drill opens
+    // (R1-01).
     final result = ref.read(overwatchProvider).resultsByProject[jump.projectId];
-    adoptOverwatchActiveProject(
+    enterOverwatchDrill(
       ref,
-      id: jump.projectId,
+      projectId: jump.projectId,
       name: result?.project.name,
       mode: result?.project.mode ?? '',
       status: result?.project.status ?? 'active',
+      mission: jump.mission,
     );
-    read.state = jump.projectId;
-    readMission.state = jump.mission;
     setState(() {
       _jumpStatus = jump.task == null
           ? 'jumped to goal ${jump.mission.goal.id}'

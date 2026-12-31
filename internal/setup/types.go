@@ -82,6 +82,12 @@ type CloudOptions struct {
 }
 
 // State is persisted at $MEEPT_HOME/setup.json5. It contains no secrets.
+// Complete is derived, never persisted. Local Detect sets it from the applied
+// marker ONLY (updated_at non-zero) — Detect runs no Verify checks;
+// SetupService.Status computes the checks-clean half of completeness. The API
+// runner copies the server's Complete answer into this field so
+// `--transport http status` carries the server's completeness without
+// fabricating an UpdatedAt timestamp.
 type State struct {
 	Version    int          `json:"version"`
 	InstanceID string       `json:"instance_id"`
@@ -90,6 +96,7 @@ type State struct {
 	Cloud      CloudOptions `json:"cloud"`
 	Completed  []string     `json:"completed"`
 	UpdatedAt  time.Time    `json:"updated_at"`
+	Complete   bool         `json:"-"`
 }
 
 // Change describes one planned diff entry. Secret changes carry Secret=true

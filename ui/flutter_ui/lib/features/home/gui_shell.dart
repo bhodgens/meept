@@ -32,6 +32,7 @@ import 'widgets/gui_rail.dart'
 import 'widgets/gui_topbar.dart' show GuiBrandCell, GuiTopBar, kTopBarHeight;
 import 'widgets/help_dialog.dart' show showShortcutHelp;
 import 'widgets/palette_dialog.dart' show showCommandPalette, applyPaletteItem;
+import 'widgets/project_picker.dart' show projectPickerOpenRequestProvider;
 import 'widgets/session_column.dart';
 import 'widgets/session_description_dialog.dart'
     show showEditSessionDescription;
@@ -199,7 +200,19 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   /// Process-wide guard for the web user-theme sync (reload-loop fix
   /// 2026-12-30): a palette revision bump re-inflates the shell, so a
   /// per-instance flag would re-run the fetch from every new State.
+  ///
+  /// It is cleared again by `onFailed` (D-03, 2026-12-31) so a fetch that
+  /// failed while the daemon was unreachable retries from the connection
+  /// listener instead of leaving saved user themes unresolved until a reload.
   static bool _webThemeSyncStarted = false;
+
+  /// Starts the once-guarded web user-theme sync when it has not completed
+  /// yet. Safe to call from initState and from every (re)connect.
+  void _maybeStartWebThemeSync() {
+    if (!kIsWeb || _webThemeSyncStarted) return;
+    _webThemeSyncStarted = true;
+    unawaited(_syncWebUserThemes());
+  }
 
   @override
   void initState() {
@@ -207,12 +220,8 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     // Web: fold user themes saved in the daemon into the palette registry so
     // saved variants resolve and appear in the palette dropdown. Best-effort:
     // the fetch never blocks the shell (the daemon may not be reachable yet)
-    // and failures are swallowed inside syncUserThemesFromDaemon. Runs ONCE
-    // per process: the sync's own revision bump re-inflates this State.
-    if (kIsWeb && !_webThemeSyncStarted) {
-      _webThemeSyncStarted = true;
-      unawaited(_syncWebUserThemes());
-    }
+    // and a failed attempt clears the guard so the connection listener retries.
+    _maybeStartWebThemeSync();
     _leaderController = LeaderKeyController();
     _leaderController.onTabSelected = _onSectionIndex;
     _leaderController.onShowCommandPalette = _openCommandPalette;
@@ -294,6 +303,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
           setThemeName: (n) => ref.read(themeNameProvider.notifier).state = n,
         );
       },
+      onFailed: () => _webThemeSyncStarted = false,
     );
   }
 
@@ -301,6 +311,10 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   /// restore), adopt that session's bound project as the app-wide project
   /// context. The top-bar dropdown is the other writer of the same provider.
   Future<void> _adoptProjectForSession(Session session) async {
+    // Global scope shows all projects and highlights no group; writing the
+    // active project here would be invisible to scoped surfaces (and used to
+    // leak a stale group highlight). Skip the fetch and the write entirely.
+    if (ref.read(projectScopeProvider) == ProjectScope.global) return;
     try {
       final projects = await ref.read(projectsListProvider.future);
       final match = matchProjectForSession(session, projects);
@@ -416,7 +430,6 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                       // of the bar into the rail head (F-04).
                       child: GuiTopBar(
                         section: widget.section,
-                        session: session,
                         breadcrumbLabel: widget.breadcrumbLabel,
                         drawerOpen: drawerVisible && _drawerOpen,
                         onToggleDrawer: drawerAllowed ? _toggleDrawer : null,
@@ -553,7 +566,7 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                     // only (owner ruling 2026-12-25; overlay idiom ported
                     // from the pre-remake `_SidebarToggle`). C3: the 22px hit
                     // strip sits INSIDE the column's right edge, with its
-                    // 12px visual hugging the pane boundary and the slack on
+                    // 9px visual hugging the pane boundary and the slack on
                     // the column side, so it never crosses into the pane.
                     if (widget.showColumn &&
                         widget.section == GuiSection.chat &&
@@ -879,7 +892,10 @@ class _GuiShellState extends ConsumerState<GuiShell> {
         }
         unawaited(showEditSessionDescription(context, ref, session));
       case 'projects':
-        unawaited(_goGuarded(context.goToolBranches));
+        // The top-bar project picker is the projects surface; the retired
+        // `/tools/branches` route now opens the plan-scoped drawer branches
+        // tab, which is not project management.
+        ref.read(projectPickerOpenRequestProvider.notifier).state++;
     }
   }
 
@@ -985,6 +1001,13 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   /// refresh the lists on every successful (re)connect, then - once - resume
   /// the most recent session so the chat section always has a target.
   Future<void> _onConnected() async {
+    // Retry the web user-theme sync if the mount-time attempt failed while
+    // the daemon was still unreachable (D-03).
+    _maybeStartWebThemeSync();
+    // R2-05: pull client.json5 once per connect so a theme chosen from the
+    // TUI/CLI (`meept config set rendering.ui_theme …`) is applied to the
+    // live palette at startup without opening Settings.
+    unawaited(ref.read(clientConfigProvider.notifier).load());
     await _refreshAllData();
     if (!mounted || _initialResumeDone) return;
     _initialResumeDone = true;

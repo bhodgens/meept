@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bhodgens/meept/internal/tui/themecache"
 	"github.com/bhodgens/meept/theme"
 )
 
@@ -64,7 +65,10 @@ func WithThemeState(get func() string, set func(string)) CommandHandlerOption {
 // PaletteNames(), which stays pinned to the three frozen baselines by
 // palette_test.go).
 func registryThemeNames() []string {
-	tokens := theme.Registry()
+	// E-17: read through themecache, which re-reads ~/.meept/theme.json5 on
+	// every call, so a user variant saved after the TUI started joins the
+	// picker list without a restart.
+	tokens := themecache.Refresh()
 	if len(tokens) == 0 {
 		// Unusable registry: name the frozen baselines so error text and the
 		// picker still show something (mirrors the bridges' never-panic rule).

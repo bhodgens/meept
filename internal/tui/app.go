@@ -356,15 +356,21 @@ func NewApp(socketPath string, cwd string) *App {
 	// chain (master C7; leaf 06 T4): ApplyTheme repoints the palette, viz,
 	// and both bridges, then DefaultStyles() below derives from the fresh
 	// Color* vars. Leaf 07 (C6): the palette setter's first read warms
-	// theme.Registry() — embedded built-ins merged once with the user file
+	// the theme registry — embedded built-ins merged with the user file
 	// ~/.meept/theme.json5 — so a user-defined ui_theme validates here and
 	// the /theme picker lists user variants from startup. Fail-soft: an
-	// unknown ui_theme logs and keeps the built-in cyberpunk defaults,
-	// exactly as the previous hand-rolled SetPalette/viz blocks did.
+	// unknown/stale ui_theme logs and falls back to the house default
+	// variant (DefaultUITheme, "meept") — the same fallback the GUI
+	// resolves through AppPalette.forName (D-05); only if even that fails
+	// does the historical built-in palette remain.
 	clientConfig, clientConfigPath := LoadClientConfigPath()
 	if err := ApplyTheme(clientConfig.Rendering.UITheme); err != nil {
-		slog.Warn("client config: failed to set ui theme, using built-in defaults",
-			"theme", clientConfig.Rendering.UITheme, "error", err)
+		slog.Warn("client config: unknown ui theme, falling back to the house default",
+			"theme", clientConfig.Rendering.UITheme, "fallback", DefaultUITheme, "error", err)
+		if fallbackErr := ApplyTheme(DefaultUITheme); fallbackErr != nil {
+			slog.Warn("client config: house default ui theme failed, using built-in defaults",
+				"theme", DefaultUITheme, "error", fallbackErr)
+		}
 	}
 	// M9: quota HH:MM timestamps render daemon-local by default (the offset
 	// embedded in the wire RFC3339); "local" opts into client-local
@@ -755,7 +761,7 @@ func loadBranchesEnabled() bool {
 		}
 	}
 
-	// Default: branches disabled (threads are the recommended replacement)
+	// Default: branches disabled (use session fork instead)
 	return false
 }
 
@@ -2677,6 +2683,16 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, a.createSession(a.clientConfig.Session.DefaultName)
 			}
 
+			// /fork (E-01): make the fork the active session and refresh the
+			// sessions list, the same result the GUI gets from setting
+			// activeSessionProvider to the fork.
+			if msg.Result.SwitchSessionID != "" {
+				cmds = append(cmds, a.switchToSessionByID(msg.Result.SwitchSessionID, 0))
+				if a.sessions != nil {
+					cmds = append(cmds, a.sessions.Init())
+				}
+			}
+
 			// Handle project refresh (e.g. after rename).
 			if msg.Result.RefreshProject {
 				return a, tea.Batch(
@@ -3905,18 +3921,29 @@ func (a *App) statusChips() []string {
 	// Live local voice session (leaf 13a): employee + leg + call id while a
 	// /voice call is up, plus the opening-lane element (leaf 10) and the
 	// last telemetry ring row (any kind, delta-audit D-7).
+	//
+	// E-11: the telemetry chip is rendered independently of StatusLine().
+	// After /voice stop the call state is cleared but the last ring row
+	// (the call_ended line the shared renderer formats) stays committed
+	// until the next call starts, so it is not swallowed with the call.
 	if a.voice != nil {
 		if line := a.voice.StatusLine(); line != "" {
 			chips = append(chips, a.styles.StatusRunning.Render(line))
 			chips = append(chips, a.styles.Muted.Render(VoiceOpeningStatusView(a.openingStatus)))
-			if m := a.voice.HaruEventRow(); m != nil {
-				// ONE chip for the last ring row of ANY kind (delta-audit
-				// D-7): the dispatcher renders the haru/omni families through
-				// their dedicated renderers and everything else through the
-				// CLI feed's own renderer, so the TUI shows the same events
-				// the GUI's feed lists.
-				chips = append(chips, a.styles.Muted.Render(voiceTelemetryChip(*m)))
-			}
+		}
+		if m := a.voice.HaruEventRow(); m != nil {
+			// ONE chip for the last ring row of ANY kind (delta-audit
+			// D-7): the dispatcher renders the haru/omni families through
+			// their dedicated renderers and everything else through the
+			// CLI feed's own renderer, so the TUI shows the same events
+			// the GUI's feed lists.
+			chips = append(chips, a.styles.Muted.Render(voiceTelemetryChip(*m)))
+		}
+		// E-18: the poll envelope's truncated flag means the daemon evicted
+		// ring rows the poller never saw (the CLI prints a gap note for
+		// the same condition). Surface a short gap token in the chip zone.
+		if a.voice.HaruEventsTruncated() {
+			chips = append(chips, a.styles.Warning.Render(voiceTelemetryGapChip))
 		}
 	}
 

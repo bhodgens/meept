@@ -327,7 +327,6 @@ void main() {
       expect(container.read(selectedMissionProvider), isNull);
       expect(container.read(activeProjectProvider)?.id, 'alpha');
       expect(container.read(projectScopeProvider), ProjectScope.project);
-      expect(container.read(overwatchAllProjectsViewProvider), isFalse);
 
       // ALL = app-wide global scope: it widens the grid again, keeps the
       // active project pick, and stays coherent with the top-bar toggle.
@@ -339,7 +338,6 @@ void main() {
       );
       expect(container.read(activeProjectProvider)?.id, 'alpha');
       expect(container.read(projectScopeProvider), ProjectScope.global);
-      expect(container.read(overwatchAllProjectsViewProvider), isTrue);
       expect(container.read(overwatchScopeProjectIdProvider), isNull);
 
       // Picking a project card flips the app-wide scope back to project.
@@ -348,7 +346,6 @@ void main() {
       );
       await tester.pump();
       expect(container.read(projectScopeProvider), ProjectScope.project);
-      expect(container.read(overwatchAllProjectsViewProvider), isFalse);
       expect(container.read(overwatchScopeProjectIdProvider), 'alpha');
     });
 
@@ -388,6 +385,48 @@ void main() {
       );
       expect(container.read(overwatchScopeProjectIdProvider), isNull);
     });
+
+    testWidgets(
+      'R1-04: per-project rail asks read the unscoped feed in project scope',
+      (tester) async {
+        final adapter = _BoardAdapter();
+        final container = await _pumpBoard(tester, adapter);
+        await tester.runAsync(
+          () => container.read(overwatchProvider.notifier).refresh(),
+        );
+        container.read(activeProjectProvider.notifier).state = const Project(
+          id: 'alpha',
+          name: 'alpha',
+        );
+        await tester.pump();
+
+        // Scope = alpha: the mission grid narrows to alpha's mission, but the
+        // rail still renders every project card with ITS OWN asks count from
+        // the unfiltered feed (bravo keeps its 1 ask instead of reading 0).
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('overwatch-project-card-alpha')),
+            matching: find.textContaining('2 asks'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('overwatch-project-card-bravo')),
+            matching: find.textContaining('1 asks'),
+          ),
+          findsOneWidget,
+        );
+        // ALL bucket stays on the SCOPED queue (alpha's 2 rows only).
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('overwatch-all-bucket-all')),
+            matching: find.textContaining('2 asks'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
 
     testWidgets('unassigned missions sort last', (tester) async {
       final adapter = _BoardAdapter();
@@ -474,6 +513,76 @@ void main() {
         badgeTotal += int.parse(text!);
       }
       expect(badgeTotal, attention.length);
+    });
+
+    testWidgets('R1-01: mission-card tap from the ALL (global) view drills', (
+      tester,
+    ) async {
+      final adapter = _BoardAdapter();
+      final container = await _pumpBoard(tester, adapter);
+      await tester.runAsync(
+        () => container.read(overwatchProvider.notifier).refresh(),
+      );
+      container.read(projectScopeProvider.notifier).state = ProjectScope.global;
+      await tester.pump();
+      expect(container.read(overwatchScopeProjectIdProvider), isNull);
+
+      // Drill a mission from the ALL grid: the drill must leave global scope
+      // and adopt the mission's project so the drill actually opens.
+      await tester.tap(
+        find.byKey(const ValueKey('overwatch-mission-card-g-b1')),
+      );
+      await tester.pump();
+
+      expect(container.read(projectScopeProvider), ProjectScope.project);
+      expect(container.read(activeProjectProvider)?.id, 'bravo');
+      expect(container.read(selectedProjectProvider), 'bravo');
+      expect(container.read(selectedMissionProvider)?.goal.id, 'g-b1');
+      expect(container.read(overwatchScopeProjectIdProvider), 'bravo');
+    });
+
+    testWidgets('R1-12: same-id placeholder takes the new name/mode/status', (
+      tester,
+    ) async {
+      final container = ProviderContainer(
+        overrides: [
+          sdkClientProvider.overrideWith((_) => _clientWith(_BoardAdapter())),
+        ],
+      );
+      addTearDown(container.dispose);
+      // Earlier pick left a bare placeholder (name == id, localPath == '').
+      container.read(activeProjectProvider.notifier).state = const Project(
+        id: 'alpha',
+        name: 'alpha',
+        localPath: '',
+      );
+      WidgetRef? captured;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Consumer(
+              builder: (_, ref, _) {
+                captured = ref;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+
+      adoptOverwatchActiveProject(
+        captured!,
+        id: 'alpha',
+        name: 'Alpha Site',
+        mode: 'local',
+        status: 'archived',
+      );
+
+      final adopted = container.read(activeProjectProvider);
+      expect(adopted?.name, 'Alpha Site');
+      expect(adopted?.mode, 'local');
+      expect(adopted?.status, 'archived');
     });
 
     testWidgets('tapping a mission card arms the drill handoff', (

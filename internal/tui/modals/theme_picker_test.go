@@ -279,3 +279,34 @@ func TestThemePickerReachesMergedRegistryWithUserVariant(t *testing.T) {
 		}
 	}
 }
+
+// D-16: the picker's `current: <name>` row stays inside the fixed 39-column
+// text budget even for the longest legal user variant name (32 chars), so
+// the right border never shifts out.
+func TestThemePickerCurrentRowFitsBox(t *testing.T) {
+	longest := strings.Repeat("a", 32) // variantNameRe max length
+	m := NewThemePickerModal([]string{"meept", longest}, longest)
+	view := m.View().Content
+	lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+	const boxWidth = 43 // │ + 41 interior columns + │
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "│") && !strings.HasPrefix(line, "╭") && !strings.HasPrefix(line, "╰") {
+			continue
+		}
+		if got := len([]rune(line)); got != boxWidth {
+			t.Errorf("picker line %d width = %d runes, want %d (right border misaligned): %q", i, got, boxWidth, line)
+		}
+	}
+	found := false
+	for _, line := range lines {
+		if strings.HasPrefix(line, "│  current: ") {
+			found = true
+			if !strings.Contains(line, "...") {
+				t.Errorf("current row = %q, want the long name ellipsized", line)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("picker view has no current row:\n%s", view)
+	}
+}

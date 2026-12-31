@@ -32,9 +32,10 @@ type fakeVoiceRPC struct {
 	statusRows []map[string]any
 	// voice.local.events canned answer (haru telemetry wiring, leaf 06
 	// T3): the fake serves one fixed batch per poll.
-	eventsCallID string
-	eventRows    []map[string]any
-	eventsCursor uint64
+	eventsCallID    string
+	eventRows       []map[string]any
+	eventsCursor    uint64
+	eventsTruncated bool
 }
 
 func (f *fakeVoiceRPC) Call(method string, params any) (json.RawMessage, error) {
@@ -55,10 +56,11 @@ func (f *fakeVoiceRPC) Call(method string, params any) (json.RawMessage, error) 
 		return json.Marshal(map[string]any{"calls": f.statusRows})
 	case "voice.local.events":
 		return json.Marshal(map[string]any{
-			"call_id": f.eventsCallID,
-			"events":  f.eventRows,
-			"cursor":  f.eventsCursor,
-			"found":   true,
+			"call_id":   f.eventsCallID,
+			"events":    f.eventRows,
+			"cursor":    f.eventsCursor,
+			"truncated": f.eventsTruncated,
+			"found":     true,
 		})
 	}
 	return nil, errors.New("fakeVoiceRPC: unexpected method " + method)
@@ -188,8 +190,8 @@ func TestVoiceModelStopEndsRPC(t *testing.T) {
 	if m.StatusLine() != "" {
 		t.Fatalf("status line = %q after Stop, want empty", m.StatusLine())
 	}
-	if len(fake.calls) != 2 {
-		t.Fatalf("rpc calls = %d, want 2 (open, end)", len(fake.calls))
+	if len(fake.calls) != 3 {
+		t.Fatalf("rpc calls = %d, want 3 (open, end, tail events drain)", len(fake.calls))
 	}
 	end := fake.calls[1]
 	if end.method != "voice.local.end" {
@@ -198,12 +200,21 @@ func TestVoiceModelStopEndsRPC(t *testing.T) {
 	if end.params["call_id"] != "call-1" {
 		t.Fatalf("end call_id = %v, want call-1", end.params["call_id"])
 	}
+	// E-11: one best-effort tail voice.local.events read after the end call
+	// surfaces the daemon's call_ended ring row (the CLI's drainOnce).
+	tail := fake.calls[2]
+	if tail.method != "voice.local.events" {
+		t.Fatalf("third call method = %q, want voice.local.events (tail drain)", tail.method)
+	}
+	if tail.params["call_id"] != "call-1" {
+		t.Fatalf("tail events call_id = %v, want call-1", tail.params["call_id"])
+	}
 	// Double Stop is the idempotent shape: no new RPC.
 	if err := m.Stop(); err != nil {
 		t.Fatalf("double Stop = %v, want nil", err)
 	}
-	if len(fake.calls) != 2 {
-		t.Fatalf("rpc calls after double Stop = %d, want 2", len(fake.calls))
+	if len(fake.calls) != 3 {
+		t.Fatalf("rpc calls after double Stop = %d, want 3", len(fake.calls))
 	}
 }
 
@@ -222,8 +233,8 @@ func TestVoiceModelTeardownOnQuit(t *testing.T) {
 	if m.Active() {
 		t.Fatal("model active after Teardown")
 	}
-	if len(fake.calls) != 2 {
-		t.Fatalf("rpc calls after teardown = %d, want 2", len(fake.calls))
+	if len(fake.calls) != 3 {
+		t.Fatalf("rpc calls after teardown = %d, want 3 (open, end, tail events drain)", len(fake.calls))
 	}
 }
 
@@ -366,8 +377,8 @@ func TestVoiceModelNilDialerControlOnly(t *testing.T) {
 	if err := m.Stop(); err != nil {
 		t.Fatalf("Stop = %v", err)
 	}
-	if len(fake.calls) != 2 {
-		t.Fatalf("rpc calls = %d, want 2", len(fake.calls))
+	if len(fake.calls) != 3 {
+		t.Fatalf("rpc calls = %d, want 3 (open, end, tail events drain)", len(fake.calls))
 	}
 }
 
@@ -633,8 +644,10 @@ func TestVoiceModelApplyHaruAttachFlipsLegAndRow(t *testing.T) {
 	}
 }
 
-// Stop clears the haru state with the call: the next session starts
-// from the plain cascade posture and a zero cursor.
+// Stop clears the haru leg state with the call, but E-11 keeps the last
+// telemetry row until the NEXT call starts (the call_ended line the shared
+// renderer formats renders in the status bar after /voice stop); a fresh
+// Start clears the row and the poll cursor reads from zero.
 func TestVoiceModelStopClearsHaruState(t *testing.T) {
 	fake := newOpenFake()
 	m := NewVoiceSessionModel(fake)
@@ -648,12 +661,20 @@ func TestVoiceModelStopClearsHaruState(t *testing.T) {
 	if line := m.StatusLine(); line != "" {
 		t.Fatalf("StatusLine after stop = %q, want empty", line)
 	}
-	if m.HaruEventRow() != nil {
-		t.Fatal("HaruEventRow survives stop (stale haru row)")
+	if m.LegAttached() {
+		t.Fatal("leg stayed attached after stop")
+	}
+	// E-11: the last row survives the stop so the chip is not swallowed
+	// with the call; the next Start clears it.
+	if row := m.HaruEventRow(); row == nil || row.Kind != "haru_leg_attached" {
+		t.Fatalf("HaruEventRow after stop = %+v, want the last row kept until the next call", row)
 	}
 	// The cursor reset: the next poll (a fresh Start) reads from zero.
 	if err := m.Start("eve", ""); err != nil {
 		t.Fatalf("re-Start = %v", err)
+	}
+	if m.HaruEventRow() != nil {
+		t.Fatal("HaruEventRow survived a new Start (stale row from the prior call)")
 	}
 	_ = m.PollHaruEvents()
 	last := fake.calls[len(fake.calls)-1]

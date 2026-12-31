@@ -7,6 +7,7 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../widgets/error_banner.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import '../../widgets/tool_panel_shell.dart';
 
 /// Memory panel - search and browse episodic and task memories
@@ -59,7 +60,7 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = surfaceErrorLine(e);
           _isLoading = false;
         });
       }
@@ -90,7 +91,7 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = surfaceErrorLine(e);
           _isLoading = false;
         });
       }

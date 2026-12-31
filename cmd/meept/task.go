@@ -244,6 +244,9 @@ type taskEvidenceTask struct {
 	CreatedAt      string             `json:"created_at"`
 	UpdatedAt      string             `json:"updated_at"`
 	Steps          []taskEvidenceStep `json:"steps"`
+	// StepsError is task.get's explicit step-listing failure marker (G-04 /
+	// R3-07) so a degraded listing is not rendered as an empty step list.
+	StepsError string `json:"steps_error"`
 }
 
 func newTaskGetCmd() *cobra.Command {
@@ -337,6 +340,9 @@ func newTaskGetCmd() *cobra.Command {
 				for _, step := range task.Steps {
 					printTaskEvidenceStep(step)
 				}
+			}
+			if task.StepsError != "" {
+				fmt.Printf("steps unavailable: %s\n", task.StepsError)
 			}
 			if reason := taskStrictCompletionBlockReason(task.Steps); reason != "" {
 				fmt.Printf("Block reason (strict completion): %s\n", reason)

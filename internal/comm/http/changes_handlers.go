@@ -42,6 +42,13 @@ func (s *Server) handleListPendingChanges(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// Ownership filter (G-01): an unknown session id answers the empty list,
+	// so a cross-viewer id answers that identical body (no existence oracle).
+	if !s.sessionReadableByViewer(r.Context(), sessionID) {
+		s.writeJSON(w, http.StatusOK, []pendingChangeListItem{})
+		return
+	}
+
 	changes := s.changesRegistry.GetBySession(sessionID)
 	items := make([]pendingChangeListItem, 0, len(changes))
 	for _, c := range changes {

@@ -4049,6 +4049,15 @@ func (s *Server) handleGetAgentState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Ownership filter (R3-02 / G-01 sibling): same viewer guard as the other
+	// session-id routes. Refusal answers the getter's own missing-session
+	// shape (404 "no agent loop ...") rather than a distinct body, so a
+	// foreign session stays indistinguishable from an unknown one.
+	if !s.sessionReadableByViewer(r.Context(), sessionID) {
+		s.writeError(w, http.StatusNotFound, fmt.Sprintf("no agent loop for session %q", sessionID))
+		return
+	}
+
 	snapshot, err := s.AgentStateGetter(sessionID)
 	if err != nil {
 		s.writeError(w, http.StatusNotFound, err.Error())
@@ -4068,6 +4077,14 @@ func (s *Server) handleGetBudgetStatus(w http.ResponseWriter, r *http.Request) {
 
 	if s.HierarchicalBudgetGetter == nil {
 		s.writeError(w, http.StatusServiceUnavailable, "budget status not configured")
+		return
+	}
+
+	// Ownership filter (R3-02 / G-01 sibling): same viewer guard as the other
+	// session-id routes; refusal mirrors the getter's missing-session body so
+	// a foreign session has no existence oracle.
+	if !s.sessionReadableByViewer(r.Context(), sessionID) {
+		s.writeError(w, http.StatusNotFound, fmt.Sprintf("no agent loop for session %q", sessionID))
 		return
 	}
 

@@ -21,6 +21,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/tasks/tasks_section.dart';
+import 'package:meept_ui/features/tasks/tasks_selection.dart'
+    show activeTaskProvider;
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/models/task_step_detail.dart';
 import 'package:meept_ui/providers/providers.dart';
@@ -71,6 +73,20 @@ class _StubClient extends HermeticSdkClient {
   int getTaskStepsCalls = 0;
   int getStepToolCallsCalls = 0;
   int listTasksCalls = 0;
+
+  /// B-10: project catalog failure injection.
+  Object? listProjectsFailure;
+
+  /// Projects the catalog returns (default empty). Used to seed
+  /// currentProjectProvider before a later catalog failure (R1-07).
+  List<Map<String, dynamic>> projects = const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> listProjects() async {
+    final failure = listProjectsFailure;
+    if (failure != null) throw failure;
+    return projects;
+  }
 
   @override
   Future<List<Map<String, dynamic>>> listTasks({
@@ -757,6 +773,149 @@ void main() {
 
     expect(find.byKey(const ValueKey('tasks-empty')), findsOneWidget);
     expect(find.text('no active project'), findsOneWidget);
+
+    await _drain(tester);
+  });
+
+  testWidgets('B-10: projects catalog failure renders projects unavailable', (
+    tester,
+  ) async {
+    final client = _StubClient(
+      tasks: [_task('t1', status: 'executing', goalId: 'g1').toJson()],
+    )..listProjectsFailure = Exception('projects down');
+    await _seedAndPump(tester, client);
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('tasks-projects-error')), findsOneWidget);
+    expect(find.text('projects unavailable'), findsOneWidget);
+    expect(find.text('no active project'), findsNothing);
+
+    await _drain(tester);
+  });
+
+  testWidgets(
+    'R1-07: a resolved daemon-active project renders despite a catalog failure',
+    (tester) async {
+      final client =
+          _StubClient(
+              tasks: [_task('t1', status: 'executing', goalId: 'g1').toJson()],
+            )
+            ..projects = [
+              {
+                'id': 'proj-a',
+                'name': 'proj-a',
+                'mode': 'git',
+                'status': 'active',
+                'local_path': _projectPath,
+              },
+            ];
+      final container = ProviderContainer(
+        overrides: [sdkClientProvider.overrideWith((ref) => client)],
+      );
+      addTearDown(container.dispose);
+      // currentProjectProvider resolves the daemon-active project first...
+      await container.read(currentProjectProvider.notifier).refresh();
+      // ...then the catalog fetch fails (transient autoDispose failure).
+      client.listProjectsFailure = Exception('projects down');
+      await container.read(taskProvider.notifier).loadTasks();
+      await container.read(planProvider.notifier).loadPlans();
+      await _pumpSection(tester, container);
+      await tester.pump();
+
+      // The project still resolves through scopedProjectProvider, so the
+      // section renders its tasks instead of 'projects unavailable'.
+      expect(find.byKey(const ValueKey('tasks-projects-error')), findsNothing);
+      expect(find.byKey(const ValueKey('tasks-task-row-t1')), findsOneWidget);
+
+      await _drain(tester);
+    },
+  );
+
+  testWidgets('B-18: project path scoping is case-insensitive', (tester) async {
+    final client = _StubClient(
+      tasks: [_task('t1', projectDir: '/tmp/meept/sub').toJson()],
+    );
+    await _seedAndPump(
+      tester,
+      client,
+      project: _project('proj-1', path: '/TMP/MEEPT'),
+    );
+
+    expect(find.byKey(const ValueKey('tasks-task-row-t1')), findsOneWidget);
+    await _drain(tester);
+  });
+
+  testWidgets(
+    'B-13: failed/rejected/needs_info/skipped steps group as failed',
+    (tester) async {
+      final client = _StubClient(tasks: [_task('t1', goalId: 'g1').toJson()])
+        ..stepsByTask['t1'] = [
+          {
+            'id': 's-failed',
+            'task_id': 't1',
+            'description': 'failed step',
+            'state': 'failed',
+            'sequence': 0,
+            'created_at': '2026-12-20T00:00:00Z',
+          },
+          {
+            'id': 's-rejected',
+            'task_id': 't1',
+            'description': 'rejected step',
+            'state': 'rejected',
+            'sequence': 1,
+            'created_at': '2026-12-20T00:00:00Z',
+          },
+          {
+            'id': 's-needs',
+            'task_id': 't1',
+            'description': 'needs info step',
+            'state': 'needs_info',
+            'sequence': 2,
+            'created_at': '2026-12-20T00:00:00Z',
+          },
+          {
+            'id': 's-skipped',
+            'task_id': 't1',
+            'description': 'skipped step',
+            'state': 'skipped',
+            'sequence': 3,
+            'created_at': '2026-12-20T00:00:00Z',
+          },
+        ];
+      await _seedAndPump(tester, client, project: _project('proj-1'));
+
+      await tester.tap(find.byKey(const ValueKey('tasks-task-row-t1')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('failed (4)'), findsOneWidget);
+      expect(find.textContaining('queued ('), findsNothing);
+      await _drain(tester);
+    },
+  );
+
+  testWidgets('B-19/B-09: a linked task is selected once and the seam clears', (
+    tester,
+  ) async {
+    final client = _StubClient(tasks: [_task('t1', goalId: 'g1').toJson()]);
+    final container = ProviderContainer(
+      overrides: [sdkClientProvider.overrideWith((ref) => client)],
+    );
+    addTearDown(container.dispose);
+    container.read(activeProjectProvider.notifier).state = _project('proj-1');
+    await container.read(taskProvider.notifier).loadTasks();
+    await container.read(planProvider.notifier).loadPlans();
+    container.read(activeTaskProvider.notifier).state = _task(
+      't1',
+      goalId: 'g1',
+    );
+    await _pumpSection(tester, container);
+
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tasks-inspector')), findsOneWidget);
+    expect(container.read(activeTaskProvider), isNull);
 
     await _drain(tester);
   });

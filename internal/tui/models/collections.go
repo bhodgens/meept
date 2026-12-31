@@ -18,10 +18,14 @@ import (
 // Session collections lane (session-collections C5): the sessions view gains
 // a `sessions | collections` lane switch (`c` by default, overridable via
 // keybindings.sessions.lane). The collections lane lists collections with
-// their member count and derived hot state, renders the read-only aging
-// policy row, picks a collection to filter the session feed, and hosts the
-// `+` new-collection dialog. All UI text is lowercase; collection names are
-// displayed lowercase for the same rule.
+// their member count and derived hot state, picks a collection to filter
+// the session feed, and hosts the `+` new-collection dialog. All UI text is
+// lowercase; collection names are displayed lowercase for the same rule.
+//
+// F-07 (owner ruling 2026-12-29): the lane carries NO aging policy row. The
+// GUI dropped its inline policy row in 19bc80c9c ("drop inline collections
+// aging policy row"); the TUI matches it, so the two clients show the same
+// chrome for the same lane.
 
 // Lanes of the sessions view (C5). The numeric values are the pinned toggle
 // order sessions -> collections.
@@ -48,8 +52,8 @@ type Collection struct {
 }
 
 // collectionAging is the read-through snapshot of session.aging config used
-// by the collections lane (derived state + policy row). Cached per collections
-// fetch so a render never touches the filesystem.
+// by the collections lane (derived hot state). Cached per collections fetch
+// so a render never touches the filesystem.
 type collectionAging struct {
 	keepHotDays     int
 	neverArchiveHot bool
@@ -151,7 +155,7 @@ type newCollectionDialog struct {
 func newCollectionTable() table.Model {
 	columns := []table.Column{
 		{Title: "name", Width: 24},
-		{Title: "members", Width: 10},
+		{Title: "members", Width: 24},
 		{Title: "state", Width: 24},
 	}
 
@@ -189,8 +193,8 @@ func (m *SessionsModel) SetLaneKey(laneKey string) {
 // setCollectionColumns fits the collections table columns to its viewport and
 // repopulates rows from cache (resize must not blank the table).
 func (m *SessionsModel) setCollectionColumns() {
-	mins := []int{12, 8, 18}
-	weights := []int{24, 10, 26}
+	mins := []int{12, 24, 18}
+	weights := []int{24, 22, 26}
 	widths := tableutil.FitWidthsMin(tableutil.ContentBudget(m.collTable.Width(), len(mins)), mins, weights)
 
 	m.collTable.SetColumns([]table.Column{
@@ -266,7 +270,10 @@ func (m *SessionsModel) handleCollectionsUpdate(msg CollectionsUpdateMsg) {
 func (m *SessionsModel) handleCollectionCreated(msg CollectionCreatedMsg) {
 	m.newCollection.submitting = false
 	if msg.Err != nil {
-		m.newCollection.errMsg = msg.Err.Error()
+		// E-09: dialog errors render lowercase like jobsErr and the
+		// documented RPC-error rule (the HTTP/JSON-RPC message arrives
+		// with its own casing).
+		m.newCollection.errMsg = strings.ToLower(msg.Err.Error())
 		return
 	}
 	m.collections = upsertCollection(m.collections, msg.Collection)
@@ -356,7 +363,12 @@ func (m *SessionsModel) visibleSessions() []types.Session {
 // collectionState renders the C5 derived hot state for a collection:
 // `hot · never archived` when never_archive_hot is effectively true, else
 // `hot until <YYYY-MM-DD>` from the most recently active member
-// (last_activity + keep_hot_days, UTC date).
+// (last_activity + keep_hot_days, UTC date). E-06: when no member session
+// activity is known (an automation-only collection or a member outside the
+// loaded feed) the base falls back to the collection's own updated_at /
+// created_at before any n/a text — the same rule as the GUI's
+// collectionDerivedState (collection.dart), which then falls back to now if
+// the collection carries no timestamps either.
 func (m *SessionsModel) collectionState(col Collection) string {
 	if m.collectionsAging.neverArchiveHot {
 		return "hot · never archived"
@@ -382,7 +394,16 @@ func (m *SessionsModel) collectionState(col Collection) string {
 		}
 	}
 	if !found {
-		return "hot until n/a"
+		for _, ts := range []string{col.UpdatedAt, col.CreatedAt} {
+			if t, ok := parseRecency(ts); ok {
+				newest = t
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		newest = time.Now()
 	}
 	deadline := newest.Add(time.Duration(days) * 24 * time.Hour).UTC().Format("2006-01-02")
 	return "hot until " + deadline
@@ -395,17 +416,21 @@ func (m *SessionsModel) updateCollectionsTable() {
 	rows := make([]table.Row, 0, len(m.collections))
 	for _, c := range m.collections {
 		name := strings.ToLower(c.Name)
-		total := len(c.MemberIDs) + len(c.AutomationIDs)
-		members := fmt.Sprintf("%d sessions", total)
-		if len(c.AutomationIDs) > 0 {
-			members = fmt.Sprintf("%d items", total)
+		// E-07: the member label carries the GUI's split
+		// (`N sessions · M automations`, collections_lane.dart
+		// _countLabel) instead of an unlabeled "N items" total.
+		sessions := len(c.MemberIDs)
+		automations := len(c.AutomationIDs)
+		members := fmt.Sprintf("%d sessions", sessions)
+		if sessions == 1 {
+			members = "1 session"
 		}
-		if total == 1 {
-			if len(c.AutomationIDs) > 0 {
-				members = "1 item"
-			} else {
-				members = "1 session"
+		if automations > 0 {
+			autoLabel := fmt.Sprintf("%d automations", automations)
+			if automations == 1 {
+				autoLabel = "1 automation"
 			}
+			members += " · " + autoLabel
 		}
 		rows = append(rows, table.Row{name, members, m.collectionState(c)})
 	}
@@ -478,6 +503,12 @@ func (m *SessionsModel) updateCollectionsLane(msg tea.KeyPressMsg) tea.Cmd {
 		var cmd tea.Cmd
 		m.collTable, cmd = m.collTable.Update(msg)
 		return cmd
+	case "?":
+		// E-05: the lane hint advertises `?: help`; render the sessions
+		// help overlay (any next key dismisses it, per the sessions
+		// showingHelp contract).
+		m.showingHelp = true
+		return nil
 	}
 	return nil
 }
@@ -816,32 +847,32 @@ func (m *SessionsModel) renderLaneHeader() string {
 		Render(text)
 }
 
-// renderPolicyLine renders the read-only aging policy row from the effective
-// config snapshot, plus the hint that the settings live in the GUI.
-func (m *SessionsModel) renderPolicyLine() string {
-	aging := m.collectionsAging
-	if aging.keepHotDays <= 0 {
-		aging.keepHotDays = defaultCollectionAging().keepHotDays
-	}
-	chips := []string{fmt.Sprintf("keep hot %dd", aging.keepHotDays)}
-	if aging.neverArchiveHot {
-		chips = append(chips, "never archive")
-	}
-	if aging.rollTogether {
-		chips = append(chips, "rolls together")
-	}
-	line := "policy: " + strings.Join(chips, "  ") + "  · settings: meept gui settings"
-	return lipgloss.NewStyle().Foreground(paletteColor("textMuted")).Render(line)
-}
-
-// renderCollectionsLane renders the collections lane: lane header, policy
-// row, collections table and a lowercase key hint.
+// renderCollectionsLane renders the collections lane: lane header,
+// collections table (or a loading/error state) and a lowercase key hint.
+// F-07: no aging policy row — the GUI removed its inline policy row on the
+// 2026-12-29 owner ruling and the TUI lane matches it.
 func (m *SessionsModel) renderCollectionsLane() string {
 	var b strings.Builder
 	b.WriteString(m.renderLaneHeader())
 	b.WriteString("\n")
-	b.WriteString(m.renderPolicyLine())
-	b.WriteString("\n\n")
+
+	// E-04: a failed refresh over a warm cache keeps the cached rows but
+	// says the refresh failed (previously the error only rendered when the
+	// cache was empty and a warm failure was invisible). A refresh with a
+	// warm cache also shows a short in-flight note.
+	if m.collectionsErr != nil && len(m.collections) > 0 {
+		b.WriteString(lipgloss.NewStyle().
+			Foreground(paletteColor("error")).
+			Render("refresh failed: " + types.TruncateString(m.collectionsErr.Error(), max(m.width-16, 20))))
+		b.WriteString("\n")
+	} else if m.collectionsLoading && m.collectionsLoaded {
+		b.WriteString(lipgloss.NewStyle().
+			Foreground(paletteColor("textMuted")).
+			Italic(true).
+			Render("refreshing..."))
+		b.WriteString("\n")
+	}
+	b.WriteString("\n")
 
 	tableStyle := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
@@ -850,6 +881,14 @@ func (m *SessionsModel) renderCollectionsLane() string {
 
 	var body string
 	switch {
+	case m.collectionsLoading && !m.collectionsLoaded:
+		// E-04: first fetch in flight — never paint the empty state (or
+		// imply no collections exist) before the list has landed.
+		body = lipgloss.NewStyle().
+			Foreground(paletteColor("textMuted")).
+			Italic(true).
+			Padding(1, 2).
+			Render("loading collections...")
 	case m.collectionsErr != nil && len(m.collections) == 0:
 		body = lipgloss.NewStyle().
 			Foreground(paletteColor("error")).
@@ -867,8 +906,14 @@ func (m *SessionsModel) renderCollectionsLane() string {
 	b.WriteString(tableStyle.Render(body))
 	b.WriteString("\n\n")
 
-	// The collections lane carries its own key hint (all lowercase).
-	collHint := "+: new collection | enter: filter sessions | c: lane | r: refresh | up/down: navigate | ?: help"
+	// The collections lane carries its own key hint (all lowercase). E-08:
+	// the lane key comes from config (keybindings.sessions.lane), never a
+	// hardcoded "c".
+	laneKey := m.laneKey
+	if laneKey == "" {
+		laneKey = defaultSessionsLaneKey
+	}
+	collHint := fmt.Sprintf("+: new collection | enter: filter sessions | %s: lane | r: refresh | up/down: navigate | ?: help", laneKey)
 	b.WriteString(lipgloss.NewStyle().
 		Foreground(paletteColor("textMuted")).
 		Width(max(m.width, 1)).
@@ -1044,7 +1089,7 @@ func (m *SessionsModel) renderNewCollectionDialog() string {
 	footerStyle := lipgloss.NewStyle().
 		Foreground(paletteColor("textMuted")).
 		Italic(true)
-	content.WriteString(footerStyle.Render("tab: next field | space: select | space on tabs: switch source | enter: create | esc: cancel"))
+	content.WriteString(footerStyle.Render("tab: next field | space: select | space/enter on tabs: switch source | enter: next field (create on picker or submit) | esc: cancel"))
 
 	return modalStyle.Render(content.String())
 }

@@ -193,7 +193,9 @@ class _QueueRow extends ConsumerWidget {
       ),
     );
     final stateWord = SizedBox(
-      width: 68,
+      // 82px fits the longest state word (`dead letter`, 11 chars at 11px
+      // monospace ≈ 73px) without ellipsis.
+      width: 82,
       child: Text(
         job.stateWord,
         key: ValueKey('queue-row-state-${job.id}'),
@@ -253,9 +255,10 @@ class _QueueRow extends ConsumerWidget {
       ),
     );
     final kebab = SizedBox(
-      width: 26,
+      width: 28,
       child: SurfaceKebab(
         key: ValueKey('queue-row-kebab-${job.id}'),
+        tooltip: 'actions for ${job.id}',
         items: queueJobMenuItems(job),
         onSelected: (id) => onQueueJobMenu(context, ref, job, id),
       ),

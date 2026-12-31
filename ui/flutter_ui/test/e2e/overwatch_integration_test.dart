@@ -26,7 +26,12 @@ import 'package:meept_ui/features/overwatch/board_view.dart';
 import 'package:meept_ui/features/overwatch/mission_panes.dart';
 import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
 import 'package:meept_ui/features/overwatch/overwatch_tab.dart';
-import 'package:meept_ui/providers/providers.dart' show sdkClientProvider;
+import 'package:meept_ui/providers/providers.dart'
+    show
+        ProjectScope,
+        activeProjectProvider,
+        projectScopeProvider,
+        sdkClientProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 
 /// OW-C1/C2 fixture routes, with the leaf-07 additions:
@@ -311,6 +316,33 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('R1-01: drilling from the ALL view opens the drill pane', (
+      tester,
+    ) async {
+      final adapter = _OwAdapter();
+      final container = await _pumpTab(tester, adapter);
+      // ALL view = app-wide global scope; overwatch renders the all-projects
+      // board and the scope id is null.
+      container.read(projectScopeProvider.notifier).state = ProjectScope.global;
+      await tester.pump();
+      expect(container.read(overwatchScopeProjectIdProvider), isNull);
+      expect(find.byType(BoardView), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('overwatch-mission-card-g-a1')),
+      );
+      await tester.pump();
+
+      // The drill actually opens: the tap leaves global scope and adopts the
+      // mission's project.
+      expect(container.read(projectScopeProvider), ProjectScope.project);
+      expect(container.read(activeProjectProvider)?.id, 'alpha');
+      expect(find.byType(BoardView), findsNothing);
+      expect(find.byType(MissionPanes), findsOneWidget);
+      expect(find.byKey(const ValueKey('overwatch-back')), findsOneWidget);
+      expect(container.read(selectedProjectProvider), 'alpha');
     });
 
     testWidgets('VERDICTS tab renders payload verdict rows (fold-in)', (

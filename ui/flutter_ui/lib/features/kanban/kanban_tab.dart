@@ -4,9 +4,12 @@
 //   topbar  `RAIL › KANBAN` / `board` + one pill per COLUMN (its card count,
 //           `n/m` when the column carries a wip limit)
 //   strip   board chips (only when the account has more than one board),
-//           the search field, and the PROJECT selector beside it
+//           the search field, and the refresh control
 //   body    the board renderer (board_view.dart) or the surface's empty /
 //           connection / error states
+//
+// The project scope follows the app-wide top-bar picker only (B-17); the
+// surface carries no project-override selector, so the two can never disagree.
 //
 // PROJECT SCOPING IS HONEST, and it is the whole point of this pass: the
 // kanban wire has no project on a board OR on a card (see kanban_scope.dart
@@ -42,7 +45,12 @@ const Duration kKanbanRefreshDebounce = Duration(milliseconds: 250);
 
 /// The kanban surface: board in project context.
 class KanbanTab extends ConsumerStatefulWidget {
-  const KanbanTab({super.key});
+  const KanbanTab({super.key, this.embedded = false});
+
+  /// Embedded inside the tools hub's panel host: suppress only the kit topbar
+  /// (the hub already owns the topbar + panel header). The filter strip stays
+  /// so board chips, card search and refresh remain reachable (R2-03).
+  final bool embedded;
 
   @override
   ConsumerState<KanbanTab> createState() => _KanbanTabState();
@@ -55,6 +63,10 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
   List<KanbanCard> _cards = const [];
   bool _loading = true;
   String? _error;
+
+  /// `listBoards()` answered with an empty collection: an empty state, not an
+  /// error (C-19).
+  bool _noBoards = false;
 
   /// Lowercased message of the last transport-level load failure
   /// (KanbanConnectionException — sidecar unreachable). Non-null renders an
@@ -128,16 +140,20 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
 
   Future<void> _refresh() async {
     final service = ref.read(kanbanServiceProvider);
-    if (_columns.isEmpty && !_loading) setState(() => _loading = true);
+    if (!_loading) setState(() => _loading = true);
     try {
       final boards = await service.listBoards();
       if (boards.isEmpty) {
         if (mounted) {
           setState(() {
             _loading = false;
-            _error = 'no boards found';
+            _error = null;
             _connectionMessage = null;
             _boards = const [];
+            _boardId = null;
+            _columns = const [];
+            _cards = const [];
+            _noBoards = true;
           });
         }
         return;
@@ -159,11 +175,13 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
         _loading = false;
         _error = null;
         _connectionMessage = null;
+        _noBoards = false;
       });
     } on KanbanApiException catch (e) {
       if (mounted) {
         setState(() {
           _loading = false;
+          _noBoards = false;
           if (e is KanbanConnectionException) {
             // Transport failure: the sidecar gateway is unreachable. Show the
             // actionable empty state instead of the generic error (kanban
@@ -291,17 +309,14 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// The empty state's escape: drop the PROJECT scope AND the search text, so
-  /// the escape actually brings cards back (queue/automations grammar).
+  /// The empty state's escape: drop the SEARCH text, so the escape actually
+  /// brings cards back.
   ///
-  /// The escape forces ALL PROJECTS for this surface rather than clearing the
-  /// override: clearing would fall back to the app-wide project, which may be
-  /// exactly the scope that hid the cards the operator is asking to see.
+  /// The project scope follows the app-wide top bar only (B-17); this surface
+  /// carries no override to clear.
   void _showAll() {
     _search.clear();
     ref.read(kanbanSearchProvider.notifier).state = '';
-    ref.read(kanbanProjectScopeProvider.notifier).state =
-        kanbanAllProjectsScope;
   }
 
   // ------------------------------------------------------------------
@@ -310,8 +325,8 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
 
   @override
   Widget build(BuildContext context) {
-    // ONE source of truth: the surface's own selector when it has one, else
-    // the app-wide top-bar picker (M10). The scope note names which.
+    // ONE source of truth (B-17): the board follows the app-wide top-bar
+    // picker only; the scope note names the project.
     final scope = ref.watch(kanbanEffectiveScopeProvider);
     final projectId = scope.projectId;
     final query = ref.watch(kanbanSearchProvider);
@@ -336,7 +351,6 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
     final filterActive = scoped.projectApplied || query.trim().isNotEmpty;
     final projectsAsync = ref.watch(projectsListProvider);
     final projects = projectsAsync.valueOrNull ?? const <Project>[];
-    final appWideName = _appWideProjectName(projects);
     final note = kanbanScopeNote(
       scoped,
       scope: scope,
@@ -349,11 +363,15 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SurfaceTopbar(
-            eyebrow: 'kanban',
-            title: 'board',
-            pills: _pills(scoped.visible),
-          ),
+          if (!widget.embedded)
+            SurfaceTopbar(
+              eyebrow: 'kanban',
+              title: 'board',
+              pills: _pills(scoped.visible),
+            ),
+          // R2-03: the filter strip is the only place the board chips, the
+          // card search and the refresh live, so embedded mode keeps it and
+          // suppresses only the topbar above.
           SurfaceFilterStrip(
             chips: _boardChips(),
             active: _boardId ?? '',
@@ -363,36 +381,6 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
             onSearch: (value) =>
                 ref.read(kanbanSearchProvider.notifier).state = value,
             trailing: [
-              SurfaceScopeSelector(
-                label: 'project',
-                value: _scopeLabel(projectId, projects, projectsAsync),
-                // Which control is driving the board: the surface's own pick
-                // (`chosen here`) or `top bar`, the cleared state that
-                // follows the app-wide picker.
-                selectedId: _selectorId(ref.watch(kanbanProjectScopeProvider)),
-                options: [
-                  SurfaceScopeOption(
-                    _followAppWideId,
-                    'top bar · $appWideName',
-                  ),
-                  const SurfaceScopeOption(_allProjectsId, 'all projects'),
-                  for (final project in projects)
-                    SurfaceScopeOption(
-                      project.id,
-                      project.name.isEmpty
-                          ? project.id.toLowerCase()
-                          : project.name.toLowerCase(),
-                    ),
-                ],
-                onSelected: (id) =>
-                    ref
-                        .read(kanbanProjectScopeProvider.notifier)
-                        .state = id == _followAppWideId
-                    // Clearing the surface override FALLS BACK to the
-                    // app-wide project, never to "all projects".
-                    ? null
-                    : (id == _allProjectsId ? kanbanAllProjectsScope : id),
-              ),
               IconButton(
                 key: const ValueKey('kanban-refresh'),
                 tooltip: 'refresh',
@@ -415,6 +403,16 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
             _NoteBand(
               noteKey: 'kanban-link-note',
               text: _linkNote!.toLowerCase(),
+              tone: SurfaceTone.warn,
+            ),
+          // A failed refresh with a board already loaded is marked stale
+          // instead of silently rendering the last rows as current (C-04).
+          if ((_error ?? _connectionMessage) != null && _columns.isNotEmpty)
+            _NoteBand(
+              noteKey: 'kanban-stale',
+              text:
+                  'stale - last refresh failed: '
+                  '${surfaceErrorLine(_error ?? _connectionMessage!)}',
               tone: SurfaceTone.warn,
             ),
           if (projectId != null && !attributionKnown)
@@ -443,6 +441,13 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
     if (_loading && _columns.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
+    if (_noBoards && _columns.isEmpty) {
+      // R2-01: SurfaceEmptyState reads CyberpunkColors.active in build, so an
+      // implicitly-const construction would freeze the palette it was first
+      // built with. Not const on purpose.
+      // ignore: prefer_const_constructors
+      return Center(child: SurfaceEmptyState(message: 'no boards yet'));
+    }
     if (_connectionMessage != null && _columns.isEmpty) {
       // Gap #9: connection refused / sidecar unreachable is actionable —
       // name the fix (opt-in sidecar) instead of a generic 'board error'.
@@ -469,7 +474,7 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
-                _connectionMessage!,
+                surfaceErrorLine(_connectionMessage!),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: CyberpunkColors.lightGray,
@@ -493,7 +498,7 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              'kanban error: $_error',
+              'kanban error: ${surfaceErrorLine(_error!)}',
               style: TextStyle(color: CyberpunkColors.redAlert, fontSize: 12),
             ),
             const SizedBox(height: 8),
@@ -577,9 +582,9 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
     ];
   }
 
-  /// The selector's word for the active scope. A project whose name the
-  /// catalog has not resolved is shown by its ID — never a guessed name, and
-  /// never "all projects" (that would misreport the scope in force).
+  /// The word for the active scope. A project whose name the catalog has not
+  /// resolved is shown by its ID — never a guessed name, and never "all
+  /// projects" (that would misreport the scope in force).
   String _scopeLabel(
     String? projectId,
     List<Project> projects,
@@ -598,33 +603,6 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
     }
     return projectId.toLowerCase();
   }
-
-  /// The selector's word for the app-wide project (the `top bar · X` option):
-  /// the catalog's name, else the raw id, else `all projects` when the shell
-  /// carries no project scope at all.
-  String _appWideProjectName(List<Project> projects) {
-    final appWide = ref.watch(kanbanAppWideProjectIdProvider);
-    if (appWide == null || appWide.isEmpty) return 'all projects';
-    for (final project in projects) {
-      if (project.id == appWide) {
-        return project.name.isEmpty
-            ? project.id.toLowerCase()
-            : project.name.toLowerCase();
-      }
-    }
-    return appWide.toLowerCase();
-  }
-
-  /// Which option the selector marks as active: the surface's own override
-  /// (`all`, a project id) or the cleared `top bar` state.
-  String _selectorId(String? localOverride) {
-    if (localOverride == null) return _followAppWideId;
-    if (localOverride == kanbanAllProjectsScope) return _allProjectsId;
-    return localOverride;
-  }
-
-  static const String _followAppWideId = 'topbar';
-  static const String _allProjectsId = 'all';
 }
 
 /// A full-width one-line note band under the filter strip (link state, the

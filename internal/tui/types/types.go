@@ -384,6 +384,10 @@ type Task struct {
 	CreatedAt      string   `json:"created_at"`
 	UpdatedAt      string   `json:"updated_at"`
 	TokenUsage     int      `json:"token_usage,omitempty"`
+	// StepsError is task.get's explicit "step listing failed" marker (G-04 /
+	// R3-07). Without it a degraded read is indistinguishable from a task
+	// with zero steps. Empty on a clean read.
+	StepsError string `json:"steps_error,omitempty"`
 }
 
 // Progress returns the task completion percentage.
@@ -540,6 +544,12 @@ type TaskExtended struct {
 
 	// Steps for orchestrator tasks
 	Steps []TaskStepView `json:"steps,omitempty"`
+
+	// StepsError mirrors task.get's explicit step-listing failure marker
+	// (decoded into the embedded Task's json field; kept here on the
+	// extended shape so detail readers can distinguish "no steps" from a
+	// failed listing without touching the raw payload). Empty on a clean
+	// read.
 
 	// Stats for enhanced task detail view
 	ModelsUsed []string `json:"models_used,omitempty"`

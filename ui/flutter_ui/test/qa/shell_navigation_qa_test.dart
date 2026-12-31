@@ -868,15 +868,16 @@ void main() {
         session: _datasetSession('qa-chat-long'),
         extra: [overwatchProvider.overrideWith((ref) => seeded)],
       );
+      // The changes tab's activation timer fires after 1s; the empty state is
+      // not shown before that (C-10).
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
       expect(
         find.byKey(const ValueKey('drawer-changes-count')),
         findsOneWidget,
       );
       expect(find.text('0 changes'), findsOneWidget);
-      expect(
-        find.text('nothing pending. every change is reviewed.'),
-        findsOneWidget,
-      );
+      expect(find.text('nothing pending for this session.'), findsOneWidget);
     });
 
     testWidgets('changes tab renders a file row derived from the mock pending '

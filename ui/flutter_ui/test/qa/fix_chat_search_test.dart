@@ -557,7 +557,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(env.router.state.uri.path, '/tasks');
-      expect(env.container.read(activeTaskProvider)?.id, 'task-42');
+      // B-19 (2026-12-31): activeTaskProvider is a one-shot seam — the tasks
+      // section consumes it and clears it in a post-frame callback, so the
+      // selection is proven by the inspector render below, not by the seam.
+      expect(env.container.read(activeTaskProvider), isNull);
       expect(find.byKey(const ValueKey('route-tasks')), findsOneWidget);
       // The detail pane adopts the seam's selection and opens on the task.
       expect(find.byKey(const ValueKey('tasks-inspector')), findsOneWidget);

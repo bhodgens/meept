@@ -136,8 +136,12 @@ func runSetup(ctx context.Context, f *setupFlags, section string, stdout io.Writ
 		if err != nil {
 			return err
 		}
+		ok := setupVerifyOK(verify)
+		if section == "status" {
+			ok = setupStatusOK(state, verify)
+		}
 		envelope := setupEnvelope{
-			OK:     setupVerifyOK(verify),
+			OK:     ok,
 			Stage:  section,
 			Steps:  []setupEnvelopeStep{},
 			Verify: verify,
@@ -447,8 +451,25 @@ func mergePlanSteps(steps []setup.Step, results []setup.StepResult) []setupEnvel
 	return out
 }
 
-// setupVerifyOK reports whether verify has no failing non-warn check, the
-// same completeness rule the status response uses.
+// setupStatusOK reports whether setup has been applied AND verify has no
+// failing non-warn check — the same completeness rule the status API's
+// complete flag uses: (state.Complete || state updated_at non-zero) && checks
+// clean. Local Detect sets Complete from updated_at; the API runner carries
+// the server's complete answer in Complete (its state has zero updated_at).
+// Fresh, unapplied installs therefore report ok=false just like the API/GUI.
+func setupStatusOK(state *setup.State, verify *setup.VerifyResult) bool {
+	if state == nil {
+		return false
+	}
+	if !state.Complete && state.UpdatedAt.IsZero() {
+		return false
+	}
+	return setupVerifyOK(verify)
+}
+
+// setupVerifyOK reports whether verify has no failing non-warn check. This is
+// the verify half of setupStatusOK; the status section additionally requires
+// an applied state.
 func setupVerifyOK(verify *setup.VerifyResult) bool {
 	if verify == nil {
 		return false

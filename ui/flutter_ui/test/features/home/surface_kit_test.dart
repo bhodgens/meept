@@ -266,6 +266,47 @@ void main() {
         surfaceErrorLine('SdkApiException: unwrapped message'),
         'unwrapped message',
       );
+      expect(
+        surfaceErrorLine('SdkApiException: queue down (HTTP 500)'),
+        'queue down',
+      );
+    });
+  });
+
+  group('SurfaceKebab / chip hit targets (C-12/R2-12)', () {
+    testWidgets('kebab is at least 44x44 and carries its tooltip', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          SurfaceKebab(
+            tooltip: 'actions for job-1',
+            items: const [SurfaceMenuItem('retry', 'retry')],
+            onSelected: (_) {},
+          ),
+        ),
+      );
+
+      final size = tester.getSize(find.byType(SurfaceKebab));
+      expect(size.width, greaterThanOrEqualTo(44));
+      expect(size.height, greaterThanOrEqualTo(44));
+      expect(find.byTooltip('actions for job-1'), findsOneWidget);
+    });
+
+    testWidgets('filter chips meet the 44px minimum hit target (R2-12)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          SurfaceFilterStrip(
+            chips: const [SurfaceFilterChip('all', 'all')],
+            active: 'all',
+            onPick: (_) {},
+          ),
+        ),
+      );
+      final chip = find.byKey(const ValueKey('surface-chip-all'));
+      expect(tester.getSize(chip).height, greaterThanOrEqualTo(44));
     });
   });
 

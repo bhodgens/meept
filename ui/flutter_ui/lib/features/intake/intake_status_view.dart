@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/providers.dart';
 import '../../services/sdk_client.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'intake_models.dart';
 import '../../theme/colors.dart';
 
@@ -49,7 +50,7 @@ class IntakeStatusNotifier extends StateNotifier<IntakeStatusState> {
         isLoading: false,
       );
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: surfaceErrorLine(e));
     }
   }
 }

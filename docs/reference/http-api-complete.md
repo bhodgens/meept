@@ -89,7 +89,7 @@ The platform will log a **security warning** at startup if you're using the defa
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/capabilities` | Per-tool availability for the GUI tools directory: `{capabilities:[{id,state,reason,checked_at}]}`, one row per directory tool id in directory order, `state` one of `ready` / `needs_config` / `off`, `reason` a short justification (config flag, the handler's `503` text, the sidecar transport error, or `unknown: no capability probe`). Cached 5 s, refreshed single-flight. See [HTTP API reference](http-api.md#capabilities). |
+| GET | `/api/v1/capabilities` | Per-tool availability for the GUI tools directory: `{capabilities:[{id,state,reason,checked_at}]}`, one row per directory tool id in directory order, `state` one of `ready` / `needs_config` / `off` / `unknown`, `reason` a short justification (config flag, the handler's `503` text, the sidecar transport error, or `unknown: no capability probe`). Cached 5 s, refreshed single-flight. See [HTTP API reference](http-api.md#capabilities). |
 
 ---
 

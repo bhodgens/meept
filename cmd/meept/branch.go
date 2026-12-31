@@ -16,9 +16,11 @@ func newBranchCmd() *cobra.Command {
 		Short: "Manage session branches (disabled by default)",
 		Long: `List, navigate, and inspect conversation branches within sessions.
 
-Branches are DISABLED by default. Use threads (meept thread) instead —
-threads isolate different topics within a session without the complexity
-of git-style forking.
+Branches are DISABLED by default. To fork a session at a message and switch
+to the fork, use ` + "`meept session fork <message-id>`" + ` (or /fork inside
+the TUI) instead — threads were removed and session fork is the replacement.
+Git-style branches remain available for exploring alternative responses
+within one session.
 
 To enable branches, add to ~/.meept/meept.json5:
   { session: { branches_enabled: true } }

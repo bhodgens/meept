@@ -904,7 +904,7 @@ void main() {
           reason: 'activity list failure never surfaced',
         );
         expect(
-          find.textContaining('error: SdkApiException: activity store offline'),
+          find.textContaining('error: activity store offline'),
           findsOneWidget,
         );
         expect(find.text('no activity records'), findsNothing);

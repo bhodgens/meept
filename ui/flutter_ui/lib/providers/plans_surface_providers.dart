@@ -17,8 +17,10 @@
 ///   * planUsageRollupProvider   — ONE batched rollup fetch per project
 ///     switch (never per-plan; 429 discipline).
 ///
-/// Plans themselves stay in the existing [planProvider]; a project switch
-/// re-issues its single loadPlans(projectId:) request.
+/// Plans are fetched through [plansForProjectProvider] (one request per
+/// project switch, raised to the daemon's 1000-row max so the catalog is not
+/// silently capped at 50 — B-03; a page that SATURATES at that max is
+/// disclosed by [plansLimitNoteProvider] — R1-06).
 library;
 
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -54,9 +56,10 @@ final plansDetailHiddenProvider = StateProvider<bool>((ref) => false);
 /// Per-plan hierarchical expand/collapse state (mockup `state.collapsed`).
 final planCollapsedProvider = StateProvider<Map<String, bool>>((ref) => {});
 
-/// The effective selected project id: the app-wide project context
-/// (explicit [activeProjectProvider], else [resolveActiveProjectProvider]'s
-/// first active-status project). null when no project resolves OR when the
+/// The effective selected project id: the app-wide project context —
+/// [scopedProjectProvider] (null in global scope, else the explicit
+/// [activeProjectProvider] pick, else the daemon-active project mirrored by
+/// [currentProjectProvider]). null when no project resolves OR when the
 /// app-wide scope is global ("all projects" — consumers must check
 /// [projectScopeProvider] to tell the two apart).
 ///
@@ -64,10 +67,17 @@ final planCollapsedProvider = StateProvider<Map<String, bool>>((ref) => {});
 /// project in the daemon's list", ignoring the app-wide active-project
 /// resolution. Plans now follow the SAME single source the shell top bar
 /// writes — there is no plans-local project dropdown or override.
+/// R1-02 (bughunt 2026-12-31 iter-2, relaxed): resolveActiveProjectProvider
+/// delegates to [scopedProjectProvider] first and keeps the catalog active
+/// row only as a pre-connect fallback; read the sync scoped value here first
+/// so a resolved pick never waits an extra async hop (which returned a
+/// stale-empty plans page on first read).
 final effectivePlansProjectIdProvider = Provider<String?>((ref) {
   if (ref.watch(projectScopeProvider) == ProjectScope.global) return null;
-  // valueOrNull (not value): an async error in the projects list must render
-  // the topbar's 'projects unavailable' branch, not throw during build.
+  final scoped = ref.watch(scopedProjectProvider);
+  if (scoped != null) return scoped.id;
+  // valueOrNull (not value): an async error in the project resolution must
+  // render the topbar's 'projects unavailable' branch, not throw in build.
   return ref.watch(resolveActiveProjectProvider).valueOrNull?.id;
 });
 
@@ -90,7 +100,10 @@ final plansForProjectProvider = FutureProvider.autoDispose<List<PlanRow>>((
     } catch (_) {
       projects = const <Project>[];
     }
-    final raw = await client.listPlans(projectId: null);
+    final raw = await client.listPlans(
+      projectId: null,
+      limit: kListEndpointMaxLimit,
+    );
     final names = <String, String>{for (final p in projects) p.id: p.name};
     return raw.map((json) {
       final row = PlanRow.fromJson(json);
@@ -104,8 +117,34 @@ final plansForProjectProvider = FutureProvider.autoDispose<List<PlanRow>>((
   }
   final projectId = ref.watch(effectivePlansProjectIdProvider);
   if (projectId == null) return const <PlanRow>[];
-  final raw = await client.listPlans(projectId: projectId);
+  final raw = await client.listPlans(
+    projectId: projectId,
+    limit: kListEndpointMaxLimit,
+  );
   return raw.map(PlanRow.fromJson).toList();
+});
+
+/// True when the current scope's plans page came back SATURATED at the
+/// daemon's maximum row count ([kListEndpointMaxLimit]).
+///
+/// R1-06 (bughunt 2026-12-31 iter-2): raising the request to the 1000-row
+/// max removed the silent 50-row cap, but the wire has no offset cursor for
+/// plans (`handlePlanList` parses only `limit`/`project_id`), so a catalog
+/// with ≥ [kListEndpointMaxLimit] plans is still truncated with no signal.
+/// This is the same disclosure contract the tasks section follows with
+/// `tasks limited to 50`: the surface renders [plansLimitNoteProvider] when
+/// this is true instead of presenting a saturated page as the whole catalog.
+final plansCatalogSaturatedProvider = Provider<bool>((ref) {
+  final rows = ref.watch(plansForProjectProvider).valueOrNull;
+  if (rows == null) return false;
+  return rows.length >= kListEndpointMaxLimit;
+});
+
+/// The `plans limited to N` disclosure line for a saturated plans page, or
+/// null when the page is complete ([plansCatalogSaturatedProvider]).
+final plansLimitNoteProvider = Provider<String?>((ref) {
+  if (!ref.watch(plansCatalogSaturatedProvider)) return null;
+  return 'plans limited to $kListEndpointMaxLimit';
 });
 
 /// The usage rollup: ONE batched request per project switch

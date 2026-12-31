@@ -16,6 +16,6 @@ sessions  (2)  filter: human  group: project
 ╰──────────────────────────────────────────────────╯╰──────────────────────────╯
 
 n: new | d: archive | D: delete | t: trace | i: details | r: refresh | o: origin
-filter | g: group | enter: chat | up/down: navigate | left/right:
+filter | g: group | c: lane | enter: chat | up/down: navigate | left/right:
 collapse/expand | f: search | ?: help
  ● idle · turn 0 │ ^X menu  ^S sessions… │ /test/project │ verbosity: quiet

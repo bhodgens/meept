@@ -111,19 +111,28 @@ class SettingsHub extends ConsumerStatefulWidget {
 }
 
 class _SettingsHubState extends ConsumerState<SettingsHub> {
-  int _selected = 0;
+  /// State held outside this State object so a palette-live subtree remount
+  /// (`/settings` re-keyed by PaletteLiveHost) keeps the selected section
+  /// and pending edits (D-01).
+  late final SettingsHubPersistedState _persisted;
+
+  int get _selected => _persisted.selectedIndex;
+
+  set _selected(int value) => _persisted.selectedIndex = value;
 
   /// Edited values, keyed by row key, not yet saved.
-  final Map<String, dynamic> _edited = <String, dynamic>{};
+  Map<String, dynamic> get _edited => _persisted.edited;
 
   /// Dotted client config target per edited row key, so a row whose key is a
   /// plain id (for example the background image path row) still writes its
   /// bound key on save/retry.
-  final Map<String, String> _editedTargets = <String, String>{};
+  Map<String, String> get _editedTargets => _persisted.editedTargets;
 
   /// Last write failure, shown in the pane so a refused change is never
   /// silently reverted.
-  String? _error;
+  String? get _error => _persisted.error;
+
+  set _error(String? value) => _persisted.error = value;
 
   /// Text controllers per row key, created lazily and disposed on discard.
   final Map<String, TextEditingController> _controllers =
@@ -147,20 +156,30 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
   @override
   void initState() {
     super.initState();
+    _persisted = ref.read(settingsHubPersistedStateProvider);
     final initial = widget.initialSectionId;
     if (initial != null) {
       final index = widget.sections.indexWhere((s) => s.id == initial);
       if (index >= 0) _selected = index;
     }
     _guardRegistry.register(_exitGuard);
+    // R2-02: a write that lands after this State is disposed mutates the
+    // persisted pending map; wake a remounted hub so its dirty bar updates.
+    _persisted.addListener(_onPersistedChanged);
     _configSubscription = ref.listenManual<ClientConfigState>(
       clientConfigProvider,
       (previous, next) => _syncControllersFromConfig(next),
     );
   }
 
+  void _onPersistedChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
   @override
   void dispose() {
+    _persisted.removeListener(_onPersistedChanged);
     _configSubscription?.close();
     _guardRegistry.release(_exitGuard);
     for (final controller in _controllers.values) {
@@ -351,21 +370,30 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
     if (target == null) return;
     try {
       await _boundWrite(target, value);
-      if (!mounted || _writeSeq[row.key] != seq) return;
-      setState(() {
-        _edited.remove(row.key);
-        _editedTargets.remove(row.key);
-        _writeSeq.remove(row.key);
-      });
+      if (_writeSeq[row.key] != seq) return;
+      // R2-02: the pending map is persisted across palette remounts, so it
+      // must be cleared even when this State was disposed mid-write; only
+      // the rebuild is skipped when unmounted.
+      _edited.remove(row.key);
+      _editedTargets.remove(row.key);
+      _writeSeq.remove(row.key);
       widget.onDirtyChanged?.call(_edited.length);
+      if (!mounted) {
+        _persisted.notifyChanged();
+        return;
+      }
+      setState(() {});
     } catch (e) {
       // Keep the optimistic edit visible so the save bar offers retry or
       // discard when the write failed, and name the failure. A newer edit for
       // the same row owns the error state once it is in flight.
-      if (!mounted || _writeSeq[row.key] != seq) return;
-      setState(() {
-        _error = 'could not save ${row.label}: ${_friendlyError(e)}';
-      });
+      if (_writeSeq[row.key] != seq) return;
+      _error = 'could not save ${row.label}: ${_friendlyError(e)}';
+      if (!mounted) {
+        _persisted.notifyChanged();
+        return;
+      }
+      setState(() {});
     }
   }
 

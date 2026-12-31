@@ -3,18 +3,23 @@
 // A miniature meept shell painted ONLY from the dialog's local colour map so
 // editing never touches the active theme (palette_app.dart pops PopupRoutes
 // and re-keys MaterialApp on a theme-name change). Every element carries a
-// `palette-preview-<id>` key matching `kPreviewElementRoles` and, when
-// tapped, reports its first mapped role to the dialog, which selects and
-// scrolls the matching role row into view.
+// `palette-preview-<id>` key matching `kPreviewElementRoles`; an element whose
+// map lists several roles cycles through them on repeated activation, and
+// highlights whenever the selected role is one of its roles.
+//
+// Every element is a labelled Semantics button with keyboard activation
+// (Enter/Space) so screen-reader and keyboard users can reach it (D-06/D-07).
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 
 import '../../theme/colors.dart';
 import 'palette_editor_dialog.dart' show kPreviewElementRoles;
 
 /// Stateless miniature shell preview. [colors] maps every palette role to
-/// the locally edited [Color]; [onSelect] receives the first role mapped to
-/// the tapped element; [selectedRole] highlights the element that owns it.
+/// the locally edited [Color]; [onSelect] receives the role already selected
+/// on that element (or its first role when closing the cycle); [selectedRole]
+/// highlights every element that owns it.
 class PalettePreview extends StatelessWidget {
   const PalettePreview({
     super.key,
@@ -31,18 +36,49 @@ class PalettePreview extends StatelessWidget {
 
   Widget _el(String id, Widget child) {
     final roles = kPreviewElementRoles[id]!;
-    final highlighted = selectedRole != null && roles.first == selectedRole;
-    return GestureDetector(
-      key: ValueKey('palette-preview-$id'),
-      behavior: HitTestBehavior.opaque,
-      onTap: () => onSelect(roles.first),
-      child: Container(
-        foregroundDecoration: highlighted
-            ? BoxDecoration(
-                border: Border.all(color: _c('primaryBright'), width: 1.5),
-              )
-            : null,
-        child: child,
+    final highlighted = selectedRole != null && roles.contains(selectedRole);
+
+    // D-06: secondary roles (backgroundTint, primaryDark, terminalAmber,
+    // textPrimary) are reachable by activating an element again — the first
+    // tap selects its first role, each further tap advances through the list.
+    String nextRole() {
+      if (roles.length == 1) return roles.first;
+      final index = selectedRole == null ? -1 : roles.indexOf(selectedRole!);
+      return index >= 0 ? roles[(index + 1) % roles.length] : roles.first;
+    }
+
+    void activate() => onSelect(nextRole());
+
+    return Semantics(
+      button: true,
+      selected: highlighted,
+      label: roles.length == 1
+          ? '$id preview'
+          : '$id preview: ${roles.join(', ')}',
+      child: Focus(
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.enter ||
+                  event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                  event.logicalKey == LogicalKeyboardKey.space)) {
+            activate();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: GestureDetector(
+          key: ValueKey('palette-preview-$id'),
+          behavior: HitTestBehavior.opaque,
+          onTap: activate,
+          child: Container(
+            foregroundDecoration: highlighted
+                ? BoxDecoration(
+                    border: Border.all(color: _c('primaryBright'), width: 1.5),
+                  )
+                : null,
+            child: child,
+          ),
+        ),
       ),
     );
   }

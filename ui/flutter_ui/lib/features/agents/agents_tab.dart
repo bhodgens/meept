@@ -5,6 +5,7 @@ import 'dart:async';
 import '../../core/constants.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import '../../providers/providers.dart';
 import '../../models/api_models.dart';
 // agent_provider symbols come via providers.dart (exports agent_provider).
@@ -318,7 +319,7 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
       setState(() {
         _goals = const [];
         _goalsLoading = false;
-        _goalsError = e.toString();
+        _goalsError = surfaceErrorLine(e);
       });
     }
   }
@@ -335,9 +336,9 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
       await rpc();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$verb failed: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$verb failed: ${surfaceErrorLine(e)}')),
+        );
       }
       return;
     }
@@ -362,7 +363,11 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(pause ? 'pause failed: $e' : 'resume failed: $e'),
+            content: Text(
+              pause
+                  ? 'pause failed: ${surfaceErrorLine(e)}'
+                  : 'resume failed: ${surfaceErrorLine(e)}',
+            ),
           ),
         );
       }
@@ -462,7 +467,9 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
                 children: [
                   SizedBox(
                     width: 280,
-                    child: _AgentErrorBanner(message: agentState.error!),
+                    child: _AgentErrorBanner(
+                      message: surfaceErrorLine(agentState.error!),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   FilledButton.tonal(

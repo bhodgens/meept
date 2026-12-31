@@ -5,6 +5,7 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../providers/providers.dart';
 import '../../widgets/tool_panel_shell.dart';
+import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'reflection_models.dart';
 
 /// Reflection panel — displays self-reflection proposals from the daemon
@@ -51,7 +52,7 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = surfaceErrorLine(e);
           _isLoading = false;
         });
       }
@@ -115,7 +116,7 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'failed to apply: $e',
+            'failed to apply: ${surfaceErrorLine(e)}',
             style: CyberpunkTypography.bodySmall.copyWith(
               color: CyberpunkColors.redAlert,
               fontFamily: 'SourceCodePro',
@@ -152,7 +153,7 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'failed to skip: $e',
+            'failed to skip: ${surfaceErrorLine(e)}',
             style: CyberpunkTypography.bodySmall.copyWith(
               color: CyberpunkColors.redAlert,
               fontFamily: 'SourceCodePro',

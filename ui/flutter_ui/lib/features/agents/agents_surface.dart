@@ -29,9 +29,9 @@ class _AgentsSurfaceState extends ConsumerState<AgentsSurface> {
     // shape carries NO project link today, so this is an honest label that
     // the agents surface is daemon-wide — never a fake project filter.
     final global = ref.watch(projectScopeProvider) == ProjectScope.global;
-    final activeProject = global
-        ? null
-        : ref.watch(resolveActiveProjectProvider).valueOrNull;
+    // B-05: single app-wide resolver (scopedProjectProvider is already null
+    // in global scope and falls back to the daemon-active project).
+    final activeProject = global ? null : ref.watch(scopedProjectProvider);
     var employees = 0;
     var roleAgents = 0;
     var bots = 0;
@@ -75,7 +75,7 @@ class _AgentsSurfaceState extends ConsumerState<AgentsSurface> {
               const SizedBox(height: 4),
               Text(
                 global
-                    ? 'context: global · all projects'
+                    ? 'context: all projects'
                     : activeProject == null
                     ? 'context: no active project · employees, bots and goals are daemon-wide'
                     : 'context: ${activeProject.name.toLowerCase()} · employees, bots and goals are daemon-wide (not project-scoped)',

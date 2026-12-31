@@ -328,6 +328,53 @@ void main() {
     });
   });
 
+  group('RL-08 non-idempotent requests are never retried', () {
+    test('POST 502 makes exactly one transport call', () async {
+      final t = _client([_Reply(502, _busy), _Reply(200, _ok)]);
+      Object? thrown;
+      try {
+        await t.client.dio.post<Map<String, dynamic>>(
+          '/api/v1/chat',
+          data: const {'content': 'hi'},
+        );
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown, isA<DioException>());
+      expect(t.adapter.calls, 1, reason: 'a POST must not be replayed');
+      expect(t.sleeps.durations, isEmpty);
+      t.client.dispose();
+    });
+
+    test('PATCH 503 makes exactly one transport call', () async {
+      final t = _client([_Reply(503, _busy), _Reply(200, _ok)]);
+      Object? thrown;
+      try {
+        await t.client.dio.patch<Map<String, dynamic>>(
+          '/api/v1/sessions/s1',
+          data: const {'description': 'x'},
+        );
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown, isA<DioException>());
+      expect(t.adapter.calls, 1, reason: 'a PATCH must not be replayed');
+      expect(t.sleeps.durations, isEmpty);
+      t.client.dispose();
+    });
+
+    test('PUT 503 is idempotent and still retried', () async {
+      final t = _client([_Reply(503, _busy), _Reply(200, _ok)]);
+      final response = await t.client.dio.put<Map<String, dynamic>>(
+        '/api/v1/things/t1',
+        data: const {},
+      );
+      expect(response.statusCode, 200);
+      expect(t.adapter.calls, 2);
+      t.client.dispose();
+    });
+  });
+
   group('RL-05 reconnect notifier', () {
     test('flips true during the retry and false after success', () async {
       final state = ReconnectState();

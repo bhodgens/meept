@@ -10,7 +10,12 @@ import '../features/automations/automation_detail.dart';
 import '../features/intake/intake_tab.dart';
 import '../features/kanban/kanban_tab.dart';
 import '../features/home/gui_shell.dart'
-    show GuiShell, GuiSection, guiColumnOpenProvider;
+    show
+        GuiShell,
+        GuiSection,
+        guiColumnOpenProvider,
+        guiDrawerOpenProvider,
+        guiDrawerTabProvider;
 import '../features/home/widgets/context_drawer.dart' show ContextTab;
 import '../features/voice/voice_page.dart';
 import '../features/settings/settings_page.dart';
@@ -919,8 +924,14 @@ extension AppRouterExtension on BuildContext {
   void goToolSearchScoped(SearchScope scope) =>
       go('/tools/search', extra: scope);
 
-  /// Navigate to the branches tool panel (replace current entry).
-  void goToolBranches() => go('/tools/branches');
+  /// Navigate to the branches drawer tab on the chat section.
+  ///
+  /// Sets the drawer providers directly instead of relying on the
+  /// `/tools/branches` redirect: once the location was `/?drawer=branches`
+  /// go_router short-circuits an identical redirect match, so a collapsed or
+  /// re-tabbed drawer could never be re-opened from the palette (C-13).
+  /// `go('/')` also clears the sticky query.
+  void goToolBranches() => _openDrawerTab(ContextTab.branches);
 
   /// Navigate to the skills tool panel (replace current entry).
   void goToolSkills() => go('/tools/skills');
@@ -931,8 +942,11 @@ extension AppRouterExtension on BuildContext {
   /// Navigate to the reflection tool panel (replace current entry).
   void goToolReflection() => go('/tools/reflection');
 
-  /// Navigate to the changes-review tool panel (replace current entry).
-  void goToolChanges() => go('/tools/changes');
+  /// Navigate to the changes-review drawer tab on the chat section.
+  ///
+  /// Same direct-provider seam as [goToolBranches] (C-13): a sticky
+  /// `?drawer=changes` location must not make the navigation a no-op.
+  void goToolChanges() => _openDrawerTab(ContextTab.changes);
 
   /// Navigate to the prompt-editor tool panel (replace current entry).
   void goToolPrompts() => go('/tools/prompts');
@@ -942,6 +956,15 @@ extension AppRouterExtension on BuildContext {
 
   /// Navigate to the metrics tool panel (replace current entry).
   void goToolMetrics() => go('/tools/metrics');
+
+  /// Open the chat section with the sessions drawer on [tab], clearing any
+  /// sticky `?drawer=` query from the location.
+  void _openDrawerTab(ContextTab tab) {
+    final container = ProviderScope.containerOf(this, listen: false);
+    container.read(guiDrawerTabProvider.notifier).state = tab;
+    container.read(guiDrawerOpenProvider.notifier).state = true;
+    go('/');
+  }
 
   /// Navigate to the voice tool panel (replace current entry).
   void goToolVoice() => go('/tools/voice');
