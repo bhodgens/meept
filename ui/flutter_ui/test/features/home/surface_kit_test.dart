@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/surface_kit.dart';
+import 'package:meept_ui/services/sdk_client.dart' show SdkApiException;
 import 'package:meept_ui/theme/colors.dart';
 
 /// Widget coverage for the shared surface primitives. The three surfaces are
@@ -225,6 +226,46 @@ void main() {
       );
       expect(find.text('no jobs'), findsOneWidget);
       expect(find.byKey(const ValueKey('surface-empty-escape')), findsNothing);
+    });
+  });
+
+  group('surfaceErrorLine', () {
+    test('an SdkApiException yields the daemon sentence, not the repr', () {
+      final line = surfaceErrorLine(
+        SdkApiException(
+          message: 'file changed since apply — refusing to overwrite',
+          statusCode: 409,
+        ),
+      );
+      expect(line, 'file changed since apply — refusing to overwrite');
+      expect(line, isNot(contains('SdkApiException')));
+      expect(line, isNot(contains('409')));
+    });
+
+    test('a multi-line body keeps its first line only', () {
+      final line = surfaceErrorLine(
+        SdkApiException(
+          message: 'journal list exploded\nsecond line\nthird line',
+          statusCode: 500,
+        ),
+      );
+      expect(line, 'journal list exploded');
+    });
+
+    test('a long body is bounded and marked as truncated', () {
+      final long = 'x' * 400;
+      final line = surfaceErrorLine(long);
+      expect(line.length, 140);
+      expect(line.endsWith('…'), isTrue);
+      expect(surfaceErrorLine(long, maxChars: 20).length, 20);
+    });
+
+    test('a plain Object is used as-is (no class name to strip)', () {
+      expect(surfaceErrorLine(StateError('boom')), 'Bad state: boom');
+      expect(
+        surfaceErrorLine('SdkApiException: unwrapped message'),
+        'unwrapped message',
+      );
     });
   });
 
