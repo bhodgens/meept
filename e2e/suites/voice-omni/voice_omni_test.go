@@ -832,6 +832,7 @@ func omniStoreTranscript(t *testing.T, s *harness.Stack, ccid string) []map[stri
 // voice-local eventAccum shape).
 type omniEventRing struct {
 	t      *testing.T
+	s      *harness.Stack // stack: failure diagnostics dump daemon.log/child.log tails
 	c      *harness.RPCClient
 	ccid   string
 	cursor uint64
@@ -841,7 +842,7 @@ type omniEventRing struct {
 }
 
 func newOmniEventRing(t *testing.T, s *harness.Stack, ccid string) *omniEventRing {
-	return &omniEventRing{t: t, c: harness.DialRPC(t, s.SocketPath), ccid: ccid}
+	return &omniEventRing{t: t, s: s, c: harness.DialRPC(t, s.SocketPath), ccid: ccid}
 }
 
 func (r *omniEventRing) poll() {
@@ -884,8 +885,10 @@ func (r *omniEventRing) await(k string, within time.Duration) map[string]any {
 		r.mu.Unlock()
 		time.Sleep(100 * time.Millisecond)
 	}
-	r.t.Fatalf("event kind %q never surfaced via voice.local.events for %s within %v (kinds seen: %v)",
-		k, r.ccid, within, r.kindsSnapshot())
+	r.t.Fatalf("event kind %q never surfaced via voice.local.events for %s within %v (kinds seen: %v)\n--- daemon.log tail ---\n%s\n--- child.log tail ---\n%s",
+		k, r.ccid, within, r.kindsSnapshot(),
+		omniTailFile(r.s.Daemon.LogPath(), 16384),
+		omniTailFile(filepath.Join(r.s.MeeptHome, "voice", "child.log"), 16384))
 	return nil
 }
 
