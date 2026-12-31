@@ -311,35 +311,51 @@ For setup this means:
 ## Release artifacts and make-less install
 
 Distribution without `make` (design decision 2) is: download a release
-archive, verify the checksum, put `meept` and `meept-daemon` on `PATH`, then
-run `meept setup` (the wizard handles config, runtime, model, service, and
-verify without any repo checkout).
+archive, verify the checksum (and its keyless cosign signature), put `meept`
+and `meept-daemon` on `PATH`, then run `meept setup` (the wizard handles
+config, runtime, model, service, and verify without any repo checkout).
 
-Expected release artifacts per tag `vX.Y.Z`:
+Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yml` (also runnable
+via `workflow_dispatch` with a `tag` input). What the workflow publishes on
+the GitHub release:
 
 - `meept_<version>_linux_amd64.tar.gz`, `meept_<version>_linux_arm64.tar.gz`,
-  `meept_<version>_darwin_arm64.tar.gz` (the `.goreleaser.yml` default name
-  template is `<project>_<os>_<arch>`; goreleaser currently emits
-  `meept_linux_amd64.tar.gz`-style snapshot names, and the release naming
-  should include the version). Each archive contains the three binaries:
-  `meept`, `meept-daemon`, `meept-lite`.
-- `SHA256SUMS` covering every archive, plus a detached signature
-  `SHA256SUMS.sig` (cosign/minisign) so the download can be verified before
-  running. Today `.goreleaser.yml` emits `checksums.txt` instead of
-  `SHA256SUMS` and signs nothing.
-- macOS artifacts additionally need codesigning/notarization before users can
-  run them without a Gatekeeper override; the Flutter GUI `.app`/menubar
-  payload is not bundled in the archives (it ships as a separate artifact once
-  the GUI packaging leaf lands).
+  `meept_<version>_darwin_arm64.tar.gz`, where `<version>` is the tag without
+  its leading `v` (e.g. `meept_1.2.3_linux_amd64.tar.gz`). The name comes from
+  `archives[].name_template` in `.goreleaser.yml`. Each archive contains the
+  three binaries: `meept`, `meept-daemon`, `meept-lite`.
+- `*.sbom.json` — a syft SBOM per archive.
+- `checksums.txt` — SHA-256 for every archive and SBOM. The per-OS build jobs
+  run goreleaser separately (CGO requires each OS to build on its own
+  runner), and the publish job aggregates the final files into one sorted
+  manifest.
+- `checksums.txt.sig` and `checksums.txt.pem` — detached signature and
+  certificate over `checksums.txt` from keyless `cosign sign-blob` (Sigstore
+  OIDC via `id-token: write`; no long-lived signing key). Verify with:
 
-**Gap:** the CI packaging job is not built yet. `.github/workflows/` has no
-release workflow; `./scripts/release.sh` + goreleaser exist for local snapshot
-and tag runs, but binaries are unsigned, not notarized, Windows is not a
-target, and no workflow publishes archives, `SHA256SUMS`, or signatures on a
-tag. The checksum file name and signing step are also still to be wired into
-`.goreleaser.yml`. Track these with the release packaging work
-(`docs/workflows/release-packaging.md`) before advertising the make-less
-install path publicly.
+      cosign verify-blob \
+        --certificate checksums.txt.pem \
+        --signature checksums.txt.sig \
+        --certificate-identity-regexp '^https://github.com/bhodgens/meept/' \
+        --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+        checksums.txt
+
+- macOS codesigning/notarization runs in the darwin leg only when the Apple
+  secrets are configured (`APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`,
+  `APPLE_CERTIFICATE_P12`, `APPLE_CERTIFICATE_PASSWORD`, optional
+  `APPLE_SIGN_IDENTITY`): the workflow signs the three darwin binaries with a
+  Developer ID identity, submits them to `notarytool`, and re-packs the
+  archive. Without those secrets the step is skipped with a notice and the
+  darwin archive ships unsigned (Gatekeeper requires a manual override). The
+  notarization branch is wired but has not been exercised with real Apple
+  credentials yet, so treat it as unverified until a tag run proves it.
+
+Not covered: Windows is not a target, the Flutter GUI `.app`/menubar payload
+is not bundled in the archives (it ships as a separate artifact once the GUI
+packaging leaf lands), and no container image is published. The local
+`./scripts/release.sh` + goreleaser flow still works for snapshot and manual
+tag runs; packaging detail lives in
+`docs/workflows/release-packaging.md`.
 
 ## `meept setup` CLI (leaf 03-cli-wizard/01)
 

@@ -45,6 +45,9 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
   bool _applyBusy = false;
   String? _applyStatus;
   List<Map<String, dynamic>> _applyResults = const <Map<String, dynamic>>[];
+  // Long-running apply polling: bounded so the screen never spins forever.
+  static const Duration _applyPollInterval = Duration(milliseconds: 500);
+  static const int _applyPollMaxAttempts = 60;
 
   bool _verifyBusy = false;
   Map<String, dynamic>? _verify;
@@ -274,18 +277,29 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
       var results = _maps(result['results']);
       final runId = (result['run_id'] ?? '').toString();
       if (results.isEmpty && runId.isNotEmpty) {
-        // Long-running apply: fetch the run snapshot for its step results.
-        final run = await client.setupRun(runId);
+        // Long-running apply: poll the run snapshot until it reaches a
+        // terminal state (bounded retries), so the step results render.
+        var run = await client.setupRun(runId);
+        var attempts = 1;
+        while (!_isTerminalRun(run) && attempts < _applyPollMaxAttempts) {
+          await Future<void>.delayed(_applyPollInterval);
+          if (!mounted) return;
+          run = await client.setupRun(runId);
+          attempts++;
+        }
         result = <String, dynamic>{...result, ...run};
         results = _maps(run['results']);
       }
       if (!mounted) return;
       final verify = result['verify'];
+      final terminal = results.isNotEmpty || _isTerminalRun(result);
       setState(() {
         _applyBusy = false;
-        _applyStatus = result['ok'] == false
-            ? 'apply reported a failure'
-            : 'apply finished';
+        _applyStatus = !terminal
+            ? 'apply still running...'
+            : (result['ok'] == false
+                  ? 'apply reported a failure'
+                  : 'apply finished');
         _applyResults = results;
         if (verify is Map) {
           _verify = <String, dynamic>{
@@ -385,6 +399,18 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
   }
 
   // ---- helpers -------------------------------------------------------------
+
+  /// Whether a setup run snapshot is terminal: it carries an explicit `ok`
+  /// verdict or a terminal status string.
+  static bool _isTerminalRun(Map<String, dynamic> run) {
+    if (run.containsKey('ok')) return true;
+    final status = (run['status'] ?? '').toString().toLowerCase();
+    return status == 'done' ||
+        status == 'completed' ||
+        status == 'complete' ||
+        status == 'failed' ||
+        status == 'error';
+  }
 
   static List<Map<String, dynamic>> _maps(dynamic raw) {
     if (raw is! List) return const <Map<String, dynamic>>[];

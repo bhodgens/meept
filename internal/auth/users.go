@@ -71,6 +71,10 @@ type Key struct {
 	Hash      string     `json:"hash"` // sha256 hex of raw key
 	Label     string     `json:"label,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"` // nil = never
+	// CreatedAt is the instant the key was minted (UTC). Additive JSON:
+	// absent on keys from old stores (nil = unknown), so old files load
+	// unchanged.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
 	// Role gates privileged surfaces ("human" | "api"; empty = human,
 	// backward compatible — see KeyRoleHuman). Enforced today on
 	// acp.permissions.resolve; additive JSON, old stores load unchanged.

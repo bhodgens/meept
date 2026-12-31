@@ -160,7 +160,8 @@ func (s *Store) AddKeyWithRole(userID string, label string, expiresAt *time.Time
 		return "", fmt.Errorf("add key: %w", err)
 	}
 
-	k := Key{ID: id.Generate("key-"), Hash: hash, Label: label, ExpiresAt: expiresAt, Role: role}
+	now := time.Now().UTC()
+	k := Key{ID: id.Generate("key-"), Hash: hash, Label: label, ExpiresAt: expiresAt, CreatedAt: &now, Role: role}
 
 	s.mu.Lock()
 	idx := -1

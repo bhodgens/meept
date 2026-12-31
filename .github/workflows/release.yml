@@ -1,0 +1,262 @@
+name: Release
+
+# Tag-driven release pipeline for meept (issue #578).
+#
+# Trigger: pushing a tag matching v* (or workflow_dispatch with an existing
+# tag in the `tag` input). Publishes a GitHub release with:
+#   - meept_<version>_<os>_<arch>.tar.gz archives (linux/amd64, linux/arm64,
+#     darwin/arm64), each containing meept, meept-daemon, meept-lite
+#   - *.sbom.json (syft SBOM per archive, via goreleaser)
+#   - checksums.txt (SHA-256 over every archive and SBOM)
+#   - checksums.txt.sig + checksums.txt.pem (keyless Sigstore cosign
+#     sign-blob over checksums.txt; no long-lived signing key)
+#
+# Build strategy: every build sets CGO_ENABLED=1 (oto audio driver), so the
+# targets are split across native runners instead of cross-compiled on one
+# host:
+#   - ubuntu-latest: linux/amd64 native + linux/arm64 via gcc-aarch64-linux-gnu
+#     (`.goreleaser.yml` `overrides:`).
+#   - macos-14 (arm64): darwin/arm64 host-native.
+# Each matrix job restricts `.goreleaser.yml`'s `goos` to its own OS in a
+# throwaway `.goreleaser.ci.yml` (never committed) and runs goreleaser with
+# `--skip=publish`; the `publish` job merges the per-OS artifacts, rebuilds
+# one combined checksums.txt, signs it keyless with cosign, and creates the
+# GitHub release. Split/merge inside goreleaser itself is a Pro-only feature.
+#
+# Optional macOS codesign + notarization: runs in the darwin job only when all
+# Apple secrets are configured (APPLE_ID, APPLE_APP_PASSWORD, APPLE_TEAM_ID,
+# APPLE_CERTIFICATE_P12 base64 .p12, APPLE_CERTIFICATE_PASSWORD, optional
+# APPLE_SIGN_IDENTITY). Without them the step is skipped with a ::notice:: and
+# the release still succeeds with unsigned darwin binaries.
+#
+# Security: never triggered by forks or PRs (tag pushes and workflow_dispatch
+# in this repository only), no untrusted expression interpolated into `run:`
+# (values arrive through `env:`), least-privilege permissions (workflow-level
+# contents: read; publish job escalates to contents: write + id-token: write
+# for the release upload and keyless OIDC token).
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release (e.g. v0.1.0); defaults to the dispatched ref'
+        required: false
+        type: string
+
+# Never let two runs publish to the same tag at once; do not cancel an
+# in-flight release (partial uploads would leave a half-populated release).
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.goos }} artifacts
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            runner: ubuntu-latest
+          - goos: darwin
+            runner: macos-14
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      TARGET_GOOS: ${{ matrix.goos }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      # Presence flag computed from secrets so step-level `if:` can gate the
+      # notarization steps (the secrets context is not allowed in `if:`).
+      HAS_APPLE_SECRETS: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_CERTIFICATE_P12 != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          # detach at the tag being released (tag push or workflow_dispatch input)
+          ref: ${{ inputs.tag || github.ref_name }}
+          # goreleaser needs full history for tag detection and the changelog
+          fetch-depth: 0
+
+      - name: Validate release tag
+        run: |
+          set -euo pipefail
+          case "$RELEASE_TAG" in
+            v[0-9]*) ;;
+            *)
+              echo "::error::release tag must look like vX.Y.Z (got: $RELEASE_TAG)"
+              exit 1
+              ;;
+          esac
+          echo "Releasing $RELEASE_TAG"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install cgo build deps (ALSA headers + arm64 cross compiler)
+        if: matrix.goos == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libasound2-dev gcc-aarch64-linux-gnu
+
+      - name: Install Syft (SBOM generator invoked by goreleaser)
+        uses: anchore/sbom-action/download-syft@v0
+
+      - name: Restrict goreleaser targets to this runner's OS
+        # CGO_ENABLED=1 builds cannot cross-compile every target from one
+        # host (see the header comment in .goreleaser.yml), so rewrite the
+        # goos list into a throwaway config for this matrix leg. The committed
+        # .goreleaser.yml stays the full cross-target config for local runs.
+        run: |
+          set -euo pipefail
+          ruby -ryaml -e '
+            cfg = YAML.load_file(".goreleaser.yml")
+            cfg["builds"].each { |b| b["goos"] = [ENV.fetch("TARGET_GOOS")] }
+            File.write(".goreleaser.ci.yml", cfg.to_yaml)
+          '
+          ruby -ryaml -e '
+            YAML.load_file(".goreleaser.ci.yml")["builds"].each { |b|
+              puts "#{b["id"]}: goos=#{b["goos"].join(",")} goarch=#{b["goarch"].join(",")}"
+            }
+          '
+
+      - name: Run goreleaser (build archives, SBOMs, per-OS checksums)
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --clean --skip=publish --config .goreleaser.ci.yml
+
+      - name: Codesign and notarize darwin binaries (optional)
+        if: matrix.goos == 'darwin' && env.HAS_APPLE_SECRETS == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "$APPLE_CERTIFICATE_P12" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: \
+            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+
+          IDENTITY="${APPLE_SIGN_IDENTITY:-Developer ID Application}"
+          archive="$(ls dist/*_darwin_arm64.tar.gz | head -n 1)"
+          staging="$RUNNER_TEMP/notarize"
+          mkdir -p "$staging"
+          tar -xzf "$archive" -C "$staging"
+          for bin in meept meept-daemon meept-lite; do
+            codesign --force --options runtime --timestamp \
+              --sign "$IDENTITY" "$staging/$bin"
+            codesign --verify --strict --verbose=2 "$staging/$bin"
+          done
+
+          # notarytool takes a zip/pkg/dmg. Bare Mach-O binaries cannot be
+          # stapled, so Gatekeeper validates them against the online ticket.
+          submit="$RUNNER_TEMP/meept-darwin-notarize.zip"
+          (cd "$staging" && zip -q -r "$submit" meept meept-daemon meept-lite)
+          xcrun notarytool submit "$submit" \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_APP_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait
+
+          # Re-pack the signed binaries under the original archive name; the
+          # publish job recomputes checksums.txt over the final archives.
+          tar -czf "$archive" -C "$staging" meept meept-daemon meept-lite
+          security delete-keychain "$KEYCHAIN" || true
+          echo "Signed and notarized $archive"
+
+      - name: "Notice: macOS notarization skipped (Apple secrets not configured)"
+        if: matrix.goos == 'darwin' && env.HAS_APPLE_SECRETS != 'true'
+        run: |
+          echo "::notice::APPLE_ID / APPLE_APP_PASSWORD / APPLE_TEAM_ID / APPLE_CERTIFICATE_P12 / APPLE_CERTIFICATE_PASSWORD are not configured; darwin binaries ship unsigned and un-notarized."
+
+      - name: Upload this OS's release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.goos }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sbom.json
+          if-no-files-found: error
+
+  publish:
+    name: Publish release (checksums, keyless signature, GitHub release)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Build combined checksums.txt
+        # The per-OS goreleaser runs cannot see each other's files; rebuild one
+        # sorted SHA-256 manifest over every archive and SBOM that ships.
+        run: |
+          set -euo pipefail
+          cd artifacts
+          find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.sbom.json' \) \
+            -printf '%f\n' | LC_ALL=C sort | xargs -r sha256sum > checksums.txt
+          test -s checksums.txt
+          cat checksums.txt
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign checksums.txt (keyless Sigstore)
+        # Keyless signing uses the GitHub Actions OIDC token (id-token: write)
+        # and writes a detached signature + certificate; no key is stored.
+        run: |
+          set -euo pipefail
+          cd artifacts
+          cosign sign-blob --yes \
+            --output-signature checksums.txt.sig \
+            --output-certificate checksums.txt.pem \
+            checksums.txt
+          test -s checksums.txt.sig
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(artifacts/*.tar.gz artifacts/*.sbom.json \
+            artifacts/checksums.txt artifacts/checksums.txt.sig artifacts/checksums.txt.pem)
+          if [ "${#assets[@]}" -eq 0 ]; then
+            echo "::error::no release assets to upload"
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --repo "$GH_REPO" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" \
+              --repo "$GH_REPO" --title "$TAG" --generate-notes --verify-tag
+          fi

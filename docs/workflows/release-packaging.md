@@ -51,7 +51,12 @@ coverage/test artifacts, `config/*.bak*`, dist/, docs.
   darwin/arm64 (darwin/amd64 explicitly excluded via `ignore:`).
 - ldflags match the Makefile: `-s -w` plus the three internal/version stamps
   (`{{.Version}}`, `{{.FullCommit}}`, `{{.Date}}`).
-- tar.gz archives, `checksums.txt`, SBOMs (syft) over archives.
+- tar.gz archives named `meept_<version>_<os>_<arch>.tar.gz` via an explicit
+  `archives[].name_template` (`<version>` is the tag without its leading `v`,
+  e.g. `meept_1.2.3_linux_amd64.tar.gz`), `checksums.txt`, SBOMs (syft) over
+  archives.
+- `overrides:` set `CC=aarch64-linux-gnu-gcc` for linux/arm64 so the linux
+  leg cross-compiles on the x86_64 ubuntu CI runner.
 - No `brews:` section -- no Homebrew tap exists; add one only when a tap repo
   exists.
 
@@ -59,7 +64,9 @@ CGO caveat: all three builds set CGO_ENABLED=1. darwin/arm64 builds must run
 on a macOS arm64 host (host-native, fine); linux targets must run on Linux
 with `libasound2-dev` present. Cutting every GOOS/GOARCH from one machine
 requires a cross toolchain (zig cc / osxcross) wired into `before:` hooks --
-not configured yet.
+not configured. The release workflow instead splits the targets across two
+runners (ubuntu-latest for linux/amd64 + linux/arm64 via gcc-aarch64-linux-gnu
+`overrides:`; macos-14 for darwin/arm64).
 
 Validate + snapshot locally:
 
@@ -83,13 +90,47 @@ before/after Makefile refactors), so there is no Makefile change required by
 this pipeline. If desired later, a thin `release` target could call this
 script.
 
+## Release CI workflow (.github/workflows/release.yml)
+
+Triggers on `push` of tags matching `v*` and on `workflow_dispatch` with an
+existing `tag` input. Permissions are least-privilege: workflow-level
+`contents: read`; only the `publish` job gets `contents: write` +
+`id-token: write`.
+
+- `build` matrix: `ubuntu-latest` (linux/amd64 native, linux/arm64 via
+  `gcc-aarch64-linux-gnu` + `overrides:`; installs `libasound2-dev` for cgo)
+  and `macos-14` (darwin/arm64 host-native). Each leg rewrites
+  `.goreleaser.yml`'s `goos` list to its own OS into a throwaway
+  `.goreleaser.ci.yml` (goreleaser split/merge is Pro-only), runs
+  `goreleaser release --clean --skip=publish` via
+  `goreleaser/goreleaser-action`, installs syft for SBOMs, and uploads the
+  `.tar.gz` + `.sbom.json` artifacts.
+- Optional codesign/notarization in the darwin leg, gated on
+  `HAS_APPLE_SECRETS` (computed from `APPLE_ID`, `APPLE_APP_PASSWORD`,
+  `APPLE_TEAM_ID`, `APPLE_CERTIFICATE_P12`, `APPLE_CERTIFICATE_PASSWORD`,
+  optional `APPLE_SIGN_IDENTITY`): imports the p12 into a temp keychain,
+  codesigns the three binaries with hardened runtime, submits a zip to
+  `notarytool --wait`, re-packs the archive. Missing secrets emit a
+  `::notice::` and the build stays green with unsigned binaries.
+- `publish` job: downloads both legs' artifacts, rebuilds one sorted
+  `checksums.txt` over every archive + SBOM, installs cosign
+  (`sigstore/cosign-installer`) and runs `cosign sign-blob --yes` keyless
+  (GitHub OIDC) to produce `checksums.txt.sig` + `checksums.txt.pem`, then
+  creates/updates the GitHub release with `gh release create` (idempotent
+  `gh release upload --clobber` on reruns).
+
+Unverified: the workflow has not yet run on a real tag; the notarization
+branch has not run against Apple's notary service.
+
 ## What is NOT yet automated
 
-- Code signing / notarization: macOS binaries are unsigned (Gatekeeper will
-  warn); no codesign, no notarytool. Windows is not a target at all yet.
+- Code signing / notarization by default: wired as an optional, secret-gated
+  step (unverified with real Apple credentials); without the Apple secrets
+  macOS binaries ship unsigned and Gatekeeper warns. Windows is not a target.
 - Container publishing: no registry push step (no CI job builds/pushes the
   image; no multi-arch manifest via buildx).
-- Provenance / SLSA attestations beyond goreleaser's syft SBOM.
+- Provenance / SLSA attestations beyond goreleaser's syft SBOM and the
+  keyless cosign signature over `checksums.txt`.
 - Homebrew tap: no tap repository exists; the goreleaser config deliberately
   has no `brews:` section.
 - GUI (Flutter) payloads in goreleaser archives: the web/desktop GUI ships

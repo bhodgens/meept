@@ -134,7 +134,7 @@ func (r *apiRunner) waitRun(ctx context.Context, runID string) (*ApplyResult, er
 		if err != nil {
 			return nil, err
 		}
-		if status != http.StatusAccepted && len(result.Results) > 0 {
+		if status != http.StatusAccepted {
 			return &result, nil
 		}
 		select {

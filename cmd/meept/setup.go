@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -111,15 +114,17 @@ func runSetup(ctx context.Context, f *setupFlags, section string, stdout io.Writ
 	}
 
 	env := &setup.RealEnv{}
+	runner, err := selectSetupRunner(env)
+	if err != nil {
+		return err
+	}
 
 	// No section, terminal stdin, and no --non-interactive/--json: run the
 	// interactive wizard. Piped stdin falls through to the non-interactive
 	// path below.
 	if section == "" && !f.nonInteractive && !f.jsonOut && stdinIsTerminal() {
-		return runSetupWizard(ctx, f, env, stdout)
+		return runSetupWizard(ctx, f, runner, env, stdout)
 	}
-
-	runner := setup.NewLocalRunner(env)
 
 	state, err := runner.Detect(ctx)
 	if err != nil {
@@ -188,11 +193,43 @@ func runSetup(ctx context.Context, f *setupFlags, section string, stdout io.Writ
 	return writeSetupOutput(stdout, f.jsonOut, envelope)
 }
 
-// runSetupWizard runs the interactive bubbletea wizard over the local runner
-// and prints the applied summary in the same shape as the non-interactive
-// path. A canceled wizard applies nothing and prints a one-line notice.
-func runSetupWizard(ctx context.Context, f *setupFlags, env *setup.RealEnv, stdout io.Writer) error {
-	runner := setup.NewLocalRunner(env)
+// selectSetupRunner picks the setup Runner for the root persistent transport
+// flags: --transport http talks to the daemon's /api/v1/setup/* API with a
+// bearer key; everything else keeps the in-process local engine.
+func selectSetupRunner(env setup.Env) (setup.Runner, error) {
+	if strings.EqualFold(strings.TrimSpace(transportFlag), "http") {
+		apiKey, err := setupAPIKey(env)
+		if err != nil {
+			return nil, err
+		}
+		return setup.NewAPIRunner(httpURLFlag, apiKey), nil
+	}
+	return setup.NewLocalRunner(env), nil
+}
+
+// setupAPIKey resolves the bearer key for the setup API: MEEPT_API_KEY when
+// non-empty, else the trimmed contents of $MEEPT_HOME/dev_key. A missing key
+// file resolves to an empty key; other read errors are returned.
+func setupAPIKey(env setup.Env) (string, error) {
+	if value, ok := env.LookupEnv("MEEPT_API_KEY"); ok && strings.TrimSpace(value) != "" {
+		return strings.TrimSpace(value), nil
+	}
+	path := filepath.Join(env.Home(), "dev_key")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		return "", fmt.Errorf("setup: read dev key %s: %w", path, err)
+	}
+	return strings.TrimSpace(string(raw)), nil
+}
+
+// runSetupWizard runs the interactive bubbletea wizard over the selected
+// runner and prints the applied summary in the same shape as the
+// non-interactive path. A canceled wizard applies nothing and prints a
+// one-line notice.
+func runSetupWizard(ctx context.Context, f *setupFlags, runner setup.Runner, env *setup.RealEnv, stdout io.Writer) error {
 	state, err := runner.Detect(ctx)
 	if err != nil {
 		return err

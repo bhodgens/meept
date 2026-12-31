@@ -863,8 +863,19 @@ func sourceLabel(entry setup.CatalogEntry) string {
 		if label == "" {
 			label = model.ID
 		}
+		var extra []string
 		if model.Recommended {
-			label += " (recommended)"
+			extra = append(extra, "recommended")
+		}
+		if model.SizeBytes > 0 {
+			size := model.Size
+			if size == "" {
+				size = fmt.Sprintf("%.1f gb", float64(model.SizeBytes)/1e9)
+			}
+			extra = append(extra, size)
+		}
+		if len(extra) > 0 {
+			label += " (" + strings.Join(extra, ", ") + ")"
 		}
 		names = append(names, label)
 	}
