@@ -23,6 +23,7 @@ type setupFlags struct {
 	modelSource    string
 	model          string
 	baseURL        string
+	api            string
 	provider       string
 	exposure       string
 	service        bool
@@ -92,7 +93,8 @@ func newSetupCmd() *cobra.Command {
 	flags.StringVar(&f.role, "role", "", "instance role: local|server|client")
 	flags.StringVar(&f.modelSource, "model-source", "", "model source: local-llama|local-mlx|manual|cloud")
 	flags.StringVar(&f.model, "model", "", "model id, optionally provider/model (e.g. manual/example-model)")
-	flags.StringVar(&f.baseURL, "base-url", "", "base url for a manual openai-compatible endpoint")
+	flags.StringVar(&f.baseURL, "base-url", "", "base url for a manual endpoint")
+	flags.StringVar(&f.api, "api", "", "manual endpoint transport: openai|anthropic")
 	flags.StringVar(&f.provider, "provider", "", "provider id for the model source")
 	flags.StringVar(&f.exposure, "exposure", "", "network exposure: loopback|lan")
 	flags.BoolVar(&f.service, "service", false, "install the daemon as a service")
@@ -342,6 +344,13 @@ func buildSetupOptions(state *setup.State, f *setupFlags, section string) (setup
 			source = setup.ModelSourceLocalLlama
 		}
 	}
+	api := strings.TrimSpace(f.api)
+	if api != "" && source != setup.ModelSourceManual {
+		return opts, fmt.Errorf("setup: --api is only valid with --model-source manual")
+	}
+	if source == setup.ModelSourceManual && api == "" {
+		api = "openai"
+	}
 	if provider == "" {
 		for _, entry := range setup.Catalog() {
 			if entry.Source == source && entry.ProviderID != "" {
@@ -365,6 +374,7 @@ func buildSetupOptions(state *setup.State, f *setupFlags, section string) (setup
 	opts.ModelSource = source
 	opts.ProviderID = provider
 	opts.ModelID = modelID
+	opts.API = api
 	return opts, nil
 }
 

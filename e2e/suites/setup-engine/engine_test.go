@@ -451,3 +451,195 @@ func TestManualEndpointApplyWritesConfigAndIsIdempotent(t *testing.T) {
 		}
 	}
 }
+
+// setup-engine-05: manual endpoints carry an explicit chat transport choice.
+// api=anthropic validates, the plan's config changes name the transport, and
+// Apply writes provider api "anthropic_messages" + options.baseURL + noAuth
+// with an idempotent fresh plan; switching transports is an update step and
+// rewrites the provider api.
+func TestManualEndpointAnthropicTransport(t *testing.T) {
+	env := newEnv(t)
+	home := os.Getenv("MEEPT_HOME")
+	t.Setenv("MANUAL_API_KEY", "")
+	ctx := context.Background()
+
+	opts := applyOpts()
+	opts.API = "Anthropic_Messages" // case-insensitive alias normalizes to anthropic
+
+	plan, err := setup.BuildPlan(ctx, env, opts)
+	if err != nil {
+		t.Fatalf("BuildPlan(manual anthropic): %v", err)
+	}
+	if plan.Options.API != "anthropic" {
+		t.Fatalf("plan.Options.API = %q, want anthropic", plan.Options.API)
+	}
+	if !planMentionsChange(plan, "models.json5:providers.manual.api", "anthropic_messages") {
+		t.Fatalf("manual anthropic plan config changes do not mention the transport:\n%+v", plan.Steps)
+	}
+	if res, err := setup.Apply(ctx, env, plan, noProgress); err != nil || res == nil || !res.OK {
+		t.Fatalf("Apply(manual anthropic) = %+v, %v; want OK=true", res, err)
+	}
+
+	provider := readManualProvider(t, home)
+	if provider.API != "anthropic_messages" {
+		t.Fatalf("manual provider api = %q, want anthropic_messages", provider.API)
+	}
+	if provider.Options.BaseURL != "http://127.0.0.1:8080/v1" {
+		t.Fatalf("manual provider options.baseURL = %q, want http://127.0.0.1:8080/v1", provider.Options.BaseURL)
+	}
+	if !provider.Options.NoAuth {
+		t.Fatal("manual provider options.noAuth = false, want true with no credential")
+	}
+
+	fresh, err := setup.BuildPlan(ctx, env, opts)
+	if err != nil {
+		t.Fatalf("BuildPlan after anthropic apply: %v", err)
+	}
+	for _, st := range fresh.Steps {
+		if st.Action != setup.ActionNoop {
+			t.Fatalf("fresh plan step %s action = %q, want noop", st.ID, st.Action)
+		}
+	}
+
+	// Switching the transport on the existing provider is an update step.
+	switchOpts := applyOpts()
+	switchOpts.API = "openai"
+	switchPlan, err := setup.BuildPlan(ctx, env, switchOpts)
+	if err != nil {
+		t.Fatalf("BuildPlan(manual openai switch): %v", err)
+	}
+	if !planMentionsChange(switchPlan, "models.json5:providers.manual.api", "openai") {
+		t.Fatalf("manual openai switch plan does not mention the transport change:\n%+v", switchPlan.Steps)
+	}
+	if res, err := setup.Apply(ctx, env, switchPlan, noProgress); err != nil || res == nil || !res.OK {
+		t.Fatalf("Apply(manual openai switch) = %+v, %v; want OK=true", res, err)
+	}
+	provider = readManualProvider(t, home)
+	if provider.API != "openai" {
+		t.Fatalf("manual provider api after switch = %q, want openai", provider.API)
+	}
+	fresh, err = setup.BuildPlan(ctx, env, switchOpts)
+	if err != nil {
+		t.Fatalf("BuildPlan after openai switch: %v", err)
+	}
+	for _, st := range fresh.Steps {
+		if st.Action != setup.ActionNoop {
+			t.Fatalf("fresh plan step %s action = %q, want noop after switch", st.ID, st.Action)
+		}
+	}
+}
+
+// setup-engine-06: invalid manual api values and api on a non-manual model
+// source are rejected at plan time.
+func TestManualEndpointAPIValidation(t *testing.T) {
+	env := newEnv(t)
+	ctx := context.Background()
+
+	invalid := applyOpts()
+	invalid.API = "soap"
+	if _, err := setup.BuildPlan(ctx, env, invalid); err == nil || !strings.Contains(err.Error(), "api") {
+		t.Fatalf("BuildPlan(manual invalid api) error = %v, want an error naming api", err)
+	}
+
+	nonManual := cloudOpts()
+	nonManual.API = "openai"
+	if _, err := setup.BuildPlan(ctx, env, nonManual); err == nil || !strings.Contains(err.Error(), "api") {
+		t.Fatalf("BuildPlan(cloud with api) error = %v, want an error naming api", err)
+	}
+}
+
+// setup-engine-07: models.json5 provider api drives chat transport selection.
+// A provider whose id and baseURL are not anthropic-shaped selects the
+// Anthropic client when its api is anthropic_messages (or anthropic), while
+// the legacy provider-id and baseURL heuristics keep working.
+func TestChatTransportForProviderAPI(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  *llm.ModelConfig
+		want string
+	}{
+		{
+			name: "provider api anthropic_messages non-anthropic-shaped",
+			cfg:  &llm.ModelConfig{ProviderID: "gateway", BaseURL: "http://127.0.0.1:9000/v1", ProviderAPI: "anthropic_messages"},
+			want: "anthropic",
+		},
+		{
+			name: "provider api anthropic case-insensitive",
+			cfg:  &llm.ModelConfig{ProviderID: "gateway", BaseURL: "http://127.0.0.1:9000/v1", ProviderAPI: " ANTHROPIC "},
+			want: "anthropic",
+		},
+		{
+			name: "provider api openai",
+			cfg:  &llm.ModelConfig{ProviderID: "gateway", BaseURL: "http://127.0.0.1:9000/v1", ProviderAPI: "openai"},
+			want: "openai",
+		},
+		{
+			name: "legacy provider id anthropic",
+			cfg:  &llm.ModelConfig{ProviderID: "anthropic", BaseURL: "http://127.0.0.1:9000/v1"},
+			want: "anthropic",
+		},
+		{
+			name: "legacy baseURL heuristic",
+			cfg:  &llm.ModelConfig{ProviderID: "custom", BaseURL: "https://api.anthropic.com/v1"},
+			want: "anthropic",
+		},
+		{
+			name: "default openai",
+			cfg:  &llm.ModelConfig{ProviderID: "gateway", BaseURL: "http://127.0.0.1:9000/v1"},
+			want: "openai",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := llm.ChatTransportFor(tc.cfg); got != tc.want {
+				t.Fatalf("ChatTransportFor(%+v) = %q, want %q", tc.cfg, got, tc.want)
+			}
+		})
+	}
+}
+
+func planMentionsChange(plan *setup.Plan, path, newValue string) bool {
+	for _, step := range plan.Steps {
+		for _, change := range step.Changes {
+			if change.Path == path && change.New == newValue {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type manualProviderView struct {
+	API     string `json:"api"`
+	Options struct {
+		BaseURL string `json:"baseURL"`
+		NoAuth  bool   `json:"noAuth"`
+		APIKey  string `json:"apiKey"`
+	} `json:"options"`
+	Models map[string]struct {
+		Name string `json:"name"`
+	} `json:"models"`
+}
+
+func readManualProvider(t *testing.T, home string) manualProviderView {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(home, "models.json5"))
+	if err != nil {
+		t.Fatalf("read models.json5: %v", err)
+	}
+	std, err := hujson.Standardize(raw)
+	if err != nil {
+		t.Fatalf("models.json5 is not valid JSON5: %v\n%s", err, raw)
+	}
+	var doc struct {
+		Providers map[string]manualProviderView `json:"providers"`
+	}
+	if err := json.Unmarshal(std, &doc); err != nil {
+		t.Fatalf("decode models.json5: %v\n%s", err, raw)
+	}
+	provider, ok := doc.Providers["manual"]
+	if !ok {
+		t.Fatalf("models.json5 has no manual provider; providers: %v", doc.Providers)
+	}
+	return provider
+}

@@ -521,12 +521,33 @@ func (pm *ProviderManager) clearQuotaCredential(entry *ProviderEntry) {
 	delete(pm.quotaBlocks, QuotaCredentialKey(entry.Config.ProviderID, entry.Config))
 }
 
-// isAnthropic checks whether the given ModelConfig points to an Anthropic endpoint.
+// isAnthropic checks whether the given ModelConfig points to an Anthropic
+// endpoint: provider id "anthropic", a models.json5 provider api of
+// "anthropic_messages"/"anthropic" (ProviderAPI), or the legacy baseURL
+// heuristic (kept for configs that predate the provider api field).
 func isAnthropic(cfg *ModelConfig) bool {
+	if cfg == nil {
+		return false
+	}
 	if cfg.ProviderID == ProviderIDAnthropic {
 		return true
 	}
+	switch strings.ToLower(strings.TrimSpace(cfg.ProviderAPI)) {
+	case "anthropic_messages", "anthropic":
+		return true
+	}
 	return strings.Contains(strings.ToLower(cfg.BaseURL), ProviderIDAnthropic)
+}
+
+// ChatTransportFor reports the chat transport selected for cfg: "anthropic"
+// when the Anthropic Messages client is used, else "openai". It is the
+// exported seam for the models.json5 provider api -> client selection contract
+// (setup diagnostics and e2e pins).
+func ChatTransportFor(cfg *ModelConfig) string {
+	if isAnthropic(cfg) {
+		return "anthropic"
+	}
+	return "openai"
 }
 
 // createChatterFor creates a Chatter for a ModelConfig, selecting the right

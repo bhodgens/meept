@@ -33,9 +33,10 @@ In order, with back navigation (`esc`) on every screen after the first:
 2. model source - `local-llama` | `local-mlx` | `manual` | `cloud`, labelled
    from `setup.Catalog()` model names (with a `(recommended)` marker when the
    catalog marks one).
-3. endpoint - manual source only: `base url` and `model id` text inputs for
-   any OpenAI-compatible HTTP endpoint (`http://` or `https://`), `esc` goes
-   back.
+3. endpoint - manual source only: `base url` and `model id` text inputs, plus
+   a transport choice: `openai-compatible (default)` | `anthropic-compatible`
+   (sets `Options.API`; `openai` default, `anthropic` writes provider
+   `api: "anthropic_messages"`). `esc` goes back.
 4. provider - cloud only: cloud catalog entries (provider id, model names,
    env var).
 5. credential - cloud and manual: masked api key input. The key is never

@@ -125,6 +125,7 @@ func buildProviderConfigs(cfg *config.ModelsConfig, logger *slog.Logger, loopbac
 
 		configs = append(configs, &llm.ModelConfig{
 			ProviderID:           providerID,
+			ProviderAPI:          provider.API,
 			BaseURL:              provider.Options.BaseURL,
 			ModelID:              model.Name,
 			APIKey:               provider.Options.APIKey,
@@ -814,8 +815,13 @@ func (c *Components) registerOAuthProviders(pm *llm.ProviderManager, logger *slo
 			continue
 		}
 
+		providerAPI := string(providerCfg.Transport)
+		if providerCfg.Transport == llm.TransportOpenAIChat {
+			providerAPI = "openai"
+		}
 		modelCfg := &llm.ModelConfig{
 			ProviderID:    info.Provider,
+			ProviderAPI:   providerAPI,
 			BaseURL:       providerCfg.BaseURL,
 			ModelID:       info.Provider, // Use provider ID as model ID placeholder
 			OAuthProvider: info.Provider,

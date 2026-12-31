@@ -24,8 +24,9 @@ locations, and every destination can be overridden.
   - A local runtime: llama.cpp (installed by `make deps-llama`) and/or
     mlx-lm (Apple Silicon, installed by `make deps-mlx`), with model weights
     (installed by `make deps-models`)
-  - Any OpenAI-compatible HTTP endpoint as a manual endpoint: base URL +
-    model id, optional API key
+  - Any OpenAI-compatible or Anthropic Messages-compatible HTTP endpoint as a
+    manual endpoint: base URL + model id + transport (`openai` default or
+    `anthropic`), optional API key
   - OpenAI, Anthropic, or any OpenAI-compatible API (requires API key)
 
 Flutter is needed for the desktop GUI paths and for `make build` (which
@@ -177,7 +178,8 @@ meept setup
 
 The wizard walks role (`local`/`server`/`client`) -> model source
 (`local-llama`, `local-mlx`, `manual`, or `cloud`) -> endpoint (`manual`
-only: base URL + model id) -> provider -> credential (masked, optional for
+only: base URL + model id + transport `openai-compatible` default or
+`anthropic-compatible`) -> provider -> credential (masked, optional for
 manual endpoints) -> exposure (`loopback` default, `lan`, or connect to a
 cloud instance at `https://hosted.meept.dev`) -> service install -> plan
 summary -> apply -> verify. Service install is part of setup: user-level by
@@ -194,6 +196,11 @@ meept setup --non-interactive --yes \
 meept setup --non-interactive --yes \
   --model-source manual --base-url http://127.0.0.1:8080/v1 \
   --model manual/example-model
+
+meept setup --non-interactive --yes \
+  --model-source manual --base-url https://api.anthropic.com \
+  --model manual/claude-sonnet-4-6 --api anthropic \
+  --provider-env ANTHROPIC_API_KEY
 
 meept setup --json status        # machine-readable status + checks
 ```
@@ -218,7 +225,11 @@ make setup
 cp config/models.json5 ~/.meept/models.json5
 ```
 
-Edit `~/.meept/models.json5` to add your API keys. For a local Ollama
+Edit `~/.meept/models.json5` to add your API keys. The provider `api` value
+selects the chat transport: `"openai"` uses the OpenAI-compatible client and
+`"anthropic_messages"` uses the Anthropic Messages client, even when the
+provider id and baseURL are not anthropic-shaped (older configs without
+`api` keep the provider-id and baseURL heuristics). For a local Ollama
 setup, no API key is needed:
 
 ```json5

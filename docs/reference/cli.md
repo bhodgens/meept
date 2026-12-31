@@ -206,10 +206,18 @@ meept setup verify                       # doctor checks + one-token model probe
 `credentials` | `security` | `service` | `verify`.
 
 **Flags:** `--role local|server|client` `--model-source local-llama|local-mlx|
-manual|cloud` `--model <id>` `--base-url <url>` `--provider <id>` `--exposure loopback|lan`
+manual|cloud` `--model <id>` `--base-url <url>` `--api openai|anthropic`
+`--provider <id>` `--exposure loopback|lan`
 `--service --service-scope user|system` `--install-runtime --pull-models`
 `--cloud-url <url>` (e.g. `https://hosted.meept.dev`) `--provider-env <VAR>`
 `--non-interactive --yes --json`.
+
+`--api` chooses the manual endpoint transport (`openai` default, `anthropic`
+writes provider `api: "anthropic_messages"`) and is rejected with a non-manual
+model source. In `models.json5`, provider `api: "anthropic_messages"` (or
+`"anthropic"`) selects the Anthropic Messages chat client even when the
+provider id/baseURL are not anthropic-shaped; the provider-id and baseURL
+heuristics remain for older configs.
 
 `--json` prints one envelope `{ok, stage, steps[], verify, state}` with
 secrets redacted (`***`). Credentials are written only to

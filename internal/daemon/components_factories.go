@@ -286,6 +286,7 @@ func resolveModelRef(cfg *config.ModelsConfig, modelRef string, logger *slog.Log
 			}
 
 			return &llm.ModelConfig{
+				ProviderAPI:          provider.API,
 				BaseURL:              provider.Options.BaseURL,
 				ModelID:              model.Name, // Use the actual model name, not the config key
 				APIKey:               apiKey,

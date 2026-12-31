@@ -279,6 +279,7 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			if sel.source == setup.ModelSourceManual {
 				m.opts.ProviderID = "manual"
+				m.opts.API = "openai"
 				m.opts.BaseURL = ""
 				m.opts.ModelID = ""
 				m.baseURLInput = ""
@@ -309,11 +310,23 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				if len(runes) > 0 {
 					m.baseURLInput = string(runes[:len(runes)-1])
 				}
-			} else {
+			} else if m.endpointField == 1 {
 				runes := []rune(m.modelIDInput)
 				if len(runes) > 0 {
 					m.modelIDInput = string(runes[:len(runes)-1])
 				}
+			} else {
+				m.endpointField = 1
+			}
+			return m, nil
+		case "up", "k":
+			if m.endpointField == 2 {
+				m.opts.API = "openai"
+			}
+			return m, nil
+		case "down", "j":
+			if m.endpointField == 2 {
+				m.opts.API = "anthropic"
 			}
 			return m, nil
 		case "enter":
@@ -333,19 +346,30 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.endpointErr = ""
 				return m, nil
 			}
-			modelID := strings.TrimSpace(m.modelIDInput)
-			if modelID == "" {
-				m.endpointErr = "model id is required"
+			if m.endpointField == 1 {
+				modelID := strings.TrimSpace(m.modelIDInput)
+				if modelID == "" {
+					m.endpointErr = "model id is required"
+					return m, nil
+				}
+				m.opts.ModelID = modelID
+				m.modelIDInput = modelID
+				m.endpointField = 2
+				m.endpointErr = ""
 				return m, nil
 			}
-			m.opts.ModelID = modelID
-			m.modelIDInput = modelID
+			if m.opts.API != "anthropic" {
+				m.opts.API = "openai"
+			}
 			m.endpointErr = ""
 			m.apiKey = ""
 			m.keyErr = ""
 			m.screen = ScreenCredential
 			return m, nil
 		default:
+			if m.endpointField > 1 {
+				return m, nil
+			}
 			text := msg.Text
 			if text == "" && len([]rune(key)) == 1 {
 				text = key
@@ -396,7 +420,7 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.apiKey = ""
 			m.keyErr = ""
 			if m.opts.ModelSource == setup.ModelSourceManual {
-				m.endpointField = 1
+				m.endpointField = 2
 				m.screen = ScreenEndpoint
 				return m, nil
 			}
@@ -544,7 +568,7 @@ func (m *model) goBack() (tea.Model, tea.Cmd) {
 		m.apiKey = ""
 		m.keyErr = ""
 		if m.opts.ModelSource == setup.ModelSourceManual {
-			m.endpointField = 1
+			m.endpointField = 2
 			m.screen = ScreenEndpoint
 		} else {
 			m.screen = ScreenProvider
@@ -673,7 +697,7 @@ func (m *model) renderModelSource() string {
 func (m *model) renderEndpoint() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("meept setup - manual endpoint") + "\n\n")
-	b.WriteString("enter the openai-compatible endpoint details:\n\n")
+	b.WriteString("enter the manual endpoint details:\n\n")
 	baseLabel := "base url: "
 	if m.endpointField == 0 {
 		fmt.Fprintf(&b, "> %s%s\n", selectedStyle.Render(baseLabel), m.baseURLInput)
@@ -686,10 +710,19 @@ func (m *model) renderEndpoint() string {
 	} else {
 		fmt.Fprintf(&b, "  %s%s\n", modelLabel, m.modelIDInput)
 	}
+	b.WriteString("\ntransport:\n")
+	selectedTransport := transportIndex(m.opts.API)
+	for i, label := range transportLabels() {
+		if i == selectedTransport {
+			fmt.Fprintf(&b, "> %s\n", selectedStyle.Render(label))
+		} else {
+			fmt.Fprintf(&b, "  %s\n", label)
+		}
+	}
 	if strings.TrimSpace(m.endpointErr) != "" {
 		fmt.Fprintf(&b, "%s\n", dimStyle.Render("error: "+m.endpointErr))
 	}
-	b.WriteString("\n" + dimStyle.Render("type to edit  enter next  esc back  ctrl+c cancel"))
+	b.WriteString("\n" + dimStyle.Render("type to edit  up/down select transport  enter next  esc back  ctrl+c cancel"))
 	return b.String()
 }
 
@@ -936,6 +969,21 @@ func serviceItems() []string {
 	}
 }
 
+func transportLabels() []string {
+	return []string{
+		"openai-compatible (default)",
+		"anthropic-compatible",
+	}
+}
+
+func transportIndex(api string) int {
+	switch strings.ToLower(strings.TrimSpace(api)) {
+	case "anthropic", "anthropic_messages":
+		return 1
+	}
+	return 0
+}
+
 func hostedHost() string {
 	raw := strings.TrimRight(strings.TrimSpace(setup.HostedURL), "/")
 	raw = strings.TrimPrefix(raw, "https://")
@@ -1079,6 +1127,14 @@ func normalizeOptions(in setup.Options) setup.Options {
 	if opts.ModelSource == "" {
 		opts.ModelSource = setup.ModelSourceLocalLlama
 	}
+	if opts.ModelSource == setup.ModelSourceManual {
+		switch strings.ToLower(strings.TrimSpace(opts.API)) {
+		case "anthropic", "anthropic_messages":
+			opts.API = "anthropic"
+		default:
+			opts.API = "openai"
+		}
+	}
 	return withCatalogDefaults(opts)
 }
 
@@ -1163,7 +1219,7 @@ func RenderScreenForTest(state RenderState) string {
 	m.modelIDInput = opts.ModelID
 	switch scr {
 	case ScreenEndpoint:
-		m.endpointField = clampCursor(state.Cursor, 2)
+		m.endpointField = clampCursor(state.Cursor, 3)
 	case ScreenProvider:
 		m.providerCursor = state.Cursor
 	case ScreenCredential:

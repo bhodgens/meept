@@ -63,6 +63,7 @@ type Options struct {
 	ModelID        string         `json:"model_id"`
 	BaseURL        string         `json:"base_url,omitempty"`
 	ProviderID     string         `json:"provider_id,omitempty"`
+	API            string         `json:"api,omitempty"`
 	Exposure       Exposure       `json:"exposure"`
 	Service        ServiceOptions `json:"service"`
 	InstallRuntime bool           `json:"install_runtime"`

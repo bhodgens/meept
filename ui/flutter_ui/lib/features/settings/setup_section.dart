@@ -43,6 +43,9 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
   /// 'loopback' | 'lan' | 'cloud'
   String _exposureChoice = 'loopback';
 
+  /// Manual endpoint api transport: 'openai' (default) | 'anthropic'.
+  String _manualApi = 'openai';
+
   /// Cloud join URL restored from status (empty falls back to the catalog).
   String _cloudUrl = '';
 
@@ -353,6 +356,7 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
       'model_id': modelId,
       'provider_id': providerId,
       if (manual) 'base_url': _baseUrlController.text.trim(),
+      if (manual) 'api': _manualApi,
       'exposure': exposure,
       'service': <String, dynamic>{'install': false},
       'install_runtime': false,
@@ -609,6 +613,7 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
 
   Widget _choiceRow(
     AppPalette palette, {
+    Key? key,
     required bool selected,
     required String label,
     required String help,
@@ -617,6 +622,7 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: InkWell(
+        key: key,
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -819,9 +825,31 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
     return <Widget>[
       const SizedBox(height: 8),
       Text(
-        'point at any openai-compatible endpoint. the api key below is '
-        'optional; leave it empty for endpoints without auth.',
+        'point at any openai-compatible or anthropic-compatible endpoint. '
+        'the api key below is optional; leave it empty for endpoints without '
+        'auth.',
         style: _muted(palette),
+      ),
+      const SizedBox(height: 8),
+      Text(
+        'api transport',
+        style: _body(palette).copyWith(fontWeight: FontWeight.w600),
+      ),
+      _choiceRow(
+        palette,
+        key: const ValueKey('setup-manual-api-openai'),
+        selected: _manualApi == 'openai',
+        label: 'openai-compatible',
+        help: 'openai chat completions api (default)',
+        onTap: () => setState(() => _manualApi = 'openai'),
+      ),
+      _choiceRow(
+        palette,
+        key: const ValueKey('setup-manual-api-anthropic'),
+        selected: _manualApi == 'anthropic',
+        label: 'anthropic-compatible',
+        help: 'anthropic messages api',
+        onTap: () => setState(() => _manualApi = 'anthropic'),
       ),
       const SizedBox(height: 8),
       TextField(

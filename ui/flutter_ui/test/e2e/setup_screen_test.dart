@@ -826,6 +826,14 @@ void main() {
           find.byKey(const ValueKey('setup-manual-model-id')),
           findsNothing,
         );
+        expect(
+          find.byKey(const ValueKey('setup-manual-api-openai')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('setup-manual-api-anthropic')),
+          findsNothing,
+        );
 
         await tester.tap(find.byKey(const ValueKey('setup-source-manual')));
         await tester.pump();
@@ -845,6 +853,19 @@ void main() {
         );
         expect(find.textContaining('endpoint url'), findsWidgets);
         expect(find.textContaining('model id'), findsWidgets);
+
+        // Transport chooser: openai-compatible (default) or
+        // anthropic-compatible.
+        expect(
+          find.byKey(const ValueKey('setup-manual-api-openai')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('setup-manual-api-anthropic')),
+          findsOneWidget,
+        );
+        expect(find.text('openai-compatible'), findsOneWidget);
+        expect(find.text('anthropic-compatible'), findsOneWidget);
 
         const baseUrl = 'http://192.168.1.50:8080/v1';
         const modelId = 'qwen2.5-coder';
@@ -871,13 +892,19 @@ void main() {
         expect(posted['provider_id'], 'manual');
         expect(posted['base_url'], baseUrl);
         expect(posted['model_id'], modelId);
+        // The default transport is openai.
+        expect(posted['api'], 'openai');
         expect(client.credentialPuts, isEmpty);
 
-        // provider/model form is accepted verbatim too.
+        // provider/model form is accepted verbatim too; selecting the
+        // anthropic transport posts api: 'anthropic'.
         const prefixed = 'openai/gpt-4o-mini';
         await tester.enterText(
           find.byKey(const ValueKey('setup-manual-model-id')),
           prefixed,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('setup-manual-api-anthropic')),
         );
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey('setup-preview-plan')));
@@ -892,6 +919,7 @@ void main() {
         expect(second['provider_id'], 'manual');
         expect(second['base_url'], baseUrl);
         expect(second['model_id'], prefixed);
+        expect(second['api'], 'anthropic');
       },
     );
   });

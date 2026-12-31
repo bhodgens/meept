@@ -18,6 +18,10 @@ func isAnthropic(cfg *llm.ModelConfig) bool {
 	if cfg.ProviderID == "anthropic" {
 		return true
 	}
+	switch strings.ToLower(strings.TrimSpace(cfg.ProviderAPI)) {
+	case "anthropic_messages", "anthropic":
+		return true
+	}
 	return strings.Contains(strings.ToLower(cfg.BaseURL), "anthropic")
 }
 

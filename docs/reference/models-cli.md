@@ -38,7 +38,8 @@ Flags:
 --role local|server|client
 --model-source local-llama|local-mlx|manual|cloud
 --model <id>            # provider/model form sets --provider too
---base-url <url>        # base url for a manual openai-compatible endpoint
+--base-url <url>        # base url for a manual endpoint
+--api openai|anthropic  # manual endpoint transport (default openai)
 --provider <id>
 --exposure loopback|lan
 --service --service-scope user|system
@@ -64,6 +65,19 @@ meept setup --non-interactive --yes \
   --model-source manual --base-url http://127.0.0.1:8080/v1 \
   --model manual/example-model
 ```
+
+Manual endpoints default to the OpenAI-compatible transport (`api: "openai"`).
+Pass `--api anthropic` for an Anthropic Messages-compatible endpoint; it
+writes provider `api: "anthropic_messages"`:
+
+```bash
+meept setup --non-interactive --yes \
+  --model-source manual --base-url https://api.anthropic.com \
+  --model manual/claude-sonnet-4-6 --api anthropic \
+  --provider-env ANTHROPIC_API_KEY
+```
+
+`--api` is rejected with a non-manual model source.
 
 Sections re-run idempotently: already-applied steps show `noop`. `--json`
 prints one envelope `{ok, stage, steps[], verify, state}` with secrets
@@ -134,6 +148,12 @@ Example configuration:
 `models.json5` keeps `${VAR}` references and may leave `apiKey` empty when
 the credential store holds the key. Config edits go through
 `internal/configwrite`, which preserves comments and `${VAR}` text.
+
+The provider `api` value drives chat client selection: `api: "anthropic_messages"`
+(or `"anthropic"`) selects the Anthropic Messages client even when the
+provider id and baseURL are not anthropic-shaped. Previously only the
+provider-id and baseURL heuristics selected it; those remain for older
+configs without `api`.
 
 ## Provider Support
 
