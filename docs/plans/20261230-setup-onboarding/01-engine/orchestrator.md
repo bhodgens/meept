@@ -95,7 +95,7 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-engine-tests | PENDING | 0 | |
+| 00T-engine-tests | TESTS_VALIDATED | 0 | committed 27e6d4775; suites tag-gated `e2e && setup_pending` until impl leaves lift the tag |
 | 01-prerequisites | PENDING | 0 | |
 | 02-engine-core | PENDING | 0 | |
 | 03-provision-verify | PENDING | 0 | |

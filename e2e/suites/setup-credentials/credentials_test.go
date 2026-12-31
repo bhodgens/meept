@@ -1,4 +1,4 @@
-//go:build e2e && setup_pending
+//go:build e2e
 
 // Package setupcredentials covers the C3 credential resolution order and the
 // #574 pin: credential store entry > process env var > $MEEPT_HOME/env

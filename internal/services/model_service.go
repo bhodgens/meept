@@ -2,13 +2,12 @@ package services
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
+	"github.com/bhodgens/meept/internal/configwrite"
 	"github.com/bhodgens/meept/internal/llm"
+	"github.com/tailscale/hujson"
 )
 
 // ModelInfo contains information about a configured model.
@@ -185,9 +184,10 @@ func (s *ModelService) SetDefault(ctx context.Context, provider, model string) e
 		return wrapError("model", "SetDefault", ErrNotFound)
 	}
 
-	cfg.Model = provider + "/" + model
-
-	return s.writeConfig(cfg)
+	ref := provider + "/" + model
+	return s.editConfig(func(v *hujson.Value) error {
+		return patchModelRef(v, ref)
+	})
 }
 
 // Remove removes a model from the configuration.
@@ -203,18 +203,34 @@ func (s *ModelService) Remove(ctx context.Context, provider, model string) error
 	}
 
 	// Check if this is the default model
-	if cfg.Model == provider+"/"+model {
-		cfg.Model = ""
-	}
+	wasDefault := cfg.Model == provider+"/"+model
 
 	delete(providerCfg.Models, model)
 
 	// Remove provider if no models left
-	if len(providerCfg.Models) == 0 {
-		delete(cfg.Providers, provider)
-	}
+	providerEmpty := len(providerCfg.Models) == 0
 
-	return s.writeConfig(cfg)
+	providerPtr := "/providers/" + escapeJSONPointer(provider)
+	modelPtr := providerPtr + "/models/" + escapeJSONPointer(model)
+
+	return s.editConfig(func(v *hujson.Value) error {
+		if v.Find(modelPtr) != nil {
+			if err := v.Patch([]byte(removePatch(modelPtr))); err != nil {
+				return err
+			}
+		}
+		if providerEmpty && v.Find(providerPtr) != nil {
+			if modelObj, ok := objectMembers(v.Find(providerPtr + "/models")); !ok || modelObj == 0 {
+				if err := v.Patch([]byte(removePatch(providerPtr))); err != nil {
+					return err
+				}
+			}
+		}
+		if wasDefault && v.Find("/model") != nil {
+			return replaceStringPatch(v, "/model", "")
+		}
+		return nil
+	})
 }
 
 // GetCredential returns the API key for a provider (masked).
@@ -259,27 +275,56 @@ func (s *ModelService) DeleteCredential(ctx context.Context, providerID string) 
 	return nil
 }
 
-// writeConfig writes the configuration to disk.
-// It writes to the user config path (~/.meept/models.json5).
-func (s *ModelService) writeConfig(cfg *llm.ProvidersConfig) error {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return wrapError("model", "writeConfig", fmt.Errorf("failed to get home directory: %w", err))
+// configFilePath returns the user models config path: the service's own
+// configPath when set, else $MEEPT_HOME/models.json5.
+func (s *ModelService) configFilePath() string {
+	if s.configPath != "" {
+		return s.configPath
 	}
+	return configwrite.Path("models.json5")
+}
 
-	configDir := filepath.Join(homeDir, ".meept")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		return wrapError("model", "writeConfig", fmt.Errorf("failed to create config directory: %w", err))
-	}
-
-	configPath := filepath.Join(configDir, "models.json5")
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return wrapError("model", "writeConfig", fmt.Errorf("failed to marshal config: %w", err))
-	}
-
-	if err := os.WriteFile(configPath, data, 0o644); err != nil {
-		return wrapError("model", "writeConfig", fmt.Errorf("failed to write config: %w", err))
+// editConfig applies fn to the raw user config document via configwrite.Edit.
+// The raw file is never expanded or re-marshaled from a loaded struct, so
+// comments and ${VAR} references survive (#573).
+func (s *ModelService) editConfig(fn func(*hujson.Value) error) error {
+	if err := configwrite.Edit(s.configFilePath(), fn); err != nil {
+		return wrapError("model", "editConfig", err)
 	}
 	return nil
+}
+
+// escapeJSONPointer escapes a JSON pointer token (RFC 6901).
+func escapeJSONPointer(token string) string {
+	token = strings.ReplaceAll(token, "~", "~0")
+	return strings.ReplaceAll(token, "/", "~1")
+}
+
+// patchModelRef sets the top-level /model key to ref, adding it when absent.
+func patchModelRef(v *hujson.Value, ref string) error {
+	return replaceStringPatch(v, "/model", ref)
+}
+
+// replaceStringPatch adds or replaces the string at ptr with value.
+func replaceStringPatch(v *hujson.Value, ptr, value string) error {
+	patch := fmt.Sprintf(`[{"op":"add","path":%s,"value":%s}]`,
+		string(hujson.String(ptr)), string(hujson.String(value)))
+	return v.Patch([]byte(patch))
+}
+
+// removePatch builds a JSON patch removing ptr.
+func removePatch(ptr string) string {
+	return fmt.Sprintf(`[{"op":"remove","path":%s}]`, string(hujson.String(ptr)))
+}
+
+// objectMembers reports whether v is an object and how many members it has.
+func objectMembers(v *hujson.Value) (int, bool) {
+	if v == nil {
+		return 0, false
+	}
+	obj, ok := v.Value.(*hujson.Object)
+	if !ok {
+		return 0, false
+	}
+	return len(obj.Members), true
 }

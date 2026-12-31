@@ -130,6 +130,16 @@ func stageS00Prologue(c *Components, ctx context.Context, cfg *config.Config, ms
 	// script is never synced (config-sync refuses it -- remote code execution
 	// at boot).
 	llm.SetEnvScriptResolver(llm.NewEnvScriptResolver())
+	// Credential-store overlay (design C3, issue #574): a key stored in
+	// $MEEPT_HOME/credentials.json wins over process env and the env script
+	// when providers are loaded. A missing or unreadable store is not fatal:
+	// warn and keep the env-only resolution.
+	if credStore, err := llm.NewCredentialStore(config.MeeptHome()); err != nil {
+		logger.Warn("failed to open credential store; provider keys fall back to env",
+			"error", err)
+	} else {
+		llm.SetCredentialStore(credStore)
+	}
 	// Same seam for the CONFIG package's expander (internal/config
 	// cannot import internal/llm — cycle via tools/mcp): without this,
 	// models.json5 apiKey references expanded via plain os.LookupEnv only

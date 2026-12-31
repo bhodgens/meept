@@ -1,4 +1,4 @@
-//go:build e2e && setup_pending
+//go:build e2e
 
 // Package setupconfigwriter covers the C2 config-writer contract and the #573
 // pin: model config edits preserve comments and ${VAR} references, never
