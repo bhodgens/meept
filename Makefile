@@ -1947,6 +1947,20 @@ test-flutter-features:
 flutter-analyze:
 	cd $(FLUTTER_UI_DIR) && flutter analyze --no-pub
 
+# Dart deadcode gate: fails on a public widget/class that nothing outside its
+# declaring file can name while nothing in the tree imports that file - the
+# branches_panel/changes_panel/memory_review_panel shape (three panels went
+# fully unreferenced and nothing failed: the deadcode gate was Go-only and
+# `dart analyze` does not report an unused public class). Source scan only, no
+# build, ~3s. Reviewed exemptions: ui/flutter_ui/test/qa/dart_deadcode_allowlist.txt
+# (`Symbol  # reason`; a reasonless or stale line fails). Wired into
+# .githooks/pre-commit-dart-deadcode (pre-commit entry 24) and the CI e2e-gui
+# job. Runs with --no-pub like flutter-analyze, so it relies on the package
+# config CI has already resolved by the time it runs.
+.PHONY: flutter-deadcode
+flutter-deadcode:
+	cd $(FLUTTER_UI_DIR) && flutter test --no-pub test/qa/dart_deadcode_test.dart
+
 # Golden fixture regeneration (investigate-then-regenerate; docs/plans/
 # 20261031-trajectory-golden-ci). The helper runs the owning
 # trajectory-golden suite FIRST and refuses to overwrite the fixture when
