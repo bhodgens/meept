@@ -45,8 +45,7 @@ func rollUnits(byCollection map[string][]string) [][]string {
 		return nil
 	}
 	parent := make(map[string]string, len(byCollection))
-	var find func(string) string
-	find = func(x string) string {
+	find := func(x string) string {
 		for parent[x] != x {
 			parent[x] = parent[parent[x]]
 			x = parent[x]
