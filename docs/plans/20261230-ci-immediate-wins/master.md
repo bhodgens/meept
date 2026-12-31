@@ -739,4 +739,19 @@ Dependency spine: #556/#557/#558 (Phase 0 gates, parallel) ->
   >= 5s; source field updated; one now-absent key e2e/suites/session-fork
   dropped after the rebase). Predicted shard weights with the new file:
   e2e/6 = 661-662s per shard, unit/4 = 490s, race/3 = 277.5s.
-- Second PR run (post-rebase) results recorded in the epic #555 comment.
+- Second PR run (52885291012, rebased branch d0c9b2985): wall 815s (13m35s; was
+  ~2001s). e2e shards 511-579s (spread 68s), go-test 308-387s, race 330-460s;
+  queue waits up to 263s (shard 5) and 179s (shard 1) - see #570. CI conclusion
+  FAILURE on two classes, neither caused by this tree's diff:
+  1. `Go static analysis` -> gosec G201/G202: 5 pre-existing findings in
+     internal/session (thaw.go x4, store_sqlite.go x1). The gofmt gate used to
+     fail before gosec ran, so greening gofmt unmasked this debt (#568).
+  2. E2E flake cluster: TestSequentialCompoundRidesQuickPlanContract (plan-lifecycle),
+     TestDeterministicRepeat (tui-flows), TestOmniDualParity (voice-omni),
+     TestKill9ResumeAfterFirstRoundClose (turn-journal) (#569). TestDeterministicRepeat
+     also failed on main run 52227121026.
+- Discovered issues filed: #568 (gosec debt unmasked), #569 (e2e flake cluster),
+  #570 (20-job concurrency cap: 21 CI + 6 code-quality jobs -> shard queue waits;
+  job-consolidation design proposed), #571 (unpinned @latest linters drift the gate).
+- PR #567 stays open pending owner ruling on #568/#570/#571 scope; all local
+  gates (U1-U5, S1-S12, fmt-check, utf8 audit) are green on branch tip.
