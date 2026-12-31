@@ -995,9 +995,13 @@ void main() {
       await _endTest(tester);
     });
 
-    testWidgets('the review panel opens from the tools hub with claims', (
-      tester,
-    ) async {
+    testWidgets('memory review is RETIRED from the tools hub (the queue lives '
+        'in overwatch attention)', (tester) async {
+      // 2026-12-30 (duplicate-surface retirement): the review queue is the
+      // overwatch attention surface (attention_pane.dart, covered by
+      // test/e2e/overwatch_attention_test.dart). The directory keeps no row
+      // and the hub mounts no review panel; `/tools/memory-review` is a
+      // redirect (pinned in test/e2e/surface_tools_e2e_test.dart).
       stub.claims = [
         {
           'id': 'c-1',
@@ -1013,55 +1017,13 @@ void main() {
         child: const ToolsHub(initialToolId: 'memory'),
       );
 
-      // The hub starts on `memory`; its filter row is the entry point.
-      await _waitFor(tester, () => _presentKey('tool-row-memory-review'));
-      await tester.tap(find.byKey(const ValueKey('tool-row-memory-review')));
-      await tester.pump();
-
-      await _waitFor(
-        tester,
-        () => _presentKey('review-claim-c-1'),
-        reason: 'review claim never rendered from memory.reviewQueue',
-      );
-      // The hub title follows the selection (memory review is open): the
-      // panel header names the tool and its purpose.
+      await _waitFor(tester, () => _presentKey('tool-row-memory'));
+      expect(_presentKey('tool-row-memory-review'), isFalse);
       expect(
-        tester.widget<Text>(find.byKey(const ValueKey('tools-hub-title'))).data,
-        'memory review',
+        stub.busCalls.any((c) => c['method'] == 'memory.reviewQueue'),
+        isFalse,
+        reason: 'nothing in the hub may call the retired review queue',
       );
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('tools-hub-description')))
-            .data,
-        'review queued memory claims with apply or reject',
-      );
-      expect(find.text('user prefers go tests first'), findsOneWidget);
-      expect(find.text('confidence: 0.90'), findsOneWidget);
-      // The verdict went through the ONE bus/call bridge.
-      final reviewCall = stub.busCalls.firstWhere(
-        (c) => c['method'] == 'memory.reviewQueue',
-      );
-      expect((reviewCall['params'] as Map)['limit'], 50);
-      expect(find.text('no pending claims'), findsNothing);
-      expect(find.textContaining('unavailable'), findsNothing);
-
-      await _endTest(tester);
-    });
-
-    testWidgets('the review panel with no claims says so', (tester) async {
-      stub.claims = const [];
-      await _pumpSurface(
-        tester,
-        stub: stub,
-        child: const ToolsHub(initialToolId: 'memory-review'),
-      );
-      await _waitFor(
-        tester,
-        () => _present('no pending claims'),
-        reason: 'empty review state never rendered',
-      );
-      expect(find.text('no pending claims'), findsOneWidget);
-      expect(find.textContaining('unavailable'), findsNothing);
 
       await _endTest(tester);
     });
@@ -1124,10 +1086,6 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('tool-row-skills')), findsNothing);
       expect(find.byKey(const ValueKey('tool-row-memory')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('tool-row-memory-review')),
-        findsOneWidget,
-      );
       expect(find.byKey(const ValueKey('tool-row-prompts')), findsNothing);
 
       await _endTest(tester);

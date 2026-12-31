@@ -119,6 +119,7 @@ class GuiShell extends ConsumerStatefulWidget {
     this.settingsActive = false,
     this.showColumn = true,
     this.breadcrumbLabel,
+    this.initialDrawerTab,
   });
 
   /// Section this shell instance is showing.
@@ -157,6 +158,10 @@ class GuiShell extends ConsumerStatefulWidget {
   /// Optional top-bar breadcrumb label for shell-embedded routes that do not
   /// map to a [GuiSection] (tools hub, activity, intake, kanban).
   final String? breadcrumbLabel;
+
+  /// Drawer tab to select when this shell mounts from a redirect
+  /// (`/?drawer=<tab>`, see router.dart). Null keeps the remembered tab.
+  final ContextTab? initialDrawerTab;
 
   @override
   ConsumerState<GuiShell> createState() => _GuiShellState();
@@ -225,6 +230,29 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     // Nothing is fetched at mount: the daemon is not necessarily reachable
     // yet, and the connection listener in build() is the single refresh
     // trigger (the same posture the top-tab shell had).
+
+    // `/tools/branches` and `/tools/changes` redirect here with
+    // `?drawer=<tab>` (router.dart kDrawerRedirectPath). Apply the requested
+    // tab AFTER the first frame so the write never marks this widget dirty
+    // during its own build — the same shape as `/sessions` forcing the
+    // session column open.
+    _applyInitialDrawerTab();
+  }
+
+  /// Open the drawer on [GuiShell.initialDrawerTab] when a redirect asked for
+  /// it. A null tab is a no-op: normal navigation keeps the remembered tab.
+  void _applyInitialDrawerTab() {
+    final tab = widget.initialDrawerTab;
+    if (tab == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(guiDrawerTabProvider) == tab &&
+          ref.read(guiDrawerOpenProvider)) {
+        return;
+      }
+      ref.read(guiDrawerTabProvider.notifier).state = tab;
+      ref.read(guiDrawerOpenProvider.notifier).state = true;
+    });
   }
 
   @override

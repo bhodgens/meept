@@ -10,6 +10,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:meept_ui/core/router.dart' show buildRouter;
 import 'package:meept_ui/features/home/tools_dropdown.dart';
 import 'package:meept_ui/features/home/widgets/palette_dialog.dart';
 
@@ -120,11 +122,23 @@ void main() {
     },
   );
 
-  test('every palette page route target is registered in toolRoutePaths '
+  test('every palette page route target is registered in the router '
       '(OPEN FQ-5)', () {
+    // AMENDED 2026-12-30 (duplicate-surface retirement): a palette page row may
+    // now target a non-tool home - `memory review` opens the overwatch
+    // attention queue - so the pin is "the target is a REGISTERED route", not
+    // "the target is a tools-directory route". A target that only exists in a
+    // paragraph of prose still fails here.
+    final router = buildRouter(initialLocation: '/');
+    addTearDown(router.dispose);
+    final paths = router.configuration.routes
+        .whereType<GoRoute>()
+        .map((route) => route.path)
+        .toSet();
     final missing = <String>[];
     for (final entry in palettePageRoutes.entries) {
-      if (!toolRoutePaths.values.contains(entry.value)) {
+      if (!paths.contains(entry.value) &&
+          !toolRoutePaths.values.contains(entry.value)) {
         missing.add('${entry.key} -> ${entry.value}');
       }
     }
@@ -132,7 +146,7 @@ void main() {
       missing,
       isEmpty,
       reason:
-          'OPEN FQ-5: palette page routes missing from toolRoutePaths: '
+          'OPEN FQ-5: palette page routes missing from the router: '
           '${missing.join(', ')}',
     );
   });

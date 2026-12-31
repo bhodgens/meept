@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart' show CancelToken;
-import 'package:go_router/go_router.dart';
 
 import '../../../features/changes/changes_models.dart' show PendingChange;
 import '../../../models/api_models.dart' show Plan, PlanPhase, Task;
@@ -12,7 +11,6 @@ import '../../overwatch/overwatch_provider.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
 import '../../../widgets/loading.dart' show LoadingNote;
-import '../tools_dropdown.dart' show openToolFromMenu;
 import 'drawer_branches_tab.dart' show DrawerBranchesTabBody;
 import 'drawer_session_tab.dart' show DrawerSessionTabBody;
 import 'drawer_trace_tab.dart' show DrawerTraceTabBody;
@@ -578,8 +576,9 @@ class _ChangesBody extends ConsumerStatefulWidget {
 ///
 /// The drawer is 340px wide and its body is one scrolling column, so an
 /// unbounded row list would push the diff pane out of the viewport. The cap
-/// keeps master and detail visible together; the changes tool panel (reached
-/// from the bulk row) stays the unbounded list.
+/// keeps master and detail visible together; since the 2026-12-30 retirement
+/// of `/tools/changes` this body is the ONLY changes review list, so the
+/// `+n more` line names the remainder instead of pointing at a panel.
 const int _kDrawerMaxChangeRows = 8;
 
 /// One reviewable file: the feed card (decision envelopes) joined with the
@@ -1018,12 +1017,11 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
           color: CyberpunkColors.active.secondary,
           onTap: () => unawaited(_acceptAll(rows)),
         ),
-        _BulkAction(
-          key: const ValueKey('changes-bulk-review'),
-          label: 'open changes panel',
-          color: CyberpunkColors.active.textMuted,
-          onTap: _openPanel,
-        ),
+        // 2026-12-30 (duplicate-surface retirement): the `open changes panel`
+        // escape hatch is gone with `/tools/changes`. That panel duplicated
+        // this body's review surface, and the route now redirects straight
+        // back here, so a second button that lands on the tab you are already
+        // on would be a self-loop.
       ],
     );
   }
@@ -1291,13 +1289,6 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     _reportBulk(applied: applied, total: eligible, failure: failure);
   }
 
-  /// Open the changes tool panel — the unbounded list plus the journal/revert
-  /// actions the drawer deliberately does not duplicate.
-  void _openPanel() {
-    if (GoRouter.maybeOf(context) == null) return;
-    unawaited(openToolFromMenu(context, ref, 'changes'));
-  }
-
   void _invalidateCounts() {
     // The counts derive from the registry, not the feed: drop the cached
     // entries so the footer chip and status bar re-read them.
@@ -1490,8 +1481,8 @@ class _ChangeRowTile extends StatelessWidget {
   }
 }
 
-/// `accept all | open changes panel` — the same compact shape the card pane's
-/// bulk buttons use.
+/// One bulk action pill (the drawer's `accept all`), the same compact shape
+/// the card pane's bulk buttons use.
 class _BulkAction extends StatelessWidget {
   const _BulkAction({
     super.key,

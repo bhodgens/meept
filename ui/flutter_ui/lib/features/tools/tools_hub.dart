@@ -10,14 +10,11 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/tool_panel_shell.dart';
 import '../calendar/calendar_panel.dart';
-import '../changes/changes_panel.dart';
 import '../home/surface_kit.dart';
 import '../home/tools_dropdown.dart';
 import '../kanban/kanban_tab.dart';
 import '../memory/memory_panel.dart';
-import '../memory/memory_review_panel.dart';
 import '../metrics/metrics_panel.dart';
-import '../projects/branches_panel.dart';
 import '../prompts/prompt_panel.dart';
 import '../reflection/reflection_panel.dart';
 import '../search/search_panel.dart';
@@ -30,12 +27,17 @@ import 'tools_availability.dart';
 ///
 /// Mirrors the route builders in `core/router.dart` so the tools hub mounts
 /// exactly the panel a direct `/tools/<name>` route would render.
+///
+/// 2026-12-30: `branches`, `changes` and `memory-review` are deliberately
+/// absent. Their panels duplicated the sessions drawer's branches tab, the
+/// drawer's changes review body and the overwatch attention queue, so the
+/// directory no longer mounts them; the legacy `/tools/*` routes redirect to
+/// those surfaces (core/router.dart). The panel files and their own tests
+/// stay in the tree.
 Widget toolPanelFor(String toolId) {
   switch (toolId) {
     case 'memory':
       return const MemoryPanel();
-    case 'memory-review':
-      return const MemoryReviewPanel();
     case 'search':
       return const SearchPanel(initialScope: SearchScope.all);
     case 'reflection':
@@ -44,10 +46,6 @@ Widget toolPanelFor(String toolId) {
       return const PromptPanel();
     case 'calendar':
       return const CalendarPanel();
-    case 'changes':
-      return const ChangesPanel();
-    case 'branches':
-      return const BranchesPanel();
     case 'skills':
       return const SkillPanel();
     case 'metrics':

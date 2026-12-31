@@ -15,6 +15,11 @@ import '../../providers/tool_exit_guard.dart';
 /// `users` were duplicated by hand and drifted). Only `settings` (rail-only,
 /// deliberately not a directory entry) is added here; kanban is a distinct
 /// `/kanban` route carried by its directory entry and [routeOnlyTools].
+///
+/// 2026-12-30: the retired directory ids (`branches`, `changes`,
+/// `memory-review`) are deliberately ABSENT — nothing mounts those panels any
+/// more, so they are not tool routes. Their legacy `/tools/*` paths are
+/// redirects in `core/router.dart`, resolved by the router, not by this map.
 final Map<String, String> toolRoutePaths = {
   for (final entry in kToolEntries) entry.id: entry.route,
   'settings': '/settings',
@@ -112,6 +117,16 @@ const List<String> kToolCategoryOrder = [
 /// authoring / dev / connect / observe); it replaced the old recall/work/
 /// observe/board `group` so the directory has ONE grouping rather than a
 /// second list the surface had to keep in sync.
+///
+/// AMENDED 2026-12-30 (duplicate-surface retirement): `branches`, `changes`
+/// and `memory-review` left the directory. Each duplicated a surface that now
+/// lives in a better place — the sessions drawer's branches tab, the drawer's
+/// changes review body, and the overwatch attention queue — so keeping a
+/// second copy in the tool list was three dead duplicates. The directory is
+/// 10 entries. `toolRoutePaths` (derived below) therefore no longer carries
+/// those ids; their `/tools/*` routes stay registered in `core/router.dart`
+/// as redirects to the new homes so the palette, deep links, e2e maps and
+/// docs that still name them keep resolving.
 const List<ToolEntry> kToolEntries = [
   ToolEntry(
     id: 'memory',
@@ -121,16 +136,9 @@ const List<ToolEntry> kToolEntries = [
     icon: Icons.memory,
     route: '/tools/memory',
   ),
-  // Issue #355 (QA-33): memory review is a directory tool as well as a
-  // palette row and registered route.
-  ToolEntry(
-    id: 'memory-review',
-    label: 'memory review',
-    description: 'review queued memory claims with apply or reject',
-    category: 'lookup',
-    icon: Icons.fact_check_outlined,
-    route: '/tools/memory-review',
-  ),
+  // Issue #355 (QA-33) added `memory review` here; 2026-12-30 RETIRED it: the
+  // queue is the overwatch attention surface (`/overwatch`, attention_pane),
+  // and `/tools/memory-review` is now a redirect there (core/router.dart).
   ToolEntry(
     id: 'search',
     label: 'search',
@@ -164,22 +172,11 @@ const List<ToolEntry> kToolEntries = [
     icon: Icons.calendar_today,
     route: '/tools/calendar',
   ),
-  ToolEntry(
-    id: 'changes',
-    label: 'changes',
-    description: 'pending changes and change journal',
-    category: 'observe',
-    icon: Icons.compare_arrows,
-    route: '/tools/changes',
-  ),
-  ToolEntry(
-    id: 'branches',
-    label: 'branches',
-    description: 'project branches and checkout',
-    category: 'dev',
-    icon: Icons.account_tree,
-    route: '/tools/branches',
-  ),
+  // `changes` and `branches` were directory entries until 2026-12-30. Both are
+  // now the sessions drawer's own tabs (`ContextTab.changes` /
+  // `ContextTab.branches`), so the directory keeps only the panels with no
+  // better home. `/tools/changes` and `/tools/branches` redirect to the drawer
+  // tab (core/router.dart).
   ToolEntry(
     id: 'skills',
     label: 'skills',

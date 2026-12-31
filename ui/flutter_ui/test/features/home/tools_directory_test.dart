@@ -19,6 +19,14 @@
 // replaced it with live-map completeness assertions over kToolEntries /
 // toolRoutePaths / toolPanelFor, plus the palette-target resolver test and the
 // gui_inventory.json tools:directory cross-check (issue #504 / FQ-11).
+//
+// AMENDED 2026-12-30 (duplicate-surface retirement): branches, changes and
+// memory-review leave the directory (13 -> 10). Each duplicated a surface that
+// lives in a better place - the sessions drawer's branches tab, the drawer's
+// changes review body and the overwatch attention queue - so the directory no
+// longer lists them. Their `/tools/*` routes stay registered as redirects
+// (core/router.dart, pinned in test/e2e/surface_tools_e2e_test.dart), and the
+// panel files plus their own tests stay in the tree.
 
 import 'dart:convert';
 import 'dart:io';
@@ -34,13 +42,10 @@ import 'package:meept_ui/widgets/command_palette.dart' show CommandPalette;
 
 const List<String> _expectedIds = [
   'memory',
-  'memory-review',
   'search',
   'reflection',
   'prompts',
   'calendar',
-  'changes',
-  'branches',
   'skills',
   'metrics',
   'voice',
@@ -49,11 +54,11 @@ const List<String> _expectedIds = [
 ];
 
 const Map<String, List<String>> _expectedCategories = {
-  'lookup': ['memory', 'memory-review', 'search', 'prompts'],
+  'lookup': ['memory', 'search', 'prompts'],
   'authoring': ['reflection', 'skills'],
-  'dev': ['branches', 'kanban'],
+  'dev': ['kanban'],
   'connect': ['calendar', 'users'],
-  'observe': ['changes', 'metrics', 'voice'],
+  'observe': ['metrics', 'voice'],
 };
 
 /// Repo root, resolved by walking up from the package CWD until the parity
@@ -73,9 +78,31 @@ Directory _repoRoot() {
 }
 
 void main() {
-  test('kToolEntries has the 13 tools in mockup display order', () {
-    expect(kToolEntries, hasLength(13));
+  test('kToolEntries has the 10 tools in mockup display order', () {
+    expect(kToolEntries, hasLength(10));
     expect(kToolEntries.map((e) => e.id).toList(), orderedEquals(_expectedIds));
+  });
+
+  test('the retired duplicate ids never come back to the directory', () {
+    // 2026-12-30: branches/changes/memory-review duplicate the drawer tabs and
+    // the overwatch attention queue. A re-added entry is a dead duplicate.
+    for (final id in const ['branches', 'changes', 'memory-review']) {
+      expect(
+        kToolEntries.map((e) => e.id),
+        isNot(contains(id)),
+        reason: '$id is retired from the tools directory',
+      );
+      expect(
+        toolRoutePaths,
+        isNot(contains(id)),
+        reason: '$id resolves by redirect in core/router.dart, not here',
+      );
+      expect(
+        toolPanelFor(id),
+        isA<ToolUnavailablePanel>(),
+        reason: '$id has no directory panel any more',
+      );
+    }
   });
 
   test('kToolEntries categories match the mockup lookup/authoring/dev/'
@@ -119,9 +146,9 @@ void main() {
     expect(kToolEntries.map((e) => e.route), isNot(contains('/settings')));
   });
 
-  test('search, branches and skills are in the directory', () {
+  test('search and skills are in the directory', () {
     final ids = kToolEntries.map((e) => e.id).toSet();
-    expect(ids, containsAll(<String>['search', 'branches', 'skills']));
+    expect(ids, containsAll(<String>['search', 'skills']));
   });
 
   test(
@@ -185,18 +212,23 @@ void main() {
     // FQ-5 missing test: iterate palettePageRoutes targets plus every
     // defaultItems tool route (top-level views like /activity and /intake
     // are not tools; kanban is a route-only tool and must resolve too).
+    //
+    // 2026-12-30 (duplicate-surface retirement): a palette row may now target
+    // a non-tool home - `memory review` points at the overwatch attention
+    // queue - so only `/tools/*` and `/kanban` targets belong in this
+    // resolver test. The overwatch target is pinned by
+    // test/qa/fix_routes_palette_test.dart instead.
     final targets = <String>{
-      ...palettePageRoutes.values,
+      ...palettePageRoutes.values.where(
+        (path) => path.startsWith('/tools/') || path == '/kanban',
+      ),
       for (final item in CommandPalette.defaultItems)
         if (item.route != null &&
             (item.route!.startsWith('/tools/') || item.route == '/kanban'))
           item.route!,
     };
     expect(targets, isNotEmpty);
-    expect(
-      targets,
-      containsAll(<String>['/tools/memory-review', '/tools/users']),
-    );
+    expect(targets, containsAll(<String>['/tools/users']));
     for (final path in targets) {
       final ids = toolRoutePaths.entries
           .where((e) => e.value == path)

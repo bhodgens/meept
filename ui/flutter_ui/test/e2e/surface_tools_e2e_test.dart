@@ -36,10 +36,17 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
+import 'package:meept_ui/core/router.dart' show buildRouter;
+import 'package:meept_ui/features/home/tools_dropdown.dart' show kToolEntries;
 import 'package:meept_ui/features/kanban/kanban_provider.dart'
     show kanbanSidecarDioProvider;
 import 'package:meept_ui/features/memory/memory_panel.dart';
+import 'package:meept_ui/features/overwatch/attention_pane.dart'
+    show AttentionPane;
+import 'package:meept_ui/features/overwatch/overwatch_provider.dart'
+    show selectedProjectProvider;
 import 'package:meept_ui/features/prompts/prompt_panel.dart';
 import 'package:meept_ui/features/tools/tools_hub.dart';
 import 'package:meept_ui/providers/providers.dart';
@@ -299,7 +306,10 @@ void main() {
       );
 
       // Topbar: eyebrow, title, honest counts (nothing is wrong in this
-      // daemon, so every tool is ready — 13 of them).
+      // daemon, so every tool is ready). 10, not 13: the 2026-12-30
+      // duplicate-surface retirement removed branches, changes and
+      // memory-review from the directory (their surfaces are the sessions
+      // drawer's branches/changes tabs and the overwatch attention queue).
       expect(
         tester
             .widget<Text>(find.byKey(const ValueKey('surface-topbar-eyebrow')))
@@ -312,7 +322,7 @@ void main() {
             .data,
         'tools',
       );
-      expect(pillValue(tester, 'ready'), '13');
+      expect(pillValue(tester, 'ready'), '10');
       expect(pillValue(tester, 'needs-config'), '0');
       expect(pillValue(tester, 'off'), '0');
 
@@ -337,7 +347,7 @@ void main() {
               find.byKey(const ValueKey('tools-category-count-all')),
             )
             .data,
-        '13',
+        '10',
       );
       expect(
         tester
@@ -354,6 +364,16 @@ void main() {
       expect(presentKey('tool-row-memory'), isTrue);
       expect(find.byType(MemoryPanel), findsOneWidget);
 
+      // 2026-12-30 duplicate-surface retirement: the three ids that used to
+      // duplicate the drawer / overwatch surfaces have no directory row.
+      for (final retired in const ['branches', 'changes', 'memory-review']) {
+        expect(
+          presentKey('tool-row-$retired'),
+          isFalse,
+          reason: '$retired is retired from the directory',
+        );
+      }
+
       // Every row carries the state WORD beside its dot (never colour alone).
       expect(rowState(tester, 'memory'), 'ready');
       expect(rowState(tester, 'calendar'), 'ready');
@@ -364,18 +384,19 @@ void main() {
       await pumpTools(tester, stub: stub, child: const ToolsHub());
       await waitForOutcome(
         tester,
-        () => presentKey('tool-row-state-branches'),
+        () => presentKey('tool-row-state-calendar'),
         describe: 'the tool rows',
       );
 
-      // 'checkout' appears only in branches' purpose ("project branches and
-      // checkout") — not in any name or id.
+      // 'agenda' appears only in calendar's purpose ("agenda and create
+      // event") — not in any name or id. (The old probe used branches'
+      // 'checkout' purpose; branches left the directory 2026-12-30.)
       await tester.enterText(
         find.byKey(const ValueKey('surface-filter-search')),
-        'checkout',
+        'agenda',
       );
       await tester.pump();
-      expect(presentKey('tool-row-branches'), isTrue);
+      expect(presentKey('tool-row-calendar'), isTrue);
       expect(presentKey('tool-row-memory'), isFalse);
       expect(presentKey('tool-row-prompts'), isFalse);
       expect(presentKey('surface-empty'), isFalse);
@@ -387,7 +408,7 @@ void main() {
       );
       await tester.pump();
       expect(presentKey('tool-row-prompts'), isTrue);
-      expect(presentKey('tool-row-branches'), isFalse);
+      expect(presentKey('tool-row-calendar'), isFalse);
     });
 
     testWidgets('the category filter narrows the rows and restores them', (
@@ -545,9 +566,10 @@ void main() {
         describe: 'the three availability signals',
       );
 
-      // The counts follow the observed signals: 13 tools, 2 needing config
-      // (calendar, kanban), 1 off (users), 10 ready.
-      expect(pillValue(tester, 'ready'), '10');
+      // The counts follow the observed signals: 10 tools (3 duplicates left
+      // the directory 2026-12-30), 2 needing config (calendar, kanban), 1 off
+      // (users), 7 ready.
+      expect(pillValue(tester, 'ready'), '7');
       expect(pillValue(tester, 'needs-config'), '2');
       expect(pillValue(tester, 'off'), '1');
 
@@ -619,7 +641,7 @@ void main() {
         'ready',
         reason: 'a 500 is not a config signal — inventing one would lie',
       );
-      expect(pillValue(tester, 'ready'), '13');
+      expect(pillValue(tester, 'ready'), '10');
       expect(pillValue(tester, 'needs-config'), '0');
     });
 
@@ -636,11 +658,119 @@ void main() {
       );
       await tester.pump();
 
-      expect(pillValue(tester, 'ready'), '13');
+      expect(pillValue(tester, 'ready'), '10');
       expect(pillValue(tester, 'needs-config'), '0');
       expect(pillValue(tester, 'off'), '0');
       expect(rowState(tester, 'users'), 'ready');
       expect(rowState(tester, 'kanban'), 'ready');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 2026-12-30 duplicate-surface retirement
+  //
+  // `branches`, `changes` and `memory-review` left the tools directory because
+  // each duplicated a surface that lives somewhere better: the sessions
+  // drawer's branches tab (ContextTab.branches), the drawer's changes review
+  // body (_ChangesBody) and the overwatch attention queue (AttentionPane).
+  // These pins are the retirement contract in BOTH directions:
+  //   * the ids must NOT come back to the directory (re-adding one is red), and
+  //   * the legacy routes must still RESOLVE — as redirects to those homes,
+  //     never a 404 (dropping a redirect is red).
+  // -------------------------------------------------------------------------
+  group('retired duplicate entries', () {
+    test('the three retired ids are absent from the directory registry', () {
+      const retired = ['branches', 'changes', 'memory-review'];
+      expect(kToolEntries.map((e) => e.id), isNot(contains(anyOf(retired))));
+      expect(
+        kToolEntries,
+        hasLength(10),
+        reason: '13 entries minus the 3 retired duplicates',
+      );
+    });
+
+    /// Pump the real router at [location] against [stub] and return it.
+    Future<GoRouter> pumpRoute(
+      WidgetTester tester,
+      String location,
+      ToolsStub stub, {
+      List<Override> overrides = const [],
+    }) async {
+      tester.view.physicalSize = const Size(1600, 1100);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final container = ProviderContainer(
+        overrides: [
+          sdkClientProvider.overrideWith(
+            (ref) => SdkApiClient(
+              host: '127.0.0.1',
+              port: stub.port,
+              scheme: 'http',
+            ),
+          ),
+          kanbanSidecarDioProvider.overrideWithValue(
+            Dio(BaseOptions(baseUrl: 'http://127.0.0.1:${stub.port}')),
+          ),
+          ...overrides,
+        ],
+      );
+      final router = buildRouter(initialLocation: location);
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        router.dispose();
+        container.dispose();
+        await tester.pump();
+        await tester.pump(const Duration(minutes: 6));
+        await tester.pump();
+      });
+      return router;
+    }
+
+    for (final home in const [
+      (route: '/tools/branches', tab: 'branches'),
+      (route: '/tools/changes', tab: 'changes'),
+    ]) {
+      testWidgets('${home.route} redirects to the sessions drawer on the '
+          '${home.tab} tab', (tester) async {
+        final router = await pumpRoute(tester, home.route, stub);
+
+        // A redirect, not a second copy of the page and not a 404.
+        expect(router.state.uri.path, '/');
+        expect(router.state.uri.queryParameters['drawer'], home.tab);
+        expect(find.text('404'), findsNothing);
+        // The drawer is the surface: its tab and the requested body render.
+        expect(presentKey('drawer-tab-${home.tab}'), isTrue);
+        expect(presentKey('drawer-body-${home.tab}'), isTrue);
+      });
+    }
+
+    testWidgets('/tools/memory-review redirects to the overwatch attention '
+        'queue', (tester) async {
+      // The attention queue is the overwatch tab's drill-mode right pane, so
+      // select a project: that is the state a user reaches the queue in.
+      final router = await pumpRoute(
+        tester,
+        '/tools/memory-review',
+        stub,
+        overrides: [selectedProjectProvider.overrideWith((ref) => 'proj-1')],
+      );
+
+      expect(router.state.uri.path, '/overwatch');
+      expect(find.text('404'), findsNothing);
+      expect(presentKey('overwatch-tab'), isTrue);
+      expect(find.byType(AttentionPane), findsOneWidget);
     });
   });
 }

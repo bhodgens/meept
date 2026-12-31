@@ -991,7 +991,7 @@ void main() {
       expect(router.state.uri.path, '/');
     });
 
-    testWidgets('hub lists the 13 tools across the category nav, filters, '
+    testWidgets('hub lists the 10 tools across the category nav, filters, '
         'switches panel and the back control leaves the hub', (tester) async {
       final router = await pumpReal(tester, '/');
 
