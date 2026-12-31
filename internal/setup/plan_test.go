@@ -28,9 +28,19 @@ func TestNormalizeOptionsProviderSourcePairing(t *testing.T) {
 			wantErr: `provider_id "openai" does not match model_source "local-llama"`,
 		},
 		{
-			name:    "ollama source mismatched provider rejected",
-			opts:    Options{ModelSource: ModelSourceOllama, ModelID: "llama3.2", ProviderID: "openai"},
-			wantErr: `provider_id "openai" does not match model_source "ollama"`,
+			name:    "manual source mismatched provider rejected",
+			opts:    Options{ModelSource: ModelSourceManual, ModelID: "example-model", BaseURL: "http://127.0.0.1:8080/v1", ProviderID: "openai"},
+			wantErr: `provider_id "openai" does not match model_source "manual"`,
+		},
+		{
+			name:    "manual source requires base_url",
+			opts:    Options{ModelSource: ModelSourceManual, ModelID: "example-model"},
+			wantErr: "base_url is required",
+		},
+		{
+			name:    "manual source rejects non-http scheme",
+			opts:    Options{ModelSource: ModelSourceManual, ModelID: "example-model", BaseURL: "ftp://example.invalid/v1"},
+			wantErr: "must use http or https scheme",
 		},
 		{
 			name:    "cloud source requires provider",

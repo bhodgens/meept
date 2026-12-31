@@ -39,11 +39,13 @@ The wizard configures everything and ends with a live one-token model probe:
 1. **role** — `local` (single machine), `server` (daemon as a user service),
    or `client` (connect to another instance).
 2. **model source** — local llama.cpp (recommended: `lfm-8b-gguf`, about
-   5.2 gb), local MLX on Apple Silicon (about 4.5 gb), Ollama, or a cloud
-   provider. The wizard can install the pinned llama.cpp runtime and pull the
-   weights after you confirm the download.
-3. **credentials** — for a cloud provider, a masked API key stored in
-   `~/.meept/credentials.json` (mode 0600). The key is never echoed.
+   5.2 gb), local MLX on Apple Silicon (about 4.5 gb), a manual
+   OpenAI-compatible endpoint (base URL + model id, optional API key), or a
+   cloud provider. The wizard can install the pinned llama.cpp runtime and
+   pull the weights after you confirm the download.
+3. **credentials** — for a cloud provider (or optionally a manual endpoint),
+   a masked API key stored in `~/.meept/credentials.json` (mode 0600). The
+   key is never echoed.
 4. **exposure** — loopback only by default; the screen also offers
    "connect to a cloud instance at hosted.meept.dev".
 5. **service** — server role only: install the daemon as a user-level service.

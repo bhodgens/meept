@@ -206,7 +206,7 @@ meept setup verify                       # doctor checks + one-token model probe
 `credentials` | `security` | `service` | `verify`.
 
 **Flags:** `--role local|server|client` `--model-source local-llama|local-mlx|
-ollama|cloud` `--model <id>` `--provider <id>` `--exposure loopback|lan`
+manual|cloud` `--model <id>` `--base-url <url>` `--provider <id>` `--exposure loopback|lan`
 `--service --service-scope user|system` `--install-runtime --pull-models`
 `--cloud-url <url>` (e.g. `https://hosted.meept.dev`) `--provider-env <VAR>`
 `--non-interactive --yes --json`.

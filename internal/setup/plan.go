@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -77,8 +78,8 @@ func (o Options) providerID() string {
 		return "local-gguf"
 	case ModelSourceLocalMLX:
 		return "local-mlx"
-	case ModelSourceOllama:
-		return "ollama"
+	case ModelSourceManual:
+		return "manual"
 	case ModelSourceCloud:
 		return ""
 	}
@@ -132,9 +133,25 @@ func normalizeOptions(opts Options) (Options, error) {
 		return out, fmt.Errorf("setup: invalid exposure %q", out.Exposure)
 	}
 	switch out.ModelSource {
-	case ModelSourceLocalLlama, ModelSourceLocalMLX, ModelSourceOllama, ModelSourceCloud:
+	case ModelSourceLocalLlama, ModelSourceLocalMLX, ModelSourceManual, ModelSourceCloud:
 	default:
 		return out, fmt.Errorf("setup: invalid model_source %q", out.ModelSource)
+	}
+	out.BaseURL = strings.TrimSpace(out.BaseURL)
+	if out.ModelSource == ModelSourceManual {
+		if out.BaseURL == "" {
+			return out, fmt.Errorf("setup: base_url is required for manual model source")
+		}
+		parsed, err := url.Parse(out.BaseURL)
+		if err != nil {
+			return out, fmt.Errorf("setup: invalid base_url %q: %v", out.BaseURL, err)
+		}
+		if parsed.Scheme != "http" && parsed.Scheme != "https" {
+			return out, fmt.Errorf("setup: base_url %q must use http or https scheme", out.BaseURL)
+		}
+		if parsed.Host == "" {
+			return out, fmt.Errorf("setup: base_url %q must include a host", out.BaseURL)
+		}
 	}
 	out.ModelID = strings.TrimSpace(out.ModelID)
 	if out.ModelID == "" {
@@ -146,7 +163,7 @@ func normalizeOptions(opts Options) (Options, error) {
 			return out, fmt.Errorf("setup: provider_id is required for cloud model source")
 		}
 	} else if out.ProviderID != "" {
-		// The provider is a property of the model source: a local/ollama
+		// The provider is a property of the model source: a local/manual
 		// source paired with an unrelated provider (for example local-llama +
 		// openai) would write the model under the wrong provider and store a
 		// credential against it. Clients derive provider_id from the source;
@@ -218,6 +235,13 @@ func BuildPlan(ctx context.Context, env Env, opts Options) (*Plan, error) {
 		configChanges = append(configChanges, Change{
 			Path: "models.json5:providers." + provider + ".models." + modelName,
 			New:  modelName,
+		})
+	}
+	if norm.ModelSource == ModelSourceManual && providerDoc.Options.BaseURL != norm.BaseURL {
+		configChanges = append(configChanges, Change{
+			Path: "models.json5:providers." + provider + ".options.baseURL",
+			Old:  providerDoc.Options.BaseURL,
+			New:  norm.BaseURL,
 		})
 	}
 	configAction := ActionNoop

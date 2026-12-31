@@ -2644,7 +2644,8 @@ locations, and every destination can be overridden.
   - A local runtime: llama.cpp (installed by `make deps-llama`) and/or
     mlx-lm (Apple Silicon, installed by `make deps-mlx`), with model weights
     (installed by `make deps-models`)
-  - [Ollama](https://ollama.ai) (local, free, no API key needed)
+  - Any OpenAI-compatible HTTP endpoint as a manual endpoint: base URL +
+    model id, optional API key
   - OpenAI, Anthropic, or any OpenAI-compatible API (requires API key)
 
 Flutter is needed for the desktop GUI paths and for `make build` (which
@@ -2795,11 +2796,12 @@ meept setup
 ```
 
 The wizard walks role (`local`/`server`/`client`) -> model source
-(`local-llama`, `local-mlx`, `ollama`, or `cloud`) -> provider -> credential
-(masked) -> exposure (`loopback` default, `lan`, or connect to a cloud
-instance at `https://hosted.meept.dev`) -> service install -> plan summary ->
-apply -> verify. Service install is part of setup: user-level by default,
-system scope only with `--service-scope system` and confirmation.
+(`local-llama`, `local-mlx`, `manual`, or `cloud`) -> endpoint (`manual`
+only: base URL + model id) -> provider -> credential (masked, optional for
+manual endpoints) -> exposure (`loopback` default, `lan`, or connect to a
+cloud instance at `https://hosted.meept.dev`) -> service install -> plan
+summary -> apply -> verify. Service install is part of setup: user-level by
+default, system scope only with `--service-scope system` and confirmation.
 
 Sections re-run one part idempotently: `meept setup status|models|provider|
 credentials|security|service|verify`. Useful flags:
@@ -2810,7 +2812,8 @@ meept setup --non-interactive --yes \
   --provider-env OPENROUTER_API_KEY
 
 meept setup --non-interactive --yes \
-  --model-source ollama --model ollama/llama3.2
+  --model-source manual --base-url http://127.0.0.1:8080/v1 \
+  --model manual/example-model
 
 meept setup --json status        # machine-readable status + checks
 ```
@@ -2991,11 +2994,13 @@ The wizard configures everything and ends with a live one-token model probe:
 1. **role** — `local` (single machine), `server` (daemon as a user service),
    or `client` (connect to another instance).
 2. **model source** — local llama.cpp (recommended: `lfm-8b-gguf`, about
-   5.2 gb), local MLX on Apple Silicon (about 4.5 gb), Ollama, or a cloud
-   provider. The wizard can install the pinned llama.cpp runtime and pull the
-   weights after you confirm the download.
-3. **credentials** — for a cloud provider, a masked API key stored in
-   `~/.meept/credentials.json` (mode 0600). The key is never echoed.
+   5.2 gb), local MLX on Apple Silicon (about 4.5 gb), a manual
+   OpenAI-compatible endpoint (base URL + model id, optional API key), or a
+   cloud provider. The wizard can install the pinned llama.cpp runtime and
+   pull the weights after you confirm the download.
+3. **credentials** — for a cloud provider (or optionally a manual endpoint),
+   a masked API key stored in `~/.meept/credentials.json` (mode 0600). The
+   key is never echoed.
 4. **exposure** — loopback only by default; the screen also offers
    "connect to a cloud instance at hosted.meept.dev".
 5. **service** — server role only: install the daemon as a user-level service.
@@ -33439,12 +33444,14 @@ section of `$MEEPT_HOME/models.json5`.
 
 ### Functional
 
-1. **Model Source Catalog**: display local-llama, local-mlx, ollama, and cloud
-   sources with size and recommended flags (from `setup.Catalog()`)
-2. **Provider Selection**: cloud providers with auth kind and env var
-3. **Interactive Wizard**: bubbletea screens for role, model source, provider,
-   credential (masked), exposure (including hosted.meept.dev), service, plan
-   summary, apply, and verify
+1. **Model Source Catalog**: display local-llama, local-mlx, manual (any
+   OpenAI-compatible endpoint: base URL + model id, optional API key), and
+   cloud sources with size and recommended flags (from `setup.Catalog()`)
+2. **Provider Selection**: cloud providers with auth kind and env var; manual
+   endpoints take a base URL and model id with an optional API key
+3. **Interactive Wizard**: bubbletea screens for role, model source, endpoint
+   (manual), provider, credential (masked), exposure (including hosted.meept.dev),
+   service, plan summary, apply, and verify
 4. **Configuration Persistence**: save selections to `$MEEPT_HOME/models.json5`
    through `internal/configwrite` (comments and `${VAR}` preserved)
 5. **Credential Management**: store API keys in `$MEEPT_HOME/credentials.json`
@@ -39945,6 +39952,13 @@ from the process environment at call time); hermetic tests inject fakes.
 - Config changes are applied through `internal/configwrite` (`Edit`,
   comment- and `${VAR}`-preserving, mode 0600). Credentials go only into the
   credential store (`$MEEPT_HOME/credentials.json`).
+- `model_source` is `local-llama | local-mlx | manual | cloud`. A `manual`
+  source accepts any OpenAI-compatible HTTP endpoint: it requires
+  `model_id` and `base_url` (`http` or `https` with a host). Applying it
+  writes the provider entry with `api: "openai"`, `options.baseURL`, and
+  either `options.apiKey: "${VAR}"` (when a credential is available from the
+  credential store or env var) or `options.noAuth: true` when no credential
+  is configured. The config step's changes include the base URL.
 - `runtime`, `model`, `service`, and `cloud` steps are planned as `create`
   when their option is set (`InstallRuntime`, `PullModels`,
   `Service.Install`, `Cloud.Join`). Once a step ID is listed in
@@ -39969,7 +39983,7 @@ from the process environment at call time); hermetic tests inject fakes.
   store through `llm.OpenModelStore` (`$MEEPT_MODELS_DIR` else
   `$MEEPT_HOME/models`) and calls `Pull` with the HuggingFace repo id mapped
   in `modelPullSpecs` (currently `local-gguf/lfm-8b-gguf` ->
-  `LiquidAI/LFM2.5-8B-A1B-GGUF`, quant `Q4_K_M`). Ollama/cloud sources return
+  `LiquidAI/LFM2.5-8B-A1B-GGUF`, quant `Q4_K_M`). Manual/cloud sources return
   a clear "no local pull needed" error; `Apply` marks the model step
   `skipped` for those sources instead of failing.
 - **Service install** (`RealEnv.InstallService`, `service.go`). The setup
@@ -40273,8 +40287,8 @@ tag runs; packaging detail lives in
 ```
 sections: (none)=full wizard | status | models | provider | credentials |
           security | service | verify
-flags: --role local|server|client --model-source local-llama|local-mlx|ollama|cloud
-       --model <id> --provider <id> --exposure loopback|lan
+flags: --role local|server|client --model-source local-llama|local-mlx|manual|cloud
+       --model <id> --base-url <url> --provider <id> --exposure loopback|lan
        --service --service-scope user|system --install-runtime --pull-models
        --cloud-url <url> --provider-env <VAR> --non-interactive --yes --json
 ```
@@ -40304,8 +40318,11 @@ Non-interactive defaults fill what callers omit: `--model provider/model`
 splits the provider prefix; an omitted `--model-source` follows the provider
 (catalog source when known, else `cloud` when `--provider` is set, else
 `local-llama`); an omitted `--model` takes the first catalog model for the
-source/provider (`lfm-8b-gguf` local, `llama3.2` ollama, `default` for custom
-cloud providers). `--cloud-url` sets `Cloud.Join=true` with that URL
+source/provider (`lfm-8b-gguf` local, `default` for custom cloud providers).
+A `--model-source manual` run requires an explicit `--base-url <url>` and
+`--model <model-id>`; both are rejected with a clear error when omitted, and
+`--base-url` is written into the provider's `options.baseURL`. `--cloud-url`
+sets `Cloud.Join=true` with that URL
 (`https://hosted.meept.dev` is the default hosted URL) and records
 `cloud.url` in `setup.json5`. `--provider-env VAR` reads the credential VALUE
 from the process env var and stores it in the credential store
@@ -46536,25 +46553,29 @@ key entered on the credential screen (`meept setup` passes
 In order, with back navigation (`esc`) on every screen after the first:
 
 1. role - `local` | `server` | `client`.
-2. model source - `local-llama` | `local-mlx` | `ollama` | `cloud`, labelled
+2. model source - `local-llama` | `local-mlx` | `manual` | `cloud`, labelled
    from `setup.Catalog()` model names (with a `(recommended)` marker when the
    catalog marks one).
-3. provider - cloud only: cloud catalog entries (provider id, model names,
+3. endpoint - manual source only: `base url` and `model id` text inputs for
+   any OpenAI-compatible HTTP endpoint (`http://` or `https://`), `esc` goes
+   back.
+4. provider - cloud only: cloud catalog entries (provider id, model names,
    env var).
-4. credential - cloud only: masked api key input. The key is never rendered
-   (only `*` per character), cleared from widget state before the sink runs,
-   and shown as `***` in the plan summary. Leaving it blank keeps the
-   catalog env var / stored credential path.
-5. exposure - `loopback` default, `lan`, or "connect to a cloud instance at
+5. credential - cloud and manual: masked api key input. The key is never
+   rendered (only `*` per character), cleared from widget state before the
+   sink runs, and shown as `***` in the plan summary. Leaving it blank keeps
+   the catalog env var / stored credential path; for manual endpoints the key
+   is optional (empty input = `noAuth: true`).
+6. exposure - `loopback` default, `lan`, or "connect to a cloud instance at
    hosted.meept.dev" which sets `Cloud{Join: true, URL: setup.HostedURL}`.
-6. service - server role only: user service (default), system service, or
+7. service - server role only: user service (default), system service, or
    skip.
-7. plan summary - built via `Runner.Plan` with a `building plan...` status
+8. plan summary - built via `Runner.Plan` with a `building plan...` status
    line; lists every step and change, secret changes always render `***`;
    `enter` applies (or retries a failed plan), `esc` goes back.
-8. apply - `applying plan...` status line while `Runner.Apply` runs.
-9. verify - step results (failing step message is surfaced), verify checks,
-   model probe, and overall `ok:`. `enter`/`q` finishes.
+9. apply - `applying plan...` status line while `Runner.Apply` runs.
+10. verify - step results (failing step message is surfaced), verify checks,
+    model probe, and overall `ok:`. `enter`/`q` finishes.
 
 `ctrl+c` exits without applying before the confirm; after apply it just
 exits and the result is returned.
@@ -47623,7 +47644,7 @@ meept setup verify                       # doctor checks + one-token model probe
 `credentials` | `security` | `service` | `verify`.
 
 **Flags:** `--role local|server|client` `--model-source local-llama|local-mlx|
-ollama|cloud` `--model <id>` `--provider <id>` `--exposure loopback|lan`
+manual|cloud` `--model <id>` `--base-url <url>` `--provider <id>` `--exposure loopback|lan`
 `--service --service-scope user|system` `--install-runtime --pull-models`
 `--cloud-url <url>` (e.g. `https://hosted.meept.dev`) `--provider-env <VAR>`
 `--non-interactive --yes --json`.
@@ -106203,8 +106224,9 @@ Flags:
 
 ```
 --role local|server|client
---model-source local-llama|local-mlx|ollama|cloud
+--model-source local-llama|local-mlx|manual|cloud
 --model <id>            # provider/model form sets --provider too
+--base-url <url>        # base url for a manual openai-compatible endpoint
 --provider <id>
 --exposure loopback|lan
 --service --service-scope user|system
@@ -106223,11 +106245,12 @@ meept setup --non-interactive --yes \
   --provider-env OPENROUTER_API_KEY
 ```
 
-Example local Ollama setup (no API key):
+Example manual endpoint setup (no API key; add `--provider-env` for a key):
 
 ```bash
 meept setup --non-interactive --yes \
-  --model-source ollama --model ollama/llama3.2
+  --model-source manual --base-url http://127.0.0.1:8080/v1 \
+  --model manual/example-model
 ```
 
 Sections re-run idempotently: already-applied steps show `noop`. `--json`

@@ -30,7 +30,7 @@ type ModelSource string
 const (
 	ModelSourceLocalLlama ModelSource = "local-llama"
 	ModelSourceLocalMLX   ModelSource = "local-mlx"
-	ModelSourceOllama     ModelSource = "ollama"
+	ModelSourceManual     ModelSource = "manual"
 	ModelSourceCloud      ModelSource = "cloud"
 )
 
@@ -61,6 +61,7 @@ type Options struct {
 	Role           Role           `json:"role"`
 	ModelSource    ModelSource    `json:"model_source"`
 	ModelID        string         `json:"model_id"`
+	BaseURL        string         `json:"base_url,omitempty"`
 	ProviderID     string         `json:"provider_id,omitempty"`
 	Exposure       Exposure       `json:"exposure"`
 	Service        ServiceOptions `json:"service"`

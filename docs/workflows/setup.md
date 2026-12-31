@@ -36,6 +36,13 @@ from the process environment at call time); hermetic tests inject fakes.
 - Config changes are applied through `internal/configwrite` (`Edit`,
   comment- and `${VAR}`-preserving, mode 0600). Credentials go only into the
   credential store (`$MEEPT_HOME/credentials.json`).
+- `model_source` is `local-llama | local-mlx | manual | cloud`. A `manual`
+  source accepts any OpenAI-compatible HTTP endpoint: it requires
+  `model_id` and `base_url` (`http` or `https` with a host). Applying it
+  writes the provider entry with `api: "openai"`, `options.baseURL`, and
+  either `options.apiKey: "${VAR}"` (when a credential is available from the
+  credential store or env var) or `options.noAuth: true` when no credential
+  is configured. The config step's changes include the base URL.
 - `runtime`, `model`, `service`, and `cloud` steps are planned as `create`
   when their option is set (`InstallRuntime`, `PullModels`,
   `Service.Install`, `Cloud.Join`). Once a step ID is listed in
@@ -60,7 +67,7 @@ from the process environment at call time); hermetic tests inject fakes.
   store through `llm.OpenModelStore` (`$MEEPT_MODELS_DIR` else
   `$MEEPT_HOME/models`) and calls `Pull` with the HuggingFace repo id mapped
   in `modelPullSpecs` (currently `local-gguf/lfm-8b-gguf` ->
-  `LiquidAI/LFM2.5-8B-A1B-GGUF`, quant `Q4_K_M`). Ollama/cloud sources return
+  `LiquidAI/LFM2.5-8B-A1B-GGUF`, quant `Q4_K_M`). Manual/cloud sources return
   a clear "no local pull needed" error; `Apply` marks the model step
   `skipped` for those sources instead of failing.
 - **Service install** (`RealEnv.InstallService`, `service.go`). The setup
@@ -364,8 +371,8 @@ tag runs; packaging detail lives in
 ```
 sections: (none)=full wizard | status | models | provider | credentials |
           security | service | verify
-flags: --role local|server|client --model-source local-llama|local-mlx|ollama|cloud
-       --model <id> --provider <id> --exposure loopback|lan
+flags: --role local|server|client --model-source local-llama|local-mlx|manual|cloud
+       --model <id> --base-url <url> --provider <id> --exposure loopback|lan
        --service --service-scope user|system --install-runtime --pull-models
        --cloud-url <url> --provider-env <VAR> --non-interactive --yes --json
 ```
@@ -395,8 +402,11 @@ Non-interactive defaults fill what callers omit: `--model provider/model`
 splits the provider prefix; an omitted `--model-source` follows the provider
 (catalog source when known, else `cloud` when `--provider` is set, else
 `local-llama`); an omitted `--model` takes the first catalog model for the
-source/provider (`lfm-8b-gguf` local, `llama3.2` ollama, `default` for custom
-cloud providers). `--cloud-url` sets `Cloud.Join=true` with that URL
+source/provider (`lfm-8b-gguf` local, `default` for custom cloud providers).
+A `--model-source manual` run requires an explicit `--base-url <url>` and
+`--model <model-id>`; both are rejected with a clear error when omitted, and
+`--base-url` is written into the provider's `options.baseURL`. `--cloud-url`
+sets `Cloud.Join=true` with that URL
 (`https://hosted.meept.dev` is the default hosted URL) and records
 `cloud.url` in `setup.json5`. `--provider-env VAR` reads the credential VALUE
 from the process env var and stores it in the credential store

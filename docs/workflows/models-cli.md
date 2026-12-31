@@ -26,12 +26,14 @@ section of `$MEEPT_HOME/models.json5`.
 
 ### Functional
 
-1. **Model Source Catalog**: display local-llama, local-mlx, ollama, and cloud
-   sources with size and recommended flags (from `setup.Catalog()`)
-2. **Provider Selection**: cloud providers with auth kind and env var
-3. **Interactive Wizard**: bubbletea screens for role, model source, provider,
-   credential (masked), exposure (including hosted.meept.dev), service, plan
-   summary, apply, and verify
+1. **Model Source Catalog**: display local-llama, local-mlx, manual (any
+   OpenAI-compatible endpoint: base URL + model id, optional API key), and
+   cloud sources with size and recommended flags (from `setup.Catalog()`)
+2. **Provider Selection**: cloud providers with auth kind and env var; manual
+   endpoints take a base URL and model id with an optional API key
+3. **Interactive Wizard**: bubbletea screens for role, model source, endpoint
+   (manual), provider, credential (masked), exposure (including hosted.meept.dev),
+   service, plan summary, apply, and verify
 4. **Configuration Persistence**: save selections to `$MEEPT_HOME/models.json5`
    through `internal/configwrite` (comments and `${VAR}` preserved)
 5. **Credential Management**: store API keys in `$MEEPT_HOME/credentials.json`

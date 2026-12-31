@@ -23,6 +23,7 @@ type Screen string
 const (
 	ScreenRole        Screen = "role"
 	ScreenModelSource Screen = "model-source"
+	ScreenEndpoint    Screen = "endpoint"
 	ScreenProvider    Screen = "provider"
 	ScreenCredential  Screen = "credential"
 	ScreenExposure    Screen = "exposure"
@@ -129,6 +130,11 @@ type model struct {
 	keyErr         string
 	exposureCursor int
 	serviceCursor  int
+
+	endpointField int
+	baseURLInput  string
+	modelIDInput  string
+	endpointErr   string
 
 	planning bool
 	plan     *setup.Plan
@@ -271,7 +277,16 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					m.opts.ModelID = entry.Models[0].Name
 				}
 			}
-			if sel.source == setup.ModelSourceCloud {
+			if sel.source == setup.ModelSourceManual {
+				m.opts.ProviderID = "manual"
+				m.opts.BaseURL = ""
+				m.opts.ModelID = ""
+				m.baseURLInput = ""
+				m.modelIDInput = ""
+				m.endpointField = 0
+				m.endpointErr = ""
+				m.screen = ScreenEndpoint
+			} else if sel.source == setup.ModelSourceCloud {
 				m.providerCursor = providerIndex(m.opts.ProviderID)
 				m.screen = ScreenProvider
 			} else {
@@ -280,6 +295,70 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+
+	case ScreenEndpoint:
+		switch key {
+		case "esc":
+			m.endpointErr = ""
+			m.screen = ScreenModelSource
+			m.cursor = sourceIndex(m.opts.ModelSource)
+			return m, nil
+		case "backspace":
+			if m.endpointField == 0 {
+				runes := []rune(m.baseURLInput)
+				if len(runes) > 0 {
+					m.baseURLInput = string(runes[:len(runes)-1])
+				}
+			} else {
+				runes := []rune(m.modelIDInput)
+				if len(runes) > 0 {
+					m.modelIDInput = string(runes[:len(runes)-1])
+				}
+			}
+			return m, nil
+		case "enter":
+			if m.endpointField == 0 {
+				base := strings.TrimSpace(m.baseURLInput)
+				if base == "" {
+					m.endpointErr = "base url is required"
+					return m, nil
+				}
+				if !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
+					m.endpointErr = "base url must start with http:// or https://"
+					return m, nil
+				}
+				m.opts.BaseURL = base
+				m.baseURLInput = base
+				m.endpointField = 1
+				m.endpointErr = ""
+				return m, nil
+			}
+			modelID := strings.TrimSpace(m.modelIDInput)
+			if modelID == "" {
+				m.endpointErr = "model id is required"
+				return m, nil
+			}
+			m.opts.ModelID = modelID
+			m.modelIDInput = modelID
+			m.endpointErr = ""
+			m.apiKey = ""
+			m.keyErr = ""
+			m.screen = ScreenCredential
+			return m, nil
+		default:
+			text := msg.Text
+			if text == "" && len([]rune(key)) == 1 {
+				text = key
+			}
+			if len([]rune(text)) >= 1 && text >= " " && text != "\x7f" {
+				if m.endpointField == 0 {
+					m.baseURLInput += text
+				} else {
+					m.modelIDInput += text
+				}
+			}
+			return m, nil
+		}
 
 	case ScreenProvider:
 		providers := cloudProviders()
@@ -316,6 +395,11 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "esc":
 			m.apiKey = ""
 			m.keyErr = ""
+			if m.opts.ModelSource == setup.ModelSourceManual {
+				m.endpointField = 1
+				m.screen = ScreenEndpoint
+				return m, nil
+			}
 			m.screen = ScreenProvider
 			m.providerCursor = providerIndex(m.opts.ProviderID)
 			return m, nil
@@ -449,20 +533,31 @@ func (m *model) goBack() (tea.Model, tea.Cmd) {
 	case ScreenModelSource:
 		m.screen = ScreenRole
 		m.cursor = roleIndex(m.opts.Role)
+	case ScreenEndpoint:
+		m.endpointErr = ""
+		m.screen = ScreenModelSource
+		m.cursor = sourceIndex(m.opts.ModelSource)
 	case ScreenProvider:
 		m.screen = ScreenModelSource
 		m.cursor = sourceIndex(m.opts.ModelSource)
 	case ScreenCredential:
 		m.apiKey = ""
 		m.keyErr = ""
-		m.screen = ScreenProvider
-		m.providerCursor = providerIndex(m.opts.ProviderID)
+		if m.opts.ModelSource == setup.ModelSourceManual {
+			m.endpointField = 1
+			m.screen = ScreenEndpoint
+		} else {
+			m.screen = ScreenProvider
+			m.providerCursor = providerIndex(m.opts.ProviderID)
+		}
 	case ScreenExposure:
-		if m.opts.ModelSource == setup.ModelSourceCloud {
+		if m.opts.ModelSource == setup.ModelSourceCloud || m.opts.ModelSource == setup.ModelSourceManual {
 			m.apiKey = ""
 			m.keyErr = ""
 			m.screen = ScreenCredential
-			m.providerCursor = providerIndex(m.opts.ProviderID)
+			if m.opts.ModelSource == setup.ModelSourceCloud {
+				m.providerCursor = providerIndex(m.opts.ProviderID)
+			}
 		} else {
 			m.screen = ScreenModelSource
 			m.cursor = sourceIndex(m.opts.ModelSource)
@@ -520,6 +615,8 @@ func (m *model) render() string {
 		return m.renderRole()
 	case ScreenModelSource:
 		return m.renderModelSource()
+	case ScreenEndpoint:
+		return m.renderEndpoint()
 	case ScreenProvider:
 		return m.renderProvider()
 	case ScreenCredential:
@@ -573,6 +670,29 @@ func (m *model) renderModelSource() string {
 	return b.String()
 }
 
+func (m *model) renderEndpoint() string {
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("meept setup - manual endpoint") + "\n\n")
+	b.WriteString("enter the openai-compatible endpoint details:\n\n")
+	baseLabel := "base url: "
+	if m.endpointField == 0 {
+		fmt.Fprintf(&b, "> %s%s\n", selectedStyle.Render(baseLabel), m.baseURLInput)
+	} else {
+		fmt.Fprintf(&b, "  %s%s\n", baseLabel, m.baseURLInput)
+	}
+	modelLabel := "model id: "
+	if m.endpointField == 1 {
+		fmt.Fprintf(&b, "> %s%s\n", selectedStyle.Render(modelLabel), m.modelIDInput)
+	} else {
+		fmt.Fprintf(&b, "  %s%s\n", modelLabel, m.modelIDInput)
+	}
+	if strings.TrimSpace(m.endpointErr) != "" {
+		fmt.Fprintf(&b, "%s\n", dimStyle.Render("error: "+m.endpointErr))
+	}
+	b.WriteString("\n" + dimStyle.Render("type to edit  enter next  esc back  ctrl+c cancel"))
+	return b.String()
+}
+
 func (m *model) renderProvider() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("meept setup - cloud provider") + "\n\n")
@@ -602,7 +722,11 @@ func (m *model) renderCredential() string {
 		shown = "(empty)"
 	}
 	fmt.Fprintf(&b, "api key (hidden): %s\n", shown)
-	fmt.Fprintf(&b, "%s\n", dimStyle.Render("leave blank to use "+envVarFor(m.opts.ProviderID)+" from the environment or a stored credential."))
+	hint := "leave blank to use " + envVarFor(m.opts.ProviderID) + " from the environment or a stored credential."
+	if m.opts.ModelSource == setup.ModelSourceManual {
+		hint = "api key is optional for manual endpoints: leave blank for no auth, or use " + envVarFor(m.opts.ProviderID) + " from the environment or a stored credential."
+	}
+	fmt.Fprintf(&b, "%s\n", dimStyle.Render(hint))
 	if strings.TrimSpace(m.keyErr) != "" {
 		fmt.Fprintf(&b, "%s\n", dimStyle.Render("error: "+m.keyErr))
 	}
@@ -1035,7 +1159,11 @@ func RenderScreenForTest(state RenderState) string {
 		applyErr: state.Err,
 		status:   state.Status,
 	}
+	m.baseURLInput = opts.BaseURL
+	m.modelIDInput = opts.ModelID
 	switch scr {
+	case ScreenEndpoint:
+		m.endpointField = clampCursor(state.Cursor, 2)
 	case ScreenProvider:
 		m.providerCursor = state.Cursor
 	case ScreenCredential:

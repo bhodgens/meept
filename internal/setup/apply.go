@@ -144,8 +144,8 @@ func runStep(ctx context.Context, env Env, plan *Plan, step Step) StepResult {
 		return StepResult{ID: step.ID, Status: "done", Message: "local runtime installed"}
 	case StepKindModel:
 		switch plan.Options.ModelSource {
-		case ModelSourceOllama:
-			return StepResult{ID: step.ID, Status: "skipped", Message: "no local pull needed for ollama models"}
+		case ModelSourceManual:
+			return StepResult{ID: step.ID, Status: "skipped", Message: "no local pull needed for manual endpoints"}
 		case ModelSourceCloud:
 			return StepResult{ID: step.ID, Status: "skipped", Message: "no local pull needed for cloud models"}
 		}
@@ -205,7 +205,27 @@ func applyConfig(env Env, opts Options) error {
 	baseURL := ""
 	envVar := ""
 	noAuth := false
-	if entry, ok := catalogLookup(opts.ModelSource, provider); ok {
+	if opts.ModelSource == ModelSourceManual {
+		baseURL = opts.BaseURL
+		hasCredential := false
+		store, err := env.CredentialStore()
+		if err != nil {
+			return fmt.Errorf("setup: open credential store: %w", err)
+		}
+		if key, ok := store.Get(provider); ok && strings.TrimSpace(key) != "" {
+			hasCredential = true
+		}
+		envVar = catalogEnvVar(opts)
+		if !hasCredential && envVar != "" {
+			if value, ok := env.LookupEnv(envVar); ok && strings.TrimSpace(value) != "" {
+				hasCredential = true
+			}
+		}
+		if !hasCredential {
+			envVar = ""
+			noAuth = true
+		}
+	} else if entry, ok := catalogLookup(opts.ModelSource, provider); ok {
 		if entry.API != "" {
 			api = entry.API
 		}
@@ -213,7 +233,7 @@ func applyConfig(env Env, opts Options) error {
 		envVar = entry.EnvVar
 		noAuth = entry.NoAuth
 	}
-	if envVar == "" && !noAuth {
+	if opts.ModelSource != ModelSourceManual && envVar == "" && !noAuth {
 		envVar = defaultEnvVar(provider)
 	}
 
@@ -234,18 +254,50 @@ func applyConfig(env Env, opts Options) error {
 				"path":  providerPath,
 				"value": providerEntryMap(api, baseURL, envVar, noAuth, modelName),
 			})
-		case v.Find(providerPath+"/models") == nil:
-			ops = append(ops, map[string]any{
-				"op":    "add",
-				"path":  providerPath + "/models",
-				"value": map[string]any{modelName: map[string]any{"name": modelName}},
-			})
-		case v.Find(modelPath) == nil:
-			ops = append(ops, map[string]any{
-				"op":    "add",
-				"path":  modelPath,
-				"value": map[string]any{"name": modelName},
-			})
+		default:
+			if opts.ModelSource == ModelSourceManual {
+				optionsPath := providerPath + "/options"
+				if v.Find(optionsPath) == nil {
+					ops = append(ops, map[string]any{
+						"op":    "add",
+						"path":  optionsPath,
+						"value": providerOptionsMap(baseURL, envVar, noAuth),
+					})
+				} else {
+					ops = append(ops, map[string]any{
+						"op":    "add",
+						"path":  optionsPath + "/baseURL",
+						"value": baseURL,
+					})
+					if noAuth {
+						ops = append(ops, map[string]any{
+							"op":    "add",
+							"path":  optionsPath + "/noAuth",
+							"value": true,
+						})
+					} else if envVar != "" {
+						ops = append(ops, map[string]any{
+							"op":    "add",
+							"path":  optionsPath + "/apiKey",
+							"value": "${" + envVar + "}",
+						})
+					}
+				}
+			}
+			switch {
+			case v.Find(providerPath+"/models") == nil:
+				ops = append(ops, map[string]any{
+					"op":    "add",
+					"path":  providerPath + "/models",
+					"value": map[string]any{modelName: map[string]any{"name": modelName}},
+				})
+			case v.Find(modelPath) == nil:
+				ops = append(ops, map[string]any{
+					"op":    "add",
+					"path":  modelPath,
+					"value": map[string]any{"name": modelName},
+				})
+			}
 		}
 		patch, err := json.Marshal(ops)
 		if err != nil {
@@ -259,6 +311,14 @@ func applyConfig(env Env, opts Options) error {
 }
 
 func providerEntryMap(api, baseURL, envVar string, noAuth bool, modelName string) map[string]any {
+	return map[string]any{
+		"api":     api,
+		"options": providerOptionsMap(baseURL, envVar, noAuth),
+		"models":  map[string]any{modelName: map[string]any{"name": modelName}},
+	}
+}
+
+func providerOptionsMap(baseURL, envVar string, noAuth bool) map[string]any {
 	options := map[string]any{}
 	if baseURL != "" {
 		options["baseURL"] = baseURL
@@ -269,11 +329,7 @@ func providerEntryMap(api, baseURL, envVar string, noAuth bool, modelName string
 	if envVar != "" {
 		options["apiKey"] = "${" + envVar + "}"
 	}
-	return map[string]any{
-		"api":     api,
-		"options": options,
-		"models":  map[string]any{modelName: map[string]any{"name": modelName}},
-	}
+	return options
 }
 
 func escapeJSONPointer(token string) string {

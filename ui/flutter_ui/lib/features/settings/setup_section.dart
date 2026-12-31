@@ -24,6 +24,8 @@ class SetupSection extends ConsumerStatefulWidget {
 
 class _SetupSectionState extends ConsumerState<SetupSection> {
   final TextEditingController _keyController = TextEditingController();
+  final TextEditingController _baseUrlController = TextEditingController();
+  final TextEditingController _modelIdController = TextEditingController();
 
   Map<String, dynamic>? _status;
   Map<String, dynamic>? _catalog;
@@ -81,6 +83,8 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
   @override
   void dispose() {
     _keyController.dispose();
+    _baseUrlController.dispose();
+    _modelIdController.dispose();
     super.dispose();
   }
 
@@ -197,10 +201,31 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
     return (source['source'] ?? _sourceId(source)).toString();
   }
 
+  /// Whether a catalog source is the manual endpoint source: a user-supplied
+  /// openai-compatible base URL + model id, with an optional api key.
+  static bool _isManualSource(Map<String, dynamic>? source) {
+    if (source == null) return false;
+    return (source['source'] ?? _sourceId(source)).toString() == 'manual' ||
+        (source['provider_id'] ?? '').toString() == 'manual';
+  }
+
+  bool get _manualSelected =>
+      _isManualSource(_selectedSource()) || _selectedSourceId == 'manual';
+
+  void _selectManualSource(Map<String, dynamic> source) {
+    final providerId = (source['provider_id'] ?? '').toString().trim();
+    setState(() {
+      _selectedSourceId = _sourceId(source);
+      _selectedModelId = null;
+      _selectedProvider = providerId.isNotEmpty ? providerId : 'manual';
+    });
+  }
+
   String _effectiveProvider() {
     final source = _selectedSource();
     final sourceProvider = (source?['provider_id'] ?? '').toString().trim();
     if (sourceProvider.isNotEmpty) return sourceProvider;
+    if (_manualSelected) return 'manual';
     if (_selectedProvider.isNotEmpty) return _selectedProvider;
     final providers = _maps(_catalog?['providers']);
     if (providers.isNotEmpty) {
@@ -210,7 +235,7 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
   }
 
   /// Provider rows only override the provider when a cloud source is selected:
-  /// for local/ollama sources the provider is a property of the source, so a
+  /// for local/manual sources the provider is a property of the source, so a
   /// tap re-aligns (or ignores) instead of decoupling provider from source.
   void _selectProvider(String id) {
     final source = _selectedSource();
@@ -310,11 +335,15 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
     source ??= sources.isNotEmpty ? sources.first : null;
     final sourceKind = (source?['source'] ?? _sourceId(source) ?? 'local-llama')
         .toString();
+    final manual = _isManualSource(source) || _selectedSourceId == 'manual';
     final models = _maps(source?['models']);
-    var modelId = _selectedModelId ?? '';
-    if (modelId.isEmpty && models.isNotEmpty) {
+    var modelId = manual
+        ? _modelIdController.text.trim()
+        : (_selectedModelId ?? '');
+    if (!manual && modelId.isEmpty && models.isNotEmpty) {
       modelId = (models.first['id'] ?? models.first['name'] ?? '').toString();
     }
+    final providerId = manual ? 'manual' : _effectiveProvider();
     final cloud = _exposureChoice == 'cloud';
     final exposure = cloud ? 'loopback' : _exposureChoice;
     final hostedUrl = _cloudUrl.isNotEmpty ? _cloudUrl : _hostedUrl();
@@ -322,7 +351,8 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
       'role': _role,
       'model_source': sourceKind,
       'model_id': modelId,
-      'provider_id': _effectiveProvider(),
+      'provider_id': providerId,
+      if (manual) 'base_url': _baseUrlController.text.trim(),
       'exposure': exposure,
       'service': <String, dynamic>{'install': false},
       'install_runtime': false,
@@ -730,10 +760,96 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
               style: _body(palette).copyWith(fontWeight: FontWeight.w600),
             ),
           ),
+          if (_isManualSource(source)) _buildManualSourceRow(palette, source),
           for (final model in _maps(source['models']))
             _buildModelRow(palette, source, model),
         ],
+      if (_manualSelected) ..._manualEndpointFields(palette),
     ], palette);
+  }
+
+  Widget _buildManualSourceRow(
+    AppPalette palette,
+    Map<String, dynamic> source,
+  ) {
+    final sourceId = _sourceId(source);
+    final selected = _selectedSourceId == sourceId && _selectedModelId == null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: InkWell(
+        key: ValueKey('setup-source-$sourceId'),
+        onTap: () => _selectManualSource(source),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? palette.primary.withValues(alpha: 0.12)
+                : palette.surface.withValues(alpha: 0.4),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: selected
+                  ? palette.primary
+                  : palette.border.withValues(alpha: 0.4),
+            ),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                selected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+                size: 14,
+                color: selected ? palette.primary : palette.textMuted,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'manual endpoint · openai-compatible',
+                  style: _body(palette),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _manualEndpointFields(AppPalette palette) {
+    return <Widget>[
+      const SizedBox(height: 8),
+      Text(
+        'point at any openai-compatible endpoint. the api key below is '
+        'optional; leave it empty for endpoints without auth.',
+        style: _muted(palette),
+      ),
+      const SizedBox(height: 8),
+      TextField(
+        key: const ValueKey('setup-manual-base-url'),
+        controller: _baseUrlController,
+        style: _body(palette),
+        decoration: InputDecoration(
+          isDense: true,
+          labelText: 'endpoint url',
+          hintText: 'http://127.0.0.1:8080/v1',
+          labelStyle: _muted(palette),
+          hintStyle: _muted(palette),
+        ),
+      ),
+      const SizedBox(height: 8),
+      TextField(
+        key: const ValueKey('setup-manual-model-id'),
+        controller: _modelIdController,
+        style: _body(palette),
+        decoration: InputDecoration(
+          isDense: true,
+          labelText: 'model id',
+          hintText: 'model id or provider/model',
+          labelStyle: _muted(palette),
+          hintStyle: _muted(palette),
+        ),
+      ),
+    ];
   }
 
   Widget _buildModelRow(
@@ -869,10 +985,12 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
 
   Widget _buildCredentialCard(AppPalette palette) {
     final provider = _effectiveProvider();
+    final manual = _manualSelected;
     return _card('provider credential', <Widget>[
       Text(
         'the key is sent once through the setup api and never shown again. '
-        'only whether it is present (and its last 4 characters) is kept.',
+        'only whether it is present (and its last 4 characters) is kept.'
+        '${manual ? ' optional for manual endpoints (empty = no auth).' : ''}',
         style: _muted(palette),
       ),
       const SizedBox(height: 8),
@@ -888,7 +1006,9 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
               decoration: InputDecoration(
                 isDense: true,
                 labelText: 'api key',
-                hintText: 'api key for $provider',
+                hintText: manual
+                    ? 'api key for $provider (optional)'
+                    : 'api key for $provider',
                 labelStyle: _muted(palette),
                 hintStyle: _muted(palette),
               ),
