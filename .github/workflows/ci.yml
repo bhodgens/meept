@@ -4,14 +4,23 @@ name: CI
 # Covers:
 #   - Go build (daemon + CLI + tools)
 #   - Go vet
-#   - golangci-lint (with all linters from .golangci.yml)
-#   - gosec security scan (G201 SQL injection, G202 string concatenation in SQL)
+#   - golangci-lint (with all linters from .golangci.yml; pinned v2.16.0)
+#   - gosec security scan (G201 SQL injection, G202 string concatenation in
+#     SQL; pinned v2.31.0)
 #   - Project analyzers (mutexio, predid)
-#   - Python audit scripts (UTF-8 byte arithmetic, Dart enum shadowing)
-#   - Go test with race detector (highest-risk packages only for speed)
-#   - Full Go test without race detector
-#   - Hermetic e2e tier (make e2e-fast: fake LLM, sandboxed MEEPT_HOME,
-#     no live models; member of the ci-success aggregate gate)
+#   - Misc gates (job `misc-gates`): Python audit scripts (UTF-8 byte
+#     arithmetic, Dart enum shadowing), pkg/id race tests, setter nil-guard
+#     tests, e2e census gate self-test, CI shard + workflow contract self-tests
+#   - Go test with race detector (highest-risk packages only, 3-shard matrix)
+#   - Full Go test without race detector (4-shard matrix)
+#   - Hermetic e2e tier (make e2e-fast-shard, 6-shard matrix: fake LLM,
+#     sandboxed MEEPT_HOME, no live models; member of the ci-success gate)
+#   - deadcode reachability ratchet
+#
+# Job consolidation (#570): the five small gates (python-audits,
+# go-setter-tests, pkg-id-tests, census-selftest, ci-shard-selftest) are
+# folded into one `misc-gates` job so ci.yml stays under GitHub's
+# 20-concurrent-job cap.
 #
 # Adding a new analyzer: drop it under tools/analyzers/ and add a step below.
 
@@ -27,7 +36,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ─── Go: build + vet + lint + analyzers + audit scripts ──────────────
+  # ─── Go: build + vet + lint + analyzers ───────────────────────────────
   go-static-analysis:
     name: Go static analysis
     runs-on: ubuntu-latest
@@ -76,7 +85,7 @@ jobs:
         # real tool/config error. Do not re-add `|| true`; if you need to
         # re-baseline after a deliberate bulk edit, fix forward instead.
         run: |
-          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
           base=$(git merge-base origin/main HEAD)
           if [ -z "$base" ]; then
             echo "ERROR: could not resolve merge-base with origin/main (shallow clone?)." >&2
@@ -87,17 +96,15 @@ jobs:
 
       # gofmt gate. Runs the SAME checker as `make fmt-check`
       # (scripts/fmt-check.sh), so the CI gate and the local target cannot
-      # disagree about what "formatted" means. NOT `--new-from-rev`: unlike
-      # the linter debt above, the tree is not gofmt-clean today, so this gate
-      # is EXPECTED TO FAIL until the sweep lands. It is wired here so the
-      # moment the tree is clean the check is permanently enforced. Fix the
-      # offenders with `make fmt` in the sweep commit.
+      # disagree about what "formatted" means. The tree is gofmt-clean and
+      # the sweep has landed, so this gate is enforced: a red step means a
+      # real formatting regression. Fix locally with `make fmt`.
       - name: gofmt (make fmt-check)
         run: make fmt-check
 
       - name: gosec (G201, G202)
         run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
           gosec -include=G201,G202 ./...
 
       # Project analyzers — these enforce CLAUDE.md project rules.
@@ -110,18 +117,31 @@ jobs:
       - name: predid analyzer
         run: go run ./tools/analyzers/predid/ ./...
 
-  # ─── Python audit scripts ─────────────────────────────────────────────
-  python-audits:
-    name: Python audit scripts
+  # ─── Misc gates: audits, ids, setters, selftests ──────────────────────
+  # Five small gates consolidated into ONE job (#570, GitHub's 20-concurrent-
+  # job cap): Python audit scripts (python-audits), pkg/id race tests
+  # (pkg-id-tests), setter nil-guard tests (go-setter-tests), e2e census gate
+  # self-test (census-selftest), CI shard + workflow contract self-test
+  # (ci-shard-selftest). The selftests need the Go toolchain (real-tree go
+  # list), so MEEPT_SELFTEST_REQUIRE_GO=1 makes a missing go FAIL instead of
+  # [skip].
+  misc-gates:
+    name: Misc gates (audits, ids, setters, selftests)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+    env:
+      MEEPT_SELFTEST_REQUIRE_GO: "1"
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
-          python-version: '3.11'
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install cgo build deps (alsa headers for the oto audio driver)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
 
       # UTF-8 byte arithmetic: flags hand-rolled ASCII case-conversion
       # (c |= 0x20, c += 'a' - 'A') that corrupts multi-byte UTF-8.
@@ -139,105 +159,19 @@ jobs:
             echo "ui/flutter_ui/lib not present; skipping dart audit"
           fi
 
-  # ─── Go tests (race detector, highest-risk packages) ─────────────────
-  # Race detection is expensive; we run it only on packages with known
-  # concurrency surface area. The full suite runs without -race below.
-  go-test-race:
-    name: Go tests (race, high-risk pkgs)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
+      # Pins .githooks/pre-commit-e2e Mode 2 (new-package census) contract via
+      # the fixture seams. Pure bash+python3+git: the seam path exits before
+      # the affected-suite gate.
+      - name: Run census regression battery
+        run: bash scripts/e2e-census-selftest.sh
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
+      # pkg/id is mandated by CLAUDE.md as the project's ID generator. Ensure
+      # its uniqueness, format, and concurrency-safety contracts hold.
+      - name: go test -race ./pkg/id/...
+        run: go test -race -count=3 ./pkg/id/...
 
-      - name: Download deps
-        run: go mod download
-
-      # Highest-risk packages: those with concurrent access patterns and
-      # those that have been fixed in prior review rounds.
-      #
-      # internal/llm and internal/comm/http are slow under -race
-      # (~90s and ~40s per iteration respectively) but historically
-      # most race bugs cluster here, so the cost is justified.
-      - name: Install cgo build deps (alsa headers for the oto audio driver)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
-
-      - name: go test -race (high-risk packages)
-        # -p 2 matches the canonical bounded invocation (see Makefile
-        # TEST_PACKAGE_PARALLELISM): macOS full sweeps exhaust ephemeral
-        # ports at go's default -p; bounding here keeps CI identical.
-        run: |
-          go test -race -count=1 -p 2 \
-            ./internal/agent/... \
-            ./internal/llm/... \
-            ./internal/memory/... \
-            ./internal/comm/http/... \
-            ./internal/rpc/... \
-            ./internal/queue/... \
-            ./internal/task/... \
-            ./internal/services/... \
-            ./internal/security/... \
-            ./internal/scheduler/... \
-            ./internal/code/... \
-            ./internal/pty/... \
-            ./internal/tts/... \
-            ./pkg/...
-
-  # ─── Go tests (full suite, no race detector) ──────────────────────────
-  go-test:
-    name: Go tests (full)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Download deps
-        run: go mod download
-
-      - name: Install cgo build deps (alsa headers for the oto audio driver)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
-
-      - name: go test (short)
-        # -p 2 = canonical package-parallelism bound (Makefile
-        # TEST_PACKAGE_PARALLELISM); see AGENTS.md Test section.
-        run: go test -short -count=1 -p 2 ./...
-
-      - name: go test (toolprov_gate wiring pins)
-        # internal/daemon/toolproviders_wiring_test.go carries
-        # `//go:build toolprov_gate`; without this step the provider-registered
-        # tool-group pins are never compiled and gate nothing.
-        run: make test-toolprov
-
-  # ─── Setter nil-guard regression check ────────────────────────────────
-  # Locks in the CLAUDE.md rule that every Set* method accepting a pointer
-  # or interface must be nil-safe. Catches typed-nil panics.
-  go-setter-tests:
-    name: Setter nil-guard tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Install cgo build deps (alsa headers for the oto audio driver)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
-
+      # Locks in the CLAUDE.md rule that every Set* method accepting a pointer
+      # or interface must be nil-safe. Catches typed-nil panics.
       - name: Run setter nil-safety tests
         run: |
           go test -count=1 -run TestAllSetters \
@@ -256,13 +190,31 @@ jobs:
             ./internal/lint/ \
             ./internal/tools/builtin/
 
-  # ─── pkg/id tests ─────────────────────────────────────────────────────
-  # pkg/id is mandated by CLAUDE.md as the project's ID generator. Ensure
-  # its uniqueness, format, and concurrency-safety contracts hold.
-  pkg-id-tests:
-    name: pkg/id tests
+      - name: Run shard partition self-test
+        run: bash scripts/ci-shard-selftest.sh
+
+      - name: Run workflow contract self-test
+        run: python3 scripts/ci-contract-selftest.py
+
+  # ─── Go tests (race detector, highest-risk packages) ─────────────────
+  # Race detection is expensive; we run it only on packages with known
+  # concurrency surface area. The full suite runs without -race below.
+  #
+  # Sharded 3 ways with the LPT partitioner (scripts/ci-shard.py): each leg
+  # runs `make go-test-race-shard CI_SHARD_TOTAL=3 CI_SHARD_INDEX=<n>`, which
+  # selects its slice of the package universe pinned in the Makefile as
+  # RACE_PACKAGE_PATTERNS (the single source; do not inline a list here). The
+  # bounded package parallelism (-p 2) lives inside that recipe via
+  # $(GO_TEST_PACKAGE_FLAGS) / TEST_PACKAGE_PARALLELISM. 3 shards lands near
+  # 210s + setup per leg instead of the ~620s whole-job median.
+  go-test-race:
+    name: Go tests (race, high-risk pkgs, shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
 
@@ -272,29 +224,37 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Download deps
+        run: go mod download
+
+      # Highest-risk packages (with concurrent access patterns and prior
+      # race fixes) come from the Makefile's single-source package list;
+      # internal/llm and internal/comm/http are the slowest members under
+      # -race (~90s and ~40s per iteration respectively).
       - name: Install cgo build deps (alsa headers for the oto audio driver)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
 
-      - name: go test -race ./pkg/id/...
-        run: go test -race -count=3 ./pkg/id/...
+      - name: "go test -race (high-risk packages, sharded: shard ${{ matrix.shard }}/3)"
+        # Bounded package parallelism (-p 2) lives in the make recipe via
+        # $(GO_TEST_PACKAGE_FLAGS) (Makefile TEST_PACKAGE_PARALLELISM).
+        run: make go-test-race-shard CI_SHARD_TOTAL=3 CI_SHARD_INDEX=${{ matrix.shard }}
 
-  # ─── Hermetic e2e tier (e2e/, build tag `e2e`) ─────────────────────────
-  # The hermetic fast tier: fresh scratch binaries, sandboxed HOME and
-  # MEEPT_HOME under $TMPDIR/meept-e2e-*, fake LLM (e2e/harness/fakellm.go).
-  # No live model, no live daemon, no secrets, no host-state dependence.
-  #
-  # code-quality.yml also runs this tier (job `e2e-fast`), but that workflow
-  # is not part of the ci-success aggregate gate below - a red suite there
-  # never blocked a merge protected by "CI success". This job is the gate
-  # member; the live-model tier (make e2e-chat) stays local-only by design.
-  e2e-fast:
-    name: E2E hermetic fast tier
+  # ─── Go tests (full suite, no race detector) ──────────────────────────
+  # Sharded 4 ways with the LPT partitioner (scripts/ci-shard.py): each leg
+  # runs `make go-test-shard CI_SHARD_TOTAL=4 CI_SHARD_INDEX=<n>`, which
+  # selects its slice of the `go list ./...` package universe by weight.
+  # 4 shards lands near 210s + setup per leg instead of the ~841s whole-job
+  # median. The toolprov_gate wiring pins ride shard 1 (Rulings R5): a
+  # dedicated job would pay a second internal/daemon test compile (~2 min)
+  # for a ~60-90s test.
+  go-test:
+    name: Go tests (full, shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    # 60 min (was 30): the tier measured 13m04s on 2026-10-25, but the
-    # suite set has grown since (voice_opening, voice-omni, haru-leg,
-    # llama-swap hybrid) and a 2026-12-03 run hit the 30m ceiling exactly
-    # (30:17 elapsed, cancelled mid e2e-fast) on the 2-core runner.
-    timeout-minutes: 60
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -310,14 +270,67 @@ jobs:
       - name: Install cgo build deps (alsa headers for the oto audio driver)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
 
-      - name: Run hermetic e2e suites (make e2e-fast)
-        # The target already pins -count=1 (no cached results) and -p 2
-        # (canonical package-parallelism bound). Full tier measured 13m04s
-        # wall on a local 63-suite run (2026-10-25); 30 minutes leaves ~2x
-        # headroom for the slower shared runner. Any red suite fails this
-        # step via go test's exit code, and the job is a required member of
-        # ci-success below.
-        run: make e2e-fast
+      - name: "go test -short (sharded: shard ${{ matrix.shard }}/4)"
+        # -p 2 = canonical package-parallelism bound (Makefile
+        # TEST_PACKAGE_PARALLELISM via $(GO_TEST_PACKAGE_FLAGS)); pinned
+        # inside the make go-test-shard recipe.
+        run: make go-test-shard CI_SHARD_TOTAL=4 CI_SHARD_INDEX=${{ matrix.shard }}
+
+      - name: go test (toolprov_gate wiring pins)
+        if: matrix.shard == 1
+        # internal/daemon/toolproviders_wiring_test.go carries
+        # `//go:build toolprov_gate`; without this step the provider-registered
+        # tool-group pins are never compiled and gate nothing.
+        run: make test-toolprov
+
+  # ─── Hermetic e2e tier (e2e/, build tag `e2e`) ─────────────────────────
+  # The hermetic fast tier: fresh scratch binaries, sandboxed HOME and
+  # MEEPT_HOME under $TMPDIR/meept-e2e-*, fake LLM (e2e/harness/fakellm.go).
+  # No live model, no live daemon, no secrets, no host-state dependence.
+  #
+  # Sharded 6 ways with the LPT partitioner (scripts/ci-shard.py): each leg
+  # runs `make e2e-fast-shard CI_SHARD_TOTAL=6 CI_SHARD_INDEX=<n>`, which
+  # selects its slice of the e2e/... package universe by weight. 6 shards
+  # lands near 330s + ~70s setup per leg (~400s) instead of the ~2000s
+  # whole-tier median.
+  #
+  # code-quality.yml no longer duplicates this tier (its old job `e2e-fast`
+  # was removed by leaf 08 of the 20261230-ci-immediate-wins tree); this job
+  # is the sole gate member; the live-model tier (make e2e-chat) stays
+  # local-only by design.
+  e2e-fast:
+    name: E2E hermetic fast tier (${{ matrix.shard }}/6)
+    runs-on: ubuntu-latest
+    # 20 min per leg (~3x headroom over the ~400s expected shard wall). If a
+    # leg ever exceeds it the run fails fast instead of burning an hour.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download deps
+        run: go mod download
+
+      - name: Install cgo build deps (alsa headers for the oto audio driver)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
+
+      - name: "Run hermetic e2e suites (sharded: shard ${{ matrix.shard }}/6)"
+        # e2e-clean-tmp runs inside the target as a prerequisite; the shard
+        # target pins -count=1 and -p 2 (canonical package-parallelism bound).
+        # Any red suite fails this leg via go test's exit code, and the job
+        # is a required member of ci-success below.
+        run: make e2e-fast-shard CI_SHARD_TOTAL=6 CI_SHARD_INDEX=${{ matrix.shard }}
 
   # ─── deadcode reachability ratchet (unwired-code gate) ────────────────
   # Runs the same gate as pre-commit hook #20 (.githooks/pre-commit-deadcode)
@@ -384,20 +397,6 @@ jobs:
             bash scripts/deadcode-baseline-growth-check.sh "$before"
           fi
 
-  # ─── Census-gate regression battery ───────────────────────────────────
-  # Pins .githooks/pre-commit-e2e Mode 2 (new-package census) contract via
-  # the fixture seams. Pure bash+python3+git: the seam path exits before
-  # the affected-suite gate, so no Go toolchain is needed here.
-  census-selftest:
-    name: E2E census gate self-test
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Run census regression battery
-        run: bash scripts/e2e-census-selftest.sh
-
   # ─── Aggregate gate ───────────────────────────────────────────────────
   # Required-status-check name for branch protection. Succeeds only when
   # every job above succeeds.
@@ -406,14 +405,11 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - go-static-analysis
-      - python-audits
+      - misc-gates
       - go-test-race
       - go-test
-      - go-setter-tests
-      - pkg-id-tests
       - e2e-fast
       - deadcode
-      - census-selftest
     steps:
       - name: Report success
         run: echo "All CI checks passed."

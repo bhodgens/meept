@@ -27,11 +27,12 @@ log still cites.
 
 ### b. e2e harness temp dirs
 
-The e2e harness calls `os.MkdirTemp("", "meept-e2e-*")` at
-`e2e/harness/daemon.go:200`. A cleanup func removes the dir at test end unless
-`MEEPT_E2E_KEEP` is set (`e2e/harness/daemon.go:204-208`). A per-process reaper
-also removes stale `meept-e2e-bin*` dirs in the temp root
-(`e2e/harness/daemon.go:515`, func `sweepStaleBinDirs` at `:519`). The reaper
+The e2e harness creates its temp dir in `newSandboxDir` (`e2e/harness/daemon.go`)
+as a fixed-width `meept-e2e-<10 digits>` name (a fixed-width sibling of
+`os.MkdirTemp("", "meept-e2e-*")`; the constant width keeps rendered sandbox
+paths a stable length — issue #569). A cleanup func removes the dir at test
+end unless `MEEPT_E2E_KEEP` is set. A per-process reaper also removes stale
+`meept-e2e-bin*` dirs in the temp root (func `sweepStaleBinDirs`). The reaper
 never touches dirs inside the age floor, so a live run stays safe.
 
 ### c. meept-bench scratch rig

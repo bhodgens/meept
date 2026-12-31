@@ -273,7 +273,6 @@ func (h *ChatHandler) acquireTurnLease(ctx context.Context, conversationID, reqS
 	return res
 }
 
-
 // leaseSessionID resolves the canonical session row id used as the lease key:
 // conversation id -> session row id, primary-id lookup fallback, then the raw
 // conversation/session id when no row exists.
@@ -1627,7 +1626,6 @@ func (h *ChatHandler) handleRequest(ctx context.Context, msg *models.BusMessage)
 		turnCompleted = true
 		return
 	}
-
 
 	// Broadcast chat.message.received for bilateral visibility.
 	// All session participants see who sent what.

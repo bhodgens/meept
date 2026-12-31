@@ -70,12 +70,19 @@ func requireParses(t *testing.T, path, wantPlanID string) *plan.ParsedPlan {
 	return parsed
 }
 
-// waitForPlanFile waits until a plan markdown file appears in the watched
-// roots, returning its path. The dispatch path passes no project path, so
-// resolvePlanDir sends its files under $MEEPT_HOME/plans (84de5c6a: an empty
-// project path must not resolve relative to the process CWD); plan.create
-// with an explicit project_path stores them under that project. Every
-// observation re-parses the file — the file must be intact on every poll.
+// waitForPlanFile waits until a COMPLETE plan markdown file appears in the
+// watched roots, returning its path. The dispatch path passes no project
+// path, so resolvePlanDir sends its files under $MEEPT_HOME/plans (84de5c6a:
+// an empty project path must not resolve relative to the process CWD);
+// plan.create with an explicit project_path stores them under that project.
+//
+// A bare directory entry is NOT the plan file: CreatePlanWithGoal reserves
+// the slug path with an O_CREATE|O_EXCL zero-byte placeholder
+// (internal/plan/manager.go reservePlanFilePath) and only later stamps the
+// content (plan_id, title, status) via WritePlanMarkdown's atomic rename.
+// Returning that placeholder let a poll race the writer and fail the
+// "carries no plan_id" assertion (issue #569). Wait for a file that parses
+// AND carries a plan_id — the same contract every caller asserts on next.
 func waitForPlanFile(t *testing.T, s *harness.Stack, timeout time.Duration) string {
 	t.Helper()
 	roots := []string{
@@ -84,7 +91,9 @@ func waitForPlanFile(t *testing.T, s *harness.Stack, timeout time.Duration) stri
 		filepath.Join(s.Work, "docs", "plans"),
 	}
 	deadline := time.Now().Add(timeout)
+	var seen []string
 	for time.Now().Before(deadline) {
+		seen = seen[:0]
 		for _, dir := range roots {
 			entries, err := os.ReadDir(dir)
 			if err != nil {
@@ -94,12 +103,22 @@ func waitForPlanFile(t *testing.T, s *harness.Stack, timeout time.Duration) stri
 				if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
 					continue
 				}
-				return filepath.Join(dir, e.Name())
+				candidate := filepath.Join(dir, e.Name())
+				seen = append(seen, candidate)
+				data, err := os.ReadFile(candidate)
+				if err != nil {
+					continue
+				}
+				parsed, err := plan.ParsePlanContent(string(data))
+				if err != nil || parsed.PlanID == "" {
+					continue
+				}
+				return candidate
 			}
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	t.Fatalf("no plan markdown appeared under %v within %s", roots, timeout)
+	t.Fatalf("no complete plan markdown (parseable, non-empty plan_id) appeared under %v within %s; saw %v", roots, timeout, seen)
 	return ""
 }
 

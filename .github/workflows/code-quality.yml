@@ -6,10 +6,19 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Duplicate gates (unit tests, whole-tier e2e-fast, race detector) live in ci.yml.
+# Job consolidation (#570): the three small gates that used to be separate jobs
+# (hooks, generated-artifacts, runtime-instrumentation) are merged into one
+# `gates` job to stay under GitHub's 20-concurrent-job cap.
 jobs:
-  hooks:
+  gates:
     runs-on: ubuntu-latest
-    name: Pre-commit Hooks
+    name: Pre-commit, generated artifacts, runtime instrumentation
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,18 +72,10 @@ jobs:
           echo "Parsed $checked shell script(s)."
           [ "$fail" -eq 0 ] || exit 1
 
-  generated-artifacts:
-    runs-on: ubuntu-latest
-    name: Generated Artifacts Freshness
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          # go.mod declares the toolchain, so this job cannot drift from the
-          # module's required Go version the way the pinned '1.23' jobs can.
-          go-version-file: go.mod
+      # The generated-artifacts steps below need no second setup-go step: the
+      # one above pins go-version-file: go.mod for the whole job, so this job
+      # cannot drift from the module's required Go version the way pinned
+      # '1.23' jobs can.
 
       # MCP catalog version-pin guard: fails any unpinned npx/uvx command in
       # config/mcp_servers.json5 before a compromised upstream release can be
@@ -149,6 +150,9 @@ jobs:
       - name: Gate-speedup self-test
         run: bash scripts/gates-speedup-selftest.sh
 
+      - name: Test with bus panic mode
+        run: go test -run TestGossip_SubscriptionDrained ./internal/cluster/
+
   analyzers:
     runs-on: ubuntu-latest
     name: Static Analyzers
@@ -162,8 +166,8 @@ jobs:
 
       - name: Install analyzers
         run: |
-          go install honnef.co/go/tools/cmd/staticcheck@latest
-          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
 
       - name: Build mutexio analyzer
         run: go build -o bin/mutexio ./tools/analyzers/mutexio/
@@ -201,38 +205,10 @@ jobs:
         # tree; fixing those is tracked debt, not this gate's job.
         run: gosec -quiet -include=G201,G202 ./...
 
-  race-detector:
-    runs-on: ubuntu-latest
-    name: Race Detector
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Test with race detector
-        run: go test -race -count=1 ./internal/cluster/ ./internal/queue/ ./internal/bus/
-
-  runtime-instrumentation:
-    runs-on: ubuntu-latest
-    name: Runtime Instrumentation
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Test with bus panic mode
-        run: go test -run TestGossip_SubscriptionDrained ./internal/cluster/
-
   build:
     runs-on: ubuntu-latest
     name: Build Verification
-    needs: [hooks, analyzers]
+    needs: [gates, analyzers]
     steps:
       - uses: actions/checkout@v4
 
@@ -251,74 +227,6 @@ jobs:
 
       - name: Build CLI
         run: go build -o bin/meept ./cmd/meept
-
-  test:
-    runs-on: ubuntu-latest
-    name: Unit Tests
-    needs: [build]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Install cgo build deps (alsa headers for the oto audio driver)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
-
-      - name: Run tests
-        # -p 2: unbounded package parallelism opens enough concurrent
-        # localhost sockets to exhaust the ephemeral port range (the same
-        # rule the macOS sweeps already enforce via make test).
-        # bash -o pipefail keeps the go test exit code through tee, so the
-        # job still fails on red while the record step gets the full output.
-        shell: bash
-        run: |
-          set -o pipefail
-          go test -p 2 ./... -v -coverprofile=coverage.out 2>&1 | tee test-output.txt
-
-      - name: Record per-test results (efficacy history)
-        if: always()
-        run: python3 scripts/test-record.py < test-output.txt || true
-
-      - name: Upload test results history (90-day accumulation)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-history-${{ github.run_id }}
-          path: test-history/results.jsonl
-          retention-days: 90
-          if-no-files-found: ignore
-
-      - name: Upload coverage
-        uses: codecov/codecov-action@v4
-        with:
-          files: ./coverage.out
-          fail_ci_if_error: false
-
-  e2e-fast:
-    runs-on: ubuntu-latest
-    name: E2E Fast (hermetic)
-    needs: [build]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Install cgo build deps (alsa headers for the oto audio driver)
-        # Linux-only runner dependency: cgo packages (oto audio) need
-        # libasound2-dev; macOS uses Core Audio and needs nothing.
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
-
-      # Hermetic Go e2e suites (e2e/): fresh binaries, sandboxed HOME/
-      # MEEPT_HOME, fake LLM — no live daemon, no live model, no secrets.
-      # The live-model tier (make e2e-chat) stays local-only by design.
-      - name: Run hermetic e2e suites
-        run: make e2e-fast
 
   e2e-gui:
     runs-on: ubuntu-latest
