@@ -508,7 +508,7 @@ Verified against the binary. Run `meept <command> --help` for flags.
 | `meept users` | add, list, remove | Manage daemon users (multi-user mode) |
 | `meept workers` | list, scale, status | Worker pool |
 
-Developer-only: `meept dev` (config/model/test helpers), `meept completion` (shell completions), `meept version`.
+Developer-only: `meept dev` (config/model/test helpers, plus `dev seed` to populate a scratch MEEPT_HOME from the GUI QA mock dataset - see docs/workflows/dev-seed.md), `meept completion` (shell completions), `meept version`.
 
 ## Examples
 

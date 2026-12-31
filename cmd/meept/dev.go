@@ -30,6 +30,7 @@ Examples:
 	cmd.AddCommand(newDevModelCmd())
 	cmd.AddCommand(newDevTestCmd())
 	cmd.AddCommand(newDevConfigCmd())
+	cmd.AddCommand(newDevSeedCmd())
 
 	return cmd
 }
