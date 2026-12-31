@@ -19,9 +19,9 @@ func TestPlanWorktreeBindingJSON(t *testing.T) {
 		&services.ServiceRegistry{Plan: tps.PlanService}, nil)
 
 	bound := createPendingPlan(t, tps)
-	if err := tps.mgr.SetPlanWorktree(t.Context(), bound.ID,
-		"/state/phase-worktrees/task-y-build", "feat/planwt"); err != nil {
-		t.Fatalf("SetPlanWorktree: %v", err)
+	if won, err := tps.mgr.SetPlanWorktree(t.Context(), bound.ID,
+		"/state/phase-worktrees/task-y-build", "feat/planwt"); err != nil || !won {
+		t.Fatalf("SetPlanWorktree = (%v, %v); want (true, nil)", won, err)
 	}
 	unbound := createPendingPlan(t, tps)
 

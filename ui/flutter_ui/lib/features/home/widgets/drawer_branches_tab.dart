@@ -13,6 +13,14 @@ Key branchRowKey(String name) => ValueKey('drawer-branch-row:$name');
 /// `THIS PLAN` tag handle for the plan's branch row: `drawer-branch-plan:<name>`.
 Key branchPlanTagKey(String name) => ValueKey('drawer-branch-plan:$name');
 
+/// The daemon's explicit "no branch" binding marker
+/// (internal/plan/worktree_ref.go: `detached at <sha>`). Phase worktrees are
+/// created with `git worktree add --detach`, so a plan is usually NOT on a
+/// branch at all; the daemon records this marker instead of naming one. The
+/// drawer must treat it as a statement about a detached HEAD, never as a
+/// branch name to match against the project's branch list.
+const String kDetachedWorktreeRefPrefix = 'detached at ';
+
 /// The drawer's branches tab: the SELECTED PLAN's project's branches, with
 /// the branch the plan runs on marked.
 ///
@@ -32,6 +40,11 @@ Key branchPlanTagKey(String name) => ValueKey('drawer-branch-plan:$name');
 ///    `detection_context.git_branch` (see [sessionRecordedBranchProvider])
 ///    stands in. When neither names a branch the pane says it shows the
 ///    project's current branch instead of guessing.
+///  * A recorded `detached at <sha>` binding (the honest state of a detached
+///    phase worktree, internal/plan/worktree_ref.go) tags NO branch: the
+///    pane says, in words, that the plan works detached at that commit.
+///    The session fallback is deliberately skipped there — claiming the
+///    session's branch would name a branch the plan is not on.
 ///
 /// The only action is a confirm-gated `checkout` on a non-current row — the
 /// real seam `SdkApiClient.checkoutBranch` (POST /projects/{id}/checkout).
@@ -65,12 +78,22 @@ class DrawerBranchesTabBody extends ConsumerWidget {
     final branches = ref.watch(projectBranchesProvider(projectId));
     // The plan's OWN recorded binding wins; the branch its source session
     // recorded is the fallback (an error there degrades to null — an
-    // unreadable session is not a branch fact). Null from both makes the
-    // header state it shows the project's current branch.
-    final recordedPlanBranch = _cleanBranch(plan.worktreeBranch);
-    final sessionBranch = ref
-        .watch(sessionRecordedBranchProvider(plan.sourceSession ?? ''))
-        .valueOrNull;
+    // unreadable session is not a branch fact). A recorded DETACHED marker
+    // means the plan is on no branch: no tag, no session fallback, and the
+    // header says so in words. Null from all of those makes the header state
+    // it shows the project's current branch.
+    final recordedRaw = (plan.worktreeBranch ?? '').trim();
+    final detachedRef = recordedRaw.startsWith(kDetachedWorktreeRefPrefix)
+        ? recordedRaw
+        : null;
+    final recordedPlanBranch = detachedRef == null
+        ? _cleanBranch(recordedRaw)
+        : null;
+    final sessionBranch = detachedRef != null
+        ? null
+        : ref
+              .watch(sessionRecordedBranchProvider(plan.sourceSession ?? ''))
+              .valueOrNull;
     final planBranch = recordedPlanBranch ?? sessionBranch;
 
     return Column(
@@ -81,6 +104,9 @@ class DrawerBranchesTabBody extends ConsumerWidget {
           projectName: _projectName(ref, projectId),
           plan: plan,
           planBranch: planBranch,
+          detachedAt: detachedRef == null
+              ? null
+              : recordedRaw.substring(kDetachedWorktreeRefPrefix.length).trim(),
           branches: branches.valueOrNull,
         ),
         const SizedBox(height: 10),
@@ -150,6 +176,7 @@ class _ScopeHeader extends StatelessWidget {
     required this.projectName,
     required this.plan,
     required this.planBranch,
+    required this.detachedAt,
     required this.branches,
   });
 
@@ -158,6 +185,10 @@ class _ScopeHeader extends StatelessWidget {
 
   /// The plan's recorded branch, when the wire gave one.
   final String? planBranch;
+
+  /// The commit sha from the plan's `detached at <sha>` binding, when the
+  /// plan's worktree is a detached HEAD (no branch to mark).
+  final String? detachedAt;
 
   /// The project's branches once loaded (null while in flight).
   final List<BranchInfo>? branches;
@@ -188,10 +219,16 @@ class _ScopeHeader extends StatelessWidget {
 
   /// What the marks below mean, said in words.
   ///
-  /// A branch is only claimed as the plan's when the session recorded one AND
-  /// that name exists in the project's branch list; otherwise the pane admits
-  /// it is showing the project's current branch.
+  /// A detached binding is stated as a word ("detached at <sha>") and marks
+  /// nothing: the plan is on no branch, so no branch row may claim it.
+  /// Otherwise a branch is only claimed as the plan's when the plan (or its
+  /// session) recorded one AND that name exists in the project's branch list;
+  /// failing both, the pane admits it is showing the project's current branch.
   String _scopeSentence() {
+    final detached = detachedAt;
+    if (detached != null && detached.isNotEmpty) {
+      return 'the plan works detached at $detached (no branch checked out)';
+    }
     final wanted = planBranch;
     if (wanted == null) return "shows the project's current branch";
     final list = branches;

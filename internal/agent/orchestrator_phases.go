@@ -143,9 +143,18 @@ func (o *Orchestrator) startPhase(ctx context.Context, taskID string, p *plan.Pl
 				// binding write failure must never fail the phase start
 				// (same posture as provisioning itself).
 				if o.planManager != nil {
-					if rerr := o.planManager.RecordWorktreeByTask(ctx, taskID, wt, branch); rerr != nil {
+					won, rerr := o.planManager.RecordWorktreeByTask(ctx, taskID, wt, branch)
+					switch {
+					case rerr != nil:
 						o.logger.Warn("record plan worktree binding failed; phase continues",
 							"task_id", taskID, "phase", p.Name, "worktree", wt, "error", rerr)
+					case !won:
+						// Another phase bound the plan first (first
+						// acquisition wins), so this phase's worktree is
+						// phase-scoped only. Not an error: the winner's
+						// binding is the plan-level one.
+						o.logger.Debug("plan worktree binding already held by an earlier phase",
+							"task_id", taskID, "phase", p.Name, "worktree", wt)
 					}
 				}
 			}

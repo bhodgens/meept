@@ -219,18 +219,38 @@ func (m *PlanManager) SetPlanResultTopic(ctx context.Context, planID, topic stri
 }
 
 // SetPlanWorktree binds the plan to the isolated `git worktree` it acquired
-// when its first phase was provisioned (Contract D, the orchestrator's
-// startPhase provisioner seam). path is the provisioned directory; branch is
-// the project branch the worktree was created from (the worktree itself is
-// detached at that commit). A multi-phase plan keeps its FIRST acquisition as
-// the plan-level binding: later phase worktrees are phase-scoped and never
-// overwrite it. Best-effort by contract — the caller (the orchestrator) logs
-// a failed write and continues, because a binding write must never fail a
-// phase start.
-func (m *PlanManager) SetPlanWorktree(ctx context.Context, planID, path, branch string) error {
+// when a phase was provisioned (Contract D, the orchestrator's startPhase
+// provisioner seam). path is the provisioned directory; branch is the ACTUAL
+// state of that worktree as the provisioner read it — the checked-out branch
+// when it is on one, else the explicit detached marker
+// plan.DetachedWorktreeRef("<sha>"). It is never the project repo's HEAD
+// branch (a detached phase worktree is not on it) and never "HEAD".
+//
+// A multi-phase plan keeps its FIRST acquisition as the plan-level binding:
+// later phase worktrees are phase-scoped and never overwrite it. That
+// "first acquisition wins" rule is enforced by a CONDITIONAL column update
+// (WorktreeBindingStore.BindPlanWorktreeIfUnbound): concurrent frontier
+// dispatch cannot lose an update, and the loser learns it lost instead of
+// silently overwriting the winner.
+//
+// won reports which caller bound the row (false for a no-op call, a lost
+// race, or a store that cannot report — best-effort by contract: the caller
+// logs a failed write and continues, because a binding write must never fail
+// a phase start.
+func (m *PlanManager) SetPlanWorktree(ctx context.Context, planID, path, branch string) (won bool, err error) {
 	if planID == "" || path == "" {
-		return nil
+		return false, nil
 	}
+	if binder, ok := m.store.(WorktreeBindingStore); ok {
+		won, err = binder.BindPlanWorktreeIfUnbound(ctx, planID, path, branch, time.Now().UTC())
+		if err != nil {
+			return false, fmt.Errorf("set plan worktree: %w", err)
+		}
+		return won, nil
+	}
+	// Fallback for stores without the atomic capability (test doubles): a
+	// guarded read-modify-write. Correct within one process, racily across
+	// processes — the production store implements WorktreeBindingStore.
 	if err := m.updatePlanColumns(ctx, planID, func(p *Plan) {
 		if p.WorktreePath != "" {
 			return // first acquisition wins
@@ -238,54 +258,96 @@ func (m *PlanManager) SetPlanWorktree(ctx context.Context, planID, path, branch 
 		p.WorktreePath = path
 		p.WorktreeBranch = branch
 		p.UpdatedAt = time.Now().UTC()
+		won = true
 	}); err != nil {
-		return fmt.Errorf("set plan worktree: %w", err)
+		return false, fmt.Errorf("set plan worktree: %w", err)
 	}
-	return nil
+	return won, nil
 }
 
 // RecordWorktreeByTask resolves the plan bound to taskID and records the
-// worktree binding on it. An unbound task (no Synthesize/RegisterTaskPlan
-// edge) is a silent no-op: non-plan tasks never provision a plan worktree,
-// and a race that drops the mapping must not turn into a phase failure.
-func (m *PlanManager) RecordWorktreeByTask(ctx context.Context, taskID, path, branch string) error {
+// worktree binding on it, reporting whether this call won the bind. An
+// unbound task (no Synthesize/RegisterTaskPlan edge) is a silent no-op:
+// non-plan tasks never provision a plan worktree, and a race that drops the
+// mapping must not turn into a phase failure.
+func (m *PlanManager) RecordWorktreeByTask(ctx context.Context, taskID, path, branch string) (bool, error) {
 	m.mu.RLock()
 	planID := m.taskPlanMap[taskID]
 	m.mu.RUnlock()
 	if planID == "" {
-		return nil
+		return false, nil
 	}
 	return m.SetPlanWorktree(ctx, planID, path, branch)
 }
 
 // ClearPlanWorktree drops the plan's worktree/branch binding. Call it when the
 // bound worktree is actually removed, so the GUI stops advertising a branch
-// for a worktree that no longer exists. (Per-phase worktrees have no removal
-// path today; this is the persistence half a future removal sweep calls.)
-func (m *PlanManager) ClearPlanWorktree(ctx context.Context, planID string) error {
+// for a worktree that no longer exists — and so the NULL guard in
+// SetPlanWorktree lets a later provisioning re-bind. Won=false means there
+// was nothing to clear (or the plan row is gone).
+func (m *PlanManager) ClearPlanWorktree(ctx context.Context, planID string) (bool, error) {
 	if planID == "" {
-		return nil
+		return false, nil
+	}
+	if binder, ok := m.store.(WorktreeBindingStore); ok {
+		won, err := binder.ClearPlanWorktreeByID(ctx, planID, time.Now().UTC())
+		if err != nil {
+			return false, fmt.Errorf("clear plan worktree: %w", err)
+		}
+		return won, nil
 	}
 	if err := m.updatePlanColumns(ctx, planID, func(p *Plan) {
 		p.WorktreePath = ""
 		p.WorktreeBranch = ""
 		p.UpdatedAt = time.Now().UTC()
 	}); err != nil {
-		return fmt.Errorf("clear plan worktree: %w", err)
+		return false, fmt.Errorf("clear plan worktree: %w", err)
 	}
-	return nil
+	return true, nil
 }
 
 // ClearWorktreeByTask is ClearPlanWorktree keyed by the task a removal path
 // holds. An unbound task is a silent no-op.
-func (m *PlanManager) ClearWorktreeByTask(ctx context.Context, taskID string) error {
+func (m *PlanManager) ClearWorktreeByTask(ctx context.Context, taskID string) (bool, error) {
 	m.mu.RLock()
 	planID := m.taskPlanMap[taskID]
 	m.mu.RUnlock()
 	if planID == "" {
-		return nil
+		return false, nil
 	}
 	return m.ClearPlanWorktree(ctx, planID)
+}
+
+// ClearPlanWorktreeByPath drops the binding whose recorded worktree path is
+// path. This is the seam for removal paths that know only the directory they
+// deleted (meept worktree prune calls it after `git worktree remove`): the
+// plan id is not knowable from a directory name, so the path IS the key.
+// Both the literal path and its symlink-resolved form are tried, because git
+// reports resolved paths (macOS /var vs /private/var) while the provisioner
+// records the configured root. Won=false means no plan was bound to it.
+func (m *PlanManager) ClearPlanWorktreeByPath(ctx context.Context, path string) (bool, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return false, nil
+	}
+	binder, ok := m.store.(WorktreeBindingStore)
+	if !ok {
+		return false, nil
+	}
+	candidates := []string{path}
+	if real, err := filepath.EvalSymlinks(path); err == nil && real != path {
+		candidates = append(candidates, real)
+	}
+	for _, candidate := range candidates {
+		won, err := binder.ClearPlanWorktreeByPath(ctx, candidate, time.Now().UTC())
+		if err != nil {
+			return false, fmt.Errorf("clear plan worktree by path: %w", err)
+		}
+		if won {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // GetPlansForSession returns the plans linked to a session (read-through

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bhodgens/meept/internal/plan"
 )
 
 // initTempRepo creates a tiny git repo (initial commit on main) for
@@ -34,6 +36,12 @@ func initTempRepo(t *testing.T) string {
 	return dir
 }
 
+// TestPhaseWorktreeProvisioner_BranchesFromRepo pins M2: the provisioner
+// records what is TRUE about the worktree it created. `git worktree add
+// --detach` leaves the worktree detached, so the binding is the explicit
+// detached marker with the worktree's sha — never the project repo's HEAD
+// branch name (the old defect tagged `main` as the plan's branch) and never
+// the literal "HEAD".
 func TestPhaseWorktreeProvisioner_BranchesFromRepo(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
@@ -42,17 +50,26 @@ func TestPhaseWorktreeProvisioner_BranchesFromRepo(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "phase-worktrees")
 	p := phaseWorktreeProvisioner(root, func(context.Context) string { return repo }, slog.Default())
 
-	wt, branch, err := p(context.Background(), "task-1", "ph-1", "Implementation")
+	wt, binding, err := p(context.Background(), "task-1", "ph-1", "Implementation")
 	if err != nil {
 		t.Fatalf("provision: %v", err)
 	}
 	if wt == "" {
 		t.Fatal("provision returned empty path for a git repo")
 	}
-	// The provisioner reports the project branch the detached worktree was
-	// created from — real data the plan binding records, never "HEAD".
-	if branch != "main" {
-		t.Errorf("branch = %q, want main (the repo's HEAD branch)", branch)
+	if binding == "main" {
+		t.Fatalf("binding = %q; the detached worktree is NOT on main — the old base-branch mis-record", binding)
+	}
+	if binding == "HEAD" || binding == "" {
+		t.Fatalf("binding = %q; want the explicit detached marker", binding)
+	}
+	if !plan.IsDetachedWorktreeRef(binding) {
+		t.Fatalf("binding = %q; want plan.DetachedWorktreeRef(<sha>)", binding)
+	}
+	// The marker carries the worktree's real HEAD sha.
+	wantSHA := strings.TrimSpace(gitProbe(wt, "rev-parse", "--short", "HEAD"))
+	if got := plan.DetachedWorktreeRefSHA(binding); got != wantSHA || wantSHA == "" {
+		t.Fatalf("detached marker sha = %q; want the worktree HEAD short sha %q", got, wantSHA)
 	}
 	if !strings.Contains(filepath.Base(wt), "task-1-implementation") {
 		t.Errorf("worktree basename = %q, want task-1-implementation slug", filepath.Base(wt))
@@ -81,25 +98,60 @@ func TestPhaseWorktreeProvisioner_BranchesFromRepo(t *testing.T) {
 		t.Errorf("worktree branch = %q, want detached HEAD", got)
 	}
 
-	// Idempotent: second call for the same phase returns the same path and
-	// NO branch — the original base is unrecoverable on reuse, so the
-	// provisioner refuses to guess one.
-	wt2, branch2, err := p(context.Background(), "task-1", "ph-1", "Implementation")
+	// Idempotent: the reuse path re-reads the surviving worktree's state and
+	// reports the same honest marker (it is still detached there).
+	wt2, binding2, err := p(context.Background(), "task-1", "ph-1", "Implementation")
 	if err != nil {
 		t.Fatalf("re-provision: %v", err)
 	}
 	if wt2 != wt {
 		t.Errorf("re-provision path = %q, want %q", wt2, wt)
 	}
-	if branch2 != "" {
-		t.Errorf("re-provision branch = %q, want empty (not guessable on reuse)", branch2)
+	if binding2 != binding {
+		t.Errorf("re-provision binding = %q; want the worktree's actual state %q", binding2, binding)
 	}
 }
 
-// TestPhaseWorktreeProvisioner_DetachedRepoBindsNoBranch: a project repo on a
-// detached HEAD has no branch to name, so the provisioner returns "" rather
-// than the literal "HEAD".
-func TestPhaseWorktreeProvisioner_DetachedRepoBindsNoBranch(t *testing.T) {
+// TestPhaseWorktreeProvisioner_AttachedWorktreeRecordsRealBranch pins the
+// other half of M2: when the worktree genuinely IS on a branch (a human or a
+// later phase checked one out), the binding is that real branch name.
+func TestPhaseWorktreeProvisioner_AttachedWorktreeRecordsRealBranch(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	repo := initTempRepo(t)
+	root := filepath.Join(t.TempDir(), "phase-worktrees")
+	p := phaseWorktreeProvisioner(root, func(context.Context) string { return repo }, slog.Default())
+
+	wt, first, err := p(context.Background(), "task-3", "ph-1", "Build")
+	if err != nil || wt == "" {
+		t.Fatalf("provision = (%q, %q, %v)", wt, first, err)
+	}
+	// Check a real branch out inside the worktree.
+	cmd := exec.Command("git", "-C", wt, "checkout", "-b", "feat/live")
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("checkout -b: %v: %s", err, out)
+	}
+
+	// The reuse path reads the worktree, so it now reports the real branch.
+	_, binding, err := p(context.Background(), "task-3", "ph-1", "Build")
+	if err != nil {
+		t.Fatalf("re-provision: %v", err)
+	}
+	if binding != "feat/live" {
+		t.Fatalf("binding = %q; want the worktree's checked-out branch feat/live", binding)
+	}
+	if plan.IsDetachedWorktreeRef(binding) {
+		t.Errorf("binding = %q; a worktree on a real branch must not record a detached marker", binding)
+	}
+}
+
+// TestPhaseWorktreeProvisioner_DetachedRepoBindsMarker: a project repo on a
+// detached HEAD still yields a worktree (detached at that commit), and the
+// binding is the same explicit marker — never the literal "HEAD", never "".
+func TestPhaseWorktreeProvisioner_DetachedRepoBindsMarker(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
 	}
@@ -113,15 +165,18 @@ func TestPhaseWorktreeProvisioner_DetachedRepoBindsNoBranch(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "phase-worktrees")
 	p := phaseWorktreeProvisioner(root, func(context.Context) string { return repo }, slog.Default())
 
-	wt, branch, err := p(context.Background(), "task-2", "ph-1", "Build")
+	wt, binding, err := p(context.Background(), "task-2", "ph-1", "Build")
 	if err != nil {
 		t.Fatalf("provision: %v", err)
 	}
 	if wt == "" {
 		t.Fatal("provision returned empty path for a detached git repo")
 	}
-	if branch != "" {
-		t.Errorf("branch = %q, want empty on detached HEAD (never \"HEAD\")", branch)
+	if binding == "HEAD" {
+		t.Fatalf("binding = %q; never the literal HEAD", binding)
+	}
+	if !plan.IsDetachedWorktreeRef(binding) {
+		t.Fatalf("binding = %q; want the explicit detached marker", binding)
 	}
 }
 
