@@ -299,6 +299,12 @@ type Server struct {
 	// setupAudit is the setup-plane audit sink (WithSetupAudit, design C5).
 	// Nil means setup mutations emit no audit record (tests / unwired).
 	setupAudit func(ctx context.Context, rec auditlog.Record)
+
+	// setupPairingSvc holds the lazy local-plane device-pairing state
+	// (outstanding single-use code, per-peer exchange rate limiter, device
+	// created_at records). Built on first use by setupPairing().
+	setupPairingSvc  *setupPairingService
+	setupPairingOnce sync.Once
 }
 
 // AgentInfo describes an agent for listing.
@@ -1719,6 +1725,14 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/setup/apply", s.handleSetupApply)
 	mux.HandleFunc("GET /api/v1/setup/runs/{id}", s.handleSetupRun)
 	mux.HandleFunc("POST /api/v1/setup/verify", s.handleSetupVerify)
+	// Setup credentials (write-only) and local-plane device pairing/roster.
+	mux.HandleFunc("GET /api/v1/setup/credentials/{provider}", s.handleSetupCredentialGet)
+	mux.HandleFunc("PUT /api/v1/setup/credentials/{provider}", s.handleSetupCredentialPut)
+	mux.HandleFunc("DELETE /api/v1/setup/credentials/{provider}", s.handleSetupCredentialDelete)
+	mux.HandleFunc("POST /api/v1/setup/pair/code", s.handleSetupPairCode)
+	mux.HandleFunc("POST /api/v1/setup/pair/exchange", s.handleSetupPairExchange)
+	mux.HandleFunc("GET /api/v1/setup/devices", s.handleSetupDevices)
+	mux.HandleFunc("DELETE /api/v1/setup/devices/{id}", s.handleSetupDeviceRevoke)
 
 	// Config endpoints
 	mux.HandleFunc("GET /api/v1/config/client", s.handleGetClientConfig)
@@ -2252,6 +2266,15 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			// limit (the one-time code + single-use consumption bound the
 			// risk; remote callers are rejected inside the handlers).
 			pairingHandler.ServeHTTPForPath(lrw, r)
+			return
+		}
+
+		if s.config.RESTEnabled && r.Method == http.MethodPost && r.URL.Path == setupPairExchangePath {
+			// Setup device pairing exchange: the ONE unauthenticated setup
+			// route (the one-time code is the credential). Dispatched
+			// BEFORE the auth middleware; loopback-only enforcement and the
+			// per-peer rate limiter live INSIDE the handler.
+			s.handleSetupPairExchange(lrw, r)
 			return
 		}
 

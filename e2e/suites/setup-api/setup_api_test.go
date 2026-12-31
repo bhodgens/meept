@@ -1,4 +1,4 @@
-//go:build e2e && setup_api_pending
+//go:build e2e
 
 // Package setupapi covers the C4 setup HTTP API and C5 auth planes: the
 // identity-scope matrix (401/403/200), remote-plane LocalOnly denials, the
