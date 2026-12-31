@@ -196,14 +196,23 @@ class _GuiShellState extends ConsumerState<GuiShell> {
   /// D-03: guards the one-shot mount-time narrow-window yield (see build).
   bool _mountYieldScheduled = false;
 
+  /// Process-wide guard for the web user-theme sync (reload-loop fix
+  /// 2026-12-30): a palette revision bump re-inflates the shell, so a
+  /// per-instance flag would re-run the fetch from every new State.
+  static bool _webThemeSyncStarted = false;
+
   @override
   void initState() {
     super.initState();
     // Web: fold user themes saved in the daemon into the palette registry so
     // saved variants resolve and appear in the palette dropdown. Best-effort:
     // the fetch never blocks the shell (the daemon may not be reachable yet)
-    // and failures are swallowed inside syncUserThemesFromDaemon.
-    if (kIsWeb) unawaited(_syncWebUserThemes());
+    // and failures are swallowed inside syncUserThemesFromDaemon. Runs ONCE
+    // per process: the sync's own revision bump re-inflates this State.
+    if (kIsWeb && !_webThemeSyncStarted) {
+      _webThemeSyncStarted = true;
+      unawaited(_syncWebUserThemes());
+    }
     _leaderController = LeaderKeyController();
     _leaderController.onTabSelected = _onSectionIndex;
     _leaderController.onShowCommandPalette = _openCommandPalette;

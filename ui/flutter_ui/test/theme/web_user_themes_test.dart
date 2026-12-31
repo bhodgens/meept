@@ -94,10 +94,37 @@ void main() {
       expect(mergedTokensData['web-theme']!['primary'], '#0a0b0c');
     });
 
+    test(
+      'unchanged re-merge does not invoke onMerged (reload-loop guard)',
+      () async {
+        // Bug pin 2026-12-30: onMerged bumped paletteRevisionProvider, which
+        // re-inflated the shell and re-ran the sync — an infinite reload loop
+        // whenever the daemon had any user theme. A second sync with the same
+        // variants must NOT fire onMerged.
+        final client = HermeticSdkClient();
+        final roles = _house();
+        roles['primary'] = '#0d0e0f';
+        client.userThemes['loop-theme'] = roles;
+        var mergedCalls = 0;
+
+        final first = await syncUserThemesFromDaemon(
+          client,
+          onMerged: () => mergedCalls++,
+        );
+        final second = await syncUserThemesFromDaemon(
+          client,
+          onMerged: () => mergedCalls++,
+        );
+
+        expect(first, isTrue);
+        expect(second, isFalse);
+        expect(mergedCalls, 1, reason: 'unchanged merge must not re-trigger');
+      },
+    );
+
     test('empty daemon list does not invoke onMerged', () async {
       final client = HermeticSdkClient();
       var mergedCalls = 0;
-
       final ok = await syncUserThemesFromDaemon(
         client,
         onMerged: () => mergedCalls++,

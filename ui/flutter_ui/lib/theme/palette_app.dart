@@ -103,7 +103,6 @@ class PaletteApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = ref.watch(paletteProvider);
-    final revision = ref.watch(paletteRevisionProvider);
     // A modal overlay (dialog, bottom sheet, menu) is a route on the root
     // navigator, so no page-level rebuild reaches it and it would sit over a
     // new-palette app in the old colours. It cannot be repainted in place, so
@@ -114,7 +113,7 @@ class PaletteApp extends ConsumerWidget {
       navigatorKey?.currentState?.popUntil((route) => route is! PopupRoute);
     });
     return MaterialApp.router(
-      key: paletteAppKey(palette, revision),
+      key: paletteAppKey(palette),
       routerConfig: routerConfig,
       title: title,
       debugShowCheckedModeBanner: false,
@@ -124,7 +123,10 @@ class PaletteApp extends ConsumerWidget {
   }
 }
 
-/// Key on the app's [MaterialApp] element, derived from the palette variant
-/// and the registry [revision] (a same-name colour edit bumps the revision).
-ValueKey<String> paletteAppKey(AppPalette palette, [int revision = 0]) =>
-    ValueKey<String>('app-palette-${palette.name}-r$revision');
+/// Key on the app's [MaterialApp] element, derived from the palette variant.
+///
+/// Name-only on purpose: a same-name colour edit is republished through
+/// [PaletteLiveHost]'s revision-keyed page subtree, never by re-inflating the
+/// whole MaterialApp (which would re-mount the shell from every editor save).
+ValueKey<String> paletteAppKey(AppPalette palette) =>
+    ValueKey<String>('app-palette-${palette.name}');
