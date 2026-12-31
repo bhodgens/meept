@@ -601,6 +601,13 @@ func TestDeterministicRepeat(t *testing.T) {
 		stack := harness.Start(t)
 		id := stack.CreateSession(t, "repeat", stack.MeeptHome)
 		hp := startTUIAgainst(t, stack, WithTargetSession(id))
+		// Wait out the async session->project fetch chain before the
+		// snapshot: a fixed sleep raced it on CI, so one run rendered the
+		// status bar WITH the project chip and the other without (#569).
+		deadline := time.Now().Add(5 * time.Second)
+		for !hp.app.ProjectInfoSettled() && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
 		settleAsync()
 		app := hp.finish()
 		return app.View().Content
