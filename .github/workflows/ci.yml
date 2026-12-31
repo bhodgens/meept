@@ -10,8 +10,8 @@ name: CI
 #   - Python audit scripts (UTF-8 byte arithmetic, Dart enum shadowing)
 #   - Go test with race detector (highest-risk packages only for speed)
 #   - Full Go test without race detector
-#   - Hermetic e2e tier (make e2e-fast: fake LLM, sandboxed MEEPT_HOME,
-#     no live models; member of the ci-success aggregate gate)
+#   - Hermetic e2e tier (make e2e-fast-shard, 6-shard matrix: fake LLM,
+#     sandboxed MEEPT_HOME, no live models; member of the ci-success gate)
 #
 # Adding a new analyzer: drop it under tools/analyzers/ and add a step below.
 
@@ -87,11 +87,9 @@ jobs:
 
       # gofmt gate. Runs the SAME checker as `make fmt-check`
       # (scripts/fmt-check.sh), so the CI gate and the local target cannot
-      # disagree about what "formatted" means. NOT `--new-from-rev`: unlike
-      # the linter debt above, the tree is not gofmt-clean today, so this gate
-      # is EXPECTED TO FAIL until the sweep lands. It is wired here so the
-      # moment the tree is clean the check is permanently enforced. Fix the
-      # offenders with `make fmt` in the sweep commit.
+      # disagree about what "formatted" means. The tree is gofmt-clean and
+      # the sweep has landed, so this gate is enforced: a red step means a
+      # real formatting regression. Fix locally with `make fmt`.
       - name: gofmt (make fmt-check)
         run: make fmt-check
 
@@ -283,20 +281,30 @@ jobs:
   # MEEPT_HOME under $TMPDIR/meept-e2e-*, fake LLM (e2e/harness/fakellm.go).
   # No live model, no live daemon, no secrets, no host-state dependence.
   #
-  # code-quality.yml also runs this tier (job `e2e-fast`), but that workflow
-  # is not part of the ci-success aggregate gate below - a red suite there
-  # never blocked a merge protected by "CI success". This job is the gate
-  # member; the live-model tier (make e2e-chat) stays local-only by design.
+  # Sharded 6 ways with the LPT partitioner (scripts/ci-shard.py): each leg
+  # runs `make e2e-fast-shard CI_SHARD_TOTAL=6 CI_SHARD_INDEX=<n>`, which
+  # selects its slice of the e2e/... package universe by weight. 6 shards
+  # lands near 330s + ~70s setup per leg (~400s) instead of the ~2000s
+  # whole-tier median.
+  #
+  # code-quality.yml no longer duplicates this tier (its old job `e2e-fast`
+  # was removed by leaf 08 of the 20261230-ci-immediate-wins tree); this job
+  # is the sole gate member; the live-model tier (make e2e-chat) stays
+  # local-only by design.
   e2e-fast:
-    name: E2E hermetic fast tier
+    name: E2E hermetic fast tier (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
-    # 60 min (was 30): the tier measured 13m04s on 2026-10-25, but the
-    # suite set has grown since (voice_opening, voice-omni, haru-leg,
-    # llama-swap hybrid) and a 2026-12-03 run hit the 30m ceiling exactly
-    # (30:17 elapsed, cancelled mid e2e-fast) on the 2-core runner.
-    timeout-minutes: 60
+    # 20 min per leg (~3x headroom over the ~400s expected shard wall). If a
+    # leg ever exceeds it the run fails fast instead of burning an hour.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
+        with:
+          filter: blob:none
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -310,14 +318,12 @@ jobs:
       - name: Install cgo build deps (alsa headers for the oto audio driver)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
 
-      - name: Run hermetic e2e suites (make e2e-fast)
-        # The target already pins -count=1 (no cached results) and -p 2
-        # (canonical package-parallelism bound). Full tier measured 13m04s
-        # wall on a local 63-suite run (2026-10-25); 30 minutes leaves ~2x
-        # headroom for the slower shared runner. Any red suite fails this
-        # step via go test's exit code, and the job is a required member of
-        # ci-success below.
-        run: make e2e-fast
+      - name: "Run hermetic e2e suites (sharded: shard ${{ matrix.shard }}/6)"
+        # e2e-clean-tmp runs inside the target as a prerequisite; the shard
+        # target pins -count=1 and -p 2 (canonical package-parallelism bound).
+        # Any red suite fails this leg via go test's exit code, and the job
+        # is a required member of ci-success below.
+        run: make e2e-fast-shard CI_SHARD_TOTAL=6 CI_SHARD_INDEX=${{ matrix.shard }}
 
   # ─── deadcode reachability ratchet (unwired-code gate) ────────────────
   # Runs the same gate as pre-commit hook #20 (.githooks/pre-commit-deadcode)
@@ -398,6 +404,31 @@ jobs:
       - name: Run census regression battery
         run: bash scripts/e2e-census-selftest.sh
 
+  # ─── CI shard + workflow contract self-test ───────────────────────────
+  # Runs the two frozen 00T gate scripts of the 20261230-ci-immediate-wins
+  # plan tree: partition invariants (cover/disjoint/determinism/weights) and
+  # the static workflow contract (matrices, ci-success wiring, hygiene).
+  ci-shard-selftest:
+    name: CI shard + workflow contract self-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MEEPT_SELFTEST_REQUIRE_GO: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run shard partition self-test
+        run: bash scripts/ci-shard-selftest.sh
+
+      - name: Run workflow contract self-test
+        run: python3 scripts/ci-contract-selftest.py
+
   # ─── Aggregate gate ───────────────────────────────────────────────────
   # Required-status-check name for branch protection. Succeeds only when
   # every job above succeeds.
@@ -414,6 +445,7 @@ jobs:
       - e2e-fast
       - deadcode
       - census-selftest
+      - ci-shard-selftest
     steps:
       - name: Report success
         run: echo "All CI checks passed."
