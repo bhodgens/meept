@@ -138,14 +138,19 @@ class ActivityRecentPanelState extends ConsumerState<ActivityRecentPanel> {
           else if (_records.isEmpty)
             Text(
               'no recent events',
-              style: TextStyle(color: CyberpunkColors.midGray, fontSize: 12),
+              style: TextStyle(
+                color: CyberpunkColors.active.textMuted,
+                fontSize: 12,
+              ),
             )
           else
             ..._records.map((record) {
               return Text(
                 '${record.kind}: ${record.summary.toLowerCase()}',
                 style: TextStyle(
-                  color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                  color: CyberpunkColors.active.textPrimary.withValues(
+                    alpha: 0.7,
+                  ),
                   fontSize: 12,
                 ),
               );

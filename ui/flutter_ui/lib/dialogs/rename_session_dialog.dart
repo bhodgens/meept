@@ -103,7 +103,7 @@ class _RenameSessionDialogState extends State<RenameSessionDialog> {
           child: Text(
             'cancel',
             style: CyberpunkTypography.bodyMedium.copyWith(
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
             ),
           ),
         ),

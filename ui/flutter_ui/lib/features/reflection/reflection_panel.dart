@@ -139,7 +139,7 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
           content: Text(
             'skipped: ${proposal.target}',
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
               fontFamily: 'SourceCodePro',
             ),
           ),
@@ -274,7 +274,7 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
           Text(
             'reflection lessons will appear here',
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
             ),
           ),
         ],
@@ -332,7 +332,7 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
             Text(
               proposal.justification,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.lightGray,
+                color: CyberpunkColors.active.textMuted,
               ),
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
@@ -384,7 +384,7 @@ class _ReflectionPanelState extends ConsumerState<ReflectionPanel> {
         label.toLowerCase(),
         style: CyberpunkTypography.bodySmall.copyWith(
           fontSize: 9,
-          color: CyberpunkColors.lightGray,
+          color: CyberpunkColors.active.textMuted,
         ),
       ),
     );

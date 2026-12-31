@@ -1735,7 +1735,7 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
             child: Text(
               'cancel',
               style: CyberpunkTypography.bodyMedium.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             ),
           ),

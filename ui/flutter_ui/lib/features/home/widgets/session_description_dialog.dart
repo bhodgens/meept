@@ -83,7 +83,7 @@ class _EditDescriptionDialogState extends State<_EditDescriptionDialog> {
         decoration: InputDecoration(
           hintText: 'session description',
           hintStyle: CyberpunkTypography.bodyMedium.copyWith(
-            color: CyberpunkColors.midGray,
+            color: CyberpunkColors.active.textMuted,
           ),
           filled: true,
           fillColor: CyberpunkColors.black,

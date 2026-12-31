@@ -359,6 +359,13 @@ class _GuiShellState extends ConsumerState<GuiShell> {
     final railWidth = compact ? kRailWidthCompact : kRailWidthExpanded;
     final columnVisible =
         widget.showColumn && widget.section == GuiSection.chat && columnOpen;
+    // A-06/R4-04: with the column closed the reopen strip is painted over the
+    // rail's right edge (owner-pinned geometry: right == railWidth). Reserve
+    // that same width inside the rail's entries so the overlay never steals
+    // the first entries' taps; when the column is open the rail stays full
+    // width.
+    final columnClosed =
+        widget.showColumn && widget.section == GuiSection.chat && !columnOpen;
     // Owner ruling 2026-12-28 (session-citizens): the context drawer is
     // session-specific. It mounts ONLY on the sessions (chat) section — not
     // on plans, tasks, agents, overwatch, queue, automations, nor on the
@@ -462,6 +469,9 @@ class _GuiShellState extends ConsumerState<GuiShell> {
                           sectionActive: widget.highlightRailSection,
                           toolsActive: widget.toolsActive,
                           settingsActive: widget.settingsActive,
+                          reopenInsetRight: columnClosed
+                              ? _ReopenStrip.hitWidth
+                              : 0,
                         ),
                         // Owner ruling 2026-12-25: the sessions sidebar is a
                         // CHAT-PANE panel, like the pre-remake sidebar

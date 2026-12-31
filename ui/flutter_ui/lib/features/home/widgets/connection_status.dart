@@ -49,7 +49,7 @@ class ConnectionDetailsDialog extends ConsumerWidget {
                     child: Text(
                       '${row.label}:',
                       style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.midGray,
+                        color: CyberpunkColors.active.textMuted,
                         fontFamily: 'SourceCodePro',
                       ),
                     ),
@@ -81,7 +81,7 @@ class ConnectionDetailsDialog extends ConsumerWidget {
                             child: Text(
                               value,
                               style: CyberpunkTypography.bodySmall.copyWith(
-                                color: CyberpunkColors.lightGray,
+                                color: CyberpunkColors.active.textPrimary,
                                 fontFamily: 'SourceCodePro',
                               ),
                             ),
@@ -184,7 +184,7 @@ class ConnectionStatusButton extends ConsumerWidget {
           child: Text(
             summary,
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
             ),
           ),
         ),

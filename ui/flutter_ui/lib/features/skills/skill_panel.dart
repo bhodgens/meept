@@ -373,7 +373,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
             Text(
               'skills from the daemon will appear here',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             ),
           ],
@@ -437,7 +437,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
                 Text(
                   skill.description,
                   style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.lightGray,
+                    color: CyberpunkColors.active.textMuted,
                   ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -473,7 +473,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
         label.toLowerCase(),
         style: CyberpunkTypography.bodySmall.copyWith(
           fontSize: 9,
-          color: CyberpunkColors.lightGray,
+          color: CyberpunkColors.active.textMuted,
         ),
       ),
     );
@@ -556,7 +556,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
             Text(
               _selectedSkill!.description,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.lightGray,
+                color: CyberpunkColors.active.textMuted,
               ),
               textAlign: TextAlign.center,
             ),
@@ -576,7 +576,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
             child: Text(
               _selectedSkill!.description,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.lightGray,
+                color: CyberpunkColors.active.textMuted,
                 height: 1.4,
               ),
             ),
@@ -658,7 +658,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
       decoration: InputDecoration(
         hintText: field.defaultValue ?? '',
         hintStyle: CyberpunkTypography.bodySmall.copyWith(
-          color: CyberpunkColors.midGray,
+          color: CyberpunkColors.active.textMuted,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(2),
@@ -702,7 +702,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: value
                     ? CyberpunkColors.orangePrimary
-                    : CyberpunkColors.midGray,
+                    : CyberpunkColors.active.textMuted,
               ),
             ),
           ),
@@ -754,7 +754,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
               child: Text(
                 opt.toLowerCase(),
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.lightGray,
+                  color: CyberpunkColors.active.textPrimary,
                 ),
               ),
             );
@@ -823,7 +823,7 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
               result.output,
               style: CyberpunkTypography.bodySmall.copyWith(
                 fontFamily: 'SourceCodePro',
-                color: CyberpunkColors.lightGray,
+                color: CyberpunkColors.active.textPrimary,
                 height: 1.4,
               ),
               maxLines: 20,

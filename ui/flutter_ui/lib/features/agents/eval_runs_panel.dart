@@ -89,7 +89,7 @@ class _EvalRunsPanelState extends ConsumerState<EvalRunsPanel> {
             Center(
               child: Text(
                 'no eval runs',
-                style: TextStyle(color: CyberpunkColors.lightGray),
+                style: TextStyle(color: CyberpunkColors.active.textMuted),
               ), // TX-1: grey -> textMuted
             )
           else
@@ -162,7 +162,7 @@ class _EvalRunsPanelState extends ConsumerState<EvalRunsPanel> {
                 Text(
                   run.taskId.substring(0, run.taskId.length.clamp(0, 12)),
                   style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.lightGray,
+                    color: CyberpunkColors.active.textPrimary,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -170,7 +170,7 @@ class _EvalRunsPanelState extends ConsumerState<EvalRunsPanel> {
                 Text(
                   '${run.kind} k=${run.k} model=${run.modelId.substring(0, run.modelId.length.clamp(0, 16))}',
                   style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.midGray,
+                    color: CyberpunkColors.active.textMuted,
                   ),
                 ),
               ],
@@ -179,7 +179,7 @@ class _EvalRunsPanelState extends ConsumerState<EvalRunsPanel> {
           Text(
             _formatDate(run.createdAt),
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
             ),
           ),
         ],

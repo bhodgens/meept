@@ -63,7 +63,7 @@ class ExecutionRunsPanel extends ConsumerWidget {
               Text(
                 '${state.total}',
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.midGray,
+                  color: CyberpunkColors.active.textMuted,
                 ),
               ),
               IconButton(
@@ -80,7 +80,7 @@ class ExecutionRunsPanel extends ConsumerWidget {
           Text(
             'server history - survives reconnect',
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
               fontSize: 10,
             ),
           ),
@@ -113,7 +113,7 @@ class ExecutionRunsPanel extends ConsumerWidget {
                 child: Text(
                   'no executions yet',
                   style: TextStyle(
-                    color: CyberpunkColors.lightGray,
+                    color: CyberpunkColors.active.textMuted,
                     fontSize: 11,
                   ),
                 ),
@@ -145,8 +145,8 @@ class _RunRow extends StatelessWidget {
   Color get _dotColor => switch (run.status) {
     ExecutionResultEvent.statusCompleted => CyberpunkColors.greenSuccess,
     ExecutionResultEvent.statusFailed => CyberpunkColors.redAlert,
-    ExecutionResultEvent.statusSkipped => CyberpunkColors.midGray,
-    _ => CyberpunkColors.lightGray,
+    ExecutionResultEvent.statusSkipped => CyberpunkColors.active.textMuted,
+    _ => CyberpunkColors.active.textMuted,
   };
 
   @override
@@ -182,7 +182,7 @@ class _RunRow extends StatelessWidget {
               child: Text(
                 label,
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.lightGray,
+                  color: CyberpunkColors.active.textPrimary,
                   fontFamily: 'SourceCodePro',
                   fontSize: 11,
                 ),
@@ -194,7 +194,7 @@ class _RunRow extends StatelessWidget {
             Text(
               run.agentId,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
                 fontSize: 10,
               ),
               maxLines: 1,
@@ -204,7 +204,7 @@ class _RunRow extends StatelessWidget {
             Text(
               timeLabel,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
                 fontSize: 10,
               ),
             ),

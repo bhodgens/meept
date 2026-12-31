@@ -702,3 +702,79 @@ func TestTasksModel_TabCycleThroughViews(t *testing.T) {
 		t.Error("expected tasks view after third tab")
 	}
 }
+
+// R3-07 pin: task.get's steps_error marker must surface in the TUI task-detail
+// modal as an honest unavailable line rather than an empty steps section.
+func TestTasksModel_TaskDetailRendersStepsError(t *testing.T) {
+	mock := NewMockTasksRPCClient()
+	model := NewTasksModel(mock)
+	model.SetSize(120, 40)
+	model.selectedTask = &types.TaskExtended{
+		Task: types.Task{
+			ID:         "task-degraded",
+			Name:       "Degraded task",
+			State:      "executing",
+			StepsError: "steps db locked",
+		},
+	}
+	model.detailSteps = nil
+
+	detail := model.renderTaskDetailModal()
+
+	if !strings.Contains(detail, "steps unavailable: steps db locked") {
+		t.Errorf("expected steps unavailable line with error, got:\n%s", detail)
+	}
+}
+
+// Positive control: a clean task with no steps renders no error line and no
+// empty steps section.
+func TestTasksModel_TaskDetailNoStepsNoError(t *testing.T) {
+	mock := NewMockTasksRPCClient()
+	model := NewTasksModel(mock)
+	model.SetSize(120, 40)
+	model.selectedTask = &types.TaskExtended{
+		Task: types.Task{
+			ID:    "task-clean",
+			Name:  "Clean task",
+			State: "executing",
+		},
+	}
+	model.detailSteps = nil
+
+	detail := model.renderTaskDetailModal()
+
+	if strings.Contains(detail, "steps unavailable") {
+		t.Errorf("clean task should not render steps unavailable:\n%s", detail)
+	}
+	if strings.Contains(detail, "─── steps ───") {
+		t.Errorf("clean task with no steps should not render an empty steps section:\n%s", detail)
+	}
+}
+
+// Priority pin: when steps are present they win (fresh detailSteps first),
+// and the stale list-level steps_error marker is not rendered alongside them.
+func TestTasksModel_TaskDetailStepsWinOverStepsError(t *testing.T) {
+	mock := NewMockTasksRPCClient()
+	model := NewTasksModel(mock)
+	model.SetSize(120, 40)
+	model.selectedTask = &types.TaskExtended{
+		Task: types.Task{
+			ID:         "task-stale-error",
+			Name:       "Stale error task",
+			State:      "executing",
+			StepsError: "steps db locked",
+		},
+	}
+	model.detailSteps = []types.TaskStepView{
+		{Sequence: 1, Description: "Fresh step", State: "completed"},
+	}
+
+	detail := model.renderTaskDetailModal()
+
+	if !strings.Contains(detail, "Fresh step") {
+		t.Errorf("expected fresh step description in detail:\n%s", detail)
+	}
+	if strings.Contains(detail, "steps unavailable") {
+		t.Errorf("steps present should take priority over steps_error:\n%s", detail)
+	}
+}

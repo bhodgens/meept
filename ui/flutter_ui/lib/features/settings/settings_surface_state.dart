@@ -64,6 +64,30 @@ class SettingsHubPersistedState extends ChangeNotifier {
   final Map<String, String> editedTargets = <String, String>{};
   String? error;
 
+  /// Live [SettingsPage] states on this container (R2-15). Per-container, not
+  /// static, so two ProviderContainers (or tests) never share a counter.
+  int _livePages = 0;
+
+  /// Number of live settings pages currently mounted on this container.
+  int get livePages => _livePages;
+
+  /// Records a [SettingsPage] mount. Overlapping mounts (a palette-live
+  /// remount disposes and re-inflates in the same frame) keep the count above
+  /// zero so the persisted hub state survives.
+  void pageMounted() => _livePages++;
+
+  /// Records a [SettingsPage] unmount; true when this was the last live page.
+  bool pageUnmounted() {
+    if (_livePages > 0) _livePages--;
+    return _livePages == 0;
+  }
+
+  /// Resets the hub state only if no page is live at this instant — the
+  /// post-frame re-check that keeps a same-frame remount from resetting.
+  void resetIfNoLivePages() {
+    if (_livePages == 0) reset();
+  }
+
   void notifyChanged() => notifyListeners();
 
   void reset() {

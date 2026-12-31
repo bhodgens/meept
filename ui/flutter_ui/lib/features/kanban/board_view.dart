@@ -107,7 +107,7 @@ class KanbanBoardView extends StatelessWidget {
                       child: Text(
                         'no cards',
                         style: TextStyle(
-                          color: CyberpunkColors.lightGray,
+                          color: CyberpunkColors.active.textMuted,
                           fontSize: 12,
                         ), // TX-1: white38 -> border-muted (AX-3 contrast)
                       ),

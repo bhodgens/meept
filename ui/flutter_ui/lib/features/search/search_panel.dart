@@ -291,7 +291,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                   Text(
                     'mode: $_mode',
                     style: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.midGray,
+                      color: CyberpunkColors.active.textMuted,
                       fontStyle: FontStyle.italic,
                     ),
                   ),
@@ -433,7 +433,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                   Text(
                     result.snippet,
                     style: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.midGray,
+                      color: CyberpunkColors.active.textMuted,
                     ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -444,7 +444,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                     child: Text(
                       'relevance: ${(result.relevance * 100).toStringAsFixed(0)}%',
                       style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.midGray,
+                        color: CyberpunkColors.active.textMuted,
                         fontStyle: FontStyle.italic,
                       ),
                     ),

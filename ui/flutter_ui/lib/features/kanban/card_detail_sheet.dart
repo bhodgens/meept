@@ -141,7 +141,7 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
           Text(
             widget.card.title,
             style: TextStyle(
-              color: CyberpunkColors.veryLightGray,
+              color: CyberpunkColors.active.textPrimary,
               fontSize: 15,
               fontWeight: FontWeight.bold,
             ),
@@ -150,7 +150,7 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
           Text(
             _subtitle(),
             style: TextStyle(
-              color: CyberpunkColors.veryLightGray.withValues(alpha: 0.54),
+              color: CyberpunkColors.active.textPrimary.withValues(alpha: 0.54),
               fontSize: 11,
             ),
           ),
@@ -197,14 +197,14 @@ class _CardDetailSheetState extends State<CardDetailSheet> {
                   controller: _commentController,
                   enabled: !_posting,
                   style: TextStyle(
-                    color: CyberpunkColors.veryLightGray,
+                    color: CyberpunkColors.active.textPrimary,
                     fontSize: 12,
                   ),
                   decoration: InputDecoration(
                     isDense: true,
                     hintText: 'add a comment…',
                     hintStyle: TextStyle(
-                      color: CyberpunkColors.lightGray,
+                      color: CyberpunkColors.active.textMuted,
                       fontSize: 12,
                     ), // TX-1: white38 hint -> border-muted
                     border: const OutlineInputBorder(),
@@ -259,7 +259,7 @@ class _TimelineRow extends StatelessWidget {
       child: Text(
         '$time $kind by ${actor.toLowerCase()}$body',
         style: TextStyle(
-          color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+          color: CyberpunkColors.active.textPrimary.withValues(alpha: 0.7),
           fontSize: 11,
         ),
       ),

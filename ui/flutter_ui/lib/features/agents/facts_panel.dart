@@ -93,7 +93,7 @@ class _FactsPanelState extends ConsumerState<FactsPanel> {
             Center(
               child: Text(
                 'no facts',
-                style: TextStyle(color: CyberpunkColors.lightGray),
+                style: TextStyle(color: CyberpunkColors.active.textMuted),
               ), // TX-1: grey -> textMuted
             )
           else
@@ -171,7 +171,7 @@ class _FactsPanelState extends ConsumerState<FactsPanel> {
             child: Text(
               '${fact.key}: ${fact.value}',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.lightGray,
+                color: CyberpunkColors.active.textPrimary,
                 fontFamily: 'SourceCodePro',
               ),
               maxLines: 2,
@@ -194,7 +194,7 @@ class _FactsPanelState extends ConsumerState<FactsPanel> {
       case 'temporal':
         return CyberpunkColors.greenSuccess;
       default:
-        return CyberpunkColors.midGray;
+        return CyberpunkColors.active.textMuted;
     }
   }
 }

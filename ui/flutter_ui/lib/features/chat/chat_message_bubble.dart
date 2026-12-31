@@ -416,7 +416,7 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
                   Text(
                     _formatTime(message.timestamp),
                     style: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.lightGray,
+                      color: CyberpunkColors.active.textMuted,
                       fontSize: 10,
                     ),
                   ),
@@ -568,7 +568,7 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
             child: Text(
               '[image: $label]',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.lightGray,
+                color: CyberpunkColors.active.textMuted,
                 fontSize: 10,
               ),
             ),
@@ -620,7 +620,7 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
     VoidCallback? onTap,
     String? tooltip,
   }) {
-    final tint = color ?? CyberpunkColors.lightGray;
+    final tint = color ?? CyberpunkColors.active.textMuted;
     final chip = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
@@ -758,7 +758,9 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
             Text(
               'loading trace...',
               style: TextStyle(
-                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                color: CyberpunkColors.active.textPrimary.withValues(
+                  alpha: 0.7,
+                ),
                 fontSize: 11,
               ),
             )
@@ -771,7 +773,9 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
                       ? 'trace unavailable'
                       : 'trace unavailable: $_traceError',
                   style: TextStyle(
-                    color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                    color: CyberpunkColors.active.textPrimary.withValues(
+                      alpha: 0.7,
+                    ),
                     fontSize: 11,
                   ),
                 ),
@@ -785,7 +789,9 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
             Text(
               'no persisted tool calls',
               style: TextStyle(
-                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                color: CyberpunkColors.active.textPrimary.withValues(
+                  alpha: 0.7,
+                ),
                 fontSize: 11,
               ),
             )
@@ -832,7 +838,9 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
             Text(
               'loading dispatch trace...',
               style: TextStyle(
-                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                color: CyberpunkColors.active.textPrimary.withValues(
+                  alpha: 0.7,
+                ),
                 fontSize: 11,
               ),
             )
@@ -845,7 +853,9 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
                       ? 'dispatch trace unavailable'
                       : 'dispatch trace unavailable: $_routeError',
                   style: TextStyle(
-                    color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                    color: CyberpunkColors.active.textPrimary.withValues(
+                      alpha: 0.7,
+                    ),
                     fontSize: 11,
                   ),
                 ),
@@ -856,7 +866,9 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
             Text(
               'no dispatch evidence recorded',
               style: TextStyle(
-                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                color: CyberpunkColors.active.textPrimary.withValues(
+                  alpha: 0.7,
+                ),
                 fontSize: 11,
               ),
             )
@@ -871,7 +883,7 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
                       Text(
                         row['input_summary'] as String,
                         style: TextStyle(
-                          color: CyberpunkColors.veryLightGray.withValues(
+                          color: CyberpunkColors.active.textPrimary.withValues(
                             alpha: 0.7,
                           ),
                           fontSize: 11,
@@ -892,7 +904,7 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
                       'task: ${row['task_id'] ?? ''}  '
                       'turn: ${row['turn_id'] ?? ''}',
                       style: TextStyle(
-                        color: CyberpunkColors.lightGray,
+                        color: CyberpunkColors.active.textMuted,
                         fontSize: 11,
                         fontFamily: 'SourceCodePro',
                       ),

@@ -176,14 +176,18 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.event_busy, color: CyberpunkColors.midGray, size: 40),
+            Icon(
+              Icons.event_busy,
+              color: CyberpunkColors.active.textMuted,
+              size: 40,
+            ),
             const SizedBox(height: 12),
             Text(
               'calendar is not configured on this daemon '
               '(calendar.enabled = false)',
               textAlign: TextAlign.center,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.lightGray,
+                color: CyberpunkColors.active.textPrimary,
               ),
             ),
             const SizedBox(height: 8),
@@ -192,7 +196,7 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
               'then restart the daemon',
               textAlign: TextAlign.center,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
                 fontSize: 10,
               ),
             ),
@@ -223,12 +227,16 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.event_busy, color: CyberpunkColors.midGray, size: 48),
+            Icon(
+              Icons.event_busy,
+              color: CyberpunkColors.active.textMuted,
+              size: 48,
+            ),
             const SizedBox(height: 8),
             Text(
               'no events today',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             ),
           ],
@@ -289,7 +297,7 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
                 Icon(
                   Icons.location_on,
                   size: 14,
-                  color: CyberpunkColors.midGray,
+                  color: CyberpunkColors.active.textMuted,
                 ),
             ],
           ),
@@ -297,7 +305,7 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
           Text(
             event.summary,
             style: CyberpunkTypography.bodyMedium.copyWith(
-              color: CyberpunkColors.lightGray,
+              color: CyberpunkColors.active.textPrimary,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -306,7 +314,7 @@ class _CalendarPanelState extends ConsumerState<CalendarPanel> {
             Text(
               event.description!,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
                 fontSize: 10,
               ),
               maxLines: 2,
@@ -383,7 +391,7 @@ class _CreateEventDialogState extends State<_CreateEventDialog> {
               child: Text(
                 'start',
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.lightGray,
+                  color: CyberpunkColors.active.textMuted,
                   fontSize: 10,
                 ),
               ),
@@ -461,7 +469,7 @@ class _CreateEventDialogState extends State<_CreateEventDialog> {
               child: Text(
                 'end',
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.lightGray,
+                  color: CyberpunkColors.active.textMuted,
                   fontSize: 10,
                 ),
               ),

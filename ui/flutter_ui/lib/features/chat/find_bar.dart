@@ -101,7 +101,7 @@ class _FindBarState extends ConsumerState<FindBar> {
                   ),
                   hintText: 'find...',
                   hintStyle: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.lightGray,
+                    color: CyberpunkColors.active.textMuted,
                   ),
                   filled: true,
                   fillColor: CyberpunkColors.black,
@@ -130,7 +130,7 @@ class _FindBarState extends ConsumerState<FindBar> {
                 countText,
                 textAlign: TextAlign.center,
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.lightGray,
+                  color: CyberpunkColors.active.textMuted,
                 ),
               ),
             ),
@@ -158,7 +158,7 @@ class _FindBarState extends ConsumerState<FindBar> {
               icon: const Icon(Icons.close, size: 16),
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-              color: CyberpunkColors.lightGray,
+              color: CyberpunkColors.active.textMuted,
               tooltip: 'close (esc)',
               onPressed: () => _close(sessionId),
             ),
@@ -229,7 +229,7 @@ class _FindBarState extends ConsumerState<FindBar> {
                       style: CyberpunkTypography.bodySmall.copyWith(
                         color: active
                             ? CyberpunkColors.black
-                            : CyberpunkColors.lightGray,
+                            : CyberpunkColors.active.textMuted,
                         fontWeight: FontWeight.bold,
                         fontFamily: 'SourceCodePro',
                       ),

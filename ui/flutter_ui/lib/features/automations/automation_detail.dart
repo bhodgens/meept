@@ -114,7 +114,7 @@ class _AutomationDetailPageState extends ConsumerState<AutomationDetailPage> {
                   Tab(text: 'records'),
                 ],
                 labelColor: CyberpunkColors.orangePrimary,
-                unselectedLabelColor: CyberpunkColors.midGray,
+                unselectedLabelColor: CyberpunkColors.active.textMuted,
                 indicatorColor: CyberpunkColors.orangePrimary,
               ),
               if (pinned.isNotEmpty)
@@ -202,7 +202,7 @@ class _RulesTab extends StatelessWidget {
           trailing: _pill(
             job.statusLabel,
             job.isEnded
-                ? CyberpunkColors.midGray
+                ? CyberpunkColors.active.textMuted
                 : job.enabled
                 ? CyberpunkColors.greenSuccess
                 : CyberpunkColors.yellowWarning,
@@ -238,7 +238,7 @@ class _RulesTab extends StatelessWidget {
                   child: Text(
                     'target',
                     style: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.midGray,
+                      color: CyberpunkColors.active.textMuted,
                     ),
                   ),
                 ),
@@ -260,7 +260,7 @@ class _RulesTab extends StatelessWidget {
                 else if (pendingCreation)
                   _pill(
                     'pending creation',
-                    CyberpunkColors.midGray,
+                    CyberpunkColors.active.textMuted,
                     'automation-detail-pending-creation',
                   ),
               ],
@@ -286,7 +286,7 @@ class _RulesTab extends StatelessWidget {
             child: Text(
               label,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             ),
           ),
@@ -317,7 +317,7 @@ class _RulesTab extends StatelessWidget {
             child: Text(
               label,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             ),
           ),
@@ -325,7 +325,7 @@ class _RulesTab extends StatelessWidget {
             child: SelectableText(
               value,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
                 fontFamily: 'SourceCodePro',
               ),
             ),
@@ -377,7 +377,7 @@ class _RecordsTab extends ConsumerWidget {
             Text(
               'no deliveries yet',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             ),
             if (detail.historyError != null)
@@ -483,7 +483,7 @@ class _RecordRow extends StatelessWidget {
               child: Text(
                 record.promptFirstLine,
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.midGray,
+                  color: CyberpunkColors.active.textMuted,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -519,7 +519,7 @@ class _RecordRow extends StatelessWidget {
       'delivered' => CyberpunkColors.greenSuccess,
       'in_flight' => CyberpunkColors.blueInfo,
       'pending' => CyberpunkColors.yellowWarning,
-      _ => CyberpunkColors.midGray,
+      _ => CyberpunkColors.active.textMuted,
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

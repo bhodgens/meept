@@ -466,7 +466,9 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
             Text(
               'set [kanban].enabled=true and [kanban].sidecar_enabled=true, then restart the daemon',
               style: TextStyle(
-                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                color: CyberpunkColors.active.textPrimary.withValues(
+                  alpha: 0.7,
+                ),
                 fontSize: 12,
               ),
             ),
@@ -477,7 +479,7 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
                 surfaceErrorLine(_connectionMessage!),
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: CyberpunkColors.lightGray,
+                  color: CyberpunkColors.active.textMuted,
                   fontSize: 11,
                 ), // TX-1: white38 -> border-muted (AX-3 contrast)
               ),
@@ -515,7 +517,7 @@ class _KanbanTabState extends ConsumerState<KanbanTab> {
         child: Text(
           'no columns yet',
           style: TextStyle(
-            color: CyberpunkColors.veryLightGray.withValues(alpha: 0.54),
+            color: CyberpunkColors.active.textPrimary.withValues(alpha: 0.54),
             fontSize: 12,
           ),
         ),

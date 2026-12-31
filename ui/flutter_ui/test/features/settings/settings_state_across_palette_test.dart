@@ -8,9 +8,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/features/settings/settings_model.dart';
+import 'package:meept_ui/features/settings/settings_page.dart';
 import 'package:meept_ui/features/settings/settings_surface_state.dart';
+import 'package:meept_ui/providers/providers.dart' show sdkClientProvider;
 import 'package:meept_ui/theme/palette_app.dart';
 import 'package:meept_ui/theme/palette_provider.dart';
+
+import '../../support/hermetic_sdk_client.dart';
 
 List<SettingsSection> _sections() => <SettingsSection>[
   const SettingsSection(
@@ -200,4 +204,60 @@ void main() {
     expect(container.read(settingsHubPersistedStateProvider).edited, isEmpty);
     expect(find.text('1 unsaved change'), findsNothing);
   });
+
+  testWidgets(
+    'R2-15: live settings page counter is container-scoped and resets the '
+    'persisted state on the last unmount',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final container = ProviderContainer(
+        overrides: [
+          sdkClientProvider.overrideWith((ref) => HermeticSdkClient()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final state = container.read(settingsHubPersistedStateProvider);
+      state.selectedIndex = 1;
+      state.edited['demo.value'] = 'pending';
+      expect(state.livePages, 0);
+
+      Widget app(Key key) => UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: SettingsPage(key: key, sections: _sections()),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(app(const ValueKey('settings-page-1')));
+      await tester.pump();
+      expect(state.livePages, 1);
+
+      // A same-frame remount (palette re-key) overlaps, so the persisted
+      // selection and pending edit survive.
+      await tester.pumpWidget(app(const ValueKey('settings-page-2')));
+      await tester.pump();
+      expect(state.livePages, 1);
+      expect(state.selectedIndex, 1);
+      expect(state.edited, isNotEmpty);
+
+      // The counter is per-container: another container is unaffected.
+      final other = ProviderContainer();
+      addTearDown(other.dispose);
+      expect(other.read(settingsHubPersistedStateProvider).livePages, 0);
+
+      // Unmounting the last page resets on the post-frame re-check.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.pump();
+      expect(state.livePages, 0);
+      expect(state.selectedIndex, 0);
+      expect(state.edited, isEmpty);
+      expect(state.editedTargets, isEmpty);
+    },
+  );
 }

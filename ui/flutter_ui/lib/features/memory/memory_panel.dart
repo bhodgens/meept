@@ -172,14 +172,14 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
                         children: [
                           Icon(
                             Icons.search_off,
-                            color: CyberpunkColors.midGray,
+                            color: CyberpunkColors.active.textMuted,
                             size: 48,
                           ),
                           const SizedBox(height: 8),
                           Text(
                             'no memories found',
                             style: CyberpunkTypography.bodySmall.copyWith(
-                              color: CyberpunkColors.midGray,
+                              color: CyberpunkColors.active.textMuted,
                             ),
                           ),
                         ],
@@ -208,7 +208,7 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
       decoration: InputDecoration(
         hintText: 'search memories...',
         hintStyle: CyberpunkTypography.bodySmall.copyWith(
-          color: CyberpunkColors.midGray,
+          color: CyberpunkColors.active.textMuted,
         ),
         prefixIcon: const Icon(Icons.search, size: 18),
         border: OutlineInputBorder(
@@ -247,7 +247,7 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
                 child: Text(
                   memory.source.toLowerCase(),
                   style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.lightGray,
+                    color: CyberpunkColors.active.textMuted,
                     fontSize: 10,
                   ),
                 ),
@@ -307,7 +307,7 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
         break;
       default:
         icon = Icons.storage_outlined;
-        color = CyberpunkColors.lightGray;
+        color = CyberpunkColors.active.textMuted;
     }
     return Icon(icon, color: color, size: 14);
   }
@@ -323,7 +323,7 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
         label.toLowerCase(),
         style: CyberpunkTypography.bodySmall.copyWith(
           fontSize: 9,
-          color: CyberpunkColors.lightGray,
+          color: CyberpunkColors.active.textMuted,
         ),
       ),
     );

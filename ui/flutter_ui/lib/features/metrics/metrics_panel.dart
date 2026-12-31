@@ -188,7 +188,7 @@ class _MetricsEmpty extends StatelessWidget {
       child: Text(
         message,
         style: CyberpunkTypography.bodySmall.copyWith(
-          color: CyberpunkColors.midGray,
+          color: CyberpunkColors.active.textMuted,
         ),
       ),
     );
@@ -209,7 +209,7 @@ class _SectionNote extends StatelessWidget {
       child: Text(
         message,
         style: CyberpunkTypography.bodySmall.copyWith(
-          color: color ?? CyberpunkColors.midGray,
+          color: color ?? CyberpunkColors.active.textMuted,
           fontStyle: color == null ? FontStyle.italic : FontStyle.normal,
         ),
       ),
@@ -292,7 +292,7 @@ class _MetricsContent extends StatelessWidget {
         Text(
           'updated ${_formatClock(updatedAt)}',
           style: CyberpunkTypography.bodySmall.copyWith(
-            color: CyberpunkColors.midGray,
+            color: CyberpunkColors.active.textMuted,
           ),
         ),
       ],
@@ -309,7 +309,7 @@ class _MetricsContent extends StatelessWidget {
         value: '$activeAgents',
         color: activeAgents > 0
             ? CyberpunkColors.greenSuccess
-            : CyberpunkColors.midGray,
+            : CyberpunkColors.active.textMuted,
         icon: Icons.person_outline,
       ),
       _MetricTile(
@@ -337,7 +337,7 @@ class _MetricsContent extends StatelessWidget {
       _MetricTile(
         label: 'total jobs',
         value: '${snapshot.totalJobs}',
-        color: CyberpunkColors.lightGray,
+        color: CyberpunkColors.active.textPrimary,
         icon: Icons.list_alt,
       ),
       _MetricTile(
@@ -550,7 +550,7 @@ class _MetricsContent extends StatelessWidget {
               style: CyberpunkTypography.bodySmall.copyWith(
                 fontFamily: 'SourceCodePro',
                 fontSize: 11,
-                color: CyberpunkColors.lightGray,
+                color: CyberpunkColors.active.textPrimary,
               ),
             ),
           ),
@@ -642,7 +642,7 @@ class _UsageTable extends StatelessWidget {
           fontSize: 11,
           color: header
               ? CyberpunkColors.orangePrimary
-              : CyberpunkColors.lightGray,
+              : CyberpunkColors.active.textPrimary,
           fontWeight: header ? FontWeight.w600 : FontWeight.normal,
         ),
       ),
@@ -681,7 +681,7 @@ class _TotalTile extends StatelessWidget {
           Text(
             value,
             style: CyberpunkTypography.bodyMedium.copyWith(
-              color: CyberpunkColors.lightGray,
+              color: CyberpunkColors.active.textPrimary,
               fontSize: 15,
               fontWeight: FontWeight.w600,
             ),
@@ -764,7 +764,7 @@ class _CompactMetricTile extends StatelessWidget {
         Text(
           label,
           style: CyberpunkTypography.bodySmall.copyWith(
-            color: CyberpunkColors.midGray,
+            color: CyberpunkColors.active.textMuted,
           ),
         ),
         Text(

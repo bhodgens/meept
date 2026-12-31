@@ -591,7 +591,7 @@ class _VoiceBody extends ConsumerWidget {
               // literals are pinned by both parity tests.
               state.openingStatus!,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             ),
           ),
@@ -601,7 +601,7 @@ class _VoiceBody extends ConsumerWidget {
             child: Text(
               state.note!,
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
               ),
             ),
           ),
@@ -718,7 +718,7 @@ class _VoiceAudioRowState extends ConsumerState<_VoiceAudioRow> {
             size: 16,
             color: _capturing
                 ? CyberpunkColors.redAlert
-                : CyberpunkColors.midGray,
+                : CyberpunkColors.active.textMuted,
           ),
           const SizedBox(width: 8),
           Text(
@@ -726,7 +726,7 @@ class _VoiceAudioRowState extends ConsumerState<_VoiceAudioRow> {
             style: CyberpunkTypography.bodySmall.copyWith(
               color: _capturing
                   ? CyberpunkColors.redAlert
-                  : CyberpunkColors.midGray,
+                  : CyberpunkColors.active.textMuted,
             ),
           ),
           const SizedBox(width: 12),
@@ -744,7 +744,7 @@ class _VoiceAudioRowState extends ConsumerState<_VoiceAudioRow> {
             Text(
               'capture unavailable on this platform',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
                 fontSize: 10,
               ),
             ),
@@ -857,7 +857,7 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
                       hint: Text(
                         'employee...',
                         style: CyberpunkTypography.bodySmall.copyWith(
-                          color: CyberpunkColors.lightGray,
+                          color: CyberpunkColors.active.textMuted,
                         ),
                       ),
                       value: dropdownValue,
@@ -873,7 +873,7 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
                                     ? (e['id'] ?? '').toString()
                                     : '${e['name']} (${e['id']})',
                                 style: CyberpunkTypography.bodySmall.copyWith(
-                                  color: CyberpunkColors.lightGray,
+                                  color: CyberpunkColors.active.textPrimary,
                                 ),
                               ),
                             ),
@@ -882,7 +882,7 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
                           child: Text(
                             'manual id...',
                             style: CyberpunkTypography.bodySmall.copyWith(
-                              color: CyberpunkColors.lightGray,
+                              color: CyberpunkColors.active.textPrimary,
                             ),
                           ),
                         ),
@@ -914,12 +914,12 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
                       focusNode: _manualIdFocus,
                       controller: _manualIdController,
                       style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.lightGray,
+                        color: CyberpunkColors.active.textPrimary,
                       ),
                       decoration: InputDecoration(
                         hintText: 'employee id',
                         hintStyle: CyberpunkTypography.bodySmall.copyWith(
-                          color: CyberpunkColors.midGray,
+                          color: CyberpunkColors.active.textMuted,
                         ),
                         isDense: true,
                       ),
@@ -934,12 +934,12 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
                   child: TextField(
                     controller: _labelController,
                     style: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.lightGray,
+                      color: CyberpunkColors.active.textPrimary,
                     ),
                     decoration: InputDecoration(
                       hintText: 'label (optional)',
                       hintStyle: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.midGray,
+                        color: CyberpunkColors.active.textMuted,
                       ),
                       isDense: true,
                     ),
@@ -1014,7 +1014,7 @@ class _VoiceSessionList extends StatelessWidget {
         child: Text(
           'no live calls',
           style: CyberpunkTypography.bodySmall.copyWith(
-            color: CyberpunkColors.midGray,
+            color: CyberpunkColors.active.textMuted,
           ),
         ),
       );
@@ -1082,7 +1082,7 @@ class _VoiceSessionRowTile extends ConsumerWidget {
                       // number.
                       '${row.employeeId} -> ${row.displayTarget}',
                       style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.lightGray,
+                        color: CyberpunkColors.active.textPrimary,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1096,7 +1096,7 @@ class _VoiceSessionRowTile extends ConsumerWidget {
                           ? 'local haru - since ${row.sinceRfc3339}'
                           : '${row.leg} - since ${row.sinceRfc3339}',
                       style: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.midGray,
+                        color: CyberpunkColors.active.textMuted,
                         fontSize: 10,
                       ),
                       overflow: TextOverflow.ellipsis,
@@ -1142,7 +1142,7 @@ class _VoiceSessionRowTile extends ConsumerWidget {
                         style: CyberpunkTypography.bodySmall.copyWith(
                           color: ev.isBargeIn
                               ? CyberpunkColors.redAlert
-                              : CyberpunkColors.midGray,
+                              : CyberpunkColors.active.textMuted,
                           fontSize: 10,
                         ),
                       ),

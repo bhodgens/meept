@@ -437,7 +437,7 @@ class _SlashAutocompleteState extends State<SlashAutocomplete> {
               child: Text(
                 cmd.description,
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.lightGray,
+                  color: CyberpunkColors.active.textMuted,
                   fontSize: 10,
                 ),
                 overflow: TextOverflow.ellipsis,

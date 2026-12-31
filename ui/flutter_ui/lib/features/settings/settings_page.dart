@@ -44,16 +44,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// Hub state handed to [SettingsHub] so it survives palette-live remounts
   /// (D-01). Reset only when the settings route itself unmounts: a palette
   /// change disposes and re-inflates this State in the same frame, so the
-  /// live-instance count never drops to zero for that case.
+  /// live-instance count never drops to zero for that case. R2-15: the count
+  /// lives on the container-scoped [SettingsHubPersistedState], not a static.
   SettingsHubPersistedState? _hubState;
-
-  static int _liveSettingsPages = 0;
 
   @override
   void initState() {
     super.initState();
-    _liveSettingsPages++;
-    _hubState = ref.read(settingsHubPersistedStateProvider);
+    final hubState = ref.read(settingsHubPersistedStateProvider);
+    _hubState = hubState;
+    hubState.pageMounted();
     final pending =
         widget.initialSectionId ?? ref.read(initialSettingsSectionProvider);
     _initialSectionId = pending;
@@ -75,14 +75,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   void dispose() {
-    _liveSettingsPages--;
-    if (_liveSettingsPages == 0) {
-      final state = _hubState;
-      if (state != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_liveSettingsPages == 0) state.reset();
-        });
-      }
+    final state = _hubState;
+    if (state != null && state.pageUnmounted()) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        state.resetIfNoLivePages();
+      });
     }
     super.dispose();
   }

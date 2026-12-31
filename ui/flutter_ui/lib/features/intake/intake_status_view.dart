@@ -102,7 +102,9 @@ class _IntakeStatusViewState extends ConsumerState<IntakeStatusView> {
                 child: Text(
                   'refresh',
                   style: TextStyle(
-                    color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                    color: CyberpunkColors.active.textPrimary.withValues(
+                      alpha: 0.7,
+                    ),
                     fontSize: 12,
                   ),
                 ),
@@ -221,7 +223,7 @@ class _Row extends StatelessWidget {
             child: Text(
               label,
               style: TextStyle(
-                color: CyberpunkColors.lightGray,
+                color: CyberpunkColors.active.textMuted,
                 fontSize: 12,
                 fontFamily: 'SourceCodePro',
               ),
@@ -231,7 +233,9 @@ class _Row extends StatelessWidget {
             child: Text(
               value,
               style: TextStyle(
-                color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+                color: CyberpunkColors.active.textPrimary.withValues(
+                  alpha: 0.7,
+                ),
                 fontSize: 12,
                 fontFamily: 'SourceCodePro',
               ),

@@ -99,7 +99,7 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
     'healthy' => CyberpunkColors.greenSuccess,
     'at_risk' => CyberpunkColors.orangePrimary,
     'broken' => CyberpunkColors.redAlert,
-    _ => CyberpunkColors.midGray,
+    _ => CyberpunkColors.active.textMuted,
   };
 
   @override
@@ -688,7 +688,7 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
                             '${agent.voiceLegs.isEmpty ? '' : ' · voice: ${voiceTokens.join(', ')}'}',
                             key: ValueKey('agent-roster-${agent.id}'),
                             style: CyberpunkTypography.bodySmall.copyWith(
-                              color: CyberpunkColors.midGray,
+                              color: CyberpunkColors.active.textMuted,
                               fontSize: 9,
                               fontFamily: 'SourceCodePro',
                             ),
@@ -710,7 +710,7 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
                             ' · last run: ${_formatLastRun(agent.lastInvocation)}',
                             key: ValueKey('agent-stats-${agent.id}'),
                             style: CyberpunkTypography.bodySmall.copyWith(
-                              color: CyberpunkColors.midGray,
+                              color: CyberpunkColors.active.textMuted,
                               fontSize: 9,
                               fontFamily: 'SourceCodePro',
                             ),
@@ -761,7 +761,7 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
                           style: CyberpunkTypography.bodySmall.copyWith(
                             color: otherActive > 0
                                 ? CyberpunkColors.orangePrimary
-                                : CyberpunkColors.midGray,
+                                : CyberpunkColors.active.textMuted,
                             fontSize: 10,
                             fontFamily: 'SourceCodePro',
                           ),
@@ -845,7 +845,7 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
         Text(
           agent.name.toLowerCase(),
           style: CyberpunkTypography.bodySmall.copyWith(
-            color: CyberpunkColors.midGray,
+            color: CyberpunkColors.active.textMuted,
           ),
         ),
         // Supervisor element (refusal-supervisor 03/02 UI parity, mount
@@ -873,7 +873,7 @@ class _AgentsTabState extends ConsumerState<AgentsTab> {
             'executor: ${exec.toLowerCase()} (acp)',
             key: ValueKey('agent-executor-${agent.id}'),
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
               fontFamily: 'SourceCodePro',
             ),
           ),
@@ -1041,7 +1041,7 @@ class _AgentStatusChip extends StatelessWidget {
     'running' || 'online' => CyberpunkColors.greenSuccess,
     'paused' || 'quota_wait' => CyberpunkColors.yellowWarning,
     'error' => CyberpunkColors.redAlert,
-    _ => CyberpunkColors.midGray,
+    _ => CyberpunkColors.active.textMuted,
   };
 
   @override
@@ -1159,7 +1159,7 @@ class _GoalCard extends StatelessWidget {
       case 'broken':
         return CyberpunkColors.redAlert;
       default:
-        return CyberpunkColors.midGray;
+        return CyberpunkColors.active.textMuted;
     }
   }
 
@@ -1204,7 +1204,7 @@ class _GoalCard extends StatelessWidget {
             Text(
               'gate: ${goal.gateCommand}',
               style: CyberpunkTypography.bodySmall.copyWith(
-                color: CyberpunkColors.midGray,
+                color: CyberpunkColors.active.textMuted,
                 fontSize: 10,
               ),
               maxLines: 1,

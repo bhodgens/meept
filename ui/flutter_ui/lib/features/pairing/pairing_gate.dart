@@ -114,7 +114,7 @@ class _PairingGateState extends ConsumerState<PairingGate> {
                     'this machine and enter the one-time pairing code it '
                     'prints on startup.',
                     style: CyberpunkTypography.bodyMedium.copyWith(
-                      color: CyberpunkColors.midGray,
+                      color: CyberpunkColors.active.textMuted,
                     ),
                   ),
                   const SizedBox(height: 24),
@@ -123,17 +123,17 @@ class _PairingGateState extends ConsumerState<PairingGate> {
                     enabled: !_busy,
                     autofocus: true,
                     style: CyberpunkTypography.bodyLarge.copyWith(
-                      color: CyberpunkColors.veryLightGray,
+                      color: CyberpunkColors.active.textPrimary,
                       letterSpacing: 2,
                     ),
                     decoration: InputDecoration(
                       labelText: 'pairing code',
                       labelStyle: CyberpunkTypography.bodySmall.copyWith(
-                        color: CyberpunkColors.midGray,
+                        color: CyberpunkColors.active.textMuted,
                       ),
                       hintText: 'xxxx-xxxx-xxxx',
                       hintStyle: CyberpunkTypography.bodyMedium.copyWith(
-                        color: CyberpunkColors.lightGray,
+                        color: CyberpunkColors.active.textMuted,
                       ),
                       border: const OutlineInputBorder(),
                       errorText: _error,

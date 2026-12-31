@@ -82,6 +82,21 @@ class _GlobalPlansClient extends HermeticSdkClient {
   }
 }
 
+/// Saturates the plans page at the daemon's max row count for R1-06.
+class _SaturatedPlansClient extends _GlobalPlansClient {
+  @override
+  Future<List<Map<String, dynamic>>> listPlans({
+    String? projectId,
+    int limit = 50,
+  }) async {
+    planCalls.add(projectId);
+    return [
+      for (var i = 0; i < kListEndpointMaxLimit; i++)
+        _planJson('p-$i', title: 'plan $i', projectId: 'proj-a'),
+    ];
+  }
+}
+
 Future<ProviderContainer> _pump(
   WidgetTester tester,
   _GlobalPlansClient client, {
@@ -153,6 +168,11 @@ void main() {
           .data,
       'strategist-usa',
     );
+    expect(
+      find.byKey(const ValueKey('plans-limit-note')),
+      findsNothing,
+      reason: 'a short page carries no truncation disclosure',
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -194,4 +214,56 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('global scope missing selection uses scope-aware copy (B-20)', (
+    tester,
+  ) async {
+    final client = _GlobalPlansClient();
+    final container = await _pump(tester, client);
+
+    container.read(selectedPlanIdProvider.notifier).state = 'ghost-plan';
+    await tester.pump();
+
+    final missing = find.byKey(
+      const ValueKey('plans-detail-selection-missing'),
+    );
+    expect(missing, findsOneWidget);
+    expect(
+      find.descendant(of: missing, matching: find.text('selection not found')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: missing,
+        matching: find.textContaining(
+          'the selected plan was not found (deleted, replaced, or outside '
+          'this view)',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('selection not in this project'), findsNothing);
+    expect(find.textContaining('not in this project'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('R1-06: a saturated plans page renders the limit disclosure '
+      'under the topbar', (tester) async {
+    final client = _SaturatedPlansClient();
+    await _pump(tester, client);
+
+    final note = find.byKey(const ValueKey('plans-limit-note'));
+    expect(note, findsOneWidget);
+    expect(
+      tester.widget<Text>(note).data,
+      'plans limited to $kListEndpointMaxLimit',
+    );
+    final topbar = tester.getRect(find.byKey(const ValueKey('plans-topbar')));
+    expect(
+      tester.getRect(note).top,
+      greaterThanOrEqualTo(topbar.bottom),
+      reason: 'the disclosure sits just under the topbar',
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

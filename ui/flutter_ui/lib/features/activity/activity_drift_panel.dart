@@ -66,7 +66,10 @@ class _ActivityDriftPanelState extends ConsumerState<ActivityDriftPanel> {
           else if (_agents.isEmpty)
             Text(
               'no agent data',
-              style: TextStyle(color: CyberpunkColors.midGray, fontSize: 12),
+              style: TextStyle(
+                color: CyberpunkColors.active.textMuted,
+                fontSize: 12,
+              ),
             )
           else
             ..._agents.map((agent) {
@@ -84,7 +87,7 @@ class _ActivityDriftPanelState extends ConsumerState<ActivityDriftPanel> {
                       child: Text(
                         agent.agentId,
                         style: TextStyle(
-                          color: CyberpunkColors.veryLightGray.withValues(
+                          color: CyberpunkColors.active.textPrimary.withValues(
                             alpha: 0.7,
                           ),
                           fontSize: 12,

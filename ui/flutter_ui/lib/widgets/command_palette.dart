@@ -384,19 +384,19 @@ class _CommandPaletteState extends State<CommandPalette> {
                 controller: _filterController,
                 autofocus: true,
                 style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.veryLightGray,
+                  color: CyberpunkColors.active.textPrimary,
                   fontFamily: 'SourceCodePro',
                 ),
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: 'filter commands…',
                   hintStyle: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.midGray,
+                    color: CyberpunkColors.active.textMuted,
                   ),
                   prefixIcon: Icon(
                     Icons.search,
                     size: 16,
-                    color: CyberpunkColors.midGray,
+                    color: CyberpunkColors.active.textMuted,
                   ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(4),
@@ -434,7 +434,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                             child: Text(
                               item.keybinding,
                               style: CyberpunkTypography.bodySmall.copyWith(
-                                color: CyberpunkColors.midGray,
+                                color: CyberpunkColors.active.textMuted,
                                 fontFamily: 'SourceCodePro',
                               ),
                             ),
@@ -457,7 +457,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: CyberpunkTypography.bodySmall.copyWith(
-                                color: CyberpunkColors.lightGray,
+                                color: CyberpunkColors.active.textMuted,
                               ),
                             ),
                           ),

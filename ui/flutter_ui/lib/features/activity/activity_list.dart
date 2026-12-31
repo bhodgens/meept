@@ -270,7 +270,7 @@ class _SortButton extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              color: CyberpunkColors.veryLightGray.withValues(alpha: 0.7),
+              color: CyberpunkColors.active.textPrimary.withValues(alpha: 0.7),
               fontSize: 10,
               fontFamily: 'SourceCodePro',
             ),
@@ -350,7 +350,7 @@ class _ActivityTile extends StatelessWidget {
                   Text(
                     record.at.toLocal().toString().substring(11, 16),
                     style: TextStyle(
-                      color: CyberpunkColors.midGray,
+                      color: CyberpunkColors.active.textMuted,
                       fontSize: 10,
                     ),
                   ),

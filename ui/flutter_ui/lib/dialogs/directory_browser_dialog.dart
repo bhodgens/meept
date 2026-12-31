@@ -180,7 +180,7 @@ class _DirectoryBrowserDialogState
         child: Text(
           'no subdirectories',
           style: CyberpunkTypography.bodySmall.copyWith(
-            color: CyberpunkColors.midGray,
+            color: CyberpunkColors.active.textMuted,
           ),
         ),
       );
@@ -210,7 +210,7 @@ class _DirectoryBrowserDialogState
             'open',
             style: CyberpunkTypography.bodySmall.copyWith(
               fontSize: 10,
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
             ),
           ),
         );

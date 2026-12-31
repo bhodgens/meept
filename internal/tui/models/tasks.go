@@ -1455,6 +1455,17 @@ func (m *TasksModel) renderTaskDetailModal() string {
 				blockedIndicator)
 			content.WriteString("\n")
 		}
+	} else if task.StepsError != "" {
+		// task.get sets steps_error when the step listing failed (G-04 /
+		// R3-07). Render it instead of an empty steps section, so a degraded
+		// read cannot be mistaken for a task with zero steps. When steps are
+		// present they win (fresh detailSteps first) and the stale list
+		// marker is not shown.
+		content.WriteString("\n")
+		content.WriteString(sectionStyle.Render("─── steps ───"))
+		content.WriteString("\n")
+		content.WriteString(pendingStyle.Render("steps unavailable: " + task.StepsError))
+		content.WriteString("\n")
 	}
 
 	// Memory Context section

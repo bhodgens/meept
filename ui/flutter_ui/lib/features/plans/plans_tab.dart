@@ -93,10 +93,24 @@ class _PlansTabState extends ConsumerState<PlansTab> {
       ref.read(selectedPlanIdProvider.notifier).state = null;
       ref.read(planCollapsedProvider.notifier).state = {};
     });
+    // R1-06: disclosure line when the scope's plans page came back saturated
+    // at the daemon's max row count (same contract as the tasks note).
+    final limitNote = ref.watch(plansLimitNoteProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _PlansTopbar(),
+        if (limitNote != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+            child: Text(
+              limitNote,
+              key: const ValueKey('plans-limit-note'),
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: CyberpunkColors.active.textMuted,
+              ),
+            ),
+          ),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1735,6 +1749,7 @@ class _DetailPaneBody extends ConsumerWidget {
     final rollup = ref.watch(planUsageRollupProvider).value;
     final sessionId = ref.watch(activeSessionProvider)?.id;
     final selected = ref.watch(selectedPlanIdProvider);
+    final global = ref.watch(projectScopeProvider) == ProjectScope.global;
 
     PlanRow? row;
     if (selected != null) {
@@ -1783,16 +1798,22 @@ class _DetailPaneBody extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'selection not in this project',
+                  global
+                      ? 'selection not found'
+                      : 'selection not in this project',
                   style: CyberpunkTypography.bodySmall.copyWith(
                     color: CyberpunkColors.yellowWarning,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'the selected plan is not in this project (deleted, '
-                  'moved, or found in another project) - nothing is shown '
-                  'in its place',
+                  global
+                      ? 'the selected plan was not found (deleted, replaced, '
+                            'or outside this view) - nothing is shown in its '
+                            'place'
+                      : 'the selected plan is not in this project (deleted, '
+                            'moved, or found in another project) - nothing is '
+                            'shown in its place',
                   style: CyberpunkTypography.bodySmall.copyWith(
                     color: CyberpunkColors.active.textMuted,
                   ),

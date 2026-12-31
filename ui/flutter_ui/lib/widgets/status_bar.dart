@@ -223,7 +223,7 @@ class StatusBar extends ConsumerWidget {
 
   // Base style - increased font size from 10 to 12
   TextStyle get _baseStyle => CyberpunkTypography.bodySmall.copyWith(
-    color: CyberpunkColors.veryLightGray,
+    color: CyberpunkColors.active.textPrimary,
     fontFamily: 'SourceCodePro',
     fontSize: 12,
   );
@@ -234,7 +234,7 @@ class StatusBar extends ConsumerWidget {
 
   // Very light gray for keybind hints and verbosity
   TextStyle get _lightStyle =>
-      _baseStyle.copyWith(color: CyberpunkColors.veryLightGray);
+      _baseStyle.copyWith(color: CyberpunkColors.active.textPrimary);
 
   // Warning color for pending counts (matches TUI styles.Warning spans)
   TextStyle get _warningStyle =>
@@ -242,7 +242,7 @@ class StatusBar extends ConsumerWidget {
 
   InlineSpan _separator() => TextSpan(
     text: ' · ',
-    style: TextStyle(color: CyberpunkColors.midGray),
+    style: TextStyle(color: CyberpunkColors.active.textMuted),
   );
 
   /// The invariant `verbosity: <level>` span, shared by both the normal bar
@@ -459,7 +459,7 @@ class _ConnectionDialogState extends ConsumerState<_ConnectionDialog> {
           child: Text(
             'close',
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
             ),
           ),
         ),
@@ -469,7 +469,7 @@ class _ConnectionDialogState extends ConsumerState<_ConnectionDialog> {
             connected ? 'disconnect' : 'connect',
             style: CyberpunkTypography.bodySmall.copyWith(
               color: busy
-                  ? CyberpunkColors.midGray
+                  ? CyberpunkColors.active.textMuted
                   : connected
                   ? CyberpunkColors.redAlert
                   : CyberpunkColors.greenSuccess,

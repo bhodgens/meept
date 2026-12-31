@@ -457,7 +457,7 @@ class _PlanBody extends ConsumerWidget {
     }
     if (planState.error != null) {
       return Text(
-        'plans unavailable: ${_oneLine(planState.error!)}',
+        'plans unavailable: ${surfaceErrorLine(planState.error!)}',
         key: const ValueKey('drawer-plan-error'),
         style: _note(palette.error),
       );
@@ -518,15 +518,6 @@ class _PlanBody extends ConsumerWidget {
 
   static TextStyle _note(Color color) =>
       CyberpunkTypography.bodySmall.copyWith(color: color, fontSize: 11);
-
-  /// One-line error: Dio's 429/timeout essays wrap the useful first line.
-  static String _oneLine(String raw) {
-    var s = raw.trim();
-    final newline = s.indexOf('\n');
-    if (newline > 0) s = s.substring(0, newline).trim();
-    if (s.length > 160) s = '${s.substring(0, 157)}…';
-    return s;
-  }
 }
 
 /// The plan the drawer describes (live plan first, then the session-bound

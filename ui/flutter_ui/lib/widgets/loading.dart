@@ -100,7 +100,7 @@ class LoadingNote extends StatelessWidget {
         Text(
           label,
           style: CyberpunkTypography.bodySmall.copyWith(
-            color: CyberpunkColors.midGray,
+            color: CyberpunkColors.active.textMuted,
             fontSize: 11,
           ),
         ),

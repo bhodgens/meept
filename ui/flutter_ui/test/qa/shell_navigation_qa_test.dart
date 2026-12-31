@@ -342,6 +342,10 @@ void main() {
     ) async {
       final router = await pumpReal(tester, '/');
 
+      // A-17/R4-09: the search chip advertises the bound palette chord.
+      expect(find.text('ctrl+x'), findsOneWidget);
+      expect(find.text('cmd k'), findsNothing);
+
       await runReal(tester, () async {
         await tester.tap(find.text('search sessions, plans, tasks…'));
         await tester.pump();
@@ -470,6 +474,14 @@ void main() {
       final (_, container) = await pumpOffline(tester);
       expect(find.byKey(const ValueKey('session-column')), findsOneWidget);
 
+      Map<String, Rect> railEntryRects() => {
+        for (final s in GuiSection.values)
+          s.name: tester.getRect(find.byKey(ValueKey('rail-${s.name}'))),
+        'tools': tester.getRect(find.byKey(const ValueKey('rail-tools'))),
+        'settings': tester.getRect(find.byKey(const ValueKey('rail-settings'))),
+      };
+      final openEntryRects = railEntryRects();
+
       final collapse = find.byKey(const ValueKey('session-column-collapse'));
       await tester.tap(collapse.last);
       await tester.pump();
@@ -499,11 +511,28 @@ void main() {
             'the closed-sidebar reopen tab sits left of the rail/sidebar '
             'border (owner correction 2026-12-30)',
       );
+      // A-06/R4-04: the strip overlays the rail's right edge, so the rail's
+      // entries must be inset by the hit width — none of their tap rects may
+      // reach under the reopen strip.
+      for (final entry in railEntryRects().entries) {
+        expect(
+          entry.value.right,
+          lessThanOrEqualTo(reopenRect.left),
+          reason:
+              'the reopen strip must not cover rail-${entry.key} '
+              '(right ${entry.value.right} > strip left ${reopenRect.left})',
+        );
+      }
 
       await tester.tap(reopen.last);
       await tester.pump();
       expect(find.byKey(const ValueKey('session-column')), findsOneWidget);
       expect(container.read(guiColumnOpenProvider), isTrue);
+      expect(
+        railEntryRects(),
+        openEntryRects,
+        reason: 'with the column open the rail entries keep full width',
+      );
     });
 
     testWidgets('narrow window: opening the drawer yields the column and the '

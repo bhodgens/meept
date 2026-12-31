@@ -41,6 +41,17 @@ class _StubClient extends HermeticSdkClient {
 Session _session(String id) =>
     Session(id: id, title: 'wave b probe', createdAt: DateTime(2026, 12, 20));
 
+/// Plan notifier seeded with a raw SDK error essay (R4-08).
+class _ErrorPlans extends PlanNotifier {
+  _ErrorPlans() : super(sdkClient: HermeticSdkClient()) {
+    state = const PlanState(
+      error:
+          'SdkApiException: plans read failed (HTTP 500)\n'
+          'second line that must not reach the pane',
+    );
+  }
+}
+
 Future<void> pumpDrawer(
   WidgetTester tester, {
   required ContextTab tab,
@@ -86,6 +97,26 @@ void main() {
   ) async {
     await pumpDrawer(tester, tab: ContextTab.session, overrides: const []);
     expect(find.text('no active session'), findsOneWidget);
+  });
+
+  testWidgets('plans tab error renders one bounded line without SDK noise '
+      '(R4-08)', (tester) async {
+    await pumpDrawer(
+      tester,
+      tab: ContextTab.plans,
+      overrides: [
+        sdkClientProvider.overrideWith((ref) => _StubClient()),
+        planProvider.overrideWith((ref) => _ErrorPlans()),
+        activeSessionProvider.overrideWith((ref) => null),
+      ],
+    );
+    final error = find.byKey(const ValueKey('drawer-plan-error'));
+    expect(error, findsOneWidget);
+    final text = tester.widget<Text>(error).data!;
+    expect(text, 'plans unavailable: plans read failed');
+    expect(text.contains('SdkApiException'), isFalse);
+    expect(text.contains('HTTP'), isFalse);
+    expect(text.contains('\n'), isFalse);
   });
 
   testWidgets('session tab shows the active session metadata', (tester) async {

@@ -49,7 +49,7 @@ class KanbanCardTile extends StatelessWidget {
               Text(
                 card.title,
                 style: TextStyle(
-                  color: CyberpunkColors.veryLightGray,
+                  color: CyberpunkColors.active.textPrimary,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -64,7 +64,7 @@ class KanbanCardTile extends StatelessWidget {
                     Text(
                       m,
                       style: TextStyle(
-                        color: CyberpunkColors.veryLightGray.withValues(
+                        color: CyberpunkColors.active.textPrimary.withValues(
                           alpha: 0.54,
                         ),
                         fontSize: 11,
@@ -84,7 +84,7 @@ class KanbanCardTile extends StatelessWidget {
                       child: Text(
                         label.toLowerCase(),
                         style: TextStyle(
-                          color: CyberpunkColors.veryLightGray.withValues(
+                          color: CyberpunkColors.active.textPrimary.withValues(
                             alpha: 0.7,
                           ),
                           fontSize: 10,
@@ -103,8 +103,8 @@ class KanbanCardTile extends StatelessWidget {
                     icon: Icon(
                       Icons.open_with,
                       size: 16,
-                      color: CyberpunkColors
-                          .lightGray, // TX-1: white38 icon -> border-muted (AX-3 contrast)
+                      // TX-1: white38 icon -> textMuted (AX-3 contrast)
+                      color: CyberpunkColors.active.textMuted,
                     ),
                     itemBuilder: (context) => [
                       for (final target in moveTargets)
@@ -113,9 +113,8 @@ class KanbanCardTile extends StatelessWidget {
                           child: Text(
                             target.name.toLowerCase(),
                             style: TextStyle(
-                              color: CyberpunkColors.veryLightGray.withValues(
-                                alpha: 0.7,
-                              ),
+                              color: CyberpunkColors.active.textPrimary
+                                  .withValues(alpha: 0.7),
                               fontSize: 12,
                             ),
                           ),

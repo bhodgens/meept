@@ -216,7 +216,7 @@ class _PromptPanelState extends ConsumerState<PromptPanel> {
           Text(
             'bundled and project prompts will appear here',
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.midGray,
+              color: CyberpunkColors.active.textMuted,
             ),
           ),
           const SizedBox(height: 8),
@@ -342,7 +342,7 @@ class _PromptPanelState extends ConsumerState<PromptPanel> {
         label,
         style: CyberpunkTypography.bodySmall.copyWith(
           fontSize: 9,
-          color: CyberpunkColors.lightGray,
+          color: CyberpunkColors.active.textMuted,
         ),
       ),
     );
@@ -779,7 +779,7 @@ class _PromptDetailRouteState extends ConsumerState<_PromptDetailRoute> {
         label,
         style: CyberpunkTypography.bodySmall.copyWith(
           fontSize: 9,
-          color: CyberpunkColors.lightGray,
+          color: CyberpunkColors.active.textMuted,
         ),
       ),
     );
@@ -817,7 +817,7 @@ Color _tierColor(String tier) {
       return CyberpunkColors.cyanAccent;
     case 'bundled':
     default:
-      return CyberpunkColors.midGray;
+      return CyberpunkColors.active.textMuted;
   }
 }
 

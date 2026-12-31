@@ -64,6 +64,7 @@ class GuiRail extends StatelessWidget {
     this.sectionActive = true,
     this.toolsActive = false,
     this.settingsActive = false,
+    this.reopenInsetRight = 0,
   });
 
   /// Currently active section — its entry is the only one drawn with the
@@ -94,6 +95,13 @@ class GuiRail extends StatelessWidget {
   /// Whether the settings entry is highlighted (shell-embedded `/settings`).
   final bool settingsActive;
 
+  /// Right-hand inset reserved for the closed-column reopen strip painted
+  /// over the rail's right edge (A-06/R4-04). Padding the entries column by
+  /// this keeps every entry's tap rect ending at or before the strip's left
+  /// edge instead of letting the overlay steal the right side of the first
+  /// entries. Zero when the sessions column is open (full-width entries).
+  final double reopenInsetRight;
+
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
@@ -106,50 +114,53 @@ class GuiRail extends StatelessWidget {
         decoration: BoxDecoration(
           border: Border(right: BorderSide(color: palette.border, width: 1)),
         ),
-        child: Column(
-          children: [
-            for (final value in GuiSection.values)
+        child: Padding(
+          padding: EdgeInsets.only(right: reopenInsetRight),
+          child: Column(
+            children: [
+              for (final value in GuiSection.values)
+                _RailEntry(
+                  key: ValueKey('rail-${value.name}'),
+                  icon: _sectionIcons[value]!,
+                  label: kSectionLabels[value]!,
+                  // F-03 (2026-12-25): automations is the only section whose
+                  // kSectionKeys entry ('a') has no TUI binding (TUI-C2 is
+                  // c s l t e o q), so the rail must not advertise it. The key
+                  // still dispatches GUI-side; the hint is simply omitted.
+                  keyHint: value == GuiSection.automations
+                      ? null
+                      : kSectionKeys[value],
+                  active: sectionActive && value == section,
+                  compact: compact,
+                  onTap: () => onSection(value),
+                ),
+              const Spacer(),
               _RailEntry(
-                key: ValueKey('rail-${value.name}'),
-                icon: _sectionIcons[value]!,
-                label: kSectionLabels[value]!,
-                // F-03 (2026-12-25): automations is the only section whose
-                // kSectionKeys entry ('a') has no TUI binding (TUI-C2 is
-                // c s l t e o q), so the rail must not advertise it. The key
-                // still dispatches GUI-side; the hint is simply omitted.
-                keyHint: value == GuiSection.automations
-                    ? null
-                    : kSectionKeys[value],
-                active: sectionActive && value == section,
+                key: const ValueKey('rail-tools'),
+                icon: Icons.handyman_outlined,
+                label: 'tools',
+                // D-04 (bughunt 2026-12-27): this advertised '^k', but
+                // Ctrl+K is bound to FOCUS THE CHAT INPUT (shortcuts.dart
+                // CallbackShortcuts), and onTools is pointer-only. The railing
+                // hint is the path, like settings' '/settings' beneath it —
+                // never a chord that does something else.
+                keyHint: '/tools',
+                active: toolsActive,
                 compact: compact,
-                onTap: () => onSection(value),
+                onTap: onTools,
               ),
-            const Spacer(),
-            _RailEntry(
-              key: const ValueKey('rail-tools'),
-              icon: Icons.handyman_outlined,
-              label: 'tools',
-              // D-04 (bughunt 2026-12-27): this advertised '^k', but
-              // Ctrl+K is bound to FOCUS THE CHAT INPUT (shortcuts.dart
-              // CallbackShortcuts), and onTools is pointer-only. The railing
-              // hint is the path, like settings' '/settings' beneath it —
-              // never a chord that does something else.
-              keyHint: '/tools',
-              active: toolsActive,
-              compact: compact,
-              onTap: onTools,
-            ),
-            _RailEntry(
-              key: const ValueKey('rail-settings'),
-              icon: Icons.settings_outlined,
-              label: 'settings',
-              keyHint: '/settings',
-              active: settingsActive,
-              compact: compact,
-              onTap: onSettings,
-            ),
-            SizedBox(height: compact ? 4 : 8),
-          ],
+              _RailEntry(
+                key: const ValueKey('rail-settings'),
+                icon: Icons.settings_outlined,
+                label: 'settings',
+                keyHint: '/settings',
+                active: settingsActive,
+                compact: compact,
+                onTap: onSettings,
+              ),
+              SizedBox(height: compact ? 4 : 8),
+            ],
+          ),
         ),
       ),
     );

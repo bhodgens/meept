@@ -270,7 +270,7 @@ void main() {
     expect(_painted(tester, const ValueKey('probe-static')), meept.primary);
     expect(_painted(tester, const ValueKey('probe-drawer')), meept.border);
     expect(_painted(tester, const ValueKey('probe-overlay')), meept.border);
-    expect(_paintedText(tester, 'const note'), meept.surfaceAlt);
+    expect(_paintedText(tester, 'const note'), meept.textMuted);
 
     // The settings appearance row's write, verbatim.
     await _switchTo(container, 'midnight');
@@ -288,16 +288,16 @@ void main() {
       midnight.primary,
       reason: 'a const widget reading CyberpunkColors.* must repaint',
     );
-    // Real production const call site (LoadingNote -> CyberpunkColors.midGray).
+    // Real production const call site (LoadingNote -> CyberpunkColors.active.textMuted).
     expect(
       _paintedText(tester, 'const note'),
-      midnight.surfaceAlt,
+      midnight.textMuted,
       reason: 'const LoadingNote must not stay on the old palette',
     );
-    // Real production const call site (LoadingNote -> CyberpunkColors.midGray).
+    // Real production const call site (LoadingNote -> CyberpunkColors.active.textMuted).
     expect(
       _paintedText(tester, 'const note'),
-      midnight.surfaceAlt,
+      midnight.textMuted,
       reason: 'const LoadingNote must not stay on the old palette',
     );
 

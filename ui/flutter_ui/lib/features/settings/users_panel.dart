@@ -169,7 +169,7 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
                     fontSize: 10,
                     color: switch (_multiUserEnabled) {
                       true => CyberpunkColors.greenSuccess,
-                      false => CyberpunkColors.midGray,
+                      false => CyberpunkColors.active.textMuted,
                       null => CyberpunkColors.redAlert,
                     },
                   ),

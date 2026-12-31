@@ -1035,7 +1035,7 @@ class _TranscriptUnavailablePlaceholder extends StatelessWidget {
       child: Text(
         'transcript unavailable',
         style: CyberpunkTypography.bodyMedium.copyWith(
-          color: CyberpunkColors.lightGray,
+          color: CyberpunkColors.active.textMuted,
         ),
       ),
     );
@@ -1055,20 +1055,20 @@ class MessagePlaceholder extends StatelessWidget {
           Icon(
             Icons.chat_bubble_outline,
             size: 64,
-            color: CyberpunkColors.midGray,
+            color: CyberpunkColors.active.textMuted,
           ),
           const SizedBox(height: 16),
           Text(
             'no messages yet',
             style: CyberpunkTypography.bodyMedium.copyWith(
-              color: CyberpunkColors.lightGray,
+              color: CyberpunkColors.active.textPrimary,
             ),
           ),
           const SizedBox(height: 8),
           Text(
             'start the conversation',
             style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.lightGray,
+              color: CyberpunkColors.active.textMuted,
             ),
           ),
         ],
@@ -1124,7 +1124,7 @@ class _StreamingPreview extends StatelessWidget {
           SelectableText(
             text,
             style: CyberpunkTypography.bodyMedium.copyWith(
-              color: CyberpunkColors.veryLightGray,
+              color: CyberpunkColors.active.textPrimary,
             ),
           ),
         ],
@@ -1226,7 +1226,7 @@ class PendingTurnIndicator extends StatelessWidget {
         ? CyberpunkColors.orangePrimary
         : isStalled
         ? CyberpunkColors.yellowWarning
-        : CyberpunkColors.lightGray;
+        : CyberpunkColors.active.textMuted;
 
     return Padding(
       key: ValueKey('pending-${turn.turnId}'),

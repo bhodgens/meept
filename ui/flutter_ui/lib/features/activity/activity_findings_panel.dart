@@ -67,7 +67,10 @@ class _ActivityFindingsPanelState extends ConsumerState<ActivityFindingsPanel> {
           else if (_findings.isEmpty)
             Text(
               'no findings',
-              style: TextStyle(color: CyberpunkColors.midGray, fontSize: 12),
+              style: TextStyle(
+                color: CyberpunkColors.active.textMuted,
+                fontSize: 12,
+              ),
             )
           else
             ..._findings.map((finding) {
@@ -103,7 +106,7 @@ class _ActivityFindingsPanelState extends ConsumerState<ActivityFindingsPanel> {
                       child: Text(
                         finding.summary.toLowerCase(),
                         style: TextStyle(
-                          color: CyberpunkColors.veryLightGray.withValues(
+                          color: CyberpunkColors.active.textPrimary.withValues(
                             alpha: 0.7,
                           ),
                           fontSize: 12,
@@ -113,7 +116,7 @@ class _ActivityFindingsPanelState extends ConsumerState<ActivityFindingsPanel> {
                     Text(
                       finding.resolved ? 'resolved' : 'open',
                       style: TextStyle(
-                        color: CyberpunkColors.midGray,
+                        color: CyberpunkColors.active.textMuted,
                         fontSize: 10,
                       ),
                     ),

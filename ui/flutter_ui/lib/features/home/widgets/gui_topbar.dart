@@ -258,7 +258,7 @@ class _ProjectScopeToggle extends ConsumerWidget {
   }
 }
 
-/// The search field drawn as a button: hint text plus the `cmd k` chord.
+/// The search field drawn as a button: hint text plus the `ctrl+x` chord.
 ///
 /// It is a button, not a TextField — typing happens in the command palette it
 /// opens, so there is no second input to keep in sync with the composer.
@@ -302,7 +302,7 @@ class _SearchAffordance extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 // ignore: prefer_const_constructors
-                _KbdChip(text: 'cmd k'),
+                _KbdChip(text: 'ctrl+x'),
               ],
             ),
           ),
