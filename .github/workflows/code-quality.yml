@@ -276,7 +276,14 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          # Pinned (was channel: stable): stable moved to 3.47+, which
+          # deprecates package:flutter/material.dart in favour of
+          # package:material_ui/material_ui.dart. `make flutter-analyze`
+          # promotes warnings/infos to failures, so the unpinned channel
+          # turned every import into a deprecated_member_use error (run
+          # 53056444677). The tree is green on 3.44.0 (local dev SDK);
+          # the 3.47 migration is tracked separately.
+          flutter-version: "3.44.0"
 
       # Resolve Dart packages once for every Dart step below. `flutter
       # analyze` runs with --no-pub (make flutter-analyze), so on a cold
