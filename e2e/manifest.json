@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-12-29",
+  "generated": "2026-12-30",
   "comment": "Maps repo path prefixes to e2e suites and lists the e2e scenario inventory. Consumed by scripts/e2e-affected.sh (path->suite mapping) and the pre-commit-e2e hook (coverage requirement). status: todo|implemented|deferred. diff: S|M|L. Coverage policy: every internal/ package maps to at least one suite. Thin smoke-only mappings (registry, resources, templates, preferences, pathutil, util, version, errcls, context, compress, sharedclient, shadow, gate, lint, debug, configui, integration, repomap, learning, selfimprove, agents, benchmark, bot, calendar, cluster, code, runtime, tui, placement) are deliberately thin coverage \u2014 behavioral suites welcome. stt/tts/browser/pty map to smoke only because no behavioral suite exists yet. Flutter surface (ui/flutter_ui/**) is covered Dart-side by the gui-flows suite (gui-terminal-01, gui-session-01, gui-quota-01, gui-stream-01, gui-stream-02) against a wire-shape stub: `cd ui/flutter_ui && flutter test test/e2e`. The ui/** path_map keys below make a Flutter change select that suite; scripts/e2e-affected.sh dispatches on suites[].runner to run the Dart command instead of go test (the pre-commit-e2e Go hook does not scan Dart files, so `make e2e-affected-area AREA=gui-flows` / CI's e2e-gui job is the gate). New-package census (pre-commit-e2e): every NEW internal/|pkg/|cmd/ package dir in a commit's staged ADDITIONS must match a path_map key (bidirectional slash-boundary prefix, trailing slashes stripped) or an 'exempt' entry mapping dir -> non-empty reason string; exempt entries are printed as residual risk on every hook run.",
   "path_map": {
     "e2e/suites/smoke": [
@@ -1161,6 +1161,30 @@
     ],
     "internal/plan/store_sqlite.go": [
       "usage-rollup"
+    ],
+    "internal/configwrite/": [
+      "setup-config-writer"
+    ],
+    "internal/setup/": [
+      "setup-engine"
+    ],
+    "internal/services/model_service.go": [
+      "setup-config-writer"
+    ],
+    "internal/llm/credentials.go": [
+      "setup-credentials"
+    ],
+    "internal/llm/providers.go": [
+      "setup-credentials"
+    ],
+    "e2e/suites/setup-config-writer": [
+      "setup-config-writer"
+    ],
+    "e2e/suites/setup-engine": [
+      "setup-engine"
+    ],
+    "e2e/suites/setup-credentials": [
+      "setup-credentials"
     ]
   },
   "exempt": {},
@@ -2252,6 +2276,42 @@
       "name": "usage-rollup",
       "dir": "e2e/suites/usage-rollup",
       "status": "implemented"
+    },
+    {
+      "name": "setup-config-writer",
+      "dir": "e2e/suites/setup-config-writer",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "setup-config-writer-01 configwrite.Edit and ModelService.SetDefault preserve comments and ${FAKE_KEY} under MEEPT_HOME, never persist sk-secret, write 0600 with a .bak",
+        "setup-config-writer-02 SetDefault never leaks the expanded FAKE_KEY secret into models.json5 (#573 pin)",
+        "setup-config-writer-03 configwrite.Path creates MEEPT_HOME at 0700 and Edit writes 0600 with exactly one .bak and no leftover temp files"
+      ],
+      "note": "C2 config-writer + #573 pin (docs/plans/20261230-setup-onboarding/01-engine/00T-engine-tests.md)."
+    },
+    {
+      "name": "setup-engine",
+      "dir": "e2e/suites/setup-engine",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "setup-engine-01 BuildPlan is pure and redacted: a cloud credential option produces a plan with no planted secret text and no writes under MEEPT_HOME",
+        "setup-engine-02 plan IDs are single-use with a 5 minute TTL: replaying a used plan returns the prior result, unknown or expired IDs error",
+        "setup-engine-03 Apply is idempotent: a second plan against applied state is all noop steps and succeeds",
+        "setup-engine-04 $MEEPT_HOME/setup.json5 holds version and instance_id (mode 0600) after Apply and Detect reports the same instance id"
+      ],
+      "note": "C1 engine core + C6 setup state (docs/plans/20261230-setup-onboarding/01-engine/00T-engine-tests.md)."
+    },
+    {
+      "name": "setup-credentials",
+      "dir": "e2e/suites/setup-credentials",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "setup-credentials-01 credential resolution order: credential store key beats the process env var, which beats the $MEEPT_HOME/env script",
+        "setup-credentials-02 a provider with only a stored credential is not dropped and its chat call sends the stored key as Bearer (#574 pin)"
+      ],
+      "note": "C3 credential resolution order + #574 pin (docs/plans/20261230-setup-onboarding/01-engine/00T-engine-tests.md)."
     }
   ],
   "scenarios": [
@@ -8987,6 +9047,101 @@
       "paths": [
         "ui/flutter_ui/lib/",
         "ui/flutter_ui/test/"
+      ]
+    },
+    {
+      "id": "setup-config-writer-01",
+      "suite": "setup-config-writer",
+      "diff": "M",
+      "title": "configwrite.Edit and ModelService.SetDefault preserve comments and ${FAKE_KEY} under MEEPT_HOME, never persist sk-secret, write 0600 with a .bak",
+      "paths": [
+        "internal/configwrite/",
+        "internal/services/model_service.go",
+        "e2e/suites/setup-config-writer"
+      ]
+    },
+    {
+      "id": "setup-config-writer-02",
+      "suite": "setup-config-writer",
+      "diff": "S",
+      "title": "SetDefault never leaks the expanded FAKE_KEY secret into models.json5 (#573 pin)",
+      "paths": [
+        "internal/services/model_service.go",
+        "internal/configwrite/",
+        "e2e/suites/setup-config-writer"
+      ]
+    },
+    {
+      "id": "setup-config-writer-03",
+      "suite": "setup-config-writer",
+      "diff": "S",
+      "title": "configwrite.Path creates MEEPT_HOME at 0700 and Edit writes 0600 with a .bak and no leftover temp files",
+      "paths": [
+        "internal/configwrite/",
+        "e2e/suites/setup-config-writer"
+      ]
+    },
+    {
+      "id": "setup-engine-01",
+      "suite": "setup-engine",
+      "diff": "M",
+      "title": "BuildPlan is pure and redacted: a cloud credential option produces a plan with no planted secret text and no writes under MEEPT_HOME",
+      "paths": [
+        "internal/setup/",
+        "e2e/suites/setup-engine"
+      ]
+    },
+    {
+      "id": "setup-engine-02",
+      "suite": "setup-engine",
+      "diff": "M",
+      "title": "plan IDs are single-use with a 5 minute TTL: replaying a used plan returns the prior result, unknown or expired IDs error",
+      "paths": [
+        "internal/setup/",
+        "internal/configwrite/",
+        "e2e/suites/setup-engine"
+      ]
+    },
+    {
+      "id": "setup-engine-03",
+      "suite": "setup-engine",
+      "diff": "S",
+      "title": "Apply is idempotent: a second plan against applied state is all noop steps and succeeds",
+      "paths": [
+        "internal/setup/",
+        "e2e/suites/setup-engine"
+      ]
+    },
+    {
+      "id": "setup-engine-04",
+      "suite": "setup-engine",
+      "diff": "S",
+      "title": "$MEEPT_HOME/setup.json5 holds version and instance_id (mode 0600) after Apply and Detect reports the same instance id",
+      "paths": [
+        "internal/setup/",
+        "e2e/suites/setup-engine"
+      ]
+    },
+    {
+      "id": "setup-credentials-01",
+      "suite": "setup-credentials",
+      "diff": "M",
+      "title": "credential resolution order: credential store key beats the process env var, which beats the $MEEPT_HOME/env script",
+      "paths": [
+        "internal/llm/credentials.go",
+        "internal/llm/providers.go",
+        "e2e/suites/setup-credentials"
+      ]
+    },
+    {
+      "id": "setup-credentials-02",
+      "suite": "setup-credentials",
+      "diff": "M",
+      "title": "a provider with only a stored credential is not dropped and its chat call sends the stored key as Bearer (#574 pin)",
+      "paths": [
+        "internal/llm/credentials.go",
+        "internal/llm/providers.go",
+        "e2e/suites/setup-credentials"
       ]
     }
   ]

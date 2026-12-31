@@ -1,0 +1,341 @@
+//go:build e2e && setup_pending
+
+// Package setupengine covers the C1 setup engine contract and C6 state file:
+// BuildPlan is pure and redacts secrets, plan IDs are single-use with a 5
+// minute TTL, Apply is idempotent, and $MEEPT_HOME/setup.json5 carries the
+// instance_id.
+package setupengine
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bhodgens/meept/internal/llm"
+	"github.com/bhodgens/meept/internal/setup"
+	"github.com/tailscale/hujson"
+)
+
+// newEnv anchors the real setup environment at a throwaway MEEPT_HOME.
+// RealEnv's zero value resolves MEEPT_HOME, config paths, the credential
+// store, and the model store from the process environment.
+func newEnv(t *testing.T) setup.Env {
+	t.Helper()
+	t.Setenv("MEEPT_HOME", t.TempDir())
+	return &setup.RealEnv{}
+}
+
+func cloudOpts() setup.Options {
+	return setup.Options{
+		Role:        setup.Role("local"),
+		ModelSource: setup.ModelSource("cloud"),
+		ModelID:     "gpt-image-1",
+		ProviderID:  "openai",
+		Exposure:    setup.Exposure("loopback"),
+	}
+}
+
+func applyOpts() setup.Options {
+	return setup.Options{
+		Role:        setup.Role("local"),
+		ModelSource: setup.ModelSource("ollama"),
+		ModelID:     "ollama/llama3.2",
+		Exposure:    setup.Exposure("loopback"),
+	}
+}
+
+func noProgress(setup.StepResult) {}
+
+// snapshotDir captures every regular file under dir (relative path -> bytes)
+// so a purity test can prove nothing was written.
+func snapshotDir(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		out[rel] = string(data)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("snapshot %s: %v", dir, err)
+	}
+	return out
+}
+
+func assertSameSnapshot(t *testing.T, before, after map[string]string, context string) {
+	t.Helper()
+	if len(before) != len(after) {
+		t.Fatalf("%s changed the file set under MEEPT_HOME: before=%v after=%v", context, keysOf(before), keysOf(after))
+	}
+	for k, v := range before {
+		if after[k] != v {
+			t.Fatalf("%s modified %s under MEEPT_HOME", context, k)
+		}
+	}
+}
+
+func keysOf(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+// setup-engine-01: BuildPlan is pure (no writes under MEEPT_HOME) and a cloud
+// credential option produces a plan with no secret text anywhere: planted
+// process-env and credential-store keys never appear, and any Secret change
+// is redacted to New="***".
+func TestBuildPlanPureAndRedacted(t *testing.T) {
+	const (
+		envSecret   = "sk-env-planted-secret"
+		storeSecret = "sk-store-planted-secret"
+	)
+	env := newEnv(t)
+	home := os.Getenv("MEEPT_HOME")
+	t.Setenv("OPENAI_API_KEY", envSecret)
+
+	store, err := llm.NewCredentialStore(home)
+	if err != nil {
+		t.Fatalf("NewCredentialStore(%s): %v", home, err)
+	}
+	if err := store.Set("openai", storeSecret); err != nil {
+		t.Fatalf("credential store Set(openai): %v", err)
+	}
+	llm.SetCredentialStore(store)
+	t.Cleanup(func() { llm.SetCredentialStore(nil) })
+
+	before := snapshotDir(t, home)
+	plan, err := setup.BuildPlan(context.Background(), env, cloudOpts())
+	if err != nil {
+		t.Fatalf("BuildPlan(cloud option): %v", err)
+	}
+	after := snapshotDir(t, home)
+	assertSameSnapshot(t, before, after, "BuildPlan")
+
+	if plan == nil {
+		t.Fatal("BuildPlan returned a nil plan")
+	}
+	if plan.ID == "" {
+		t.Fatal("BuildPlan returned an empty plan ID")
+	}
+	if plan.CreatedAt.IsZero() {
+		t.Fatal("BuildPlan returned a zero CreatedAt")
+	}
+	if len(plan.Steps) == 0 {
+		t.Fatal("BuildPlan(cloud option) produced zero steps")
+	}
+
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatalf("marshal plan: %v", err)
+	}
+	for _, secret := range []string{envSecret, storeSecret} {
+		if strings.Contains(string(raw), secret) {
+			t.Fatalf("plan JSON leaked planted secret %q:\n%s", secret, raw)
+		}
+		for _, w := range plan.Warnings {
+			if strings.Contains(w, secret) {
+				t.Fatalf("plan warning leaked planted secret %q: %q", secret, w)
+			}
+		}
+	}
+	for _, st := range plan.Steps {
+		for _, ch := range st.Changes {
+			for _, secret := range []string{envSecret, storeSecret} {
+				if strings.Contains(ch.Old, secret) || strings.Contains(ch.New, secret) {
+					t.Fatalf("step %s change %s leaked planted secret %q (old=%q new=%q)", st.ID, ch.Path, secret, ch.Old, ch.New)
+				}
+				if strings.Contains(ch.Path, secret) {
+					t.Fatalf("step %s change path leaked planted secret %q", st.ID, secret)
+				}
+			}
+			if ch.Secret && ch.New != "***" {
+				t.Fatalf("step %s change %s is Secret=true but New=%q, want \"***\"", st.ID, ch.Path, ch.New)
+			}
+		}
+	}
+}
+
+// setup-engine-02: plan IDs are single-use with a 5 minute TTL. Replaying a
+// used plan ID returns the prior result; an unknown ID is rejected; a plan
+// whose CreatedAt is older than the 5 minute TTL is rejected.
+func TestPlanSingleUseAndExpired(t *testing.T) {
+	env := newEnv(t)
+	ctx := context.Background()
+
+	plan, err := setup.BuildPlan(ctx, env, applyOpts())
+	if err != nil {
+		t.Fatalf("BuildPlan: %v", err)
+	}
+	first, err := setup.Apply(ctx, env, plan, noProgress)
+	if err != nil {
+		t.Fatalf("first Apply: %v", err)
+	}
+	if first == nil || !first.OK {
+		t.Fatalf("first Apply = %+v, want OK=true", first)
+	}
+
+	// Replaying an already-used plan ID returns the prior result, not a
+	// second execution and not an error.
+	replay, err := setup.Apply(ctx, env, plan, noProgress)
+	if err != nil {
+		t.Fatalf("replay of used plan ID returned error, want the prior result: %v", err)
+	}
+	if replay == nil {
+		t.Fatal("replay of used plan ID returned nil result")
+	}
+	if replay.OK != first.OK || replay.RunID != first.RunID {
+		t.Fatalf("replay result = {RunID:%q OK:%v}, want prior {RunID:%q OK:%v}", replay.RunID, replay.OK, first.RunID, first.OK)
+	}
+	if len(replay.Results) != len(first.Results) {
+		t.Fatalf("replay results len = %d, want prior %d", len(replay.Results), len(first.Results))
+	}
+
+	// An unknown plan ID is rejected.
+	unknown := &setup.Plan{ID: "setup-engine-unknown-plan-id", CreatedAt: time.Now()}
+	if res, err := setup.Apply(ctx, env, unknown, noProgress); err == nil {
+		t.Fatalf("Apply accepted unknown plan ID; result=%+v", res)
+	}
+
+	// A plan past its 5 minute TTL is rejected.
+	expired, err := setup.BuildPlan(ctx, env, applyOpts())
+	if err != nil {
+		t.Fatalf("BuildPlan for expired case: %v", err)
+	}
+	expired.CreatedAt = time.Now().Add(-10 * time.Minute)
+	if res, err := setup.Apply(ctx, env, expired, noProgress); err == nil {
+		t.Fatalf("Apply accepted an expired (>5m TTL) plan ID; result=%+v", res)
+	}
+}
+
+// setup-engine-03: Apply is idempotent. After one successful Apply, a freshly
+// built plan for the same options is all noop steps and a second Apply
+// succeeds.
+func TestApplyIdempotent(t *testing.T) {
+	env := newEnv(t)
+	ctx := context.Background()
+
+	var progressed []setup.StepResult
+	firstPlan, err := setup.BuildPlan(ctx, env, applyOpts())
+	if err != nil {
+		t.Fatalf("BuildPlan #1: %v", err)
+	}
+	if len(firstPlan.Steps) == 0 {
+		t.Fatal("BuildPlan #1 produced zero steps")
+	}
+	firstApply, err := setup.Apply(ctx, env, firstPlan, func(r setup.StepResult) {
+		progressed = append(progressed, r)
+	})
+	if err != nil {
+		t.Fatalf("Apply #1: %v", err)
+	}
+	if firstApply == nil || !firstApply.OK {
+		t.Fatalf("Apply #1 = %+v, want OK=true", firstApply)
+	}
+
+	secondPlan, err := setup.BuildPlan(ctx, env, applyOpts())
+	if err != nil {
+		t.Fatalf("BuildPlan #2: %v", err)
+	}
+	for _, st := range secondPlan.Steps {
+		if got := string(st.Action); got != "noop" {
+			t.Fatalf("second plan step %s action = %q, want noop (Apply is idempotent)", st.ID, got)
+		}
+	}
+
+	secondApply, err := setup.Apply(ctx, env, secondPlan, noProgress)
+	if err != nil {
+		t.Fatalf("Apply #2: %v", err)
+	}
+	if secondApply == nil || !secondApply.OK {
+		t.Fatalf("Apply #2 = %+v, want OK=true", secondApply)
+	}
+}
+
+// setup-engine-04: setup state lives at $MEEPT_HOME/setup.json5 with
+// instance_id, is written at mode 0600, and Detect reports the same instance
+// id and the applied role/exposure.
+func TestSetupStateFile(t *testing.T) {
+	env := newEnv(t)
+	home := os.Getenv("MEEPT_HOME")
+	ctx := context.Background()
+
+	plan, err := setup.BuildPlan(ctx, env, applyOpts())
+	if err != nil {
+		t.Fatalf("BuildPlan: %v", err)
+	}
+	res, err := setup.Apply(ctx, env, plan, noProgress)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if res == nil || !res.OK {
+		t.Fatalf("Apply = %+v, want OK=true", res)
+	}
+
+	statePath := filepath.Join(home, "setup.json5")
+	info, err := os.Stat(statePath)
+	if err != nil {
+		t.Fatalf("setup state file missing at %s: %v", statePath, err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("%s mode = %o, want 0600", statePath, got)
+	}
+
+	raw, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatalf("read %s: %v", statePath, err)
+	}
+	if !strings.Contains(string(raw), "instance_id") {
+		t.Fatalf("%s has no instance_id:\n%s", statePath, raw)
+	}
+	std, err := hujson.Standardize(raw)
+	if err != nil {
+		t.Fatalf("%s is not valid JSON5: %v\n%s", statePath, err, raw)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(std, &doc); err != nil {
+		t.Fatalf("decode %s: %v\n%s", statePath, err, raw)
+	}
+	instanceID, _ := doc["instance_id"].(string)
+	if strings.TrimSpace(instanceID) == "" {
+		t.Fatalf("%s instance_id = %v, want a non-empty pkg/id.Generate() value:\n%s", statePath, doc["instance_id"], raw)
+	}
+
+	state, err := setup.Detect(ctx, env)
+	if err != nil {
+		t.Fatalf("Detect: %v", err)
+	}
+	if state == nil {
+		t.Fatal("Detect returned nil state")
+	}
+	if state.InstanceID != instanceID {
+		t.Fatalf("Detect instance_id = %q, want persisted %q", state.InstanceID, instanceID)
+	}
+	if state.Role != setup.Role("local") {
+		t.Fatalf("Detect role = %q, want local", state.Role)
+	}
+	if state.Exposure != setup.Exposure("loopback") {
+		t.Fatalf("Detect exposure = %q, want loopback", state.Exposure)
+	}
+	if state.UpdatedAt.IsZero() {
+		t.Fatal("Detect UpdatedAt is zero; state was never persisted")
+	}
+}
