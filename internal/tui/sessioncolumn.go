@@ -34,7 +34,8 @@ type SessionColumnModel struct {
 	styles *Styles
 
 	sessions []types.Session
-	selected int // index into sessions; -1 = nothing selected
+	selected int  // index into sessions; -1 = nothing selected
+	focused  bool // keyboard focus (Tab cycle); paints the header in primary
 }
 
 // NewSessionColumnModel builds the session column. cfg is accepted for the
@@ -102,7 +103,59 @@ func (m *SessionColumnModel) HandleClick(x, y int) tea.Cmd {
 		return nil
 	}
 	m.selected = rows[y].session
-	return nil
+	return sessionSwitchCmd(m.sessions[m.selected])
+}
+
+// SetFocused records whether the column holds keyboard focus; the header
+// paints its title in primary while focused.
+func (m *SessionColumnModel) SetFocused(focused bool) { m.focused = focused }
+
+// SelectedSession returns the session under the selection marker.
+func (m *SessionColumnModel) SelectedSession() (types.Session, bool) {
+	if m.selected < 0 || m.selected >= len(m.sessions) {
+		return types.Session{}, false
+	}
+	return m.sessions[m.selected], true
+}
+
+// MoveSelection moves the selection by delta session rows (group labels and
+// rules are skipped) and returns the newly selected session. ok is false when
+// there is no session to move to (empty list, or already at an edge).
+func (m *SessionColumnModel) MoveSelection(delta int) (types.Session, bool) {
+	idx := make([]int, 0, len(m.sessions))
+	for _, row := range m.buildRows() {
+		if row.kind == sessionColumnSessionRow {
+			idx = append(idx, row.session)
+		}
+	}
+	if len(idx) == 0 {
+		return types.Session{}, false
+	}
+	cur := -1
+	for i, s := range idx {
+		if s == m.selected {
+			cur = i
+			break
+		}
+	}
+	next := cur + delta
+	if cur < 0 {
+		next = 0
+	}
+	if next < 0 || next >= len(idx) {
+		return types.Session{}, false
+	}
+	m.selected = idx[next]
+	return m.sessions[m.selected], true
+}
+
+// sessionSwitchCmd builds the switch message for the session copy the column
+// already holds, so a click or an arrow key loads the transcript with no RPC.
+func sessionSwitchCmd(s types.Session) tea.Cmd {
+	return func() tea.Msg {
+		sess := s
+		return SessionSwitchMsg{Session: &sess, SwitchToChat: true}
+	}
 }
 
 // selectByID moves the selection to the session with the given id when the
@@ -212,7 +265,11 @@ func (m *SessionColumnModel) headerLine(width int) string {
 	gap := max(width-countW-1, 0)
 	label := ansi.Truncate("sessions", gap, "")
 	pad := max(width-ansi.StringWidth(label)-countW, 0)
-	labelStyle := lipgloss.NewStyle().Bold(true).Foreground(Current().TextMuted).Background(Current().Surface)
+	labelColor := color.Color(Current().TextMuted)
+	if m.focused {
+		labelColor = Current().Primary
+	}
+	labelStyle := lipgloss.NewStyle().Bold(true).Foreground(labelColor).Background(Current().Surface)
 	countStyle := lipgloss.NewStyle().Foreground(Current().TextPrimary).Background(Current().Surface)
 	line := labelStyle.Render(label+strings.Repeat(" ", pad)) + countStyle.Render(count)
 	if ansi.StringWidth(line) > width {
@@ -254,10 +311,7 @@ func (m *SessionColumnModel) sessionLine(idx, width int) string {
 		age, ageW = "", 0
 		nameW = max(width-5, 1)
 	}
-	name := s.Name
-	if name == "" {
-		name = s.Description
-	}
+	name := sessionDisplayName(s)
 	nameCell := fitCells(ellipsisCells(name, nameW), nameW)
 	rest := nameCell + " " + age
 
@@ -311,18 +365,58 @@ func sessionColumnDot(s types.Session) (string, color.Color) {
 // project id when bound, the project path's base name when only a path is
 // stamped, and "unbound" otherwise.
 func sessionProjectLabel(s types.Session) string {
-	switch {
-	case s.ProjectID != "":
-		return strings.ToLower(s.ProjectID)
-	case s.ProjectPath != "":
-		base := path.Base(s.ProjectPath)
-		if base == "" || base == "." || base == "/" {
-			base = s.ProjectPath
+	// The project group label is the human project name. The session wire
+	// carries no project name, so the directory basename of the bound
+	// project path (or worktree path) stands in for it. A project id is
+	// a UUID: it is never a label, so a session whose only project field
+	// is a UUID id groups under "unbound" instead of showing the UUID.
+	for _, dir := range []string{s.ProjectPath, s.WorktreePath} {
+		if dir == "" {
+			continue
 		}
-		return strings.ToLower(base)
-	default:
-		return "unbound"
+		base := path.Base(dir)
+		if base != "" && base != "." && base != "/" {
+			return strings.ToLower(base)
+		}
 	}
+	if s.ProjectID != "" && !looksLikeUUID(s.ProjectID) {
+		return strings.ToLower(s.ProjectID)
+	}
+	return "unbound"
+}
+
+// sessionDisplayName is the row title: the session name, else its
+// description, else "untitled". A UUID-looking name or description is
+// treated as unset - the daemon can stamp the session id into those fields
+// for unnamed sessions, and a row must never render a raw UUID.
+func sessionDisplayName(s types.Session) string {
+	for _, candidate := range []string{s.Name, s.Description} {
+		if candidate != "" && !looksLikeUUID(candidate) && candidate != "default" {
+			return candidate
+		}
+	}
+	return "untitled"
+}
+
+// looksLikeUUID reports whether s is a canonical 8-4-4-4-12 hex UUID.
+func looksLikeUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if c != '-' {
+				return false
+			}
+			continue
+		}
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isHex {
+			return false
+		}
+	}
+	return true
 }
 
 // sessionActivityTime parses LastActivity, falling back to CreatedAt; a

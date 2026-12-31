@@ -2,6 +2,7 @@ package tui
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"github.com/bhodgens/meept/internal/tui/models"
 )
 
 // Shell mouse routing (TUI-C1): the rail and the context panel are app-level
@@ -28,6 +29,14 @@ func (a *App) handleShellMouse(msg tea.MouseMsg) (tea.Cmd, bool) {
 		row--
 	}
 
+	// A click outside the column while it holds focus hands focus back to
+	// the chat view (the column itself re-takes focus just below).
+	inColumn := a.cols.Rail > 0 && a.columnWidth > 0 && click.X >= a.cols.Rail && click.X < a.cols.Rail+a.columnWidth
+	if a.appFocus == FocusColumn && !inColumn {
+		a.appFocus = FocusChat
+		a.columnModel().SetFocused(false)
+	}
+
 	// Rail: one row per section, in railSections order.
 	if a.cols.Rail > 0 && click.X < a.cols.Rail {
 		if section, ok := railHitSection(railSections(a.clientConfig), row); ok {
@@ -39,7 +48,9 @@ func (a *App) handleShellMouse(msg tea.MouseMsg) (tea.Cmd, bool) {
 	// Session column: a click selects the session row under the cursor.
 	// The column starts immediately after the rail and is columnWidth
 	// cells wide, matching View()'s composition.
-	if a.cols.Rail > 0 && a.columnWidth > 0 && click.X >= a.cols.Rail && click.X < a.cols.Rail+a.columnWidth {
+	if inColumn {
+		a.enterColumnFocus()
+		a.chat.SetFocus(models.FocusViewport)
 		return a.columnModel().HandleClick(click.X-a.cols.Rail, row), true
 	}
 

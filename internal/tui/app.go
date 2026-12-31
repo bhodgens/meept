@@ -99,6 +99,10 @@ type AppFocus int
 
 const (
 	FocusChat AppFocus = iota
+	// FocusColumn is the session column (Tab cycle: input -> viewport ->
+	// column -> input); up/down select and load sessions while it holds
+	// focus.
+	FocusColumn
 )
 
 // App is the main bubbletea model for the TUI.
@@ -1319,6 +1323,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, a.branchPicker.RefreshBranches(a.currentSession.ID)
 		}
 
+		// Session column focus: while the column holds focus every key is
+		// answered there (up/down select and load sessions, enter returns
+		// to the input, esc returns to the input) and never types into chat.
+		if a.currentView == ViewChat && a.appFocus == FocusColumn {
+			cmd, _ := a.handleColumnFocusKey(msg)
+			return a, cmd
+		}
+
 		// Global escape handler
 		if msg.String() == KeyEsc {
 			// If on non-chat view, switch to chat
@@ -1396,6 +1408,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return a, a.commandHandler.Execute(cmd)
 				}
 			}
+		}
+
+		// Shell focus cycle (Tab / Shift+Tab) in the chat view:
+		// input -> viewport -> session column -> input.
+		if a.currentView == ViewChat && (msg.String() == KeyTab || msg.String() == "shift+tab") {
+			return a, a.cycleShellFocus(msg.String() == "shift+tab")
 		}
 
 		// Otherwise fall through to delegate to current view
@@ -1563,7 +1581,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.loadSessionMu.Lock()
 			a.currentSession = msg.Session
 			a.loadSessionMu.Unlock()
-			a.sessionMgr.SetSession(msg.Session)
+			if a.sessionMgr != nil {
+				a.sessionMgr.SetSession(msg.Session)
+			}
+			a.columnModel().selectByID(msg.Session.ID)
 			// Wire up session ID for tasks FilterMine feature
 			a.tasks.SetCurrentSession(msg.Session.ID)
 			// Wire up session ID for plans filtering
@@ -1600,7 +1621,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.loadSessionMu.Lock()
 			a.currentSession = msg.Session
 			a.loadSessionMu.Unlock()
-			a.sessionMgr.SetSession(msg.Session)
+			if a.sessionMgr != nil {
+				a.sessionMgr.SetSession(msg.Session)
+			}
+			a.columnModel().selectByID(msg.Session.ID)
 			// Wire up session ID for tasks FilterMine feature
 			a.tasks.SetCurrentSession(msg.Session.ID)
 			// Wire up session ID for plans filtering
@@ -2501,9 +2525,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.chat.Update(msg)
 
 	case models.ChatFocusSidebarMsg:
-		// Chat asked to hand focus to the sidebar; the sidebar surface
-		// is gone, so cycle focus straight back to the chat input.
-		a.chat.SetFocusFromSidebar()
+		// Chat cycled past the viewport: hand focus to the session column.
+		a.enterColumnFocus()
 		return a, nil
 
 	case ConnectErrorMsg:
@@ -3645,10 +3668,10 @@ func sectionLabelForView(v ViewType) string {
 // line carries (both fields, keeping the old bar's content). The literal
 // "default" name is hidden, exactly as before.
 func (a *App) headerSessionText() (name, desc string) {
-	if a.currentSession != nil && a.currentSession.Name != "" && a.currentSession.Name != "default" {
+	if a.currentSession != nil && a.currentSession.Name != "" && a.currentSession.Name != "default" && !looksLikeUUID(a.currentSession.Name) {
 		name = a.currentSession.Name
 	}
-	if a.currentSession != nil && a.currentSession.Description != "" {
+	if a.currentSession != nil && a.currentSession.Description != "" && !looksLikeUUID(a.currentSession.Description) {
 		desc = a.currentSession.Description
 	}
 	return name, desc

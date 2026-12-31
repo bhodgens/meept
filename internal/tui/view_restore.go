@@ -238,6 +238,12 @@ func (a *App) restoredStartupView() ViewType {
 // The persist is COALESCED, not per-switch: see persistViewCoalesced.
 func (a *App) setView(v ViewType) tea.Cmd {
 	a.currentView = v
+	// Switching to another view drops session-column focus; a switch that
+	// lands back on chat (a column click loads a session in chat) keeps it.
+	if v != ViewChat && a.appFocus == FocusColumn {
+		a.appFocus = FocusChat
+		a.columnModel().SetFocused(false)
+	}
 	if path := a.clientConfigPath; path != "" {
 		a.viewPersistMu.Lock()
 		a.viewPersistWant = v

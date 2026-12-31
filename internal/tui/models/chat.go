@@ -1020,6 +1020,9 @@ func (m *ChatModel) SetFocus(elem FocusedElement) {
 	}
 }
 
+// Focused reports which chat element currently holds keyboard focus.
+func (m *ChatModel) Focused() FocusedElement { return m.focused }
+
 // CycleFocus cycles focus to the next element, returns true if cycling to sidebar.
 func (m *ChatModel) CycleFocus() bool {
 	switch m.focused {
