@@ -45,7 +45,8 @@
       "chat-submit",
       "session-binding",
       "http-stream",
-      "chat-identity"
+      "chat-identity",
+      "setup-api"
     ],
     "internal/agent/": [
       "acp-persona-route",
@@ -621,7 +622,8 @@
       "session-origin",
       "mission-goals",
       "usage-rollup",
-      "session-collections"
+      "session-collections",
+      "setup-api"
     ],
     "internal/comm/web/": [
       "hitl-notifications"
@@ -1166,7 +1168,8 @@
       "setup-config-writer"
     ],
     "internal/setup/": [
-      "setup-engine"
+      "setup-engine",
+      "setup-api"
     ],
     "internal/services/model_service.go": [
       "setup-config-writer"
@@ -1185,6 +1188,9 @@
     ],
     "e2e/suites/setup-credentials": [
       "setup-credentials"
+    ],
+    "e2e/suites/setup-api": [
+      "setup-api"
     ]
   },
   "exempt": {},
@@ -2312,6 +2318,20 @@
         "setup-credentials-02 a provider with only a stored credential is not dropped and its chat call sends the stored key as Bearer (#574 pin)"
       ],
       "note": "C3 credential resolution order + #574 pin (docs/plans/20261230-setup-onboarding/01-engine/00T-engine-tests.md)."
+    },
+    {
+      "name": "setup-api",
+      "dir": "e2e/suites/setup-api",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "setup-api-01 auth matrix: no key -> 401, api-role key -> 403 on POST plan, human-role key -> 200 status, dev key on loopback -> 200",
+        "setup-api-02 remote plane with a human key: GET status 200, POST apply for a plan with LocalOnly steps -> 403 setup.local_only, catalog default-model plan is not 403",
+        "setup-api-03 credential write-only: PUT returns {present:true, last4}, GET never returns the full key, DELETE clears presence (204)",
+        "setup-api-04 plan/apply/run lifecycle: POST plan returns an id, apply returns 200 or 202 with a run_id that polls to terminal, POST verify returns a checks array",
+        "setup-api-05 unknown plan id: POST apply returns 404 or 410 with error code setup.plan_unknown"
+      ],
+      "note": "C4 setup HTTP API + C5 auth planes (docs/plans/20261230-setup-onboarding/02-api/00T-api-tests.md)."
     }
   ],
   "scenarios": [
@@ -9142,6 +9162,62 @@
         "internal/llm/credentials.go",
         "internal/llm/providers.go",
         "e2e/suites/setup-credentials"
+      ]
+    },
+    {
+      "id": "setup-api-01",
+      "suite": "setup-api",
+      "diff": "M",
+      "title": "auth matrix: no key -> 401, api-role key -> 403 on POST plan, human-role key -> 200 status, dev key on loopback -> 200",
+      "paths": [
+        "internal/comm/http/",
+        "internal/setup/",
+        "e2e/suites/setup-api"
+      ]
+    },
+    {
+      "id": "setup-api-02",
+      "suite": "setup-api",
+      "diff": "M",
+      "title": "remote plane with a human key: GET status 200, POST apply for a plan with LocalOnly steps -> 403 setup.local_only, catalog default-model plan is not 403",
+      "paths": [
+        "internal/comm/http/",
+        "internal/services/",
+        "e2e/suites/setup-api"
+      ]
+    },
+    {
+      "id": "setup-api-03",
+      "suite": "setup-api",
+      "diff": "M",
+      "title": "credential write-only: PUT returns {present:true, last4}, GET never returns the full key, DELETE clears presence (204)",
+      "paths": [
+        "internal/comm/http/",
+        "internal/services/",
+        "e2e/suites/setup-api"
+      ]
+    },
+    {
+      "id": "setup-api-04",
+      "suite": "setup-api",
+      "diff": "M",
+      "title": "plan/apply/run lifecycle: POST plan returns an id, apply returns 200 or 202 with a run_id that polls to terminal, POST verify returns a checks array",
+      "paths": [
+        "internal/comm/http/",
+        "internal/services/",
+        "internal/setup/",
+        "e2e/suites/setup-api"
+      ]
+    },
+    {
+      "id": "setup-api-05",
+      "suite": "setup-api",
+      "diff": "S",
+      "title": "unknown plan id: POST apply returns 404 or 410 with error code setup.plan_unknown",
+      "paths": [
+        "internal/comm/http/",
+        "internal/services/",
+        "e2e/suites/setup-api"
       ]
     }
   ]

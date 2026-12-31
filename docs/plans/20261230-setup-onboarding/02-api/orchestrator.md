@@ -83,7 +83,7 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-api-tests | PENDING | 0 | |
+| 00T-api-tests | TESTS_VALIDATED | 0 | suite tagged `e2e && setup_api_pending`; leaf 03 lifts the tag; dev-key-in-multiuser finding passed to leaf 01 |
 | 01-authz-scopes-audit | PENDING | 0 | |
 | 02-setup-handlers | PENDING | 0 | |
 | 03-credentials-pairing | PENDING | 0 | |
