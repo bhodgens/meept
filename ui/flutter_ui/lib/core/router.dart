@@ -11,17 +11,15 @@ import '../features/intake/intake_tab.dart';
 import '../features/kanban/kanban_tab.dart';
 import '../features/home/gui_shell.dart'
     show GuiShell, GuiSection, guiColumnOpenProvider;
+import '../features/home/widgets/context_drawer.dart' show ContextTab;
 import '../features/voice/voice_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/settings/users_panel.dart';
 import '../features/tools/tools_hub.dart';
 import '../features/search/search_panel.dart';
-import '../features/projects/branches_panel.dart';
 import '../features/skills/skill_panel.dart';
 import '../features/memory/memory_panel.dart';
-import '../features/memory/memory_review_panel.dart';
 import '../features/reflection/reflection_panel.dart';
-import '../features/changes/changes_panel.dart';
 import '../features/prompts/prompt_panel.dart';
 import '../features/calendar/calendar_panel.dart';
 import '../features/metrics/metrics_panel.dart';
@@ -52,13 +50,13 @@ import '../services/route_restore.dart' show gRestoredRoute;
 ///   /tasks         -> shell, tasks
 ///   /settings      -> SettingsPage (modal over the shell)
 ///   /tools/search   -> SearchPanel
-///   /tools/branches -> BranchesPanel
+///   /tools/branches -> REDIRECT to /?drawer=branches (sessions drawer tab)
 ///   /tools/skills   -> SkillPanel
 ///   /tools/memory   -> MemoryPanel
-///   /tools/memory-review -> MemoryReviewPanel
+///   /tools/memory-review -> REDIRECT to /overwatch (attention queue)
 ///   /tools/users      -> UsersPanel
 ///   /tools/reflection -> ReflectionPanel
-///   /tools/changes    -> ChangesPanel
+///   /tools/changes    -> REDIRECT to /?drawer=changes (sessions drawer tab)
 ///   /tools/prompts    -> PromptPanel
 ///   /tools/calendar   -> CalendarPanel
 ///   /tools/metrics    -> MetricsPanel
@@ -75,6 +73,25 @@ final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
 /// the router is first built. Defined in services/route_restore.dart (C3
 /// option A); router.dart imports it so the seam stays module-level.
 final GoRouter router = buildRouter();
+
+/// Redirect target for a retired tools-directory route whose new home is a
+/// sessions drawer tab: the chat section with `?drawer=<tab>`.
+///
+/// The drawer only exists on the chat section (owner ruling 2026-12-28), so
+/// "the branches surface" and "the changes review surface" are `/` plus an
+/// open drawer on that tab. Keeping the tab in the query string makes the
+/// redirect visible and deep-linkable instead of a silent page swap.
+String kDrawerRedirectPath(String tab) => '/?drawer=$tab';
+
+/// The drawer tab named by a `?drawer=<name>` query parameter, or null when
+/// the parameter is absent/unknown (the shell then keeps its remembered tab).
+ContextTab? drawerTabForName(String? name) {
+  if (name == null || name.isEmpty) return null;
+  for (final tab in ContextTab.values) {
+    if (tab.name == name) return tab;
+  }
+  return null;
+}
 
 /// Builds the app router.
 ///
@@ -110,7 +127,14 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/',
       name: 'chat',
       pageBuilder: (context, state) {
-        return palettePage(child: const _LayoutShell(section: GuiSection.chat));
+        return palettePage(
+          child: _LayoutShell(
+            section: GuiSection.chat,
+            // `/tools/branches` and `/tools/changes` redirect here with
+            // `?drawer=<tab>`; an unknown name is ignored (no drawer tab).
+            drawerTab: drawerTabForName(state.uri.queryParameters['drawer']),
+          ),
+        );
       },
     ),
     GoRoute(
@@ -333,13 +357,15 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       },
       onExit: guardRouteExit,
     ),
+    // RETIRED 2026-12-30 (duplicate-surface retirement): this route used to
+    // mount BranchesPanel. The branches surface is the sessions drawer's
+    // `branches` tab (`ContextTab.branches`, drawer_branches_tab.dart), so the
+    // path stays registered (deep links, route_restore, docs and the palette
+    // still name it) but REDIRECTS there instead of rendering a second copy.
     GoRoute(
       path: '/tools/branches',
       name: 'toolsBranches',
-      builder: (context, state) {
-        return _live(const _SettingsSemanticsShield(child: BranchesPanel()));
-      },
-      onExit: guardRouteExit,
+      redirect: (context, state) => kDrawerRedirectPath('branches'),
     ),
     GoRoute(
       path: '/tools/skills',
@@ -357,18 +383,15 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       },
       onExit: guardRouteExit,
     ),
-    // Memory review (issue #355 / QA-33): the promote/reject queue panel now
-    // has a registered route and shared tool-panel chrome instead of only a
-    // raw MaterialPageRoute pushed by the command palette.
+    // Memory review (issue #355 / QA-33) had a registered route and shared
+    // tool-panel chrome. RETIRED 2026-12-30: the queue is the overwatch
+    // attention surface (attention_pane.dart, which carries the memory claims
+    // and reflection proposals), so the legacy path stays registered and
+    // REDIRECTS to `/overwatch` rather than duplicating that surface.
     GoRoute(
       path: '/tools/memory-review',
       name: 'toolsMemoryReview',
-      builder: (context, state) {
-        return _live(
-          const _SettingsSemanticsShield(child: MemoryReviewPanel()),
-        );
-      },
-      onExit: guardRouteExit,
+      redirect: (context, state) => '/overwatch',
     ),
     // Users awareness panel (issue #352 / QA-26): the palette's `users` page
     // entry now routes here, wrapped in the shared panel shell with back/esc.
@@ -388,13 +411,13 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       },
       onExit: guardRouteExit,
     ),
+    // RETIRED 2026-12-30: `/tools/changes` used to mount ChangesPanel. The
+    // rebuilt changes review surface is the sessions drawer's `changes` tab
+    // (`_ChangesBody`, context_drawer.dart), so this path REDIRECTS there.
     GoRoute(
       path: '/tools/changes',
       name: 'toolsChanges',
-      builder: (context, state) {
-        return _live(const _SettingsSemanticsShield(child: ChangesPanel()));
-      },
-      onExit: guardRouteExit,
+      redirect: (context, state) => kDrawerRedirectPath('changes'),
     ),
     GoRoute(
       path: '/tools/prompts',
@@ -530,7 +553,10 @@ class _SettingsSemanticsShield extends StatelessWidget {
 class _LayoutShell extends ConsumerStatefulWidget {
   final GuiSection section;
 
-  const _LayoutShell({required this.section});
+  /// Drawer tab a redirecting route (`?drawer=<tab>`) opens on mount.
+  final ContextTab? drawerTab;
+
+  const _LayoutShell({required this.section, this.drawerTab});
 
   @override
   ConsumerState<_LayoutShell> createState() => _LayoutShellState();
@@ -538,8 +564,12 @@ class _LayoutShell extends ConsumerStatefulWidget {
 
 class _LayoutShellState extends ConsumerState<_LayoutShell> {
   @override
-  Widget build(BuildContext context) =>
-      _SettingsSemanticsShield(child: GuiShell(section: widget.section));
+  Widget build(BuildContext context) => _SettingsSemanticsShield(
+    child: GuiShell(
+      section: widget.section,
+      initialDrawerTab: widget.drawerTab,
+    ),
+  );
 }
 
 /// Modal presentation for `/settings`.

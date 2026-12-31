@@ -66,7 +66,7 @@
     "status:claims to review": "CONDITIONAL both surfaces (>0): 'N claims to review' in warning color; both fed by the memory.reviewQueue RPC — GUI via GET /api/v1/memory/review-queue (status_bar.dart memoryReviewPendingProvider)",
     "status:connection dot": "● connection indicator renders as an ANSI dot; GUI shows a colored badge (same semantics, different glyph)",
     "plans:interaction-model": "surface-model deviation (2026-12-26 plans->projects overview redesign, leaf 03, plans/20261226-plans-projects-overview/master.md): the GUI plans section is pointer/touch-first (project dropdown, hierarchical/flat/burn mode toggles, state filter, row tap -> detail pane) with no view-internal keyboard shortcuts, while the TUI plans view (internal/tui/models/plans.go:946) keeps keyboard nav with its own hint line 'r: refresh | /: filter | a: approve | v: revise | c: confirm | d: reject | enter: details | ?: help'. Per-view keys are NOT tracked in shortcuts[] — that array is global bindings only (same ruling as kanban:interaction-model); the GUI footer hint for plans changed from 'j/k navigate · enter select' to 'project · mode · filter · select plan for detail' accordingly (gui_section.dart kSectionHints). Route ('/plans'), rail key 'l' and palette row are unchanged on both surfaces.",
-    "tools:directory": "surface-model deviation (2026-12-27, settings-tools-command-hub leaf 08): the GUI rail tools entry opens one grouped tools directory (/tools, lib/features/tools/tools_hub.dart) inside the rail shell instead of the old flat popup menu (the popup is gone; the rail, top bar and footer stay mounted; openToolFromMenu/toolRouteFor still resolve every pick). AMENDED 2026-12-28 (FQ-11 / FQ-5): left list = 13 tools grouped recall (memory, memory-review, search, reflection) / work (prompts, calendar, changes, branches, skills) / observe (metrics, voice, users) / board (kanban), registry kToolEntries in lib/features/home/tools_dropdown.dart; toolRoutePaths is derived from kToolEntries plus rail-only settings, and memory-review and users are directory entries, route targets, toolPanelFor panels and palette rows (test/features/home/tools_directory_test.dart cross-checks these ids against this manifest). Right pane = selected tool's title, description, refresh control and existing panel widget. settings is NOT in the tools list: it lives on the rail only (/settings). Back and esc from the tools hub and from every tool panel's shared ToolPanelShell return to the route the user came from (rememberToolOrigin/toolReturnPathProvider), not always '/'. The TUI has no tools directory view (its palette commands and global shortcuts are unchanged, so no palette/shortcut rows move); this records the GUI-only surface shape.",
+    "tools:directory": "surface-model deviation (2026-12-27, settings-tools-command-hub leaf 08): the GUI rail tools entry opens one grouped tools directory (/tools, lib/features/tools/tools_hub.dart) inside the rail shell instead of the old flat popup menu (the popup is gone; the rail, top bar and footer stay mounted; openToolFromMenu/toolRouteFor still resolve every pick). AMENDED 2026-12-30 (duplicate-surface retirement): left list = 10 tools grouped lookup (memory, search, prompts) / authoring (reflection, skills) / dev (kanban) / connect (calendar, users) / observe (metrics, voice), registry kToolEntries in lib/features/home/tools_dropdown.dart; toolRoutePaths is derived from kToolEntries plus rail-only settings. RETIRED 2026-12-30: branches, changes and memory-review left the directory because each duplicated a surface that lives in a better place - the sessions drawer's branches tab (ContextTab.branches), the drawer's changes review body (_ChangesBody) and the overwatch attention queue (AttentionPane). Their legacy routes stay REGISTERED as redirects so deep links, route restore, the palette and the e2e surface map keep working: /tools/branches -> /?drawer=branches, /tools/changes -> /?drawer=changes, /tools/memory-review -> /overwatch (core/router.dart; pinned by test/e2e/surface_tools_e2e_test.dart 'retired duplicate entries'). Right pane = selected tool's title, description, refresh control and existing panel widget. settings is NOT in the tools list: it lives on the rail only (/settings). Back and esc from the tools hub and from every tool panel's shared ToolPanelShell return to the route the user came from (rememberToolOrigin/toolReturnPathProvider), not always '/'. The TUI has no tools directory view (its palette commands and global shortcuts are unchanged, so no palette/shortcut rows move); this records the GUI-only surface shape.",
     "settings:command-hub": "surface-model deviation (2026-12-27, settings-tools-command-hub leaf 08): the GUI /settings route renders inside the rail shell as a command hub (lib/features/settings/settings_page.dart -> settings_hub.dart) instead of the retired single-scroll settings panel. Left list = 9 high-level section names (connection, appearance, chat, speech, notifications, keybindings, orchestrator, config files, users), right pane = the selected section's topic cards with switches, dropdowns and text fields bound to client.json5 (rendering.*, chat.*, stt.*, tts.*, notifications.*, keybindings.*) via the shared clientConfigProvider; orchestrator fields save through PUT /api/v1/config/orchestrator, users is read-only status. Every row and control carries a plain-words tooltip (InfoTip + Tooltip, settings_row.dart). Configuration syntax is hidden: no dotted key, JSON5 snippet or patch text renders in structured settings; raw JSON5 appears only under config files behind the collapsed 'edit raw' disclosure. A save bar appears only when the section has unsaved edits (discard/save), and back/esc returns to the origin route through the open panel exit guard. The TUI has no settings screen equivalent, so no palette row or shortcut changes; this records the GUI-only surface shape."
 ,
     "status:voice telemetry": "surface-model deviation (delta-audit D-7, 2026-12-29): the GUI's voice page (/tools/voice) renders a SCROLLING per-call telemetry feed — every voice.local.events kind, one row per event, rendered by voice_service.dart voiceEventLine (the CLI voiceEventRender mirror): 'HH:MM:SS heard: <text>', 'said (qwen3): <text>', 'replied (N words, Mms)', the floor/park/backchannel turn-taking kinds, the haru/omni leg kinds, and the raw-kind fallback. The TUI has ONE telemetry slot in the status bar instead of a feed: internal/tui/voice_feed.go voiceTelemetryChip renders the LAST ring row of ANY kind — the same kinds and the same strings (non-family kinds go through internal/voicetelemetry, the CLI feed's own renderer; haru/omni keep their parity-pinned renderers) — clipped to 72 cells so the never-truncated chip zone stays usable. No scrollback exists TUI-side, so a whole call's history is not reviewable there; that shape delta is the deviation. Until delta-audit D-7 the TUI dropped every non-haru kind, so heard/said/turn_final lines were invisible; models.VoiceSessionModel.PollHaruEvents now delivers every kind and App.Update commits the last one. Pins: internal/tui/voice_feed_test.go (TestAppRendersNonHaruTelemetryKinds end-to-end through the poll chain, TestVoiceTelemetryLineMatchesFamilyRenderers, TestParityVoiceTelemetryDocumented)."
@@ -152,12 +152,6 @@
       "description": "episodic/task memory search and browse: query with category filter, result rows with provenance, and the memory review entry point",
       "gui": true
     },
-    "memory-review": {
-      "route": "/tools/memory-review",
-      "surface": "memory review tool panel (tools directory, group 'recall'; issue #355 gave it a route and a directory entry)",
-      "description": "queued auto-claim review: pending memory claims with their evidence, and per-claim apply or reject",
-      "gui": true
-    },
     "search": {
       "route": "/tools/search",
       "surface": "global search tool panel (palette '/' and directory, group 'recall')",
@@ -188,23 +182,6 @@
         "GET /api/v1/calendar/today",
         "POST /api/v1/calendar/events"
       ],
-      "gui": true
-    },
-    "changes": {
-      "route": "/tools/changes",
-      "surface": "changes tool panel (tools directory, group 'work')",
-      "description": "pending changes with their diffs and the change journal: per-change accept/reject, the diff pane, and the journal's resolved history",
-      "endpoints": [
-        "GET /api/v1/sessions/{id}/pending-changes",
-        "POST /api/v1/pending-changes/{id}/accept",
-        "POST /api/v1/pending-changes/{id}/reject"
-      ],
-      "gui": true
-    },
-    "branches": {
-      "route": "/tools/branches",
-      "surface": "branches tool panel (tools directory, group 'work'; gated by the branches_enabled config key, default off)",
-      "description": "project branch list with the checked-out branch, ahead/behind and dirty state, plus checkout",
       "gui": true
     },
     "skills": {

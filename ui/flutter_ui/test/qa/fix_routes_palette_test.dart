@@ -7,6 +7,12 @@
 // deleted with the stale knownTools map; the tests read the live kToolEntries
 // registry. users joined the directory/route/panel maps too.
 //
+// AMENDED 2026-12-30 (duplicate-surface retirement): memory review left the
+// tools directory (the queue is the overwatch attention surface), so these
+// tests assert the RETIREMENT instead of the panel: the id is gone from
+// kToolEntries/toolRouteFor, the palette row points at /overwatch, and the
+// legacy /tools/memory-review path stays registered as a redirect.
+//
 // Uses the real app router against the in-process StubDaemon (no shared mock
 // server, no external network).
 import 'package:flutter/material.dart';
@@ -224,7 +230,10 @@ void main() {
           .map((route) => route.path)
           .toSet();
 
-      expect(palettePageRoutes['memory review'], '/tools/memory-review');
+      // 2026-12-30 (duplicate-surface retirement): `memory review` is no
+      // longer a tools-directory id AND no longer a page-push row - the item
+      // routes to its real home, the overwatch attention queue.
+      expect(palettePageRoutes.containsKey('memory review'), isFalse);
       expect(palettePageRoutes['users'], '/tools/users');
       for (final entry in palettePageRoutes.entries) {
         expect(paths, contains(entry.value));
@@ -234,15 +243,22 @@ void main() {
         expect(item.page, isNotNull);
         expect(paletteRouteFor(item), entry.value);
       }
-      // 2026-12-28 (issue #498 / FQ-5): palette page targets are directory
-      // tools now, resolvable through the same route map.
+      final review = CommandPalette.defaultItems.firstWhere(
+        (i) => i.label == 'memory review',
+      );
+      expect(review.route, '/overwatch');
+      expect(review.page, isNull, reason: 'no page push to a retired panel');
+      expect(paletteRouteFor(review), '/overwatch');
+      // 2026-12-28 (issue #498 / FQ-5): users is a directory tool, resolvable
+      // through the same route map.
       expect(toolRouteFor('users'), '/tools/users');
-      expect(toolRouteFor('memory-review'), '/tools/memory-review');
+      // The retired id resolves by redirect, not through the tool map.
+      expect(toolRouteFor('memory-review'), isNull);
       expect(kToolEntries.map((e) => e.id), contains('users'));
     });
 
-    testWidgets('palette memory review opens the registered route with the '
-        'shared back control and returns to the origin', (tester) async {
+    testWidgets('palette memory review opens the overwatch attention queue '
+        'from the origin section', (tester) async {
       final (router, _) = await pumpAt(tester, '/plans');
 
       // Bare 'v' dispatches the same palette item the dialog would.
@@ -250,17 +266,10 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
         await tester.pump();
       });
-      expect(router.state.uri.path, '/tools/memory-review');
-      expect(find.byType(MemoryReviewPanel), findsOneWidget);
-      expect(find.byType(ToolPanelShell), findsOneWidget);
-      expect(find.byTooltip('back (esc)'), findsOneWidget);
-
-      await runReal(tester, () async {
-        await tester.tap(find.byTooltip('back (esc)'));
-        await tester.pump();
-      });
-      expect(router.state.uri.path, '/plans');
+      expect(router.state.uri.path, '/overwatch');
+      expect(find.byKey(const ValueKey('overwatch-tab')), findsOneWidget);
       expect(find.byType(MemoryReviewPanel), findsNothing);
+      expect(find.byType(ToolPanelShell), findsNothing);
     });
 
     testWidgets('palette dialog users row opens /tools/users with shared '
@@ -313,41 +322,42 @@ void main() {
   // #355 - memory review route / menu entry
   // -------------------------------------------------------------------------
   group('#355 memory review route and entry', () {
-    test('memory review is in the tool registry and route table', () {
-      final r = buildRouter(initialLocation: '/');
-      addTearDown(r.dispose);
-      final paths = r.configuration.routes
-          .whereType<GoRoute>()
-          .map((route) => route.path)
-          .toSet();
+    test(
+      'memory review is retired from the tool registry; its route redirects',
+      () {
+        final r = buildRouter(initialLocation: '/');
+        addTearDown(r.dispose);
+        final routes = r.configuration.routes.whereType<GoRoute>();
+        final paths = routes.map((route) => route.path).toSet();
 
-      expect(toolRouteFor('memory-review'), '/tools/memory-review');
-      // 2026-12-28 (issue #503 / FQ-10): knownToolNames deleted; the live
-      // directory entry is the completeness contract.
-      expect(kToolEntries.any((e) => e.id == 'memory-review'), isTrue);
-      expect(paths, contains('/tools/memory-review'));
-      final item = CommandPalette.defaultItems.firstWhere(
-        (i) => i.label == 'memory review',
-      );
-      expect(item.keybinding, 'v');
-      expect(paletteRouteFor(item), '/tools/memory-review');
-    });
+        // 2026-12-30: the id left the directory (the queue is the overwatch
+        // attention surface), but the path STAYS registered as a redirect so
+        // old deep links, the palette row and route restore keep resolving.
+        expect(toolRouteFor('memory-review'), isNull);
+        expect(kToolEntries.any((e) => e.id == 'memory-review'), isFalse);
+        expect(paths, contains('/tools/memory-review'));
+        final legacy = routes.firstWhere(
+          (r) => r.path == '/tools/memory-review',
+        );
+        expect(
+          legacy.redirect,
+          isNotNull,
+          reason: '/tools/memory-review must redirect, not 404',
+        );
+        final item = CommandPalette.defaultItems.firstWhere(
+          (i) => i.label == 'memory review',
+        );
+        expect(item.keybinding, 'v');
+        expect(paletteRouteFor(item), '/overwatch');
+      },
+    );
 
-    testWidgets('deep-linked /tools/memory-review renders the panel in shared '
-        'chrome and esc exits to chat home', (tester) async {
+    testWidgets('deep-linked /tools/memory-review redirects to the overwatch '
+        'attention queue', (tester) async {
       final (router, _) = await pumpAt(tester, '/tools/memory-review');
-      expect(router.state.uri.path, '/tools/memory-review');
-      expect(find.byType(MemoryReviewPanel), findsOneWidget);
-      expect(find.byType(ToolPanelShell), findsOneWidget);
-      expect(find.byTooltip('back (esc)'), findsOneWidget);
-      // Shared shell title, lowercase.
-      expect(find.text('memory review'), findsOneWidget);
-
-      await runReal(tester, () async {
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pump();
-      });
-      expect(router.state.uri.path, '/');
+      expect(router.state.uri.path, '/overwatch');
+      expect(find.text('404'), findsNothing);
+      expect(find.byKey(const ValueKey('overwatch-tab')), findsOneWidget);
       expect(find.byType(MemoryReviewPanel), findsNothing);
     });
   });

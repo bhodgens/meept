@@ -109,9 +109,11 @@ Every tool panel opens through the router (`/tools/<name>`, and `/settings` for 
 
 ### Tools directory
 
-One registry lists the 11 GUI tools: `kToolEntries` in `ui/flutter_ui/lib/features/home/tools_dropdown.dart`, grouped `recall` (memory, search, reflection) / `work` (prompts, calendar, changes, branches, skills) / `observe` (metrics, voice) / `board` (kanban). `toolRoutePaths` / `toolRouteFor` stays the single route resolver; `openToolFromMenu` remains the shared open helper (the drawer's changes card still uses it).
+One registry lists the 10 GUI tools: `kToolEntries` in `ui/flutter_ui/lib/features/home/tools_dropdown.dart`, grouped `lookup` (memory, search, prompts) / `authoring` (reflection, skills) / `dev` (kanban) / `connect` (calendar, users) / `observe` (metrics, voice). `toolRoutePaths` / `toolRouteFor` stays the single route resolver; `openToolFromMenu` remains the shared open helper (the drawer's changes card and the palette's `projects` pick still use it).
 
-The rail `tools` entry opens the tools hub at `/tools` inside the rail shell, so the rail, top bar and footer stay visible. The hub (`ui/flutter_ui/lib/features/tools/tools_hub.dart`) shows the grouped 11-tool list with a filter field on the left; the right pane carries the selected tool's title, description, refresh control and the same panel widget its `/tools/<name>` route mounts. **Settings is not in the tools list** — settings lives on the rail only (`/settings`). Back and esc from the hub, and from every tool panel's shared `ToolPanelShell`, return to the route the user came from; a direct open with nothing remembered goes to `/`.
+Three directory entries were retired on 2026-12-30 because each duplicated a surface that lives in a better place: `branches` (the drawer's `branches` tab, `ContextTab.branches`), `changes` (the drawer's rebuilt changes review body, `_ChangesBody`) and `memory-review` (the overwatch attention queue, `attention_pane.dart`). Their legacy routes stay registered as redirects in `core/router.dart`, so palette rows, deep links and route restore keep working: `/tools/branches` → `/?drawer=branches`, `/tools/changes` → `/?drawer=changes`, `/tools/memory-review` → `/overwatch`. Pinned by `test/e2e/surface_tools_e2e_test.dart` ("retired duplicate entries").
+
+The rail `tools` entry opens the tools hub at `/tools` inside the rail shell, so the rail, top bar and footer stay visible. The hub (`ui/flutter_ui/lib/features/tools/tools_hub.dart`) shows the grouped 10-tool list with a filter field on the left; the right pane carries the selected tool's title, description, refresh control and the same panel widget its `/tools/<name>` route mounts. **Settings is not in the tools list** — settings lives on the rail only (`/settings`). Back and esc from the hub, and from every tool panel's shared `ToolPanelShell`, return to the route the user came from; a direct open with nothing remembered goes to `/`.
 
 The terminal tool is not part of the GUI: there is no `/tools/terminal` route, no menu entry, no sidebar case, and no layout-4 quick-access item. The daemon-side PTY service and its HTTP endpoints are unchanged, so the TUI terminal surface still works.
 
@@ -440,7 +442,11 @@ list is no longer a thing to toggle.)
 #### Drawer tabs
 
 The drawer (`features/home/widgets/context_drawer.dart`, `ContextDrawer`) hosts
-four tabs: `session`, `plans`, `trace`, `changes` (`ContextTab`). The `tasks`
+five tabs: `session`, `plans`, `branches`, `trace`, `changes` (`ContextTab`).
+The `branches` tab (2026-12-30) renders the SELECTED PLAN's project's branches
+(`features/home/widgets/drawer_branches_tab.dart`) with the daemon's current
+branch and the plan's recorded branch marked; it is the branches surface, and
+the retired `/tools/branches` route redirects to `/?drawer=branches`. The `tasks`
 tab is RETIRED (302-tree-outline ship): tasks have exactly one surface, the
 full-width rail section `features/tasks/tasks_section.dart` mounted for
 `GuiSection.tasks` — see `docs/workflows/tasks-visualization.md`. The `changes` tab renders the OW-C2
@@ -451,12 +457,16 @@ feed is the only source, `changeCardsProvider`
 tab asks for one feed read when it opens because the feed's 15s poll is armed by
 the Overwatch tab's visibility gate. The pending-changes registry still feeds the
 counts (footer chip, status bar, session-column review pill) but no longer feeds
-a card anywhere. Resolve is option-level: `A` (`changes.accept`) takes the same
-`acceptPendingChange` call the changes tool panel takes, `B` dispatches its own
+a card anywhere. This tab IS the changes review surface: the `/tools/changes`
+panel duplicated it and was retired on 2026-12-30, so the route redirects to
+`/?drawer=changes` and the tab's own bulk row no longer links to a panel.
+Resolve is option-level: `A` (`changes.accept`) takes the same
+`acceptPendingChange` call the retired panel took, `B` dispatches its own
 `changes.reject` envelope through `/api/v1/bus/call`, and an option the feed
 gives no resolve renders disabled with a tooltip. Either pick re-polls the feed
 and invalidates the pending-change counts, so the card goes and the chips follow.
-Pinned by `test/e2e/gui_change_cards_feed_test.dart`.
+Pinned by `test/e2e/gui_change_cards_feed_test.dart` and
+`test/e2e/surface_plans_tasks_e2e_test.dart` (changes group).
 
 #### Key map
 
@@ -479,7 +489,7 @@ Pinned by `test/e2e/gui_key_dispatch_test.dart`.
 | `e` | agents | `/agents` |
 | `o` | overwatch | `/overwatch` |
 | `q` | queue | `/queue` |
-| `p` | projects | `/tools/branches` |
+| `p` | projects | `/?drawer=branches` (the sessions drawer's branches tab; `/tools/branches` redirects here) |
 | `w` | voice | `/tools/voice` |
 | `/` | search | `/tools/search` |
 | `f` | find (sessions section only) | `/tools/search` |
@@ -487,7 +497,7 @@ Pinned by `test/e2e/gui_key_dispatch_test.dart`.
 | `b` | kanban board | `/kanban` |
 | `i` | intake status | `/intake` |
 | `m` | memory | `/tools/memory` |
-| `v` | memory review | memory review panel |
+| `v` | memory review | `/overwatch` (the attention queue; `/tools/memory-review` redirects here) |
 | `u` | users | users panel |
 | `r` | edit description | session description dialog |
 | `n` | new session | sessions section, then create |

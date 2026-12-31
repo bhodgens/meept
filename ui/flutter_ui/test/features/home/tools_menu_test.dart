@@ -229,20 +229,18 @@ void main() {
     ) async {
       // AMENDED 2026-12-28 (issues #503 / FQ-10, #498 / FQ-5): the test-only
       // knownToolNames map was deleted. The pin is now the live directory
-      // list kToolEntries (13 entries, users added in observe), so a removed
-      // tool (terminal, files) still cannot creep back in and a directory
-      // entry cannot silently diverge from the menu resolver.
+      // list kToolEntries (10 entries), so a removed tool (terminal, files,
+      // and the 2026-12-30 duplicates branches/changes/memory-review) still
+      // cannot creep back in and a directory entry cannot silently diverge
+      // from the menu resolver.
       expect(
         kToolEntries.map((e) => e.id).toList(),
         orderedEquals([
           'memory',
-          'memory-review',
           'search',
           'reflection',
           'prompts',
           'calendar',
-          'changes',
-          'branches',
           'skills',
           'metrics',
           'voice',
@@ -295,7 +293,13 @@ void main() {
             .where(
               (route) =>
                   route.path.startsWith('/tools/') || route.path == '/settings',
-            );
+            )
+            // 2026-12-30: `/tools/branches`, `/tools/changes` and
+            // `/tools/memory-review` are redirect-only tombstones - no panel
+            // mounts on them, so there is no unsaved state for a pop to veto.
+            // The guard requirement belongs to the routes that DO mount a
+            // panel; the redirects are pinned in surface_tools_e2e_test.
+            .where((route) => route.redirect == null);
         expect(panelRoutes, isNotEmpty);
         for (final route in panelRoutes) {
           expect(

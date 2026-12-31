@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/gui_section.dart';
-import '../features/memory/memory_review_panel.dart';
 import '../features/settings/users_panel.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
@@ -50,7 +49,7 @@ class CommandPaletteItem {
   final String? route;
 
   /// Widget to push when [route] is null but the item has a direct page
-  /// target (no registered route yet — memory review, users).
+  /// target (no registered route yet — users).
   final WidgetBuilder? page;
 
   const CommandPaletteItem({
@@ -67,7 +66,7 @@ class CommandPaletteItem {
 ///
 /// Items with a [CommandPaletteItem.route] push that go_router route; items
 /// with a [CommandPaletteItem.page] push that widget directly (used where no
-/// route is registered yet, e.g. memory review and users).
+/// route is registered yet, e.g. users).
 class CommandPalette extends StatefulWidget {
   final List<CommandPaletteItem> items;
   final void Function(CommandPaletteItem item) onSelected;
@@ -177,11 +176,14 @@ class CommandPalette extends StatefulWidget {
       route: '/tools/memory',
     ),
     // TUI memory-review modal key (ViewMemoryReview 'v') — parity.
-    CommandPaletteItem(
+    // 2026-12-30 (duplicate-surface retirement): the review queue is the
+    // overwatch attention surface, so the row routes there instead of pushing
+    // the retired MemoryReviewPanel page.
+    const CommandPaletteItem(
       keybinding: 'v',
       label: 'memory review',
       description: 'review pending auto-claims (promote/reject)',
-      page: MemoryReviewPanel.builder,
+      route: '/overwatch',
     ),
     // TUI users modal key (ViewUsers 'u') — parity; read-only awareness.
     CommandPaletteItem(

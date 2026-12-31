@@ -1180,8 +1180,8 @@ void main() {
     });
 
     testWidgets(
-      'TestBranchesPanelRenders: /tools/branches lists the active project '
-      'branches and marks the current one',
+      'TestBranchesPanelRenders: /tools/branches REDIRECTS to the sessions '
+      "drawer's branches tab (its new home), never a standalone page",
       (tester) async {
         seedTwoProjects();
         daemon.branches['proj-1'] = [
@@ -1195,24 +1195,27 @@ void main() {
           session: _session('sess-1'),
         );
         await _connect(tester, h);
-        await _pumpUntil(tester, find.text('fix/e-e2e2'));
+        await _pumpUntil(
+          tester,
+          find.byKey(const ValueKey('drawer-body-branches')),
+        );
 
-        expect(find.text('branches'), findsWidgets);
+        // 2026-12-30 (duplicate-surface retirement): the branches surface is
+        // the sessions drawer's tab (ContextTab.branches), so the legacy route
+        // redirects to the chat section with that tab open. The tab's own
+        // listing/checkout behaviour is pinned by
+        // test/features/home/context_drawer_branches_tab_test.dart.
         expect(
-          find.text('main'),
-          findsWidgets,
-          reason: 'the current branch renders in the header chip and the list',
+          h.container.read(guiDrawerTabProvider),
+          ContextTab.branches,
+          reason: 'the redirect must select the branches drawer tab',
         );
-        expect(find.text('fix/e-e2e2'), findsOneWidget);
-        expect(daemon.branchesRequests, greaterThanOrEqualTo(1));
         expect(
-          daemon.requests.any(
-            (r) => r.contains('/api/v1/projects/proj-1/branches'),
-          ),
-          isTrue,
-          reason: 'the panel read the real branches route',
+          find.byKey(const ValueKey('drawer-body-branches')),
+          findsOneWidget,
+          reason: 'the drawer renders the branches body, not a second page',
         );
-        expect(find.text('no branches found'), findsNothing);
+        expect(find.text('404'), findsNothing);
       },
     );
 
@@ -1734,7 +1737,7 @@ void main() {
 
     testWidgets(
       'TestChangeCardFeedRendersAndReviews: the feed renders a file row and '
-      'reviews it in place; the panel stays reachable for the journal',
+      'reviews it in place; the drawer is the one changes surface',
       (tester) async {
         daemon.projects = [
           _projectJson('proj-1', name: 'meept', path: '/tmp/meept'),
@@ -1789,29 +1792,20 @@ void main() {
           findsOneWidget,
         );
 
-        // The changes panel stays reachable from the bulk row (the journal and
-        // revert actions still live there).
-        await _tap(tester, find.byKey(const ValueKey('changes-bulk-review')));
-        await _pumpUntil(tester, find.text('pending'));
-        await _pumpUntil(tester, find.text('ui/flutter_ui/lib/theme/a.dart'));
-
-        expect(find.text('pending'), findsOneWidget);
-        expect(find.text('journal'), findsOneWidget);
+        // 2026-12-30 (duplicate-surface retirement): the drawer IS the changes
+        // review surface now. `/tools/changes` redirects back here, so the old
+        // `open changes panel` escape hatch is gone and the drawer's own bulk
+        // control is the whole list.
         expect(
-          find.text('ui/flutter_ui/lib/theme/a.dart'),
-          findsWidgets,
-          reason: 'the pending card names the file (the drawer row does too)',
+          find.byKey(const ValueKey('changes-bulk-approve')),
+          findsOneWidget,
+          reason: 'accept all lives in the drawer, its one review surface',
         );
         expect(
-          _contains('+final accent = CyberpunkColors.orangePrimary;'),
-          findsWidgets,
-          reason: 'the diff body renders verbatim',
+          find.byKey(const ValueKey('changes-bulk-review')),
+          findsNothing,
+          reason: 'the panel escape hatch retired with /tools/changes',
         );
-        // The drawer already names the file, so wait on the PANEL's own
-        // controls before asserting its body.
-        await _pumpUntil(tester, find.text('accept'));
-        expect(find.text('accept'), findsOneWidget);
-        expect(find.text('reject'), findsOneWidget);
       },
     );
 

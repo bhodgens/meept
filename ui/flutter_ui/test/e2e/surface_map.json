@@ -1,5 +1,5 @@
 {
-  "_comment": "Surface -> test-file map for the GUI e2e coverage gate (test/e2e/surface_coverage_test.dart). This map is the ONLY place a surface's coverage is declared, and the gate fails when a live surface has no entry, an entry names a file that does not exist, an entry's file never mentions the surface, or an entry's route drifts from the code. Surfaces are enumerated from the app itself: every GuiSection.values member (key 'section:<enum name>') plus every tool panel the tools surface can open (key 'tool:<id>', from toolRoutePaths = kToolEntries + the rail-only 'settings'). 'files' are relative to ui/flutter_ui. A surface may list several files: the gate requires EVERY listed file to exist and to mention the surface (so a typo or a deleted test is caught, not tolerated). Routes are pinned against kSectionRoutes / toolRouteFor, so a surface that moves route fails here as well as in its own tests.",
+  "_comment": "Surface -> test-file map for the GUI e2e coverage gate (test/e2e/surface_coverage_test.dart). This map is the ONLY place a surface's coverage is declared, and the gate fails when a live surface has no entry, an entry names a file that does not exist, an entry's file never mentions the surface, or an entry's route drifts from the code. Surfaces are enumerated from the app itself: every GuiSection.values member (key 'section:<enum name>') plus every tool panel the tools surface can open (key 'tool:<id>', from toolRoutePaths = kToolEntries + the rail-only 'settings'). 'files' are relative to ui/flutter_ui. A surface may list several files: the gate requires EVERY listed file to exist and to mention the surface (so a typo or a deleted test is caught, not tolerated). Routes are pinned against kSectionRoutes / toolRouteFor, so a surface that moves route fails here as well as in its own tests. 2026-12-30 (duplicate-surface retirement): 'tool:branches', 'tool:changes' and 'tool:memory-review' LEFT this map because they are no longer tool surfaces - the sessions drawer's branches/changes tabs and the overwatch attention queue own those surfaces now. Their legacy routes still resolve as redirects (test/e2e/surface_tools_e2e_test.dart 'retired duplicate entries' pins that), and the retired panel test files stay in the tree.",
   "surfaces": {
     "section:chat": {
       "route": "/",
@@ -55,10 +55,6 @@
         "test/e2e/surface_agents_memory_e2e_test.dart"
       ]
     },
-    "tool:memory-review": {
-      "route": "/tools/memory-review",
-      "files": ["test/features/memory/memory_review_panel_test.dart"]
-    },
     "tool:search": {
       "route": "/tools/search",
       "files": ["test/e2e/search_flow_test.dart"]
@@ -77,14 +73,6 @@
         "test/features/calendar/calendar_panel_test.dart",
         "test/e2e/surface_settings_misc_e2e_test.dart"
       ]
-    },
-    "tool:changes": {
-      "route": "/tools/changes",
-      "files": ["test/features/changes/changes_panel_test.dart"]
-    },
-    "tool:branches": {
-      "route": "/tools/branches",
-      "files": ["test/features/projects/branches_panel_test.dart"]
     },
     "tool:skills": {
       "route": "/tools/skills",

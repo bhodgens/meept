@@ -52,15 +52,19 @@ void applyPaletteItem(
 /// Registered route for the palette items that used to be raw pages.
 ///
 /// Keys are the lowercase palette labels pinned by the palette parity tests
-/// (unique across `CommandPalette.defaultItems`). Both targets mount the
+/// (unique across `CommandPalette.defaultItems`). The target mounts the
 /// shared [ToolPanelShell] chrome so back/esc and route pop behave like every
 /// other tool panel.
 ///
 /// 2026-12-28 (issue #498 / FQ-5): the route strings are resolved through
 /// [toolRoutePaths] (the single route resolver) instead of being re-typed
 /// here; a tool route rename now touches one map, not two.
+///
+/// 2026-12-30 (duplicate-surface retirement): `memory review` left this map
+/// entirely — the palette item now carries `route: '/overwatch'` itself (the
+/// overwatch attention queue; see widgets/command_palette.dart), so the
+/// retired MemoryReviewPanel page is no longer reachable from the palette.
 final Map<String, String> palettePageRoutes = {
-  'memory review': toolRoutePaths['memory-review']!,
   'users': toolRoutePaths['users']!,
 };
 
