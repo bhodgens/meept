@@ -33,12 +33,14 @@ const Map<String, Map<String, String>> kTokensData = {
     'terminalAmber': '#FFB000',
     'backgroundTint': '#33200A',
   },
-  // meept — the house palette: cyberpunk's accent ramp plus amber `info`
-  // (cyberpunk's primaryGlow). Neutral ramp and error follow the owner design
-  // mockups (composer-modes / session-sidebar-top / collections /
-  // session-citizens): surface #1A1A1A, surfaceAlt #2A2A2A, border #333333,
-  // textPrimary #E0E0E0, textMuted #8A93A3 (5.62:1 / 4.64:1 AA), error
-  // #FF3366 (mockup red). Mirrors tokens.json5.
+  // meept — the house palette: palette C (plan 20261231-rail-shell-theme-parity,
+  // master C1) — cyberpunk's accent ramp plus amber `info` (cyberpunk's
+  // primaryGlow) on the deep charcoal neutral ladder pinned in the 05 TUI
+  // rail-split sketch: surface #0E0E10, surfaceAlt #16161A, border #2C2C31,
+  // textPrimary #E0E0E0, textMuted #8A8F98, error #FF3366. Mirrors tokens.json5.
+  // 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity): the
+  // 2026-12-30 mockup-grey neutrals (surface #1A1A1A, surfaceAlt #2A2A2A,
+  // border #333333, textMuted #8A93A3) are replaced by the C1 table.
   'meept': {
     'primary': '#FF6600',
     'primaryBright': '#FF8800',
@@ -51,11 +53,11 @@ const Map<String, Map<String, String>> kTokensData = {
     'error': '#FF3366',
     'info': '#FFAA33',
     'background': '#000000',
-    'surface': '#1A1A1A',
-    'surfaceAlt': '#2A2A2A',
-    'border': '#333333',
+    'surface': '#0E0E10',
+    'surfaceAlt': '#16161A',
+    'border': '#2C2C31',
     'textPrimary': '#E0E0E0',
-    'textMuted': '#8A93A3',
+    'textMuted': '#8A8F98',
     'terminalGreen': '#33FF33',
     'terminalAmber': '#FFB000',
     'backgroundTint': '#33200A',
@@ -64,6 +66,9 @@ const Map<String, Map<String, String>> kTokensData = {
   // the bundled gui-bg.png background picture. Only `meept` owns that
   // built-in background asset; backgrounds added by the user are stored per
   // palette under ~/.meept/backgrounds/<palette>/.
+  // 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity): the
+  // twin matches `meept` palette C (surface #0E0E10, surfaceAlt #16161A,
+  // border #2C2C31, textPrimary #E0E0E0, textMuted #8A8F98, error #FF3366).
   'meept-clean': {
     'primary': '#FF6600',
     'primaryBright': '#FF8800',
@@ -76,14 +81,40 @@ const Map<String, Map<String, String>> kTokensData = {
     'error': '#FF3366',
     'info': '#FFAA33',
     'background': '#000000',
-    'surface': '#1A1A1A',
-    'surfaceAlt': '#2A2A2A',
-    'border': '#333333',
+    'surface': '#0E0E10',
+    'surfaceAlt': '#16161A',
+    'border': '#2C2C31',
     'textPrimary': '#E0E0E0',
-    'textMuted': '#8A93A3',
+    'textMuted': '#8A8F98',
     'terminalGreen': '#33FF33',
     'terminalAmber': '#FFB000',
     'backgroundTint': '#33200A',
+  },
+  // meept-lite — palette B (plan 20261231-rail-shell-theme-parity, master C2):
+  // the low-noise companion to the house palette, used by the meept-lite
+  // client colours. Cooler neutrals, softer status hues (mint secondary,
+  // muted rose error, sky-blue info); sits directly after `meept-clean` in
+  // file order.
+  'meept-lite': {
+    'primary': '#FF6600',
+    'primaryBright': '#FF8800',
+    'primaryDark': '#CC5500',
+    'primaryGlow': '#FFAA33',
+    'accent': '#FF9933',
+    'secondary': '#00D9A0',
+    'success': '#00D9A0',
+    'warning': '#FFC44D',
+    'error': '#FF4D72',
+    'info': '#59A6FF',
+    'background': '#0B0B0C',
+    'surface': '#141519',
+    'surfaceAlt': '#1D1F25',
+    'border': '#2F333D',
+    'textPrimary': '#E8E9EC',
+    'textMuted': '#9AA1AE',
+    'terminalGreen': '#00D9A0',
+    'terminalAmber': '#FFC44D',
+    'backgroundTint': '#101113',
   },
   'midnight': {
     'primary': '#7DC4FF',

@@ -47,10 +47,14 @@ void main() {
     });
 
     test('palettes covers every variant in tokens data', () {
+      // 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity leaf
+      // 01-01): 11 -> 12 variants; `meept-lite` (palette B) added after
+      // `meept-clean`.
       expect(AppPalette.palettes.keys.toSet(), {
         'cyberpunk',
         'meept',
         'meept-clean',
+        'meept-lite',
         'midnight',
         'solarized',
         'nord',

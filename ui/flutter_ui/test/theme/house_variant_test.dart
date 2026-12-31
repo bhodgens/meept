@@ -6,13 +6,13 @@
 // 04-02 (Dart mirror + Flutter fallback) turns them GREEN; the Go half is
 // pinned by `theme.TestVariantSet` (10 variants).
 //
-// Contract values (owner mockup palette 2026-12-30, reverting the earlier
-// #101014 grey retune): the house palette matches the design mockup block.
+// Contract values: palette C (plan 20261231-rail-shell-theme-parity, master
+// C1; replaces the 2026-12-30 mockup-grey block):
 //   info:      #FFAA33   (was #3399FF blueInfo; #FFAA33 is cyberpunk's
 //                          orangeGlow)
 //   error:     #FF3366   (mockup red; cyberpunk keeps its lifted #FF4F7B)
-//   surface #1A1A1A, surfaceAlt #2A2A2A, border #333333,
-//   textPrimary #E0E0E0, textMuted #8A93A3.
+//   surface #0E0E10, surfaceAlt #16161A, border #2C2C31,
+//   textPrimary #E0E0E0, textMuted #8A8F98.
 // Everything else must equal `cyberpunk`.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,9 +22,20 @@ import 'package:meept_ui/theme/palette_provider.dart';
 import 'package:meept_ui/theme/tokens_data.dart';
 
 void main() {
-  /// Roles whose house value intentionally differs from `cyberpunk`: amber
-  /// `info` (GUI-C6) and the mockup error red.
-  const changedRoles = <String>{'info', 'error'};
+  // Roles whose house value intentionally differs from `cyberpunk`: amber
+  // `info` (GUI-C6), the mockup error red, and the palette C neutral ladder
+  // (plan 20261231-rail-shell-theme-parity, master C1).
+  // 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity leaf
+  // 01-01): surface/surfaceAlt/border/textMuted joined the differing set and
+  // moved from the 2026-12-30 mockup greys to palette C.
+  const changedRoles = <String>{
+    'info',
+    'error',
+    'surface',
+    'surfaceAlt',
+    'border',
+    'textMuted',
+  };
 
   Map<String, String>? house() => kTokensData['meept'];
   Map<String, String>? cyber() => kTokensData['cyberpunk'];
@@ -65,17 +76,21 @@ void main() {
       reason: 'GUI-C6: the 18 frozen roles are a floor, never fewer',
     );
 
-    // Registry parity with the Go side (TestVariantSet 10 -> 11).
+    // Registry parity with the Go side (TestVariantSet 11 -> 12).
+    // 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity leaf
+    // 01-01): 12 variants, `meept-lite` (palette B) added after `meept-clean`.
     expect(
       kTokensData.length,
-      11,
+      12,
       reason:
           'GUI-C6: the tenth variant is `meept` and the eleventh is '
-          '`meept-clean` (no built-in background) — the Dart mirror must '
-          'match the Go registry count',
+          '`meept-clean` (no built-in background) and the twelfth is '
+          '`meept-lite` (palette B) — the Dart mirror must match the Go '
+          'registry count',
     );
     expect(AppPalette.palettes.containsKey('meept'), isTrue);
     expect(AppPalette.palettes.containsKey('meept-clean'), isTrue);
+    expect(AppPalette.palettes.containsKey('meept-lite'), isTrue);
   });
 
   test('TestMeeptCleanDuplicatesMeept: meept-clean roles equal meept exactly '
@@ -154,34 +169,33 @@ void main() {
       '#FFAA33',
       reason: 'GUI-C6: info is the orange orangeGlow value, not #3399FF blue',
     );
-    // 2026-12-30 owner mockup palette: the house neutral ramp equals the
-    // design-mockup block.
+    // 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity leaf
+    // 01-01): palette C house values (master C1) replace the 2026-12-30
+    // mockup block.
     expect(
       meept['surface'],
-      '#1A1A1A',
-      reason: 'owner mockup block: house card bed',
+      '#0E0E10',
+      reason: 'palette C (master C1): house card bed',
     );
     expect(
       meept['surfaceAlt'],
-      '#2A2A2A',
-      reason: 'owner mockup block: house raised-tile bed',
+      '#16161A',
+      reason: 'palette C (master C1): house raised-tile bed',
     );
     expect(
       meept['border'],
-      '#333333',
-      reason: 'owner mockup block: house hairline',
+      '#2C2C31',
+      reason: 'palette C (master C1): house hairline',
     );
     expect(
       meept['textPrimary'],
       '#E0E0E0',
-      reason: 'owner mockup block: house body-text ink',
+      reason: 'palette C (master C1): house body-text ink',
     );
     expect(
       meept['textMuted'],
-      '#8A93A3',
-      reason:
-          'owner mockup block: muted grey measured 5.62:1 on surface and '
-          '4.64:1 on surfaceAlt (both AA body text)',
+      '#8A8F98',
+      reason: 'palette C (master C1): house muted grey',
     );
     expect(
       meept['error'],

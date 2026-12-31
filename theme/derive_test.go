@@ -29,7 +29,7 @@ func TestDeriveTier(t *testing.T) {
 		t.Errorf("DeriveTier(\"dim\", meept) = (%q, %v), want (\"#52555B\", true)", got, ok)
 	}
 	if got, ok := DeriveTier("ruleStrong", meept); !ok || got != "#212126" {
-		t.Errorf("DeriveTier(\"ruleStrong\", meept) = (%q, %v), want (\"#212125\", true)", got, ok)
+		t.Errorf("DeriveTier(\"ruleStrong\", meept) = (%q, %v), want (\"#212126\", true)", got, ok)
 	}
 
 	// Non-derived roles and unknown roles return false.
