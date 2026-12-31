@@ -20002,9 +20002,9 @@ surfaces.
 1. **Stage** — `file_edit`, `write_file`, and `stage_write` register a
    pending change (original content + SHA256 pre-image hash + unified diff)
    instead of writing directly.
-2. **Review** — a human opens the review surface (TUI `ctrl+d`, Flutter
-   ChangesPanel, or the HTTP API) and sees the list of staged changes with
-   diffs.
+2. **Review** — a human opens the review surface (TUI `ctrl+d`, the Flutter
+   drawer's `changes` tab, or the HTTP API) and sees the list of staged changes
+   with diffs.
 3. **Accept or reject** — accepting applies the change through the *shared
    accept path* (`ResolveTool.AcceptChange`): fence re-validation, pre-image
    drift check, write, journal record. Rejecting drops the staged change and
@@ -20112,10 +20112,29 @@ full-diff viewer) is gone.
 
 ## Flutter GUI
 
-The ChangesPanel mirrors the TUI surface (list cards with diff bodies,
-accept/reject buttons) by calling the same HTTP endpoints above through the
-existing API service layer. See `ui/flutter_ui` for the implementation; the
-contract it consumes is the HTTP table above.
+The GUI's changes surface is the sessions drawer's `changes` tab
+(`ui/flutter_ui/lib/features/home/widgets/context_drawer.dart`, `_ChangesBody`).
+The `/tools/changes` panel that used to duplicate it was retired on 2026-12-30,
+and its route redirects to `/?drawer=changes`. The tab has two halves under one
+`pending | journal` switch:
+
+- `pending` (default): the attention feed's `changes` kind as decision cards,
+  plus the selected file's diff bytes from the pending-changes registry, with
+  per-file accept / reject and the bulk action. Accept goes through the same
+  `acceptPendingChange` path the retired panel used; reject dispatches
+  `changes.reject` through `/api/v1/bus/call`.
+- `journal`: accepted entries from
+  `GET /api/v1/changes/journal?session=&limit=` (limit 50, rendered exactly as
+  the daemon ordered and capped it) with a CONFIRM-GATED per-entry revert
+  (`POST /api/v1/changes/journal/{id}/revert`). Reverted / expired / superseded
+  entries are terminal and carry no control. A `503 change journal not enabled`
+  renders as that state once — no error treatment, no retry loop.
+
+The contract it consumes is the HTTP table above; the tab never invents a
+route. Pinned by `test/e2e/gui_change_cards_feed_test.dart` and
+`test/e2e/surface_plans_tasks_e2e_test.dart` (changes group). Drawer-level
+detail (keys, mode switch, activation tick) lives in
+[flutter_gui.md](flutter_gui.md).
 
 ## The attention feed (`changes` kind)
 
@@ -25654,6 +25673,8 @@ Three directory entries were retired on 2026-12-30 because each duplicated a sur
 
 The rail `tools` entry opens the tools hub at `/tools` inside the rail shell, so the rail, top bar and footer stay visible. The hub (`ui/flutter_ui/lib/features/tools/tools_hub.dart`) shows the grouped 10-tool list with a filter field on the left; the right pane carries the selected tool's title, description, refresh control and the same panel widget its `/tools/<name>` route mounts. **Settings is not in the tools list** — settings lives on the rail only (`/settings`). Back and esc from the hub, and from every tool panel's shared `ToolPanelShell`, return to the route the user came from; a direct open with nothing remembered goes to `/`.
 
+Per-row availability is the DAEMON's answer, not a client guess. The hub renders `GET /api/v1/capabilities` (see [the HTTP API reference](../reference/http-api.md#capabilities)): one state per directory tool id — `ready` / `needs config` / `off`, with the daemon's `reason` shown verbatim, so a state is never carried by colour alone (`features/tools/tools_availability.dart`, `ToolAvailabilityState`). The client's older local probes (calendar `503`, `[kanban]` flags + a `listBoards` refusal, `multiuser.enabled`) survive ONLY as a fallback for a daemon that predates the endpoint (HTTP 404), and the state records which source produced the rendered answer (`AvailabilitySource`). An unknown wire state maps to no local state rather than a guess (`toolAvailabilityForCapabilityState` returns null) and such a row keeps the ready-by-default shape.
+
 The terminal tool is not part of the GUI: there is no `/tools/terminal` route, no menu entry, no sidebar case, and no layout-4 quick-access item. The daemon-side PTY service and its HTTP endpoints are unchanged, so the TUI terminal surface still works.
 
 ### Settings command hub
@@ -25841,6 +25862,40 @@ keep the last data behind the stale banner. Theme follows AppPalette via
 `test/e2e/overwatch_*_test.dart` (integration path:
 `overwatch_integration_test.dart`).
 
+The attention pane is ONE ordered queue over THREE client-side sources
+(`features/overwatch/attention_combined_provider.dart`,
+`combinedAttentionProvider`): the OW-C2 feed above, pending memory claims
+(`listMemoryReviewQueue`, `memory.reviewQueue`) and pending reflection
+proposals (`getReflectionProposalsRaw`). Memory claims and reflection proposals
+used to be reachable only from the retired `/tools/memory-review` panel and the
+reflection panel; the fold is CLIENT-SIDE — the daemon's attention-feed schema
+is untouched and no new item kind is asked of it.
+
+- Origin is carried, never guessed: every row keeps its `AttentionOrigin`
+  (`attention` / `memory` / `reflection`) and the id its source's own verb
+  takes, so resolve routes to the seam that source really owns —
+  `resolveAttention` (with the feed's per-option rule) for feed items,
+  `promoteClaim` / `rejectClaim` for memory claims, and
+  `applyReflectionProposal` / `skipReflectionProposal` for reflection
+  proposals. No origin invents an RPC.
+- Pane ids are the raw feed id for feed rows and `<origin>:<native id>` for the
+  two side sources, so the journaled set and the per-card spinner key all three
+  origins through one map.
+- Order: actionable before read-only (a card nobody can press never sits at the
+  top), then newest first by the timestamp each source carries (`age_secs` for
+  feed items, `created_at` for claims and proposals); a row with no timestamp
+  sorts last and renders `no timestamp`; ties break on origin order then id.
+- Header counts: `N open · M journaled`, plus `K memory` / `K reflection` only
+  for origins that actually hold open asks (an all-feed queue reads exactly as
+  before), or `queue drained` when empty.
+- Side sources ride the board's 15 s poll (one load per fully-successful poll —
+  two extra requests per tick, ~16/min against the daemon's 120/min cap) and
+  reload after every side resolve. Each leg is independent and best-effort: a
+  failing or still-loading memory/reflection leg is named in the pane and never
+  reads as `nothing pending`.
+- Pinned by `test/e2e/overwatch_*_test.dart` and the combined-provider unit
+  tests.
+
 ### Chat header (branch chip)
 
 `ChatView` (`ui/flutter_ui/lib/features/chat/chat_view.dart`) renders a 48px
@@ -25982,11 +26037,34 @@ list is no longer a thing to toggle.)
 
 The drawer (`features/home/widgets/context_drawer.dart`, `ContextDrawer`) hosts
 five tabs: `session`, `plans`, `branches`, `trace`, `changes` (`ContextTab`).
-The `branches` tab (2026-12-30) renders the SELECTED PLAN's project's branches
-(`features/home/widgets/drawer_branches_tab.dart`) with the daemon's current
-branch and the plan's recorded branch marked; it is the branches surface, and
-the retired `/tools/branches` route redirects to `/?drawer=branches`. The `tasks`
-tab is RETIRED (302-tree-outline ship): tasks have exactly one surface, the
+
+The `branches` tab (2026-12-30, `features/home/widgets/drawer_branches_tab.dart`)
+IS the branches surface — the retired `/tools/branches` route redirects to
+`/?drawer=branches`. Git branches are PROJECT-scoped
+(`GET /api/v1/projects/{id}/branches`), so the tab renders the SELECTED PLAN's
+project's branches (`drawerActivePlanProvider`) and marks two facts in words,
+never colour alone:
+
+- `current` on the branch the daemon has checked out (`is_current`, or `is_head`
+  when the worktree is detached; such a row also tags `detached`).
+- `THIS PLAN` on the branch the plan recorded on its worktree binding
+  (`Plan.worktree_branch`, set by the phase provisioner). When the plan has no
+  binding — serial mode, a non-git project, a legacy row — the branch its SOURCE
+  SESSION recorded in `detection_context.git_branch` stands in
+  (`sessionRecordedBranchProvider`). When neither names one, the header says
+  `shows the project's current branch` instead of guessing; when the named
+  branch is not in the project's list it says that too (`plan's branch <name>
+  is not in this project's branches; shows the project's current branch`).
+- Header: `project <name-or-id>` / `plan <title>` plus that scope sentence. No
+  plan → `no active plan`; a plan with no project → `plan has no project;
+  branches are project-scoped` (the projects list is not a substitute: the plan
+  picks the scope).
+- The only action is a confirm-gated `checkout` on a non-current row, through
+  `SdkApiClient.checkoutBranch` (`POST /api/v1/projects/{id}/checkout`); no
+  button exists without that seam. Keys: `drawer-branch-row:<name>`,
+  `drawer-branch-plan:<name>`.
+
+The `tasks` tab is RETIRED (302-tree-outline ship): tasks have exactly one surface, the
 full-width rail section `features/tasks/tasks_section.dart` mounted for
 `GuiSection.tasks` — see `docs/workflows/tasks-visualization.md`. The `changes` tab renders the OW-C2
 attention feed's `changes` kind as GUI-C4 decision cards
@@ -26006,6 +26084,32 @@ gives no resolve renders disabled with a tooltip. Either pick re-polls the feed
 and invalidates the pending-change counts, so the card goes and the chips follow.
 Pinned by `test/e2e/gui_change_cards_feed_test.dart` and
 `test/e2e/surface_plans_tasks_e2e_test.dart` (changes group).
+
+The tab has TWO modes under one `pending | journal` switch
+(`drawer-changes-mode`, pills `drawer-changes-mode-pending` /
+`drawer-changes-mode-journal`; the selected pill carries `Semantics(selected:
+true)`, so `pending` being the default is pinnable without reading private
+state — two pills, not a TabBar, because the drawer body is one scrolling
+column):
+
+- `pending` (default) is the review half described above: attention-feed cards,
+  the registry's diff bytes for the selected row (`_kDrawerMaxChangeRows` = 8
+  rows, then a `+n more` line naming the remainder), per-file `A`/`B` and the
+  bulk row.
+- `journal` lists ACCEPTED entries from
+  `GET /api/v1/changes/journal?session=&limit=` (`_kDrawerJournalLimit` = 50,
+  rendered exactly as the daemon ordered and capped it — never an implied
+  "all"): path, status word, accepted-at and the session when the wire carries
+  one, each with a CONFIRM-GATED revert (`revert` arms `confirm revert`; the RPC
+  `POST /api/v1/changes/journal/{id}/revert` via `revertJournalEntry` fires once
+  from the confirm and the row stays inert while in flight). Reverted, expired
+  and superseded entries are terminal and carry no control; the result line is
+  `reverted: <path>` or `revert failed: <reason>`. A `503 change journal not
+  enabled` is a STATE, not an error: the tab prints `change journal not enabled`
+  once and never retries on its own (a re-read happens only on a fresh mount, or
+  when switching to `journal` before any read completed). The journal read rides
+  the SAME one-second activation tick as the pending half — one activation site,
+  no HTTP before it fires (POL-05).
 
 #### Key map
 
@@ -31914,7 +32018,7 @@ only produced.
 ### Human Review Queue
 
 Auto-extracted claims (`status=auto`) await a human verdict. The review
-queue is one surface with three clients — every verdict, from any client,
+queue is one surface with several clients — every verdict, from any client,
 goes through the same daemon path (`Manager.PromoteClaimWithReason` /
 `RejectClaimWithReason`), writes the calibration row, and (when an
 auditor is wired) one `memory.claim.verdict` auditlog entry:
@@ -31923,6 +32027,7 @@ auditor is wired) one `memory.claim.verdict` auditlog entry:
 |---------|-------------|
 | CLI | `meept memory review` (list), `meept memory promote ID [--reason S]`, `meept memory reject ID [--reason S]` |
 | TUI | command palette → `memory review` (or the `v` palette key) |
+| GUI | the overwatch attention queue's `memory` origin (`features/overwatch/attention_combined_provider.dart`): each pending claim renders as a card whose promote/reject map to `memory.promoteClaim` / `memory.rejectClaim` |
 | RPC | `memory.reviewQueue` (list: `min_confidence`, `max_confidence`, `older_than`, `limit` ≤200, `offset`), `memory.promoteClaim {id, reason?}`, `memory.rejectClaim {id, reason?}` |
 
 Verdict reasons are optional, capped at 512 bytes (same cap as the
@@ -31946,10 +32051,14 @@ TUI review view (`internal/tui`, `MemoryReviewModal`):
 - The keybinding is configurable (`client.json5`:
   `keybindings.command_palette.memory_review`, default `v`).
 
-GUI parity: a Flutter review panel is deliberately deferred to a later
-tree (documented deviation `palette:memory review` in
-`internal/tui/testdata/gui_inventory.json`). Until it lands, GUI users
-reach the same verdicts through the RPC methods or the CLI.
+GUI: the review queue is the overwatch attention queue's `memory` origin
+(`ui/flutter_ui/lib/features/overwatch/attention_combined_provider.dart`);
+promote/reject render as that card's verbs and map to
+`memory.promoteClaim` / `memory.rejectClaim`. The former
+`/tools/memory-review` panel was retired on 2026-12-30 — its route redirects to
+`/overwatch` — so there is one GUI surface for the queue, not two. See
+[flutter_gui.md](flutter_gui.md) for the merged queue's ordering and resolve
+rules.
 
 ### Claim Temporal Validity
 
@@ -32939,6 +33048,11 @@ never by editing N.
 The task database file is shared by two constructors (Store and
 StepStore); its migrations form ONE contiguous history so `user_version`
 stays a single per-file counter.
+
+The plan history reaches step 8: step 8 adds `worktree_path` and
+`worktree_branch` (the plan's worktree binding, see
+[plans](plans.md) and the plans section of
+[the HTTP API reference](../reference/http-api.md)).
 
 ---
 
@@ -102457,6 +102571,12 @@ The platform will log a **security warning** at startup if you're using the defa
 | GET | `/health` | Health check |
 | GET | `/api/v1/health` | Health check (versioned) |
 
+## Capabilities
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/capabilities` | Per-tool availability for the GUI tools directory: `{capabilities:[{id,state,reason,checked_at}]}`, one row per directory tool id in directory order, `state` one of `ready` / `needs_config` / `off`, `reason` a short justification (config flag, the handler's `503` text, the sidecar transport error, or `unknown: no capability probe`). Cached 5 s, refreshed single-flight. See [HTTP API reference](http-api.md#capabilities). |
+
 ---
 
 ## Chat
@@ -103069,7 +103189,74 @@ curl -H "Authorization: Bearer YOUR_API_KEY" http://localhost:8081/api/v1/chat
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/capabilities` | Per-tool availability for the GUI tools directory: `{capabilities:[{id, state, reason, checked_at}]}`, one row per directory tool id in directory order. `state` is `ready`, `needs_config` or `off`; `reason` is a short machine-ish justification (a config flag name, the handler's own 503 text, the sidecar transport error, or `unknown: no capability probe`). The daemon derives the states from real checks (service presence, `[kanban]` enablement + sidecar reachability, `multiuser.enabled`); a tool with no probe is served `ready` with the unknown reason, never an invented state. The snapshot is cached for 5s with a single-flight refresh, so a burst of GUI opens costs one probe pass. |
+| GET | `/api/v1/capabilities` | Per-tool availability for the GUI tools directory. No request body and no query parameters: the answer is the daemon's own live state. |
+
+The daemon owns this answer (`internal/comm/http/capabilities.go`,
+`handleCapabilities`). One row per GUI directory tool id, in directory order
+(`memory`, `search`, `reflection`, `prompts`, `calendar`, `skills`, `metrics`,
+`voice`, `users`, `kanban` — `kToolEntries` in
+`ui/flutter_ui/lib/features/home/tools_dropdown.dart`; a Go test parses that
+file and fails when the served id set and the directory drift):
+
+```json
+{"capabilities": [
+  {"id": "memory", "state": "ready", "reason": "memory service available",
+   "checked_at": "2026-12-30T20:49:07Z"},
+  {"id": "kanban", "state": "needs_config",
+   "reason": "kanban sidecar not reachable: dial tcp 127.0.0.1:8790: connect: connection refused",
+   "checked_at": "2026-12-30T20:49:07Z"},
+  {"id": "voice", "state": "ready",
+   "reason": "unknown: no capability probe",
+   "checked_at": "2026-12-30T20:49:07Z"}
+]}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `id` | GUI directory tool id |
+| `state` | `ready` \| `needs_config` \| `off` (below) |
+| `reason` | short machine-ish justification, rendered verbatim by the GUI |
+| `checked_at` | when the probe pass that produced the row ran — not the request time |
+
+The three states, and what each means:
+
+| State | Meaning |
+|-------|---------|
+| `ready` | A real check said the tool's dependencies answered — or there is nothing to ask (the honest-unknown case below). |
+| `needs_config` | A real check said a dependency is off or absent: the tool's service is not wired (the same nil guard its handler uses for its `503`), or `[kanban]` is switched off / its sidecar is unreachable. |
+| `off` | A real config flag disables the feature for this daemon. `multiuser.enabled = false` is the only `off` today (`users`). |
+
+Every state comes from a check the daemon can actually perform: service
+presence for `memory`, `search`, `reflection`, `prompts`, `skills`, `calendar`
+and `metrics`; `[kanban].enabled` / `[kanban].sidecar_enabled` plus a
+400 ms-bounded TCP dial of `[kanban].sidecar_bind` for `kanban`; and
+`multiuser.enabled` for `users`. `voice` has no daemon-side probe — the voice
+page talks to a local sidecar socket, not a daemon service — so it is served
+`ready` with `reason: "unknown: no capability probe"`: the surface says nobody
+checked instead of implying the feature works, and a state is never invented.
+An unreadable or unparseable main config degrades `users` and `kanban` to
+`ready` with `unknown: main config unreadable` for the same reason.
+
+Caching: the snapshot is cached for **5 s** (`capabilityCacheTTL`) and
+refreshed by **one probe pass at a time** (single-flight,
+`capabilitiesCached`), so a burst of GUI opens costs one pass and a 15 s poll
+costs one pass per tick. The pass is detached from the triggering request
+(`context.WithoutCancel`) and bounded at 3 s, so a client that hangs up
+mid-probe cannot cache a half-observed snapshot; `checked_at` stays the time
+the cached pass ran.
+
+The Flutter tools directory renders exactly these states
+(`ui/flutter_ui/lib/features/tools/tools_availability.dart`): `ready` /
+`needs config` / `off` per row plus the served reason, never a colour-only
+signal. The client's older local probes (calendar `503`, `[kanban]` flags +
+`listBoards`, `multiuser.enabled`) survive ONLY as a fallback for a daemon
+that predates this endpoint (HTTP 404), and the client state records which
+source produced the rendered answer.
+
+**Example:**
+```bash
+curl http://localhost:8081/api/v1/capabilities
+```
 
 ### Chat
 
@@ -103888,6 +104075,18 @@ Response: `{"events": [...], "count": N}`. Defaults to the last hour when `since
 | GET | `/api/v1/sessions/{id}/plans` | List plans for a session |
 | GET | `/api/v1/usage/rollup` | Per-plan token/cost rollup over `llm_calls` (2026-12-26 plans→projects overview redesign, leaf 01; query params: `project_id` (required, filters via the plan service), `days` (default 30, max 365)). Returns `{plans: [{plan_id, tokens, cost_usd, days: [{date, tokens, cost_usd}]}], totals: {tokens, cost_usd}, window: {from, to}, unattributed: {tokens, cost_usd, days[]}, warning?}` — `days` arrays are sparse (only days with activity) and always emitted; `unattributed` carries calls whose `task_id` matched no project plan AND whose `session_id` matched no plan `source_session` (session-fallback, 2026-12-26 follow-up: a task-less call whose session matches a plan's source session attributes to that plan, counted in `tokens`/`cost_usd` and labeled `via_session_tokens`/`via_session_cost_usd` - heuristic, not task-verified); `warning` is set only when metrics.db is unavailable and every bucket degrades to zero (HTTP 200 either way). Cost is the stored `cost_usd` sum, honestly 0.00 for uncosted providers |
 | GET | `/api/v1/usage/session/{id}` | Per-session token/cost usage over `llm_calls` (session-fidelity C-D4; query param: `days` default 30, max 365, non-numeric/out-of-range => 400). Returns `{session_id, totals: {calls, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_usd, estimated, provider_reported, unpriced}, by_model: [{model_id, provider, calls, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cost_usd, cost_status}]}` — provenance cost buckets split `cost_usd` by `cost_status` (estimated | provider_reported | unpriced) and sum to `cost_usd`; an unknown session answers 200 with zero totals and an empty `by_model` array |
+
+**Worktree binding fields.** A plan row carries `worktree_path` and
+`worktree_branch` (both `omitempty`, plan migration 8): the FIRST isolated
+`git worktree` the plan acquired when the per-phase provisioner (Contract D)
+started its first phase, and the base branch that worktree was created from —
+the project repo's HEAD branch at provision time (the worktree itself is
+detached at that commit). A multi-phase plan keeps the first acquisition as its
+plan-level binding; later phase worktrees are phase-scoped. Both keys are
+omitted on plans that never provisioned a worktree (serial mode, non-git
+project, provisioning failure) and on legacy rows. The GUI's drawer branches
+tab marks `worktree_branch` as `THIS PLAN` and falls back to the source
+session's recorded branch when the key is absent.
 
 **Example:**
 ```bash

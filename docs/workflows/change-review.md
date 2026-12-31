@@ -16,9 +16,9 @@ surfaces.
 1. **Stage** — `file_edit`, `write_file`, and `stage_write` register a
    pending change (original content + SHA256 pre-image hash + unified diff)
    instead of writing directly.
-2. **Review** — a human opens the review surface (TUI `ctrl+d`, Flutter
-   ChangesPanel, or the HTTP API) and sees the list of staged changes with
-   diffs.
+2. **Review** — a human opens the review surface (TUI `ctrl+d`, the Flutter
+   drawer's `changes` tab, or the HTTP API) and sees the list of staged changes
+   with diffs.
 3. **Accept or reject** — accepting applies the change through the *shared
    accept path* (`ResolveTool.AcceptChange`): fence re-validation, pre-image
    drift check, write, journal record. Rejecting drops the staged change and
@@ -126,10 +126,29 @@ full-diff viewer) is gone.
 
 ## Flutter GUI
 
-The ChangesPanel mirrors the TUI surface (list cards with diff bodies,
-accept/reject buttons) by calling the same HTTP endpoints above through the
-existing API service layer. See `ui/flutter_ui` for the implementation; the
-contract it consumes is the HTTP table above.
+The GUI's changes surface is the sessions drawer's `changes` tab
+(`ui/flutter_ui/lib/features/home/widgets/context_drawer.dart`, `_ChangesBody`).
+The `/tools/changes` panel that used to duplicate it was retired on 2026-12-30,
+and its route redirects to `/?drawer=changes`. The tab has two halves under one
+`pending | journal` switch:
+
+- `pending` (default): the attention feed's `changes` kind as decision cards,
+  plus the selected file's diff bytes from the pending-changes registry, with
+  per-file accept / reject and the bulk action. Accept goes through the same
+  `acceptPendingChange` path the retired panel used; reject dispatches
+  `changes.reject` through `/api/v1/bus/call`.
+- `journal`: accepted entries from
+  `GET /api/v1/changes/journal?session=&limit=` (limit 50, rendered exactly as
+  the daemon ordered and capped it) with a CONFIRM-GATED per-entry revert
+  (`POST /api/v1/changes/journal/{id}/revert`). Reverted / expired / superseded
+  entries are terminal and carry no control. A `503 change journal not enabled`
+  renders as that state once — no error treatment, no retry loop.
+
+The contract it consumes is the HTTP table above; the tab never invents a
+route. Pinned by `test/e2e/gui_change_cards_feed_test.dart` and
+`test/e2e/surface_plans_tasks_e2e_test.dart` (changes group). Drawer-level
+detail (keys, mode switch, activation tick) lives in
+[flutter_gui.md](flutter_gui.md).
 
 ## The attention feed (`changes` kind)
 

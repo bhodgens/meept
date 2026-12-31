@@ -33,8 +33,8 @@ chmod +x .githooks/*
 
 ### pre-commit (Main Hook)
 
-Entry point that runs 23 checks. Since the gates-speedup change the chain
-dispatches INDEPENDENTLY: checks 1-15 and 17-23 run CONCURRENTLY (bash
+Entry point that runs 24 checks. Since the gates-speedup change the chain
+dispatches INDEPENDENTLY: checks 1-15 and 17-24 run CONCURRENTLY (bash
 background jobs, capped at `MEEPT_HOOKS_PARALLEL` slots, default 6), each
 writing its own output file, and every gate's full output is replayed in
 `[n/24]` numbered order after the join, so the transcript still reads like
@@ -960,7 +960,7 @@ extract_feature_name() {
    `pre-commit-dart-deadcode` is entry 24 (`blocking=1`, `snapshot=0`): it
    runs `flutter test test/qa/dart_deadcode_test.dart` inside
    `ui/flutter_ui` against the working tree, scoped by the staged path list —
-   see "Dart deadcode gate" in the Flutter section below.
+   see "Dart deadcode gate" in the Flutter section above.
 
 ---
 

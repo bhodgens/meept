@@ -190,7 +190,7 @@ only produced.
 ### Human Review Queue
 
 Auto-extracted claims (`status=auto`) await a human verdict. The review
-queue is one surface with three clients — every verdict, from any client,
+queue is one surface with several clients — every verdict, from any client,
 goes through the same daemon path (`Manager.PromoteClaimWithReason` /
 `RejectClaimWithReason`), writes the calibration row, and (when an
 auditor is wired) one `memory.claim.verdict` auditlog entry:
@@ -199,6 +199,7 @@ auditor is wired) one `memory.claim.verdict` auditlog entry:
 |---------|-------------|
 | CLI | `meept memory review` (list), `meept memory promote ID [--reason S]`, `meept memory reject ID [--reason S]` |
 | TUI | command palette → `memory review` (or the `v` palette key) |
+| GUI | the overwatch attention queue's `memory` origin (`features/overwatch/attention_combined_provider.dart`): each pending claim renders as a card whose promote/reject map to `memory.promoteClaim` / `memory.rejectClaim` |
 | RPC | `memory.reviewQueue` (list: `min_confidence`, `max_confidence`, `older_than`, `limit` ≤200, `offset`), `memory.promoteClaim {id, reason?}`, `memory.rejectClaim {id, reason?}` |
 
 Verdict reasons are optional, capped at 512 bytes (same cap as the
@@ -222,10 +223,14 @@ TUI review view (`internal/tui`, `MemoryReviewModal`):
 - The keybinding is configurable (`client.json5`:
   `keybindings.command_palette.memory_review`, default `v`).
 
-GUI parity: a Flutter review panel is deliberately deferred to a later
-tree (documented deviation `palette:memory review` in
-`internal/tui/testdata/gui_inventory.json`). Until it lands, GUI users
-reach the same verdicts through the RPC methods or the CLI.
+GUI: the review queue is the overwatch attention queue's `memory` origin
+(`ui/flutter_ui/lib/features/overwatch/attention_combined_provider.dart`);
+promote/reject render as that card's verbs and map to
+`memory.promoteClaim` / `memory.rejectClaim`. The former
+`/tools/memory-review` panel was retired on 2026-12-30 — its route redirects to
+`/overwatch` — so there is one GUI surface for the queue, not two. See
+[flutter_gui.md](flutter_gui.md) for the merged queue's ordering and resolve
+rules.
 
 ### Claim Temporal Validity
 
