@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:go_router/go_router.dart';
 
+import '../../../features/changes/changes_models.dart' show PendingChange;
 import '../../../models/api_models.dart' show Plan, PlanPhase, Task;
 import '../../../providers/providers.dart';
 import '../../overwatch/overwatch_provider.dart';
@@ -11,7 +13,6 @@ import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
 import '../../../widgets/loading.dart' show LoadingNote;
 import '../tools_dropdown.dart' show openToolFromMenu;
-import 'change_card.dart';
 import 'drawer_session_tab.dart' show DrawerSessionTabBody;
 import 'drawer_trace_tab.dart' show DrawerTraceTabBody;
 
@@ -538,35 +539,81 @@ String? _ownerOf(Plan plan, List<Task> tasks) {
 // changes tab
 // ---------------------------------------------------------------------------
 
-/// Changes tab: the attention feed's `changes` kind as decision cards, then
-/// the bulk picks.
+/// Changes tab: the review surface for this session's staged writes.
 ///
-/// Wave B (2026-12-26): content unchanged by the consolidation — re-tabbed
-/// from the 3-tab drawer into the 5-tab surface.
+/// Master/detail inside the drawer (sketch contextual-moves/04-changes,
+/// variant B): a summary header (total plus counts by add/modify/delete), one
+/// row per staged file (status dot + status WORD + path + `+a/-r`), and a
+/// detail pane showing the selected file's unified diff with the per-file
+/// `accept` / `reject` decision.
 ///
-/// Data source (issue #286): [changeCardsProvider] reads the OW-C2 attention
-/// feed (`attention.list`, kind `changes`) — the pending-changes registry no
-/// longer feeds a card anywhere. The feed's 15s poll is armed by the overwatch
-/// tab's visibility gate, so the drawer asks for one read when the tab opens;
-/// otherwise the cards would sit empty until that tab was visited.
+/// Data seam (issue #286, kept): the ROWS and their decision envelopes are the
+/// OW-C2 attention feed's `changes` kind ([changeCardsProvider]) — one item per
+/// staged file, session-scoped, each carrying its option-level resolve rpcs. The
+/// feed carries no diff BYTES, so the file bodies come from the pending-changes
+/// registry (the same `listPendingChanges` the changes tool panel reads) — one
+/// aggregate read per activation, joined by change id. A row the registry does
+/// not list (or a registry read that failed) still renders: its status word
+/// falls back to `modify`, its counts to the feed's own facts line, and its diff
+/// pane says the bytes are unavailable — never an invented diff.
 ///
-/// Resolve, per option-level wiring (the leaf-07 rule):
-///  * `A` (`changes.accept`, the item-level envelope) takes the existing
-///    accept call the changes tool panel's button takes (`acceptPendingChange`,
-///    the same server path the RPC binds), which is why it is dispatched by
-///    verb rather than through the generic bridge.
-///  * `B` (`changes.reject`, the option's OWN envelope) is dispatched through
-///    that rpc via the bus/call bridge. Before this, B could only re-open the
-///    tool panel, so reject was unreachable from the card.
-///  * an option the feed gives no resolve is rendered disabled by the card and
-///    never reaches this code.
-/// Either pick re-polls the feed (the card disappears) and invalidates the
-/// pending-changes counts, so the footer chip and the status bar follow.
+/// Activation contract (POL-05, kept): `overwatch_provider`'s
+/// `setPollingActive` doc forbids a mount-time HTTP call (it would leave a Dio
+/// timeout timer pending at teardown), so the tab's reads ride the one-shot 1s
+/// timer: the feed refresh AND the registry read both fire there, and
+/// `dispose()` cancels the timer plus any in-flight registry request.
+///
+/// Reject: `changes.reject` EXISTS (internal/daemon/changes_rpc.go registers the
+/// RPC; `SdkApiClient.rejectPendingChange` is its HTTP twin; the feed names it
+/// at option level), so the surface wires it. [changesRejectRpcProvider] is the
+/// seam that keeps the "no verb" posture renderable: when it is null a row shows
+/// no live reject control and one note line instead of an invented call.
 class _ChangesBody extends ConsumerStatefulWidget {
   const _ChangesBody();
 
   @override
   ConsumerState<_ChangesBody> createState() => _ChangesBodyState();
+}
+
+/// Files the drawer lists before folding the tail into a `+n more` line.
+///
+/// The drawer is 340px wide and its body is one scrolling column, so an
+/// unbounded row list would push the diff pane out of the viewport. The cap
+/// keeps master and detail visible together; the changes tool panel (reached
+/// from the bulk row) stays the unbounded list.
+const int _kDrawerMaxChangeRows = 8;
+
+/// One reviewable file: the feed card (decision envelopes) joined with the
+/// registry entry (diff bytes), projected onto what the surface renders.
+class _ChangeRow {
+  const _ChangeRow({
+    required this.changeId,
+    required this.card,
+    required this.path,
+    required this.status,
+    required this.added,
+    required this.removed,
+    required this.diff,
+  });
+
+  /// Registry handle (`chg-1`): what `changes.accept` / `changes.reject` bind.
+  final String changeId;
+
+  /// The feed card this row was projected from; null only for a hand-built
+  /// row (tests / previews). Never null for a row the drawer renders today.
+  final ChangeCardModel? card;
+
+  /// File path, lowercase (UI string parity mandate).
+  final String path;
+
+  /// `add` | `modify` | `delete`, derived from the diff's file headers.
+  final String status;
+
+  final int added;
+  final int removed;
+
+  /// Unified diff body; '' when the registry supplied no bytes for this file.
+  final String diff;
 }
 
 class _ChangesBodyState extends ConsumerState<_ChangesBody> {
@@ -583,12 +630,39 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     return s;
   }
 
-  /// Timer armed on mount that performs the one feed read (POL-05). The
-  /// refresh must NOT fire at mount time: overwatch_provider's activation
-  /// contract (its `setPollingActive` doc) forbids a mount-time HTTP call —
-  /// it would leave a Dio timeout timer pending at teardown. A one-shot
-  /// 1s timer is the documented activation shape; dispose() cancels it.
+  /// Timer armed on mount that performs the one feed read (POL-05). The refresh
+  /// must NOT fire at mount time: overwatch_provider's activation contract (its
+  /// `setPollingActive` doc) forbids a mount-time HTTP call — it would leave a
+  /// Dio timeout timer pending at teardown. A one-shot 1s timer is the
+  /// documented activation shape; dispose() cancels it. The registry diff read
+  /// rides the same tick, so the tab still opens with exactly one activation
+  /// point.
   Timer? _feedReadTimer;
+
+  /// True once the activation timer fired — the registry read is gated on it so
+  /// no HTTP call can start before activation.
+  bool _activated = false;
+
+  /// Registry bytes for the rows, keyed by change id.
+  Map<String, PendingChange> _entries = const {};
+
+  /// In-flight registry read; cancelled by dispose so no dio timer outlives the
+  /// drawer.
+  CancelToken? _diffCancel;
+  bool _diffsInFlight = false;
+
+  /// Change ids the surface already asked the registry for — the guard that
+  /// keeps a card with no registry row from re-triggering the read on every
+  /// rebuild.
+  final Set<String> _diffAttempted = <String>{};
+
+  /// Selected row's change id; null selects the first row.
+  String? _selectedId;
+
+  /// True while a per-file decision (or the bulk accept) is in flight: the
+  /// controls stay disabled so one file can never be accepted twice by a
+  /// double click.
+  bool _deciding = false;
 
   @override
   void initState() {
@@ -599,7 +673,9 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     _feedReadTimer = Timer(const Duration(seconds: 1), () {
       _feedReadTimer = null;
       if (!mounted) return;
+      setState(() => _activated = true);
       unawaited(ref.read(overwatchProvider.notifier).refresh());
+      unawaited(_loadDiffs());
     });
   }
 
@@ -607,7 +683,66 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   void dispose() {
     _feedReadTimer?.cancel();
     _feedReadTimer = null;
+    _diffCancel?.cancel();
+    _diffCancel = null;
     super.dispose();
+  }
+
+  /// One aggregate pending-changes read: the diff bytes the attention feed does
+  /// not carry (the feed carries the DECISION, the registry carries the file).
+  ///
+  /// Failure is deliberately quiet: the rows keep rendering from the feed and
+  /// the detail pane says the bytes are unavailable. A cancel (dispose) is not
+  /// a failure at all.
+  Future<void> _loadDiffs() async {
+    final sessionId = ref.read(activeSessionProvider)?.id;
+    if (sessionId == null || sessionId.isEmpty) return;
+    if (_diffsInFlight) return;
+    final cancel = CancelToken();
+    _diffCancel?.cancel();
+    _diffCancel = cancel;
+    _diffsInFlight = true;
+    List<PendingChange> entries;
+    try {
+      final raw = await ref
+          .read(sdkClientProvider)
+          .listPendingChanges(sessionId, cancelToken: cancel);
+      entries = [for (final m in raw) PendingChange.fromJson(m)];
+    } catch (_) {
+      // Rows keep rendering from the feed; the detail pane says the bytes are
+      // unavailable. A dispose-cancel lands here too, and is not a failure.
+      return;
+    } finally {
+      _diffsInFlight = false;
+    }
+    if (!mounted || cancel.isCancelled) return;
+    setState(() {
+      _entries = {
+        for (final entry in entries)
+          if (entry.id.isNotEmpty) entry.id: entry,
+      };
+    });
+  }
+
+  /// Ask for the diff bytes of any row the surface has not looked up yet.
+  ///
+  /// Deferred to a post-frame callback (a build never starts I/O) and memoized
+  /// per change id through [_diffAttempted], so a feed item the registry will
+  /// never list cannot spin a request loop.
+  void _ensureDiffs(List<_ChangeRow> rows) {
+    if (!_activated || _diffsInFlight) return;
+    final wanted = <String>[
+      for (final row in rows)
+        if (!_entries.containsKey(row.changeId) &&
+            !_diffAttempted.contains(row.changeId))
+          row.changeId,
+    ];
+    if (wanted.isEmpty) return;
+    _diffAttempted.addAll(wanted);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_loadDiffs());
+    });
   }
 
   @override
@@ -632,19 +767,65 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
       );
     }
 
+    final rows = _rowsOf(cards);
+    _ensureDiffs(rows);
+    final counts = _statusCounts(rows);
+    final shown = rows.length > _kDrawerMaxChangeRows
+        ? rows.sublist(0, _kDrawerMaxChangeRows)
+        : rows;
+    final hidden = rows.length - shown.length;
+    final selected = _selectedRow(shown);
+
     return Column(
       key: const ValueKey('drawer-changes-body'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Count chip: the same card list, so the number can never disagree
-        // with the cards under it.
-        Align(alignment: Alignment.centerLeft, child: _countChip(cards.length)),
+        _summaryHeader(rows.length, counts),
         const SizedBox(height: 8),
-        ChangeCardsPane(
-          cards: cards,
-          onResolve: (picked) => unawaited(_resolveCard(picked)),
-          onBulkResolve: (optionKey) => unawaited(_bulkPick(optionKey, cards)),
-        ),
+        if (rows.isEmpty)
+          Text(
+            'nothing pending. every change is reviewed.',
+            key: const ValueKey('changes-empty'),
+            style: note,
+          )
+        else ...[
+          for (final row in shown)
+            _ChangeRowTile(
+              row: row,
+              selected: row.changeId == selected?.changeId,
+              onTap: () => setState(() => _selectedId = row.changeId),
+            ),
+          if (hidden > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '+$hidden more',
+                key: const ValueKey('drawer-changes-more'),
+                style: note.copyWith(fontSize: 10),
+              ),
+            ),
+          const SizedBox(height: 8),
+          if (selected != null) _detailPane(selected),
+          const SizedBox(height: 8),
+          _bulkRow(rows),
+        ],
+      ],
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // summary
+  // ------------------------------------------------------------------
+
+  Widget _summaryHeader(int total, Map<String, int> counts) {
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _countChip(total),
+        for (final status in const ['add', 'modify', 'delete'])
+          if ((counts[status] ?? 0) > 0) _statusChip(status, counts[status]!),
       ],
     );
   }
@@ -660,7 +841,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
         borderRadius: BorderRadius.circular(3),
       ),
       child: Text(
-        '$count changes',
+        count == 1 ? '1 change' : '$count changes',
         style: CyberpunkTypography.bodySmall.copyWith(
           color: count > 0 ? palette.warning : palette.secondary,
           fontSize: 10.5,
@@ -669,12 +850,460 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     );
   }
 
+  Widget _statusChip(String status, int count) {
+    final palette = CyberpunkColors.active;
+    return Container(
+      key: ValueKey('drawer-changes-status-$status'),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: palette.surfaceAlt,
+        border: Border.all(color: palette.border),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        '$count $status',
+        style: CyberpunkTypography.bodySmall.copyWith(
+          color: _statusColor(status),
+          fontSize: 9.5,
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // detail pane
+  // ------------------------------------------------------------------
+
+  Widget _detailPane(_ChangeRow row) {
+    final palette = CyberpunkColors.active;
+    final reject = _rejectState(row);
+    final status = '${row.status} · +${row.added}/-${row.removed}';
+
+    final rejectButton = TextButton(
+      key: const ValueKey('drawer-change-reject'),
+      onPressed: reject.enabled && !_deciding
+          ? () => unawaited(_decide(row, accept: false))
+          : null,
+      style: TextButton.styleFrom(
+        foregroundColor: CyberpunkColors.redAlert,
+        disabledForegroundColor: palette.textMuted.withValues(alpha: 0.5),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      ),
+      child: const Text('reject file'),
+    );
+
+    return Container(
+      key: const ValueKey('drawer-changes-detail'),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        border: Border.all(color: palette.border),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            row.path,
+            key: const ValueKey('drawer-changes-detail-path'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: palette.textPrimary,
+              fontFamily: 'SourceCodePro',
+              fontWeight: FontWeight.bold,
+              fontSize: 11.5,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            status,
+            key: const ValueKey('drawer-changes-detail-status'),
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: _statusColor(row.status),
+              fontSize: 10,
+              fontFamily: 'monospace',
+            ),
+          ),
+          const SizedBox(height: 6),
+          _diffPane(row),
+          const SizedBox(height: 4),
+          // Wrap, not Row: at 340px the two labels plus their padding overflow
+          // a single line once the detail pane's padding is counted.
+          Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (reject.enabled)
+                Tooltip(
+                  message:
+                      'discard this staged write; the file stays untouched',
+                  child: rejectButton,
+                )
+              else if (reject.tooltip != null)
+                Tooltip(
+                  key: const ValueKey('drawer-change-reject-disabled'),
+                  message: reject.tooltip!,
+                  child: rejectButton,
+                )
+              else
+                rejectButton,
+              TextButton(
+                key: const ValueKey('drawer-change-accept'),
+                onPressed: _deciding
+                    ? null
+                    : () => unawaited(_decide(row, accept: true)),
+                style: TextButton.styleFrom(
+                  foregroundColor: CyberpunkColors.greenSuccess,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                ),
+                child: const Text('accept file'),
+              ),
+            ],
+          ),
+          if (reject.note != null)
+            Text(
+              reject.note!,
+              key: const ValueKey('drawer-change-reject-note'),
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: palette.textMuted,
+                fontSize: 9.5,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _diffPane(_ChangeRow row) {
+    final palette = CyberpunkColors.active;
+    final body = row.diff.trim().isEmpty
+        ? 'no diff bytes for this file yet'
+        : row.diff;
+    return Container(
+      key: const ValueKey('drawer-changes-diff'),
+      width: double.infinity,
+      constraints: const BoxConstraints(maxHeight: 240),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: palette.background.withValues(alpha: 0.65),
+        border: Border.all(color: palette.border),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: SingleChildScrollView(
+        child: SelectableText(
+          body,
+          style: CyberpunkTypography.code.copyWith(
+            fontSize: 11,
+            height: 1.4,
+            color: CyberpunkColors.terminalGreen,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _bulkRow(List<_ChangeRow> rows) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        _BulkAction(
+          key: const ValueKey('changes-bulk-approve'),
+          label: 'accept all',
+          color: CyberpunkColors.active.secondary,
+          onTap: () => unawaited(_acceptAll(rows)),
+        ),
+        _BulkAction(
+          key: const ValueKey('changes-bulk-review'),
+          label: 'open changes panel',
+          color: CyberpunkColors.active.textMuted,
+          onTap: _openPanel,
+        ),
+      ],
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // rows
+  // ------------------------------------------------------------------
+
+  /// Feed cards (+ registry bytes) -> rows, in feed order (oldest first).
+  List<_ChangeRow> _rowsOf(List<ChangeCardModel> cards) {
+    final rows = <_ChangeRow>[];
+    for (final card in cards) {
+      final changeId = _changeIdOfCard(card.id);
+      if (changeId == null) continue;
+      final entry = _entries[changeId];
+      final diff = entry?.diff ?? '';
+      final counts = diff.trim().isEmpty
+          ? _countsFromFeed(card.why)
+          : _countDiffLines(diff);
+      rows.add(
+        _ChangeRow(
+          changeId: changeId,
+          card: card,
+          path: _pathOf(card, entry),
+          // Without bytes the row is still a staged write; `modify` is the
+          // neutral word (never invented as `add`/`delete`, which the diff
+          // headers would have proven).
+          status: diff.trim().isEmpty ? 'modify' : _statusWord(diff),
+          added: counts.$1,
+          removed: counts.$2,
+          diff: diff,
+        ),
+      );
+    }
+    return rows;
+  }
+
+  Map<String, int> _statusCounts(List<_ChangeRow> rows) {
+    final counts = <String, int>{};
+    for (final row in rows) {
+      counts[row.status] = (counts[row.status] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  _ChangeRow? _selectedRow(List<_ChangeRow> shown) {
+    if (shown.isEmpty) return null;
+    for (final row in shown) {
+      if (row.changeId == _selectedId) return row;
+    }
+    return shown.first;
+  }
+
+  /// Registry entry wins (it names the file directly); the feed's question
+  /// embeds the path by construction (`accept the staged change to <path>?`,
+  /// internal/rpc/attention.go changesAttentionItems) for the window where the
+  /// bytes have not landed yet.
+  static String _pathOf(ChangeCardModel card, PendingChange? entry) {
+    if (entry != null && entry.filePath.isNotEmpty) {
+      return entry.filePath.toLowerCase();
+    }
+    return (_pathFromQuestion(card.question) ?? card.question).toLowerCase();
+  }
+
+  static String? _pathFromQuestion(String question) {
+    const prefix = 'accept the staged change to ';
+    if (!question.startsWith(prefix)) return null;
+    final end = question.lastIndexOf('?');
+    if (end <= prefix.length) return null;
+    return question.substring(prefix.length, end);
+  }
+
+  /// Change id from an OW-C2 changes item id (`att:changes:<session>:<id>`).
+  static String? _changeIdOfCard(String itemId) {
+    final parts = itemId.split(':');
+    if (parts.length < 4 || parts[0] != 'att' || parts[1] != 'changes') {
+      return null;
+    }
+    final id = parts.sublist(3).join(':');
+    return id.isEmpty ? null : id;
+  }
+
+  /// Added/removed line counts of a unified diff — the same rule the feed uses
+  /// (internal/rpc/attention.go countDiffLines): `---`/`+++` headers skipped.
+  static (int, int) _countDiffLines(String diff) {
+    var added = 0;
+    var removed = 0;
+    for (final line in diff.split('\n')) {
+      if (line.startsWith('+++') || line.startsWith('---')) continue;
+      if (line.startsWith('+')) {
+        added++;
+      } else if (line.startsWith('-')) {
+        removed++;
+      }
+    }
+    return (added, removed);
+  }
+
+  /// The feed's own facts line carries `(N added, M removed lines)` by
+  /// construction; it is the fallback only while the registry bytes are missing.
+  static (int, int) _countsFromFeed(String why) {
+    final match = RegExp(
+      r'\((\d+) added, (\d+) removed lines\)',
+    ).firstMatch(why);
+    if (match == null) return (0, 0);
+    return (
+      int.tryParse(match.group(1)!) ?? 0,
+      int.tryParse(match.group(2)!) ?? 0,
+    );
+  }
+
+  /// Status word from the diff's file headers: a creation shows `--- /dev/null`
+  /// (or `new file mode`), a deletion `+++ /dev/null` (or `deleted file mode`).
+  static String _statusWord(String diff) {
+    if (RegExp(r'^new file mode', multiLine: true).hasMatch(diff) ||
+        RegExp(r'^--- /dev/null', multiLine: true).hasMatch(diff)) {
+      return 'add';
+    }
+    if (RegExp(r'^deleted file mode', multiLine: true).hasMatch(diff) ||
+        RegExp(r'^\+\+\+ /dev/null', multiLine: true).hasMatch(diff)) {
+      return 'delete';
+    }
+    return 'modify';
+  }
+
+  static Color _statusColor(String status) {
+    return switch (status) {
+      'add' => CyberpunkColors.greenSuccess,
+      'delete' => CyberpunkColors.redAlert,
+      _ => CyberpunkColors.yellowWarning,
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // decisions
+  // ------------------------------------------------------------------
+
   /// The card's option with [key], or null when the card has no such row.
-  static ChangeOption? _optionOf(ChangeCardModel card, String key) {
+  static ChangeOption? _optionOf(ChangeCardModel? card, String key) {
+    if (card == null) return null;
     for (final option in card.options) {
       if (option.key == key) return option;
     }
     return null;
+  }
+
+  /// Reject availability for [row] — the leaf-07 rule, applied per file.
+  ///
+  /// The feed wins: a card whose B option names a resolve rpc is live even when
+  /// this build has no reject seam, and a card whose B option names none stays
+  /// inert with the documented tooltip. A row the feed did not name (or whose
+  /// card carries no B row) falls back to [changesRejectRpcProvider]; a null
+  /// verb is the "no reject verb" posture: no live control, one note line.
+  ({bool enabled, String? tooltip, String? note}) _rejectState(_ChangeRow row) {
+    final verb = ref.watch(changesRejectRpcProvider);
+    final card = row.card;
+    if (card != null) {
+      final option = _optionOf(card, 'B');
+      if (option == null) {
+        return (
+          enabled: false,
+          tooltip: 'the feed named no reject option for this change',
+          note: verb == null
+              ? 'reject is not available: no changes.reject verb'
+              : null,
+        );
+      }
+      final live = option.enabled && option.resolve != null;
+      if (live) return (enabled: true, tooltip: null, note: null);
+      return (
+        enabled: false,
+        tooltip: 'this option has no registered rpc - the feed named none',
+        note: verb == null
+            ? 'reject is not available: no changes.reject verb'
+            : null,
+      );
+    }
+    if (verb == null) {
+      return (
+        enabled: false,
+        tooltip: null,
+        note: 'reject is not available: no changes.reject verb',
+      );
+    }
+    return (enabled: true, tooltip: null, note: null);
+  }
+
+  Future<void> _decide(_ChangeRow row, {required bool accept}) async {
+    if (_deciding) return;
+    final card = row.card;
+    final option = _optionOf(card, accept ? 'A' : 'B');
+    final viaEnvelope =
+        option != null && option.enabled && option.resolve != null;
+    final rejectVerb = ref.read(changesRejectRpcProvider);
+    // No reject verb anywhere: the surface rendered no live control for this
+    // row, so there is nothing to dispatch (never an invented call).
+    if (!accept && !viaEnvelope && rejectVerb == null) return;
+    final rpc = accept ? _acceptRpc : (option?.resolve?.rpc ?? rejectVerb);
+
+    setState(() => _deciding = true);
+    String? failure;
+    try {
+      if (viaEnvelope) {
+        // Envelope path: the feed named this option's rpc (changes.accept keeps
+        // its dedicated client call, changes.reject rides the bus bridge).
+        failure = await _dispatch(card!, accept ? 'A' : 'B');
+      } else if (accept) {
+        await ref.read(sdkClientProvider).acceptPendingChange(row.changeId);
+      } else {
+        await ref.read(sdkClientProvider).rejectPendingChange(row.changeId);
+      }
+    } catch (e) {
+      failure = '$e'.replaceFirst('SdkApiException: ', '');
+    }
+    if (!mounted) return;
+    setState(() => _deciding = false);
+    if (!viaEnvelope) {
+      // The envelope path re-polls inside _dispatch; the seam path does it here.
+      unawaited(ref.read(overwatchProvider.notifier).refresh());
+    }
+    _diffAttempted.clear();
+    unawaited(_loadDiffs());
+    _invalidateCounts();
+    if (failure == null) {
+      setState(() => _selectedId = null);
+    }
+    _report(failure: failure, rpc: rpc ?? 'reject');
+  }
+
+  /// Accept every listed file — the bulk pick, same seams as a single row.
+  Future<void> _acceptAll(List<_ChangeRow> rows) async {
+    if (_deciding) return;
+    setState(() => _deciding = true);
+    var applied = 0;
+    var eligible = 0;
+    String? failure;
+    for (final row in rows) {
+      eligible++;
+      final option = _optionOf(row.card, 'A');
+      if (option != null && option.enabled && option.resolve != null) {
+        final result = await _dispatch(row.card!, 'A');
+        if (result == null) {
+          applied++;
+        } else {
+          failure ??= result;
+        }
+        continue;
+      }
+      try {
+        await ref.read(sdkClientProvider).acceptPendingChange(row.changeId);
+        applied++;
+      } catch (e) {
+        failure ??= '$e'.replaceFirst('SdkApiException: ', '');
+      }
+    }
+    if (!mounted) return;
+    unawaited(ref.read(overwatchProvider.notifier).refresh());
+    _diffAttempted.clear();
+    unawaited(_loadDiffs());
+    _invalidateCounts();
+    setState(() {
+      _selectedId = null;
+      _deciding = false;
+    });
+    _reportBulk(applied: applied, total: eligible, failure: failure);
+  }
+
+  /// Open the changes tool panel — the unbounded list plus the journal/revert
+  /// actions the drawer deliberately does not duplicate.
+  void _openPanel() {
+    if (GoRouter.maybeOf(context) == null) return;
+    unawaited(openToolFromMenu(context, ref, 'changes'));
+  }
+
+  void _invalidateCounts() {
+    // The counts derive from the registry, not the feed: drop the cached
+    // entries so the footer chip and status bar re-read them.
+    ref.invalidate(sessionPendingChangeEntriesProvider);
+    ref.invalidate(sessionPendingChangesProvider);
   }
 
   /// Dispatch one card's option through the rpc the feed named.
@@ -708,43 +1337,6 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     // re-polling either way keeps the card honest (one refresh path).
     unawaited(notifier.refresh());
     return failure;
-  }
-
-  Future<void> _resolveCard(ChangeResolve picked) async {
-    final resolve = _optionOf(picked.card, picked.optionKey)?.resolve;
-    if (resolve == null || resolve.rpc.isEmpty) return;
-    final failure = await _dispatch(picked.card, picked.optionKey);
-    if (!mounted) return;
-    // The counts derive from the registry, not the feed: drop the cached
-    // entries so the footer chip and status bar re-read them.
-    ref.invalidate(sessionPendingChangeEntriesProvider);
-    _report(failure: failure, rpc: resolve.rpc);
-  }
-
-  Future<void> _bulkPick(String optionKey, List<ChangeCardModel> cards) async {
-    if (optionKey != 'A') {
-      // Review one by one: the existing changes tool panel is the review
-      // surface — never a second diff renderer in the drawer.
-      if (GoRouter.maybeOf(context) == null) return;
-      unawaited(openToolFromMenu(context, ref, 'changes'));
-      return;
-    }
-    var applied = 0;
-    var eligible = 0;
-    String? failure;
-    for (final card in cards) {
-      if (_optionOf(card, 'A')?.resolve == null) continue;
-      eligible++;
-      final result = await _dispatch(card, 'A');
-      if (result == null) {
-        applied++;
-      } else {
-        failure ??= result;
-      }
-    }
-    if (!mounted) return;
-    ref.invalidate(sessionPendingChangeEntriesProvider);
-    _reportBulk(applied: applied, total: eligible, failure: failure);
   }
 
   /// Outcome word for a single resolve, lowercase (`accepted the change`).
@@ -799,6 +1391,148 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
         ),
         backgroundColor: palette.surface,
         duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+}
+
+/// One file row: status dot, status word, path, `+added/-removed`.
+///
+/// The whole row is the selection target (variant B's master list); the
+/// decision controls live in the detail pane so a 340px row never has to host
+/// two buttons beside a long path.
+class _ChangeRowTile extends StatelessWidget {
+  const _ChangeRowTile({
+    required this.row,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _ChangeRow row;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    final color = _ChangesBodyState._statusColor(row.status);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${row.status} ${row.path}',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: ValueKey('drawer-change-row-${row.changeId}'),
+          onTap: onTap,
+          focusColor: palette.primary.withValues(alpha: 0.12),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 28),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+            decoration: BoxDecoration(
+              color: selected ? palette.surfaceAlt : null,
+              border: Border(
+                left: BorderSide(
+                  color: selected ? palette.primary : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  row.status,
+                  key: ValueKey('drawer-change-status-${row.changeId}'),
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: color,
+                    fontSize: 9.5,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    row.path,
+                    key: ValueKey('drawer-change-path-${row.changeId}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CyberpunkTypography.bodySmall.copyWith(
+                      color: palette.textPrimary,
+                      fontSize: 11,
+                      fontFamily: 'SourceCodePro',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '+${row.added}/-${row.removed}',
+                  key: ValueKey('drawer-change-counts-${row.changeId}'),
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: palette.textMuted,
+                    fontSize: 9.5,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// `accept all | open changes panel` — the same compact shape the card pane's
+/// bulk buttons use.
+class _BulkAction extends StatelessWidget {
+  const _BulkAction({
+    super.key,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberpunkColors.active;
+    return Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(4),
+          focusColor: palette.primary.withValues(alpha: 0.12),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              border: Border.all(color: palette.border),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              label,
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: color,
+                fontSize: 11,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

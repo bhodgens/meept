@@ -138,3 +138,18 @@ final changeCardsProvider = Provider<List<ChangeCardModel>>((ref) {
   );
   return cardsForSession(cards, sessionId);
 });
+
+/// The reject verb the drawer's review surface dispatches for a file the
+/// attention feed names no option-level resolve for.
+///
+/// `changes.reject` EXISTS end to end: `internal/daemon/changes_rpc.go`
+/// registers the RPC, `SdkApiClient.rejectPendingChange` is its HTTP twin
+/// (`POST /api/v1/pending-changes/{id}/reject`), and the feed carries it at
+/// OPTION level (`internal/rpc/attention.go` changesAttentionItems), which is
+/// why the drawer wires it rather than inventing a call.
+///
+/// The provider IS the seam: null is the "no verb in this build" posture the
+/// surface must degrade to (no live reject control, one note line reading
+/// `reject is not available: no changes.reject verb`), so both branches are
+/// testable without a compile-time fork.
+final changesRejectRpcProvider = Provider<String?>((ref) => 'changes.reject');

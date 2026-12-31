@@ -1,18 +1,28 @@
-// Issue #286 (GUI half): the drawer's change cards read the OW-C2 attention
-// feed's `changes` kind, honour the option-level resolve envelope, and apply
-// the disabled-option rule.
+// Issue #286 (GUI half) + the 04-changes review surface (variant B): the
+// drawer's changes tab is a master/detail review surface.
+//
+// Data seam: the ROWS and their decision envelopes are the OW-C2 attention
+// feed's `changes` kind (one item per staged file, session-scoped, each with
+// its option-level resolve rpcs). The feed carries no diff BYTES, so the file
+// bodies are joined in from the pending-changes registry — one aggregate read
+// per activation, never at mount (POL-05: the reads ride the 1s one-shot
+// activation timer).
 //
 // Pins:
-//   * the card list's DATA SOURCE is GET /api/v1/attention — a render leaves
-//     the pending-changes route untouched (`pendingChangesRequestCount` 0);
-//   * the payload -> card mapping (id, kind tag, question, why, options,
-//     recommendation, age), with no invented recommendation;
-//   * option B dispatches the OPTION's own `changes.reject` rpc exactly once;
-//   * option A takes the accept path the changes tool panel takes
-//     (POST /api/v1/pending-changes/{id}/accept);
-//   * an option the feed gives no resolve renders disabled (leaf-07 rule);
-//   * zero `changes` items renders the empty state, and the count chip agrees
-//     with the feed.
+//   * one `changes` feed item renders one file row (status dot + status WORD +
+//     path + `+a/-r`), and the detail pane opens on the first row;
+//   * the registry is NOT read at mount; the diff join fires on the activation
+//     timer only (the master list is feed-driven);
+//   * selecting a row swaps the detail pane's diff;
+//   * per-file accept takes the accept path the changes tool panel takes
+//     (POST /api/v1/pending-changes/{id}/accept) exactly once, for THAT file;
+//   * option-level reject dispatches `changes.reject` over the bus exactly
+//     once (its HTTP twin stays untouched);
+//   * an option the feed gives no resolve renders disabled (leaf-07 rule), and
+//     a build with no reject verb renders the one-line note instead of a
+//     button;
+//   * zero `changes` items renders the empty state, the count chip agrees with
+//     the feed, and a set past the drawer's cap folds into `+n more`.
 //
 // Driven against the in-process StubDaemon (real sockets + the real provider
 // graph), the same idiom as the other gui e2e suites.
@@ -20,11 +30,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:meept_ui/features/home/widgets/change_card.dart';
 import 'package:meept_ui/features/home/widgets/context_drawer.dart';
 import 'package:meept_ui/features/overwatch/overwatch_provider.dart';
 import 'package:meept_ui/models/api_models.dart' show Session;
-import 'package:meept_ui/providers/providers.dart' show activeSessionProvider;
+import 'package:meept_ui/providers/providers.dart'
+    show activeSessionProvider, changesRejectRpcProvider;
 
 import 'pump_app.dart';
 import 'stub_daemon.dart';
@@ -122,18 +132,21 @@ Map<String, dynamic> taskApprovalItem({String id = 'task-1'}) => {
 /// Pump the context drawer's changes tab against [daemon].
 Future<ProviderContainer> pumpChangesTab(
   WidgetTester tester,
-  StubDaemon daemon,
-) async {
+  StubDaemon daemon, {
+  List<Override> extra = const [],
+}) async {
   tester.view.physicalSize = const Size(420, 900);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
   late ProviderContainer container;
   await tester.runAsync(() async {
-    container = ProviderContainer(overrides: stubOverrides(daemon));
+    container = ProviderContainer(
+      overrides: [...stubOverrides(daemon), ...extra],
+    );
     addTearDown(container.dispose);
     // Owner decision 2026-12-20: the drawer's queue is SESSION-scoped, so the
-    // harness must bind a session or every card is correctly filtered out.
+    // harness must bind a session or every row is correctly filtered out.
     container.read(activeSessionProvider.notifier).state = _session('sess-1');
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -163,19 +176,74 @@ Future<void> refreshFeed(WidgetTester tester, ProviderContainer c) async {
   await tester.pump();
 }
 
-/// Press an option row. The row is an InkWell whose onTap is null when the
-/// option is disabled — the disabled assertion rides the same lookup.
-Future<void> tapOption(WidgetTester tester, String optionKey) async {
-  final ink = tester.widget<InkWell>(
-    find.byKey(ValueKey('card-option-$optionKey')),
+/// Fire the tab's one-shot activation timer (POL-05) and let the real sockets
+/// answer, so the registry diff join lands in the surface.
+///
+/// The harness pumps the widget inside `runAsync`, so the tab's Timer is a
+/// REAL 1s timer — real time has to pass before it fires, and the HTTP it
+/// starts needs a beat after that.
+Future<void> activate(WidgetTester tester) async {
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 1400)),
   );
-  expect(ink.onTap, isNotNull, reason: 'option $optionKey must be live');
+  await tester.pump();
+}
+
+/// Press one of the detail pane's per-file decision buttons.
+Future<void> tapDecision(WidgetTester tester, String key) async {
+  final button = tester.widget<TextButton>(find.byKey(ValueKey(key)));
+  expect(button.onPressed, isNotNull, reason: '$key must be live');
   await tester.runAsync(() async {
-    ink.onTap!();
+    button.onPressed!();
     await Future<void>.delayed(const Duration(milliseconds: 250));
   });
   await tester.pump();
 }
+
+/// Select a file row in the master list.
+Future<void> selectRow(WidgetTester tester, String changeId) async {
+  await tester.tap(find.byKey(ValueKey('drawer-change-row-$changeId')));
+  await tester.pump();
+}
+
+/// The detail pane's diff body as rendered.
+String diffBody(WidgetTester tester) {
+  final text = tester.widget<SelectableText>(
+    find.descendant(
+      of: find.byKey(const ValueKey('drawer-changes-diff')),
+      matching: find.byType(SelectableText),
+    ),
+  );
+  return text.data ?? '';
+}
+
+String rowText(WidgetTester tester, String key) =>
+    tester.widget<Text>(find.byKey(ValueKey(key))).data ?? '';
+
+/// Text inside a chip container (the summary chips are keyed on their box).
+String chipText(WidgetTester tester, String key) =>
+    tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(Text),
+          ),
+        )
+        .data ??
+    '';
+
+/// One staged row as the registry serves it (`{id, file_path, diff, ...}`).
+Map<String, dynamic> pendingEntry({
+  String id = 'chg-1',
+  String path = 'ui/flutter_ui/lib/theme/a.dart',
+  String diff = '',
+}) => {
+  'id': id,
+  'file_path': path,
+  'diff': diff,
+  'created_at': '2026-12-20T00:00:00Z',
+  'expires_at': '2026-12-20T00:30:00Z',
+};
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -192,63 +260,64 @@ void main() {
     await daemon.dispose();
   });
 
-  group('change cards read the attention feed', () {
-    testWidgets('TestChangeCardFromAttentionFeed: one changes item renders one '
-        'card with its question and both options live', (tester) async {
+  group('change rows read the attention feed', () {
+    testWidgets('TestChangeRowFromAttentionFeed: one changes item renders one '
+        'file row with both decisions live', (tester) async {
       daemon.enqueueAttentionItems([changesItem()]);
       final container = await pumpChangesTab(tester, daemon);
       await refreshFeed(tester, container);
 
       expect(
-        find.byKey(const ValueKey('change-card-att:changes:sess-1:chg-1')),
+        find.byKey(const ValueKey('drawer-change-row-chg-1')),
         findsOneWidget,
-        reason: 'the card id is the feed item id',
-      );
-      // The server sentence-cases the question; every UI string is lowercase.
-      expect(
-        find.text(
-          'accept the staged change to ui/flutter_ui/lib/theme/a.dart?',
-        ),
-        findsOneWidget,
+        reason: 'one feed item is one staged file row',
       );
       expect(
-        find.descendant(
-          of: find.byKey(
-            const ValueKey('change-card-att:changes:sess-1:chg-1'),
-          ),
-          matching: find.text('changes'),
-        ),
-        findsOneWidget,
-        reason: 'the kind tag reads the feed kind',
+        rowText(tester, 'drawer-change-path-chg-1'),
+        'ui/flutter_ui/lib/theme/a.dart',
+        reason: 'the path comes from the item (registry join not landed yet)',
       );
-      expect(find.textContaining('why: session sess-1 staged'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('drawer-change-status-chg-1')),
+        findsOneWidget,
+        reason: 'every row carries a status WORD',
+      );
+      expect(
+        rowText(tester, 'drawer-change-counts-chg-1'),
+        '+3/-1',
+        reason: "the feed's own facts line carries the counts before any bytes",
+      );
 
-      // Both options resolve for the changes kind: A at item level
-      // (changes.accept), B at option level (changes.reject).
-      for (final key in ['A', 'B']) {
-        final ink = tester.widget<InkWell>(
-          find.byKey(ValueKey('card-option-$key')),
-        );
-        expect(ink.onTap, isNotNull, reason: 'option $key must be live');
+      // The detail pane opens on the first row, with both per-file decisions
+      // live: A at item level (changes.accept), B at option level
+      // (changes.reject).
+      expect(
+        find.byKey(const ValueKey('drawer-changes-detail-path')),
+        findsOneWidget,
+      );
+      for (final key in ['drawer-change-accept', 'drawer-change-reject']) {
+        final button = tester.widget<TextButton>(find.byKey(ValueKey(key)));
+        expect(button.onPressed, isNotNull, reason: '$key must be live');
       }
 
-      // One source of truth: the drawer never touched the pending registry.
+      // POL-05: the registry (the diff join) is NOT read at mount — only the
+      // activation timer may start it.
       expect(
         daemon.pendingChangesRequestCount,
         0,
-        reason: 'the card list must not read /sessions/{id}/pending-changes',
+        reason: 'no mount-time registry read; the diff join rides the 1s timer',
       );
       // ... while the feed itself was read.
       expect(container.read(overwatchProvider).attention, hasLength(1));
     });
 
-    testWidgets('TestChangeRejectDispatchesOptionRpc: option B calls '
+    testWidgets('TestChangeRejectDispatchesOptionRpc: per-file reject calls '
         'changes.reject exactly once', (tester) async {
       daemon.enqueueAttentionItems([changesItem()]);
       final container = await pumpChangesTab(tester, daemon);
       await refreshFeed(tester, container);
 
-      await tapOption(tester, 'B');
+      await tapDecision(tester, 'drawer-change-reject');
 
       final rejectCalls = daemon.busCalls
           .where((call) => call['method'] == 'changes.reject')
@@ -267,17 +336,17 @@ void main() {
       expect(
         daemon.acceptedChangeIds,
         isEmpty,
-        reason: 'option B must not fall through to accept',
+        reason: 'reject must not fall through to accept',
       );
     });
 
-    testWidgets('TestChangeAcceptUsesPanelPath: option A takes the accept '
-        'call the changes panel takes', (tester) async {
+    testWidgets('TestChangeAcceptUsesPanelPath: per-file accept takes the '
+        'accept call the changes panel takes', (tester) async {
       daemon.enqueueAttentionItems([changesItem()]);
       final container = await pumpChangesTab(tester, daemon);
       await refreshFeed(tester, container);
 
-      await tapOption(tester, 'A');
+      await tapDecision(tester, 'drawer-change-accept');
 
       expect(daemon.acceptedChangeIds, ['chg-1']);
       expect(
@@ -287,50 +356,58 @@ void main() {
       );
     });
 
-    testWidgets('TestChangeOptionWithoutResolveDisabled: an option with no '
-        'resolve envelope renders disabled with a tooltip', (tester) async {
+    testWidgets('TestChangeOptionWithoutResolveDisabled: a row with no '
+        'resolve envelope renders its reject control disabled', (tester) async {
       daemon.enqueueAttentionItems([
         changesItem(optionResolve: false, withRecommendation: false),
       ]);
       final container = await pumpChangesTab(tester, daemon);
       await refreshFeed(tester, container);
 
-      final acceptRow = tester.widget<InkWell>(
-        find.byKey(const ValueKey('card-option-A')),
+      final acceptButton = tester.widget<TextButton>(
+        find.byKey(const ValueKey('drawer-change-accept')),
       );
-      final rejectRow = tester.widget<InkWell>(
-        find.byKey(const ValueKey('card-option-B')),
+      final rejectButton = tester.widget<TextButton>(
+        find.byKey(const ValueKey('drawer-change-reject')),
       );
-      expect(acceptRow.onTap, isNotNull, reason: 'A keeps the item resolve');
+      expect(acceptButton.onPressed, isNotNull, reason: 'A keeps the resolve');
       expect(
-        rejectRow.onTap,
+        rejectButton.onPressed,
         isNull,
         reason: 'leaf-07 rule: no resolve rpc, no live button',
       );
       expect(
-        find.byKey(const ValueKey('card-option-disabled-B')),
+        find.byKey(const ValueKey('drawer-change-reject-disabled')),
         findsOneWidget,
-        reason: 'the disabled row explains itself in a tooltip',
+        reason: 'the disabled control explains itself in a tooltip',
       );
-      // A recommendation the payload does not carry is never invented.
+      // A recommendation the payload does not carry is never invented: the
+      // review surface renders no recommendation row at all (the card widget's
+      // own pin lives in gui_change_card_test.dart).
       expect(find.byKey(const ValueKey('card-recommendation')), findsNothing);
     });
 
-    testWidgets('TestChangeCardDisappearsAfterResolve: the post-resolve '
-        're-poll drops the card and empties the chip', (tester) async {
+    testWidgets('TestChangeRowDisappearsAfterResolve: the post-resolve '
+        're-poll drops the row and empties the chip', (tester) async {
       daemon.enqueueAttentionItems([changesItem()]);
       final container = await pumpChangesTab(tester, daemon);
       await refreshFeed(tester, container);
-      expect(find.byType(ChangeCard), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('drawer-change-row-chg-1')),
+        findsOneWidget,
+      );
 
       // The daemon no longer serves the change once it is accepted: the
-      // re-poll the resolve triggers is what must clear the card.
+      // re-poll the resolve triggers is what must clear the row.
       daemon.enqueueAttentionItems(const []);
-      await tapOption(tester, 'A');
+      await tapDecision(tester, 'drawer-change-accept');
       await refreshFeed(tester, container);
 
       expect(daemon.acceptedChangeIds, ['chg-1']);
-      expect(find.byType(ChangeCard), findsNothing);
+      expect(
+        find.byKey(const ValueKey('drawer-change-row-chg-1')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('changes-empty')), findsOneWidget);
       expect(
         find.descendant(
@@ -341,7 +418,7 @@ void main() {
       );
     });
 
-    testWidgets('TestChangeCardsEmptyWithoutChangesItems: a feed with no '
+    testWidgets('TestChangeRowsEmptyWithoutChangesItems: a feed with no '
         'changes items renders the empty state and a zero chip', (
       tester,
     ) async {
@@ -354,8 +431,16 @@ void main() {
         hasLength(1),
         reason: 'the feed itself is populated',
       );
-      expect(find.byType(ChangeCard), findsNothing);
+      expect(
+        find.byKey(const ValueKey('drawer-change-row-chg-1')),
+        findsNothing,
+        reason: 'a non-changes item is never a file row',
+      );
       expect(find.byKey(const ValueKey('changes-empty')), findsOneWidget);
+      expect(
+        find.text('nothing pending. every change is reviewed.'),
+        findsOneWidget,
+      );
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('drawer-changes-count')),
@@ -366,7 +451,7 @@ void main() {
     });
 
     testWidgets('TestChangeCountChipAgreesWithFeed: the chip counts the same '
-        'cards the pane renders', (tester) async {
+        'rows the pane renders', (tester) async {
       daemon.enqueueAttentionItems([
         changesItem(),
         changesItem(id: 'chg-2', path: 'ui/flutter_ui/lib/theme/b.dart'),
@@ -375,7 +460,14 @@ void main() {
       final container = await pumpChangesTab(tester, daemon);
       await refreshFeed(tester, container);
 
-      expect(find.byType(ChangeCard), findsNWidgets(2));
+      expect(
+        find.byKey(const ValueKey('drawer-change-row-chg-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('drawer-change-row-chg-2')),
+        findsOneWidget,
+      );
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('drawer-changes-count')),
@@ -387,7 +479,7 @@ void main() {
   });
 
   testWidgets(
-    'TestChangeCardsScopedToActiveSession: another session\'s staged write is '
+    'TestChangeRowsScopedToActiveSession: another session\'s staged write is '
     'not in this session queue (owner decision 2026-12-20)',
     (tester) async {
       daemon.enqueueAttentionItems([
@@ -402,12 +494,12 @@ void main() {
       await refreshFeed(tester, container);
 
       expect(
-        find.byKey(const ValueKey('change-card-att:changes:sess-1:chg-1')),
+        find.byKey(const ValueKey('drawer-change-row-chg-1')),
         findsOneWidget,
-        reason: 'the active session card renders',
+        reason: 'the active session row renders',
       );
       expect(
-        find.byKey(const ValueKey('change-card-att:changes:sess-2:chg-other')),
+        find.byKey(const ValueKey('drawer-change-row-chg-other')),
         findsNothing,
         reason: 'a change staged by another session stays out of this queue',
       );
@@ -418,4 +510,169 @@ void main() {
       );
     },
   );
+
+  // ---------------------------------------------------------------------------
+  // review surface pin set (sketch contextual-moves/04-changes, variant B)
+  // ---------------------------------------------------------------------------
+
+  group('the changes tab is a review surface', () {
+    testWidgets('TestRowSelectSwapsTheDiff: selecting a file row swaps the '
+        'detail pane diff', (tester) async {
+      daemon.enqueueAttentionItems([
+        changesItem(),
+        changesItem(id: 'chg-2', path: 'ui/flutter_ui/lib/theme/b.dart'),
+      ]);
+      daemon.enqueuePendingChanges('sess-1', [
+        pendingEntry(
+          id: 'chg-1',
+          diff:
+              '@@ -1,2 +1,3 @@\n+final accent = CyberpunkColors.orangePrimary;',
+        ),
+        pendingEntry(
+          id: 'chg-2',
+          path: 'ui/flutter_ui/lib/theme/b.dart',
+          diff: '--- /dev/null\n+++ b.dart\n@@ -0,0 +1 @@\n+class B {}',
+        ),
+      ]);
+      final container = await pumpChangesTab(tester, daemon);
+      await refreshFeed(tester, container);
+      await activate(tester);
+
+      expect(
+        rowText(tester, 'drawer-changes-detail-path'),
+        'ui/flutter_ui/lib/theme/a.dart',
+        reason: 'the first row is selected by default',
+      );
+      expect(
+        diffBody(tester),
+        contains('+final accent = CyberpunkColors.orangePrimary;'),
+        reason: 'the detail pane renders the selected file diff',
+      );
+      // Summary header counts by status: one modify (chg-1), one add (chg-2).
+      expect(chipText(tester, 'drawer-changes-status-modify'), '1 modify');
+      expect(chipText(tester, 'drawer-changes-status-add'), '1 add');
+
+      await selectRow(tester, 'chg-2');
+
+      expect(
+        rowText(tester, 'drawer-changes-detail-path'),
+        'ui/flutter_ui/lib/theme/b.dart',
+        reason: 'the detail pane follows the selection',
+      );
+      expect(
+        diffBody(tester),
+        contains('+class B {}'),
+        reason: 'selecting a row swaps the diff',
+      );
+      expect(
+        diffBody(tester),
+        isNot(contains('CyberpunkColors.orangePrimary')),
+        reason: 'the previous file diff is gone',
+      );
+      expect(
+        rowText(tester, 'drawer-change-status-chg-2'),
+        'add',
+        reason: 'the status word comes from the diff creation header',
+      );
+    });
+
+    testWidgets('TestPerFileAcceptCallsTheVerbOnce: accepting one row calls '
+        'changes.accept once, for that file only', (tester) async {
+      daemon.enqueueAttentionItems([
+        changesItem(),
+        changesItem(id: 'chg-2', path: 'ui/flutter_ui/lib/theme/b.dart'),
+      ]);
+      daemon.enqueuePendingChanges('sess-1', [
+        pendingEntry(id: 'chg-1'),
+        pendingEntry(
+          id: 'chg-2',
+          path: 'ui/flutter_ui/lib/theme/b.dart',
+          diff: '@@ -1 +1 @@\n+second file only',
+        ),
+      ]);
+      final container = await pumpChangesTab(tester, daemon);
+      await refreshFeed(tester, container);
+      await activate(tester);
+
+      await selectRow(tester, 'chg-2');
+      await tapDecision(tester, 'drawer-change-accept');
+
+      expect(
+        daemon.acceptedChangeIds,
+        ['chg-2'],
+        reason: 'exactly one accept, binding the selected file payload',
+      );
+    });
+
+    testWidgets('TestNoRejectVerbRendersTheNote: without a reject verb the '
+        'surface shows the note, never an invented call', (tester) async {
+      daemon.enqueueAttentionItems([
+        changesItem(optionResolve: false, withRecommendation: false),
+      ]);
+      final container = await pumpChangesTab(
+        tester,
+        daemon,
+        extra: [changesRejectRpcProvider.overrideWith((ref) => null)],
+      );
+      await refreshFeed(tester, container);
+
+      expect(
+        find.text('reject is not available: no changes.reject verb'),
+        findsOneWidget,
+        reason: 'the note names the missing verb',
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('drawer-change-reject')),
+            )
+            .onPressed,
+        isNull,
+        reason: 'no live reject control without a verb',
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('drawer-change-accept')),
+            )
+            .onPressed,
+        isNotNull,
+        reason: 'accept is unaffected',
+      );
+    });
+
+    testWidgets('TestChangeSetTooLargeFolds: a set past the drawer cap lists '
+        'the first files and folds the tail into n more', (tester) async {
+      daemon.enqueueAttentionItems([
+        for (var i = 1; i <= 10; i++)
+          changesItem(id: 'chg-$i', path: 'src/file_$i.dart'),
+      ]);
+      final container = await pumpChangesTab(tester, daemon);
+      await refreshFeed(tester, container);
+
+      expect(
+        find.byKey(const ValueKey('drawer-change-row-chg-8')),
+        findsOneWidget,
+        reason: 'the drawer lists the first 8 files',
+      );
+      expect(
+        find.byKey(const ValueKey('drawer-change-row-chg-9')),
+        findsNothing,
+        reason: 'the tail is folded, not dumped into the drawer',
+      );
+      expect(
+        rowText(tester, 'drawer-changes-more'),
+        '+2 more',
+        reason: 'the fold names how many files are left',
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('drawer-changes-count')),
+          matching: find.text('10 changes'),
+        ),
+        findsOneWidget,
+        reason: 'the header still counts the whole set',
+      );
+    });
+  });
 }
