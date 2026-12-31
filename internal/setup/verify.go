@@ -5,7 +5,13 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/bhodgens/meept/internal/llm"
 )
+
+// probeTimeout bounds the live one-token model probe.
+const probeTimeout = 30 * time.Second
 
 // Verify runs the environment checks and the model probe and returns a
 // VerifyResult with at least one check per configured provider.
@@ -114,4 +120,45 @@ func nonEmpty(value, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+// Probe runs one bounded, one-token chat completion through the resolved
+// provider configuration (credential store, env, and env-script resolution
+// all run through ProvidersConfig) so Verify proves the configured model
+// answers. Expected failures (config error, unresolved model, transport or
+// provider error, timeout) return Probe{OK:false, Detail: ...} with a nil
+// error so Verify reports them as a failed probe instead of failing Verify.
+func (e *RealEnv) Probe(ctx context.Context, modelRef string) (*Probe, error) {
+	cfg, err := e.ProvidersConfig()
+	if err != nil {
+		return &Probe{OK: false, Model: modelRef, Detail: err.Error()}, nil
+	}
+	ref := strings.TrimSpace(modelRef)
+	if ref == "" {
+		ref = strings.TrimSpace(cfg.Model)
+	}
+	if ref == "" {
+		return &Probe{OK: false, Detail: "no model configured"}, nil
+	}
+	mc := llm.ResolveModelRef(ref, cfg)
+	if mc == nil {
+		return &Probe{OK: false, Model: ref, Detail: fmt.Sprintf("model %q is not present in models config", ref)}, nil
+	}
+	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	client := llm.NewClient(mc)
+	start := time.Now()
+	resp, err := client.Chat(pctx, []llm.ChatMessage{{
+		Role:    llm.RoleUser,
+		Content: "ping",
+	}}, llm.WithMaxTokens(1))
+	latency := time.Since(start).Milliseconds()
+	if err != nil {
+		return &Probe{OK: false, Model: ref, LatencyMS: latency, Detail: err.Error()}, nil
+	}
+	model := ref
+	if resp != nil && strings.TrimSpace(resp.Model) != "" {
+		model = resp.Model
+	}
+	return &Probe{OK: true, Model: model, LatencyMS: latency, Detail: "one-token probe succeeded"}, nil
 }

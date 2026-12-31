@@ -1,7 +1,6 @@
 package setup
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -137,35 +136,5 @@ func (e *RealEnv) ModelStore() (*llm.ModelStore, error) {
 	return store, nil
 }
 
-// RuntimeStatus reports the local runtime installation. Provisioning lands in
-// the follow-up provisioning leaf.
-func (e *RealEnv) RuntimeStatus() RuntimeStatus {
-	return RuntimeStatus{Detail: "runtime provisioning not implemented yet"}
-}
-
-// ServiceStatus reports the daemon service state. Provisioning lands in the
-// follow-up provisioning leaf.
-func (e *RealEnv) ServiceStatus() ServiceStatus {
-	return ServiceStatus{Detail: "service provisioning not implemented yet"}
-}
-
-// InstallRuntime is a stub in the engine core leaf.
-func (e *RealEnv) InstallRuntime(_ context.Context, source ModelSource) error {
-	return fmt.Errorf("setup: runtime install for %q not implemented yet", source)
-}
-
-// PullModel is a stub in the engine core leaf.
-func (e *RealEnv) PullModel(_ context.Context, source ModelSource, modelID string, _ func(done, total int64)) error {
-	return fmt.Errorf("setup: model pull for %q/%q not implemented yet", source, modelID)
-}
-
-// InstallService is a stub in the engine core leaf.
-func (e *RealEnv) InstallService(_ context.Context, scope string) error {
-	return fmt.Errorf("setup: service install (%s scope) not implemented yet", scope)
-}
-
-// Probe returns no probe result in the engine core leaf; the provisioning
-// leaf fills the live one-token probe.
-func (e *RealEnv) Probe(_ context.Context, _ string) (*Probe, error) {
-	return nil, nil
-}
+// Provisioning methods (runtime, model, service) live in runtime.go,
+// provision.go, and service.go; the live Probe lives in verify.go.

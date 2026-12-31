@@ -98,7 +98,7 @@ Output: APPROVED or a list of specific gaps.
 | 00T-engine-tests | TESTS_VALIDATED | 0 | committed 27e6d4775; suites tag-gated `e2e && setup_pending` until impl leaves lift the tag |
 | 01-prerequisites | REVIEWED | 0 | committed d536f2b80; configwrite + #573/#574 green; orchestrator added docs/workflows/configwrite.md and fixed 3 ignored-error sites |
 | 02-engine-core | REVIEWED | 0 | internal/setup core (types, RealEnv, state, Detect, BuildPlan, Apply, Verify, catalog); setup-engine suite green |
-| 03-provision-verify | PENDING | 0 | |
+| 03-provision-verify | REVIEWED | 0 | runtime/manifest + hooks + PullModel + live Probe; provision_test.go added; suite green |
 
 ## Execution Budgets
 

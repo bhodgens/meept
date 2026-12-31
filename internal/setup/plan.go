@@ -162,6 +162,14 @@ func BuildPlan(ctx context.Context, env Env, opts Options) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	st, err := LoadState(env)
+	if err != nil {
+		return nil, fmt.Errorf("setup: load state: %w", err)
+	}
+	completed := make(map[string]bool, len(st.Completed))
+	for _, stepID := range st.Completed {
+		completed[stepID] = true
+	}
 
 	ref := norm.modelRef()
 	provider := norm.providerID()
@@ -239,52 +247,84 @@ func BuildPlan(ctx context.Context, env Env, opts Options) (*Plan, error) {
 	}
 
 	if norm.InstallRuntime {
-		warning := "runtime install is a no-op in the engine core build"
-		steps = append(steps, Step{
+		step := Step{
 			ID:        "runtime",
 			Title:     "install local runtime",
 			Kind:      StepKindRuntime,
-			Action:    ActionNoop,
+			Action:    ActionCreate,
 			Confirm:   true,
 			LocalOnly: true,
-			Warnings:  []string{warning},
-		})
-		warnings = append(warnings, warning)
+		}
+		if completed["runtime"] {
+			step.Action = ActionNoop
+		} else {
+			release := pinnedRuntimeRelease
+			platform := currentPlatform()
+			if asset, ok := release.assetFor(platform); ok {
+				step.Changes = []Change{
+					{Path: "deps/llama.cpp/" + release.Version, New: release.Version},
+					{Path: "runtime:sha256:" + platform, New: asset.SHA256},
+				}
+				if strings.TrimSpace(asset.SHA256) == "" {
+					warning := "runtime manifest pin missing sha256 for " + platform + "; fill internal/setup/runtime_manifest.go"
+					step.Warnings = append(step.Warnings, warning)
+					warnings = append(warnings, warning)
+				}
+			} else {
+				warning := "runtime manifest has no asset for " + platform + "; fill internal/setup/runtime_manifest.go"
+				step.Warnings = append(step.Warnings, warning)
+				warnings = append(warnings, warning)
+			}
+		}
+		steps = append(steps, step)
 	}
 	if norm.PullModels {
-		warning := "model pull is a no-op in the engine core build"
-		steps = append(steps, Step{
-			ID:       "model",
-			Title:    "pull model weights",
-			Kind:     StepKindModel,
-			Action:   ActionNoop,
-			Warnings: []string{warning},
-		})
-		warnings = append(warnings, warning)
+		step := Step{
+			ID:     "model",
+			Title:  "pull model weights",
+			Kind:   StepKindModel,
+			Action: ActionCreate,
+		}
+		if completed["model"] {
+			step.Action = ActionNoop
+		} else {
+			newValue := norm.ModelID
+			if spec, ok := modelPullSpecFor(norm.ModelSource, norm.ModelID); ok {
+				newValue = spec.RepoID
+			}
+			step.Changes = []Change{{Path: "model:" + norm.modelRef(), New: newValue}}
+		}
+		steps = append(steps, step)
 	}
 	if norm.Service.Install {
-		warning := "service install is a no-op in the engine core build"
-		steps = append(steps, Step{
+		step := Step{
 			ID:        "service",
 			Title:     "install daemon service",
 			Kind:      StepKindService,
-			Action:    ActionNoop,
+			Action:    ActionCreate,
 			Confirm:   true,
 			LocalOnly: true,
-			Warnings:  []string{warning},
-		})
-		warnings = append(warnings, warning)
+		}
+		if completed["service"] {
+			step.Action = ActionNoop
+		} else {
+			step.Changes = []Change{{Path: "service:scope", New: norm.Service.Scope}}
+		}
+		steps = append(steps, step)
 	}
 	if norm.Cloud.Join {
-		warning := "cloud join is a no-op in the engine core build"
-		steps = append(steps, Step{
-			ID:       "cloud",
-			Title:    "connect to hosted cloud",
-			Kind:     StepKindCloud,
-			Action:   ActionNoop,
-			Warnings: []string{warning},
-		})
-		warnings = append(warnings, warning)
+		step := Step{
+			ID:     "cloud",
+			Title:  "connect to hosted cloud",
+			Kind:   StepKindCloud,
+			Action: ActionCreate,
+		}
+		if completed["cloud"] || (st.Cloud.Join && st.Cloud.URL == norm.Cloud.URL) {
+			step.Action = ActionNoop
+		} else {
+			step.Changes = []Change{{Path: "setup.json5:cloud.url", New: norm.Cloud.URL}}
+		}
+		steps = append(steps, step)
 	}
 
 	plan := &Plan{

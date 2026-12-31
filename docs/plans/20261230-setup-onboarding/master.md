@@ -291,7 +291,7 @@ Output: APPROVED or a list of specific gaps.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-engine | PENDING | 0 | |
+| 01-engine | COMPLETE | 0 | all 4 leaves reviewed; engine + provisioning + docs/workflows/setup.md landed (27e6d4775, d536f2b80, 7ba09a4ae, leaf 03 commit) |
 | 02-api | PENDING | 0 | |
 | 03-cli-wizard | PENDING | 0 | |
 | 04-gui-mac | PENDING | 0 | |

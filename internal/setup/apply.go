@@ -127,13 +127,7 @@ func runStep(ctx context.Context, env Env, plan *Plan, step Step) StepResult {
 		return StepResult{ID: step.ID, Status: "failed", Message: err.Error()}
 	}
 	if step.Action == ActionNoop {
-		message := "no changes"
-		switch step.Kind {
-		case StepKindConfig, StepKindCredential:
-		default:
-			message = "noop (not implemented in engine core)"
-		}
-		return StepResult{ID: step.ID, Status: "done", Message: message}
+		return StepResult{ID: step.ID, Status: "done", Message: "no changes"}
 	}
 	switch step.Kind {
 	case StepKindConfig:
@@ -143,10 +137,31 @@ func runStep(ctx context.Context, env Env, plan *Plan, step Step) StepResult {
 		return StepResult{ID: step.ID, Status: "done", Message: "configuration written"}
 	case StepKindCredential:
 		return applyCredential(env, plan.Options, step)
-	case StepKindRuntime, StepKindModel, StepKindService, StepKindCloud:
-		return StepResult{ID: step.ID, Status: "done", Message: "noop (not implemented in engine core)"}
+	case StepKindRuntime:
+		if err := env.InstallRuntime(ctx, plan.Options.ModelSource); err != nil {
+			return StepResult{ID: step.ID, Status: "failed", Message: err.Error()}
+		}
+		return StepResult{ID: step.ID, Status: "done", Message: "local runtime installed"}
+	case StepKindModel:
+		switch plan.Options.ModelSource {
+		case ModelSourceOllama:
+			return StepResult{ID: step.ID, Status: "skipped", Message: "no local pull needed for ollama models"}
+		case ModelSourceCloud:
+			return StepResult{ID: step.ID, Status: "skipped", Message: "no local pull needed for cloud models"}
+		}
+		if err := env.PullModel(ctx, plan.Options.ModelSource, plan.Options.ModelID, nil); err != nil {
+			return StepResult{ID: step.ID, Status: "failed", Message: err.Error()}
+		}
+		return StepResult{ID: step.ID, Status: "done", Message: "model weights pulled"}
+	case StepKindService:
+		if err := env.InstallService(ctx, plan.Options.Service.Scope); err != nil {
+			return StepResult{ID: step.ID, Status: "failed", Message: err.Error()}
+		}
+		return StepResult{ID: step.ID, Status: "done", Message: "service installed (" + plan.Options.Service.Scope + " scope)"}
+	case StepKindCloud:
+		return StepResult{ID: step.ID, Status: "done", Message: "cloud options recorded in setup state"}
 	default:
-		return StepResult{ID: step.ID, Status: "done", Message: "noop"}
+		return StepResult{ID: step.ID, Status: "done", Message: "no changes"}
 	}
 }
 
