@@ -1,7 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/theme/app_palette.dart';
 import 'package:meept_ui/theme/colors.dart';
+import 'package:meept_ui/theme/palette_app.dart' show PaletteLiveHost;
+import 'package:meept_ui/theme/tokens_data.dart';
+import 'package:meept_ui/theme/user_tokens.dart';
 
 void main() {
   group('AppPalette.forName', () {
@@ -81,6 +86,52 @@ void main() {
       expect(CyberpunkColors.blueInfo, midnight.info);
 
       CyberpunkColors.setActive(AppPalette.forName('cyberpunk'));
+    });
+
+    test(
+      'setActive applies a same-name colour edit (palette editor save)',
+      () async {
+        // Bug pin: setActive used to bail when the variant NAME matched, so a
+        // user theme overriding 'meept' with new hexes never reached the
+        // CyberpunkColors static layer ("the colour picker has no effect").
+        final dir = await Directory.systemTemp.createTemp('meept_same_name_');
+        addTearDown(() async {
+          resetUserTokens();
+          CyberpunkColors.setActive(AppPalette.forName('meept'));
+          await dir.delete(recursive: true);
+        });
+
+        CyberpunkColors.setActive(AppPalette.forName('meept'));
+        expect(CyberpunkColors.orangePrimary, const Color(0xFFFF6600));
+
+        final roles = Map<String, String>.of(kTokensData['meept']!);
+        roles['primary'] = '#112233';
+        expect(
+          await saveUserThemeVariant(
+            name: 'meept',
+            roles: roles,
+            dir: dir.path,
+          ),
+          PaletteSaveStatus.saved,
+        );
+
+        final edited = AppPalette.forName('meept');
+        expect(edited.primary, const Color(0xFF112233));
+        CyberpunkColors.setActive(edited);
+        expect(
+          CyberpunkColors.orangePrimary,
+          const Color(0xFF112233),
+          reason: 'a same-name colour edit must reach the static colour layer',
+        );
+      },
+    );
+
+    test('PaletteLiveHost key changes on a palette revision bump', () {
+      expect(
+        PaletteLiveHost.keyFor('meept', 1),
+        isNot(PaletteLiveHost.keyFor('meept', 0)),
+        reason: 'same-name edits rebuild the page subtree via the revision',
+      );
     });
   });
 }

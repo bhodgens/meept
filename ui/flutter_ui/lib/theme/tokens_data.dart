@@ -34,10 +34,11 @@ const Map<String, Map<String, String>> kTokensData = {
     'backgroundTint': '#33200A',
   },
   // meept — the house palette: cyberpunk's accent ramp plus amber `info`
-  // (cyberpunk's primaryGlow) and its OWN mockup-grey neutral ramp since the
-  // 2026-12-30 retune (surface/surfaceAlt/border/textPrimary/textMuted).
-  // textMuted #8A8A94 clears AA body text on both card beds: 5.55:1 on
-  // surface #101014, 5.27:1 on surfaceAlt #16161C. Mirrors tokens.json5.
+  // (cyberpunk's primaryGlow). Neutral ramp and error follow the owner design
+  // mockups (composer-modes / session-sidebar-top / collections /
+  // session-citizens): surface #1A1A1A, surfaceAlt #2A2A2A, border #333333,
+  // textPrimary #E0E0E0, textMuted #8A93A3 (5.62:1 / 4.64:1 AA), error
+  // #FF3366 (mockup red). Mirrors tokens.json5.
   'meept': {
     'primary': '#FF6600',
     'primaryBright': '#FF8800',
@@ -47,18 +48,14 @@ const Map<String, Map<String, String>> kTokensData = {
     'secondary': '#00FFAA',
     'success': '#00FFAA',
     'warning': '#FFCC00',
-    // shares cyberpunk.error #FF4F7B (lifted for 4.5:1 on surfaceAlt).
-    'error': '#FF4F7B',
+    'error': '#FF3366',
     'info': '#FFAA33',
     'background': '#000000',
-    // 2026-12-30 mockup-grey retune (see tokens.json5 for the per-role
-    // rationale): colder card bed, raised tile bed, mockup hairline and
-    // mockup text whites.
-    'surface': '#101014',
-    'surfaceAlt': '#16161C',
-    'border': '#2A2A32',
-    'textPrimary': '#E8E8EC',
-    'textMuted': '#8A8A94',
+    'surface': '#1A1A1A',
+    'surfaceAlt': '#2A2A2A',
+    'border': '#333333',
+    'textPrimary': '#E0E0E0',
+    'textMuted': '#8A93A3',
     'terminalGreen': '#33FF33',
     'terminalAmber': '#FFB000',
     'backgroundTint': '#33200A',
@@ -76,14 +73,14 @@ const Map<String, Map<String, String>> kTokensData = {
     'secondary': '#00FFAA',
     'success': '#00FFAA',
     'warning': '#FFCC00',
-    'error': '#FF4F7B',
+    'error': '#FF3366',
     'info': '#FFAA33',
     'background': '#000000',
-    'surface': '#101014',
-    'surfaceAlt': '#16161C',
-    'border': '#2A2A32',
-    'textPrimary': '#E8E8EC',
-    'textMuted': '#8A8A94',
+    'surface': '#1A1A1A',
+    'surfaceAlt': '#2A2A2A',
+    'border': '#333333',
+    'textPrimary': '#E0E0E0',
+    'textMuted': '#8A93A3',
     'terminalGreen': '#33FF33',
     'terminalAmber': '#FFB000',
     'backgroundTint': '#33200A',

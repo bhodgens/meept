@@ -63,7 +63,11 @@ abstract class CyberpunkColors {
   /// rebuilds the palette from the same registry entry, and a notify with no
   /// change would rebuild the whole app for nothing.
   static void setActive(AppPalette palette) {
-    if (_active.value.name == palette.name) return;
+    // Compare by value, not just by name: a same-name colour edit (a user
+    // theme overriding 'meept' in ~/.meept/theme.json5) produces a new palette
+    // with the same name, and a name-only guard swallowed it — the picker
+    // "saved" colours that never reached the CyberpunkColors static layer.
+    if (_active.value == palette) return;
     _active.value = palette;
   }
 

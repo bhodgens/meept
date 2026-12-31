@@ -60,6 +60,60 @@ class AppPalette {
   static Color _hex(String hex) =>
       Color(int.parse(hex.substring(1), radix: 16) | 0xFF000000);
 
+  /// Value equality over the variant name and all 19 role colours.
+  ///
+  /// Used by [CyberpunkColors.setActive] to detect a same-name colour edit
+  /// (registry reloaded with new hexes for an existing variant) without
+  /// notifying on an identical republish.
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AppPalette &&
+          other.name == name &&
+          other.primary == primary &&
+          other.primaryBright == primaryBright &&
+          other.primaryDark == primaryDark &&
+          other.primaryGlow == primaryGlow &&
+          other.accent == accent &&
+          other.secondary == secondary &&
+          other.success == success &&
+          other.warning == warning &&
+          other.error == error &&
+          other.info == info &&
+          other.background == background &&
+          other.surface == surface &&
+          other.surfaceAlt == surfaceAlt &&
+          other.border == border &&
+          other.textPrimary == textPrimary &&
+          other.textMuted == textMuted &&
+          other.terminalGreen == terminalGreen &&
+          other.terminalAmber == terminalAmber &&
+          other.backgroundTint == backgroundTint;
+
+  @override
+  int get hashCode => Object.hashAll(<Object>[
+    name,
+    primary,
+    primaryBright,
+    primaryDark,
+    primaryGlow,
+    accent,
+    secondary,
+    success,
+    warning,
+    error,
+    info,
+    background,
+    surface,
+    surfaceAlt,
+    border,
+    textPrimary,
+    textMuted,
+    terminalGreen,
+    terminalAmber,
+    backgroundTint,
+  ]);
+
   /// Build a palette from one variant of the merged registry (built-ins +
   /// valid user-file variants, C6). Throws if the variant is missing (the
   /// tokens file is guarded by tests).

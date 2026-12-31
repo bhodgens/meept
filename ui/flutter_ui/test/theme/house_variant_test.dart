@@ -6,13 +6,14 @@
 // 04-02 (Dart mirror + Flutter fallback) turns them GREEN; the Go half is
 // pinned by `theme.TestVariantSet` (10 variants).
 //
-// Contract values:
+// Contract values (owner mockup palette 2026-12-30, reverting the earlier
+// #101014 grey retune): the house palette matches the design mockup block.
 //   info:      #FFAA33   (was #3399FF blueInfo; #FFAA33 is cyberpunk's
 //                          orangeGlow)
-//   surface, surfaceAlt, border, textPrimary, textMuted: the 2026-12-30
-//   mockup-grey retune (#101014 / #16161C / #2A2A32 / #E8E8EC / #8A8A94).
-// Everything else must equal `cyberpunk`: the house palette keeps cyberpunk's
-// accent ramp and only owns its own neutral grey ramp.
+//   error:     #FF3366   (mockup red; cyberpunk keeps its lifted #FF4F7B)
+//   surface #1A1A1A, surfaceAlt #2A2A2A, border #333333,
+//   textPrimary #E0E0E0, textMuted #8A93A3.
+// Everything else must equal `cyberpunk`.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,15 +23,8 @@ import 'package:meept_ui/theme/tokens_data.dart';
 
 void main() {
   /// Roles whose house value intentionally differs from `cyberpunk`: amber
-  /// `info` (GUI-C6) plus the 2026-12-30 mockup-grey neutral ramp.
-  const changedRoles = <String>{
-    'info',
-    'surface',
-    'surfaceAlt',
-    'border',
-    'textPrimary',
-    'textMuted',
-  };
+  /// `info` (GUI-C6) and the mockup error red.
+  const changedRoles = <String>{'info', 'error'};
 
   Map<String, String>? house() => kTokensData['meept'];
   Map<String, String>? cyber() => kTokensData['cyberpunk'];
@@ -160,34 +154,39 @@ void main() {
       '#FFAA33',
       reason: 'GUI-C6: info is the orange orangeGlow value, not #3399FF blue',
     );
-    // 2026-12-30 mockup-grey retune: the house neutral ramp is pinned here
-    // so a silent drift can never reintroduce the old #1A1A1A/#2A2A2A beds.
+    // 2026-12-30 owner mockup palette: the house neutral ramp equals the
+    // design-mockup block.
     expect(
       meept['surface'],
-      '#101014',
-      reason: '2026-12-30 mockup retune: house card bed',
+      '#1A1A1A',
+      reason: 'owner mockup block: house card bed',
     );
     expect(
       meept['surfaceAlt'],
-      '#16161C',
-      reason: '2026-12-30 mockup retune: house raised-tile bed',
+      '#2A2A2A',
+      reason: 'owner mockup block: house raised-tile bed',
     );
     expect(
       meept['border'],
-      '#2A2A32',
-      reason: '2026-12-30 mockup retune: house hairline',
+      '#333333',
+      reason: 'owner mockup block: house hairline',
     );
     expect(
       meept['textPrimary'],
-      '#E8E8EC',
-      reason: '2026-12-30 mockup retune: house body-text white',
+      '#E0E0E0',
+      reason: 'owner mockup block: house body-text ink',
     );
     expect(
       meept['textMuted'],
-      '#8A8A94',
+      '#8A93A3',
       reason:
-          '2026-12-30 mockup retune: muted grey measured 5.55:1 on surface '
-          'and 5.27:1 on surfaceAlt (both AA body text)',
+          'owner mockup block: muted grey measured 5.62:1 on surface and '
+          '4.64:1 on surfaceAlt (both AA body text)',
+    );
+    expect(
+      meept['error'],
+      '#FF3366',
+      reason: 'owner mockup block: house error red (4.04:1 on surfaceAlt)',
     );
   });
 

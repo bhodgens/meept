@@ -44,12 +44,18 @@ class PaletteLiveHost extends ConsumerWidget {
   final Widget child;
 
   /// Stable key for the palette-driven element at [name].
-  static ValueKey<String> keyFor(String name) => ValueKey('palette-live-$name');
+  ///
+  /// [revision] folds in [paletteRevisionProvider] so a same-name colour edit
+  /// (user theme override reloaded with new hexes) re-inflates the subtree
+  /// exactly like a variant swap does.
+  static ValueKey<String> keyFor(String name, [int revision = 0]) =>
+      ValueKey('palette-live-$name-r$revision');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final name = ref.watch(paletteNameProvider);
-    return KeyedSubtree(key: keyFor(name), child: child);
+    final revision = ref.watch(paletteRevisionProvider);
+    return KeyedSubtree(key: keyFor(name, revision), child: child);
   }
 }
 
@@ -97,6 +103,7 @@ class PaletteApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = ref.watch(paletteProvider);
+    final revision = ref.watch(paletteRevisionProvider);
     // A modal overlay (dialog, bottom sheet, menu) is a route on the root
     // navigator, so no page-level rebuild reaches it and it would sit over a
     // new-palette app in the old colours. It cannot be repainted in place, so
@@ -107,7 +114,7 @@ class PaletteApp extends ConsumerWidget {
       navigatorKey?.currentState?.popUntil((route) => route is! PopupRoute);
     });
     return MaterialApp.router(
-      key: paletteAppKey(palette),
+      key: paletteAppKey(palette, revision),
       routerConfig: routerConfig,
       title: title,
       debugShowCheckedModeBanner: false,
@@ -117,6 +124,7 @@ class PaletteApp extends ConsumerWidget {
   }
 }
 
-/// Key on the app's [MaterialApp] element, derived from the palette variant.
-ValueKey<String> paletteAppKey(AppPalette palette) =>
-    ValueKey<String>('app-palette-${palette.name}');
+/// Key on the app's [MaterialApp] element, derived from the palette variant
+/// and the registry [revision] (a same-name colour edit bumps the revision).
+ValueKey<String> paletteAppKey(AppPalette palette, [int revision = 0]) =>
+    ValueKey<String>('app-palette-${palette.name}-r$revision');

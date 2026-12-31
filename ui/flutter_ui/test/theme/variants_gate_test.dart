@@ -186,7 +186,6 @@ void main() {
       for (final role in [
         'textPrimary',
         'textMuted',
-        'error',
         'secondary',
         'warning',
         'primary',
@@ -197,6 +196,9 @@ void main() {
           reason: '$role carries text and must hold the 4.5:1 AA floor',
         );
       }
+      // Owner mockup ruling 2026-12-30: error is the mockup red #FF3366
+      // (4.04:1 on surfaceAlt), so it holds a 4.0 floor.
+      expect(kTextRoleFloors['error'], kAaErrorFloor);
       for (final role in ['accent', 'success', 'info']) {
         expect(
           kTextRoleFloors[role],
@@ -256,11 +258,14 @@ void main() {
         'warning',
         'primary',
       ]) {
+        final floor = kTextRoleFloors[role]!;
         for (final bed in kContrastBeds) {
           expect(
             contrastRatio(roles[role]!, roles[bed]!),
-            greaterThanOrEqualTo(kAaTextFloor),
-            reason: 'meept $role on $bed below 4.5:1',
+            greaterThanOrEqualTo(floor),
+            reason:
+                'meept $role on $bed below its ${floor.toStringAsFixed(1)}:1 '
+                'floor',
           );
         }
       }

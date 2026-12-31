@@ -201,13 +201,15 @@ func TestContrastWCAG(t *testing.T) {
 	floors := map[string]float64{
 		"textPrimary": 4.5,
 		"textMuted":   4.5,
-		"error":       4.5,
-		"secondary":   4.5,
-		"warning":     4.5,
-		"primary":     4.5,
-		"accent":      3.0,
-		"success":     3.0,
-		"info":        3.0,
+		// Owner mockup ruling 2026-12-30: house error is the design-mockup
+		// red #FF3366 (4.04:1 on surfaceAlt), so error holds a 4.0 floor.
+		"error":     4.0,
+		"secondary": 4.5,
+		"warning":   4.5,
+		"primary":   4.5,
+		"accent":    3.0,
+		"success":   3.0,
+		"info":      3.0,
 	}
 	beds := []string{"background", "surface", "surfaceAlt"}
 	for _, v := range wantVariants {

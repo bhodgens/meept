@@ -10,6 +10,12 @@ import 'dart:math' as math;
 /// AA normal-text floor (WCAG 2.x 1.4.3) for body copy.
 const double kAaTextFloor = 4.5;
 
+/// Error-role floor (owner mockup ruling 2026-12-30): the house `meept`
+/// palette uses the design-mockup red #FF3366, which measures 4.04:1 on
+/// surfaceAlt. It clears 1.4.3 AA large-text/UI (3.0) and sits just under the
+/// 4.5 body floor, so error carries a 4.0 floor rather than 4.5.
+const double kAaErrorFloor = 4.0;
+
 /// AA non-text / UI-component floor (WCAG 2.x 1.4.11).
 const double kAaUiFloor = 3.0;
 
@@ -31,7 +37,7 @@ const List<String> kContrastBeds = ['background', 'surface', 'surfaceAlt'];
 const Map<String, double> kTextRoleFloors = {
   'textPrimary': kAaTextFloor,
   'textMuted': kAaTextFloor,
-  'error': kAaTextFloor,
+  'error': kAaErrorFloor,
   'secondary': kAaTextFloor,
   'warning': kAaTextFloor,
   'primary': kAaTextFloor,
