@@ -2811,9 +2811,9 @@ class SdkApiClient {
   /// snapshot for the Flutter tools directory.
   ///
   /// Wire shape: `{"capabilities":[{"id","state","reason","checked_at"}]}`
-  /// where `state` is one of `ready|needs_config|off`. The daemon owns the
-  /// derivation (service presence, config flags, sidecar reachability); this
-  /// client only renders it. An older daemon that predates the endpoint
+  /// where `state` is one of `ready|needs_config|off|unknown`. The daemon owns
+  /// the derivation (service presence, config flags, sidecar reachability);
+  /// this client only renders it. An older daemon that predates the endpoint
   /// answers 404, which the caller treats as "fall back to local probes"
   /// (the [SdkApiException.statusCode] carries the 404).
   Future<List<ToolCapability>> getCapabilities() async {
@@ -3122,10 +3122,10 @@ class SdkApiClient {
 }
 
 /// One row of GET /api/v1/capabilities: the daemon's answer for one GUI tool
-/// id. `state` is the wire vocabulary (`ready|needs_config|off`) — the tools
-/// availability controller maps it onto `ToolAvailability`; `reason` is the
-/// daemon's short machine-ish justification (shown verbatim beside the row's
-/// panel header).
+/// id. `state` is the wire vocabulary (`ready|needs_config|off|unknown`) — the
+/// tools availability controller maps it onto `ToolAvailability`; `reason` is
+/// the daemon's short machine-ish justification (shown verbatim beside the
+/// row's panel header).
 class ToolCapability {
   const ToolCapability({
     required this.id,
@@ -3137,14 +3137,16 @@ class ToolCapability {
   /// Tool id, matching `kToolEntries` entries (`memory`, `calendar`, ...).
   final String id;
 
-  /// `ready` | `needs_config` | `off` (unknown values are ignored client-side).
+  /// `ready` | `needs_config` | `off` | `unknown` (a value from a newer daemon
+  /// is ignored client-side, leaving the row `unknown`).
   final String state;
 
   /// Short machine-ish reason: a config flag, a 503 body, a transport error,
-  /// or `unknown: no capability probe`.
+  /// or an `unknown: ...` explanation.
   final String reason;
 
-  /// When the daemon's probe pass ran (null when the field is absent).
+  /// When the daemon's probe pass ran (null when the field is absent) — the
+  /// pass time, not the request time, so a stale answer is visibly stale.
   final DateTime? checkedAt;
 
   /// Parses one wire row; null when `id`/`state` are missing (a malformed row

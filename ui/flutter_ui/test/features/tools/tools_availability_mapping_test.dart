@@ -1,11 +1,11 @@
 // Unit pins for the daemon-capabilities → tool-row mapping
 // (lib/features/tools/tools_availability.dart).
 //
-// The row UI must be TOTAL over the three wire states and must never guess:
-// an unknown state or an unknown id is ignored (the row stays ready by
-// construction, which is the surface's existing default). RED-proof: map the
-// `off` case to `ready` (or vice versa) in toolAvailabilityForCapabilityState
-// and these tests fail by name.
+// The row UI must be TOTAL over the four wire states and must never guess: an
+// unobserved wire state or an unknown id leaves the row `unknown` (the honest
+// "nobody checked"), never `ready`. RED-proof: map the `off` case to `ready`
+// (or drop a case) in toolAvailabilityForCapabilityState and these tests fail
+// by name.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/tools_dropdown.dart' show kToolEntries;
 import 'package:meept_ui/features/tools/tools_availability.dart';
@@ -16,7 +16,7 @@ ToolCapability _row(String id, String state, {String reason = ''}) =>
 
 void main() {
   group('wire state → row state mapping', () {
-    test('is total over the three served states', () {
+    test('is total over the four served states', () {
       expect(
         toolAvailabilityForCapabilityState('ready'),
         ToolAvailability.ready,
@@ -26,6 +26,10 @@ void main() {
         ToolAvailability.needsConfig,
       );
       expect(toolAvailabilityForCapabilityState('off'), ToolAvailability.off);
+      expect(
+        toolAvailabilityForCapabilityState('unknown'),
+        ToolAvailability.unknown,
+      );
     });
 
     test('maps every distinct state to a distinct row state', () {
@@ -33,12 +37,13 @@ void main() {
         toolAvailabilityForCapabilityState('ready'),
         toolAvailabilityForCapabilityState('needs_config'),
         toolAvailabilityForCapabilityState('off'),
+        toolAvailabilityForCapabilityState('unknown'),
       };
       expect(
         mapped,
-        hasLength(3),
+        hasLength(4),
         reason:
-            'the three wire states must stay distinguishable; a shared value '
+            'the four wire states must stay distinguishable; a shared value '
             'means one state is rendered as another',
       );
     });
@@ -60,14 +65,14 @@ void main() {
         _row('users', 'off', reason: 'multiuser.enabled = false'),
         _row('kanban', 'needs_config', reason: 'kanban sidecar not reachable'),
         _row('memory', 'ready', reason: 'memory service available'),
-        _row('voice', 'ready', reason: 'unknown: no capability probe'),
+        _row('voice', 'unknown', reason: 'unknown: no capability probe'),
       ]);
 
       expect(state.forTool('calendar'), ToolAvailability.needsConfig);
       expect(state.forTool('users'), ToolAvailability.off);
       expect(state.forTool('kanban'), ToolAvailability.needsConfig);
       expect(state.forTool('memory'), ToolAvailability.ready);
-      expect(state.forTool('voice'), ToolAvailability.ready);
+      expect(state.forTool('voice'), ToolAvailability.unknown);
       expect(
         state.noteFor('users'),
         'multiuser.enabled = false',
@@ -90,7 +95,8 @@ void main() {
         _row('not-a-tool', 'off', reason: 'not in the directory'),
       ]);
       expect(state.observed, isEmpty);
-      expect(state.forTool('calendar'), ToolAvailability.ready);
+      // Nothing was observed, so the row cannot claim ready.
+      expect(state.forTool('calendar'), ToolAvailability.unknown);
       expect(state.noteFor('calendar'), isNull);
     });
 
@@ -104,6 +110,21 @@ void main() {
       expect(state.count(ToolAvailability.ready), kToolEntries.length);
       expect(state.count(ToolAvailability.needsConfig), 0);
       expect(state.count(ToolAvailability.off), 0);
+      expect(state.count(ToolAvailability.unknown), 0);
+    });
+
+    test('a tool with no served row is unknown, never ready', () {
+      final state = availabilityFromCapabilities(<ToolCapability>[
+        _row('memory', 'ready'),
+      ]);
+      for (final entry in kToolEntries.where((e) => e.id != 'memory')) {
+        expect(entry.id.isEmpty, isFalse);
+        expect(
+          state.forTool(entry.id),
+          ToolAvailability.unknown,
+          reason: 'a row the daemon did not answer is nobody-checked',
+        );
+      }
     });
 
     test('the fallback source is preserved and distinguishable', () {

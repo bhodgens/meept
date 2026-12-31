@@ -1,17 +1,22 @@
-// Availability for the tools surface: ready / needs config / off.
+// Availability for the tools surface: ready / needs config / off / unknown.
 //
 // The tools hub needs one honest per-tool state, and since 2026-12-30 the
 // DAEMON owns the answer: GET /api/v1/capabilities serves
 // `{capabilities:[{id, state, reason, checked_at}]}` where state is
-// `ready|needs_config|off` and reason is a short machine-ish justification
-// (service presence, a config flag, the sidecar's transport error, or
-// `unknown: no capability probe`). This file maps that wire vocabulary onto
-// the row model the hub renders and does nothing else: it never derives a
-// state from a probe of its own when the daemon answered.
+// `ready|needs_config|off|unknown` and reason is a short machine-ish
+// justification (service presence, a config flag, the sidecar's transport
+// error, `unknown: no capability probe`, `unknown: main config unreadable`).
+// This file maps that wire vocabulary onto the row model the hub renders and
+// does nothing else: it never derives a state from a probe of its own when the
+// daemon answered.
 //
-// FALLBACK (older daemon): a daemon that predates the endpoint answers 404.
-// Only then does this client fall back to the LOCAL probes the hub used
-// before the endpoint existed, and it records that it did so
+// `unknown` is a first-class row state, not a flavour of `ready`: nobody could
+// check, so the surface says so. A tool the state carries no observation for
+// is `unknown` by default — never `ready` by omission ([ToolsAvailabilityState.forTool]).
+//
+// FALLBACK (older daemon): a daemon that predates the endpoint answers 404
+// (or 405). Only then does this client fall back to the LOCAL probes the hub
+// used before the endpoint existed, and it records that it did so
 // ([ToolsAvailabilityState.source] == [AvailabilitySource.localFallback]).
 // Those probes are unchanged:
 //
@@ -22,10 +27,15 @@
 //             `KanbanConnectionException` is the "sidecar not running" signal.
 //   users     `multiuser.enabled` off the same document.
 //
-// Everything else has no local signal, so in fallback mode it stays `ready`
-// by construction — exactly as before. Any OTHER failure (transport, 500,
-// malformed body) is not a state either: the rows keep the ready-by-default
-// shape and nothing is invented.
+// A tool with no local signal stays `unknown` in fallback mode (with the
+// reason saying no local probe exists), because "ready by construction" is
+// exactly the guess this file exists to stop making.
+//
+// ENDPOINT FAILURE (not absent): a 5xx, a transport error or a malformed body
+// is NOT an older daemon. The client keeps the LAST KNOWN states (and records
+// why they may be stale, [ToolsAvailabilityState.failure]); if there are none
+// — the first load failed — every tool becomes `unknown` with that reason.
+// It never resets the surface to `ready`.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/json5_ish.dart' show decodeJson5Object;
@@ -35,20 +45,24 @@ import '../home/tools_dropdown.dart' show kToolEntries;
 import '../kanban/kanban_errors.dart' show KanbanConnectionException;
 import '../kanban/kanban_provider.dart' show kanbanServiceProvider;
 
-/// The three availability states a tool row can carry.
+/// The four availability states a tool row can carry.
 ///
-/// The words are the surface's vocabulary (`ready` / `needs config` / `off`);
-/// each maps to one of the kit's four [SurfaceTone]s in the hub, so state is
-/// never carried by colour alone.
+/// The words are the surface's vocabulary (`ready` / `needs config` / `off` /
+/// `unknown`); each maps to one of the kit's four [SurfaceTone]s in the hub, so
+/// state is never carried by colour alone.
 enum ToolAvailability {
-  /// The tool's dependencies answered (or there is nothing to ask).
+  /// The tool's dependencies answered (a real check said so).
   ready('ready'),
 
   /// A real signal says the tool's service is switched off in configuration.
   needsConfig('needs config'),
 
   /// A real config flag says the feature is disabled for this daemon.
-  off('off');
+  off('off'),
+
+  /// Nobody could check: no probe exists, the config was unreadable, or the
+  /// endpoint failed before any state was known. The reason says which.
+  unknown('unknown');
 
   const ToolAvailability(this.label);
 
@@ -67,14 +81,19 @@ enum AvailabilitySource {
 
   /// The endpoint is absent (older daemon); the local probes ran instead.
   localFallback,
+
+  /// The endpoint is present but failed (5xx / transport / malformed body).
+  /// The rows are the last known states, or `unknown` when nothing was ever
+  /// known — never a reset to `ready`.
+  endpointFailed,
 }
 
 /// Maps one served capability state onto the row model.
 ///
-/// Total over the three wire states; an unknown state returns null so a new
-/// daemon state never gets guessed at by an older client. Switching `off`
-/// (or any case) to the wrong enum is caught by
-/// test/features/tools/tools_availability_mapping_test.dart.
+/// Total over the four wire states; an unknown state returns null so a new
+/// daemon state never gets guessed at by an older client (the row then stays
+/// [ToolAvailability.unknown], which is honest). Switching a case to the wrong
+/// enum is caught by test/features/tools/tools_availability_mapping_test.dart.
 ToolAvailability? toolAvailabilityForCapabilityState(String state) {
   switch (state) {
     case 'ready':
@@ -83,36 +102,64 @@ ToolAvailability? toolAvailabilityForCapabilityState(String state) {
       return ToolAvailability.needsConfig;
     case 'off':
       return ToolAvailability.off;
+    case 'unknown':
+      return ToolAvailability.unknown;
   }
   return null;
 }
 
 /// Availability per tool id, plus the reason for every observed state.
 ///
-/// [observed] holds the states the daemon served; a directory id the daemon
-/// did not mention is [ToolAvailability.ready] by construction ([forTool]),
-/// so nothing can be fabricated by omission.
+/// [observed] holds the states that were actually observed. A directory id the
+/// state carries no observation for is [ToolAvailability.unknown]
+/// ([forTool]) — the surface never claims `ready` by omission.
 class ToolsAvailabilityState {
   const ToolsAvailabilityState({
     this.observed = const <String, ToolAvailability>{},
     this.notes = const <String, String>{},
     this.probing = false,
     this.source = AvailabilitySource.daemonCapabilities,
+    this.failure,
   });
+
+  /// Every directory tool `unknown`, each with the same reason. The honest
+  /// answer when nothing could be checked at all.
+  factory ToolsAvailabilityState.allUnknown(
+    String reason, {
+    AvailabilitySource source = AvailabilitySource.endpointFailed,
+  }) {
+    return ToolsAvailabilityState(
+      observed: <String, ToolAvailability>{
+        for (final entry in kToolEntries) entry.id: ToolAvailability.unknown,
+      },
+      notes: <String, String>{
+        for (final entry in kToolEntries) entry.id: reason,
+      },
+      source: source,
+      failure: reason,
+    );
+  }
 
   final Map<String, ToolAvailability> observed;
 
   /// Why, in the daemon's own words (a config flag name, a 503 body, the
-  /// sidecar's transport error, or `unknown: no capability probe`).
+  /// sidecar's transport error, or an `unknown: ...` explanation).
   final Map<String, String> notes;
 
   /// True while a probe pass is in flight.
   final bool probing;
 
-  /// Which answer this state is (daemon capabilities vs local fallback).
+  /// Which answer this state is (daemon capabilities vs local fallback vs a
+  /// failed endpoint serving last-known rows).
   final AvailabilitySource source;
 
-  ToolAvailability forTool(String id) => observed[id] ?? ToolAvailability.ready;
+  /// Why the last capabilities request failed, when it did. Non-null means the
+  /// rows are last-known (or unknown) and may be stale — the surface shows
+  /// this instead of pretending the answer is current.
+  final String? failure;
+
+  ToolAvailability forTool(String id) =>
+      observed[id] ?? ToolAvailability.unknown;
 
   String? noteFor(String id) => notes[id];
 
@@ -125,20 +172,24 @@ class ToolsAvailabilityState {
     Map<String, String>? notes,
     bool? probing,
     AvailabilitySource? source,
+    String? failure,
+    bool clearFailure = false,
   }) {
     return ToolsAvailabilityState(
       observed: observed ?? this.observed,
       notes: notes ?? this.notes,
       probing: probing ?? this.probing,
       source: source ?? this.source,
+      failure: clearFailure ? null : (failure ?? this.failure),
     );
   }
 }
 
 /// Folds the daemon's capability rows into the row model.
 ///
-/// A row with an unknown state, or with an id that is not a directory tool, is
-/// ignored (never guessed). A non-empty reason becomes the tool's note.
+/// A row with an unknown wire state, or with an id that is not a directory
+/// tool, is ignored (never guessed — the row stays `unknown`). A non-empty
+/// reason becomes the tool's note.
 ToolsAvailabilityState availabilityFromCapabilities(List<ToolCapability> rows) {
   final known = <String>{for (final entry in kToolEntries) entry.id};
   final observed = <String, ToolAvailability>{};
@@ -153,11 +204,12 @@ ToolsAvailabilityState availabilityFromCapabilities(List<ToolCapability> rows) {
   return ToolsAvailabilityState(observed: observed, notes: notes);
 }
 
-/// Reads [ToolsAvailabilityState] from the daemon's capabilities endpoint,
-/// falling back to the local probes only when the endpoint is absent.
+/// Reads [ToolsAvailabilityState] from the daemon's capabilities endpoint.
 ///
-/// One pass per call; the hub triggers a pass when it mounts and when the
-/// operator refreshes.
+/// 404/405 means the endpoint is absent (older daemon) and the local probes
+/// run. Any other failure keeps the last known states, or reports `unknown`
+/// with the reason when nothing was known yet. One pass per call; the hub
+/// triggers a pass when it mounts and when the operator refreshes.
 class ToolsAvailabilityController
     extends StateNotifier<ToolsAvailabilityState> {
   ToolsAvailabilityController(this._ref)
@@ -165,8 +217,7 @@ class ToolsAvailabilityController
 
   final Ref _ref;
 
-  /// Ask the daemon. Never throws: a failure we cannot classify leaves the
-  /// default (every row ready) and records nothing.
+  /// Ask the daemon. Never throws.
   Future<void> probe() async {
     if (state.probing) return;
     state = state.copyWith(probing: true);
@@ -174,7 +225,9 @@ class ToolsAvailabilityController
     try {
       final rows = await _ref.read(sdkClientProvider).getCapabilities();
       if (!mounted) return;
-      state = availabilityFromCapabilities(rows).copyWith(probing: false);
+      state = availabilityFromCapabilities(
+        rows,
+      ).copyWith(probing: false, clearFailure: true);
       return;
     } on SdkApiException catch (e) {
       if (!mounted) return;
@@ -189,16 +242,39 @@ class ToolsAvailabilityController
         );
         return;
       }
-      state = const ToolsAvailabilityState();
-    } catch (_) {
+      // The endpoint exists and failed. NOT an older daemon: never fall back
+      // (local probes would answer a different question) and never reset to
+      // ready.
+      state = _endpointFailed(
+        'capabilities endpoint failed: ${e.statusCode > 0 ? 'HTTP ${e.statusCode}' : e.message}',
+      );
+      return;
+    } catch (e) {
       if (!mounted) return;
-      state = const ToolsAvailabilityState();
+      state = _endpointFailed('capabilities endpoint unreachable: $e');
     }
   }
 
+  /// The state to render when the capabilities request failed.
+  ///
+  /// Last known states are kept (a stale row is still better than a confident
+  /// lie) and [ToolsAvailabilityState.failure] carries why. With nothing ever
+  /// observed — the first load failed — every tool is `unknown` with that
+  /// reason.
+  ToolsAvailabilityState _endpointFailed(String reason) {
+    if (state.observed.isEmpty) {
+      return ToolsAvailabilityState.allUnknown(reason);
+    }
+    return state.copyWith(
+      probing: false,
+      source: AvailabilitySource.endpointFailed,
+      failure: reason,
+    );
+  }
+
   /// The pre-endpoint derivation, kept ONLY as the older-daemon fallback.
-  /// Same three signals as before, same honest limits: a probe that fails
-  /// for a reason we cannot name leaves the tool at its default (`ready`).
+  /// Same three signals as before, same honest limits: a probe that fails for
+  /// a reason we cannot name leaves the tool `unknown`, never `ready`.
   Future<ToolsAvailabilityState> _probeLocal() async {
     final observed = <String, ToolAvailability>{};
     final notes = <String, String>{};
@@ -209,7 +285,15 @@ class ToolsAvailabilityController
         source: AvailabilitySource.localFallback,
       );
     }
-    if (config != null) {
+    if (config == null) {
+      // The document could not be read or parsed. Neither config-derived tool
+      // has a signal, and dialling the sidecar blind would be a guess too, so
+      // both are `unknown` with the reason — never `ready`.
+      for (final id in const ['users', 'kanban']) {
+        observed[id] = ToolAvailability.unknown;
+        notes[id] = 'unknown: main config unreadable';
+      }
+    } else {
       _readUsersFlag(config, observed, notes);
       _readKanbanFlags(config, observed, notes);
     }
@@ -229,6 +313,16 @@ class ToolsAvailabilityController
     if (!mounted) {
       return const ToolsAvailabilityState(
         source: AvailabilitySource.localFallback,
+      );
+    }
+
+    // Everything the local probes have no signal for is `unknown` — the same
+    // answer the daemon gives for tools it cannot probe.
+    for (final entry in kToolEntries) {
+      observed.putIfAbsent(entry.id, () => ToolAvailability.unknown);
+      notes.putIfAbsent(
+        entry.id,
+        () => 'unknown: no local probe on this daemon',
       );
     }
 
@@ -288,7 +382,8 @@ class ToolsAvailabilityController
 
   /// Transport failure to the loopback sidecar is the "sidecar not running"
   /// signal; every other failure (disabled RPC, bad token, unparsable body)
-  /// is not a configuration state we can honestly name.
+  /// is not a configuration state we can honestly name, so the row is
+  /// `unknown` with the failure named.
   Future<void> _probeKanbanSidecar(
     Map<String, ToolAvailability> observed,
     Map<String, String> notes,
@@ -299,13 +394,15 @@ class ToolsAvailabilityController
     } on KanbanConnectionException catch (e) {
       observed['kanban'] = ToolAvailability.needsConfig;
       notes['kanban'] = 'kanban sidecar not reachable: ${e.message}';
-    } catch (_) {
-      // Not a state we can name — leave the tool at ready.
+    } catch (e) {
+      observed['kanban'] = ToolAvailability.unknown;
+      notes['kanban'] = 'unknown: kanban sidecar probe failed ($e)';
     }
   }
 
   /// The calendar's permanent 503 is the one wire signal for a switched-off
-  /// calendar service; a 500 or a transport failure is NOT a config state.
+  /// calendar service; a 500 or a transport failure is NOT a config state, so
+  /// the row is `unknown` with the failure named.
   Future<void> _probeCalendar(
     Map<String, ToolAvailability> observed,
     Map<String, String> notes,
@@ -314,11 +411,18 @@ class ToolsAvailabilityController
       await _ref.read(sdkClientProvider).getCalendarTodayRaw();
       observed['calendar'] = ToolAvailability.ready;
     } on SdkApiException catch (e) {
-      if (!e.isServiceUnavailable) return;
+      if (!e.isServiceUnavailable) {
+        observed['calendar'] = ToolAvailability.unknown;
+        notes['calendar'] =
+            'unknown: calendar probe failed (HTTP ${e.statusCode}); a non-503 '
+            'is not a config signal';
+        return;
+      }
       observed['calendar'] = ToolAvailability.needsConfig;
       notes['calendar'] = e.serverMessage ?? 'calendar service not available';
-    } catch (_) {
-      // Not a state we can name — leave the tool at ready.
+    } catch (e) {
+      observed['calendar'] = ToolAvailability.unknown;
+      notes['calendar'] = 'unknown: calendar probe failed ($e)';
     }
   }
 }

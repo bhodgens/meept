@@ -109,7 +109,8 @@ class ToolUnavailablePanel extends StatelessWidget {
 }
 
 /// The tone a tool's availability paints with. State is always carried by the
-/// WORD beside the dot too (design principle 4).
+/// WORD beside the dot too (design principle 4), so `unknown` may share the
+/// muted tone with `off` without either being ambiguous.
 SurfaceTone surfaceToneForAvailability(ToolAvailability availability) {
   switch (availability) {
     case ToolAvailability.ready:
@@ -117,6 +118,10 @@ SurfaceTone surfaceToneForAvailability(ToolAvailability availability) {
     case ToolAvailability.needsConfig:
       return SurfaceTone.warn;
     case ToolAvailability.off:
+      return SurfaceTone.neutral;
+    case ToolAvailability.unknown:
+      // Muted, not green and not warning-red: nobody checked, so the surface
+      // must not claim health OR a config problem.
       return SurfaceTone.neutral;
   }
 }
@@ -138,7 +143,7 @@ SurfaceTone surfaceToneForAvailability(ToolAvailability availability) {
 ///
 /// Availability is derived in [tools_availability.dart] from the daemon's
 /// `/api/v1/capabilities` answer (with the older-daemon local probes kept as
-/// a fallback); a tool the daemon reports no probe for reads `ready` with the
+/// a fallback); a tool the daemon reports no probe for reads `unknown` with the
 /// daemon's `unknown: no capability probe` reason.
 class ToolsHub extends ConsumerStatefulWidget {
   /// Tool shown when the hub opens; defaults to the first directory entry.
@@ -319,6 +324,16 @@ class _ToolsHubState extends ConsumerState<ToolsHub> {
           tone: SurfaceTone.warn,
         ),
         SurfacePill('off', '${availability.count(ToolAvailability.off)}'),
+        // `unknown` is shown, not hidden: a tool nobody could check is one
+        // the operator must not read as ready.
+        SurfacePill(
+          'unknown',
+          '${availability.count(ToolAvailability.unknown)}',
+        ),
+        // The capabilities endpoint failed: the rows above are last-known (or
+        // unknown), so say so rather than implying they are current.
+        if (availability.failure != null)
+          const SurfacePill('stale', 'endpoint failed', tone: SurfaceTone.warn),
       ],
     );
   }

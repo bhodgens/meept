@@ -338,13 +338,15 @@ void main() {
 
       await waitForOutcome(
         tester,
-        () => presentKey('tool-row-state-calendar'),
-        describe: 'the tool rows',
+        () =>
+            presentKey('tool-row-state-calendar') &&
+            rowState(tester, 'calendar') == 'ready',
+        describe: 'the tool rows after the daemon answered',
       );
 
       // Topbar: eyebrow, title, honest counts (nothing is wrong in this
-      // daemon, so every tool is ready). 10, not 13: the 2026-12-30
-      // duplicate-surface retirement removed branches, changes and
+      // daemon, so every tool the daemon answered is ready). 10, not 13: the
+      // 2026-12-30 duplicate-surface retirement removed branches, changes and
       // memory-review from the directory (their surfaces are the sessions
       // drawer's branches/changes tabs and the overwatch attention queue).
       expect(
@@ -673,11 +675,14 @@ void main() {
         describe: 'the fallback availability signals',
       );
 
-      // Same three states the surface showed before the endpoint existed:
-      // 7 ready / 2 needs config / 1 off.
-      expect(pillValue(tester, 'ready'), '7');
+      // The three probed states are the same ones the surface showed before
+      // the endpoint existed — but the OTHER seven tools have no local signal,
+      // and a tool nobody checked reads `unknown`, never `ready` by
+      // construction.
+      expect(pillValue(tester, 'ready'), '0');
       expect(pillValue(tester, 'needs-config'), '2');
       expect(pillValue(tester, 'off'), '1');
+      expect(pillValue(tester, 'unknown'), '7');
 
       // The endpoint was attempted first, and the fallback really ran.
       expect(stub.requestCount('GET /api/v1/capabilities'), 1);
@@ -694,7 +699,12 @@ void main() {
 
       // No error surface: the rows rendered from the fallback answer.
       expect(presentKey('tools-rows'), isTrue);
-      expect(rowState(tester, 'memory'), 'ready');
+      expect(
+        rowState(tester, 'memory'),
+        'unknown',
+        reason:
+            'the fallback has no signal for memory, so it cannot claim ready',
+      );
     });
 
     testWidgets('fallback: a config flag alone decides a tool without dialing '
@@ -726,7 +736,7 @@ void main() {
     });
 
     testWidgets('fallback: a 500 is a failure, not a configuration state — '
-        'the calendar row stays ready', (tester) async {
+        'the calendar row is unknown, not ready', (tester) async {
       stub.capabilitiesBody = null;
       stub.calendarStatus = 500;
       stub.calendarError = 'calendar backend crashed: ical feed unreadable';
@@ -737,44 +747,67 @@ void main() {
         () => presentKey('tool-row-state-calendar'),
         describe: 'the tool rows',
       );
-      // Give the probe a further window to (wrongly) update the row.
+      // Wait for the fallback pass to PUBLISH (users is config-driven, so it
+      // is set by the same pass that sets calendar): a request that merely
+      // started is not an answer.
       await waitForOutcome(
         tester,
-        () => stub.requestCount('GET /api/v1/calendar/today') > 0,
-        describe: 'the calendar probe',
+        () => rowState(tester, 'users') == 'ready',
+        describe: 'the published fallback state',
       );
+      expect(stub.requestCount('GET /api/v1/calendar/today'), greaterThan(0));
       await tester.pump();
 
       expect(
         rowState(tester, 'calendar'),
-        'ready',
-        reason: 'a 500 is not a config signal — inventing one would lie',
+        'unknown',
+        reason: 'a 500 is not a config signal, and it is not health either',
       );
-      expect(pillValue(tester, 'ready'), '10');
       expect(pillValue(tester, 'needs-config'), '0');
+      expect(pillValue(tester, 'off'), '0');
+      expect(
+        pillValue(tester, 'unknown'),
+        '8',
+        reason: 'calendar plus the seven OTHER tools with no local signal',
+      );
     });
 
-    testWidgets('fallback: an unreadable config is not a state either', (
-      tester,
-    ) async {
+    testWidgets('fallback: an unreadable config is unknown for the tools that '
+        'depend on it, never ready', (tester) async {
       stub.capabilitiesBody = null;
       // Not valid JSON5: the fallback reads nothing and must not guess.
       stub.mainConfig = 'this is not a config document';
       stub.calendarStatus = 200;
 
-      await pumpTools(tester, stub: stub, child: const ToolsHub());
+      // Select `users` so the panel note under assertion is that row's.
+      await pumpTools(
+        tester,
+        stub: stub,
+        child: const ToolsHub(initialToolId: 'users'),
+      );
       await waitForOutcome(
         tester,
-        () => stub.requestCount('GET /api/v1/config/main') > 0,
-        describe: 'the config probe',
+        () => rowState(tester, 'calendar') == 'ready',
+        describe: 'the fallback state published',
       );
       await tester.pump();
 
-      expect(pillValue(tester, 'ready'), '10');
+      // users and kanban depend on the document: nobody could read it, so
+      // neither can claim a state. The users panel's own default is OFF, so a
+      // `ready` here contradicted it — that was the bug.
+      expect(rowState(tester, 'users'), 'unknown');
+      expect(rowState(tester, 'kanban'), 'unknown');
+      expect(pillValue(tester, 'ready'), '1'); // calendar answered 200
       expect(pillValue(tester, 'needs-config'), '0');
       expect(pillValue(tester, 'off'), '0');
-      expect(rowState(tester, 'users'), 'ready');
-      expect(rowState(tester, 'kanban'), 'ready');
+      expect(pillValue(tester, 'unknown'), '9');
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('tools-hub-state-note')))
+            .data,
+        contains('main config unreadable'),
+        reason: 'the reason is rendered, not just the word',
+      );
     });
 
     testWidgets('the daemon answer is asked again on refresh, never derived', (
