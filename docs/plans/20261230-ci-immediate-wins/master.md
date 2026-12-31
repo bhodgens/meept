@@ -540,17 +540,17 @@ defect.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-utf8-audit-selftest | PENDING | 0 | |
-| 00T-shard-partition-selftest | PENDING | 0 | |
-| 00T-workflow-contract-selftest | PENDING | 0 | |
-| 01-fmt-internal-agent | PENDING | 0 | |
-| 02-fmt-e2e-suites | PENDING | 0 | |
-| 03-utf8-audit-rule | PENDING | 0 | |
-| 04-shard-partition-helper | PENDING | 0 | |
-| 05-makefile-shard-targets | PENDING | 0 | |
-| 06-ci-e2e-shards | PENDING | 0 | |
-| 07-ci-test-race-shards | PENDING | 0 | |
-| 08-code-quality-hygiene | PENDING | 0 | |
+| 00T-utf8-audit-selftest | COMPLETE | 1 | Phase 0 gate accepted; RED U1/U3 confirmed 2026-12-30; commit 8ddcc6b80 |
+| 00T-shard-partition-selftest | COMPLETE | 1 | Phase 0 gate accepted; RED S1-S6 confirmed 2026-12-30; commit 8ddcc6b80 |
+| 00T-workflow-contract-selftest | COMPLETE | 1 | Phase 0 gate accepted; RED S7-S12 confirmed 2026-12-30; commit 8ddcc6b80 |
+| 01-fmt-internal-agent | COMPLETE | 1 | gofmt only, 2 files; commit 9d4f9a5b2 |
+| 02-fmt-e2e-suites | COMPLETE | 1 | gofmt only, 3 files; commit 3e2ec3a36 |
+| 03-utf8-audit-rule | COMPLETE | 1 | evidence-gated range rule; U1-U5 PASS; commit 80b90043d |
+| 04-shard-partition-helper | COMPLETE | 1 | ci-shard.py + weights; S1-S6 PASS; commit 4e9935d28 |
+| 05-makefile-shard-targets | COMPLETE | 1 | additions-only Makefile (+31); S1-S6 PASS; smoke go-test-shard 1m23s; commit 8525545be |
+| 06-ci-e2e-shards | COMPLETE | 1 | e2e-fast 6-shard matrix + ci-shard-selftest job + ci-success 10 needs; S8/S10 PASS; commit 28d6382ae |
+| 07-ci-test-race-shards | COMPLETE | 1 | go-test 4-shard + go-test-race 3-shard matrices; S9 PASS; commit 7f6303288 |
+| 08-code-quality-hygiene | COMPLETE | 1 | concurrency cancel + 3 duplicate jobs removed; S12 PASS; commit 3f19d45f4 |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
@@ -614,16 +614,16 @@ in-session). The scripts themselves are the wired gate: the ci.yml job
 
 | # | Feature (from plan) | Source (leaf/spec) | Unit/gate assertions | E2E | Status |
 |---|---------------------|-------------------|----------------------|-----|--------|
-| F1 | Tree gofmt-clean (5 files) | 01, 02 | existing `make fmt-check` (ci.yml go-static-analysis) + S7(a) | CI run go-static-analysis | PENDING |
-| F2 | UTF-8 audit exits 0 without weakening detection | 03, Rulings R2 | U1-U5 (`utf8-audit-selftest.sh`) + S7(b) | ci.yml python-audits | PENDING |
-| F3 | `ci-shard.py select` CLI + exit codes | 04, C1 | S1 (fixture determinism/disjoint/cover), S2 (arg validation, exit 2/4), S5 | n/a (pure CLI) | PENDING |
-| F4 | Weights file schema + non-staleness | 04, C2 | S4 (schema), S3 (weights keys exist in real universes), S1 (balance with fixture weights) | n/a | PENDING |
-| F5 | Real-tree partition cover/disjoint/determinism per tier (6/4/3) | 04, C1 | S3 (e2e/unit/race universes), S6 (select == partition) | n/a | PENDING |
-| F6 | Makefile shard targets (dry-run + keep unsharded) | 05, C3 | S11 (`make -n` x3, `RACE_PACKAGE_PATTERNS` cluster/bus, `^e2e-fast:` recipe grep) | leaf 05 optional smoke | PENDING |
-| F7 | ci.yml e2e matrix 6 + selftest job + ci-success | 06, C4 | S7, S8, S10 | PR run: e2e shard wall | PENDING |
-| F8 | ci.yml go-test 4 + go-test-race 3 matrices | 07, C4 | S9, S11 | PR run: shard walls | PENDING |
-| F9 | code-quality.yml concurrency + 3 jobs removed | 08, C6 | S12 | YAML parse | PENDING |
-| F10 | Race coverage of cluster/bus preserved | 05 (`RACE_PACKAGE_PATTERNS`), 08, Rulings R3 | S11 (cluster/bus patterns present), S12 (removed job ids absent) | PR run go-test-race shard | PENDING |
+| F1 | Tree gofmt-clean (5 files) | 01, 02 | existing `make fmt-check` (ci.yml go-static-analysis) + S7(a) | CI run go-static-analysis | VALIDATED |
+| F2 | UTF-8 audit exits 0 without weakening detection | 03, Rulings R2 | U1-U5 (`utf8-audit-selftest.sh`) + S7(b) | ci.yml python-audits | VALIDATED |
+| F3 | `ci-shard.py select` CLI + exit codes | 04, C1 | S1 (fixture determinism/disjoint/cover), S2 (arg validation, exit 2/4), S5 | n/a (pure CLI) | VALIDATED |
+| F4 | Weights file schema + non-staleness | 04, C2 | S4 (schema), S3 (weights keys exist in real universes), S1 (balance with fixture weights) | n/a | VALIDATED |
+| F5 | Real-tree partition cover/disjoint/determinism per tier (6/4/3) | 04, C1 | S3 (e2e/unit/race universes), S6 (select == partition) | n/a | VALIDATED |
+| F6 | Makefile shard targets (dry-run + keep unsharded) | 05, C3 | S11 (`make -n` x3, `RACE_PACKAGE_PATTERNS` cluster/bus, `^e2e-fast:` recipe grep) | leaf 05 optional smoke | VALIDATED |
+| F7 | ci.yml e2e matrix 6 + selftest job + ci-success | 06, C4 | S7, S8, S10 | PR run: e2e shard wall | VALIDATED |
+| F8 | ci.yml go-test 4 + go-test-race 3 matrices | 07, C4 | S9, S11 | PR run: shard walls | VALIDATED |
+| F9 | code-quality.yml concurrency + 3 jobs removed | 08, C6 | S12 | YAML parse | VALIDATED |
+| F10 | Race coverage of cluster/bus preserved | 05 (`RACE_PACKAGE_PATTERNS`), 08, Rulings R3 | S11 (cluster/bus patterns present), S12 (removed job ids absent) | PR run go-test-race shard | VALIDATED |
 
 Statuses: PENDING | DELTA (mismatch, resolution in progress) | VALIDATED
 
