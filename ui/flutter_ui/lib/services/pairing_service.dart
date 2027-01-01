@@ -4,8 +4,14 @@
 // per-install dev key and hands it to StorageService.
 //
 // Security notes:
-//   - The pairing endpoints are loopback-restricted daemon-side; we simply
-//     POST to the same https endpoint the app already dials.
+//   - Loopback pairing keeps the desktop policy: the daemon cert must match
+//     the on-disk fingerprint before the code is sent.
+//   - Remote pairing (C3): the exchange is the trust bootstrap. The native
+//     client captures the presented cert's sha256(DER) from the TLS handshake,
+//     cross-checks it against the response's `cert_sha256` when the daemon
+//     reports one, and the key + endpoint are only committed after the user
+//     confirms that fingerprint in the pairing gate (see
+//     [commitPairing] / [confirmFingerprint]).
 //   - The code is single use: a failed retry means the code was consumed or
 //     expired — the user needs a fresh code from the daemon console.
 //   - desktop (kIsWeb false) auto-pairing reads the local dev key file via
@@ -13,6 +19,9 @@
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 
 import '../core/constants.dart';
+import 'daemon_cert_pinner.dart'
+    if (dart.library.js_interop) 'daemon_cert_pinner_stub.dart'
+    if (dart.library.html) 'daemon_cert_pinner_stub.dart';
 import 'pairing_http_native.dart'
     if (dart.library.js_interop) 'pairing_http_web.dart'
     if (dart.library.html) 'pairing_http_web.dart';
@@ -20,13 +29,21 @@ import 'storage_service.dart';
 
 /// Result of one pairing attempt.
 class PairingResult {
-  /// True when the exchange succeeded and the key was persisted.
+  /// True when the exchange succeeded and the returned key + endpoint are
+  /// ready to be committed ([PairingService.commitPairing] for loopback, or
+  /// [PairingService.confirmFingerprint] once the user confirms the observed
+  /// remote cert fingerprint).
   final bool success;
 
   /// Human-facing (lowercase) failure reason for the pairing screen.
   final String? error;
 
-  const PairingResult({required this.success, this.error});
+  /// SHA-256 (lowercase hex) of the TLS certificate DER the daemon presented
+  /// during this exchange, as observed on the client. Null when the exchange
+  /// failed or when the platform cannot observe TLS (web).
+  final String? certSha256;
+
+  const PairingResult({required this.success, this.error, this.certSha256});
 }
 
 class PairingService {
@@ -39,6 +56,16 @@ class PairingService {
 
   PairingService({required this.storage, this.host, this.port});
 
+  /// The exchanged (not yet persisted) api key and endpoint for a successful
+  /// exchange awaiting the trust commit.
+  String? _pendingApiKey;
+  String? _pendingHost;
+  int? _pendingPort;
+
+  /// Whether an exchange succeeded and is awaiting [commitPairing] or
+  /// [confirmFingerprint]. Nothing has been written to storage yet.
+  bool get hasPendingPairing => _pendingApiKey != null;
+
   /// Whether this client needs pairing: no key in storage AND no embedded
   /// dart-define key (the legacy dev-workflow path).
   static bool needsPairing(StorageService storage) {
@@ -47,7 +74,11 @@ class PairingService {
     return AppConstants.defaultApiKey.isEmpty;
   }
 
-  /// Exchange [code] for the dev key and persist it.
+  /// Exchange [code] for the dev key.
+  ///
+  /// Does NOT persist the key on success: the caller commits it with
+  /// [commitPairing] (loopback, already trusted via the on-disk pin) or
+  /// [confirmFingerprint] (remote, after the user confirmed [certSha256]).
   ///
   /// Returns a [PairingResult]; on failure [PairingResult.error] names the
   /// reason in lowercase for the pairing screen.
@@ -60,11 +91,14 @@ class PairingService {
       );
     }
 
-    final h = host ?? storage.getApiHost() ?? AppConstants.defaultApiHost;
+    final h = (host ?? storage.getApiHost() ?? AppConstants.defaultApiHost)
+        .trim();
     final p = port ?? storage.getApiPort() ?? AppConstants.defaultApiPort;
+    _clearPending();
     final uri = Uri.parse('https://$h:$p/api/v1/pair/exchange');
 
-    final body = await postJsonPairing(uri, {'code': trimmed});
+    final resp = await postJsonPairingWithCert(uri, {'code': trimmed});
+    final body = resp.body;
     if (body == null) {
       return const PairingResult(
         success: false,
@@ -88,9 +122,84 @@ class PairingService {
       );
     }
 
-    await storage.setApiKey(apiKey);
+    final observed = resp.certSha256?.trim().toLowerCase();
+    final reported = (body['cert_sha256'] as String?)?.trim().toLowerCase();
+    if (reported != null && reported.isNotEmpty) {
+      // The daemon reported its cert fingerprint: it MUST agree with the TLS
+      // certificate this client actually saw, or something is impersonating
+      // the daemon.
+      if (observed == null || reported != observed) {
+        debugPrint('[pairing] cert_sha256 mismatch - refusing to pair');
+        return const PairingResult(
+          success: false,
+          error:
+              'daemon certificate fingerprint mismatch - refusing to pair, '
+              'check you are on the right network',
+        );
+      }
+    }
+
+    final loopback = AppConstants.isLoopbackHost(h);
+    if (!loopback && observed == null) {
+      // Remote hosts are only trusted by pinned fingerprint. Without an
+      // observed TLS fingerprint there is nothing to confirm, so fail closed.
+      return const PairingResult(
+        success: false,
+        error:
+            'could not read the daemon certificate fingerprint - remote '
+            'pairing needs a direct tls connection to the daemon',
+      );
+    }
+
+    _pendingApiKey = apiKey;
+    _pendingHost = h;
+    _pendingPort = p;
+    debugPrint(
+      '[pairing] exchange ok (host=$h, fingerprint=${observed != null})',
+    );
+    return PairingResult(success: true, certSha256: observed);
+  }
+
+  /// Commit the exchanged key and endpoint to storage.
+  ///
+  /// Used for loopback pairing, where the daemon cert was already verified
+  /// against the on-disk fingerprint during the exchange. No paired
+  /// fingerprint is stored (the disk pin stays the loopback trust anchor).
+  Future<void> commitPairing() async {
+    final key = _pendingApiKey;
+    if (key == null) return;
+    final h = _pendingHost;
+    final p = _pendingPort;
+    await storage.setApiKey(key);
+    if (h != null) await storage.setApiHost(h);
+    if (p != null) await storage.setApiPort(p);
+    _clearPending();
     debugPrint('[pairing] key obtained and stored');
-    return const PairingResult(success: true);
+  }
+
+  /// Store the user-confirmed [certSha256] as the trust anchor for the paired
+  /// host, then commit the exchanged key and endpoint.
+  ///
+  /// Called only after the pairing gate showed the observed fingerprint to
+  /// the user and the user confirmed it. On iOS/macOS the fingerprint lands
+  /// in the platform keychain (flutter_secure_storage via [DaemonCertPinner]).
+  Future<void> confirmFingerprint(String certSha256) async {
+    final h = _pendingHost;
+    if (h == null) return;
+    await DaemonCertPinner.setPairedFingerprint(h, certSha256);
+    await commitPairing();
+  }
+
+  /// Drop a pending exchange without storing anything (user declined the
+  /// fingerprint, or the gate was dismissed).
+  Future<void> discardPendingPairing() async {
+    _clearPending();
+  }
+
+  void _clearPending() {
+    _pendingApiKey = null;
+    _pendingHost = null;
+    _pendingPort = null;
   }
 
   /// Auto-pair on desktop by reading the daemon's local dev key file

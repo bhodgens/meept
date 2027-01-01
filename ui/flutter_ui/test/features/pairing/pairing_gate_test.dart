@@ -224,6 +224,7 @@ void main() {
   Future<void> pumpGate(
     WidgetTester tester, {
     required VoidCallback onPaired,
+    bool Function(String host)? confirmRequired,
   }) async {
     // The whole pump window runs inside tester.runAsync (e2e-tier
     // discipline, gui_chat_branch_chip_test.dart): the gate's post-frame
@@ -233,7 +234,12 @@ void main() {
     await tester.runAsync(() async {
       await tester.pumpWidget(
         ProviderScope(
-          child: MaterialApp(home: PairingGate(onPaired: onPaired)),
+          child: MaterialApp(
+            home: PairingGate(
+              onPaired: onPaired,
+              confirmRequired: confirmRequired,
+            ),
+          ),
         ),
       );
       // Wait for the gate's own idle posture to be rendered (the code form)
@@ -677,6 +683,299 @@ void main() {
         final prefs = await SharedPreferences.getInstance();
         expect(prefs.getString(AppConstants.apiKeyPref), isNull);
         expect(StorageService.instance.getApiKey(), isNull);
+      }),
+    );
+  });
+
+  group('PairingGate runtime host/port fields (C3)', () {
+    testWidgets(
+      'host and port fields render prefilled from storage and the entered '
+      'endpoint is persisted on a loopback pair (unchanged desktop flow: no '
+      'confirm row)',
+      (tester) => runWithoutDevKey(() async {
+        final daemon =
+            await tester.runAsync(PairingStubDaemon.start) ??
+            (await PairingStubDaemon.start());
+        addTearDown(daemon.dispose);
+        daemon
+          ..exchangeStatus = 200
+          ..exchangeBody = <String, dynamic>{'api_key': _secretKey};
+
+        await tester.runAsync(() async {
+          await StorageService.instance.setApiHost('127.0.0.1');
+          await StorageService.instance.setApiPort(daemon.port);
+        });
+        addTearDown(() async {
+          await StorageService.instance.setApiHost('localhost');
+          await StorageService.instance.setApiPort(8081);
+        });
+
+        var pairedCalled = false;
+        await pumpGate(tester, onPaired: () => pairedCalled = true);
+
+        expect(find.text('daemon host'), findsOneWidget);
+        expect(find.text('daemon port'), findsOneWidget);
+        expect(
+          find.text('127.0.0.1'),
+          findsOneWidget,
+          reason: 'the host field is prefilled from storage',
+        );
+        expect(
+          find.text('${daemon.port}'),
+          findsOneWidget,
+          reason: 'the port field is prefilled from storage',
+        );
+
+        await submitCode(tester, _secretCode, ready: () => pairedCalled);
+        await tester.pumpAndSettle();
+
+        expect(pairedCalled, isTrue);
+        expect(
+          find.text('confirm'),
+          findsNothing,
+          reason: 'loopback keeps the unchanged desktop flow (no confirm row)',
+        );
+        expect(StorageService.instance.getApiHost(), '127.0.0.1');
+        expect(StorageService.instance.getApiPort(), daemon.port);
+        expect(StorageService.instance.getApiKey(), _secretKey);
+      }),
+    );
+
+    testWidgets(
+      'an invalid port is refused client-side: inline validator error, no '
+      'request sent',
+      (tester) => runWithoutDevKey(() async {
+        await pumpGate(tester, onPaired: () {});
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'daemon port'),
+          'not-a-port',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'pairing code'),
+          _secretCode,
+        );
+        await tester.pump();
+        await tester.tap(find.text('pair'));
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.text('enter a port between 1 and 65535'), findsOneWidget);
+        expect(
+          PairingHttpClientSpy.requestCount,
+          0,
+          reason: 'a bad port must never reach the daemon',
+        );
+      }),
+    );
+  });
+
+  group('PairingGate remote fingerprint confirm (C3)', () {
+    setUp(() {
+      // Reset the paired cache between tests but keep the fixture disk pin
+      // the suite seeded in setUpAll (the loopback exchange needs it).
+      DaemonCertPinner.invalidate();
+      DaemonCertPinner.setFingerprintForTesting(
+        pairingFixtureCertFingerprint(),
+      );
+    });
+
+    Future<PairingStubDaemon> startStub(WidgetTester tester) async {
+      final daemon =
+          await tester.runAsync(PairingStubDaemon.start) ??
+          (await PairingStubDaemon.start());
+      addTearDown(daemon.dispose);
+      await tester.runAsync(() async {
+        await StorageService.instance.setApiHost('127.0.0.1');
+        await StorageService.instance.setApiPort(daemon.port);
+      });
+      addTearDown(() async {
+        await StorageService.instance.setApiHost('localhost');
+        await StorageService.instance.setApiPort(8081);
+      });
+      return daemon;
+    }
+
+    testWidgets(
+      'remote exchange shows the observed cert fingerprint; nothing is stored '
+      'or paired until the user confirms, then fingerprint + key land',
+      (tester) => runWithoutDevKey(() async {
+        final daemon = await startStub(tester);
+        daemon
+          ..exchangeStatus = 200
+          ..exchangeBody = <String, dynamic>{'api_key': _secretKey};
+
+        final fp = pairingFixtureCertFingerprint();
+        var pairedCalled = false;
+        await pumpGate(
+          tester,
+          onPaired: () => pairedCalled = true,
+          confirmRequired: (_) => true,
+        );
+
+        await submitCode(
+          tester,
+          _secretCode,
+          ready: () => find.text(fp).evaluate().isNotEmpty,
+        );
+        await tester.pump();
+
+        // The observed fingerprint is shown for confirmation.
+        expect(find.text('confirm daemon certificate'), findsOneWidget);
+        expect(find.text(fp), findsOneWidget);
+        expect(find.text('confirm'), findsOneWidget);
+        expect(find.text('cancel'), findsOneWidget);
+
+        // Not yet paired: nothing stored, no pin, onPaired not fired.
+        expect(pairedCalled, isFalse);
+        expect(DaemonCertPinner.pairedFingerprintSync('127.0.0.1'), isNull);
+        expect(_keychain, isEmpty);
+        expect(StorageService.instance.getApiKey(), isNull);
+
+        await tester.runAsync(() async {
+          await tester.tap(find.text('confirm'));
+          await waitForOutcome(tester, () => pairedCalled);
+        });
+        await tester.pumpAndSettle();
+
+        expect(pairedCalled, isTrue);
+        expect(
+          DaemonCertPinner.pairedFingerprintSync('127.0.0.1'),
+          fp,
+          reason: 'confirm pins the observed fingerprint for the host',
+        );
+        expect(
+          _keychain.values,
+          contains(fp),
+          reason: 'the confirmed fingerprint is written to the keychain',
+        );
+        expect(_keychain[AppConstants.apiKeyPref], _secretKey);
+        expect(StorageService.instance.getApiKey(), _secretKey);
+        expect(StorageService.instance.getApiHost(), '127.0.0.1');
+        expect(StorageService.instance.getApiPort(), daemon.port);
+      }),
+    );
+
+    testWidgets(
+      'cancel stores nothing: no fingerprint, no key, onPaired never fires, '
+      'gate returns to the form',
+      (tester) => runWithoutDevKey(() async {
+        final daemon = await startStub(tester);
+        daemon
+          ..exchangeStatus = 200
+          ..exchangeBody = <String, dynamic>{'api_key': _secretKey};
+
+        final fp = pairingFixtureCertFingerprint();
+        var pairedCalled = false;
+        await pumpGate(
+          tester,
+          onPaired: () => pairedCalled = true,
+          confirmRequired: (_) => true,
+        );
+        await submitCode(
+          tester,
+          _secretCode,
+          ready: () => find.text(fp).evaluate().isNotEmpty,
+        );
+        await tester.pump();
+
+        await tester.runAsync(() async {
+          await tester.tap(find.text('cancel'));
+          await waitForOutcome(
+            tester,
+            () => find
+                .widgetWithText(TextFormField, 'pairing code')
+                .evaluate()
+                .isNotEmpty,
+          );
+        });
+        await tester.pumpAndSettle();
+
+        expect(pairedCalled, isFalse);
+        expect(find.text('pair with daemon'), findsOneWidget);
+        expect(
+          find.text('fingerprint not confirmed - nothing was saved'),
+          findsOneWidget,
+        );
+        expect(DaemonCertPinner.pairedFingerprintSync('127.0.0.1'), isNull);
+        expect(_keychain, isEmpty);
+        expect(StorageService.instance.getApiKey(), isNull);
+      }),
+    );
+
+    testWidgets(
+      'daemon-reported cert_sha256 that disagrees with the observed TLS cert '
+      'fails the pairing before any confirm row',
+      (tester) => runWithoutDevKey(() async {
+        final daemon = await startStub(tester);
+        final wrong = List<String>.filled(64, 'f').join();
+        daemon
+          ..exchangeStatus = 200
+          ..exchangeBody = <String, dynamic>{
+            'api_key': _secretKey,
+            'cert_sha256': wrong,
+          };
+
+        var pairedCalled = false;
+        await pumpGate(
+          tester,
+          onPaired: () => pairedCalled = true,
+          confirmRequired: (_) => true,
+        );
+        await submitCode(
+          tester,
+          _secretCode,
+          ready: () =>
+              find.textContaining('fingerprint mismatch').evaluate().isNotEmpty,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('fingerprint mismatch'), findsOneWidget);
+        expect(find.text('confirm'), findsNothing);
+        expect(pairedCalled, isFalse);
+        expect(DaemonCertPinner.pairedFingerprintSync('127.0.0.1'), isNull);
+        expect(_keychain, isEmpty);
+        expect(StorageService.instance.getApiKey(), isNull);
+      }),
+    );
+
+    testWidgets(
+      'a daemon-reported cert_sha256 matching the observed cert is accepted '
+      'but still requires the confirm step',
+      (tester) => runWithoutDevKey(() async {
+        final daemon = await startStub(tester);
+        final fp = pairingFixtureCertFingerprint();
+        daemon
+          ..exchangeStatus = 200
+          ..exchangeBody = <String, dynamic>{
+            'api_key': _secretKey,
+            'cert_sha256': fp,
+          };
+
+        var pairedCalled = false;
+        await pumpGate(
+          tester,
+          onPaired: () => pairedCalled = true,
+          confirmRequired: (_) => true,
+        );
+        await submitCode(
+          tester,
+          _secretCode,
+          ready: () => find.text(fp).evaluate().isNotEmpty,
+        );
+        await tester.pump();
+
+        expect(find.text(fp), findsOneWidget);
+        expect(pairedCalled, isFalse);
+        expect(DaemonCertPinner.pairedFingerprintSync('127.0.0.1'), isNull);
+
+        await tester.runAsync(() async {
+          await tester.tap(find.text('confirm'));
+          await waitForOutcome(tester, () => pairedCalled);
+        });
+        await tester.pumpAndSettle();
+
+        expect(pairedCalled, isTrue);
+        expect(DaemonCertPinner.pairedFingerprintSync('127.0.0.1'), fp);
+        expect(StorageService.instance.getApiKey(), _secretKey);
       }),
     );
   });

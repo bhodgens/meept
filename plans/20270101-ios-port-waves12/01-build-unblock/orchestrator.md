@@ -93,8 +93,8 @@ The orchestrator verifies each child in-session:
 | 01-ios-runner | REVIEWED | 1 | analyze clean; build ios --no-codesign exit 0; issues #611 #612 filed |
 | 02-flutter-platform-gates | REVIEWED | 1 | analyze clean; core+close-guard tests 73 pass; url_launcher 6.3.3 added |
 | 03-daemon-offhost-pairing | REVIEWED | 1 | gate tests pass; http+config tests pass; daemon vet clean |
-| 04-client-remote-trust | PENDING | 0 | |
-| 05-ci-ios-build | PENDING | 0 | |
+| 04-client-remote-trust | REVIEWED | 1 | C3 pinner + gate confirm; analyze clean; 86 tests pass |
+| 05-ci-ios-build | REVIEWED | 1 | .github/workflows/ios.yml; yaml parses; flutter pin 3.50.1 |
 
 ## Execution Budgets
 
