@@ -134,15 +134,23 @@ type SessionsKeys struct {
 
 // CommandPaletteKeys defines keys for command palette actions.
 type CommandPaletteKeys struct {
-	ViewChat      string `json:"view_chat"`      // Switch to chat view (default: "c")
-	ViewTasks     string `json:"view_tasks"`     // Switch to tasks view (default: "t")
-	ViewQueue     string `json:"view_queue"`     // Switch to queue view (default: "q")
-	ViewMemory    string `json:"view_memory"`    // Switch to memory view (default: "m")
-	ViewPlans     string `json:"view_plans"`     // Switch to plans view (default: "l"; "p" was vacated for projects, TUI-C2)
-	ViewAgents    string `json:"view_agents"`    // Switch to agents/employees view (default: "e")
-	NewSession    string `json:"new_session"`    // Create new session (default: "n")
-	RenameSession string `json:"rename_session"` // Rename current session (default: "r")
-	Projects      string `json:"projects"`       // Open projects dialog (default: "p"; took "p" from plans, TUI-C2)
+	// ViewChat opens the sessions home (ViewChat). Default "s" — the
+	// 2026-12-31 owner directive (ctrl+x s = sessions). The Go field name
+	// stays ViewChat so no identifier reads as the removed sessions
+	// section (removed_surfaces_test).
+	ViewChat string `json:"view_chat"`
+	// ViewCollections opens the sessions home with the left column in
+	// its collections lane (2026-12-31 owner directive: ctrl+x c =
+	// collections). Default "c".
+	ViewCollections string `json:"view_collections"`
+	ViewTasks       string `json:"view_tasks"`     // Switch to tasks view (default: "t")
+	ViewQueue       string `json:"view_queue"`     // Switch to queue view (default: "q")
+	ViewMemory      string `json:"view_memory"`    // Switch to memory view (default: "m")
+	ViewPlans       string `json:"view_plans"`     // Switch to plans view (default: "l"; "p" was vacated for projects, TUI-C2)
+	ViewAgents      string `json:"view_agents"`    // Switch to agents/employees view (default: "e")
+	NewSession      string `json:"new_session"`    // Create new session (default: "n")
+	RenameSession   string `json:"rename_session"` // Rename current session (default: "r")
+	Projects        string `json:"projects"`       // Open projects dialog (default: "p"; took "p" from plans, TUI-C2)
 	// MemoryReview opens the claim review modal (leaf T03-L2). "" disables.
 	MemoryReview string `json:"memory_review"`
 	// ViewSearch switches to the global search view. Palette-only (key
@@ -208,24 +216,25 @@ func DefaultClientConfig() *ClientConfig {
 			CommandPalette: CommandPaletteKeys{
 				// TUI-C2 section order + owner remap: plans moved from
 				// "p" to "l" so projects could take "p", and overwatch
-				// takes the "o" projects vacated. The six rail actions
-				// hold six distinct letters that collide with none of
-				// memory "m", search "/", activity "a", kanban "b",
-				// new "n", rename "r" or memory review "v".
-				ViewChat:      "c",
-				ViewTasks:     "t",
-				ViewQueue:     "q",
-				ViewMemory:    "m",
-				ViewPlans:     "l",
-				ViewAgents:    "e",
-				ViewOverwatch: "o",
-				ViewSearch:    "/",
-				NewSession:    "n",
-				RenameSession: "r",
-				Projects:      "p",
-				MemoryReview:  "v",
-				ViewActivity:  "a",
-				ViewKanban:    "b",
+				// takes the "o" projects vacated. The 2026-12-31 owner
+				// directive assigns "s" to the sessions home and "c" to
+				// the collections lane; every letter in the palette is
+				// distinct (TestPaletteKeysUnique).
+				ViewChat:        "s",
+				ViewCollections: "c",
+				ViewTasks:       "t",
+				ViewQueue:       "q",
+				ViewMemory:      "m",
+				ViewPlans:       "l",
+				ViewAgents:      "e",
+				ViewOverwatch:   "o",
+				ViewSearch:      "/",
+				NewSession:      "n",
+				RenameSession:   "r",
+				Projects:        "p",
+				MemoryReview:    "v",
+				ViewActivity:    "a",
+				ViewKanban:      "b",
 			},
 			Sessions: SessionsKeys{
 				// session-origin-views C4: cycles inside the sessions
@@ -409,6 +418,18 @@ func checkClientConfigDefaults(path string, cfg *ClientConfig) {
 	if cfg.Keybindings.EscapeBehavior == "" {
 		slog.Warn("client config: using default for missing field", "field", "keybindings.escape_behavior", "default", "once", "path", path)
 		cfg.Keybindings.EscapeBehavior = "once"
+	}
+	// 2026-12-31 owner directive: ctrl+x s = sessions, ctrl+x c =
+	// collections. A config written before view_collections existed (or
+	// one with an empty value) gets the directive defaults instead of a
+	// palette row that can never match.
+	if cfg.Keybindings.CommandPalette.ViewChat == "" {
+		slog.Warn("client config: using default for missing field", "field", "keybindings.command_palette.view_chat", "default", "s", "path", path)
+		cfg.Keybindings.CommandPalette.ViewChat = "s"
+	}
+	if cfg.Keybindings.CommandPalette.ViewCollections == "" {
+		slog.Warn("client config: using default for missing field", "field", "keybindings.command_palette.view_collections", "default", "c", "path", path)
+		cfg.Keybindings.CommandPalette.ViewCollections = "c"
 	}
 }
 

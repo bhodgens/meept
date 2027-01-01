@@ -14,8 +14,8 @@ import (
 // equivalent) by building a ClientConfig with the override applied.
 
 // TestKeybindingOverrideRemapsPaletteAction: with
-// keybindings.command_palette.view_chat = "k" (default "c"), ctrl+x then
-// 'k' switches to the chat view and 'c' no longer does.
+// keybindings.command_palette.view_chat = "k" (default "s"), ctrl+x then
+// 'k' switches to the chat view and 's' no longer does.
 func TestKeybindingOverrideRemapsPaletteAction(t *testing.T) {
 	hp := newHeadlessApp(t, goldenWidth, goldenHeight)
 	settleAsync()
@@ -46,7 +46,7 @@ func TestKeybindingOverrideRemapsPaletteAction(t *testing.T) {
 	}
 
 	// The OLD default key no longer triggers the action: switch away,
-	// then ctrl+x 'c' must NOT return to chat.
+	// then ctrl+x 's' must NOT return to chat.
 	hp2 := newHeadlessApp(t, goldenWidth, goldenHeight)
 	settleAsync()
 	hp2.app.clientConfig.Keybindings.CommandPalette.ViewChat = "k"
@@ -55,11 +55,11 @@ func TestKeybindingOverrideRemapsPaletteAction(t *testing.T) {
 	hp2.send(keyPress('l', 0))
 	settleAsync()
 	hp2.send(keyPress('x', tea.ModCtrl))
-	hp2.send(keyPress('c', 0))
+	hp2.send(keyPress('s', 0))
 	settleAsync()
 	app2 := hp2.finish(goldenWidth, goldenHeight)
 	if app2.ActiveView() != ViewPlans {
-		t.Errorf("old default key 'c' still acts after the override: view=%v", app2.ActiveView())
+		t.Errorf("old default key 's' still acts after the override: view=%v", app2.ActiveView())
 	}
 }
 

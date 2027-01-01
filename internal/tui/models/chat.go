@@ -72,6 +72,35 @@ const (
 // be considered a double-enter gesture.
 const doubleEnterTTL = 500 * time.Millisecond
 
+// Input-area layout constants (audit 2026-12-31-tui-ux-B).
+const (
+	// inputGutterWidth is the width of the 3-row state gutter immediately
+	// left of the input box (steer / verbosity / tts).
+	inputGutterWidth = 4
+	// inputGutterRows is the number of stacked state rows in the gutter.
+	inputGutterRows = 3
+	// sttOverlayRows is the fixed row count of the STT recording overlay;
+	// shared by renderSTTOverlay and the View() row budget.
+	sttOverlayRows = 3
+	// chatChromeRows is the row budget spent on borders outside the
+	// viewport content and input content: 2 viewport borders + 2 input
+	// borders. The status bar is NOT counted here — the App already
+	// removes it from the chat height (app.go chromeHeight).
+	chatChromeRows = 4
+)
+
+// textareaViewKey captures the inputs that affect textarea.View() output so
+// the rendered view can be reused across frames that did not touch the input.
+type textareaViewKey struct {
+	value   string
+	line    int
+	col     int
+	width   int
+	height  int
+	scroll  int
+	focused bool
+}
+
 // ChatMessage represents a single chat message.
 type ChatMessage struct {
 	ID           string // Stable identity for quote references ("msg-..."); empty for local-only lines
@@ -281,6 +310,24 @@ type ChatModel struct {
 	queueStatus *types.QueueStatusResponse // latest queue state (nil if agent idle)
 	steerMode   bool                       // when true, next message is a steer (ctrl+s toggle)
 
+	// verbosity is the progress verbosity level pushed by the App (0 quiet,
+	// 1 normal, 2 verbose); rendered in the state gutter left of the input.
+	verbosity int
+
+	// Input value/render caches (B-01). Update refreshes the value once per
+	// textarea update instead of rebuilding Value() twice; View reuses
+	// textarea.View() when the value, cursor, dimensions, focus and scroll
+	// did not change.
+	inputValue        string
+	inputValueValid   bool
+	inputValueLines   int
+	textareaView      string
+	textareaViewKey   textareaViewKey
+	textareaViewValid bool
+	// ttsSpeakingFn is an optional test seam for the TTS speaking indicator
+	// (tts.Manager has no exported way to force the speaking flag).
+	ttsSpeakingFn func() bool
+
 	// In-session find bar (ctrl+f)
 	findBarVisible      bool
 	findInput           textinput.Model
@@ -430,9 +477,9 @@ func NewChatModelWithConfig(rpc RPCClient, userStyle, assistantStyle, systemStyl
 	ta.SetWidth(80)
 	ta.ShowLineNumbers = false
 
-	// Dynamic height: starts at 3 lines, grows up to 8 lines as content increases
+	// Dynamic height: starts at 2 lines, grows up to 8 lines as content increases
 	ta.DynamicHeight = true
-	ta.MinHeight = 3
+	ta.MinHeight = 2
 	ta.MaxHeight = 8
 
 	// Configure cursor: orange, blinking, vertical bar
@@ -497,7 +544,8 @@ func NewChatModelWithConfig(rpc RPCClient, userStyle, assistantStyle, systemStyl
 		renderMarkdown:    true, // Enable markdown by default
 		vimState:          vimState,
 		escapeBehavior:    escapeBehavior,
-		inputHeight:       3, // Fixed input height
+		inputHeight:       2, // Minimum dynamic input height
+		verbosity:         1, // normal
 		autoCopyOnRelease: chatConfig.AutoCopyOnRelease,
 		scrollSpeed:       chatConfig.ScrollSpeed,
 		compressedPastes:  make(map[int]string),
@@ -599,6 +647,70 @@ func (m *ChatModel) IsTTSEnabled() bool {
 	return m.ttsEnabled
 }
 
+// IsTTSAvailable reports whether a TTS manager is attached (the /tts
+// command reports "tts unavailable" when this is false).
+func (m *ChatModel) IsTTSAvailable() bool {
+	return m.ttsManager != nil
+}
+
+// Verbosity returns the current progress verbosity level (0 quiet,
+// 1 normal, 2 verbose) rendered in the state gutter.
+func (m *ChatModel) Verbosity() int {
+	return m.verbosity
+}
+
+// SetVerbosity sets the progress verbosity level clamped to 0..2.
+func (m *ChatModel) SetVerbosity(level int) {
+	m.verbosity = clampInt(level, 0, 2)
+}
+
+// cachedInputValue returns the textarea's plain-text value, reusing the
+// cached build from the last textarea update. It re-reads when the cache is
+// invalid or the textarea's line count changed (cheap O(1) staleness guard
+// for direct textarea mutations).
+func (m *ChatModel) cachedInputValue() string {
+	if m.inputValueValid && m.textarea.LineCount() == m.inputValueLines {
+		return m.inputValue
+	}
+	return m.refreshInputValue()
+}
+
+// refreshInputValue rebuilds and caches the textarea plain-text value.
+func (m *ChatModel) refreshInputValue() string {
+	m.inputValue = m.textarea.Value()
+	m.inputValueLines = m.textarea.LineCount()
+	m.inputValueValid = true
+	return m.inputValue
+}
+
+// invalidateInputCache drops the cached input value and rendered textarea
+// view after a mutation that bypassed Update (or changed focus/styles).
+func (m *ChatModel) invalidateInputCache() {
+	m.inputValueValid = false
+	m.textareaViewValid = false
+}
+
+// cachedTextareaView returns textarea.View(), reusing the last render when
+// the value, cursor, dimensions, focus and scroll did not change.
+func (m *ChatModel) cachedTextareaView() string {
+	key := textareaViewKey{
+		value:   m.cachedInputValue(),
+		line:    m.textarea.Line(),
+		col:     m.textarea.Column(),
+		width:   m.textarea.Width(),
+		height:  m.textarea.Height(),
+		scroll:  m.textarea.ScrollYOffset(),
+		focused: m.textarea.Focused(),
+	}
+	if m.textareaViewValid && key == m.textareaViewKey {
+		return m.textareaView
+	}
+	m.textareaView = m.textarea.View()
+	m.textareaViewKey = key
+	m.textareaViewValid = true
+	return m.textareaView
+}
+
 // SessionID returns the current session ID.
 func (m *ChatModel) SessionID() string {
 	return m.sessionID
@@ -614,15 +726,13 @@ func (m *ChatModel) SetSize(width, height int) {
 	m.height = height
 
 	// Minimum input height (dynamic height enabled)
-	const minInputHeight = 3
+	const minInputHeight = 2
 	m.inputHeight = minInputHeight
 
-	// Set textarea width
-	m.textarea.SetWidth(width - 4)
-	// Don't call SetHeight - DynamicHeight auto-calculates based on content
-
-	// Set textarea width (height is dynamic)
-	m.textarea.SetWidth(width - 4)
+	// Set textarea width once (height is dynamic): box width is
+	// m.width-2-inputGutterWidth, so the inner textarea gets 2 less.
+	m.textarea.SetWidth(max(width-4-inputGutterWidth, 1))
+	m.textareaViewValid = false
 	m.viewport.SetWidth(width - 2)
 	// Viewport height is set in View() to match actual render
 
@@ -1044,6 +1154,14 @@ func (m *ChatModel) SetFocusFromSidebar() {
 // HandleEscape handles escape key behavior.
 // Returns a command if an action was taken.
 func (m *ChatModel) HandleEscape() tea.Cmd {
+	// The find bar is the innermost chat context: esc closes it first and
+	// nothing else (it used to be unreachable because the app's global Esc
+	// pre-empted the model). The slash-command popup is app-owned and is
+	// hidden by App.handleEsc before delegating here.
+	if m.findBarVisible {
+		m.closeFindBar()
+		return nil
+	}
 	// If recording, cancel and discard audio
 	if m.recordingState == sttRecording {
 		m.cancelRecording()
@@ -1064,6 +1182,7 @@ func (m *ChatModel) HandleEscape() tea.Cmd {
 	if m.historyIdx >= 0 {
 		m.historyIdx = -1
 		m.textarea.SetValue(m.savedInput)
+		m.invalidateInputCache()
 		if m.history != nil && m.sessionID != "" {
 			m.history.Reset(m.sessionID)
 		}
@@ -1092,6 +1211,7 @@ func (m *ChatModel) HandleEscape() tea.Cmd {
 		default:
 			m.textarea.Reset() // Fallback to "once"
 		}
+		m.invalidateInputCache()
 		return nil
 	}
 	return nil
@@ -1105,6 +1225,7 @@ func (m *ChatModel) IsInputFocused() bool {
 // ClearInput clears the text input contents.
 func (m *ChatModel) ClearInput() {
 	m.textarea.Reset()
+	m.invalidateInputCache()
 }
 
 // currentHistory returns the input history for the current session.
@@ -1154,6 +1275,7 @@ func (m *ChatModel) navigateHistory(direction int) {
 			}
 			m.historyIdx = len(history) - 1
 			m.textarea.SetValue(entry)
+			m.invalidateInputCache()
 		}
 		return // Can't go down from current input
 	}
@@ -1179,6 +1301,7 @@ func (m *ChatModel) navigateHistory(direction int) {
 		return
 	}
 	m.textarea.SetValue(entry)
+	m.invalidateInputCache()
 }
 
 // selectPreviousMessage moves selection to the previous message.
@@ -1314,6 +1437,7 @@ func (m *ChatModel) Update(msg tea.Msg) tea.Cmd {
 			// Shift+Enter or Ctrl+J inserts a newline
 			if m.focused == FocusInput {
 				m.textarea.InsertRune('\n')
+				m.invalidateInputCache()
 				return nil
 			}
 			return nil
@@ -1475,6 +1599,7 @@ func (m *ChatModel) Update(msg tea.Msg) tea.Cmd {
 		// Place transcription result in textarea
 		m.textarea.SetValue(msg.Text)
 		m.textarea.CursorEnd()
+		m.invalidateInputCache()
 		if m.sttAutoSend {
 			return m.doSendMessage()
 		}
@@ -1928,19 +2053,22 @@ func (m *ChatModel) Update(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 
-	// Update textarea if focused
+	// Update textarea if focused.
+	// B-01: reuse the cached value from the previous update for oldValue and
+	// rebuild Value() once after the textarea update (was two builds/key).
 	if m.focused == FocusInput {
-		oldValue := m.textarea.Value()
+		oldValue := m.cachedInputValue()
 		oldLines := strings.Count(oldValue, "\n") + 1
 
 		var taCmd tea.Cmd
 		m.textarea, taCmd = m.textarea.Update(msg)
+		m.textareaViewValid = false // cursor/blink state may have changed
 		if taCmd != nil {
 			cmds = append(cmds, taCmd)
 		}
 
 		// Detect paste: significant multi-line increase in single update
-		newValue := m.textarea.Value()
+		newValue := m.refreshInputValue()
 		newLines := strings.Count(newValue, "\n") + 1
 		addedLines := newLines - oldLines
 
@@ -1971,6 +2099,7 @@ func (m *ChatModel) Update(msg tea.Msg) tea.Cmd {
 				pasteToken := fmt.Sprintf("{paste: %d lines}", addedLines)
 				compressedValue := oldValue + pasteToken
 				m.textarea.SetValue(compressedValue)
+				m.refreshInputValue()
 			}
 		}
 
@@ -2251,6 +2380,7 @@ func (m *ChatModel) doSendMessage() tea.Cmd {
 	}
 
 	m.textarea.Reset()
+	m.invalidateInputCache()
 	m.attachments = nil // Clear attachments after sending
 
 	// Clear compressed pastes after sending
@@ -2951,29 +3081,39 @@ func (m *ChatModel) View() string {
 		viewportBorder = m.focusedBorder
 	}
 
-	// Calculate viewport height to fill available space
-	inputLines := max(m.textarea.LineCount(), 3)
-	inputLines = min(inputLines, 8)
-	// Layout: viewport(2 borders + content) + copy_hint(0-1) + input(2 borders + content) + completions(0-1) + statusbar(1)
-	// Account for copy hint line when selection is active
-	copyHintLines := 0
-	if m.isSelecting && m.hasSelection() {
-		copyHintLines = 1
+	// Snapshot input state once for this frame (B-01: no repeated Value()
+	// rebuilds; B-03/B-04: budget exactly the rows we render).
+	inputValue := m.cachedInputValue()
+	isSTT := m.recordingState == sttRecording || m.recordingState == sttTranscribing
+	ghostText := ""
+	if !isSTT {
+		ghostText = m.renderInputWithGhostText()
 	}
-	// Account for completions line only when slash command is being typed
+	var completionMatches []string
+	if m.recordingState == sttIdle && strings.HasPrefix(inputValue, "/") {
+		completionMatches = matchingBuiltinCommands(inputValue)
+	}
+
+	// Calculate viewport height to fill available space.
+	// Budget rows: viewport(2 borders + content) + find + copy_hint + tts +
+	// queue + input(2 borders + content) + completions. The status bar is
+	// owned by the App (already excluded from m.height), so it is NOT
+	// subtracted here (B-02: the old -5 double-counted it).
+	inputRows := m.inputBlockRows()
+	// Account for copy hint line when selection is active
+	copyHintLines := m.copyHintLines()
+	// Account for completions line only when matches render below the input
 	completionsLines := 0
-	if strings.HasPrefix(m.textarea.Value(), "/") {
+	if len(completionMatches) > 0 {
 		completionsLines = 1
 	}
-	// Account for queue indicator bar (shown when agent active, steer mode, or queue has items)
-	queueIndicatorLines := 0
-	if m.agentActive || m.steerMode || m.hasQueueItems() {
-		queueIndicatorLines = 1
-	}
+	// Account for queue indicator bar (agent active or queue has items)
+	queueIndicatorLines := m.queueIndicatorRows()
 	// Account for find bar lines when visible (1 line, 2 with regex error).
 	findLines := m.findBarLines()
-	// viewportContentHeight = height - 2(viewport borders) - copyHintLines - inputLines - 2(input borders) - completionsLines - queueIndicatorLines - findLines - 1(statusbar)
-	viewportContentHeight := max(m.height-copyHintLines-inputLines-completionsLines-queueIndicatorLines-findLines-5, 1)
+	// Account for the TTS speaking indicator row (B-09).
+	ttsLines := m.ttsIndicatorLines()
+	viewportContentHeight := max(m.height-chatChromeRows-inputRows-copyHintLines-completionsLines-queueIndicatorLines-findLines-ttsLines, 1)
 
 	// Update viewport dimensions BEFORE rendering
 	m.viewport.SetWidth(m.width - 2)
@@ -3013,8 +3153,8 @@ func (m *ChatModel) View() string {
 		b.WriteString("\n")
 	}
 
-	// Queue status indicator bar (agent active, steer mode, queue depth)
-	if m.agentActive || m.steerMode || m.hasQueueItems() {
+	// Queue status indicator bar (agent active, queue depth)
+	if queueIndicatorLines > 0 {
 		b.WriteString(m.renderQueueIndicator())
 		b.WriteString("\n")
 	}
@@ -3028,7 +3168,7 @@ func (m *ChatModel) View() string {
 	// Build input area: optional attachments line + textarea (or STT overlay)
 	var inputContent strings.Builder
 
-	if m.recordingState == sttRecording || m.recordingState == sttTranscribing {
+	if isSTT {
 		// STT recording/transcribing overlay: replace normal input area
 		inputContent.WriteString(m.renderSTTOverlay())
 	} else {
@@ -3054,13 +3194,13 @@ func (m *ChatModel) View() string {
 		}
 
 		// Render input with ghost text completion
-		ghostText := m.renderInputWithGhostText()
 		if ghostText != "" {
-			// Render styled ghost text (textarea will render cursor on top)
+			// Render styled ghost text (single row)
 			inputContent.WriteString(ghostText)
 		} else {
-			// No ghost - use normal textarea rendering
-			inputView := m.textarea.View()
+			// No ghost - use normal textarea rendering (cached across frames
+			// that did not touch the input)
+			inputView := m.cachedTextareaView()
 			if m.historyIdx >= 0 {
 				history := m.currentHistory()
 				historyIndicator := lipgloss.NewStyle().
@@ -3073,34 +3213,22 @@ func (m *ChatModel) View() string {
 		}
 	}
 
-	inputStyle := inputBorder.Width(m.width - 2)
-	b.WriteString(inputStyle.Render(inputContent.String()))
+	inputStyle := inputBorder.Width(m.width - 2 - inputGutterWidth)
+	inputBox := inputStyle.Render(inputContent.String())
+	inputBoxHeight := inputRows + 2 // 2 border rows
+	gutter := m.renderStateGutter(inputBoxHeight)
+	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, gutter, inputBox))
 
 	// Render slash command completions below input (only when / is typed and not recording)
-	if m.recordingState == sttIdle {
-		inputValue := m.textarea.Value()
-		if strings.HasPrefix(inputValue, "/") {
-			commands := builtinCommands()
-			filter := strings.TrimPrefix(inputValue, "/")
-			filter = strings.TrimSpace(filter)
-
-			// Filter commands
-			var matches []string
-			for _, cmd := range commands {
-				if filter == "" || strings.HasPrefix(cmd, filter) {
-					matches = append(matches, cmd)
-				}
-			}
-
-			if len(matches) > 0 {
-				// Show all matching commands (including all when just / is typed)
-				// Add newline BEFORE completions line
-				b.WriteString("\n")
-				completions := "/" + strings.Join(matches, "  /")
-				completionStyle := lipgloss.NewStyle().Foreground(paletteColor("textMuted")).PaddingLeft(2)
-				b.WriteString(completionStyle.Render(completions))
-			}
-		}
+	if len(completionMatches) > 0 {
+		// Show all matching commands (including all when just / is typed)
+		// Add newline BEFORE completions line
+		b.WriteString("\n")
+		completions := "/" + strings.Join(completionMatches, "  /")
+		// Keep the completions line to exactly one row (the budget assumed 1).
+		completions = types.TruncateString(completions, max(m.width-2-inputGutterWidth-2, 1))
+		completionStyle := lipgloss.NewStyle().Foreground(paletteColor("textMuted")).PaddingLeft(2)
+		b.WriteString(completionStyle.Render(completions))
 	}
 
 	return b.String()
@@ -3127,6 +3255,7 @@ func (m *ChatModel) Reset() {
 	m.sessionID = ""
 	m.sessionDescription = ""
 	m.textarea.Reset()
+	m.invalidateInputCache()
 	m.pendingMsgIdx = -1
 	m.selectedMsgIdx = -1
 	m.historyIdx = -1
@@ -3441,12 +3570,15 @@ func (m *ChatModel) handleMouseRelease(_ tea.MouseMsg) tea.Cmd {
 //
 // Layout from top of screen:
 //   - Header/chrome (screenYOffset): variable
+//   - Find bar (conditional): 0-2 lines
 //   - Viewport border top: 1 line
 //   - Viewport content: viewport.Height() lines
 //   - Viewport border bottom/newline: 1 line
+//   - TTS indicator (conditional): 0-1 lines
 //   - Copy hint (conditional): 0-1 lines
+//   - Queue indicator (conditional): 0-1 lines
 //   - Attachments (conditional): 0-1 lines
-//   - Input border top + textarea content: dynamic
+//   - Input border top + textarea content: dynamic (inputTextRows)
 //
 // Returns screen-relative coordinates suitable for comparing with mouse events.
 func (m *ChatModel) getTextareaBounds() (startY, endY int) {
@@ -3454,23 +3586,28 @@ func (m *ChatModel) getTextareaBounds() (startY, endY int) {
 	viewportBorderLines := 2 // top and bottom borders/newlines
 	viewportContentLines := m.viewport.Height()
 
-	// Conditional lines
-	copyHintLines := 0
-	if m.isSelecting && m.hasSelection() {
-		copyHintLines = 1
+	// Textarea content lines: the same wrapped-height slot the View budgets.
+	inputLines := m.inputTextRows()
+	if m.recordingState == sttRecording || m.recordingState == sttTranscribing {
+		// STT overlay: no attachments row, 3 overlay rows.
+		inputLines = sttOverlayRows
 	}
 
+	// Calculate start Y relative to chat area, in the exact order View()
+	// emits blocks: find bar, viewport (border+content), tts indicator,
+	// copy hint, queue indicator, attachments row, input top border.
 	attachmentsLines := 0
-	if len(m.attachments) > 0 {
+	if m.recordingState != sttRecording && m.recordingState != sttTranscribing && len(m.attachments) > 0 {
 		attachmentsLines = 1
 	}
-
-	// Textarea content lines (what we render, not the full textarea.Model height)
-	inputLines := max(m.textarea.LineCount(), 3)
-	inputLines = min(inputLines, 8)
-
-	// Calculate start Y relative to chat area
-	chatRelativeStartY := viewportBorderLines + viewportContentLines + copyHintLines + attachmentsLines
+	chatRelativeStartY := m.findBarLines() +
+		viewportBorderLines +
+		viewportContentLines +
+		m.ttsIndicatorLines() +
+		m.copyHintLines() +
+		m.queueIndicatorRows() +
+		attachmentsLines +
+		1 // input box top border
 
 	// Convert to screen-relative by adding the screen offset (header, etc.)
 	startY = m.screenYOffset + chatRelativeStartY
@@ -3791,6 +3928,7 @@ func (m *ChatModel) detectAndAttachFile(oldValue, newValue string) tea.Cmd {
 	cleaned := strings.Replace(currentVal, added, "", 1)
 	cleaned = strings.TrimSpace(cleaned)
 	m.textarea.SetValue(cleaned)
+	m.invalidateInputCache()
 
 	return uploadCmd
 }
@@ -3811,28 +3949,27 @@ func (m *ChatModel) ClearAttachments() {
 
 // GetInputValue returns the current value of the input textarea.
 func (m *ChatModel) GetInputValue() string {
-	return m.textarea.Value()
+	return m.cachedInputValue()
 }
 
-// builtinCommands returns a list of built-in slash command names.
+// builtinCommands returns the built-in slash command names. It derives from
+// sharedclient.BuiltinCommands() so the in-chat completion/ghost list can
+// never drift from the handler registry (B-08).
 func builtinCommands() []string {
-	return []string{
-		"help",
-		"new",
-		"fork",
-		"clear",
-		"retry",
-		"undo",
-		"usage",
-		"stop",
-		"status",
-		"vim",
-		"session",
-		"task",
-		"skill",
-		"project",
-		"theme",
+	return sharedclient.BuiltinCommands()
+}
+
+// matchingBuiltinCommands filters the builtin command list for the current
+// slash-command input (empty filter matches all).
+func matchingBuiltinCommands(inputValue string) []string {
+	filter := strings.TrimSpace(strings.TrimPrefix(inputValue, "/"))
+	var matches []string
+	for _, cmd := range builtinCommands() {
+		if filter == "" || strings.HasPrefix(cmd, filter) {
+			matches = append(matches, cmd)
+		}
 	}
+	return matches
 }
 
 // findBestSlashMatch finds the best matching slash command for the given input.
@@ -3846,7 +3983,10 @@ func findBestSlashMatch(input string) string {
 	inputLower := strings.ToLower(strings.TrimPrefix(input, "/"))
 
 	if inputLower == "" {
-		// No filter - return first command (will be "/help")
+		// No filter - prefer /help, else the first builtin
+		if slices.Contains(commands, "help") {
+			return "/help"
+		}
 		if len(commands) > 0 {
 			return "/" + commands[0]
 		}
@@ -3867,7 +4007,7 @@ func findBestSlashMatch(input string) string {
 // The typed portion is orange, ghost portion is grey.
 // Returns the styled text without cursor - textarea handles cursor natively.
 func (m *ChatModel) renderInputWithGhostText() string {
-	inputValue := m.textarea.Value()
+	inputValue := m.cachedInputValue()
 
 	// Check if we should show ghost completion (slash commands at start)
 	if !strings.HasPrefix(inputValue, "/") {
@@ -3890,9 +4030,21 @@ func (m *ChatModel) renderInputWithGhostText() string {
 	return orangeStyle.Render(typedPortion) + greyStyle.Render(ghostPortion)
 }
 
+// hasGhostText reports whether the ghost-text completion path renders the
+// input slot as a single row instead of textarea.View().
+func (m *ChatModel) hasGhostText() bool {
+	inputValue := m.cachedInputValue()
+	if !strings.HasPrefix(inputValue, "/") {
+		return false
+	}
+	bestMatch := findBestSlashMatch(inputValue)
+	return bestMatch != "" && bestMatch != inputValue
+}
+
 // SetInputValue sets the value of the input textarea.
 func (m *ChatModel) SetInputValue(value string) {
 	m.textarea.SetValue(value)
+	m.invalidateInputCache()
 }
 
 // RetryLast removes the last assistant message and re-sends the last user message.
@@ -3926,6 +4078,7 @@ func (m *ChatModel) RetryLast() bool {
 
 	// Set the input to the last user message content for re-sending
 	m.textarea.SetValue(lastUserContent)
+	m.invalidateInputCache()
 
 	return true
 }
@@ -4093,7 +4246,119 @@ func (m *ChatModel) hasQueueItems() bool {
 
 // isTTSSpeaking returns true if TTS is currently speaking.
 func (m *ChatModel) isTTSSpeaking() bool {
-	return m.ttsEnabled && m.ttsManager != nil && m.ttsManager.IsSpeaking()
+	if !m.ttsEnabled {
+		return false
+	}
+	if m.ttsManager != nil && m.ttsManager.IsSpeaking() {
+		return true
+	}
+	return m.ttsSpeakingFn != nil && m.ttsSpeakingFn()
+}
+
+// ttsIndicatorLines returns how many rows the TTS speaking indicator
+// occupies (0 or 1); shared by the View() row budget and mouse bounds.
+func (m *ChatModel) ttsIndicatorLines() int {
+	if m.isTTSSpeaking() {
+		return 1
+	}
+	return 0
+}
+
+// copyHintLines returns how many rows the copy hint occupies (0 or 1).
+func (m *ChatModel) copyHintLines() int {
+	if m.isSelecting && m.hasSelection() {
+		return 1
+	}
+	return 0
+}
+
+// queueIndicatorRows returns how many rows the queue indicator bar occupies
+// (0 or 1). Steer state is owned by the left-of-input state gutter; the
+// indicator bar reports agent activity and queue depth only.
+func (m *ChatModel) queueIndicatorRows() int {
+	if m.agentActive || m.hasQueueItems() {
+		return 1
+	}
+	return 0
+}
+
+// inputTextRows returns the row count of the input content that occupies the
+// textarea slot: STT overlay (3), ghost-text line (1), or the textarea's
+// rendered height (wrapped visual lines, clamped MinHeight..MaxHeight).
+func (m *ChatModel) inputTextRows() int {
+	if m.recordingState == sttRecording || m.recordingState == sttTranscribing {
+		return sttOverlayRows
+	}
+	if m.hasGhostText() {
+		return 1
+	}
+	return max(m.textarea.Height(), 1)
+}
+
+// inputBlockRows returns the total number of content rows rendered INSIDE
+// the input box borders (attachments line + textarea slot, or the STT
+// overlay). Shared by the View() row budget and getTextareaBounds so the
+// two can never drift (B-03/B-04/B-06/B-10).
+func (m *ChatModel) inputBlockRows() int {
+	if m.recordingState == sttRecording || m.recordingState == sttTranscribing {
+		return sttOverlayRows
+	}
+	rows := m.inputTextRows()
+	if len(m.attachments) > 0 {
+		rows++
+	}
+	return rows
+}
+
+// inputContentInset is the screen-X offset of the textarea's first content
+// column: the state gutter plus the input box's left border.
+func (m *ChatModel) inputContentInset() int {
+	return inputGutterWidth + 1
+}
+
+// renderStateGutter renders the 3 stacked state rows (steer, verbosity, tts)
+// in a 4-cell column immediately left of the input box, padded to height
+// rows so it never adds vertical space. Off state stays visible but dim.
+func (m *ChatModel) renderStateGutter(height int) string {
+	if height < 1 {
+		return ""
+	}
+	mutedRole := "textMuted"
+	steerRole := mutedRole
+	if m.steerMode {
+		steerRole = "primary"
+	}
+	verbRole := "textMuted"
+	switch m.verbosity {
+	case 2:
+		verbRole = "primary"
+	case 1:
+		verbRole = "textPrimary"
+	}
+	ttsRole := mutedRole
+	if m.ttsEnabled {
+		ttsRole = "secondary"
+	}
+
+	labels := []struct{ text, role string }{
+		{"s", steerRole},
+		{fmt.Sprintf("v:%d", m.verbosity), verbRole},
+		{"t", ttsRole},
+	}
+
+	blank := strings.Repeat(" ", inputGutterWidth)
+	rows := make([]string, height)
+	for i := range rows {
+		rows[i] = blank
+	}
+	// Center the 3 state rows on the box so they sit against the content
+	// rows (height includes the 2 border rows).
+	offset := max((height-inputGutterRows)/2, 0)
+	for i := 0; i < inputGutterRows && offset+i < height; i++ {
+		style := lipgloss.NewStyle().Foreground(paletteColor(labels[i].role))
+		rows[offset+i] = style.Render(fmt.Sprintf("%3s ", labels[i].text))
+	}
+	return strings.Join(rows, "\n")
 }
 
 // renderTTSIndicator renders a speaker icon when TTS is active.
@@ -4112,16 +4377,13 @@ func (m *ChatModel) renderTTSIndicator() string {
 }
 
 // renderQueueIndicator renders a single-line indicator bar showing agent
-// activity, steer mode, and queue depth as styled badges joined horizontally.
+// activity and queue depth as styled badges joined horizontally. Steer
+// state is owned by the state gutter left of the input box (one owner).
 func (m *ChatModel) renderQueueIndicator() string {
 	var badges []string
 
 	if m.agentActive {
 		badges = append(badges, m.agentActiveBadgeStyle.Render("agent active"))
-	}
-
-	if m.steerMode {
-		badges = append(badges, m.steerBadgeStyle.Render("steer mode"))
 	}
 
 	if m.queueStatus != nil {
@@ -4270,7 +4532,7 @@ func (m *ChatModel) renderSTTOverlay() string {
 	darkOrange := lipgloss.Color("#9A3412") // palette-exempt: max-contrast literal
 
 	var content strings.Builder
-	overlayHeight := 3
+	overlayHeight := sttOverlayRows
 
 	if m.recordingState == sttRecording {
 		// Center "speak to transcribe..." in bold black on orange
@@ -4282,7 +4544,7 @@ func (m *ChatModel) renderSTTOverlay() string {
 		// Top padding line
 		content.WriteString("\n")
 		// Center the prompt within the available width
-		availWidth := max(m.width-6, 1) // account for borders + padding
+		availWidth := max(m.width-6-inputGutterWidth, 1) // account for gutter + borders + padding
 		promptWidth := lipgloss.Width(prompt)
 		if promptWidth < availWidth {
 			padding := (availWidth - promptWidth) / 2
@@ -4310,15 +4572,14 @@ func (m *ChatModel) renderSTTOverlay() string {
 		prompt := promptStyle.Render("transcribing...")
 
 		content.WriteString("\n")
-		availWidth := max(m.width-6, 1)
+		availWidth := max(m.width-6-inputGutterWidth, 1)
 		promptWidth := lipgloss.Width(prompt)
 		if promptWidth < availWidth {
 			padding := (availWidth - promptWidth) / 2
 			content.WriteString(strings.Repeat(" ", padding))
 		}
 		content.WriteString(prompt)
-		content.WriteString("\n")
-		content.WriteString("\n") // extra padding for transcribing state
+		// Height(sttOverlayRows) below pads the remaining overlay row.
 	}
 
 	// Wrap in orange background style

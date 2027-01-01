@@ -683,23 +683,29 @@ func TestTasksModel_TabCycleThroughViews(t *testing.T) {
 		t.Error("expected tasks view initially")
 	}
 
-	// Tab to jobs
-	msg := tea.KeyPressMsg{Code: tea.KeyTab, Text: "tab"}
+	// Cycle to jobs with `]`
+	msg := tea.KeyPressMsg{Code: ']'}
 	model.Update(msg)
 	if model.viewMode != ViewModeJobs {
-		t.Error("expected jobs view after first tab")
+		t.Error("expected jobs view after first ]")
 	}
 
-	// Tab to lineage
+	// Cycle to lineage
 	model.Update(msg)
 	if model.viewMode != ViewModeLineage {
-		t.Error("expected lineage view after second tab")
+		t.Error("expected lineage view after second ]")
 	}
 
-	// Tab back to tasks
+	// Cycle back to tasks
 	model.Update(msg)
 	if model.viewMode != ViewModeTasks {
-		t.Error("expected tasks view after third tab")
+		t.Error("expected tasks view after third ]")
+	}
+
+	// `[` reverses the cycle: tasks <- lineage
+	model.Update(tea.KeyPressMsg{Code: '['})
+	if model.viewMode != ViewModeLineage {
+		t.Error("expected lineage view after [ from tasks")
 	}
 }
 
@@ -776,5 +782,40 @@ func TestTasksModel_TaskDetailStepsWinOverStepsError(t *testing.T) {
 	}
 	if strings.Contains(detail, "steps unavailable") {
 		t.Errorf("steps present should take priority over steps_error:\n%s", detail)
+	}
+}
+
+// TestTasksModel_TreeCollapseUsesHLNotArrows pins the freed viewport keys:
+// the task tree collapses/expands on h/l only; Left/Right no longer touch it
+// (they are the viewport's section tabs now).
+func TestTasksModel_TreeCollapseUsesHLNotArrows(t *testing.T) {
+	mock := NewMockTasksRPCClient()
+	model := NewTasksModel(mock)
+	model.SetSize(120, 40)
+	model.Update(TasksUpdateMsg{Tasks: []types.TaskExtended{
+		{Task: types.Task{ID: "parent", Name: "Parent", State: "pending"}},
+		{Task: types.Task{ID: "child", Name: "Child", State: "pending"}, InheritedFrom: "parent"},
+	}})
+
+	right := tea.KeyPressMsg{Code: tea.KeyRight}
+	left := tea.KeyPressMsg{Code: tea.KeyLeft}
+	hKey := tea.KeyPressMsg{Code: 'h', Text: "h"}
+	lKey := tea.KeyPressMsg{Code: 'l', Text: "l"}
+
+	model.Update(right)
+	if model.isTaskExpanded("parent") {
+		t.Fatal("right arrow expanded the task tree; arrows are section tabs now")
+	}
+	model.Update(lKey)
+	if !model.isTaskExpanded("parent") {
+		t.Fatal("l did not expand the parent task")
+	}
+	model.Update(left)
+	if !model.isTaskExpanded("parent") {
+		t.Fatal("left arrow collapsed the task tree; arrows are section tabs now")
+	}
+	model.Update(hKey)
+	if model.isTaskExpanded("parent") {
+		t.Fatal("h did not collapse the parent task")
 	}
 }

@@ -492,10 +492,8 @@ func (m *PlansModel) Update(msg tea.Msg) tea.Cmd {
 					return planRejectSubmittedMsg{planID: planID, gateID: gateID, reason: reason}
 				}
 			case KeyEsc:
-				m.rejectInputActive = false
-				m.rejectPlanID = ""
-				m.rejectGateID = ""
-				return nil
+				cmd, _ := m.HandleEscape()
+				return cmd
 			}
 			var cmd tea.Cmd
 			m.rejectInput, cmd = m.rejectInput.Update(msg)
@@ -505,6 +503,9 @@ func (m *PlansModel) Update(msg tea.Msg) tea.Cmd {
 		// Handle detail modal first
 		if m.showingDetail {
 			if msg.String() == KeyEsc || msg.String() == "q" {
+				if cmd, consumed := m.HandleEscape(); consumed {
+					return cmd
+				}
 				m.showingDetail = false
 				return nil
 			}
@@ -614,9 +615,8 @@ func (m *PlansModel) Update(msg tea.Msg) tea.Cmd {
 			return nil
 
 		case KeyEsc:
-			m.selected = nil
-			m.showingDetail = false
-			return nil
+			cmd, _ := m.HandleEscape()
+			return cmd
 
 		case "up", "down", "j", "k":
 			// Let table handle navigation
@@ -633,6 +633,32 @@ func (m *PlansModel) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	m.table, cmd = m.table.Update(msg)
 	return cmd
+}
+
+// HandleEscape runs the plans view's Esc cascade innermost-context-first:
+// reject-reason input -> detail modal -> help -> selection. It reports whether
+// anything was closed; the app only leaves the view when nothing was closed
+// and the view has a parent (it never does).
+func (m *PlansModel) HandleEscape() (tea.Cmd, bool) {
+	if m.rejectInputActive {
+		m.rejectInputActive = false
+		m.rejectPlanID = ""
+		m.rejectGateID = ""
+		return nil, true
+	}
+	if m.showingDetail {
+		m.showingDetail = false
+		return nil, true
+	}
+	if m.showingHelp {
+		m.showingHelp = false
+		return nil, true
+	}
+	if m.selected != nil {
+		m.selected = nil
+		return nil, true
+	}
+	return nil, false
 }
 
 func (m *PlansModel) approvePlan(planID string) tea.Cmd {
@@ -1523,4 +1549,36 @@ func (m *PlansModel) GateCountForTest() int {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	return len(m.pendingTaskGates)
+}
+
+// PlanPanelSummary is a read-only snapshot of the selected plan for the
+// context panel (D-05): no RPC, and the phase slice is copied so the panel
+// can never mutate the model.
+type PlanPanelSummary struct {
+	ID             string
+	Title          string
+	State          string
+	Phases         []types.PlanPhaseView
+	TotalSteps     int
+	CompletedSteps int
+	FailedSteps    int
+}
+
+// SelectedPlan returns a copy of the plan currently selected in the plans
+// table. ok is false when no plan row is selected (a gate row or an empty
+// table), so the context panel can render its explicit empty state.
+func (m *PlansModel) SelectedPlan() (PlanPanelSummary, bool) {
+	if m == nil || m.selected == nil {
+		return PlanPanelSummary{}, false
+	}
+	p := m.selected
+	return PlanPanelSummary{
+		ID:             p.ID,
+		Title:          p.Title,
+		State:          p.State,
+		Phases:         append([]types.PlanPhaseView(nil), p.Phases...),
+		TotalSteps:     p.TotalSteps,
+		CompletedSteps: p.CompletedSteps,
+		FailedSteps:    p.FailedSteps,
+	}, true
 }
