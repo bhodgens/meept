@@ -10,6 +10,14 @@ on:
 jobs:
   generate-sdks:
     runs-on: ubuntu-latest
+    # The repo default workflow token is read-only (actions/permissions/workflow
+    # default_workflow_permissions=read), so peter-evans/create-pull-request's
+    # git push and PR create returned 403 ("The requested URL returned error:
+    # 403"). Grant the job the two scopes the action needs; everything else
+    # stays read-only.
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
