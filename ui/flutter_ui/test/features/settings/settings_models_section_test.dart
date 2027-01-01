@@ -7,6 +7,7 @@ import 'package:meept_ui/features/settings/settings_models_section.dart';
 import 'package:meept_ui/features/settings/settings_surface_state.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 dynamic _deepCopy(dynamic value) {
@@ -72,6 +73,18 @@ Map<String, dynamic> _seedModels() {
         'has_api_key': true,
         'disabled': false,
         'models': <String>['gpt-x', 'gpt-y'],
+        'model_meta': <String, dynamic>{
+          'gpt-x': <String, dynamic>{
+            'context_limit': 500000000,
+            'context_source': 'config',
+            'max_output': 8192,
+          },
+          'gpt-y': <String, dynamic>{
+            'context_limit': 200000,
+            'context_source': 'discovered',
+            'max_output': 0,
+          },
+        },
       },
       <String, dynamic>{
         'name': 'local',
@@ -289,6 +302,17 @@ void main() {
       findsOneWidget,
     );
 
+    // Effective context line per model (issue #599): config > detected > catalog.
+    expect(
+      find.descendant(
+        of: openaiRow,
+        matching: find.text(
+          'context: gpt-x: 500,000,000 (config), gpt-y: 200,000 (discovered)',
+        ),
+      ),
+      findsOneWidget,
+    );
+
     final localRow = _key('models-provider-row-local');
     expect(localRow, findsOneWidget);
     expect(
@@ -305,6 +329,13 @@ void main() {
     );
     expect(
       find.descendant(of: localRow, matching: find.text('models: lfm')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: localRow,
+        matching: find.text('context: lfm: unknown (unknown)'),
+      ),
       findsOneWidget,
     );
 

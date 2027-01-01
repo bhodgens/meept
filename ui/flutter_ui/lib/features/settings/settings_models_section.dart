@@ -1348,8 +1348,9 @@ class _ModelsSectionState extends ConsumerState<ModelsSection> {
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
           child: Text(
-            'provider credentials are managed in setup; per-model costs, '
-            'context limits and other per-model options stay in the raw '
+            'provider credentials are managed in setup; context limits show '
+            'the effective value (config wins over detected, then catalog). '
+            'per-model costs and other per-model options stay in the raw '
             'models.json5 editor (config files).',
             key: const ValueKey('models-providers-note'),
             style: CyberpunkTypography.bodySmall.copyWith(
@@ -1372,6 +1373,9 @@ class _ModelsSectionState extends ConsumerState<ModelsSection> {
     final hasApiKey = provider['has_api_key'] == true;
     final disabled = provider['disabled'] == true;
     final models = _stringListOf(provider['models']);
+    final modelMeta = provider['model_meta'] is Map
+        ? Map<String, dynamic>.from(provider['model_meta'] as Map)
+        : const <String, dynamic>{};
     final detailStyle = CyberpunkTypography.bodySmall.copyWith(
       color: palette.textMuted,
       fontSize: 10.5,
@@ -1419,11 +1423,46 @@ class _ModelsSectionState extends ConsumerState<ModelsSection> {
                 'models: ${models.isEmpty ? 'none' : models.join(', ')}',
                 style: detailStyle,
               ),
+              // Effective context limit per model (issue #599): config wins,
+              // discovered metadata fills blank config, catalog is last.
+              Text(
+                _providerContextLine(models, modelMeta),
+                key: ValueKey('models-provider-context-$name'),
+                style: detailStyle,
+              ),
             ],
           ),
         ],
       ),
     );
+  }
+
+  static String _providerContextLine(
+    List<String> models,
+    Map<String, dynamic> modelMeta,
+  ) {
+    if (models.isEmpty) return 'context: none';
+    final parts = <String>[];
+    for (final model in models) {
+      final raw = modelMeta[model];
+      final meta = raw is Map ? raw : null;
+      final limitRaw = meta?['context_limit'];
+      final limit = limitRaw is num ? limitRaw.toInt() : 0;
+      final source = '${meta?['context_source'] ?? 'unknown'}';
+      final shown = limit > 0 ? _formatContextLimit(limit) : 'unknown';
+      parts.add('$model: $shown ($source)');
+    }
+    return 'context: ${parts.join(', ')}';
+  }
+
+  static String _formatContextLimit(int limit) {
+    final digits = limit.toString();
+    final out = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+      out.write(digits[i]);
+    }
+    return out.toString();
   }
 
   Widget _buildSaveRow() {
