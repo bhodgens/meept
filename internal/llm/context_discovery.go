@@ -22,20 +22,27 @@ import (
 //
 // Shape mirrors PricingSyncer (pricing_sync.go): a syncer struct with
 // per-provider fetchers, an injected HTTP client, an interval, and a merge
-// step that NEVER mutates config-file-declared values unless the
-// allow_context_override flag is set (catalog/config = fallback; remote
-// truth wins when explicitly allowed).
+// step that NEVER mutates explicit config-file-declared values. Effective
+// precedence (issue #604, 2027-01-01; default-on since config defaults
+// ship enabled=true and allow_context_override=true): explicit user
+// models.json5 value > discovered metadata > bundled/built-in/catalog
+// defaults.
 
 // ContextDiscoveryConfig configures the context-length discovery syncer.
 type ContextDiscoveryConfig struct {
-	// Enabled turns discovery on. Default false (zero-value OFF; no
-	// network traffic when off).
+	// Enabled turns discovery on. Default false on the zero value (unit
+	// callers constructing this struct directly stay off); the shipped
+	// config defaults (internal/config.DefaultConfig) set Enabled true
+	// since issue #604 (2027-01-01), and an explicit enabled=false still
+	// wins as the opt-out. When off: no network traffic, no store writes.
 	Enabled bool
 	// Interval is the re-sync cadence. Zero means the 6h default.
 	Interval time.Duration
 	// AllowContextOverride lets a discovered value replace a NON-ZERO
-	// catalog/config value. Explicit models.json5 context_limit values
-	// always win regardless of this flag.
+	// NON-EXPLICIT (bundled/built-in) config value. Default true in the
+	// shipped config defaults since issue #604 (2027-01-01); explicit
+	// models.json5 context_limit values always win regardless of this
+	// flag.
 	AllowContextOverride bool
 }
 
@@ -276,12 +283,14 @@ func (d *ContextDiscovery) Start(ctx context.Context) {
 }
 
 // applyDiscovered merges fetched values into the resolver model sets and
-// the display catalog per the precedence rule (master Contract 3):
+// the display catalog per the precedence rule (master Contract 3; issue
+// #604 default-on):
 //
 //  1. models.json5 explicit context_limit wins ALWAYS.
-//  2. Discovered value wins when the catalog/config value is 0/absent.
-//  3. Discovered value wins over a non-zero catalog value ONLY when
-//     allow_context_override is true.
+//  2. Discovered value wins when the config/catalog value is 0/absent.
+//  3. Discovered value wins over a non-zero bundled/built-in (non-explicit)
+//     value when allow_context_override is true; shipped defaults set it
+//     true, so detected metadata beats built-in defaults out of the box.
 func (d *ContextDiscovery) applyDiscovered(discovered map[string]int) {
 	if len(discovered) == 0 {
 		return

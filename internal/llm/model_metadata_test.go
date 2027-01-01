@@ -177,9 +177,11 @@ func TestModelMetadata_ConfigOverridesDatabase(t *testing.T) {
 
 func TestModelMetadata_BuiltinDefaultYieldsUnderOverride(t *testing.T) {
 	// A non-zero value NOT declared explicitly in the user models.json5 is a
-	// bundled built-in default: discovered metadata replaces it only when
-	// allow_context_override is true — this is where the flag stays
-	// meaningful.
+	// bundled built-in default: discovered metadata replaces it under
+	// allow_context_override=true, which ships as the default since issue
+	// #604 (2027-01-01), so detected metadata beats built-in defaults out
+	// of the box. override=false remains a meaningful opt-out that pins
+	// bundled defaults.
 	marks := map[string]ModelExplicit{} // non-nil: nothing explicit
 	resolver := metadataResolverFixture(t, 4096, 1024, marks)
 	stored := map[string]ModelMetadata{
@@ -189,13 +191,64 @@ func TestModelMetadata_BuiltinDefaultYieldsUnderOverride(t *testing.T) {
 	resolver.ApplyModelMetadata(stored, false, slog.Default())
 	m := resolverModelByKey(t, resolver, "prov/m")
 	if m.ContextLimit != 4096 || m.MaxTokens != 1024 {
-		t.Errorf("override=false: built-in defaults must stand, got context=%d max=%d", m.ContextLimit, m.MaxTokens)
+		t.Errorf("override=false: bundled defaults must stand on opt-out, got context=%d max=%d", m.ContextLimit, m.MaxTokens)
 	}
 
 	resolver.ApplyModelMetadata(stored, true, slog.Default())
 	m = resolverModelByKey(t, resolver, "prov/m")
 	if m.ContextLimit != 1_000_000 || m.MaxTokens != 8192 {
-		t.Errorf("override=true: discovered should replace built-in defaults, got context=%d max=%d", m.ContextLimit, m.MaxTokens)
+		t.Errorf("override=true (shipped default): discovered should replace built-in defaults, got context=%d max=%d", m.ContextLimit, m.MaxTokens)
+	}
+}
+
+// TestModelMeta_DefaultOnPrecedence pins the issue #604 effective-metadata
+// chain on the structured surface: explicit models.json5 value > discovered
+// metadata > bundled/built-in/catalog defaults, with allow_context_override
+// shipping true and explicit values never yielding.
+func TestModelMeta_DefaultOnPrecedence(t *testing.T) {
+	cfg := &ProvidersConfig{
+		ExplicitModels: map[string]ModelExplicit{
+			"prov/explicit": {ContextLimit: true},
+		},
+		Providers: map[string]ProviderConfig{
+			"prov": {
+				Models: map[string]ModelDef{
+					"explicit": {ContextLimit: 500_000_000},
+					"bundled":  {ContextLimit: 4096},
+					"blank":    {},
+				},
+			},
+		},
+	}
+	stored := map[string]ModelMetadata{
+		"prov/explicit": {Provider: "prov", Model: "explicit", ContextLimit: 1_000_000, Source: "discovery"},
+		"prov/bundled":  {Provider: "prov", Model: "bundled", ContextLimit: 1_000_000, Source: "discovery"},
+		"prov/blank":    {Provider: "prov", Model: "blank", ContextLimit: 1_000_000, Source: "discovery"},
+	}
+
+	// Shipped default (allow_context_override=true): discovered beats
+	// bundled defaults; the explicit config value still wins.
+	on := BuildModelMeta(cfg, stored, true)
+	if got := on["prov/explicit"]; got.ContextLimit != 500_000_000 || got.ContextSource != ContextSourceConfig {
+		t.Errorf("override=true explicit = %+v, want {500000000 config}", got)
+	}
+	if got := on["prov/bundled"]; got.ContextLimit != 1_000_000 || got.ContextSource != ContextSourceDiscovered {
+		t.Errorf("override=true bundled = %+v, want {1000000 discovered}", got)
+	}
+	if got := on["prov/blank"]; got.ContextLimit != 1_000_000 || got.ContextSource != ContextSourceDiscovered {
+		t.Errorf("override=true blank = %+v, want {1000000 discovered}", got)
+	}
+
+	// Opt-out: bundled default stands; explicit still wins; blank still fills.
+	off := BuildModelMeta(cfg, stored, false)
+	if got := off["prov/explicit"]; got.ContextLimit != 500_000_000 || got.ContextSource != ContextSourceConfig {
+		t.Errorf("override=false explicit = %+v, want {500000000 config}", got)
+	}
+	if got := off["prov/bundled"]; got.ContextLimit != 4096 || got.ContextSource != ContextSourceConfig {
+		t.Errorf("override=false bundled = %+v, want {4096 config}", got)
+	}
+	if got := off["prov/blank"]; got.ContextLimit != 1_000_000 || got.ContextSource != ContextSourceDiscovered {
+		t.Errorf("override=false blank = %+v, want {1000000 discovered}", got)
 	}
 }
 

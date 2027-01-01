@@ -40,6 +40,28 @@ STAGED_GO_LIST=$(git diff --cached --name-only --diff-filter=d 2>/dev/null) || {
 }
 STAGED_GO_FILES=$(printf '%s\n' "$STAGED_GO_LIST" | grep '\.go$' | grep -v '_test\.go$' || true)
 
+# Nested Go modules (a vendored or locally pinned module copy that carries its
+# own go.mod, e.g. third_party/bubbles-v2 behind a go.mod replace) are NOT
+# packages of the main module: `go build ./<dir>` rejects them with "main
+# module does not contain package". They compile through their consumer via the
+# replace directive, so skip them here instead of failing the gate.
+FILTERED_GO_FILES=""
+while IFS= read -r f; do
+  [ -z "$f" ] && continue
+  dir=$(dirname "$f")
+  nested=0
+  while [ "$dir" != "." ] && [ -n "$dir" ]; do
+    if [ -f "$dir/go.mod" ]; then nested=1; break; fi
+    dir=$(dirname "$dir")
+  done
+  if [ "$nested" = "1" ]; then
+    echo "note: skipping nested-module file $f (own go.mod; built via replace)"
+  else
+    FILTERED_GO_FILES="${FILTERED_GO_FILES}${f}"$'\n'
+  fi
+done <<< "$STAGED_GO_FILES"
+STAGED_GO_FILES="$(printf '%s' "$FILTERED_GO_FILES" | sed '/^$/d')"
+
 if [ -z "$STAGED_GO_FILES" ]; then
   echo -e "${GREEN}✅ No Go source files staged${NC}"
   exit 0

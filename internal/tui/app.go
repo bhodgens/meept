@@ -2669,11 +2669,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Forward progress updates to chat model
 		return a, a.chat.Update(msg)
 
-	case models.ChatFocusSidebarMsg:
-		// Chat cycled past the viewport: hand focus to the session column.
-		a.enterColumnFocus()
-		return a, nil
-
 	case ConnectErrorMsg:
 		a.err = msg.Err
 		return a, nil
@@ -3354,30 +3349,37 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return a, a.memoryReview.Show()
 			}
 			return a, nil
-		case "u":
-			// users awareness modal (v1 read-only; actions shell out to the
-			// meept users cli on the daemon host).
-			a.activeModal = ModalUsers
-			a.usersModal.Show()
-			return a, nil
-		case "i":
-			// intake status (GUI command-palette parity, issue #109): runs
-			// the same /intake slash path the chat input intercepts
-			// (CommandHandler.executeIntake -> intake.status RPC).
-			if cmd := ParseSlash("/intake"); cmd != nil && a.commandHandler != nil {
-				return a, a.commandHandler.Execute(cmd)
-			}
-			return a, nil
-		case "f":
-			// find... row (C-04): the same fuzzy finder ctrl+p opens.
-			if a.fuzzyFinder == nil {
-				a.statusMessage = "fuzzy finder not initialized"
-				a.statusMessageTime = time.Now()
+		case keys.ViewUsers:
+			if keys.ViewUsers != "" {
+				// users awareness modal (v1 read-only; actions shell out to
+				// the meept users cli on the daemon host).
+				a.activeModal = ModalUsers
+				a.usersModal.Show()
 				return a, nil
 			}
-			a.activeModal = ModalFuzzyFinder
-			a.fuzzyFinder.Show()
-			return a, tea.Batch(a.fuzzyFinder.FetchSessions(), a.fuzzyFinder.FetchTasks())
+		case keys.ViewIntake:
+			if keys.ViewIntake != "" {
+				// intake status (GUI command-palette parity, issue #109):
+				// runs the same /intake slash path the chat input
+				// intercepts (CommandHandler.executeIntake ->
+				// intake.status RPC).
+				if cmd := ParseSlash("/intake"); cmd != nil && a.commandHandler != nil {
+					return a, a.commandHandler.Execute(cmd)
+				}
+				return a, nil
+			}
+		case keys.ViewFind:
+			if keys.ViewFind != "" {
+				// find... row (C-04): the same fuzzy finder ctrl+p opens.
+				if a.fuzzyFinder == nil {
+					a.statusMessage = "fuzzy finder not initialized"
+					a.statusMessageTime = time.Now()
+					return a, nil
+				}
+				a.activeModal = ModalFuzzyFinder
+				a.fuzzyFinder.Show()
+				return a, tea.Batch(a.fuzzyFinder.FetchSessions(), a.fuzzyFinder.FetchTasks())
+			}
 		}
 		return a, nil
 

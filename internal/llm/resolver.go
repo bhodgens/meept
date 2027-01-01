@@ -2602,16 +2602,18 @@ func (r *Resolver) SetPricingSyncer(ps *PricingSyncer) {
 // context_firewall.go's budget math on ModelConfig.ContextLimit — observe
 // fresh values).
 //
-// Precedence (issue #599 frozen rule + allow_context_override):
+// Precedence (issue #599 frozen rule; allow_context_override default-on
+// since issue #604):
 //  1. an EXPLICIT models.json5 context_limit ALWAYS wins — never replaced,
 //     in either override mode. On ModelConfig, ContextLimitExplicit is
 //     stamped from ProvidersConfig.ExplicitModels (the user overlay);
 //  2. a discovered value fills a blank (0) config value, and beats any
 //     static built-in catalog default (catalog is last resort);
 //  3. a NON-BLANK non-explicit value (a bundled config/models.json5 default)
-//     yields to discovered metadata ONLY when override is true — this is
-//     what keeps allow_context_override meaningful for non-blank config
-//     values.
+//     yields to discovered metadata when override is true — the shipped
+//     config defaults set allow_context_override=true (issue #604), so
+//     discovered beats built-in defaults out of the box; explicit false
+//     pins bundled defaults while still letting discovery fill blanks.
 func (r *Resolver) SetContextLimits(discovered map[string]int, override bool, logger *slog.Logger) {
 	if len(discovered) == 0 {
 		return

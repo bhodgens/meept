@@ -1,8 +1,8 @@
 {
   "_comment": "TUI/GUI parity manifest (docs/workflows/tui-e2e-plan.md §7). The Flutter GUI has no Go test runner, so this checked-in manifest is the shared contract between internal/tui and ui/flutter_ui. When a surface changes legitimately, update BOTH the code and this manifest in the same commit. gui:false marks a TUI-only item; every deviation MUST have a justification in `deviations`. GUI sources of truth: ui/flutter_ui/lib/widgets/command_palette.dart (palette items), ui/flutter_ui/lib/core/shortcuts.dart (shortcuts), ui/flutter_ui status widgets (status bar). The shell parity keys are shared too: `sections` (the ordered GUI section list with its key bindings and tui flag), `shell_regions` (rail, column, main, panel) and `column_contents` (header, group, dot, name, age).",
   "palette_commands": [
-    { "key": "s", "label": "sessions", "description": "switch to the sessions home", "gui": false },
-    { "key": "c", "label": "collections", "description": "session collections lane", "gui": false },
+    { "key": "s", "label": "sessions", "description": "switch to the sessions home (chat + session column)", "gui": true },
+    { "key": "c", "label": "collections", "description": "session collections lane", "gui": true },
     { "key": "t", "label": "tasks", "description": "switch to tasks view", "gui": true },
     { "key": "q", "label": "queue", "description": "switch to queue view", "gui": true },
     { "key": "m", "label": "memory", "description": "switch to memory view", "gui": true },
@@ -38,7 +38,7 @@
     "verbosity:"
   ],
   "sections": [
-    { "id": "chat", "label": "sessions", "key": "c", "tui_key": "s", "tui": true },
+    { "id": "chat", "label": "sessions", "key": "s", "tui": true },
     { "id": "plans", "label": "plans", "key": "l", "tui": true },
     { "id": "tasks", "label": "tasks", "key": "t", "tui": true },
     { "id": "agents", "label": "agents", "key": "e", "tui": true },
@@ -48,11 +48,27 @@
   ],
   "shell_regions": ["rail", "column", "main", "panel"],
   "column_contents": ["header", "group", "dot", "name", "age"],
+  "context_tabs": {
+    "gui": ["session", "plans", "branches", "trace", "changes"],
+    "tui_sections": {
+      "chat": ["session", "tools", "changes"],
+      "plans": ["plans"],
+      "tasks": ["tasks"],
+      "agents": ["agents", "tools"],
+      "overwatch": ["missions"],
+      "queue": ["queue"],
+      "memory": ["memory"],
+      "activity": ["activity"],
+      "kanban": ["board"],
+      "search": []
+    }
+  },
   "deviations": {
-    "palette:chat": "RETIRED LABEL (2026-12-31, ctrl+x palette leaf): the TUI palette row's display label was 'chat' with description 'switch to chat view'; it is now labelled 'sessions' with description 'switch to the sessions home' per the owner directive. The old 'chat' label no longer exists on either surface; see palette:sessions for the key split.",
-    "palette:sessions": "PARITY DELTA (2026-12-31 owner directive: 'cmd-x s should open sessions and x c should open collections'): the TUI palette carries a 'sessions' row on key 's' (switch to the sessions home), and the TUI rail row for the chat section now renders 's' too (see sections:chat / tui_key). The GUI palette row is DERIVED from kSectionLabels + kSectionKeys, where the chat section key is still 'c' (Dart-pinned by ui/flutter_ui/test; the GUI side is deliberately out of scope for this wave), so the keys intentionally diverge: TUI 's' vs GUI 'c' for the same label 'sessions'. Flagged gui:false to record the key split rather than claim key parity; the label and meaning agree. The earlier 'RETIRED 2026-12-31 (C5)' text is obsolete: 's' is bound again.",
-    "palette:collections": "TUI-ONLY palette row (2026-12-31 owner directive: 'x c should open collections'): ctrl+x c opens the sessions home with the left session column switched to its collections lane (idempotent — already-collections stays put). The GUI reaches the collections lane only through the session-column lane tab (click-only, ui/flutter_ui/lib/features/home/widgets/collections_lane.dart) and carries no palette row for it; a GUI row on 'c' would also collide with the 'sessions' section key in CommandPalette.keyIndex (duplicate-key guard, command_palette_test.dart). Recorded gui:false with this justification.",
-    "sections:chat": "KEY SPLIT (2026-12-31 owner directive: ctrl+x s = sessions, ctrl+x c = collections): the TUI rail row for the chat/sessions section now renders the configured key 's' (keybindings.command_palette.view_chat), while the GUI section key (kSectionKeys[GuiSection.chat]) stays 'c' — the manifest 'key' field tracks the GUI key and the additive 'tui_key' field tracks the TUI rail key. parity_test.go TestParitySections compares the TUI rail against tui_key when present (falling back to key). The GUI-side rename is a separate follow-up (out of scope: no Dart file touched in this wave).",
+    "context_tabs:gui-only": "the GUI context drawer (ui/flutter_ui/lib/features/home/widgets/context_drawer.dart, ContextTab enum) carries five global tabs: session, plans, branches, trace, changes. The branches and trace tabs have no TUI panel body yet: panelTabsFor (internal/tui/panel.go) renders per-section tabs only, and no panelTab label 'branches' or 'trace' exists. Pinned by internal/tui/parity_context_tabs_test.go and ui/flutter_ui/test/features/home/parity_manifest_context_tabs_test.dart.",
+    "context_tabs:tui-only": "the TUI context panel is per-section (internal/tui/panel.go panelTabsFor): chat = session, tools, changes; plans = plans; tasks = tasks; agents = agents, tools; overwatch = missions; queue = queue; memory = memory; activity = activity; kanban = board; search hides the panel (no tabs). The panelTab labels tools, tasks, agents, missions, queue, memory, activity and board do not appear in the GUI drawer, which keeps one global 5-tab drawer instead of per-section tab sets.",
+    "palette:sessions": "ALIGNED (2026-12-31 keyboard review, owner directive: sessions = s, collections = c on BOTH surfaces): the TUI palette row (s, switch to the sessions home) and GUI palette row (derived from kSectionLabels + kSectionKeys) are both on key s now; GUI kSectionKeys[GuiSection.chat] = s. The collision that blocked alignment (collections on c vs the sessions section on c) was resolved universally by moving the chat/sessions section to s, so each letter names exactly one action across sections, CommandPalette.keyIndex and the shell single-key dispatch.",
+    "palette:collections": "ALIGNED (2026-12-31 keyboard review, owner directive: sessions = s, collections = c on BOTH surfaces): both palettes carry a collections row on key c. TUI: ctrl+x c opens the sessions home with the session column in its collections lane and focuses the column. GUI: the palette-only row dispatches gui_shell._handlePalettePick('collections'), which opens the chat section with the session column on its collections lane and loads the collections list. No section uses c anymore, so no duplicate-key shadowing.",
+    "sections:chat": "ALIGNED (2026-12-31 keyboard review, owner directive: sessions = s, collections = c on BOTH surfaces): the chat/sessions section key is s on both the TUI rail (keybindings.command_palette.view_chat) and the GUI rail (kSectionKeys[GuiSection.chat]). parity_test.go TestParitySections and ui/flutter_ui/test/features/home/parity_manifest_sections_test.dart both compare against this row key.",
     "sections:sessions-retired": "ENUM REMOVAL note (2026-12-27, sessions consolidation stages 6-8): GuiSection.sessions (old enum index 1) was REMOVED, shifting plans..automations down one — the ctrl/cmd+digit section chords renumber (plans=ctrl+2 ... automations gains ctrl+7). The gui_section.dart add-at-end rule governs appends; this removal is recorded here per that rule's escape hatch. The frozen '/sessions' PATH survives as a registered redirect route, so persisted route-restore payloads and deep links still resolve (to the chat shell).",
     "palette:queue": "PARITY (2026-12-25): the GUI gained a queue route (/queue, router.dart:160) and a rail key 'q' (gui_section.dart:70); flipped gui:true. The prior 'no flutter queue route yet' deviation is obsolete. AMENDED 2026-12-28 (UX-8): the GUI palette deliberately carries NO queue row (kPaletteSections omits queue, command_palette.dart:16-22); 'q' switches sections through the shell's single-key dispatch only. The gui:true flag tracks the GUI route + rail key, not a palette row.",
     "sections:automations": "8-GUI-sections / 7-TUI-bindings split (F-01/F-03 amendment, plans/20261219-gui-rail-shell/master.md:106-124): the GUI rail enum has an automations section (gui_section.dart) with a rail-only 'a' key (TUI binds activity to 'a'; the TUI rail letters are s l t e o q (2026-12-31: sessions took 's')), so the rail renders no letter hint for it. Function is NOT missing on the TUI: the same scheduler plane is reachable via the tasks view's JOBS mode (tab cycles tasks->jobs->lineage, models/tasks.go:515-530) over scheduler.list_jobs (ListJobs, models/tasks.go:439) — the same data the GUI automations section lists via GET /api/v1/scheduler/jobs (automation_provider.dart). Only the affordance differs (dedicated rail section vs tasks-view mode); no palette row is tracked because the TUI exposes no 'automations' palette command. MANIFEST ROW (2026-12-31, plans/20261231-rail-shell-theme-parity master C5/C7): the sections[] row for automations carries tui:false for the same reason - it is a GUI-only rail entry (key 'a' dispatches GUI-side) and the TUI has no automations view; the TUI rail is the six rows chat, plans, tasks, agents, overwatch, queue in that order, pinned against the manifest sections[] rows with tui:true by internal/tui/parity_test.go TestParitySections and against GuiSection order by ui/flutter_ui/test/features/home/parity_manifest_sections_test.dart.",

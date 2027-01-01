@@ -481,29 +481,6 @@ func TestChatModel_ClearChat(t *testing.T) {
 	}
 }
 
-func TestChatModel_FocusCycling(t *testing.T) {
-	model := newTestChatModel()
-	model.SetSize(80, 24)
-
-	// Initial focus should be input
-	if model.focused != FocusInput {
-		t.Error("expected initial focus on input")
-	}
-
-	// Tab to viewport
-	msg := tea.KeyPressMsg{Code: tea.KeyTab}
-	model.Update(msg)
-	if model.focused != FocusViewport {
-		t.Error("expected focus on viewport after tab")
-	}
-
-	// Tab again should signal sidebar focus
-	toSidebar := model.CycleFocus()
-	if !toSidebar {
-		t.Error("expected CycleFocus to return true when cycling from viewport")
-	}
-}
-
 func TestChatModel_SetFocus(t *testing.T) {
 	model := newTestChatModel()
 

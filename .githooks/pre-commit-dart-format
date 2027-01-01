@@ -134,13 +134,27 @@ echo ""
 # Format each blob and report the STAGED path (never the temp blob path).
 BAD=""
 BAD_DETAIL=""
+# Language version: infer from the package pubspec's lower SDK bound so a
+# temp-dir blob formats exactly like the file in package context. A /tmp blob
+# has no surrounding pubspec, so dart format would otherwise default to the
+# newest SDK language version and insert different formatting than
+# `make fmt-check-gui` (package context) expects.
+LANG_VERSION=""
+PUBSPEC="$DART_ROOT/pubspec.yaml"
+if [ -f "$PUBSPEC" ]; then
+  LANG_VERSION=$(sed -nE "s/.*sdk:[[:space:]]*['\"]?>=[[:space:]]*([0-9]+\.[0-9]+).*/\1/p" "$PUBSPEC" | head -1)
+fi
+LANG_ARGS=""
+if [ -n "$LANG_VERSION" ]; then
+  LANG_ARGS="--language-version=$LANG_VERSION"
+fi
 i=0
 while [ "$i" -lt "$N" ]; do
   i=$((i + 1))
   path="$(cat "$TMP_DART/paths/$i")"
   blob="$TMP_DART/blobs/$i.dart"
   set +e
-  OUT="$("$DART_BIN" format --output=none --set-exit-if-changed "$blob" 2>&1)"
+  OUT="$("$DART_BIN" format $LANG_ARGS --output=none --set-exit-if-changed "$blob" 2>&1)"
   STATUS=$?
   set -e
   if [ "$STATUS" -ne 0 ]; then
