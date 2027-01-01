@@ -488,7 +488,14 @@ func (p *fakeParent) waitSupervisorExit(t *testing.T, within time.Duration) stri
 	for time.Now().Before(deadline) {
 		data, err := os.ReadFile(p.supervisorExit)
 		if err == nil {
-			return strings.TrimSpace(string(data))
+			// The exit file is written non-atomically (os.WriteFile truncates
+			// then writes), so a read that catches it between create and write
+			// yields an empty string. Treat empty content as "not ready yet"
+			// and keep polling instead of returning "" and failing the
+			// caller's status assertion (rare -race flake).
+			if status := strings.TrimSpace(string(data)); status != "" {
+				return status
+			}
 		}
 		time.Sleep(25 * time.Millisecond)
 	}

@@ -15,10 +15,11 @@
 //
 // Uses the real app router against the in-process StubDaemon (no shared mock
 // server, no external network).
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/material_finders.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/router.dart' show buildRouter;
@@ -304,14 +305,14 @@ void main() {
 
       expect(router.state.uri.path, '/tools/users');
       expect(find.byType(ToolPanelShell), findsOneWidget);
-      expect(find.byTooltip('back (esc)'), findsOneWidget);
+      expect(findByTooltip('back (esc)'), findsOneWidget);
       expect(find.text('users'), findsWidgets);
 
       await runReal(tester, () async {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pump();
       });
-      expect(find.byTooltip('back (esc)'), findsNothing);
+      expect(findByTooltip('back (esc)'), findsNothing);
       expect(router.state.uri.path, '/plans');
     });
   });

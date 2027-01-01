@@ -4,9 +4,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/material_finders.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/gui_section.dart' show GuiSection, kSectionRoutes;
@@ -430,7 +431,7 @@ void main() {
 
         // Top bar icons: 44x44 hit target, bar stays 48 high.
         for (final tooltip in ['find', 'context drawer']) {
-          final size = tester.getSize(find.byTooltip(tooltip));
+          final size = tester.getSize(findByTooltip(tooltip));
           expect(size.width, greaterThanOrEqualTo(44), reason: tooltip);
           expect(size.height, greaterThanOrEqualTo(44), reason: tooltip);
         }

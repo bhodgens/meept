@@ -40,9 +40,7 @@ typedef VerbosityPersistCallback = Future<void> Function(int level);
 class VerbosityNotifier extends StateNotifier<int> {
   final VerbosityPersistCallback? _onPersist;
 
-  VerbosityNotifier({VerbosityPersistCallback? onPersist})
-    : _onPersist = onPersist,
-      super(VerbosityLevel.normal);
+  VerbosityNotifier({this._onPersist}) : super(VerbosityLevel.normal);
 
   /// Cycle 0 -> 1 -> 2 -> 0. Matches TUI Ctrl+V (app.go:727).
   ///

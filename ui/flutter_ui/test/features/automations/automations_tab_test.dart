@@ -16,9 +16,10 @@
 //     `surface-menu-run|pause|resume|delete` (the shared kebab's keys)
 // plus three new pins: the inline toggle (+ pill count), row select retargeting
 // the detail pane, and `show all` clearing chip AND search.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/material_finders.dart';
 import 'package:meept_ui/features/automations/automations_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
@@ -337,7 +338,7 @@ void main() {
       expect(find.textContaining('HTTP '), findsNothing);
 
       client.failList = false;
-      await tester.tap(find.byTooltip('refresh'));
+      await tester.tap(findByTooltip('refresh'));
       await _pumpFetches(tester);
 
       expect(find.textContaining('error:'), findsNothing);

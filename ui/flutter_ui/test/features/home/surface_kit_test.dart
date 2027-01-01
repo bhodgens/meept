@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/material_finders.dart';
 import 'package:meept_ui/features/home/surface_kit.dart';
 import 'package:meept_ui/services/sdk_client.dart' show SdkApiException;
 import 'package:meept_ui/theme/colors.dart';
@@ -290,7 +291,7 @@ void main() {
       final size = tester.getSize(find.byType(SurfaceKebab));
       expect(size.width, greaterThanOrEqualTo(44));
       expect(size.height, greaterThanOrEqualTo(44));
-      expect(find.byTooltip('actions for job-1'), findsOneWidget);
+      expect(findByTooltip('actions for job-1'), findsOneWidget);
     });
 
     testWidgets('filter chips meet the 44px minimum hit target (R2-12)', (

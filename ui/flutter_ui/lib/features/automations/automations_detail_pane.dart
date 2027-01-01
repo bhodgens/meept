@@ -10,7 +10,7 @@
 // `-`; `duration` on a receipt is the delivery latency the receipt clock
 // actually supports, and the section says so instead of implying run time.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/api_models.dart';

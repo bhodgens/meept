@@ -3,7 +3,7 @@
 // Covers the REAL app router surface: routerHasActivityRoute against an
 // actual GoRouter configuration, and the desktop channel
 // (getInitialLink / onDeepLink) landing a meept:// URL in the listener.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

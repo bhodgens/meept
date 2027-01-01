@@ -5,7 +5,7 @@
 // plain Material Slider + a TextField. Returns the chosen `#RRGGBB` hex in
 // upper case, or null when cancelled.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';

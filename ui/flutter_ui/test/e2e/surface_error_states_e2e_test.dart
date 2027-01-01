@@ -30,9 +30,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/material_finders.dart';
 
 import 'package:meept_ui/features/automations/automations_tab.dart';
 import 'package:meept_ui/features/home/tools_dropdown.dart' show kToolEntries;
@@ -381,7 +382,7 @@ void _expectBoundedErrorLine(String surface, String text) {
 }
 
 Future<void> _tapRefresh(WidgetTester tester) async {
-  final refresh = find.byTooltip('refresh');
+  final refresh = findByTooltip('refresh');
   expect(refresh, findsOneWidget, reason: 'the kit strip carries a refresh');
   await tester.tap(refresh);
   await tester.pump();

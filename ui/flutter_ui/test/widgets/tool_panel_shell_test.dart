@@ -13,10 +13,11 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/material_finders.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meept_ui/features/chat/find_bar.dart';
 import 'package:meept_ui/features/chat/find_state.dart';
@@ -60,7 +61,7 @@ void main() {
       const ToolPanelShell(title: 'Probe Panel', child: SizedBox()),
     );
 
-    expect(find.byTooltip('back (esc)'), findsOneWidget);
+    expect(findByTooltip('back (esc)'), findsOneWidget);
     // UI text is lowercase (repo-wide GUI convention).
     expect(find.text('probe panel'), findsOneWidget);
     expect(find.text('Probe Panel'), findsNothing);
@@ -72,7 +73,7 @@ void main() {
       const ToolPanelShell(title: 'probe', child: SizedBox()),
     );
 
-    await tester.tap(find.byTooltip('back (esc)'));
+    await tester.tap(findByTooltip('back (esc)'));
     await tester.pumpAndSettle();
 
     expect(find.text('chat home marker'), findsOneWidget);
@@ -159,7 +160,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byTooltip('back (esc)'));
+      await tester.tap(findByTooltip('back (esc)'));
       await tester.pumpAndSettle();
 
       expect(asked, 1);
@@ -207,7 +208,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byTooltip('back (esc)'));
+      await tester.tap(findByTooltip('back (esc)'));
       await tester.pumpAndSettle();
 
       expect(asked, 1);
@@ -241,7 +242,7 @@ void main() {
         const ToolPanelShell(title: 'probe', child: SizedBox()),
       );
 
-      await tester.tap(find.byTooltip('back (esc)'));
+      await tester.tap(findByTooltip('back (esc)'));
       await tester.pumpAndSettle();
       expect(find.text('chat home marker'), findsOneWidget);
 
@@ -266,7 +267,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byTooltip('back (esc)'));
+      await tester.tap(findByTooltip('back (esc)'));
       await tester.pump();
 
       // The guard is still deciding: nothing has been torn down yet.
@@ -303,9 +304,9 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byTooltip('back (esc)'));
+      await tester.tap(findByTooltip('back (esc)'));
       await tester.pump();
-      await tester.tap(find.byTooltip('back (esc)'));
+      await tester.tap(findByTooltip('back (esc)'));
       await tester.pump();
 
       expect(asked, 1);
@@ -384,9 +385,9 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byTooltip('back (esc)'));
+      await tester.tap(findByTooltip('back (esc)'));
       await tester.pump(const Duration(milliseconds: 10));
-      await tester.tap(find.byTooltip('back (esc)'));
+      await tester.tap(findByTooltip('back (esc)'));
       await tester.pump(const Duration(milliseconds: 100));
 
       // One press, one request, one dialog.
@@ -425,7 +426,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byTooltip('back (esc)'));
+      await tester.tap(findByTooltip('back (esc)'));
       await tester.pump();
       answers.last.complete(false);
       await tester.pumpAndSettle();
@@ -435,7 +436,7 @@ void main() {
 
       // The refusal released the latch: a later press starts a new request
       // and the allowed answer leaves the panel.
-      await tester.tap(find.byTooltip('back (esc)'));
+      await tester.tap(findByTooltip('back (esc)'));
       await tester.pump();
       expect(asked, 2);
 

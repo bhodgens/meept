@@ -181,16 +181,12 @@ class WebSocketService {
   WebSocketService({
     String? host,
     int? port,
-    String? apiKey,
-    StorageService? storage,
-    String scheme = 'wss',
-    String? embeddedFallbackApiKey,
+    this._apiKey,
+    this._storage,
+    this._scheme = 'wss',
+    this._embeddedFallbackApiKey,
   }) : _host = host ?? AppConstants.defaultApiHost,
-       _port = port ?? AppConstants.defaultApiPort,
-       _scheme = scheme,
-       _apiKey = apiKey,
-       _storage = storage,
-       _embeddedFallbackApiKey = embeddedFallbackApiKey;
+       _port = port ?? AppConstants.defaultApiPort;
 
   /// URL scheme for the upgrade request: 'wss' (production default) or
   /// 'ws' (test-only; the e2e stub serves plain HTTP/WS on loopback).

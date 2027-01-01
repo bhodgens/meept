@@ -15,10 +15,8 @@ import 'package:meept_ui/providers/tts_provider.dart';
 /// `initialize()` answers true, every setter/speaker is a no-op. Callers that
 /// need to assert a call use their own recording fake.
 class FakeTtsNotifier extends StateNotifier<TtsState> implements TtsNotifier {
-  FakeTtsNotifier({bool enabled = false, bool available = false})
-    : _enabled = enabled,
-      _available = available,
-      super(TtsState.idle);
+  FakeTtsNotifier({this._enabled = false, this._available = false})
+    : super(TtsState.idle);
 
   bool _enabled;
   final bool _available;

@@ -24,7 +24,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -152,8 +152,8 @@ class _Daemon {
       if (req.method == 'GET' && path == '/api/v1/projects') {
         projectsRequests++;
         final fail = failures['projects'];
-        if (fail != null) return _json(req, fail.$1, {'error': fail.$2});
-        return _json(req, 200, {
+        if (fail != null) return await _json(req, fail.$1, {'error': fail.$2});
+        return await _json(req, 200, {
           'projects': projects,
           'count': projects.length,
         });
@@ -165,9 +165,9 @@ class _Daemon {
         final id = projectStatusMatch.group(1)!;
         final status = projectStatus[id];
         if (status == null) {
-          return _json(req, 404, {'error': 'project not found: $id'});
+          return await _json(req, 404, {'error': 'project not found: $id'});
         }
-        return _json(req, 200, status);
+        return await _json(req, 200, status);
       }
       final projectBranchesMatch = RegExp(
         r'^/api/v1/projects/([^/]+)/branches$',
@@ -175,23 +175,23 @@ class _Daemon {
       if (req.method == 'GET' && projectBranchesMatch != null) {
         branchesRequests++;
         final fail = failures['branches'];
-        if (fail != null) return _json(req, fail.$1, {'error': fail.$2});
+        if (fail != null) return await _json(req, fail.$1, {'error': fail.$2});
         final rows = branches[projectBranchesMatch.group(1)!] ?? const [];
-        return _json(req, 200, {'branches': rows, 'count': rows.length});
+        return await _json(req, 200, {'branches': rows, 'count': rows.length});
       }
       final projectMissionsMatch = RegExp(
         r'^/api/v1/projects/([^/]+)/missions$',
       ).firstMatch(path);
       if (req.method == 'GET' && projectMissionsMatch != null) {
         final id = projectMissionsMatch.group(1)!;
-        return _json(req, 200, {
+        return await _json(req, 200, {
           'project': {'id': id, 'name': id, 'mode': 'git', 'status': 'active'},
           'missions': const <Map<String, dynamic>>[],
           'attention': const <Map<String, dynamic>>[],
         });
       }
       if (req.method == 'GET' && path == '/api/v1/missions') {
-        return _json(req, 200, {
+        return await _json(req, 200, {
           'project': null,
           'missions': const <Map<String, dynamic>>[],
           'attention': const <Map<String, dynamic>>[],
@@ -204,21 +204,21 @@ class _Daemon {
         final pid = req.uri.queryParameters['project_id'];
         planProjectIds.add(pid);
         final fail = failures['plans'];
-        if (fail != null) return _json(req, fail.$1, {'error': fail.$2});
+        if (fail != null) return await _json(req, fail.$1, {'error': fail.$2});
         final rows = pid == null
             ? [for (final v in plans.values) ...v]
             : (plans[pid] ?? const <Map<String, dynamic>>[]);
-        return _json(req, 200, {'plans': rows, 'count': rows.length});
+        return await _json(req, 200, {'plans': rows, 'count': rows.length});
       }
       if (req.method == 'GET' && path == '/api/v1/usage/rollup') {
         final pid = req.uri.queryParameters['project_id'] ?? '';
         final fail = failures['rollup'];
-        if (fail != null) return _json(req, fail.$1, {'error': fail.$2});
+        if (fail != null) return await _json(req, fail.$1, {'error': fail.$2});
         final rollup = rollups[pid];
         if (rollup == null) {
-          return _json(req, 404, {'error': 'no rollup for $pid'});
+          return await _json(req, 404, {'error': 'no rollup for $pid'});
         }
-        return _json(req, 200, rollup);
+        return await _json(req, 200, rollup);
       }
 
       // --- tasks ---
@@ -229,8 +229,8 @@ class _Daemon {
         final sid = toolCallsMatch.group(1)!;
         toolCallSteps.add(sid);
         final fail = failures['tool-calls'];
-        if (fail != null) return _json(req, fail.$1, {'error': fail.$2});
-        return _json(
+        if (fail != null) return await _json(req, fail.$1, {'error': fail.$2});
+        return await _json(
           req,
           200,
           toolCalls[sid] ??
@@ -249,15 +249,15 @@ class _Daemon {
         final id = taskStepsMatch.group(1)!;
         stepsForTask.add(id);
         final fail = failures['steps'];
-        if (fail != null) return _json(req, fail.$1, {'error': fail.$2});
+        if (fail != null) return await _json(req, fail.$1, {'error': fail.$2});
         final rows = steps[id] ?? const <Map<String, dynamic>>[];
-        return _json(req, 200, {'steps': rows, 'count': rows.length});
+        return await _json(req, 200, {'steps': rows, 'count': rows.length});
       }
       if (req.method == 'GET' && path == '/api/v1/tasks') {
         taskRequests++;
         final fail = failures['tasks'];
-        if (fail != null) return _json(req, fail.$1, {'error': fail.$2});
-        return _json(req, 200, {'tasks': tasks, 'count': tasks.length});
+        if (fail != null) return await _json(req, fail.$1, {'error': fail.$2});
+        return await _json(req, 200, {'tasks': tasks, 'count': tasks.length});
       }
       final taskGetMatch = RegExp(r'^/api/v1/tasks/([^/]+)$').firstMatch(path);
       if (req.method == 'GET' && taskGetMatch != null) {
@@ -266,20 +266,22 @@ class _Daemon {
           (t) => t?['id'] == id,
           orElse: () => null,
         );
-        if (row == null) return _json(req, 404, {'error': 'task not found'});
-        return _json(req, 200, row);
+        if (row == null) {
+          return await _json(req, 404, {'error': 'task not found'});
+        }
+        return await _json(req, 200, row);
       }
 
       // --- attention feed (change cards) ---
       if (req.method == 'GET' && path == '/api/v1/attention') {
         attentionRequests++;
         final fail = failures['attention'];
-        if (fail != null) return _json(req, fail.$1, {'error': fail.$2});
+        if (fail != null) return await _json(req, fail.$1, {'error': fail.$2});
         final pid = req.uri.queryParameters['project_id'] ?? '';
         final rows = pid.isEmpty
             ? attention
             : attention.where((i) => i['project_id'] == pid).toList();
-        return _json(req, 200, {'items': rows, 'count': rows.length});
+        return await _json(req, 200, {'items': rows, 'count': rows.length});
       }
 
       // --- pending changes / journal (the review surface) ---
@@ -287,48 +289,51 @@ class _Daemon {
         r'^/api/v1/sessions/([^/]+)/pending-changes$',
       ).firstMatch(path);
       if (req.method == 'GET' && pendingMatch != null) {
-        return _json(
+        return await _json(
           req,
           200,
           pendingChanges[pendingMatch.group(1)!] ?? const [],
         );
       }
       if (req.method == 'GET' && path == '/api/v1/changes/journal') {
-        return _json(req, 200, {'entries': journal, 'count': journal.length});
+        return await _json(req, 200, {
+          'entries': journal,
+          'count': journal.length,
+        });
       }
       if (req.method == 'POST' &&
           RegExp(
             r'^/api/v1/pending-changes/[^/]+/(accept|reject)$',
           ).hasMatch(path)) {
-        return _json(req, 200, {'status': 'applied'});
+        return await _json(req, 200, {'status': 'applied'});
       }
 
       // --- misc shell plumbing ---
       if (req.method == 'POST' && path == '/api/v1/bus/call') {
-        return _json(req, 200, {'result': <String, dynamic>{}});
+        return await _json(req, 200, {'result': <String, dynamic>{}});
       }
       if (req.method == 'GET' && path == '/api/v1/sessions') {
-        return _json(req, 200, {'sessions': const [], 'count': 0});
+        return await _json(req, 200, {'sessions': const [], 'count': 0});
       }
       final sessionMessagesMatch = RegExp(
         r'^/api/v1/sessions/([^/]+)/messages$',
       ).firstMatch(path);
       if (req.method == 'GET' && sessionMessagesMatch != null) {
-        return _json(req, 200, {
+        return await _json(req, 200, {
           'messages': const <Map<String, dynamic>>[],
           'total': 0,
         });
       }
       if (req.method == 'GET' && path == '/api/v1/scheduler/jobs') {
-        return _json(req, 200, {'jobs': const [], 'count': 0});
+        return await _json(req, 200, {'jobs': const [], 'count': 0});
       }
       if (req.method == 'GET' && path == '/api/v1/config/client') {
-        return _json(req, 200, {'content': ''});
+        return await _json(req, 200, {'content': ''});
       }
       if (req.method == 'GET' && path == '/api/v1/status') {
-        return _json(req, 200, {'status': 'ok'});
+        return await _json(req, 200, {'status': 'ok'});
       }
-      return _json(req, 404, {'error': 'stub: unhandled $path'});
+      return await _json(req, 404, {'error': 'stub: unhandled $path'});
     } catch (e) {
       try {
         await _json(req, 500, {'error': '$e'});

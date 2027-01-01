@@ -7,7 +7,7 @@
 // removed with the widget. It had zero production callers (a tested helper,
 // dead widget); the production-call-site gate lives in
 // test/e2e/gui_legacy_removal_test.dart.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/providers/status_message_provider.dart';

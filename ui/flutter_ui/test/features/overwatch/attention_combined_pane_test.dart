@@ -3,7 +3,7 @@
 // origin/kind chips — and each resolves through the verb its own feature
 // already calls (promoteClaim/rejectClaim, applyReflectionProposal/
 // skipReflectionProposal). No side row ever goes through resolveAttention.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

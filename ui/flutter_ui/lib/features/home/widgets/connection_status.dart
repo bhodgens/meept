@@ -5,7 +5,7 @@
 // losing behaviour. `_ConnectionDot` became [ConnectionStatusButton] and
 // `_ConnectionDetailsDialog` became [ConnectionDetailsDialog]; the popup menu
 // items (details / disconnect / reconnect) are unchanged.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 

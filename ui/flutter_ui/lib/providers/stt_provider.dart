@@ -66,9 +66,8 @@ class SttNotifier extends StateNotifier<SttState> {
   final SttService _service;
   final SttPrefs _prefs;
 
-  SttNotifier(this._service, {SttPrefs prefs = const SttPrefs()})
-    : _prefs = prefs,
-      super(SttState.idle);
+  SttNotifier(this._service, {this._prefs = const SttPrefs()})
+    : super(SttState.idle);
 
   /// Whether the underlying speech recognizer is available on this device.
   bool get isAvailable => _service.isAvailable;

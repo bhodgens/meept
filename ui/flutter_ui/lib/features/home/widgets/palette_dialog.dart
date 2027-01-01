@@ -10,7 +10,7 @@
 // Leaf 01-04 split that dispatch into [applyPaletteItem] so the shell's
 // single-key handler (a bare `l`, `p`, `/` …) runs the exact same code as a
 // clicked palette row.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../theme/colors.dart';

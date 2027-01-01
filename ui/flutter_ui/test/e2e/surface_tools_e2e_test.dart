@@ -36,7 +36,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -150,10 +150,10 @@ class ToolsStub {
         return;
       }
       if (method == 'GET' && path == '/api/v1/status') {
-        return _json(req, 200, {'status': 'ok'});
+        return await _json(req, 200, {'status': 'ok'});
       }
       if (method == 'GET' && path == '/api/v1/config/main') {
-        return _json(req, 200, {
+        return await _json(req, 200, {
           'path': '/stub/meept.json5',
           'content': mainConfig,
           'writable': true,
@@ -162,24 +162,24 @@ class ToolsStub {
       if (method == 'GET' && path == '/api/v1/capabilities') {
         final body = capabilitiesBody;
         if (body == null) {
-          return _json(req, 404, {'error': 'no route: GET $path'});
+          return await _json(req, 404, {'error': 'no route: GET $path'});
         }
-        return _json(req, 200, body);
+        return await _json(req, 200, body);
       }
       if (method == 'GET' && path == '/api/v1/calendar/today') {
         if (calendarStatus == 200) {
-          return _json(req, 200, {'events': <Map<String, dynamic>>[]});
+          return await _json(req, 200, {'events': <Map<String, dynamic>>[]});
         }
-        return _json(req, calendarStatus, {'error': calendarError});
+        return await _json(req, calendarStatus, {'error': calendarError});
       }
       if (method == 'GET' && path == '/api/v1/board/list') {
         // KanbanService.listBoards: the sidecar is UP (the availability probe
         // reads this as `ready`).
-        return _json(req, 200, {'boards': <Map<String, dynamic>>[]});
+        return await _json(req, 200, {'boards': <Map<String, dynamic>>[]});
       }
       if (method == 'POST' && path == '/api/v1/bus/call') {
         // Kanban board-token mint (kanban.token.mint).
-        return _json(req, 200, {
+        return await _json(req, 200, {
           'result': {
             'token': 'board-token-e2e',
             'grants': ['board.read'],
@@ -190,7 +190,7 @@ class ToolsStub {
           },
         });
       }
-      return _json(req, 404, {'error': 'no route: $method $path'});
+      return await _json(req, 404, {'error': 'no route: $method $path'});
     } catch (_) {
       // Client hung up mid-response; nothing to report.
     }

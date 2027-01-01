@@ -10,7 +10,7 @@
 // RED intent today: `session aging` is not a settings hub section and none of
 // the `session-aging-*` keys exist, so the card assertions fail RED until
 // 02-ui/03-flutter-aging-settings lands. TESTS ONLY.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

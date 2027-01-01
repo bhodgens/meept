@@ -25,7 +25,7 @@
 // detail-dialog button (session_detail_dialog.dart), so the row-text
 // finders below skip the `i` glyph (see the rowText helper in the
 // message-count group). Keys above are unchanged.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';

@@ -4,7 +4,7 @@
 // option A rides the feed's goal.budget_continue envelope, the resolve
 // action posts agents.goals.set_budget_cap with the raised cap, and
 // option C seams goal.pause from the item's own goal_id.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

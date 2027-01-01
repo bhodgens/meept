@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/material_finders.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meept_ui/features/prompts/prompt_panel.dart';
@@ -119,10 +120,10 @@ void main() {
     await tester.pumpWidget(_buildTestApp(client));
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.byTooltip('back (esc)'), findsOneWidget);
+    expect(findByTooltip('back (esc)'), findsOneWidget);
     expect(find.text('prompts'), findsOneWidget);
     // The panel's own header (title, esc handler, close button) is gone.
-    expect(find.byTooltip('close'), findsNothing);
+    expect(findByTooltip('close'), findsNothing);
   });
 
   testWidgets('renders placeholder when no prompts', (tester) async {
@@ -211,8 +212,8 @@ void main() {
     // the only back affordance and the local AppBar is gone.
     expect(find.byType(ToolPanelShell), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
-    expect(find.byTooltip('back (esc)'), findsOneWidget);
-    expect(find.byTooltip('back'), findsNothing);
+    expect(findByTooltip('back (esc)'), findsOneWidget);
+    expect(findByTooltip('back'), findsNothing);
 
     // The detail content still renders.
     expect(find.text('PLAN: {{.Input}}'), findsOneWidget);
@@ -256,7 +257,7 @@ void main() {
       // Back to list.
       // contract delta 2026-12-27: leaf 07 moved the detail into
       // ToolPanelShell, so the one shared back control is tooltip back (esc).
-      await tester.tap(find.byTooltip('back (esc)'));
+      await tester.tap(findByTooltip('back (esc)'));
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
 
       // Open bundled-tier prompt — delete should NOT be visible.

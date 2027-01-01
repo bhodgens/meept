@@ -11,8 +11,9 @@
 
 import 'dart:ui' show PointerDeviceKind;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/material_finders.dart';
 import 'package:meept_ui/features/settings/settings_row.dart';
 
 const String _markdownHelp =
@@ -141,7 +142,7 @@ void main() {
     await tester.pump();
 
     // Exposed through the Tooltip widget before hover...
-    expect(find.byTooltip(_markdownHelp), findsOneWidget);
+    expect(findByTooltip(_markdownHelp), findsOneWidget);
     // ...but the tooltip text itself is not painted yet.
     expect(find.text(_markdownHelp), findsNothing);
 

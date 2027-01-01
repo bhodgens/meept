@@ -8,10 +8,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/material_finders.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/router.dart' show buildRouter;
@@ -358,20 +359,20 @@ void main() {
       expect(find.text('command palette'), findsNothing);
 
       await runReal(tester, () async {
-        await tester.tap(find.byTooltip('find'));
+        await tester.tap(findByTooltip('find'));
         await tester.pump();
       });
       expect(router.state.uri.path, '/tools/search');
 
       await runReal(tester, () async {
-        await tester.tap(find.byTooltip('back (esc)'));
+        await tester.tap(findByTooltip('back (esc)'));
         await tester.pump();
       });
       expect(router.state.uri.path, '/');
 
       // Drawer toggle (top bar icon) collapses and leaves the reopen strip.
       await runReal(tester, () async {
-        await tester.tap(find.byTooltip('context drawer'));
+        await tester.tap(findByTooltip('context drawer'));
         await tester.pump();
       });
       expect(find.byKey(kContextDrawerKey), findsNothing);
@@ -387,7 +388,7 @@ void main() {
 
       // Connection chip opens the details dialog.
       await runReal(tester, () async {
-        await tester.tap(find.byTooltip('connection details'));
+        await tester.tap(findByTooltip('connection details'));
         await tester.pump();
       });
       expect(find.text('connection details'), findsOneWidget);
@@ -542,9 +543,9 @@ void main() {
         size: const Size(1100, 900),
       );
       // Toggle once to fire the yield rule below the threshold.
-      await tester.tap(find.byTooltip('context drawer'));
+      await tester.tap(findByTooltip('context drawer'));
       await tester.pump();
-      await tester.tap(find.byTooltip('context drawer'));
+      await tester.tap(findByTooltip('context drawer'));
       await tester.pump();
       expect(container.read(guiDrawerOpenProvider), isTrue);
       expect(container.read(guiColumnOpenProvider), isFalse);
@@ -996,7 +997,7 @@ void main() {
         'esc', (tester) async {
       final router = await pumpReal(tester, '/plans');
       await runReal(tester, () async {
-        await tester.tap(find.byTooltip('find'));
+        await tester.tap(findByTooltip('find'));
         await tester.pump();
       });
       expect(router.state.uri.path, '/tools/search');
@@ -1098,7 +1099,7 @@ void main() {
       final real = await pumpReal(tester, '/tools/search');
       expect(real.state.uri.path, '/tools/search');
       expect(find.byType(ToolPanelShell), findsOneWidget);
-      expect(find.byTooltip('back (esc)'), findsOneWidget);
+      expect(findByTooltip('back (esc)'), findsOneWidget);
       await runReal(tester, () async {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pump();
@@ -1541,7 +1542,7 @@ void main() {
       final router = await pumpReal(tester, '/plans');
       await openSettings(tester);
       await runReal(tester, () async {
-        await tester.tap(find.byTooltip('back (esc)'));
+        await tester.tap(findByTooltip('back (esc)'));
         await tester.pump();
       });
       expect(settingsSurface, findsNothing);
@@ -1553,7 +1554,7 @@ void main() {
     ) async {
       final router = await pumpReal(tester, '/settings');
       await runReal(tester, () async {
-        await tester.tap(find.byTooltip('back (esc)'));
+        await tester.tap(findByTooltip('back (esc)'));
         await tester.pump();
       });
       expect(settingsSurface, findsNothing);
@@ -1615,7 +1616,7 @@ void main() {
 
       // Back arrow asks the same guard.
       await runReal(tester, () async {
-        await tester.tap(find.byTooltip('back (esc)'));
+        await tester.tap(findByTooltip('back (esc)'));
         await tester.pump();
       });
       expect(find.text('discard unsaved edits?'), findsOneWidget);

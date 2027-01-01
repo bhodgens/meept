@@ -93,18 +93,16 @@ typedef RetrySleep = Future<void> Function(Duration duration);
 /// status, so callers never see a rate-limit error for a recoverable delay.
 class RetryInterceptor extends Interceptor {
   RetryInterceptor({
-    required Dio dio,
+    required this._dio,
     this.maxRetries = 3,
     this.retryStatusCodes = const <int>{429, 502, 503, 504},
     this.baseDelay = const Duration(milliseconds: 200),
     this.maxDelay = const Duration(seconds: 2),
     this.jitterRatio = 0.2,
     ReconnectState? reconnectState,
-    RetrySleep? sleep,
+    this._sleep,
     Random? random,
-  }) : _dio = dio,
-       _reconnect = reconnectState,
-       _sleep = sleep,
+  }) : _reconnect = reconnectState,
        _random = random ?? Random();
 
   /// Attempt counter carried on [RequestOptions.extra] across retries.

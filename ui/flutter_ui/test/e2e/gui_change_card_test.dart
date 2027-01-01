@@ -21,7 +21,7 @@
 // Key names: the card is `change-card-<id>`, the why line `card-why`, the
 // option buttons `card-option-A` / `card-option-B`, the empty state
 // `changes-empty`.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meept_ui/features/home/widgets/change_card.dart';

@@ -15,7 +15,7 @@
 // Includes the late-terminal (F19 early-buffer) and copyWith regression
 // pins required by the leaf review checklist.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/chat/chat_message_bubble.dart';

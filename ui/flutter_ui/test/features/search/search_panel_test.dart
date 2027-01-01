@@ -10,7 +10,7 @@
 //
 // RED today: scope + mode render as FilterChips.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/search/search_panel.dart';

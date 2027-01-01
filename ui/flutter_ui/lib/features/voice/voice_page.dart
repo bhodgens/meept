@@ -13,7 +13,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/poll_guard.dart';
@@ -132,9 +132,8 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
   VoicePageNotifier({
     required this.voiceService,
     this.employeeLister,
-    Random? random,
-  }) : _random = random,
-       super(const VoicePageState(isLoading: true));
+    this._random,
+  }) : super(const VoicePageState(isLoading: true));
 
   final VoiceServiceContract voiceService;
 

@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/material_finders.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meept_ui/features/calendar/calendar_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
@@ -51,7 +52,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     // Open the create-event dialog via the add button.
-    await tester.tap(find.byTooltip('create event'));
+    await tester.tap(findByTooltip('create event'));
     await tester.pumpAndSettle();
 
     // Dialog should be visible.

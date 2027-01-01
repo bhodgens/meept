@@ -529,8 +529,8 @@ class VoiceEventsSubscription {
     required this.callId,
     required this.onRows,
     this.limit,
-    Random? random,
-  }) : _random = random;
+    this._random,
+  });
 
   final VoiceServiceContract voiceService;
   final String callId;
