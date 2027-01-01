@@ -72,7 +72,20 @@ import 'dart:io';
 /// the mock. Call once at the top of every e2e main(), after
 /// TestWidgetsFlutterBinding.ensureInitialized().
 void useRealHttp() {
-  HttpOverrides.global = null;
+  HttpOverrides.global = _ZeroIdleHttpOverrides();
+}
+
+/// Real loopback I/O, but with idleTimeout zero so a pooled keep-alive
+/// connection never leaves a 15s dart:io idle timer pending in the
+/// fake-async zone at test end (Dart 3.14 / Flutter 3.50 started tripping
+/// the flutter_test "A Timer is still pending" invariant on those).
+class _ZeroIdleHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    final client = super.createHttpClient(context);
+    client.idleTimeout = Duration.zero;
+    return client;
+  }
 }
 
 /// One scripted server-pushed event frame.
@@ -658,9 +671,8 @@ class StubDaemon {
       if (req.method == 'POST' && path == '/api/v1/search') {
         return await _handleSearch(req, semantic: false);
       }
-      final sessionMatch = RegExp(
-        r'^/api/v1/sessions/([^/]+)$',
-      ).firstMatch(path);
+      final sessionMatch = RegExp(r'^/api/v1/sessions/([^/]+)$')
+          .firstMatch(path);
       if (req.method == 'GET' && sessionMatch != null) {
         final id = sessionMatch.group(1)!;
         final row = _sessions
@@ -678,9 +690,8 @@ class StubDaemon {
       if (req.method == 'GET' && path == '/api/v1/chat/stream') {
         return await _handleChatStream(req);
       }
-      final messagesMatch = RegExp(
-        r'^/api/v1/sessions/([^/]+)/messages$',
-      ).firstMatch(path);
+      final messagesMatch = RegExp(r'^/api/v1/sessions/([^/]+)/messages$')
+          .firstMatch(path);
       if (req.method == 'GET' && messagesMatch != null) {
         // handleSessionMessages shape: messages guaranteed non-null array,
         // total = the session's FULL count (not the page length).
@@ -831,9 +842,8 @@ class StubDaemon {
         _rejectedChangeIds.add(id);
         return _writeJson(req, 200, {'status': 'rejected'});
       }
-      final projectStatusMatch = RegExp(
-        r'^/api/v1/projects/([^/]+)/status$',
-      ).firstMatch(path);
+      final projectStatusMatch = RegExp(r'^/api/v1/projects/([^/]+)/status$')
+          .firstMatch(path);
       if (req.method == 'GET' && projectStatusMatch != null) {
         final id = projectStatusMatch.group(1)!;
         final status = _projectStatus[id];
@@ -948,9 +958,8 @@ class StubDaemon {
         row['member_ids'] = members;
         return _writeJson(req, 200, row);
       }
-      final collectionMatch = RegExp(
-        r'^/api/v1/session-collections/([^/]+)$',
-      ).firstMatch(path);
+      final collectionMatch = RegExp(r'^/api/v1/session-collections/([^/]+)$')
+          .firstMatch(path);
       if (collectionMatch != null) {
         final id = collectionMatch.group(1)!;
         final row = _collectionById(id);
