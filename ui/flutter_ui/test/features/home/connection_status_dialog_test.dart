@@ -19,18 +19,18 @@ class _FakeWs extends WebSocketService {
     this.connected = false,
     this.connecting = false,
     this.attempts = 0,
-    DateTime? lastAttemptAt,
-    DateTime? nextRetryAt,
+    this.lastAttemptAt,
+    this.nextRetryAt,
     this.errorText,
-  }) : _lastAttemptAt = lastAttemptAt,
-       _nextRetryAt = nextRetryAt,
-       super(host: '127.0.0.1', port: 8081);
+  }) : super(host: '127.0.0.1', port: 8081);
 
   final bool connected;
   final bool connecting;
   final int attempts;
-  final DateTime? _lastAttemptAt;
-  final DateTime? _nextRetryAt;
+  @override
+  final DateTime? lastAttemptAt;
+  @override
+  final DateTime? nextRetryAt;
   final String? errorText;
 
   int retryCalls = 0;
@@ -50,12 +50,6 @@ class _FakeWs extends WebSocketService {
 
   @override
   int get connectAttempts => attempts;
-
-  @override
-  DateTime? get lastAttemptAt => _lastAttemptAt;
-
-  @override
-  DateTime? get nextRetryAt => _nextRetryAt;
 
   @override
   String? get lastConnectError => errorText;
