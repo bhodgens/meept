@@ -1143,19 +1143,6 @@ func (m *ChatModel) SetFocus(elem FocusedElement) {
 // Focused reports which chat element currently holds keyboard focus.
 func (m *ChatModel) Focused() FocusedElement { return m.focused }
 
-// CycleFocus cycles focus to the next element, returns true if cycling to sidebar.
-func (m *ChatModel) CycleFocus() bool {
-	switch m.focused {
-	case FocusInput:
-		m.SetFocus(FocusViewport)
-		return false
-	case FocusViewport:
-		// Signal to parent that focus should go to sidebar
-		return true
-	}
-	return false
-}
-
 // SetFocusFromSidebar sets focus back from sidebar.
 func (m *ChatModel) SetFocusFromSidebar() {
 	m.SetFocus(FocusInput)
@@ -1426,14 +1413,6 @@ func (m *ChatModel) Update(msg tea.Msg) tea.Cmd {
 		}
 
 		switch msg.String() {
-		case "tab":
-			// Cycle focus within chat view
-			if m.CycleFocus() {
-				// Return signal to parent to focus sidebar
-				return func() tea.Msg { return ChatFocusSidebarMsg{} }
-			}
-			return nil
-
 		case KeyEnter:
 			// Enter sends message when focused on input.
 			if m.focused != FocusInput {
@@ -2136,9 +2115,6 @@ func (m *ChatModel) Update(msg tea.Msg) tea.Cmd {
 
 	return tea.Batch(cmds...)
 }
-
-// ChatFocusSidebarMsg signals that focus should move to sidebar.
-type ChatFocusSidebarMsg struct{}
 
 // CopyToClipboardMsg signals that text should be copied to clipboard.
 type CopyToClipboardMsg struct {

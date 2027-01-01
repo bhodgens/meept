@@ -5,8 +5,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
+	"github.com/bhodgens/meept/internal/agent"
 	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/llm"
 )
@@ -47,6 +49,99 @@ const modelsReloadFixtureB = `{
   "model_aliases": {
     "fast": { "models": ["local/b"] },
     "second": { "models": ["local/a"] }
+  }
+}`
+
+// modelsReloadFixtureC is the boot config for the issue #603 consumer tests:
+// classifier/slot refs point at local/a (max_output 1024) and the ollama
+// discovery provider is configured with an explicit base URL + api key.
+const modelsReloadFixtureC = `{
+  "model": "local/a",
+  "small_model": "local/a",
+  "classifier_model": "local/a",
+  "refusal_model": "local/a",
+  "supervisor_model": "local/a",
+  "providers": {
+    "local": {
+      "api": "openai",
+      "options": { "baseURL": "http://127.0.0.1:59991/v1", "noAuth": true },
+      "models": {
+        "a": { "name": "a", "context_limit": 100, "max_output": 1024 },
+        "b": { "name": "b", "context_limit": 200, "max_output": 1536 }
+      }
+    },
+    "ollama": {
+      "api": "openai",
+      "options": { "baseURL": "http://127.0.0.1:59992/v1", "apiKey": "old-key", "noAuth": true },
+      "models": {
+        "m": { "name": "m", "context_limit": 100 }
+      }
+    }
+  },
+  "model_aliases": {
+    "fast": { "models": ["local/a"] }
+  }
+}`
+
+// modelsReloadFixtureD is the edited config: slots retargeted to local/b
+// (max_output 1536) and the ollama base URL + api key changed.
+const modelsReloadFixtureD = `{
+  "model": "local/b",
+  "small_model": "local/b",
+  "classifier_model": "local/b",
+  "refusal_model": "local/b",
+  "supervisor_model": "local/b",
+  "providers": {
+    "local": {
+      "api": "openai",
+      "options": { "baseURL": "http://127.0.0.1:59991/v1", "noAuth": true },
+      "models": {
+        "a": { "name": "a", "context_limit": 100, "max_output": 1024 },
+        "b": { "name": "b", "context_limit": 200, "max_output": 1536 }
+      }
+    },
+    "ollama": {
+      "api": "openai",
+      "options": { "baseURL": "http://127.0.0.1:59993/v1", "apiKey": "new-key", "noAuth": true },
+      "models": {
+        "m": { "name": "m", "context_limit": 100 }
+      }
+    }
+  },
+  "model_aliases": {
+    "fast": { "models": ["local/b"] }
+  }
+}`
+
+// modelsReloadFixtureE configures ONLY lmstudio (explicit base URL); ollama
+// is absent — the #604 gate must leave ollama without a discovery endpoint.
+const modelsReloadFixtureE = `{
+  "model": "lmstudio/m",
+  "small_model": "lmstudio/m",
+  "providers": {
+    "lmstudio": {
+      "api": "openai",
+      "options": { "baseURL": "http://127.0.0.1:59994/v1", "noAuth": true },
+      "models": {
+        "m": { "name": "m", "context_limit": 100 }
+      }
+    }
+  }
+}`
+
+// modelsReloadFixtureF configures NO discovery-capable provider (only the
+// custom local provider) — every discovery endpoint must be cleared.
+const modelsReloadFixtureF = `{
+  "model": "local/a",
+  "small_model": "local/a",
+  "providers": {
+    "local": {
+      "api": "openai",
+      "options": { "baseURL": "http://127.0.0.1:59991/v1", "noAuth": true },
+      "models": {
+        "a": { "name": "a", "context_limit": 100 }
+      }
+    }
   }
 }`
 
@@ -178,5 +273,308 @@ func TestReloadModelsConfig_ErrorSurfaces(t *testing.T) {
 	}
 	if c.ModelsConfig != modelsCfg {
 		t.Error("failed reload must leave the live models config untouched")
+	}
+}
+
+// seedModelsFixture writes fixture into $MEEPT_HOME/models.json5 and returns
+// the path.
+func seedModelsFixture(t *testing.T, home, fixture string) string {
+	t.Helper()
+	path := filepath.Join(home, "models.json5")
+	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+		t.Fatalf("seed models.json5: %v", err)
+	}
+	return path
+}
+
+// loadModelsAndProviders loads the effective models + providers configs the
+// way the daemon boot does, for a test Components fixture.
+func loadModelsAndProviders(t *testing.T, logger *slog.Logger) (*config.ModelsConfig, *llm.ProvidersConfig, *llm.Resolver) {
+	t.Helper()
+	modelsCfg, err := config.LoadModelsConfigDefault()
+	if err != nil {
+		t.Fatalf("load models config: %v", err)
+	}
+	providersCfg, err := llm.LoadProvidersConfigDefault()
+	if err != nil {
+		t.Fatalf("load providers config: %v", err)
+	}
+	return modelsCfg, providersCfg, llm.NewResolver(providersCfg, logger)
+}
+
+// TestReloadModelsConfig_RestswampsChatHandlerSlotSnapshots pins issue #603
+// gap 1: the global refusal_model / supervisor_model slots that ChatHandler,
+// its loop manager's session clones, and the template loop captured at boot
+// are re-stamped by ReloadModelsConfig — no restart.
+func TestReloadModelsConfig_RestswampsChatHandlerSlotSnapshots(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+	seedModelsFixture(t, home, modelsReloadFixtureC)
+	logger := slog.Default()
+
+	modelsCfg, _, resolver := loadModelsAndProviders(t, logger)
+
+	// Boot wiring: template loop carries the boot slots; a manager session
+	// clone captured them through ConfigSnapshot.
+	template := agent.NewAgentLoop("daemon", "")
+	template.SetGlobalRefusalModel("local/a")
+	template.SetGlobalSupervisorModel("local/a")
+	t.Cleanup(template.Close)
+
+	mgr := agent.NewManager(agent.ManagerConfig{})
+	clone, err := mgr.GetOrCreateWired("sess-reload", t.TempDir(), template)
+	if err != nil {
+		t.Fatalf("GetOrCreateWired: %v", err)
+	}
+	t.Cleanup(clone.Close)
+
+	chat := agent.NewChatHandler(template, nil, nil, logger)
+	chat.SetAgentLoopManager(mgr)
+
+	c := &Components{
+		LLMResolver:  resolver,
+		ModelsConfig: modelsCfg,
+		AgentLoop:    template,
+		ChatHandler:  chat,
+	}
+	d := &Daemon{logger: logger, components: c, fullConfig: &config.Config{}}
+
+	// Boot state: clone captured the OLD slots.
+	if got := clone.GlobalRefusalModelSlot(); got != "local/a" {
+		t.Fatalf("boot clone refusal slot = %q, want local/a", got)
+	}
+
+	seedModelsFixture(t, home, modelsReloadFixtureD)
+	if err := d.ReloadModelsConfig(context.Background()); err != nil {
+		t.Fatalf("ReloadModelsConfig: %v", err)
+	}
+
+	if got := template.GlobalRefusalModelSlot(); got != "local/b" {
+		t.Errorf("template refusal slot after reload = %q, want local/b", got)
+	}
+	if got := template.GlobalSupervisorModelSlot(); got != "local/b" {
+		t.Errorf("template supervisor slot after reload = %q, want local/b", got)
+	}
+	if got := clone.GlobalRefusalModelSlot(); got != "local/b" {
+		t.Errorf("ChatHandler manager-clone refusal slot after reload = %q, want local/b", got)
+	}
+	if got := clone.GlobalSupervisorModelSlot(); got != "local/b" {
+		t.Errorf("ChatHandler manager-clone supervisor slot after reload = %q, want local/b", got)
+	}
+}
+
+// TestReloadModelsConfig_RecomputesClassificationCaps pins issue #603 gap 2:
+// the classification token caps derived from ClassifierModelConfig recompute
+// from the reloaded classifier model config (max_output 1024 -> 1536).
+func TestReloadModelsConfig_RecomputesClassificationCaps(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+	seedModelsFixture(t, home, modelsReloadFixtureC)
+	logger := slog.Default()
+
+	modelsCfg, _, resolver := loadModelsAndProviders(t, logger)
+
+	bootCfg := &llm.ModelConfig{ProviderID: "local", ModelID: "a", MaxTokens: 1024}
+	classifierClient := llm.NewClient(bootCfg)
+	dispatcher := agent.NewDispatcher(agent.DispatcherConfig{
+		Logger:                logger,
+		ClassifierClient:      classifierClient,
+		ClassifierModelConfig: bootCfg,
+	})
+	if cl, an := dispatcher.ClassifierTokenCaps(); cl != 1024 || an != 1024 {
+		t.Fatalf("boot classification caps = (%d,%d), want (1024,1024)", cl, an)
+	}
+
+	c := &Components{
+		LLMResolver:           resolver,
+		ModelsConfig:          modelsCfg,
+		ClassifierClient:      classifierClient,
+		ClassifierModelConfig: bootCfg,
+		Dispatcher:            dispatcher,
+	}
+	d := &Daemon{logger: logger, components: c, fullConfig: &config.Config{}}
+
+	seedModelsFixture(t, home, modelsReloadFixtureD)
+	if err := d.ReloadModelsConfig(context.Background()); err != nil {
+		t.Fatalf("ReloadModelsConfig: %v", err)
+	}
+
+	if c.ClassifierModelConfig == nil || c.ClassifierModelConfig.MaxTokens != 1536 {
+		t.Fatalf("reloaded ClassifierModelConfig = %+v, want MaxTokens 1536", c.ClassifierModelConfig)
+	}
+	if cl, an := dispatcher.ClassifierTokenCaps(); cl != 1536 || an != 1536 {
+		t.Errorf("classification caps after reload = (%d,%d), want (1536,1536)", cl, an)
+	}
+}
+
+// discoveryCall records one fake discovery fetcher invocation.
+type discoveryCall struct {
+	baseURL string
+	apiKey  string
+}
+
+// discoveryCallLog captures fake fetcher invocations per provider.
+type discoveryCallLog struct {
+	mu   sync.Mutex
+	byID map[string][]discoveryCall
+}
+
+func newDiscoveryCallLog() *discoveryCallLog {
+	return &discoveryCallLog{byID: map[string][]discoveryCall{}}
+}
+
+func (l *discoveryCallLog) fetcher(providerID string) llm.Fetcher {
+	return func(_ context.Context, baseURL, apiKey string) (map[string]int, error) {
+		l.mu.Lock()
+		l.byID[providerID] = append(l.byID[providerID], discoveryCall{baseURL: baseURL, apiKey: apiKey})
+		l.mu.Unlock()
+		return map[string]int{}, nil
+	}
+}
+
+func (l *discoveryCallLog) calls(providerID string) []discoveryCall {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]discoveryCall(nil), l.byID[providerID]...)
+}
+
+func (l *discoveryCallLog) reset() {
+	l.mu.Lock()
+	l.byID = map[string][]discoveryCall{}
+	l.mu.Unlock()
+}
+
+// TestReloadModelsConfig_RefreshesContextDiscoveryEndpoints pins issue #603
+// gap 3: a provider base_url / api key edit in models.json5 is observed by
+// ContextDiscovery.Sync after ReloadModelsConfig — the fetcher receives the
+// reloaded base URL and API key.
+func TestReloadModelsConfig_RefreshesContextDiscoveryEndpoints(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+	seedModelsFixture(t, home, modelsReloadFixtureC)
+	logger := slog.Default()
+
+	modelsCfg, providersCfg, resolver := loadModelsAndProviders(t, logger)
+
+	discovery := llm.NewContextDiscovery(llm.ContextDiscoveryConfig{Enabled: true}, nil)
+	calls := newDiscoveryCallLog()
+	discovery.RegisterFetcher(llm.ProviderIDOllama, calls.fetcher(llm.ProviderIDOllama))
+	discovery.RegisterFetcher(llm.ProviderIDLMStudio, calls.fetcher(llm.ProviderIDLMStudio))
+
+	// Boot wiring (same helper components_boot_stages.go calls).
+	wireContextDiscoveryEndpoints(discovery, providersCfg, logger)
+
+	c := &Components{
+		LLMResolver:      resolver,
+		ModelsConfig:     modelsCfg,
+		ContextDiscovery: discovery,
+	}
+	d := &Daemon{logger: logger, components: c, fullConfig: &config.Config{}}
+
+	if err := discovery.Sync(context.Background()); err != nil {
+		t.Fatalf("boot Sync: %v", err)
+	}
+	bootCalls := calls.calls(llm.ProviderIDOllama)
+	if len(bootCalls) != 1 {
+		t.Fatalf("boot ollama discovery calls = %d, want 1", len(bootCalls))
+	}
+	if bootCalls[0].baseURL != "http://127.0.0.1:59992/v1" || bootCalls[0].apiKey != "old-key" {
+		t.Fatalf("boot ollama endpoint = %+v, want old url/key", bootCalls[0])
+	}
+	if got := len(calls.calls(llm.ProviderIDLMStudio)); got != 0 {
+		t.Fatalf("unconfigured lmstudio fetched %d times at boot, want 0", got)
+	}
+
+	// Edit the ollama base URL + API key on disk and reload.
+	seedModelsFixture(t, home, modelsReloadFixtureD)
+	if err := d.ReloadModelsConfig(context.Background()); err != nil {
+		t.Fatalf("ReloadModelsConfig: %v", err)
+	}
+	calls.reset()
+
+	if err := discovery.Sync(context.Background()); err != nil {
+		t.Fatalf("post-reload Sync: %v", err)
+	}
+	after := calls.calls(llm.ProviderIDOllama)
+	if len(after) != 1 {
+		t.Fatalf("post-reload ollama discovery calls = %d, want 1", len(after))
+	}
+	if after[0].baseURL != "http://127.0.0.1:59993/v1" {
+		t.Errorf("post-reload ollama baseURL = %q, want http://127.0.0.1:59993/v1", after[0].baseURL)
+	}
+	if after[0].apiKey != "new-key" {
+		t.Errorf("post-reload ollama apiKey = %q, want new-key", after[0].apiKey)
+	}
+	if got := len(calls.calls(llm.ProviderIDLMStudio)); got != 0 {
+		t.Errorf("unconfigured lmstudio fetched %d times after reload, want 0", got)
+	}
+}
+
+// TestReloadModelsConfig_UnconfiguredProviderGetsNoDiscoveryEndpoint pins the
+// issue #604 gate: a provider absent from the effective models config gets no
+// discovery endpoint (Sync skips it, no failed fetch), a configured provider
+// keeps its explicit user base URL, and a provider removed by a reload has its
+// endpoint cleared. lmstudio is used as the configured provider and
+// llama-server as the unconfigured one — neither is in the bundled defaults, so
+// presence is decided purely by the user models.json5 under test.
+func TestReloadModelsConfig_UnconfiguredProviderGetsNoDiscoveryEndpoint(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+	seedModelsFixture(t, home, modelsReloadFixtureE)
+	logger := slog.Default()
+
+	modelsCfg, providersCfg, resolver := loadModelsAndProviders(t, logger)
+
+	// Direct resolution view first: the gate only admits configured providers.
+	if _, _, ok := resolveDiscoveryEndpoint(llm.ProviderIDLlamaServer, providersCfg); ok {
+		t.Error("unconfigured llama-server resolved a discovery endpoint, want none")
+	}
+	lmsURL, _, ok := resolveDiscoveryEndpoint(llm.ProviderIDLMStudio, providersCfg)
+	if !ok {
+		t.Fatal("configured lmstudio did not resolve a discovery endpoint")
+	}
+	if lmsURL != "http://127.0.0.1:59994/v1" {
+		t.Errorf("lmstudio discovery baseURL = %q, want the configured explicit URL", lmsURL)
+	}
+
+	discovery := llm.NewContextDiscovery(llm.ContextDiscoveryConfig{Enabled: true}, nil)
+	calls := newDiscoveryCallLog()
+	discovery.RegisterFetcher(llm.ProviderIDLlamaServer, calls.fetcher(llm.ProviderIDLlamaServer))
+	discovery.RegisterFetcher(llm.ProviderIDLMStudio, calls.fetcher(llm.ProviderIDLMStudio))
+	wireContextDiscoveryEndpoints(discovery, providersCfg, logger)
+
+	c := &Components{
+		LLMResolver:      resolver,
+		ModelsConfig:     modelsCfg,
+		ContextDiscovery: discovery,
+	}
+	d := &Daemon{logger: logger, components: c, fullConfig: &config.Config{}}
+
+	if err := discovery.Sync(context.Background()); err != nil {
+		t.Fatalf("boot Sync: %v", err)
+	}
+	if got := len(calls.calls(llm.ProviderIDLlamaServer)); got != 0 {
+		t.Errorf("unconfigured llama-server fetched %d times, want 0", got)
+	}
+	lmsCalls := calls.calls(llm.ProviderIDLMStudio)
+	if len(lmsCalls) != 1 || lmsCalls[0].baseURL != "http://127.0.0.1:59994/v1" {
+		t.Errorf("configured lmstudio calls = %+v, want one call with the explicit base URL", lmsCalls)
+	}
+
+	// Reload to a config with NO discovery-capable provider: the endpoint
+	// must be cleared so the syncer stops fetching from the stale URL.
+	seedModelsFixture(t, home, modelsReloadFixtureF)
+	if err := d.ReloadModelsConfig(context.Background()); err != nil {
+		t.Fatalf("ReloadModelsConfig: %v", err)
+	}
+	calls.reset()
+	if err := discovery.Sync(context.Background()); err != nil {
+		t.Fatalf("post-reload Sync: %v", err)
+	}
+	if got := len(calls.calls(llm.ProviderIDLMStudio)); got != 0 {
+		t.Errorf("removed lmstudio fetched %d times after reload, want 0", got)
+	}
+	if got := len(calls.calls(llm.ProviderIDLlamaServer)); got != 0 {
+		t.Errorf("unconfigured llama-server fetched %d times after reload, want 0", got)
 	}
 }

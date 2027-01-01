@@ -266,7 +266,8 @@ type ModelConfig struct {
 	// default) — issue #599. Stamped by the Resolver from
 	// ProvidersConfig.ExplicitModels. Explicit context_limit ALWAYS wins
 	// over discovered metadata; non-explicit built-in defaults yield to
-	// discovered metadata under allow_context_override. A nil
+	// discovered metadata under allow_context_override, which ships true
+	// since issue #604 (2027-01-01). A nil
 	// ExplicitModels map (directly constructed config) marks every
 	// non-zero field explicit.
 	ContextLimitExplicit bool

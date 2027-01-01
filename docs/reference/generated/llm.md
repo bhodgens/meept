@@ -1106,11 +1106,11 @@ Empty means the endpoint accepts no grammar constraint; nothing is attached.
 <a name="ContextSourceConfig"></a>Effective model metadata view for the structured config surface \(issue \#599\): the effective context\_limit and where it came from, plus the effective max\_output. Precedence is the frozen rule:
 
 1. explicit models.json5 per\-model value ALWAYS wins \-\> "config"
-2. discovered metadata fills blank config values \-\> "discovered"
+2. discovered metadata beats built\-in defaults \-\> "discovered"
 3. static built\-in catalog default is last resort \-\> "catalog"
 4. nothing known \-\> "unknown"
 
-allow\_context\_override additionally lets discovered metadata replace a NON\-BLANK non\-explicit \(bundled\-default\) config value — the flag's meaningful lane; explicit user values are never replaced.
+Rule 2 covers both a blank config value and a NON\-BLANK non\-explicit \(bundled\-default\) config value when allow\_context\_override is true — the shipped default since issue \#604 \(2027\-01\-01\). AllowContextOverride false keeps bundled/built\-in defaults over discovered values; explicit user values are never replaced in either mode.
 
 	const (
 	    ContextSourceConfig     = "config"
@@ -1884,7 +1884,7 @@ BridgeVerdictGrammar returns the GBNF grammar forcing the bridge entailment\-ver
 
 	func BuildModelMeta(cfg *ProvidersConfig, stored map[string]ModelMetadata, allowOverride bool) map[string]EffectiveModelMeta
 
-BuildModelMeta computes the effective metadata for every provider model in cfg, keyed by "provider/modelKey" \(the map key under providers.\<p\>.models\). stored is the persisted discovered\-metadata map \(keyed "provider/model"\); nil is fine. allowOverride mirrors llm.context\_discovery.allow\_context\_override.
+BuildModelMeta computes the effective metadata for every provider model in cfg, keyed by "provider/modelKey" \(the map key under providers.\<p\>.models\). stored is the persisted discovered\-metadata map \(keyed "provider/model"\); nil is fine. allowOverride mirrors llm.context\_discovery.allow\_context\_override \(shipped default true since issue \#604; explicit config values still win\).
 
 <a name="BuildModelsInUse"></a>
 ## func BuildModelsInUse
@@ -4998,14 +4998,19 @@ Disabled config is a hard no\-op: zero network traffic, zero store writes.
 ContextDiscoveryConfig configures the context\-length discovery syncer.
 
 	type ContextDiscoveryConfig struct {
-	    // Enabled turns discovery on. Default false (zero-value OFF; no
-	    // network traffic when off).
+	    // Enabled turns discovery on. Default false on the zero value (unit
+	    // callers constructing this struct directly stay off); the shipped
+	    // config defaults (internal/config.DefaultConfig) set Enabled true
+	    // since issue #604 (2027-01-01), and an explicit enabled=false still
+	    // wins as the opt-out. When off: no network traffic, no store writes.
 	    Enabled bool
 	    // Interval is the re-sync cadence. Zero means the 6h default.
 	    Interval time.Duration
 	    // AllowContextOverride lets a discovered value replace a NON-ZERO
-	    // catalog/config value. Explicit models.json5 context_limit values
-	    // always win regardless of this flag.
+	    // NON-EXPLICIT (bundled/built-in) config value. Default true in the
+	    // shipped config defaults since issue #604 (2027-01-01); explicit
+	    // models.json5 context_limit values always win regardless of this
+	    // flag.
 	    AllowContextOverride bool
 	}
 
@@ -6565,7 +6570,8 @@ ModelConfig holds configuration for a specific LLM model endpoint.
 	    // default) — issue #599. Stamped by the Resolver from
 	    // ProvidersConfig.ExplicitModels. Explicit context_limit ALWAYS wins
 	    // over discovered metadata; non-explicit built-in defaults yield to
-	    // discovered metadata under allow_context_override. A nil
+	    // discovered metadata under allow_context_override, which ships true
+	    // since issue #604 (2027-01-01). A nil
 	    // ExplicitModels map (directly constructed config) marks every
 	    // non-zero field explicit.
 	    ContextLimitExplicit bool
@@ -9007,11 +9013,11 @@ SessionEndpoints returns a mutex\-safe SNAPSHOT of the session → endpoint map 
 
 SetContextLimits applies discovered context lengths to the resolver's model pointer sets under r.mu \(audit R3 — there is no separate mutable registry: r.allModels, alias members, defaultModel and smallModel are the pointers per\-call modelConfigFrom copies and ResolveForAlias hand out, so mutating them is what makes the runtime ContextLimit consumer — context\_firewall.go's budget math on ModelConfig.ContextLimit — observe fresh values\).
 
-Precedence \(issue \#599 frozen rule \+ allow\_context\_override\):
+Precedence \(issue \#599 frozen rule; allow\_context\_override default\-on since issue \#604\):
 
 1. an EXPLICIT models.json5 context\_limit ALWAYS wins — never replaced, in either override mode. On ModelConfig, ContextLimitExplicit is stamped from ProvidersConfig.ExplicitModels \(the user overlay\);
 2. a discovered value fills a blank \(0\) config value, and beats any static built\-in catalog default \(catalog is last resort\);
-3. a NON\-BLANK non\-explicit value \(a bundled config/models.json5 default\) yields to discovered metadata ONLY when override is true — this is what keeps allow\_context\_override meaningful for non\-blank config values.
+3. a NON\-BLANK non\-explicit value \(a bundled config/models.json5 default\) yields to discovered metadata when override is true — the shipped config defaults set allow\_context\_override=true \(issue \#604\), so discovered beats built\-in defaults out of the box; explicit false pins bundled defaults while still letting discovery fill blanks.
 
 <a name="Resolver.SetPostureScanner"></a>
 ### func \(\*Resolver\) SetPostureScanner

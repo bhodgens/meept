@@ -33,10 +33,28 @@ const maxRefusalFallbackHops = 2
 // SetGlobalRefusalModel mirrors the global models.json5 refusal_model slot
 // onto this loop. Precedence lives in refusalFallbackRef: a non-empty
 // spec.RefusalModel wins; the global value fills an empty spec field.
-// Wire once at loop construction (alongside the resolver wiring); not
-// thread-safe by design because construction-time wiring is.
+// Wired at loop construction AND re-stamped on live loops by the daemon's
+// models-config hot reload (issue #603), so the write takes the loop mutex
+// the readers (refusalFallbackRef) already hold. Nil receiver is a no-op.
 func (l *AgentLoop) SetGlobalRefusalModel(ref string) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
 	l.globalRefusalModel = ref
+	l.mu.Unlock()
+}
+
+// GlobalRefusalModelSlot returns the mirrored global models.json5
+// refusal_model slot (empty = refusal fallback off). Read view for the
+// models-reload wiring tests (mirror of AgentRegistry.GlobalRefusalModelSlot).
+func (l *AgentLoop) GlobalRefusalModelSlot() string {
+	if l == nil {
+		return ""
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.globalRefusalModel
 }
 
 // WithGlobalRefusalModel is the LoopOption form of SetGlobalRefusalModel

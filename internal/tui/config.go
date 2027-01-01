@@ -143,14 +143,23 @@ type CommandPaletteKeys struct {
 	// its collections lane (2026-12-31 owner directive: ctrl+x c =
 	// collections). Default "c".
 	ViewCollections string `json:"view_collections"`
-	ViewTasks       string `json:"view_tasks"`     // Switch to tasks view (default: "t")
-	ViewQueue       string `json:"view_queue"`     // Switch to queue view (default: "q")
-	ViewMemory      string `json:"view_memory"`    // Switch to memory view (default: "m")
-	ViewPlans       string `json:"view_plans"`     // Switch to plans view (default: "l"; "p" was vacated for projects, TUI-C2)
-	ViewAgents      string `json:"view_agents"`    // Switch to agents/employees view (default: "e")
-	NewSession      string `json:"new_session"`    // Create new session (default: "n")
-	RenameSession   string `json:"rename_session"` // Rename current session (default: "r")
-	Projects        string `json:"projects"`       // Open projects dialog (default: "p"; took "p" from plans, TUI-C2)
+	// ViewUsers opens the read-only users awareness modal (default "u").
+	// Was a hardcoded palette literal before C-05.
+	ViewUsers string `json:"view_users"`
+	// ViewIntake runs the /intake status slash command (default "i").
+	// Was a hardcoded palette literal before C-05.
+	ViewIntake string `json:"view_intake"`
+	// ViewFind opens the fuzzy finder over sessions and tasks (default
+	// "f"). Was a hardcoded palette literal before C-05.
+	ViewFind      string `json:"view_find"`
+	ViewTasks     string `json:"view_tasks"`     // Switch to tasks view (default: "t")
+	ViewQueue     string `json:"view_queue"`     // Switch to queue view (default: "q")
+	ViewMemory    string `json:"view_memory"`    // Switch to memory view (default: "m")
+	ViewPlans     string `json:"view_plans"`     // Switch to plans view (default: "l"; "p" was vacated for projects, TUI-C2)
+	ViewAgents    string `json:"view_agents"`    // Switch to agents/employees view (default: "e")
+	NewSession    string `json:"new_session"`    // Create new session (default: "n")
+	RenameSession string `json:"rename_session"` // Rename current session (default: "r")
+	Projects      string `json:"projects"`       // Open projects dialog (default: "p"; took "p" from plans, TUI-C2)
 	// MemoryReview opens the claim review modal (leaf T03-L2). "" disables.
 	MemoryReview string `json:"memory_review"`
 	// ViewSearch switches to the global search view. Palette-only (key
@@ -222,6 +231,9 @@ func DefaultClientConfig() *ClientConfig {
 				// distinct (TestPaletteKeysUnique).
 				ViewChat:        "s",
 				ViewCollections: "c",
+				ViewUsers:       "u",
+				ViewIntake:      "i",
+				ViewFind:        "f",
 				ViewTasks:       "t",
 				ViewQueue:       "q",
 				ViewMemory:      "m",

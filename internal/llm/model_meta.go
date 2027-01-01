@@ -5,13 +5,15 @@ package llm
 // effective max_output. Precedence is the frozen rule:
 //
 //  1. explicit models.json5 per-model value ALWAYS wins -> "config"
-//  2. discovered metadata fills blank config values     -> "discovered"
+//  2. discovered metadata beats built-in defaults       -> "discovered"
 //  3. static built-in catalog default is last resort    -> "catalog"
 //  4. nothing known                                     -> "unknown"
 //
-// allow_context_override additionally lets discovered metadata replace a
-// NON-BLANK non-explicit (bundled-default) config value — the flag's
-// meaningful lane; explicit user values are never replaced.
+// Rule 2 covers both a blank config value and a NON-BLANK non-explicit
+// (bundled-default) config value when allow_context_override is true —
+// the shipped default since issue #604 (2027-01-01). AllowContextOverride
+// false keeps bundled/built-in defaults over discovered values; explicit
+// user values are never replaced in either mode.
 const (
 	ContextSourceConfig     = "config"
 	ContextSourceDiscovered = "discovered"
@@ -30,7 +32,8 @@ type EffectiveModelMeta struct {
 // BuildModelMeta computes the effective metadata for every provider model in
 // cfg, keyed by "provider/modelKey" (the map key under providers.<p>.models).
 // stored is the persisted discovered-metadata map (keyed "provider/model");
-// nil is fine. allowOverride mirrors llm.context_discovery.allow_context_override.
+// nil is fine. allowOverride mirrors llm.context_discovery.allow_context_override
+// (shipped default true since issue #604; explicit config values still win).
 func BuildModelMeta(cfg *ProvidersConfig, stored map[string]ModelMetadata, allowOverride bool) map[string]EffectiveModelMeta {
 	out := make(map[string]EffectiveModelMeta)
 	if cfg == nil {

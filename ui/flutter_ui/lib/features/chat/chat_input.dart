@@ -2347,6 +2347,22 @@ class _ChatInputState extends ConsumerState<ChatInput>
             // just dismiss the popup, don't fire setProject.
             return KeyEventResult.handled;
           }
+          // A slash line with arguments already typed (e.g. '/steer on',
+          // '/verbose 2') submits the typed line on Enter — TUI parity —
+          // instead of replacing it with the highlighted suggestion. Only a
+          // bare '/cmd' prefix accepts the highlighted item; otherwise the
+          // typed args would be silently dropped. `_sendNormal` routes local
+          // commands through `_tryHandleSlashCommand` and sends the rest to
+          // the daemon as chat messages.
+          final typedText = _controller.text;
+          if (typedText.startsWith('/')) {
+            final argSpaceIdx = typedText.indexOf(' ');
+            if (argSpaceIdx != -1 &&
+                typedText.substring(argSpaceIdx).trim().isNotEmpty) {
+              _sendNormal(typedText);
+              return KeyEventResult.handled;
+            }
+          }
           final matches = _slashRegistry.match(_slashQuery);
           if (matches.isNotEmpty) {
             final idx = _slashSelectedIndex.clamp(0, matches.length - 1);

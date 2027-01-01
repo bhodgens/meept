@@ -32,6 +32,9 @@
     "command_palette": {
       "view_chat": "s",        // sessions home (2026-12-31 owner directive: ctrl+x s)
       "view_collections": "c", // collections lane in the session column (ctrl+x c)
+      "view_users": "u",       // users awareness modal (was hardcoded "u", C-05)
+      "view_intake": "i",      // /intake status slash command (was hardcoded "i", C-05)
+      "view_find": "f",        // fuzzy finder over sessions/tasks (was hardcoded "f", C-05)
       "view_tasks": "t",
       "view_queue": "q",
       "view_memory": "m",      // palette only (no rail slot)

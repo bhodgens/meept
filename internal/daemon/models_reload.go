@@ -117,6 +117,13 @@ func (d *Daemon) ReloadModelsConfig(_ context.Context) error {
 	if mc := reconfigureAuxClient(c.ClassifierClient, classifierRef, c.LLMResolver, providersCfg, logger); mc != nil {
 		c.ClassifierModelConfig = mc
 	}
+	// Issue #603: the classification token caps (and provenance model) were
+	// computed once from the boot-time ClassifierModelConfig. Recompute them
+	// from the reloaded classifier model config on the live classifier and
+	// intent analyzer — no restart needed.
+	if c.Dispatcher != nil && c.ClassifierModelConfig != nil {
+		c.Dispatcher.SetClassifierModelConfig(c.ClassifierModelConfig)
+	}
 	summarizerRef := freshModels.SummarizerModel
 	if summarizerRef == "" {
 		summarizerRef = freshModels.SmallModel
@@ -132,14 +139,24 @@ func (d *Daemon) ReloadModelsConfig(_ context.Context) error {
 	if c.TranscriptSummarizerClient != nil && c.Config != nil && c.Config.Transcript.SummarizeModel != "" {
 		reconfigureAuxClient(c.TranscriptSummarizerClient, c.Config.Transcript.SummarizeModel, c.LLMResolver, providersCfg, logger)
 	}
-	// Global refusal / supervisor slots captured on the agent loop at boot.
+	// Global refusal / supervisor slots (issue #603): mirrored onto every
+	// loop at wiring time and copied into per-session clones via
+	// ConfigSnapshot. Re-stamp the live template loop, the ChatHandler's
+	// scoped loops + loop manager, the Dispatcher's scoped loops + registry,
+	// and the registry's cached specialist loops so slot changes (including a
+	// slot removed from models.json5) apply without a restart.
 	if c.AgentLoop != nil {
-		if freshModels.RefusalModel != "" {
-			c.AgentLoop.SetGlobalRefusalModel(freshModels.RefusalModel)
-		}
-		if freshModels.SupervisorModel != "" {
-			c.AgentLoop.SetGlobalSupervisorModel(freshModels.SupervisorModel)
-		}
+		c.AgentLoop.SetGlobalRefusalModel(freshModels.RefusalModel)
+		c.AgentLoop.SetGlobalSupervisorModel(freshModels.SupervisorModel)
+	}
+	if c.ChatHandler != nil {
+		c.ChatHandler.SetModelSlots(freshModels.RefusalModel, freshModels.SupervisorModel)
+	}
+	if c.Dispatcher != nil {
+		c.Dispatcher.SetModelSlots(freshModels.RefusalModel, freshModels.SupervisorModel)
+	}
+	if c.AgentRegistry != nil {
+		c.AgentRegistry.SetModelSlots(freshModels.RefusalModel, freshModels.SupervisorModel)
 	}
 	// Primary OpenAI-compatible client (single-provider topology and the
 	// shadow/token-cache consumers that captured it at boot).
@@ -149,14 +166,24 @@ func (d *Daemon) ReloadModelsConfig(_ context.Context) error {
 		}
 	}
 
-	// 5. Swap the live models config pointer so dynamic readers observe the
+	// 5. Context-discovery provider endpoints (issue #603): base URLs / API
+	// keys were resolved once at boot from the providers config. Re-resolve
+	// and re-SetEndpoint every discovery endpoint from the freshly loaded
+	// providers config so base_url / api_key edits apply without a restart
+	// (and a provider removed from the config loses its endpoint; see
+	// wireContextDiscoveryEndpoints for the #604 configured-provider gate).
+	if c.ContextDiscovery != nil {
+		wireContextDiscoveryEndpoints(c.ContextDiscovery, providersCfg, logger.With("component", "context-discovery"))
+	}
+
+	// 6. Swap the live models config pointer so dynamic readers observe the
 	// fresh slots (JSON-serializable config.ModelsConfig).
 	c.ModelsConfig = freshModels
 	if freshModels.Model != "" && d.rpc != nil {
 		d.rpc.SetDefaultModel(freshModels.Model)
 	}
 
-	// 6. llama-swap routing YAML: regenerate from the fresh config
+	// 7. llama-swap routing YAML: regenerate from the fresh config
 	// (best-effort, identical-bytes skip keeps unchanged configs inert).
 	d.regenerateLlamaSwapConfig()
 

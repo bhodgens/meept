@@ -6,9 +6,10 @@
 // shell actually dispatches (core/shortcuts.dart + gui_shell.dart), so the
 // reference cannot advertise a chord the app does not have.
 //
-// AMENDED 2026-12-28 (issue #523 / UX-10): the section row advertised the
-// retired 's' key (sessions section retired 2026-12-27; kSectionKeys has no
-// 's'). The rows were extracted to [kHelpRows] so a test can pin them against
+// AMENDED 2026-12-31 (owner directive: both surfaces bind sessions = s,
+// collections = c): the chat section moved from 'c' to 's' (kSectionKeys), the
+// section row is `s l t e o q` again, and the palette-only collections lane is
+// `c`. The rows are extracted to [kHelpRows] so a test can pin them against
 // kSectionKeys / CommandPalette.keyIndex instead of only checking the title.
 import 'package:flutter/material.dart';
 
@@ -20,14 +21,15 @@ import '../../../theme/typography.dart';
 /// Every key here must be a live binding: a row is either a kSectionKeys
 /// letter, a CommandPalette.keyIndex letter, a shortcut in core/shortcuts.dart
 /// + gui_shell.dart, or the shell's `?` help trigger. The section letters are
-/// `c l t e o q` (the TUI letters; the retired 's' is deliberately absent).
+/// `s l t e o q` (the TUI letters); `c` is the collections palette row.
 const List<({String keys, String description})> kHelpRows = [
   (keys: 'ctrl+x', description: 'command palette'),
   // The rail letters are real bindings (leaf 01-04 single-key dispatch),
-  // not decoration: one key switches sections. 's' was retired with the
-  // sessions section; automations' rail-only 'a' has its own row below.
-  (keys: 'c l t e o q', description: 'switch section'),
+  // not decoration: one key switches sections. Sessions = 's' (2026-12-31
+  // owner directive); automations' rail-only 'a' has its own row below.
+  (keys: 's l t e o q', description: 'switch section'),
   (keys: 'a', description: 'automations (gui only)'),
+  (keys: 'c', description: 'collections lane'),
   (keys: 'ctrl+1..7', description: 'switch section by rail order'),
   (keys: 'p / w', description: 'projects / voice'),
   (keys: '/', description: 'search'),

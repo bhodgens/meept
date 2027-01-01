@@ -48,12 +48,19 @@ func TestModalPaletteTheme(t *testing.T) {
 	shellPaintWantSurface(t, "ModalKeySelected", styles.ModalKeySelected.GetBackground(), pal.SurfaceAlt)
 	shellPaintWantSurface(t, "ModalDesc", styles.ModalDesc.GetBackground(), pal.SurfaceAlt)
 
+	// C-05: the users / intake / find rows used to be hardcoded literals
+	// ("u"/"i"/"f") and could not be remapped; they are config fields now.
+	// ModalRule is the shared modal separator role (border on surfaceAlt)
+	// that the command palette and every picker/confirm/find modal draw with.
+	shellPaintWantSurface(t, "ModalRule", styles.ModalRule.GetBackground(), pal.SurfaceAlt)
+	if fg := styles.ModalRule.GetForeground(); fg == nil {
+		t.Errorf("ModalRule foreground is unset, want Current().Border %s", shellPaintHex(pal.Border))
+	} else if !strings.EqualFold(shellPaintHex(fg), shellPaintHex(pal.Border)) {
+		t.Errorf("ModalRule foreground = %s, want Current().Border %s", shellPaintHex(fg), shellPaintHex(pal.Border))
+	}
+
 	// Disabled rows keep the row fill + indent role (C-10).
 	shellPaintWantSurface(t, "ModalRowDisabled", styles.ModalRowDisabled.GetBackground(), pal.SurfaceAlt)
-
-	// C-08: the dead overlay style was repointed off #000000 onto the
-	// background role.
-	shellPaintWantSurface(t, "ModalOverlay", styles.ModalOverlay.GetBackground(), pal.Background)
 
 	// The theme switch re-derives the styles: the selected row's colours
 	// (and the box fill) change with the palette.

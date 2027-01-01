@@ -1363,6 +1363,137 @@ void main() {
     });
   });
 
+  // Audit 2026-12-31 (chat-input autocomplete): Enter while the `/` popup is
+  // open on a slash line that ALREADY has arguments typed (e.g. '/steer on',
+  // '/verbose 2') must submit the typed line — TUI parity — instead of
+  // accepting the highlighted command and dropping the arguments. A bare
+  // prefix ('/st', no args) keeps the accept-highlighted-item behavior.
+  group('ChatInput - slash autocomplete Enter with typed args', () {
+    Future<
+      ({
+        _RecordingSdkClient sdk,
+        _RecordingChatNotifier chat,
+        ProviderContainer container,
+      })
+    >
+    pumpComposer(WidgetTester tester) async {
+      final sdk = _RecordingSdkClient();
+      final chat = _RecordingChatNotifier(
+        sdkClient: sdk,
+        websocket: _StubWebSocket(),
+        ttsNotifier: FakeTtsNotifier(),
+        sessionId: 'test-session',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            chatProvider('test-session').overrideWith((ref) => chat),
+            agentProvider.overrideWith(
+              (ref) =>
+                  AgentNotifier(sdkClient: sdk)..state = const AgentState(),
+            ),
+            activeAgentProvider.overrideWith((_) => null),
+            sdkClientProvider.overrideWith((_) => sdk),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: ChatInput(sessionId: 'test-session')),
+          ),
+        ),
+      );
+      await pumpBounded(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ChatInput)),
+      );
+      return (sdk: sdk, chat: chat, container: container);
+    }
+
+    Future<void> pressEnter(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await pumpBounded(tester, frames: 10);
+    }
+
+    testWidgets(
+      '/steer on + Enter arms steer mode locally, not the highlight',
+      (tester) async {
+        final h = await pumpComposer(tester);
+
+        await tester.enterText(find.byType(TextField), '/steer on');
+        await pumpBounded(tester);
+        expect(
+          find.byType(SlashAutocomplete),
+          findsOneWidget,
+          reason: 'popup is open while arguments are already typed',
+        );
+
+        // Steer requires an active turn; arm it without pumping a rebuild so
+        // the handler reads the active state at dispatch time.
+        h.chat.state = const ChatState(isAgentProcessing: true);
+        await pressEnter(tester);
+
+        expect(h.chat.steerModeArmed, isTrue);
+        expect(h.chat.sent, isEmpty, reason: '/steer must not reach the LLM');
+        expect(h.container.read(statusMessageProvider), 'steer mode: on');
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          '',
+          reason:
+              'Enter submits the typed line instead of the highlighted item',
+        );
+        // Drain showStatusMessage's 2.5s auto-clear timer.
+        await tester.pump(const Duration(seconds: 3));
+      },
+    );
+
+    testWidgets('/verbose 2 + Enter sets verbosity locally', (tester) async {
+      final h = await pumpComposer(tester);
+
+      await tester.enterText(find.byType(TextField), '/verbose 2');
+      await pumpBounded(tester);
+      expect(find.byType(SlashAutocomplete), findsOneWidget);
+
+      await pressEnter(tester);
+
+      expect(h.container.read(verbosityProvider), VerbosityLevel.verbose);
+      expect(h.container.read(statusMessageProvider), 'verbosity: verbose');
+      expect(h.chat.sent, isEmpty, reason: '/verbose must not reach the LLM');
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '',
+      );
+      // Drain showStatusMessage's 2.5s auto-clear timer.
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('bare /st + Enter still accepts the highlighted command', (
+      tester,
+    ) async {
+      final h = await pumpComposer(tester);
+
+      await tester.enterText(find.byType(TextField), '/st');
+      await pumpBounded(tester);
+      expect(find.byType(SlashAutocomplete), findsOneWidget);
+
+      await pressEnter(tester);
+
+      // The highlighted first match is '/stop', which runs locally: nothing
+      // is sent as chat text and the popup closes.
+      expect(h.chat.sent, isEmpty, reason: '/st itself must not be sent');
+      expect(
+        find.byType(SlashAutocomplete),
+        findsNothing,
+        reason: 'accepting the highlight dismisses the popup',
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '',
+      );
+      expect(h.container.read(statusMessageProvider), contains('stopped'));
+      // Drain any status message / snackbar auto-dismiss timers.
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
   group('ChatInput - focus', () {
     testWidgets('auto-focuses on first build', (tester) async {
       await tester.pumpWidget(

@@ -201,14 +201,24 @@ func sixCellFixture(t *testing.T) (*Resolver, *ContextDiscovery) {
 	t.Cleanup(func() { delete(ProviderModels, ctxDiscTestProvider) })
 
 	cfg := &ProvidersConfig{
+		// ExplicitModels marks ONLY the user-declared override (issue #604
+		// fixture): "explicit" is the explicit models.json5 value, while
+		// "bundled" is a NON-BLANK non-explicit bundled/built-in default.
+		ExplicitModels: map[string]ModelExplicit{
+			ctxDiscTestProvider + "/explicit": {ContextLimit: true},
+		},
 		Providers: map[string]ProviderConfig{
 			ctxDiscTestProvider: {
 				Options: ProviderOptionsConfig{BaseURL: "http://127.0.0.1:1"},
 				Models: map[string]ModelDef{
 					// explicit models.json5 context_limit — wins ALWAYS.
 					"explicit": {ContextLimit: 111},
+					// bundled/built-in default (non-explicit non-zero):
+					// yields to discovered only when allow_context_override
+					// is true (shipped default since issue #604).
+					"bundled": {ContextLimit: 4096},
 					// no explicit value, catalog has one — discovered wins
-					// only under allow_context_override.
+					// (catalog is last resort).
 					"catalogonly": {},
 					// no explicit value, no catalog value — discovered wins.
 					"zero": {},
@@ -223,6 +233,7 @@ func sixCellFixture(t *testing.T) (*Resolver, *ContextDiscovery) {
 	discovery.RegisterFetcher(ctxDiscTestProvider, func(ctx context.Context, baseURL, apiKey string) (map[string]int, error) {
 		return map[string]int{
 			ctxDiscTestProvider + "/explicit":    222,
+			ctxDiscTestProvider + "/bundled":     222,
 			ctxDiscTestProvider + "/catalogonly": 222,
 			ctxDiscTestProvider + "/zero":        222,
 		}, nil
@@ -247,27 +258,34 @@ func TestContextDiscoverySync_SixPrecedenceCells(t *testing.T) {
 		name           string
 		override       bool
 		explicit       int
+		bundled        int
 		catalogonly    int
 		zero           int
 		wantExplicit   int
+		wantBundled    int
 		wantCatalogony int
 		wantZero       int
 	}{
 		{
-			// Frozen precedence (issue #599): explicit config always wins;
-			// discovered fills a blank config value and beats the static
-			// catalog default (catalog is last resort) in BOTH override modes.
-			name:           "override off",
-			override:       false,
+			// Issue #604 (2027-01-01): shipped defaults set
+			// allow_context_override=true, so discovered beats built-in
+			// bundled/catalog defaults. Explicit config still wins ALWAYS.
+			name:           "override on (shipped default)",
+			override:       true,
 			wantExplicit:   111, // explicit config wins ALWAYS
+			wantBundled:    222, // discovered beats non-explicit bundled default
 			wantCatalogony: 222, // blank config -> discovered fills (catalog last)
 			wantZero:       222, // absent value accepts discovery
 		},
 		{
-			name:           "override on",
-			override:       true,
-			wantExplicit:   111, // explicit config STILL wins
-			wantCatalogony: 222, // blank config -> discovered fills
+			// Explicit opt-out (allow_context_override=false) remains
+			// meaningful: bundled non-explicit defaults stand, while blank
+			// config values still fill from discovered and explicit wins.
+			name:           "override off (opt-out)",
+			override:       false,
+			wantExplicit:   111,  // explicit config STILL wins
+			wantBundled:    4096, // bundled default stands on opt-out
+			wantCatalogony: 222,  // blank config -> discovered fills (catalog last)
 			wantZero:       222,
 		},
 	}
@@ -283,6 +301,9 @@ func TestContextDiscoverySync_SixPrecedenceCells(t *testing.T) {
 			}
 			if got := resolverModelByKey(t, resolver, ctxDiscTestProvider+"/explicit").ContextLimit; got != tc.wantExplicit {
 				t.Errorf("explicit: want %d, got %d", tc.wantExplicit, got)
+			}
+			if got := resolverModelByKey(t, resolver, ctxDiscTestProvider+"/bundled").ContextLimit; got != tc.wantBundled {
+				t.Errorf("bundled: want %d, got %d", tc.wantBundled, got)
 			}
 			if got := resolverModelByKey(t, resolver, ctxDiscTestProvider+"/catalogonly").ContextLimit; got != tc.wantCatalogony {
 				t.Errorf("catalogonly: want %d, got %d", tc.wantCatalogony, got)

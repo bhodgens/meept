@@ -95,10 +95,9 @@ type Styles struct {
 	// surfaceAlt fill inside a theme-border frame, the title is primary,
 	// rows are textPrimary, and the selected row label, key and
 	// description all paint the SAME surfaceAlt background (C-06/C-07).
-	ModalOverlay lipgloss.Style
-	ModalBox     lipgloss.Style
-	ModalTitle   lipgloss.Style
-	ModalRule    lipgloss.Style
+	ModalBox   lipgloss.Style
+	ModalTitle lipgloss.Style
+	ModalRule  lipgloss.Style
 	// ModalItem/ModalItemSelected keep the 2-cell row padding the shared
 	// list renderers (slash autocomplete, pickers) rely on.
 	ModalItem         lipgloss.Style
@@ -364,9 +363,6 @@ func deriveStyles() *Styles {
 	// border role, the title is primary (PanelTitle's role), and the
 	// selected row's label + key + description all share the surfaceAlt
 	// background so one row never paints two fills.
-	s.ModalOverlay = lipgloss.NewStyle().
-		Background(ColorBackground)
-
 	s.ModalBox = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(ColorBorder).

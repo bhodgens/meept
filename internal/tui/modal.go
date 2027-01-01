@@ -399,11 +399,11 @@ func CommandPaletteModal(styles *Styles, config *ClientConfig) *Modal {
 		{Key: keys.ViewKanban, Label: "kanban board", Description: "work-item board: move/takeover/assign cards"},
 		{Key: keys.Projects, Label: "projects", Description: "manage projects"},
 		{Key: keys.MemoryReview, Label: "memory review", Description: "review pending auto-claims (promote/reject)"},
-		{Key: "u", Label: "users", Description: "multi-user awareness (manage via cli)"},
-		{Key: "i", Label: "intake status", Description: "github ticket intake: config + poller state"},
+		{Key: keys.ViewUsers, Label: "users", Description: "multi-user awareness (manage via cli)"},
+		{Key: keys.ViewIntake, Label: "intake status", Description: "github ticket intake: config + poller state"},
 		{Key: keys.NewSession, Label: "new session", Description: "create a new session"},
 		{Key: keys.RenameSession, Label: "edit description", Description: "edit session description"},
-		{Key: "f", Label: "find...", Description: "search sessions and tasks"},
+		{Key: keys.ViewFind, Label: "find...", Description: "search sessions and tasks"},
 	})
 
 	return m
@@ -609,7 +609,7 @@ func (s *SessionPickerModal) View(screenW, screenH int) string {
 	b.WriteString("\n")
 
 	// Separator
-	b.WriteString(s.styles.Muted.Render(strings.Repeat("─", max(s.width-4, 1))))
+	b.WriteString(s.styles.ModalRule.Render(strings.Repeat("─", max(s.width-4, 1))))
 	b.WriteString("\n")
 
 	switch {
@@ -700,7 +700,7 @@ func (s *SessionPickerModal) View(screenW, screenH int) string {
 
 		// Footer with actions
 		b.WriteString("\n")
-		b.WriteString(s.styles.Muted.Render(strings.Repeat("─", max(s.width-4, 1))))
+		b.WriteString(s.styles.ModalRule.Render(strings.Repeat("─", max(s.width-4, 1))))
 		b.WriteString("\n")
 		actions := []string{
 			s.styles.HelpKey.Render("[enter]") + s.styles.HelpValue.Render(" switch"),
@@ -940,7 +940,7 @@ func (m *SessionRenameModal) View(screenW, screenH int) string {
 	b.WriteString("\n")
 
 	// Separator
-	b.WriteString(m.styles.Muted.Render(strings.Repeat("─", max(m.width-4, 1))))
+	b.WriteString(m.styles.ModalRule.Render(strings.Repeat("─", max(m.width-4, 1))))
 	b.WriteString("\n\n")
 
 	// Input field
@@ -1150,7 +1150,7 @@ func (m *ConfirmModal) View(screenW, screenH int) string {
 	b.WriteString("\n")
 
 	// Separator
-	b.WriteString(m.styles.Muted.Render(strings.Repeat("─", max(m.width-4, 1))))
+	b.WriteString(m.styles.ModalRule.Render(strings.Repeat("─", max(m.width-4, 1))))
 	b.WriteString("\n\n")
 
 	// Message
@@ -1403,7 +1403,7 @@ func (f *FuzzyFinderModal) View(screenW, screenH int) string {
 	b.WriteString("\n")
 
 	// Separator
-	b.WriteString(f.styles.Muted.Render(strings.Repeat("─", f.width-4)))
+	b.WriteString(f.styles.ModalRule.Render(strings.Repeat("─", f.width-4)))
 	b.WriteString("\n")
 
 	// Search input
@@ -1611,7 +1611,7 @@ func (b *BranchPickerModal) View(screenW, screenH int) string {
 	sb.WriteString("\n")
 
 	// Separator
-	sb.WriteString(b.styles.Muted.Render(strings.Repeat("─", b.width-4)))
+	sb.WriteString(b.styles.ModalRule.Render(strings.Repeat("─", b.width-4)))
 	sb.WriteString("\n")
 
 	if len(b.branches) == 0 {
@@ -1630,7 +1630,7 @@ func (b *BranchPickerModal) View(screenW, screenH int) string {
 			"summary")
 		sb.WriteString(b.styles.Muted.Render(header))
 		sb.WriteString("\n")
-		sb.WriteString(b.styles.Muted.Render(strings.Repeat("─", b.width-4)))
+		sb.WriteString(b.styles.ModalRule.Render(strings.Repeat("─", b.width-4)))
 		sb.WriteString("\n")
 
 		// Calculate visible range for scrolling
@@ -1699,7 +1699,7 @@ func (b *BranchPickerModal) View(screenW, screenH int) string {
 
 	// Footer with actions
 	sb.WriteString("\n")
-	sb.WriteString(b.styles.Muted.Render(strings.Repeat("─", b.width-4)))
+	sb.WriteString(b.styles.ModalRule.Render(strings.Repeat("─", b.width-4)))
 	sb.WriteString("\n")
 	actions := []string{
 		b.styles.HelpKey.Render("[↑/↓]") + b.styles.HelpValue.Render(" navigate"),
@@ -1872,7 +1872,7 @@ func (p *ProjectPickerModal) View(screenW, screenH int) string {
 	sb.WriteString("\n")
 
 	// Separator
-	sb.WriteString(p.styles.Muted.Render(strings.Repeat("─", p.width-4)))
+	sb.WriteString(p.styles.ModalRule.Render(strings.Repeat("─", p.width-4)))
 	sb.WriteString("\n")
 
 	if len(p.projects) == 0 {
@@ -1897,7 +1897,7 @@ func (p *ProjectPickerModal) View(screenW, screenH int) string {
 			"path")
 		sb.WriteString(p.styles.Muted.Render(header))
 		sb.WriteString("\n")
-		sb.WriteString(p.styles.Muted.Render(strings.Repeat("─", p.width-4)))
+		sb.WriteString(p.styles.ModalRule.Render(strings.Repeat("─", p.width-4)))
 		sb.WriteString("\n")
 
 		// Calculate visible range
@@ -1974,7 +1974,7 @@ func (p *ProjectPickerModal) View(screenW, screenH int) string {
 
 	// Footer with actions
 	sb.WriteString("\n")
-	sb.WriteString(p.styles.Muted.Render(strings.Repeat("─", p.width-4)))
+	sb.WriteString(p.styles.ModalRule.Render(strings.Repeat("─", p.width-4)))
 	sb.WriteString("\n")
 	actions := []string{
 		p.styles.HelpKey.Render("[enter]") + p.styles.HelpValue.Render(" select"),
