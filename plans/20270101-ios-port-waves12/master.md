@@ -189,7 +189,7 @@ Output: APPROVED or a specific gap list with file:line.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-build-unblock | TESTS_IN_PROGRESS | 0 | gate leaf dispatched |
+| 01-build-unblock | COMPLETE | 1 | gate green: analyze + full flutter test + ios build + go http/config |
 | 02-ios-shell | PENDING | 0 | |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS | IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED

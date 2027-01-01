@@ -89,12 +89,12 @@ The orchestrator verifies each child in-session:
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-daemon-pairing-gate | TESTS_VALIDATED | 1 | 4 tests committed; RED only on pinned setters; #610 renamed file |
-| 01-ios-runner | REVIEWED | 1 | analyze clean; build ios --no-codesign exit 0; issues #611 #612 filed |
-| 02-flutter-platform-gates | REVIEWED | 1 | analyze clean; core+close-guard tests 73 pass; url_launcher 6.3.3 added |
-| 03-daemon-offhost-pairing | REVIEWED | 1 | gate tests pass; http+config tests pass; daemon vet clean |
-| 04-client-remote-trust | REVIEWED | 1 | C3 pinner + gate confirm; analyze clean; 86 tests pass |
-| 05-ci-ios-build | REVIEWED | 1 | .github/workflows/ios.yml; yaml parses; flutter pin 3.50.1 |
+| 00T-daemon-pairing-gate | COMPLETE | 1 | 4 tests committed; RED only on pinned setters; #610 renamed file |
+| 01-ios-runner | COMPLETE | 1 | analyze clean; build ios --no-codesign exit 0; issues #611 #612 filed |
+| 02-flutter-platform-gates | COMPLETE | 1 | analyze clean; core+close-guard tests 73 pass; url_launcher 6.3.3 added |
+| 03-daemon-offhost-pairing | COMPLETE | 1 | gate tests pass; http+config tests pass; daemon vet clean |
+| 04-client-remote-trust | COMPLETE | 1 | C3 pinner + gate confirm; analyze clean; 86 tests pass |
+| 05-ci-ios-build | COMPLETE | 1 | .github/workflows/ios.yml; yaml parses; flutter pin 3.50.1 |
 
 ## Execution Budgets
 
@@ -133,6 +133,15 @@ Test leaf: `00T-daemon-pairing-gate.md` (Go tests only; C2 contract). Dart pinne
 ## Open Questions
 
 None.
+
+## Integration Gate (2027-01-01)
+
+Run after all leaves committed (commit 38d1c71c2):
+- `flutter analyze` -> exit 0 (No issues found)
+- `flutter test` (full suite) -> exit 0
+- `flutter build ios --no-codesign` -> exit 0 (Runner.app built)
+- `go test ./internal/comm/http/... ./internal/config/...` -> exit 0
+- Issues filed and closed during branch: #610 (Go _ios_test.go name), #611 (Xcode iOS platform runtime), #612 (SPM plugin gap), #614 (url_launcher vs UAC pin; replaced with native MethodChannel)
 
 ## Notes
 
