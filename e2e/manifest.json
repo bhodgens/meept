@@ -1196,6 +1196,10 @@
     ],
     "e2e/suites/setup-cli": [
       "setup-cli"
+    ],
+    "internal/strictjson/": [
+      "rpc-ping",
+      "config-home"
     ]
   },
   "exempt": {},
