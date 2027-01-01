@@ -371,7 +371,7 @@ type LLMClassifier struct {
 	// Chat attempt records an alias failure, rotates to the next candidate,
 	// reconfigures the client, and retries once.
 	resolver  *llm.Resolver // nil = no failover (legacy behavior)
-	aliasName string        // e.g. "classifier"; required when resolver != nil
+	aliasName string        // e.g. "classifier"; required when resolver != nil. Guarded by cfgMu (SetClassifierAlias, issue #605).
 
 	// scopeProvider, when set, supplies the owning loop's task/session
 	// scope for classification LLM calls (leaf 01 session-affinity).
@@ -537,6 +537,40 @@ func (c *LLMClassifier) SetModelConfig(cfg *llm.ModelConfig) {
 	c.cfgMu.Unlock()
 }
 
+// defaultClassifierAlias normalizes the classifier failover alias name: an
+// empty configured value falls back to the documented "classifier" alias,
+// exactly as NewDispatcher derives it at boot (issue #605). Shared by boot
+// wiring and the models-config hot-reload setters so the two never drift.
+func defaultClassifierAlias(alias string) string {
+	if alias == "" {
+		return "classifier"
+	}
+	return alias
+}
+
+// SetClassifierAlias re-stamps the resolver alias name failover rotates on
+// after a models-config hot reload (issue #605). Missing/empty values keep
+// the boot-time default ("classifier"). Nil receiver is a no-op (setter
+// nil-guard rule).
+func (c *LLMClassifier) SetClassifierAlias(alias string) {
+	if c == nil {
+		return
+	}
+	c.cfgMu.Lock()
+	c.aliasName = defaultClassifierAlias(alias)
+	c.cfgMu.Unlock()
+}
+
+// ClassifierAlias returns the guarded resolver alias name failover uses.
+func (c *LLMClassifier) ClassifierAlias() string {
+	if c == nil {
+		return ""
+	}
+	c.cfgMu.RLock()
+	defer c.cfgMu.RUnlock()
+	return c.aliasName
+}
+
 // setServingModelConfig records a rotated serving candidate (alias failover)
 // without touching the precomputed tokenCap — rotation keeps the configured
 // cap, byte-identical to the pre-lock behavior.
@@ -623,7 +657,8 @@ func (c *LLMClassifier) Classify(ctx context.Context, input string, memCtx *Memo
 		cause := c.lastFailure
 		c.unavailMu.RUnlock()
 		if time.Now().Before(unavailUntil) {
-			if c.resolver == nil || c.aliasName == "" {
+			alias := c.ClassifierAlias()
+			if c.resolver == nil || alias == "" {
 				// Still within cooldown; skip the connection attempt.
 				// Wrap the arming failure (02-routing/01) so the degraded
 				// lane's ClassificationUserGuidance names the real cause.
@@ -634,7 +669,7 @@ func (c *LLMClassifier) Classify(ctx context.Context, input string, memCtx *Memo
 				return nil, fmt.Errorf("LLM classifier unavailable (cooldown, retry after %s)",
 					unavailUntil.Truncate(time.Second).Format(time.TimeOnly))
 			}
-			nextCfg, rerr := c.resolver.ResolveForAlias(c.aliasName, "")
+			nextCfg, rerr := c.resolver.ResolveForAlias(alias, "")
 			if rerr != nil || nextCfg == nil {
 				return nil, fmt.Errorf("LLM classifier unavailable (cooldown until %s) and no alternate candidate: %w",
 					unavailUntil.Truncate(time.Second).Format(time.TimeOnly), rerr)
@@ -643,7 +678,7 @@ func (c *LLMClassifier) Classify(ctx context.Context, input string, memCtx *Memo
 			c.unavailable.Store(false)
 			c.setServingModelConfig(nextCfg)
 			c.logger.Info("LLM classifier rotated to next alias candidate during cooldown",
-				"alias", c.aliasName,
+				"alias", alias,
 				"model", nextCfg.ProviderID+"/"+nextCfg.ModelID,
 			)
 		} else {
@@ -738,30 +773,31 @@ func (c *LLMClassifier) chatWithFailover(ctx context.Context, messages []llm.Cha
 
 	resp, err := attempt()
 	if err == nil {
-		if c.resolver != nil && c.aliasName != "" {
+		if alias := c.ClassifierAlias(); c.resolver != nil && alias != "" {
 			// Identity-attributed success clear (bughunt 2026-09-08 item
 			// 14): modelConfig identifies the model that served this
 			// attempt (nil = unresolvable → alias-wide clear), so a
 			// straggler success cannot erase another model's earned
 			// cooldown/block.
-			c.resolver.RecordAliasSuccessModel(c.aliasName, c.servingModelConfig())
+			c.resolver.RecordAliasSuccessModel(alias, c.servingModelConfig())
 		}
 		return resp, nil
 	}
-	if c.resolver == nil || c.aliasName == "" {
+	alias := c.ClassifierAlias()
+	if c.resolver == nil || alias == "" {
 		return nil, err
 	}
 
 	// Fail over: record the failure, advance to the next candidate, swap the
 	// client config, and retry once. ModelConfig identifies the model the
 	// failed attempt was served by (nil when unresolvable — see issue #30).
-	c.resolver.RecordAliasFailure(c.aliasName, err, c.servingModelConfig())
-	nextCfg, rerr := c.resolver.ResolveForAlias(c.aliasName, "")
+	c.resolver.RecordAliasFailure(alias, err, c.servingModelConfig())
+	nextCfg, rerr := c.resolver.ResolveForAlias(alias, "")
 	if rerr != nil || nextCfg == nil {
 		return nil, fmt.Errorf("llm classification: %w (no alternate candidate: %w)", err, rerr)
 	}
 	c.logger.Warn("LLM classifier rotating to next alias candidate",
-		"alias", c.aliasName,
+		"alias", alias,
 		"model", nextCfg.ProviderID+"/"+nextCfg.ModelID,
 		"error", err,
 	)
@@ -773,7 +809,7 @@ func (c *LLMClassifier) chatWithFailover(ctx context.Context, messages []llm.Cha
 		// Post-rotation success: modelConfig was swapped to the serving
 		// candidate above, so the clear is identity-attributed (bughunt
 		// 2026-09-08 item 14). Nil modelConfig degrades to alias-wide.
-		c.resolver.RecordAliasSuccessModel(c.aliasName, c.servingModelConfig())
+		c.resolver.RecordAliasSuccessModel(alias, c.servingModelConfig())
 	}
 	return resp, err
 }

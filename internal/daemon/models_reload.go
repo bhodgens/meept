@@ -121,8 +121,15 @@ func (d *Daemon) ReloadModelsConfig(_ context.Context) error {
 	// computed once from the boot-time ClassifierModelConfig. Recompute them
 	// from the reloaded classifier model config on the live classifier and
 	// intent analyzer — no restart needed.
-	if c.Dispatcher != nil && c.ClassifierModelConfig != nil {
-		c.Dispatcher.SetClassifierModelConfig(c.ClassifierModelConfig)
+	if c.Dispatcher != nil {
+		if c.ClassifierModelConfig != nil {
+			c.Dispatcher.SetClassifierModelConfig(c.ClassifierModelConfig)
+		}
+		// Issue #605: the classifier failover alias was captured from
+		// ModelsConfig.ClassifierModel at boot. Re-stamp it from the fresh
+		// config so a classifier_model edit/rename applies without a restart
+		// (empty keeps the boot-time "classifier" default).
+		c.Dispatcher.SetClassifierAlias(freshModels.ClassifierModel)
 	}
 	summarizerRef := freshModels.SummarizerModel
 	if summarizerRef == "" {
@@ -179,6 +186,12 @@ func (d *Daemon) ReloadModelsConfig(_ context.Context) error {
 	// 6. Swap the live models config pointer so dynamic readers observe the
 	// fresh slots (JSON-serializable config.ModelsConfig).
 	c.ModelsConfig = freshModels
+	// Issue #605: the reasoning RPC handler captured the boot-time
+	// *config.ModelsConfig pointer; push the swapped pointer so its
+	// model-default reads observe the reloaded config.
+	if d.reasoningHandler != nil {
+		d.reasoningHandler.SetModelsConfig(freshModels)
+	}
 	if freshModels.Model != "" && d.rpc != nil {
 		d.rpc.SetDefaultModel(freshModels.Model)
 	}

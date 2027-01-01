@@ -56,7 +56,7 @@ type IntentAnalyzer struct {
 	// Chat attempt records an alias failure, rotates to the next candidate,
 	// reconfigures the client, and retries once.
 	resolver  *llm.Resolver // nil = no failover (legacy behavior)
-	aliasName string        // e.g. "classifier"; required when resolver != nil
+	aliasName string        // e.g. "classifier"; required when resolver != nil. Guarded by cfgMu (SetClassifierAlias, issue #605).
 
 	// modelConfig is the resolved model configuration for the analyzer's
 	// endpoint; passed to RecordAliasFailure for failure attribution
@@ -185,6 +185,29 @@ func (ia *IntentAnalyzer) SetModelConfig(cfg *llm.ModelConfig) {
 	ia.modelConfig = cfg
 	ia.servedModel = resolvedModelID(cfg)
 	ia.cfgMu.Unlock()
+}
+
+// SetClassifierAlias re-stamps the resolver alias name failover rotates on
+// after a models-config hot reload (issue #605). Missing/empty values keep
+// the boot-time default ("classifier"). Nil receiver is a no-op (setter
+// nil-guard rule).
+func (ia *IntentAnalyzer) SetClassifierAlias(alias string) {
+	if ia == nil {
+		return
+	}
+	ia.cfgMu.Lock()
+	ia.aliasName = defaultClassifierAlias(alias)
+	ia.cfgMu.Unlock()
+}
+
+// ClassifierAlias returns the guarded resolver alias name failover uses.
+func (ia *IntentAnalyzer) ClassifierAlias() string {
+	if ia == nil {
+		return ""
+	}
+	ia.cfgMu.RLock()
+	defer ia.cfgMu.RUnlock()
+	return ia.aliasName
 }
 
 // setServingModelConfig records a rotated serving candidate (alias failover)
@@ -484,14 +507,15 @@ func (ia *IntentAnalyzer) chatWithFailover(ctx context.Context, messages []llm.C
 	}
 
 	resp, err := attempt()
+	alias := ia.ClassifierAlias()
 	if err == nil {
-		if ia.resolver != nil && ia.aliasName != "" {
+		if ia.resolver != nil && alias != "" {
 			// Identity-attributed success clear (bughunt 2026-09-08 item
 			// 14): modelConfig identifies the model that served this
 			// attempt (nil = unresolvable → alias-wide clear), so a
 			// straggler success cannot erase another model's earned
 			// cooldown/block.
-			ia.resolver.RecordAliasSuccessModel(ia.aliasName, ia.servingModelConfig())
+			ia.resolver.RecordAliasSuccessModel(alias, ia.servingModelConfig())
 		}
 		return resp, nil
 	}
@@ -500,25 +524,25 @@ func (ia *IntentAnalyzer) chatWithFailover(ctx context.Context, messages []llm.C
 	// recording, no rotation, no retry.
 	if ia.failFast {
 		ia.logger.Warn("classifier fail-fast: no rotation (configured)",
-			"alias", ia.aliasName,
+			"alias", alias,
 			"error", err,
 		)
 		return nil, err
 	}
-	if ia.resolver == nil || ia.aliasName == "" {
+	if ia.resolver == nil || alias == "" {
 		return nil, err
 	}
 
 	// Fail over: record the failure, advance to the next candidate, swap the
 	// client config, and retry once. ModelConfig identifies the model the
 	// failed attempt was served by (nil when unresolvable — see issue #30).
-	ia.resolver.RecordAliasFailure(ia.aliasName, err, ia.servingModelConfig())
-	nextCfg, rerr := ia.resolver.ResolveForAlias(ia.aliasName, "")
+	ia.resolver.RecordAliasFailure(alias, err, ia.servingModelConfig())
+	nextCfg, rerr := ia.resolver.ResolveForAlias(alias, "")
 	if rerr != nil || nextCfg == nil {
 		return nil, fmt.Errorf("intent analysis: %w (no alternate candidate: %w)", err, rerr)
 	}
 	ia.logger.Warn("Intent analyzer rotating to next alias candidate",
-		"alias", ia.aliasName,
+		"alias", alias,
 		"model", nextCfg.ProviderID+"/"+nextCfg.ModelID,
 		"error", err,
 	)
@@ -530,7 +554,7 @@ func (ia *IntentAnalyzer) chatWithFailover(ctx context.Context, messages []llm.C
 		// Post-rotation success: modelConfig was swapped to the serving
 		// candidate above, so the clear is identity-attributed (bughunt
 		// 2026-09-08 item 14). Nil modelConfig degrades to alias-wide.
-		ia.resolver.RecordAliasSuccessModel(ia.aliasName, ia.servingModelConfig())
+		ia.resolver.RecordAliasSuccessModel(alias, ia.servingModelConfig())
 	}
 	return resp, err
 }

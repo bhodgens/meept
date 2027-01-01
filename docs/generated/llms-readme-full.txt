@@ -49460,6 +49460,7 @@ Package agent provides the agent loop and related components.
   - [func \(d \*Dispatcher\) BuildPlanSessionContext\(ctx context.Context, sessionID, excludeTaskID string\) string](<#Dispatcher.BuildPlanSessionContext>)
   - [func \(d \*Dispatcher\) BuildSessionDigestForConversation\(sessionID string\) \*SessionContextDigest](<#Dispatcher.BuildSessionDigestForConversation>)
   - [func \(d \*Dispatcher\) BuildSessionExecutionContext\(ctx context.Context, sessionID string\) string](<#Dispatcher.BuildSessionExecutionContext>)
+  - [func \(d \*Dispatcher\) ClassifierAliases\(\) \(classifier, analyzer string\)](<#Dispatcher.ClassifierAliases>)
   - [func \(d \*Dispatcher\) ClassifierTokenCaps\(\) \(classifier, analyzer int\)](<#Dispatcher.ClassifierTokenCaps>)
   - [func \(d \*Dispatcher\) ClassifyAndRoute\(ctx context.Context, input, sessionID string, parts \[\]llm.ContentPart, agentOverride, requestModel string\) \(\*DispatchResult, error\)](<#Dispatcher.ClassifyAndRoute>)
   - [func \(d \*Dispatcher\) FollowUpActiveAgent\(ctx context.Context, conversationID, content, source string\) error](<#Dispatcher.FollowUpActiveAgent>)
@@ -49483,6 +49484,7 @@ Package agent provides the agent loop and related components.
   - [func \(d \*Dispatcher\) SetAgentLoopManager\(m \*Manager\)](<#Dispatcher.SetAgentLoopManager>)
   - [func \(d \*Dispatcher\) SetBurstDetector\(det \*metrics.BurstDetector\)](<#Dispatcher.SetBurstDetector>)
   - [func \(d \*Dispatcher\) SetCapabilityMatcher\(matcher \*CapabilityMatcher\)](<#Dispatcher.SetCapabilityMatcher>)
+  - [func \(d \*Dispatcher\) SetClassifierAlias\(alias string\)](<#Dispatcher.SetClassifierAlias>)
   - [func \(d \*Dispatcher\) SetClassifierBootReadiness\(b \*ClassifierBootReadiness\)](<#Dispatcher.SetClassifierBootReadiness>)
   - [func \(d \*Dispatcher\) SetClassifierModelConfig\(cfg \*llm.ModelConfig\)](<#Dispatcher.SetClassifierModelConfig>)
   - [func \(d \*Dispatcher\) SetConversationResolver\(r conversationResolver\)](<#Dispatcher.SetConversationResolver>)
@@ -49742,8 +49744,10 @@ Package agent provides the agent loop and related components.
   - [func \(i \*Intent\) MarshalJSON\(\) \(\[\]byte, error\)](<#Intent.MarshalJSON>)
 - [type IntentAnalyzer](<#IntentAnalyzer>)
   - [func \(ia \*IntentAnalyzer\) AnalyzeTrueIntent\(ctx context.Context, input string, sessionContext \*SessionContextDigest\) \(\*TrueIntentAnalysis, error\)](<#IntentAnalyzer.AnalyzeTrueIntent>)
+  - [func \(ia \*IntentAnalyzer\) ClassifierAlias\(\) string](<#IntentAnalyzer.ClassifierAlias>)
   - [func \(ia \*IntentAnalyzer\) ResolvedModel\(\) string](<#IntentAnalyzer.ResolvedModel>)
   - [func \(ia \*IntentAnalyzer\) SetBootReadiness\(b \*ClassifierBootReadiness\)](<#IntentAnalyzer.SetBootReadiness>)
+  - [func \(ia \*IntentAnalyzer\) SetClassifierAlias\(alias string\)](<#IntentAnalyzer.SetClassifierAlias>)
   - [func \(ia \*IntentAnalyzer\) SetModelConfig\(cfg \*llm.ModelConfig\)](<#IntentAnalyzer.SetModelConfig>)
   - [func \(ia \*IntentAnalyzer\) SetPiiMaskHook\(hook \*PiiRestoreHook\)](<#IntentAnalyzer.SetPiiMaskHook>)
   - [func \(ia \*IntentAnalyzer\) WithAmbiguityThreshold\(threshold float64\) \*IntentAnalyzer](<#IntentAnalyzer.WithAmbiguityThreshold>)
@@ -49768,11 +49772,13 @@ Package agent provides the agent loop and related components.
   - [func \(c \*KeywordClassifier\) ClassifyAll\(ctx context.Context, input string, memCtx \*MemoryContext\) \[\]\*Intent](<#KeywordClassifier.ClassifyAll>)
 - [type LLMClassifier](<#LLMClassifier>)
   - [func NewLLMClassifier\(cfg LLMClassifierConfig, logger \*slog.Logger\) \*LLMClassifier](<#NewLLMClassifier>)
+  - [func \(c \*LLMClassifier\) ClassifierAlias\(\) string](<#LLMClassifier.ClassifierAlias>)
   - [func \(c \*LLMClassifier\) Classify\(ctx context.Context, input string, memCtx \*MemoryContext\) \(\*Intent, error\)](<#LLMClassifier.Classify>)
   - [func \(c \*LLMClassifier\) ClassifyMulti\(ctx context.Context, input string, ctxMemory \[\]memory.MemoryResult\) \[\]\*Intent](<#LLMClassifier.ClassifyMulti>)
   - [func \(c \*LLMClassifier\) MarkUnavailable\(\)](<#LLMClassifier.MarkUnavailable>)
   - [func \(c \*LLMClassifier\) ResolvedModel\(\) string](<#LLMClassifier.ResolvedModel>)
   - [func \(c \*LLMClassifier\) SetBootReadiness\(b \*ClassifierBootReadiness\)](<#LLMClassifier.SetBootReadiness>)
+  - [func \(c \*LLMClassifier\) SetClassifierAlias\(alias string\)](<#LLMClassifier.SetClassifierAlias>)
   - [func \(c \*LLMClassifier\) SetModelConfig\(cfg \*llm.ModelConfig\)](<#LLMClassifier.SetModelConfig>)
   - [func \(c \*LLMClassifier\) SetPiiMaskHook\(hook \*PiiRestoreHook\)](<#LLMClassifier.SetPiiMaskHook>)
   - [func \(c \*LLMClassifier\) SetTrivialFastLane\(enabled bool\)](<#LLMClassifier.SetTrivialFastLane>)
@@ -58781,6 +58787,13 @@ BuildSessionDigestForConversation exposes the session work digest to the chat ha
 
 BuildSessionExecutionContext is the exported wrapper used by the chat handler to attach the Session execution context block to quick\_plan plan requests \(quickplan\-mode leaf 02\).
 
+<a name="Dispatcher.ClassifierAliases"></a>
+### func \(\*Dispatcher\) ClassifierAliases
+
+	func (d *Dispatcher) ClassifierAliases() (classifier, analyzer string)
+
+ClassifierAliases returns the resolver alias names the dispatcher's LLM classifier and intent analyzer currently fail over on \("" when that component is absent\). Read view for the models\-reload wiring tests \(issue \#605\).
+
 <a name="Dispatcher.ClassifierTokenCaps"></a>
 ### func \(\*Dispatcher\) ClassifierTokenCaps
 
@@ -58951,6 +58964,13 @@ SetBurstDetector wires the tool\-failure burst detector \(issue \#43\). Nil guar
 	func (d *Dispatcher) SetCapabilityMatcher(matcher *CapabilityMatcher)
 
 SetCapabilityMatcher sets the capability matcher for fast routing.
+
+<a name="Dispatcher.SetClassifierAlias"></a>
+### func \(\*Dispatcher\) SetClassifierAlias
+
+	func (d *Dispatcher) SetClassifierAlias(alias string)
+
+SetClassifierAlias re\-stamps the classifier failover alias name on the dispatcher's LLMClassifier and IntentAnalyzer after a models\-config hot reload \(issue \#605\). The dispatcher captured the alias from ModelsConfig.ClassifierModel at boot; an empty value keeps the documented "classifier" default exactly as NewDispatcher derives it. Nil\-safe.
 
 <a name="Dispatcher.SetClassifierBootReadiness"></a>
 ### func \(\*Dispatcher\) SetClassifierBootReadiness
@@ -61338,6 +61358,13 @@ IntentAnalyzer wraps an LLM client to perform deep intent analysis.
 
 AnalyzeTrueIntent performs a lightweight LLM\-based analysis of the user's true intent. sessionContext, when non\-nil and non\-empty, appends a compact \[Recent session activity\] block to the user message so pronouns and references \("the change", "it"\) can be resolved against recent work; a nil or empty digest keeps the prompt byte\-identical to the contextless form.
 
+<a name="IntentAnalyzer.ClassifierAlias"></a>
+### func \(\*IntentAnalyzer\) ClassifierAlias
+
+	func (ia *IntentAnalyzer) ClassifierAlias() string
+
+ClassifierAlias returns the guarded resolver alias name failover uses.
+
 <a name="IntentAnalyzer.ResolvedModel"></a>
 ### func \(\*IntentAnalyzer\) ResolvedModel
 
@@ -61351,6 +61378,13 @@ ResolvedModel returns the resolved "provider/model" of the LLM that served the a
 	func (ia *IntentAnalyzer) SetBootReadiness(b *ClassifierBootReadiness)
 
 SetBootReadiness wires the daemon's F\-D8 classifier boot\-gate signal onto an already\-constructed analyzer. Nil is a no\-op \(setter nil\-guard rule\).
+
+<a name="IntentAnalyzer.SetClassifierAlias"></a>
+### func \(\*IntentAnalyzer\) SetClassifierAlias
+
+	func (ia *IntentAnalyzer) SetClassifierAlias(alias string)
+
+SetClassifierAlias re\-stamps the resolver alias name failover rotates on after a models\-config hot reload \(issue \#605\). Missing/empty values keep the boot\-time default \("classifier"\). Nil receiver is a no\-op \(setter nil\-guard rule\).
 
 <a name="IntentAnalyzer.SetModelConfig"></a>
 ### func \(\*IntentAnalyzer\) SetModelConfig
@@ -61639,6 +61673,13 @@ ClassifyAll returns ALL keyword matches \(not just best match\).
 
 
 
+<a name="LLMClassifier.ClassifierAlias"></a>
+### func \(\*LLMClassifier\) ClassifierAlias
+
+	func (c *LLMClassifier) ClassifierAlias() string
+
+ClassifierAlias returns the guarded resolver alias name failover uses.
+
 <a name="LLMClassifier.Classify"></a>
 ### func \(\*LLMClassifier\) Classify
 
@@ -61673,6 +61714,13 @@ ResolvedModel returns the resolved "provider/model" of the LLM that served this 
 	func (c *LLMClassifier) SetBootReadiness(b *ClassifierBootReadiness)
 
 SetBootReadiness wires the daemon's F\-D8 classifier boot\-gate signal onto an already\-constructed classifier \(the daemon creates the dispatcher in NewComponents, before Run\(\) knows the gate outcome\). Nil is a no\-op per the repo's setter nil\-guard rule; the wait bound falls back to defaultClassifierBootWait when unset.
+
+<a name="LLMClassifier.SetClassifierAlias"></a>
+### func \(\*LLMClassifier\) SetClassifierAlias
+
+	func (c *LLMClassifier) SetClassifierAlias(alias string)
+
+SetClassifierAlias re\-stamps the resolver alias name failover rotates on after a models\-config hot reload \(issue \#605\). Missing/empty values keep the boot\-time default \("classifier"\). Nil receiver is a no\-op \(setter nil\-guard rule\).
 
 <a name="LLMClassifier.SetModelConfig"></a>
 ### func \(\*LLMClassifier\) SetModelConfig

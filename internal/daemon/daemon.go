@@ -104,11 +104,15 @@ const defaultPlanSweepInterval = 5 * time.Minute
 //
 //nolint:revive // stutter with package name is intentional for API clarity
 type Daemon struct {
-	config              *Config
-	fullConfig          *config.Config // Full configuration loaded from file
-	bus                 *bus.MessageBus
-	registry            *registry.Registry
-	rpc                 *rpc.Server
+	config     *Config
+	fullConfig *config.Config // Full configuration loaded from file
+	bus        *bus.MessageBus
+	registry   *registry.Registry
+	rpc        *rpc.Server
+	// reasoningHandler is the reasoning.* RPC handler constructed in New.
+	// Held so ReloadModelsConfig can push the swapped *config.ModelsConfig
+	// pointer onto it (issue #605). Nil when the RPC transport is disabled.
+	reasoningHandler    *rpc.ReasoningHandler
 	httpServer          *http.Server
 	components          *Components // Agent, tools, LLM, etc.
 	metricsStore        *metrics.Store
@@ -255,6 +259,7 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	var rpcServer *rpc.Server
 	var proxy *rpc.ProxyHandler
 	var chatSubmitHandler *rpc.SubmitHandler
+	var reasoningHandler *rpc.ReasoningHandler
 	if fullCfg.Transport.RPC.Enabled {
 		rpcServer = rpc.New(&rpc.Config{
 			SocketPath: cfg.SocketPath,
@@ -1555,7 +1560,7 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		// fullCfg + the same meept.json5 path so reasoning budget saves
 		// marshal + persist under the groups handler's mu -> cfgSaveMu
 		// ordering instead of an unordered saveConfigAtomic write.
-		reasoningHandler := rpc.NewReasoningHandler(
+		reasoningHandler = rpc.NewReasoningHandler(
 			components.AgentRegistry,
 			fullCfg,
 			defaultConfigFilePath(),
@@ -2321,6 +2326,7 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		bus:                 msgBus,
 		registry:            reg,
 		rpc:                 rpcServer,
+		reasoningHandler:    reasoningHandler,
 		httpServer:          httpSrv,
 		components:          components,
 		metricsStore:        metricsStore,

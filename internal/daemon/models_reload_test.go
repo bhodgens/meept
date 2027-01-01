@@ -11,6 +11,7 @@ import (
 	"github.com/bhodgens/meept/internal/agent"
 	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/llm"
+	"github.com/bhodgens/meept/internal/rpc"
 )
 
 const modelsReloadFixtureA = `{
@@ -576,5 +577,118 @@ func TestReloadModelsConfig_UnconfiguredProviderGetsNoDiscoveryEndpoint(t *testi
 	}
 	if got := len(calls.calls(llm.ProviderIDLlamaServer)); got != 0 {
 		t.Errorf("unconfigured llama-server fetched %d times after reload, want 0", got)
+	}
+}
+
+// TestReloadModelsConfig_RestswampsClassifierFailoverAlias pins issue #605:
+// the classifier failover alias name captured from ModelsConfig.ClassifierModel
+// at boot is re-stamped by ReloadModelsConfig on both the LLM classifier and
+// the intent analyzer (no restart), and a missing classifier_model keeps the
+// documented "classifier" default exactly as NewDispatcher derives it.
+func TestReloadModelsConfig_RestswampsClassifierFailoverAlias(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+	seedModelsFixture(t, home, modelsReloadFixtureC)
+	logger := slog.Default()
+
+	bootModels, _, resolver := loadModelsAndProviders(t, logger)
+	if bootModels.ClassifierModel != "local/a" {
+		t.Fatalf("fixture boot classifier_model = %q, want local/a", bootModels.ClassifierModel)
+	}
+
+	bootCfg := &llm.ModelConfig{ProviderID: "local", ModelID: "a", MaxTokens: 1024}
+	classifierClient := llm.NewClient(bootCfg)
+	// Boot wiring mirror of components_boot_multagent.go: ClassifierAlias
+	// comes from ModelsConfig.ClassifierModel.
+	dispatcher := agent.NewDispatcher(agent.DispatcherConfig{
+		Logger:                logger,
+		ClassifierClient:      classifierClient,
+		ClassifierModelConfig: bootCfg,
+		Resolver:              resolver,
+		ClassifierAlias:       bootModels.ClassifierModel,
+		ClassifierModel:       bootModels.ClassifierModel,
+	})
+	if cl, an := dispatcher.ClassifierAliases(); cl != "local/a" || an != "local/a" {
+		t.Fatalf("boot classifier aliases = (%q,%q), want (local/a,local/a)", cl, an)
+	}
+
+	c := &Components{
+		LLMResolver:           resolver,
+		ModelsConfig:          bootModels,
+		ClassifierClient:      classifierClient,
+		ClassifierModelConfig: bootCfg,
+		Dispatcher:            dispatcher,
+	}
+	d := &Daemon{logger: logger, components: c, fullConfig: &config.Config{}}
+
+	// Reload to fixture D: classifier_model retargeted local/a -> local/b.
+	seedModelsFixture(t, home, modelsReloadFixtureD)
+	if err := d.ReloadModelsConfig(context.Background()); err != nil {
+		t.Fatalf("ReloadModelsConfig: %v", err)
+	}
+	if c.ModelsConfig == nil || c.ModelsConfig.ClassifierModel != "local/b" {
+		t.Fatalf("reloaded ModelsConfig.ClassifierModel = %+v, want local/b", c.ModelsConfig)
+	}
+	if cl, an := dispatcher.ClassifierAliases(); cl != "local/b" || an != "local/b" {
+		t.Errorf("classifier aliases after reload = (%q,%q), want (local/b,local/b)", cl, an)
+	}
+
+	// Reload to fixture F: no classifier_model -> documented "classifier"
+	// default, same derivation as NewDispatcher at boot.
+	seedModelsFixture(t, home, modelsReloadFixtureF)
+	if err := d.ReloadModelsConfig(context.Background()); err != nil {
+		t.Fatalf("ReloadModelsConfig (no classifier_model): %v", err)
+	}
+	if cl, an := dispatcher.ClassifierAliases(); cl != "classifier" || an != "classifier" {
+		t.Errorf("classifier aliases with empty classifier_model = (%q,%q), want (classifier,classifier)", cl, an)
+	}
+}
+
+// TestReloadModelsConfig_PushesModelsConfigToReasoningHandler pins issue #605:
+// rpc.ReasoningHandler captured the boot-time *config.ModelsConfig pointer;
+// after ReloadModelsConfig swaps components.ModelsConfig the handler must read
+// through the NEW pointer.
+func TestReloadModelsConfig_PushesModelsConfigToReasoningHandler(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+	seedModelsFixture(t, home, modelsReloadFixtureC)
+	logger := slog.Default()
+
+	bootModels, _, resolver := loadModelsAndProviders(t, logger)
+	handler := rpc.NewReasoningHandler(nil, nil, "", bootModels, "")
+	if got := handler.ModelsConfig(); got != bootModels {
+		t.Fatalf("boot handler models config = %p, want %p", got, bootModels)
+	}
+
+	c := &Components{
+		LLMResolver:  resolver,
+		ModelsConfig: bootModels,
+	}
+	d := &Daemon{
+		logger:           logger,
+		components:       c,
+		fullConfig:       &config.Config{},
+		reasoningHandler: handler,
+	}
+
+	seedModelsFixture(t, home, modelsReloadFixtureD)
+	if err := d.ReloadModelsConfig(context.Background()); err != nil {
+		t.Fatalf("ReloadModelsConfig: %v", err)
+	}
+	if c.ModelsConfig == bootModels {
+		t.Fatal("components.ModelsConfig pointer was not swapped on reload")
+	}
+	got := handler.ModelsConfig()
+	if got != c.ModelsConfig {
+		t.Errorf("ReasoningHandler models config = %p, want the swapped pointer %p", got, c.ModelsConfig)
+	}
+	if got == nil || got.Model != "local/b" || got.ClassifierModel != "local/b" {
+		t.Errorf("ReasoningHandler models config content = %+v, want reloaded local/b config", got)
+	}
+
+	// Nil-safe setter guard: a nil config must not wipe the live pointer.
+	handler.SetModelsConfig(nil)
+	if handler.ModelsConfig() != c.ModelsConfig {
+		t.Error("SetModelsConfig(nil) must keep the current models config")
 	}
 }

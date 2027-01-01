@@ -142,6 +142,40 @@ func (d *Dispatcher) SetClassifierModelConfig(cfg *llm.ModelConfig) {
 	}
 }
 
+// SetClassifierAlias re-stamps the classifier failover alias name on the
+// dispatcher's LLMClassifier and IntentAnalyzer after a models-config hot
+// reload (issue #605). The dispatcher captured the alias from
+// ModelsConfig.ClassifierModel at boot; an empty value keeps the documented
+// "classifier" default exactly as NewDispatcher derives it. Nil-safe.
+func (d *Dispatcher) SetClassifierAlias(alias string) {
+	if d == nil {
+		return
+	}
+	if d.llmClassifier != nil {
+		d.llmClassifier.SetClassifierAlias(alias)
+	}
+	if d.intentAnalyzer != nil {
+		d.intentAnalyzer.SetClassifierAlias(alias)
+	}
+}
+
+// ClassifierAliases returns the resolver alias names the dispatcher's LLM
+// classifier and intent analyzer currently fail over on ("" when that
+// component is absent). Read view for the models-reload wiring tests
+// (issue #605).
+func (d *Dispatcher) ClassifierAliases() (classifier, analyzer string) {
+	if d == nil {
+		return "", ""
+	}
+	if d.llmClassifier != nil {
+		classifier = d.llmClassifier.ClassifierAlias()
+	}
+	if d.intentAnalyzer != nil {
+		analyzer = d.intentAnalyzer.ClassifierAlias()
+	}
+	return classifier, analyzer
+}
+
 // ClassifierTokenCaps returns the per-call classification token caps the
 // dispatcher's LLM classifier and intent analyzer currently derive from their
 // resolved classifier model config (0 when that component is absent). Read
