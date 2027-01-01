@@ -15,7 +15,7 @@
 //     (the two-stack GuiTopBar + ChatView header used to measure 96px).
 //
 // Hermetic: shell slots stubbed like gui_key_dispatch_test.dart.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';

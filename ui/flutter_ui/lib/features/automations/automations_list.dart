@@ -17,7 +17,7 @@
 // stay on line one, target/schedule/outcome move to line two — instead of
 // dropping a word (same rule as queue_list.dart).
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';

@@ -6,7 +6,7 @@
 // The service is passed in (not read from the provider) so this sheet is
 // testable with a fake and reusable from any host; all UI text lowercase.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'kanban_models.dart';

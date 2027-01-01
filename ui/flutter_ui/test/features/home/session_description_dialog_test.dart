@@ -2,7 +2,7 @@
 // when the dialog closes (the old free function leaked one per open). Pinned
 // by opening, saving, and re-opening twice without errors, and by the save
 // path still PATCHing the description.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/widgets/session_description_dialog.dart';

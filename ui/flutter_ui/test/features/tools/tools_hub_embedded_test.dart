@@ -1,7 +1,7 @@
 // Hosting a panel inside the tools hub must show exactly one header: the hub
 // owns the back control and title, while the panel's own ToolPanelShell stays
 // out of the way but keeps its extra header widget (search field, tabs, ...).
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/widgets/tool_panel_shell.dart';
 

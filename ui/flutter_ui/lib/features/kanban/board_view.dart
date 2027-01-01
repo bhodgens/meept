@@ -20,7 +20,7 @@
 // shown verbatim; column NAMES are lowercased at render like the TUI's
 // strings.ToLower). No dart:io, web-safe by construction.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../theme/colors.dart';
 import 'card_tile.dart';

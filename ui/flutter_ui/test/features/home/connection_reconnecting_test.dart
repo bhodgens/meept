@@ -2,7 +2,7 @@
 // "reconnecting" chip while the SDK is retrying a 429/busy response, and clear
 // it by itself when the retry chain ends. No new global overlay: the chip lives
 // inside the existing connection indicator.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/widgets/connection_status.dart';

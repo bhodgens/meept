@@ -1,7 +1,7 @@
 // Panel-level state coverage for the prompts panel: success, 503, 404, an
 // empty list, and a malformed-shape error. These assert the *visible* failure
 // mode so "the panel loads nothing" can never be silent again.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';

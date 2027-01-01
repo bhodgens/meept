@@ -11,7 +11,7 @@
 //      connection stack (WebSocketService refreshes the key from storage).
 //
 // All UI text is lowercase per the TUI/GUI convention.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/pairing_service.dart';

@@ -4,7 +4,7 @@
 // spec allows either and menu-based moves stay flake-free in widget
 // tests). Static data, no service access; the parent wires callbacks.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../theme/colors.dart';
 import 'kanban_models.dart';

@@ -7,7 +7,7 @@
 // a public method on SdkApiClient, so the stub serves canned payloads per
 // group_by and records requests for the wire-shape assertions.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/metrics/metrics_panel.dart';

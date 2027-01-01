@@ -14,7 +14,7 @@
 /// the shared showRenameSessionDialog.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/dialogs/rename_session_dialog.dart';
 import 'package:meept_ui/services/session_notifier.dart';

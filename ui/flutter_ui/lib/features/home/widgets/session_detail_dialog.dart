@@ -25,7 +25,7 @@
 // Theme: AppPalette roles only (GUI-C3); every chrome string lowercase.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/router.dart' show AppRouterExtension;

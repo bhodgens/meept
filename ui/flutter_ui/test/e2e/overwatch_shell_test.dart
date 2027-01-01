@@ -13,7 +13,7 @@
 // is a ConsumerWidget, so it is pumped inside ProviderScope + MaterialApp.
 // No stub-daemon I/O is needed: the overwatch branch renders the shell
 // synchronously and the assertion is purely on the widget TYPE in the tree.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

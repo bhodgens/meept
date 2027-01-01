@@ -18,7 +18,7 @@
 // Idiom: the sessions_new_button_test stubs (SdkApiClient subclass +
 // MockWebSocketService). The real Dialog is exercised so the keyboard
 // contract (arrows + enter, Escape) is the production path.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

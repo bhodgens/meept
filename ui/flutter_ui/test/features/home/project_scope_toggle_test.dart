@@ -8,7 +8,7 @@
 // R4-10: the picker resolves the shown project through the ONE shared
 // [scopedProjectProvider] (no local copy of the resolver).
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

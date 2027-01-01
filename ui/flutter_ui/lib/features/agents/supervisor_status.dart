@@ -27,7 +27,7 @@
 //     supervisorStatusZoneId below for click routing parity.
 //   - dart:io: this file is shared (non-platform) code and imports no
 //     dart:io at all — nothing to guard with kIsWeb.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Element text rendered when a payload carries NO supervisor_category
 /// key: a plain (non-supervisor) escalation renders exactly as today.

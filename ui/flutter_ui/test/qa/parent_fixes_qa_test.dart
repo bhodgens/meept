@@ -4,7 +4,7 @@
 //  - /activity, /intake, /kanban render inside the rail shell with the right
 //    breadcrumb label (no longer dead-end full-bleed routes)
 //  - /tools breadcrumb reads tools instead of sessions
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';

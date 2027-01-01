@@ -9,7 +9,7 @@
 //
 // Hermetic: no daemon, no sockets. GuiShell's own body/column/drawer slots are
 // stubbed so the shell chrome and the key path are the only things under test.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -11,7 +11,7 @@
 // Every element is a labelled Semantics button with keyboard activation
 // (Enter/Space) so screen-reader and keyboard users can reach it (D-06/D-07).
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 
 import 'palette_editor_dialog.dart' show kPreviewElementRoles;

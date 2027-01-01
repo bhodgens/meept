@@ -1,6 +1,6 @@
 // Modal settings presentation: the app behind stays mounted under a dimmed
 // barrier, and both esc and the shared back control exit the settings route.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

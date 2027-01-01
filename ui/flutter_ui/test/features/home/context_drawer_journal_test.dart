@@ -23,7 +23,7 @@
 //     no retry loop), and empty / error / loading each render their own line;
 //   * switching to the journal and back keeps the selected pending row.
 import 'package:dio/dio.dart' show CancelToken;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/widgets/context_drawer.dart';

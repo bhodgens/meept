@@ -10,7 +10,7 @@
 // retired 's' key (sessions section retired 2026-12-27; kSectionKeys has no
 // 's'). The rows were extracted to [kHelpRows] so a test can pin them against
 // kSectionKeys / CommandPalette.keyIndex instead of only checking the title.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';

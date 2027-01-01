@@ -6,7 +6,7 @@
 // Gate test for leaf 04-gui-fork/02-fork-thread-actions (T4). RED before the
 // bubble menu exists.
 import 'package:flutter/gestures.dart' show kSecondaryButton;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/chat/chat_message_bubble.dart';

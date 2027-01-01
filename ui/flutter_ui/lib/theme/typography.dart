@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// ORANGE VOID typography configuration - all lowercase per project convention
 abstract class CyberpunkTypography {

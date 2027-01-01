@@ -2,7 +2,7 @@
 // token keychain behavior) including the web-like failure where secure storage
 // is unavailable. Kept in its own test file because StorageService is a
 // process-wide singleton that these tests initialize.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
