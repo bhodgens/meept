@@ -1,9 +1,6 @@
-//go:build gate_pending
-
 package strictjson_test
 
 import (
-	"encoding/json"
 	"errors"
 	"testing"
 
