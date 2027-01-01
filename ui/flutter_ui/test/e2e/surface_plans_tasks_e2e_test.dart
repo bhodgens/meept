@@ -266,8 +266,9 @@ class _Daemon {
           (t) => t?['id'] == id,
           orElse: () => null,
         );
-        if (row == null)
+        if (row == null) {
           return await _json(req, 404, {'error': 'task not found'});
+        }
         return await _json(req, 200, row);
       }
 
