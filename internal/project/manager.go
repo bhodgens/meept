@@ -504,6 +504,13 @@ func ProbeGitInfo(ctx context.Context, dir string) (root, branch string, ok bool
 }
 
 // gitOutputTimeout runs a git command with the probe timeout, returning stdout.
+//
+// The inherited environment is scrubbed of git repository-discovery overrides
+// (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...): when meept runs inside another
+// repository's hook or any tool that exports these, the probe would resolve
+// the caller's repository instead of dir — a project directory with its own
+// .git then read as non-git/local (delegate-seam session-fork gate: project
+// mode "local" under a linked-worktree pre-push hook).
 func gitOutputTimeout(ctx context.Context, dir string, args ...string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, gitProbeTimeout)
 	defer cancel()
@@ -511,8 +518,33 @@ func gitOutputTimeout(ctx context.Context, dir string, args ...string) (string, 
 	if dir != "" {
 		cmd.Dir = dir
 	}
+	cmd.Env = gitProbeEnv()
 	out, err := cmd.Output()
 	return string(out), err
+}
+
+// gitProbeEnv returns the process environment without git repository discovery
+// overrides, so a probe always discovers the repository at dir.
+func gitProbeEnv() []string {
+	drop := map[string]bool{
+		"GIT_DIR":                          true,
+		"GIT_WORK_TREE":                    true,
+		"GIT_INDEX_FILE":                   true,
+		"GIT_COMMON_DIR":                   true,
+		"GIT_OBJECT_DIRECTORY":             true,
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
+		"GIT_PREFIX":                       true,
+		"GIT_NAMESPACE":                    true,
+	}
+	env := os.Environ()
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if i := strings.IndexByte(kv, '='); i > 0 && drop[kv[:i]] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 // currentBranch returns the checked-out branch name for dir via
