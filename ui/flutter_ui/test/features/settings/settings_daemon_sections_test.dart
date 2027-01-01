@@ -23,6 +23,8 @@ import 'package:meept_ui/features/settings/settings_model.dart';
 import 'package:meept_ui/features/settings/settings_row.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 const String _rawMarker = 'raw-config-marker';
@@ -403,7 +405,7 @@ void main() {
     );
     expect(
       tester
-          .widget<DropdownButton<String>>(
+          .widget<MeeptSelect<String>>(
             find.byKey(const ValueKey('orch-field-orch-prefilter-head')),
           )
           .value,

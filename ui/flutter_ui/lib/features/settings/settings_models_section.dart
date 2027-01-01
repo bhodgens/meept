@@ -9,6 +9,7 @@ import '../../theme/typography.dart';
 import '../../widgets/loading.dart';
 import 'settings_row.dart';
 import 'settings_surface_state.dart';
+import '../../widgets/command_menu.dart';
 
 /// Strips the SDK exception wrapper so error copy shows the daemon message.
 String _friendlyError(Object error) {
@@ -1272,27 +1273,16 @@ class _ModelsSectionState extends ConsumerState<ModelsSection> {
             help: 'cost bucket used for routing and quota decisions',
             hint: 'empty, free, paid or premium',
             dirty: dirty,
-            trailing: DropdownButton<String>(
+            trailing: MeeptSelect<String>(
               key: ValueKey('models-alias-price-group-$name'),
               value: edit.priceGroup,
-              isDense: true,
-              dropdownColor: palette.surface,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: palette.textPrimary,
-                fontSize: 11,
-              ),
-              underline: Container(height: 1, color: palette.border),
-              items: const <DropdownMenuItem<String>>[
-                DropdownMenuItem<String>(value: '', child: Text('not set')),
-                DropdownMenuItem<String>(value: 'free', child: Text('free')),
-                DropdownMenuItem<String>(value: 'paid', child: Text('paid')),
-                DropdownMenuItem<String>(
-                  value: 'premium',
-                  child: Text('premium'),
-                ),
+              options: const [
+                MeeptMenuOption<String>(value: '', label: 'not set'),
+                MeeptMenuOption<String>(value: 'free', label: 'free'),
+                MeeptMenuOption<String>(value: 'paid', label: 'paid'),
+                MeeptMenuOption<String>(value: 'premium', label: 'premium'),
               ],
-              onChanged: (value) {
-                if (value == null) return;
+              onSelected: (value) {
                 setState(() => edit.priceGroup = value);
                 _onEdited();
               },

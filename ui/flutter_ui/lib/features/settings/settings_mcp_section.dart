@@ -9,6 +9,7 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/loading.dart';
 import 'settings_row.dart';
+import '../../widgets/command_menu.dart';
 
 /// Strips the SDK exception wrapper so error copy shows the daemon message.
 String _friendlyError(Object error) {
@@ -934,32 +935,15 @@ class _McpServerFormDialogState extends State<_McpServerFormDialog> {
                         'url',
                   ),
                   const SizedBox(width: 8),
-                  DropdownButton<String>(
+                  MeeptSelect<String>(
                     key: const ValueKey('mcp-form-type'),
                     value: _type,
-                    isDense: true,
-                    dropdownColor: palette.surface,
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: palette.textPrimary,
-                      fontSize: 11,
-                    ),
-                    underline: Container(height: 1, color: palette.border),
-                    items: const <DropdownMenuItem<String>>[
-                      DropdownMenuItem<String>(
-                        value: 'stdio',
-                        child: Text('stdio'),
-                      ),
-                      DropdownMenuItem<String>(
-                        value: 'http',
-                        child: Text('http'),
-                      ),
+                    enabled: !_saving,
+                    options: const [
+                      MeeptMenuOption<String>(value: 'stdio', label: 'stdio'),
+                      MeeptMenuOption<String>(value: 'http', label: 'http'),
                     ],
-                    onChanged: _saving
-                        ? null
-                        : (value) {
-                            if (value == null) return;
-                            setState(() => _type = value);
-                          },
+                    onSelected: (value) => setState(() => _type = value),
                   ),
                 ],
               ),
