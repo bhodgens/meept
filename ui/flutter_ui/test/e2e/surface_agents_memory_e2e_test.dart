@@ -198,9 +198,8 @@ class SurfaceStub {
       if (method == 'GET' && path == '/api/v1/agents') {
         return _json(req, 200, {'agents': legacyAgents});
       }
-      final goalsMatch = RegExp(
-        r'^/api/v1/agents/([^/]+)/goals$',
-      ).firstMatch(path);
+      final goalsMatch = RegExp(r'^/api/v1/agents/([^/]+)/goals$')
+          .firstMatch(path);
       if (method == 'GET' && goalsMatch != null) {
         final goals = goalsByAgent[goalsMatch.group(1)!] ?? const [];
         return _json(req, 200, {'goals': goals});

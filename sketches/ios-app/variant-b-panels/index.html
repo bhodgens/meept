@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>meept ios — compact rail · landscape panels</title>
+<link rel="stylesheet" href="../shared/ios.css">
+</head>
+<body>
+<div class="harness" id="harness" role="group" aria-label="mockup options">
+  <b>mockup options</b>
+  <span class="grp"><span>composer</span>
+    <button data-h-composer="docked" aria-pressed="true">compact docked</button>
+    <button data-h-composer="tray" aria-pressed="false">bottom tray</button>
+    <button data-h-composer="peek" aria-pressed="false">peek pill</button>
+  </span>
+  <span class="grp"><span>sidebar</span>
+    <button data-h-sidebar="docked" aria-pressed="true">docked</button>
+    <button data-h-sidebar="strip" aria-pressed="false">strip (‹‹)</button>
+    <button data-h-sidebar="tray" aria-pressed="false">slide-in tray</button>
+  </span>
+  <span class="grp"><span>orient</span>
+    <button data-h-orient="auto" aria-pressed="true">auto</button>
+    <button data-h-orient="portrait" aria-pressed="false">portrait</button>
+    <button data-h-orient="landscape" aria-pressed="false">landscape</button>
+  </span>
+  <span class="note" id="h-note">pick an option to compare</span>
+</div>
+
+<div class="phone" id="phone">
+  <div class="statusbar"><span>9:41</span><span class="island" aria-hidden="true"></span>
+    <span class="sys"><span>5g</span><span class="batt" aria-hidden="true"></span></span></div>
+
+  <div class="raillayout">
+    <nav class="rail" aria-label="sections">
+      <button data-tab="sessions" aria-current="page" aria-label="sessions"><span class="g">◉</span><span class="l">sessions</span></button>
+      <button data-tab="plans" aria-label="plans"><span class="g">▦</span><span class="l">plans</span></button>
+      <button data-tab="tasks" aria-label="tasks"><span class="g">✓</span><span class="l">tasks</span></button>
+      <button data-tab="agents" aria-label="agents"><span class="g">◎</span><span class="l">agents</span></button>
+      <button data-tab="overwatch" aria-label="overwatch"><span class="g">◉</span><span class="l">watch</span></button>
+      <button data-tab="queue" aria-label="queue"><span class="g">≡</span><span class="l">queue</span></button>
+      <button data-tab="automations" aria-label="automations"><span class="g">↻</span><span class="l">auto</span></button>
+      <span class="spacer"></span>
+      <button data-tab="tools" aria-label="tools"><span class="g">⚒</span><span class="l">tools</span></button>
+      <button data-tab="settings" aria-label="settings"><span class="g">⚙</span><span class="l">settings</span></button>
+    </nav>
+
+    <div class="railcontent">
+      <header class="appbar">
+        <span class="brand" aria-label="meept">meept</span>
+        <span class="title" id="pane-title">sessions</span>
+        <button class="iconbtn" data-ctx aria-label="context panel" title="context panel">▤</button>
+        <button class="iconbtn" id="sheet-conn" data-open-connect aria-label="connect to daemon" title="connect to daemon">◈</button>
+        <button class="connchip" id="conn-chip" data-open-connect aria-label="connection: connected"><span class="led"></span><span id="conn-state">connected</span></button>
+      </header>
+
+      <div class="body">
+        <main class="panes">
+          <section class="pane active" id="pane-sessions" aria-label="sessions"></section>
+
+          <section class="pane" id="pane-plans" aria-label="plans">
+            <div class="panehead"><h1>plans</h1><span class="count">4 active trees</span></div>
+            <div class="scroll" id="plan-list"></div>
+          </section>
+
+          <section class="pane" id="pane-tasks" aria-label="tasks">
+            <div class="panehead"><h1>tasks</h1><span class="count">4 tasks</span></div>
+            <div class="scroll" id="task-list"></div>
+          </section>
+
+          <section class="pane" id="pane-agents" aria-label="agents">
+            <div class="panehead"><h1>agents</h1><span class="count">4 agents</span></div>
+            <div class="scroll" id="agent-list"></div>
+          </section>
+
+          <section class="pane" id="pane-overwatch" aria-label="overwatch">
+            <div class="panehead"><h1>overwatch</h1><span class="count">4 need attention</span></div>
+            <div class="scroll" id="overwatch-list"></div>
+          </section>
+
+          <section class="pane" id="pane-queue" aria-label="queue">
+            <div class="panehead"><h1>queue</h1><span class="count">4 queues</span></div>
+            <div class="scroll" id="queue-list"></div>
+          </section>
+
+          <section class="pane" id="pane-automations" aria-label="automations">
+            <div class="panehead"><h1>automations</h1><span class="count">3 schedules</span></div>
+            <div class="scroll" id="automation-list"></div>
+          </section>
+
+          <section class="pane" id="pane-tools" aria-label="tools"></section>
+
+          <section class="pane" id="pane-settings" aria-label="settings">
+            <div class="panehead"><h1>settings</h1><span class="count">ios deltas</span></div>
+            <div class="scroll" id="settings-list"></div>
+          </section>
+        </main>
+
+        <div class="chatview" id="chat-view" aria-label="conversation">
+          <div class="chathead">
+            <button class="iconbtn" id="chat-back" data-back aria-label="back to sessions">‹</button>
+            <div class="title"><span id="chat-title"></span></div><span class="branchchip" title="branch"><span class="ic" aria-hidden="true">⑂</span><span id="chat-branch">main</span></span>
+          </div>
+          <div class="stream" id="chat-stream" role="log" aria-live="polite" aria-label="conversation"></div>
+          <div data-composer></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="homeind" aria-hidden="true"><i></i></div>
+
+  <div class="sheet side" id="sheet" role="dialog" aria-modal="true" aria-label="panel">
+    <div class="scrim" data-close></div>
+    <div class="panel">
+      <div class="sheettop"><h2 id="sheet-title">context</h2><button class="iconbtn" data-close aria-label="close panel">✕</button></div>
+      <div class="body2" id="sheet-body"></div>
+    </div>
+  </div>
+</div>
+
+<script src="../shared/core.js"></script>
+<script>
+"use strict";
+/* variant b layout + a harness to compare the landscape composer and sidebar options.
+   composer: compact docked | bottom tray (collapsed bar) | peek pill (floating button)
+   sidebar:  docked | strip (<< collapsed column) | slide-in tray (overlay from the left) */
+window.navTo = async (section) => {
+  const b = document.querySelector('.rail [data-tab="' + section + '"]');
+  if (b) b.click();
+};
+function syncHarness() {
+  document.querySelectorAll("[data-h-composer]").forEach(x =>
+    x.setAttribute("aria-pressed", String(x.getAttribute("data-h-composer") === M.state.composerMode)));
+  document.querySelectorAll("[data-h-sidebar]").forEach(x =>
+    x.setAttribute("aria-pressed", String(x.getAttribute("data-h-sidebar") === M.state.sidebarMode)));
+  const cur = document.documentElement.dataset.orient || "portrait";
+  const autoBtn = document.querySelector('[data-h-orient="auto"]');
+  const autoMode = autoBtn.dataset.autoOn === "true";
+  document.querySelectorAll("[data-h-orient]").forEach(x => {
+    const v = x.getAttribute("data-h-orient");
+    const on = v === "auto" ? autoMode : (!autoMode && v === cur);
+    x.setAttribute("aria-pressed", String(on));
+  });
+  const n = document.getElementById("h-note");
+  if (n) n.textContent = `${cur} · composer ${M.state.composerMode}${M.state.composerCollapsed ? " · collapsed" : ""} · sidebar ${M.state.sidebarMode}${M.state.sidebarMode === "tray" ? " · " + (M.state.trayOpen ? "open" : "closed") : ""}`;
+}
+document.addEventListener("click", (ev) => {
+  const c = ev.target.closest("[data-h-composer]");
+  if (c) M.setComposerMode(c.getAttribute("data-h-composer"));
+  const s = ev.target.closest("[data-h-sidebar]");
+  if (s) M.setSidebarMode(s.getAttribute("data-h-sidebar"));
+  const o = ev.target.closest("[data-h-orient]");
+  if (o) {
+    const v = o.getAttribute("data-h-orient");
+    document.querySelectorAll("[data-h-orient]").forEach(x => { x.dataset.autoOn = "false"; });
+    if (v === "auto") o.dataset.autoOn = "true";
+    M.setOrientation(v);
+  }
+  setTimeout(syncHarness, 0);
+});
+window.variantChecks = (chk) => {
+  // composer options
+  document.querySelector('[data-h-composer="tray"]').click();
+  chk("tray option leaves the composer collapsed to a bar",
+    M.state.composerCollapsed && getComputedStyle(document.querySelector(".traybar")).display === "flex");
+  document.querySelector(".traybar").click();
+  chk("tapping the tray bar opens the composer", !M.state.composerCollapsed);
+  document.querySelector('[data-h-composer="peek"]').click();
+  chk("peek option hides the composer and shows the floating pill",
+    getComputedStyle(document.querySelector(".composerwrap")).display === "none" &&
+    getComputedStyle(document.querySelector(".peekpill")).display === "flex");
+  document.querySelector(".peekpill").click();
+  chk("peek pill opens the composer", getComputedStyle(document.querySelector(".composerwrap")).display !== "none");
+  document.querySelector("[data-composer-collapse]").click();
+  chk("collapse returns the composer to the peek pill",
+    getComputedStyle(document.querySelector(".peekpill")).display === "flex");
+  document.querySelector('[data-h-composer="docked"]').click();
+  // sidebar options
+  document.querySelector('[data-h-sidebar="tray"]').click();
+  chk("tray option closes the session column and shows the edge handle",
+    getComputedStyle(document.querySelector('.panes')).transform !== "none" &&
+    getComputedStyle(document.querySelector("#sidebar-tray-handle")).display === "flex");
+  document.querySelector("#sidebar-tray-handle").click();
+  chk("edge handle opens the slide-in column with a scrim",
+    document.querySelector("#phone").dataset.tray === "open" &&
+    getComputedStyle(document.querySelector("#sidebar-scrim")).display === "block");
+  document.querySelector("#sidebar-scrim").click();
+  chk("scrim closes the slide-in tray", document.querySelector("#phone").dataset.tray === "closed");
+  document.querySelector("#sidebar-tray-handle").click();
+  document.querySelector('#session-list [data-session]').click();
+  chk("picking a session closes the tray and opens the conversation",
+    document.querySelector("#phone").dataset.tray === "closed" &&
+    document.querySelector("#chat-view").classList.contains("open"));
+  // edge-swipe gesture on the slide-in tray
+  document.querySelector('[data-h-sidebar="tray"]').click();
+  const bodyRect = document.querySelector(".body").getBoundingClientRect();
+  const pe = (type, x) => document.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: bodyRect.top + 40, bubbles: true }));
+  pe("pointerdown", bodyRect.left + 6);
+  pe("pointermove", bodyRect.left + 12);
+  pe("pointermove", bodyRect.left + 70);
+  pe("pointerup", bodyRect.left + 70);
+  chk("swipe from the left edge opens the slide-in tray",
+    document.querySelector("#phone").dataset.tray === "open");
+  pe("pointerdown", bodyRect.left + 220);
+  pe("pointermove", bodyRect.left + 140);
+  pe("pointermove", bodyRect.left + 80);
+  pe("pointerup", bodyRect.left + 80);
+  chk("swipe left on the tray closes it",
+    document.querySelector("#phone").dataset.tray === "closed");
+  document.querySelector('[data-h-sidebar="strip"]').click();
+  chk("strip option hides the column behind the strip handle",
+    getComputedStyle(document.querySelector("#sidebar-strip")).display === "flex" &&
+    getComputedStyle(document.querySelector(".panes")).display === "none");
+  document.querySelector("#sidebar-strip").click();
+  chk("strip handle restores the docked column",
+    document.querySelector("#phone").dataset.sidebar === "docked");
+
+  // manual orientation switch (harness)
+  document.querySelector('[data-h-orient="landscape"]').click();
+  chk("manual landscape switch resizes the phone to 844x390 and hides the status bar",
+    document.documentElement.dataset.orient === "landscape" &&
+    Math.round(document.querySelector("#phone").getBoundingClientRect().width) === 844 &&
+    Math.round(document.querySelector("#phone").getBoundingClientRect().height) === 390 &&
+    getComputedStyle(document.querySelector(".statusbar")).display === "none");
+  document.querySelector('[data-h-orient="portrait"]').click();
+  chk("manual portrait switch restores the 390x844 phone with status bar",
+    document.documentElement.dataset.orient === "portrait" &&
+    Math.round(document.querySelector("#phone").getBoundingClientRect().width) === 390 &&
+    Math.round(document.querySelector("#phone").getBoundingClientRect().height) === 844 &&
+    getComputedStyle(document.querySelector(".statusbar")).display !== "none");
+  document.querySelector('[data-h-orient="auto"]').click();
+  chk("auto returns to viewport-driven orientation",
+    document.documentElement.dataset.orient === (matchMedia("(orientation:landscape) and (max-height:520px)").matches ? "landscape" : "portrait"));
+};
+/* seed the auto button state from the viewport unless ?orient= forced a side */
+const qo = new URLSearchParams(location.search).get("orient");
+document.querySelector('[data-h-orient="auto"]').dataset.autoOn =
+  (qo === "landscape" || qo === "portrait") ? "false" : "true";
+M.init();
+syncHarness();
+</script>
+</body>
+</html>

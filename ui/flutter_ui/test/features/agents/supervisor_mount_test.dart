@@ -6,6 +6,7 @@ import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/agent_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Bughunt C-5 (GUI half) pins: the SupervisorStatusWidget must actually

@@ -43,9 +43,8 @@ class _ProjectPromptDialogState extends State<ProjectPromptDialog> {
           const SizedBox(height: 8),
           Text(
             widget.defaultPath,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(fontFamily: 'monospace'),
             overflow: TextOverflow.ellipsis,
             maxLines: 2,
           ),

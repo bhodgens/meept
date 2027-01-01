@@ -13,6 +13,8 @@ import 'package:meept_ui/features/home/widgets/session_column.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/session_notifier.dart' show SessionNotifier;
+import 'package:meept_ui/widgets/command_menu.dart';
+
 import '../../mocks/mock_websocket_service.dart';
 import '../../support/hermetic_sdk_client.dart';
 
@@ -104,13 +106,14 @@ Future<ProviderContainer> _pumpColumn(
   return container;
 }
 
-PopupMenuItem<Object?> _forkMenuItem(WidgetTester tester) {
+MeeptMenuOption<Object?> _forkMenuItem(WidgetTester tester) {
   final finder = find.ancestor(
     of: find.text('fork session'),
-    matching: find.byWidgetPredicate((w) => w is PopupMenuItem),
+    matching: find.byWidgetPredicate((w) => w is MeeptMenuRow),
   );
   expect(finder, findsOneWidget, reason: 'exactly one fork session menu item');
-  return tester.widget<PopupMenuItem<Object?>>(finder);
+  final row = tester.widget<MeeptMenuRow>(finder);
+  return row.option as MeeptMenuOption<Object?>;
 }
 
 void main() {

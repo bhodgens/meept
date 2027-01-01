@@ -9,6 +9,7 @@ import 'package:meept_ui/features/prompts/prompt_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Stub SdkApiClient whose listPromptsRaw returns canned data or throws a

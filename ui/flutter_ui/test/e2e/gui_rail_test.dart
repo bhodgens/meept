@@ -129,7 +129,7 @@ void main() {
         final data = tester.widget<Text>(label).data;
         // Wave B (2026-12-26, session-consolidation): the label is the
         // kSectionLabels entry, not the enum name — the chat section now
-        // DISPLAYS 'sessions' (key stays 'c', route stays '/').
+        // DISPLAYS 'sessions' (key 's' since 2026-12-31, route stays '/').
         expect(
           data,
           kSectionLabels[section],

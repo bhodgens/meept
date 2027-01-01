@@ -97,11 +97,11 @@ void main() {
     }
   });
 
-  test('chat is labelled sessions with key c (master C5)', () {
+  test('chat is labelled sessions with key s (2026-12-31 owner directive)', () {
     final sections = _manifestSections(_loadManifest());
     final chat = sections.firstWhere((row) => row['id'] == 'chat');
     expect(chat['label'], 'sessions');
-    expect(chat['key'], 'c');
+    expect(chat['key'], 's');
     expect(chat['tui'], isTrue);
   });
 

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show SemanticsAction;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,10 +11,13 @@ import 'package:meept_ui/features/chat/chat_input.dart';
 import 'package:meept_ui/features/chat/chat_message_list.dart';
 import 'package:meept_ui/features/chat/slash_autocomplete.dart';
 import 'package:meept_ui/models/api_models.dart';
+import 'package:meept_ui/core/slash_commands.dart';
 import 'package:meept_ui/providers/providers.dart';
+import 'package:meept_ui/providers/status_message_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/stt_service.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../mocks/fake_tts_notifier.dart';
 import '../../support/hermetic_sdk_client.dart';
 
@@ -122,6 +127,34 @@ class _RecordingSdkClient extends _StubSdkClient {
   Future<Map<String, dynamic>> skipReflectionProposal(String id) async {
     calls.add('skip:$id');
     return {'status': 'skipped', 'id': id};
+  }
+}
+
+/// Client-config-aware stub for the /tts slash test: [_StubSdkClient]'s
+/// inherited `getClientConfig()` returns '' which is not valid JSON5, so
+/// ClientConfigNotifier.setValue's re-read fails and rolls the write back.
+/// This one keeps a tiny in-memory client.json5 so the re-read returns what
+/// the PATCH wrote, and records every PATCH for assertions.
+class _ClientConfigSdkClient extends _RecordingSdkClient {
+  final List<Map<String, dynamic>> patches = [];
+  final Map<String, dynamic> config = {};
+
+  @override
+  Future<String> getClientConfig() async => jsonEncode(config);
+
+  @override
+  Future<void> setClientConfig(Map<String, dynamic> patch) async {
+    patches.add(patch);
+    // Merge one level deep like the daemon's nested merge patch, so the
+    // follow-up re-read sees the value that was just written.
+    patch.forEach((key, value) {
+      final existing = config[key];
+      if (value is Map<String, dynamic> && existing is Map<String, dynamic>) {
+        config[key] = {...existing, ...value};
+      } else {
+        config[key] = value;
+      }
+    });
   }
 }
 
@@ -1095,6 +1128,372 @@ void main() {
       expect(find.text('improvements'), findsOneWidget);
       expect(find.textContaining('ab12cd3'), findsWidgets);
     });
+
+    // Audit finding B-04 (2026-12-31): the TUI built-in set gained /steer,
+    // /verbose and /tts (internal/sharedclient/slash.go builtinCommands;
+    // handlers executeSteer/executeVerbose/executeTTS). The GUI must list
+    // them in the registry and dispatch them LOCALLY to the same
+    // steer/verbosity/tts state the composer rail chips drive — never as
+    // literal chat text to the agent.
+    test('registry lists /steer, /verbose and /tts with TUI usages', () {
+      final registry = SlashCommandRegistry();
+      expect(registry.get('/steer')?.usage, '/steer [on|off]');
+      expect(
+        registry.get('/verbose')?.usage,
+        '/verbose [quiet|normal|verbose|0|1|2]',
+      );
+      expect(registry.get('/tts')?.usage, '/tts [on|off]');
+      // Prefix autocomplete finds them too.
+      expect(registry.match('/st').map((c) => c.name), contains('/steer'));
+      expect(registry.match('/ve').map((c) => c.name), contains('/verbose'));
+      expect(registry.match('/tt').map((c) => c.name), contains('/tts'));
+    });
+
+    testWidgets('/steer on arms steer mode locally without sending chat text', (
+      tester,
+    ) async {
+      final sdk = _RecordingSdkClient();
+      final chat = _RecordingChatNotifier(
+        sdkClient: sdk,
+        websocket: _StubWebSocket(),
+        ttsNotifier: FakeTtsNotifier(),
+        sessionId: 'test-session',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            chatProvider('test-session').overrideWith((ref) => chat),
+            agentProvider.overrideWith(
+              (ref) =>
+                  AgentNotifier(sdkClient: sdk)..state = const AgentState(),
+            ),
+            activeAgentProvider.overrideWith((_) => null),
+            sdkClientProvider.overrideWith((_) => sdk),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: ChatInput(sessionId: 'test-session')),
+          ),
+        ),
+      );
+      await pumpBounded(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ChatInput)),
+      );
+
+      await tester.enterText(find.byType(TextField), '/steer on');
+      await pumpBounded(tester);
+      // Steer requires an active turn, and while a turn is active the send
+      // slot paints as a stop affordance instead of the send arrow. Arm the
+      // active state without pumping a rebuild so the already-painted send
+      // slot's tap still routes through _sendNormal; the handler reads the
+      // active state at dispatch time.
+      chat.state = const ChatState(isAgentProcessing: true);
+      await tester.tap(find.byKey(const ValueKey('composer-send')));
+      await pumpBounded(tester, frames: 10);
+
+      expect(chat.steerModeArmed, isTrue);
+      expect(chat.sent, isEmpty, reason: '/steer must not reach the LLM');
+      expect(container.read(statusMessageProvider), 'steer mode: on');
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '',
+      );
+      // Drain showStatusMessage's 2.5s auto-clear timer.
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('/steer refuses when no agent is active', (tester) async {
+      final sdk = _RecordingSdkClient();
+      final chat = _RecordingChatNotifier(
+        sdkClient: sdk,
+        websocket: _StubWebSocket(),
+        ttsNotifier: FakeTtsNotifier(),
+        sessionId: 'test-session',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            chatProvider('test-session').overrideWith((ref) => chat),
+            agentProvider.overrideWith(
+              (ref) =>
+                  AgentNotifier(sdkClient: sdk)..state = const AgentState(),
+            ),
+            activeAgentProvider.overrideWith((_) => null),
+            sdkClientProvider.overrideWith((_) => sdk),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: ChatInput(sessionId: 'test-session')),
+          ),
+        ),
+      );
+      await pumpBounded(tester);
+
+      await tester.enterText(find.byType(TextField), '/steer on');
+      await pumpBounded(tester);
+      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await pumpBounded(tester, frames: 10);
+
+      expect(find.text('steer mode requires an active agent'), findsOneWidget);
+      expect(chat.steerModeArmed, isFalse);
+      expect(chat.sent, isEmpty, reason: '/steer must not reach the LLM');
+      // Drain the SnackBar's auto-dismiss timer.
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('/verbose <level> sets and bare /verbose cycles verbosity', (
+      tester,
+    ) async {
+      final sdk = _RecordingSdkClient();
+      final chat = _RecordingChatNotifier(
+        sdkClient: sdk,
+        websocket: _StubWebSocket(),
+        ttsNotifier: FakeTtsNotifier(),
+        sessionId: 'test-session',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            chatProvider('test-session').overrideWith((ref) => chat),
+            agentProvider.overrideWith(
+              (ref) =>
+                  AgentNotifier(sdkClient: sdk)..state = const AgentState(),
+            ),
+            activeAgentProvider.overrideWith((_) => null),
+            sdkClientProvider.overrideWith((_) => sdk),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: ChatInput(sessionId: 'test-session')),
+          ),
+        ),
+      );
+      await pumpBounded(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ChatInput)),
+      );
+
+      await tester.enterText(find.byType(TextField), '/verbose 2');
+      await pumpBounded(tester);
+      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await pumpBounded(tester, frames: 10);
+      expect(container.read(verbosityProvider), VerbosityLevel.verbose);
+      expect(container.read(statusMessageProvider), 'verbosity: verbose');
+      expect(chat.sent, isEmpty, reason: '/verbose must not reach the LLM');
+
+      // Bare form cycles 2 -> 0 (quiet), the same cycle the rail chip and
+      // ctrl+v drive.
+      await tester.enterText(find.byType(TextField), '/verbose');
+      await pumpBounded(tester);
+      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await pumpBounded(tester, frames: 10);
+      expect(container.read(verbosityProvider), VerbosityLevel.quiet);
+      expect(container.read(statusMessageProvider), 'verbosity: quiet');
+      expect(chat.sent, isEmpty);
+
+      // Invalid level is rejected locally with the TUI's message shape.
+      await tester.enterText(find.byType(TextField), '/verbose loud');
+      await pumpBounded(tester);
+      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await pumpBounded(tester, frames: 10);
+      expect(
+        find.text(
+          'invalid verbosity: loud (expected quiet|normal|verbose|0|1|2)',
+        ),
+        findsOneWidget,
+      );
+      expect(container.read(verbosityProvider), VerbosityLevel.quiet);
+      expect(chat.sent, isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('/tts on/off toggles tts through the rail store', (
+      tester,
+    ) async {
+      final sdk = _ClientConfigSdkClient();
+      final chat = _RecordingChatNotifier(
+        sdkClient: sdk,
+        websocket: _StubWebSocket(),
+        ttsNotifier: FakeTtsNotifier(),
+        sessionId: 'test-session',
+      );
+      final tts = FakeTtsNotifier(available: true);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            chatProvider('test-session').overrideWith((ref) => chat),
+            agentProvider.overrideWith(
+              (ref) =>
+                  AgentNotifier(sdkClient: sdk)..state = const AgentState(),
+            ),
+            activeAgentProvider.overrideWith((_) => null),
+            sdkClientProvider.overrideWith((_) => sdk),
+            ttsProvider.overrideWith((ref) => tts),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: ChatInput(sessionId: 'test-session')),
+          ),
+        ),
+      );
+      await pumpBounded(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ChatInput)),
+      );
+
+      await tester.enterText(find.byType(TextField), '/tts on');
+      await pumpBounded(tester);
+      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await pumpBounded(tester, frames: 10);
+      expect(tts.enabled, isTrue);
+      expect(sdk.patches, [
+        {
+          'tts': {'enabled': true},
+        },
+      ]);
+      expect(container.read(statusMessageProvider), 'tts: on');
+      expect(chat.sent, isEmpty, reason: '/tts must not reach the LLM');
+
+      await tester.enterText(find.byType(TextField), '/tts off');
+      await pumpBounded(tester);
+      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await pumpBounded(tester, frames: 10);
+      expect(tts.enabled, isFalse);
+      expect(sdk.patches.last, {
+        'tts': {'enabled': false},
+      });
+      expect(container.read(statusMessageProvider), 'tts: off');
+      expect(chat.sent, isEmpty);
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
+
+  // Audit 2026-12-31 (chat-input autocomplete): Enter while the `/` popup is
+  // open on a slash line that ALREADY has arguments typed (e.g. '/steer on',
+  // '/verbose 2') must submit the typed line — TUI parity — instead of
+  // accepting the highlighted command and dropping the arguments. A bare
+  // prefix ('/st', no args) keeps the accept-highlighted-item behavior.
+  group('ChatInput - slash autocomplete Enter with typed args', () {
+    Future<
+      ({
+        _RecordingSdkClient sdk,
+        _RecordingChatNotifier chat,
+        ProviderContainer container,
+      })
+    >
+    pumpComposer(WidgetTester tester) async {
+      final sdk = _RecordingSdkClient();
+      final chat = _RecordingChatNotifier(
+        sdkClient: sdk,
+        websocket: _StubWebSocket(),
+        ttsNotifier: FakeTtsNotifier(),
+        sessionId: 'test-session',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            chatProvider('test-session').overrideWith((ref) => chat),
+            agentProvider.overrideWith(
+              (ref) =>
+                  AgentNotifier(sdkClient: sdk)..state = const AgentState(),
+            ),
+            activeAgentProvider.overrideWith((_) => null),
+            sdkClientProvider.overrideWith((_) => sdk),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: ChatInput(sessionId: 'test-session')),
+          ),
+        ),
+      );
+      await pumpBounded(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ChatInput)),
+      );
+      return (sdk: sdk, chat: chat, container: container);
+    }
+
+    Future<void> pressEnter(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await pumpBounded(tester, frames: 10);
+    }
+
+    testWidgets(
+      '/steer on + Enter arms steer mode locally, not the highlight',
+      (tester) async {
+        final h = await pumpComposer(tester);
+
+        await tester.enterText(find.byType(TextField), '/steer on');
+        await pumpBounded(tester);
+        expect(
+          find.byType(SlashAutocomplete),
+          findsOneWidget,
+          reason: 'popup is open while arguments are already typed',
+        );
+
+        // Steer requires an active turn; arm it without pumping a rebuild so
+        // the handler reads the active state at dispatch time.
+        h.chat.state = const ChatState(isAgentProcessing: true);
+        await pressEnter(tester);
+
+        expect(h.chat.steerModeArmed, isTrue);
+        expect(h.chat.sent, isEmpty, reason: '/steer must not reach the LLM');
+        expect(h.container.read(statusMessageProvider), 'steer mode: on');
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          '',
+          reason:
+              'Enter submits the typed line instead of the highlighted item',
+        );
+        // Drain showStatusMessage's 2.5s auto-clear timer.
+        await tester.pump(const Duration(seconds: 3));
+      },
+    );
+
+    testWidgets('/verbose 2 + Enter sets verbosity locally', (tester) async {
+      final h = await pumpComposer(tester);
+
+      await tester.enterText(find.byType(TextField), '/verbose 2');
+      await pumpBounded(tester);
+      expect(find.byType(SlashAutocomplete), findsOneWidget);
+
+      await pressEnter(tester);
+
+      expect(h.container.read(verbosityProvider), VerbosityLevel.verbose);
+      expect(h.container.read(statusMessageProvider), 'verbosity: verbose');
+      expect(h.chat.sent, isEmpty, reason: '/verbose must not reach the LLM');
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '',
+      );
+      // Drain showStatusMessage's 2.5s auto-clear timer.
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('bare /st + Enter still accepts the highlighted command', (
+      tester,
+    ) async {
+      final h = await pumpComposer(tester);
+
+      await tester.enterText(find.byType(TextField), '/st');
+      await pumpBounded(tester);
+      expect(find.byType(SlashAutocomplete), findsOneWidget);
+
+      await pressEnter(tester);
+
+      // The highlighted first match is '/stop', which runs locally: nothing
+      // is sent as chat text and the popup closes.
+      expect(h.chat.sent, isEmpty, reason: '/st itself must not be sent');
+      expect(
+        find.byType(SlashAutocomplete),
+        findsNothing,
+        reason: 'accepting the highlight dismisses the popup',
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '',
+      );
+      expect(h.container.read(statusMessageProvider), contains('stopped'));
+      // Drain any status message / snackbar auto-dismiss timers.
+      await tester.pump(const Duration(seconds: 5));
+    });
   });
 
   group('ChatInput - focus', () {
@@ -1541,9 +1940,8 @@ void main() {
         );
       }
 
-      Focus.of(
-        tester.element(find.byKey(const ValueKey('composer-steer'))),
-      ).requestFocus();
+      Focus.of(tester.element(find.byKey(const ValueKey('composer-steer'))))
+          .requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await pumpBounded(tester);

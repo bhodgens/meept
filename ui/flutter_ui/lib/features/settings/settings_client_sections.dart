@@ -10,6 +10,7 @@ import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 import '../../theme/palette_provider.dart';
 import '../../theme/typography.dart';
+import '../../widgets/command_menu.dart';
 import '../home/surface_kit.dart' show surfaceErrorLine;
 import 'background_picker.dart';
 import 'palette_editor_dialog.dart';
@@ -597,7 +598,7 @@ class _PaletteRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = CyberpunkColors.active;
+    // Watched so a palette change rebuilds the row (V2 pill text/paint).
     ref.watch(paletteRevisionProvider);
     final binding = SettingsRowScope.maybeOf(context);
     final hasPending = binding?.hasPending ?? false;
@@ -621,10 +622,6 @@ class _PaletteRow extends ConsumerWidget {
       if (!registry.contains(current)) current,
       ...registry,
     ];
-    final optionStyle = CyberpunkTypography.bodySmall.copyWith(
-      color: palette.textPrimary,
-      fontSize: 11,
-    );
     return SettingsRow(
       label: 'palette',
       help:
@@ -633,37 +630,21 @@ class _PaletteRow extends ConsumerWidget {
       hint: 'applies immediately and is saved for this client',
       dirty: hasPending,
       trailing: LayoutBuilder(
-        builder: (context, constraints) => DropdownButton<String>(
-          // Expanded when the bounded trailing slot is narrower than the
-          // option text (D-06: narrow panes must ellipsize, not overflow).
+        builder: (context, constraints) => MeeptSelect<String>(
+          // 2026-12-31 (V2 command menu): the palette row is the shared pill
+          // + command menu. Expanded when the bounded trailing slot is
+          // narrower than the option text (D-06: narrow panes ellipsize).
           isExpanded: constraints.maxWidth < 320,
           value: options.contains(current) ? current : null,
-          dropdownColor: palette.surfaceAlt,
-          style: optionStyle,
-          // Selected item renders as RichText so the closed dropdown does not
-          // put the option labels into the plain Text finder tree.
-          selectedItemBuilder: (context) => [
+          enabled: binding != null,
+          options: [
             for (final option in options)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: RichText(
-                  text: TextSpan(text: option, style: optionStyle),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+              MeeptMenuOption<String>(value: option, label: option),
           ],
-          underline: Container(height: 1, color: palette.border),
-          iconEnabledColor: palette.textMuted,
-          items: [
-            for (final option in options)
-              DropdownMenuItem<String>(value: option, child: Text(option)),
-          ],
-          onChanged: binding == null
-              ? null
-              : (selected) async {
-                  if (selected == null) return;
-                  await binding.apply(selected);
-                },
+          onSelected: (selected) async {
+            if (binding == null) return;
+            await binding.apply(selected);
+          },
         ),
       ),
     );
@@ -786,7 +767,6 @@ class _BackgroundSelectRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = CyberpunkColors.active;
     final paletteName = ref.watch(paletteProvider).name;
     final prefs = ref.watch(backgroundPrefsProvider);
     final customVisible = ref.watch(backgroundPathVisibleProvider);
@@ -813,10 +793,6 @@ class _BackgroundSelectRow extends ConsumerWidget {
     final fallbackOption = hasBuiltIn
         ? _kBuiltInBackgroundOption
         : _kChooseBackgroundOption;
-    final optionStyle = CyberpunkTypography.bodySmall.copyWith(
-      color: palette.textPrimary,
-      fontSize: 11,
-    );
     return SettingsRow(
       label: 'background image',
       help:
@@ -827,51 +803,32 @@ class _BackgroundSelectRow extends ConsumerWidget {
       hint: 'built in picture or one of your own image files',
       dirty: hasPending,
       trailing: LayoutBuilder(
-        builder: (context, constraints) => DropdownButton<String>(
-          // Expanded when the bounded trailing slot is narrower than the
-          // option text (D-06: narrow panes must ellipsize, not overflow).
+        builder: (context, constraints) => MeeptSelect<String>(
+          // 2026-12-31 (V2 command menu): the background row is the shared
+          // pill + command menu. Expanded when the bounded trailing slot is
+          // narrower than the option text (D-06: narrow panes ellipsize).
           isExpanded: constraints.maxWidth < 320,
           value: options.contains(selected) ? selected : fallbackOption,
-          dropdownColor: palette.surfaceAlt,
-          style: optionStyle,
-          // Selected item renders as RichText so the closed dropdown does not
-          // put the option labels into the plain Text finder tree.
-          selectedItemBuilder: (context) => [
+          enabled: prefs.show && binding != null,
+          options: [
             for (final option in options)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: RichText(
-                  text: TextSpan(text: option, style: optionStyle),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+              MeeptMenuOption<String>(value: option, label: option),
           ],
-          underline: Container(height: 1, color: palette.border),
-          iconEnabledColor: palette.textMuted,
-          items: [
-            for (final option in options)
-              DropdownMenuItem<String>(value: option, child: Text(option)),
-          ],
-          onChanged: (prefs.show && binding != null)
-              ? (value) async {
-                  if (value == null) return;
-                  if (value == _kBuiltInBackgroundOption) {
-                    ref.read(backgroundPathVisibleProvider.notifier).state =
-                        false;
-                    if (stored.isNotEmpty) {
-                      await binding.apply('');
-                    }
-                  } else if (value == _kChooseBackgroundOption) {
-                    ref.read(backgroundPathVisibleProvider.notifier).state =
-                        true;
-                  } else if (value != stored) {
-                    // Selecting a stored user file for this palette.
-                    ref.read(backgroundPathVisibleProvider.notifier).state =
-                        false;
-                    await binding.apply(value);
-                  }
-                }
-              : null,
+          onSelected: (value) async {
+            if (!prefs.show || binding == null) return;
+            if (value == _kBuiltInBackgroundOption) {
+              ref.read(backgroundPathVisibleProvider.notifier).state = false;
+              if (stored.isNotEmpty) {
+                await binding.apply('');
+              }
+            } else if (value == _kChooseBackgroundOption) {
+              ref.read(backgroundPathVisibleProvider.notifier).state = true;
+            } else if (value != stored) {
+              // Selecting a stored user file for this palette.
+              ref.read(backgroundPathVisibleProvider.notifier).state = false;
+              await binding.apply(value);
+            }
+          },
         ),
       ),
     );

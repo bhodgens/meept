@@ -30,6 +30,7 @@ import 'package:meept_ui/features/settings/discard_edits_dialog.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/tool_exit_guard.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Offline stub: GuiShell reaches no daemon while it renders.

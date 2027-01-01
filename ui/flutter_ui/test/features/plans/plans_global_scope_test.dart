@@ -135,11 +135,9 @@ void main() {
     final client = _GlobalPlansClient();
     await _pump(tester, client);
 
-    expect(
-      client.planCalls,
-      [null],
-      reason: 'one GET /api/v1/plans with no project_id for all projects',
-    );
+    expect(client.planCalls, [
+      null,
+    ], reason: 'one GET /api/v1/plans with no project_id for all projects');
     expect(
       client.rollupCalls,
       isEmpty,

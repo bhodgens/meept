@@ -27,6 +27,7 @@ import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../support/hermetic_sdk_client.dart';
 
 /// Rail-entry seam (same contract as gui_rail_test.dart).
@@ -130,9 +131,8 @@ class _SchedulerAdapter implements HttpClientAdapter {
     if (method == 'GET' && path == '/api/v1/scheduler/jobs') {
       return _json(200, {'jobs': jobs, 'count': jobs.length});
     }
-    final runMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)/run$',
-    ).firstMatch(path);
+    final runMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)/run$')
+        .firstMatch(path);
     if (method == 'POST' && runMatch != null) {
       final id = runMatch.group(1)!;
       if (runRefusal != null) {
@@ -144,24 +144,21 @@ class _SchedulerAdapter implements HttpClientAdapter {
       }
       return _json(200, {'success': true, 'job_id': id});
     }
-    final pauseMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)/pause$',
-    ).firstMatch(path);
+    final pauseMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)/pause$')
+        .firstMatch(path);
     if (method == 'POST' && pauseMatch != null) {
       _setEnabled(pauseMatch.group(1)!, false);
       return _json(200, {'status': 'paused'});
     }
-    final resumeMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)/resume$',
-    ).firstMatch(path);
+    final resumeMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)/resume$')
+        .firstMatch(path);
     if (method == 'POST' && resumeMatch != null) {
       _setEnabled(resumeMatch.group(1)!, true);
       return _json(200, {'status': 'resumed'});
     }
     if (method == 'DELETE') {
-      final deleteMatch = RegExp(
-        r'^/api/v1/scheduler/jobs/([^/]+)$',
-      ).firstMatch(path);
+      final deleteMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)$')
+          .firstMatch(path);
       if (deleteMatch != null) {
         jobs.removeWhere((j) => j['id'] == deleteMatch.group(1));
         return _json(200, {'status': 'removed'});

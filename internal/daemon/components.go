@@ -655,6 +655,12 @@ type Components struct {
 	// (the default).
 	ContextDiscovery *llm.ContextDiscovery
 
+	// ModelMetadataStore persists discovered model metadata across restarts
+	// (issue #599, $MEEPT_HOME/model_metadata.db). Loaded read-only at boot
+	// even when network discovery is disabled; nil when the store failed to
+	// open (degrade to memory-only).
+	ModelMetadataStore *llm.SQLiteModelMetadataStore
+
 	// RoutingLogger persists LLM routing decisions for training-data mining
 	// (Phase 2 of self-improvement loop closure).
 	RoutingLogger *llm.RoutingLogger

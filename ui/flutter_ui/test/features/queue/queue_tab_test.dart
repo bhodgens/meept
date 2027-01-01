@@ -9,6 +9,7 @@ import 'package:meept_ui/features/queue/queue_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart' show SdkApiException;
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 // ===== SdkApiClient stubs =====

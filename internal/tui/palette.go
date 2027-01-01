@@ -277,7 +277,9 @@ func applyPalette(p *Palette) {
 	ColorForeground = p.TextPrimary
 	ColorBackground = p.Background
 	ColorSurface = p.Surface
+	ColorSurfaceAlt = p.SurfaceAlt
 	ColorBorder = p.Border
+	ColorInfo = p.Info
 	// Rebuild the cached Styles singleton in place (palette.go chain).
 	// Callers hold paletteMu; components sharing the pointer heal live.
 	refreshBaseStyles()

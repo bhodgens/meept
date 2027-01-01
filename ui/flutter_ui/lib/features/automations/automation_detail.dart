@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../widgets/command_menu.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+
 import '../../models/api_models.dart';
 import '../../providers/automation_provider.dart';
 import '../../providers/providers.dart';
@@ -622,38 +626,33 @@ class _DetailActionsMenu extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(automationProvider.notifier);
-    return PopupMenuButton<AutomationAction>(
+    return MeeptMenuButton<AutomationAction>(
       key: ValueKey('automation-${job.id}-detail-actions'),
       tooltip: 'actions',
-      color: CyberpunkColors.darkGray,
-      itemBuilder: (context) => [
+      options: [
         if (!ended)
-          PopupMenuItem(
+          MeeptMenuOption<AutomationAction>(
             key: ValueKey('automation-${job.id}-detail-run'),
             value: AutomationAction.run,
-            child: const Text('run now', style: CyberpunkTypography.bodySmall),
+            label: 'run now',
           ),
         if (job.enabled && !ended)
-          PopupMenuItem(
+          MeeptMenuOption<AutomationAction>(
             key: ValueKey('automation-${job.id}-detail-pause'),
             value: AutomationAction.pause,
-            child: const Text('pause', style: CyberpunkTypography.bodySmall),
+            label: 'pause',
           ),
         if (!job.enabled && !ended)
-          PopupMenuItem(
+          MeeptMenuOption<AutomationAction>(
             key: ValueKey('automation-${job.id}-detail-resume'),
             value: AutomationAction.resume,
-            child: const Text('resume', style: CyberpunkTypography.bodySmall),
+            label: 'resume',
           ),
-        PopupMenuItem(
+        MeeptMenuOption<AutomationAction>(
           key: ValueKey('automation-${job.id}-detail-delete'),
           value: AutomationAction.delete,
-          child: Text(
-            'delete',
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.redAlert,
-            ),
-          ),
+          label: 'delete',
+          destructive: true,
         ),
       ],
       onSelected: (action) async {

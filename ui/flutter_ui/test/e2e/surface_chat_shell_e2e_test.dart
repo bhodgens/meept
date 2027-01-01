@@ -1377,7 +1377,14 @@ void main() {
       );
       expect(find.byKey(branchRowKey('feat/x-branches')), findsOneWidget);
       // The session's recorded branch is the plan's mark; the daemon's
-      // checked-out branch is only "current".
+      // checked-out branch is only "current". The mark rides a SECOND
+      // fetch (GET /sessions/{source_session}) that resolves after the
+      // project's branch list, so wait for it rather than sampling once.
+      await _pumpUntilFound(
+        tester,
+        find.byKey(branchPlanTagKey('main')),
+        reason: 'the plan branch mark must resolve from the source session',
+      );
       expect(find.byKey(branchPlanTagKey('main')), findsOneWidget);
       expect(find.byKey(branchPlanTagKey('feat/x-branches')), findsNothing);
       expect(_visibleTexts(tester), contains('THIS PLAN'));
@@ -1654,9 +1661,8 @@ void main() {
       await _tapDrawerTab(tester, ContextTab.plans);
       expect(find.byType(ErrorBanner), findsNothing);
       expect(
-        _visibleTexts(
-          tester,
-        ).any((t) => t.toLowerCase().contains('unavailable')),
+        _visibleTexts(tester)
+            .any((t) => t.toLowerCase().contains('unavailable')),
         isFalse,
         reason: 'the drawer tabs must not show generic failure copy either',
       );

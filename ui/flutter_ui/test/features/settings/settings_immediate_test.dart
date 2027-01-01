@@ -21,6 +21,7 @@ import 'package:meept_ui/theme/app_palette.dart';
 import 'package:meept_ui/theme/colors.dart';
 import 'package:meept_ui/theme/palette_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 class _StubConfigClient extends HermeticSdkClient {

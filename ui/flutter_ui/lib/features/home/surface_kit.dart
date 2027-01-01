@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../services/sdk_client.dart' show SdkApiException;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/command_menu.dart';
 
 /// The shared tone vocabulary: pills, state dots and state words all take a
 /// tone, never a colour. Four tones are the whole vocabulary — a surface that
@@ -519,28 +520,18 @@ class SurfaceScopeSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    return PopupMenuButton<String>(
+    return MeeptMenuButton<String>(
       key: const ValueKey('surface-scope'),
       tooltip: label,
       enabled: enabled && options.isNotEmpty,
-      color: palette.surfaceAlt,
-      position: PopupMenuPosition.under,
+      value: selectedId,
       onSelected: onSelected,
-      itemBuilder: (context) => [
+      options: [
         for (final option in options)
-          PopupMenuItem<String>(
-            key: ValueKey('surface-scope-option-${option.id}'),
+          MeeptMenuOption<String>(
             value: option.id,
-            height: 34,
-            child: Text(
-              option.label,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                fontSize: 11,
-                color: option.id == selectedId
-                    ? palette.accent
-                    : palette.textPrimary,
-              ),
-            ),
+            label: option.label,
+            key: ValueKey('surface-scope-option-${option.id}'),
           ),
       ],
       child: Container(
@@ -710,35 +701,25 @@ class SurfaceKebab extends StatelessWidget {
   final ValueChanged<String> onSelected;
   final String tooltip;
 
-  /// Optional state key on the underlying [PopupMenuButton], so a surface can
+  /// Optional state key on the underlying [MeeptMenuButton], so a surface can
   /// open the SAME menu the pointer opens from a keyboard binding (the
   /// automations `a actions` footer hint). Null for pointer-only kebabs.
-  final GlobalKey<PopupMenuButtonState<String>>? menuStateKey;
+  final GlobalKey<MeeptMenuButtonState<String>>? menuStateKey;
 
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    return PopupMenuButton<String>(
+    return MeeptMenuButton<String>(
       key: menuStateKey,
       tooltip: tooltip,
-      padding: EdgeInsets.zero,
-      splashRadius: 12,
-      color: palette.surfaceAlt,
-      position: PopupMenuPosition.under,
       onSelected: onSelected,
-      itemBuilder: (context) => [
+      options: [
         for (final item in items)
-          PopupMenuItem<String>(
-            key: ValueKey('surface-menu-${item.id}'),
+          MeeptMenuOption<String>(
             value: item.id,
-            height: 34,
-            child: Text(
-              item.label,
-              style: CyberpunkTypography.bodySmall.copyWith(
-                fontSize: 11,
-                color: item.destructive ? palette.error : palette.textPrimary,
-              ),
-            ),
+            label: item.label,
+            destructive: item.destructive,
+            key: ValueKey('surface-menu-${item.id}'),
           ),
       ],
       // 44x44 hit target (the repo's tap-target floor) around the compact

@@ -21,6 +21,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 import 'package:meept_ui/widgets/acp_permission_dialog.dart';
 import 'package:meept_ui/widgets/status_bar.dart';
+
 import '../support/hermetic_sdk_client.dart';
 
 class _StubSdkClient extends HermeticSdkClient {

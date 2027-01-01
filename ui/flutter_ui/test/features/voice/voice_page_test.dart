@@ -19,6 +19,7 @@ import 'package:meept_ui/core/poll_guard.dart';
 import 'package:meept_ui/features/voice/voice_page.dart';
 import 'package:meept_ui/services/voice_audio.dart';
 import 'package:meept_ui/services/voice_service.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 
 class _FakeVoiceService implements VoiceServiceContract {
   _FakeVoiceService();
@@ -875,7 +876,7 @@ void main() {
       await _settle(tester);
 
       // One dropdown for the employee; no always-visible employee id field.
-      expect(find.byType(DropdownButton<String>), findsOneWidget);
+      expect(find.byType(MeeptSelect<String>), findsOneWidget);
       expect(
         find.widgetWithText(TextField, 'employee id'),
         findsNothing,
@@ -884,7 +885,7 @@ void main() {
             'chosen',
       );
 
-      await tester.tap(find.byType(DropdownButton<String>));
+      await tester.tap(find.byType(MeeptSelect<String>));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 

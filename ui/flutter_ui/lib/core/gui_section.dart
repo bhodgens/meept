@@ -49,6 +49,10 @@ const Map<GuiSection, String> kSectionRoutes = {
 /// Stages 6-8 (2026-12-27): the duplicate sessions SECTION is gone entirely —
 /// one 'sessions' rail entry (the chat section) remains; the old 's' key was
 /// retired with it (see [kSectionKeys]).
+/// keybind stays '/' (frozen) and the display label is 'sessions'; the key is
+/// 's' since the 2026-12-31 owner directive (sessions = s, collections = c on
+/// both surfaces). Side effect to keep in mind: the command palette derives
+/// its rows from this map, so the row label is 'sessions' too.
 const Map<GuiSection, String> kSectionLabels = {
   GuiSection.chat: 'sessions',
   GuiSection.plans: 'plans',
@@ -59,26 +63,29 @@ const Map<GuiSection, String> kSectionLabels = {
   GuiSection.automations: 'automations',
 };
 
-/// Rail key letters (TUI-C2 owner remap, 2026-12-19).
+/// Rail key letters (TUI-C2 owner remap, 2026-12-19; 2026-12-31 owner
+/// directive: sessions = s, collections = c on BOTH surfaces).
 ///
 /// The letters are the TUI's real bindings, never digits: the rail derives its
 /// key hint from this map instead of hard-coding `1..7`. `p` belongs to
 /// projects in the TUI, which is why plans took `l`.
 ///
+/// 2026-12-31 (keyboard review, owner directive 'both should be s for sessions
+/// and c for collections'): the chat/sessions section moved from the frozen
+/// 'c' to 's', and 'c' is now the palette-only collections lane row
+/// ([CommandPalette.defaultItems] in widgets/command_palette.dart). The
+/// collision this resolves: a letter may name exactly one action across the
+/// sections, the palette index and the single-key dispatch — with the section
+/// still on 'c' a collections row on 'c' would share the key with the sessions
+/// section row and one of the two would silently shadow the other.
+///
 /// F-03 (2026-12-25): `automations`'s entry 'a' remains GUI-only — the TUI
 /// binds activity to 'a' and has no automation view (the TUI's rail letters
-/// are c l t e o q, unchanged by the sessions retirement). The RAIL renders
-/// no letter hint for automations anymore (`gui_rail.dart` omits it); the
-/// letter still dispatches GUI-side via
+/// are s l t e o q). The RAIL renders no letter hint for automations anymore
+/// (`gui_rail.dart` omits it); the letter still dispatches GUI-side via
 /// `gui_shell._dispatchSingleKey`, and gui_key_dispatch_test still pins it.
-///
-/// Stages 6-8 (2026-12-27): the old sessions-section key 's' was retired with
-/// the section. The letter is deliberately UNBOUND now (not re-bound to chat —
-/// chat keeps its frozen 'c'); the palette's 's' row is gone and the shell's
-/// single-key dispatch no longer matches 's' anywhere. Do not write the
-/// retired letter back into the TUI letter list or the shortcut help.
 const Map<GuiSection, String> kSectionKeys = {
-  GuiSection.chat: 'c',
+  GuiSection.chat: 's',
   GuiSection.plans: 'l',
   GuiSection.tasks: 't',
   GuiSection.agents: 'e',
@@ -96,8 +103,8 @@ const Map<GuiSection, String> kSectionKeys = {
 /// footer does not invent bindings the app does not have.
 const Map<GuiSection, String> kSectionHints = {
   // Wave B (2026-12-26, session-consolidation): the chat section's DISPLAY
-  // label is now 'sessions' (kSectionLabels); the keybind 'c' and route '/'
-  // are frozen. Hint text unchanged otherwise.
+  // label is 'sessions' (kSectionLabels); the route '/' is frozen and the key
+  // is 's' (2026-12-31 owner directive). Hint text unchanged otherwise.
   GuiSection.chat: '^k focus · / cmd · ^f find · ^v verbosity',
   // plans->projects overview redesign (2026-12-26): the surface is now
   // pointer/touch-first (project dropdown, mode toggles, state filter,

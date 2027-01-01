@@ -171,7 +171,14 @@ func (m *SearchModel) Update(msg tea.Msg) tea.Cmd {
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case KeyEsc:
-			m.resetQuery()
+			// HandleEscape resets the query. Closing the search view itself is
+			// the app's parent transition (ViewSearch -> ViewChat), so the
+			// model reports consumed=false and emits CloseSearchViewMsg for a
+			// standalone caller.
+			cmd, consumed := m.HandleEscape()
+			if consumed {
+				return cmd
+			}
 			return func() tea.Msg { return CloseSearchViewMsg{} }
 
 		case "up", "k":
@@ -186,8 +193,16 @@ func (m *SearchModel) Update(msg tea.Msg) tea.Cmd {
 			}
 			return nil
 
-		case KeyTab:
-			m.scopeIndex = (m.scopeIndex + 1) % len(m.scopes)
+		case "]", "[":
+			// Cycle the search scope. `]` moves forward, `[` moves back (Tab
+			// is the shell's pane cycle).
+			if len(m.scopes) > 0 {
+				delta := 1
+				if msg.String() == "[" {
+					delta = -1
+				}
+				m.scopeIndex = ((m.scopeIndex+delta)%len(m.scopes) + len(m.scopes)) % len(m.scopes)
+			}
 			m.cursor = 0
 			// Re-search immediately if there's a query.
 			if strings.TrimSpace(m.query.Value()) != "" {
@@ -214,6 +229,15 @@ func (m *SearchModel) Update(msg tea.Msg) tea.Cmd {
 	}
 
 	return nil
+}
+
+// HandleEscape resets the search query and clears the result cursor state.
+// Closing the search view itself is the app's parent transition (ViewSearch
+// -> ViewChat, the only entry in the Esc parent map), so the model reports
+// consumed=false; a standalone model Update still emits CloseSearchViewMsg.
+func (m *SearchModel) HandleEscape() (tea.Cmd, bool) {
+	m.resetQuery()
+	return nil, false
 }
 
 // handleEnter dispatches based on the selected result type. For messages,
@@ -469,6 +493,6 @@ func (m *SearchModel) renderFooter() string {
 	var b strings.Builder
 	b.WriteString(dividerStyle.Render(strings.Repeat("─", max(m.width-2, 20))))
 	b.WriteString("\n")
-	b.WriteString(hintStyle.Render("enter: open | esc: back | up/down: navigate | tab: scope"))
+	b.WriteString(hintStyle.Render("enter: open | esc: back | up/down: navigate | [ ]: scope"))
 	return b.String()
 }

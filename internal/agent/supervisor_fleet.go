@@ -20,11 +20,29 @@ import "log/slog"
 // SetGlobalSupervisorModel mirrors the global models.json5 supervisor_model
 // slot onto this loop (branch 03 leaf 01, A1/D2). Precedence lives in
 // supervisorRefForSpec: a non-empty spec.SupervisorModel wins; the global
-// value fills an empty spec field. Wire once at loop construction
-// (alongside SetGlobalRefusalModel); not thread-safe by design because
-// construction-time wiring is.
+// value fills an empty spec field. Wired at loop construction AND re-stamped
+// on live loops by the daemon's models-config hot reload (issue #603), so
+// the write takes the loop mutex the readers (supervisorJudgeModelRef)
+// already hold. Nil receiver is a no-op.
 func (l *AgentLoop) SetGlobalSupervisorModel(ref string) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
 	l.globalSupervisorModel = ref
+	l.mu.Unlock()
+}
+
+// GlobalSupervisorModelSlot returns the mirrored global models.json5
+// supervisor_model slot (empty = classifier lane serves). Read view for the
+// models-reload wiring tests (mirror of GlobalRefusalModelSlot).
+func (l *AgentLoop) GlobalSupervisorModelSlot() string {
+	if l == nil {
+		return ""
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.globalSupervisorModel
 }
 
 // WithGlobalSupervisorModel is the LoopOption form of

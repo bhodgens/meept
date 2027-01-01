@@ -24,14 +24,12 @@ void main() {
   });
 
   test('scaffoldBackgroundColor follows background role', () {
-    final midnight = CyberpunkTheme.build(
-      AppPalette.forName('midnight'),
-    ).scaffoldBackgroundColor;
+    final midnight = CyberpunkTheme.build(AppPalette.forName('midnight'))
+        .scaffoldBackgroundColor;
     expect(midnight, const Color(0xFF1A1B26));
 
-    final cyber = CyberpunkTheme.build(
-      AppPalette.forName('cyberpunk'),
-    ).scaffoldBackgroundColor;
+    final cyber = CyberpunkTheme.build(AppPalette.forName('cyberpunk'))
+        .scaffoldBackgroundColor;
     expect(cyber, const Color(0xFF000000));
   });
 

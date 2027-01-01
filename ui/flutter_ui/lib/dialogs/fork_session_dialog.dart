@@ -7,6 +7,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../theme/palette_provider.dart';
 
 /// Show the fork-session dialog, prefilled with [defaultName]

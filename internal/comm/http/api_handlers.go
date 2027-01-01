@@ -15,6 +15,7 @@ import (
 	configCli "github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/plan"
 	"github.com/bhodgens/meept/internal/queue"
+	"github.com/bhodgens/meept/internal/rpc"
 	"github.com/bhodgens/meept/internal/services"
 	"github.com/bhodgens/meept/internal/session"
 	"github.com/bhodgens/meept/internal/task"
@@ -4543,6 +4544,115 @@ func (s *Server) handleMCPServerSetEnabled(w http.ResponseWriter, r *http.Reques
 	result, err := s.rpcCall(r.Context(), "mcp.set_enabled", params)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, maskMCPServerSecretsInResponse(result))
+}
+
+// writeMCPError maps MCP CRUD sentinel errors onto HTTP statuses:
+// ErrMCPNotFound -> 404, ErrMCPAlreadyExists -> 409,
+// ErrMCPInvalidConfig -> 400, everything else -> 500.
+func (s *Server) writeMCPError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, rpc.ErrMCPNotFound):
+		s.writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, rpc.ErrMCPAlreadyExists):
+		s.writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, rpc.ErrMCPInvalidConfig):
+		s.writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+// handleMCPServersCreate handles POST /api/v1/mcp/servers.
+// Body: {"config": ServerConfig}. Creates the server entry, persists it,
+// reloads the manager, and returns the masked ServerStatusEntry.
+func (s *Server) handleMCPServersCreate(w http.ResponseWriter, r *http.Request) {
+	if s.rpcCall == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "mcp service not available")
+		return
+	}
+	var body struct {
+		Config json.RawMessage `json:"config"`
+	}
+	if !s.readJSON(w, r, &body) {
+		return
+	}
+	if len(body.Config) == 0 || strings.TrimSpace(string(body.Config)) == "null" {
+		s.writeError(w, http.StatusBadRequest, "config is required")
+		return
+	}
+	params, err := json.Marshal(map[string]any{"config": body.Config})
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "failed to encode request")
+		return
+	}
+	result, err := s.rpcCall(r.Context(), "mcp.create", params)
+	if err != nil {
+		s.writeMCPError(w, err)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, maskMCPServerSecretsInResponse(result))
+}
+
+// handleMCPServerUpdate handles PUT /api/v1/mcp/servers/{name}.
+// Body: {"config": ServerConfig}. Replaces the server entry's fields
+// (masked values restore the stored on-disk secrets) and returns the masked
+// ServerStatusEntry.
+func (s *Server) handleMCPServerUpdate(w http.ResponseWriter, r *http.Request) {
+	if s.rpcCall == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "mcp service not available")
+		return
+	}
+	name := r.PathValue("name")
+	if name == "" {
+		s.writeError(w, http.StatusBadRequest, "server name is required")
+		return
+	}
+	var body struct {
+		Config json.RawMessage `json:"config"`
+	}
+	if !s.readJSON(w, r, &body) {
+		return
+	}
+	if len(body.Config) == 0 || strings.TrimSpace(string(body.Config)) == "null" {
+		s.writeError(w, http.StatusBadRequest, "config is required")
+		return
+	}
+	params, err := json.Marshal(map[string]any{"name": name, "config": body.Config})
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "failed to encode request")
+		return
+	}
+	result, err := s.rpcCall(r.Context(), "mcp.update", params)
+	if err != nil {
+		s.writeMCPError(w, err)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, maskMCPServerSecretsInResponse(result))
+}
+
+// handleMCPServerDelete handles DELETE /api/v1/mcp/servers/{name}.
+// Removes the server entry and returns {"deleted": name}.
+func (s *Server) handleMCPServerDelete(w http.ResponseWriter, r *http.Request) {
+	if s.rpcCall == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "mcp service not available")
+		return
+	}
+	name := r.PathValue("name")
+	if name == "" {
+		s.writeError(w, http.StatusBadRequest, "server name is required")
+		return
+	}
+	params, err := json.Marshal(map[string]any{"name": name})
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "failed to encode request")
+		return
+	}
+	result, err := s.rpcCall(r.Context(), "mcp.delete", params)
+	if err != nil {
+		s.writeMCPError(w, err)
 		return
 	}
 	s.writeJSON(w, http.StatusOK, maskMCPServerSecretsInResponse(result))

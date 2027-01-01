@@ -276,16 +276,14 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          # Pinned to a 3.47.x patch (not channel: stable) so the analyzer
-          # gate runs the same minor the migration was built for. ui/flutter_ui
-          # now depends on package:material_ui (Flutter 3.47 decoupled the
-          # Material library out of the framework; #590), which requires
-          # Flutter >=3.47.0, so the old 3.44.0 stopgap pin no longer
-          # resolves. `make flutter-analyze` promotes warnings/infos to
-          # failures; replacing every package:flutter/material.dart import is
-          # what fixes the deprecated_member_use failure seen on the unpinned
-          # channel (run 53056444677, PR #587).
-          flutter-version: "3.47.9"
+          # Pinned to the exact stable the tree is developed and verified on
+          # (local dev SDK 3.50.1 / Dart 3.14.0), not channel: stable, so a
+          # new stable drop cannot flip the analyzer gate without a deliberate
+          # bump here. ui/flutter_ui depends on package:material_ui (Flutter
+          # 3.47 decoupled the Material library out of the framework; #590),
+          # which requires Flutter >=3.47.0. `make flutter-analyze` promotes
+          # warnings/infos to failures.
+          flutter-version: "3.50.1"
 
       # Resolve Dart packages once for every Dart step below. `flutter
       # analyze` runs with --no-pub (make flutter-analyze), so on a cold

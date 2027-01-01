@@ -1925,9 +1925,8 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
   /// The feed's own facts line carries `(N added, M removed lines)` by
   /// construction; it is the fallback only while the registry bytes are missing.
   static (int, int) _countsFromFeed(String why) {
-    final match = RegExp(
-      r'\((\d+) added, (\d+) removed lines\)',
-    ).firstMatch(why);
+    final match = RegExp(r'\((\d+) added, (\d+) removed lines\)')
+        .firstMatch(why);
     if (match == null) return (0, 0);
     return (
       int.tryParse(match.group(1)!) ?? 0,

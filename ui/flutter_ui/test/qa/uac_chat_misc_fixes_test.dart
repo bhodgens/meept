@@ -20,6 +20,7 @@ import 'package:meept_ui/features/home/section_content.dart';
 import 'package:meept_ui/features/home/widgets/change_card.dart';
 import 'package:meept_ui/features/home/widgets/connection_status.dart';
 import 'package:meept_ui/providers/providers.dart';
+
 import '../support/hermetic_sdk_client.dart';
 
 // UX-9 copy gate scope (#522): every user-facing String in lib/, not just

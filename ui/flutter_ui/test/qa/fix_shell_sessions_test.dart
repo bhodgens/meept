@@ -7,7 +7,9 @@ import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../support/material_finders.dart';
+
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/gui_section.dart' show GuiSection, kSectionRoutes;
@@ -25,6 +27,7 @@ import 'package:meept_ui/features/memory/memory_panel.dart' show MemoryPanel;
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/models/collection.dart' show Collection;
 import 'package:meept_ui/providers/providers.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 
 import 'qa_helpers.dart';
 import '../support/hermetic_sdk_client.dart';
@@ -282,7 +285,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('rename'), findsOneWidget);
 
-        final items = find.byWidgetPredicate((w) => w is PopupMenuItem);
+        final items = find.byWidgetPredicate((w) => w is MeeptMenuRow);
         // 4 pre-existing row actions + the `fork session` action added by
         // leaf 04-gui-fork/02-fork-thread-actions.
         expect(items, findsNWidgets(5));

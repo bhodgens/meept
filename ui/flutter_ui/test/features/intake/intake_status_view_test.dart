@@ -30,6 +30,7 @@ import 'package:meept_ui/features/intake/intake_status_view.dart';
 import 'package:meept_ui/features/intake/intake_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Wire shape copied from the frozen cross-surface intake.status contract

@@ -11,6 +11,7 @@ import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../support/hermetic_sdk_client.dart';
 
 class _OfflineClient extends HermeticSdkClient {

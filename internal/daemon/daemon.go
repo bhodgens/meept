@@ -104,11 +104,15 @@ const defaultPlanSweepInterval = 5 * time.Minute
 //
 //nolint:revive // stutter with package name is intentional for API clarity
 type Daemon struct {
-	config              *Config
-	fullConfig          *config.Config // Full configuration loaded from file
-	bus                 *bus.MessageBus
-	registry            *registry.Registry
-	rpc                 *rpc.Server
+	config     *Config
+	fullConfig *config.Config // Full configuration loaded from file
+	bus        *bus.MessageBus
+	registry   *registry.Registry
+	rpc        *rpc.Server
+	// reasoningHandler is the reasoning.* RPC handler constructed in New.
+	// Held so ReloadModelsConfig can push the swapped *config.ModelsConfig
+	// pointer onto it (issue #605). Nil when the RPC transport is disabled.
+	reasoningHandler    *rpc.ReasoningHandler
 	httpServer          *http.Server
 	components          *Components // Agent, tools, LLM, etc.
 	metricsStore        *metrics.Store
@@ -255,6 +259,7 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 	var rpcServer *rpc.Server
 	var proxy *rpc.ProxyHandler
 	var chatSubmitHandler *rpc.SubmitHandler
+	var reasoningHandler *rpc.ReasoningHandler
 	if fullCfg.Transport.RPC.Enabled {
 		rpcServer = rpc.New(&rpc.Config{
 			SocketPath: cfg.SocketPath,
@@ -1555,7 +1560,7 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		// fullCfg + the same meept.json5 path so reasoning budget saves
 		// marshal + persist under the groups handler's mu -> cfgSaveMu
 		// ordering instead of an unordered saveConfigAtomic write.
-		reasoningHandler := rpc.NewReasoningHandler(
+		reasoningHandler = rpc.NewReasoningHandler(
 			components.AgentRegistry,
 			fullCfg,
 			defaultConfigFilePath(),
@@ -1925,6 +1930,12 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 				httpOpts = append(httpOpts, http.WithRPCCall(rpcServer.CallMethod))
 				logger.Info("RPC call bridge enabled", "endpoint", "/api/v1/bus/call")
 			}
+
+			// models.json5 hot reload (issue #598): config-write HTTP handlers
+			// (PUT /api/v1/config/models/structured, POST /api/v1/config/models)
+			// call this after a successful write so live LLM consumers pick up
+			// the change without a daemon restart. Same daemon seam SIGHUP uses.
+			httpOpts = append(httpOpts, http.WithModelsReload(daemon.ReloadModelsConfig))
 
 			// Async chat submit HTTP endpoint (leaf 04): POST
 			// /api/v1/chat/submit shares the SAME handler (and the same
@@ -2315,6 +2326,7 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 		bus:                 msgBus,
 		registry:            reg,
 		rpc:                 rpcServer,
+		reasoningHandler:    reasoningHandler,
 		httpServer:          httpSrv,
 		components:          components,
 		metricsStore:        metricsStore,
@@ -3764,6 +3776,15 @@ func (d *Daemon) reloadConfig(ctx context.Context) error {
 
 		// Register new MCP tools
 		registerMCPTools(d.components.ToolRegistry, d.components.MCPManager, newMCPSanitizer(d.components.SecurityOrchestrator), d.logger)
+	}
+
+	// models.json5 hot reload (issue #598): re-apply the effective models
+	// config to every live LLM runtime consumer (resolver alias/model
+	// tables, ProviderManager pool, auxiliary clients, llama-swap routing).
+	// Best-effort: a failure logs and leaves the load-order reload path
+	// intact (the caller's reload still publishes daemon.reloaded).
+	if err := d.ReloadModelsConfig(ctx); err != nil {
+		d.logger.Warn("daemon: models config reload failed; LLM consumers keep previous config", "error", err)
 	}
 
 	// llama-swap regen (C6): re-run Generate + Write from the current

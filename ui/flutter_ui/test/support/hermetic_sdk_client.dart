@@ -72,6 +72,26 @@ class HermeticSdkClient extends SdkApiClient {
     super.retrySleep,
   }) : super(host: host);
 
+  /// In-memory MCP server entries for tests (daemon ServerStatusEntry shape:
+  /// `{'config': {...}, 'stats': {...}}`).
+  final List<Map<String, dynamic>> mcpServers = <Map<String, dynamic>>[];
+
+  /// In-memory structured models config for tests
+  /// (`{slots: {...}, aliases: {...}, providers: [...]}`).
+  Map<String, dynamic> modelsStructured = <String, dynamic>{
+    'slots': <String, dynamic>{},
+    'aliases': <String, dynamic>{},
+    'providers': <dynamic>[],
+  };
+
+  Map<String, dynamic> _mcpEntry(String name) {
+    for (final entry in mcpServers) {
+      final cfg = entry['config'];
+      if (cfg is Map && cfg['name'] == name) return entry;
+    }
+    return const <String, dynamic>{};
+  }
+
   @override
   Future<Map<String, dynamic>> setupStatus() async => const <String, dynamic>{};
 
@@ -205,6 +225,22 @@ class HermeticSdkClient extends SdkApiClient {
   ) async => const <String, dynamic>{};
 
   @override
+  Future<Map<String, dynamic>> createMcpServer(
+    Map<String, dynamic> config,
+  ) async {
+    final entry = <String, dynamic>{
+      'config': Map<String, dynamic>.from(config),
+      'stats': <String, dynamic>{
+        'state': (config['enabled'] == false) ? 'disabled' : 'active',
+        'requests': 0,
+        'errors': 0,
+      },
+    };
+    mcpServers.add(entry);
+    return entry;
+  }
+
+  @override
   Future<Map<String, dynamic>> createSession({
     required String title,
     String? agentId,
@@ -226,6 +262,13 @@ class HermeticSdkClient extends SdkApiClient {
 
   @override
   Future<void> deleteCollection(String collectionId) async {}
+
+  @override
+  Future<void> deleteMcpServer(String name) async {
+    mcpServers.removeWhere(
+      (e) => e['config'] is Map && (e['config'] as Map)['name'] == name,
+    );
+  }
 
   @override
   Future<void> deletePromptRaw(String path) async {}
@@ -444,6 +487,10 @@ class HermeticSdkClient extends SdkApiClient {
   Future<String> getModelsConfig() async => '';
 
   @override
+  Future<Map<String, dynamic>> getModelsStructured() async =>
+      Map<String, dynamic>.from(modelsStructured);
+
+  @override
   Future<Map<String, dynamic>> getOrchestratorConfig() async =>
       const <String, dynamic>{};
 
@@ -602,6 +649,10 @@ class HermeticSdkClient extends SdkApiClient {
   @override
   Future<List<Map<String, dynamic>>> listJobs({String? agentId}) async =>
       const <Map<String, dynamic>>[];
+
+  @override
+  Future<List<Map<String, dynamic>>> listMcpServers() async =>
+      mcpServers.map((e) => Map<String, dynamic>.of(e)).toList();
 
   @override
   Future<List<Map<String, dynamic>>> listMemoryFacts({
@@ -831,6 +882,37 @@ class HermeticSdkClient extends SdkApiClient {
   Future<void> saveModelsConfig(String content) async {}
 
   @override
+  Future<Map<String, dynamic>> saveModelsStructured({
+    Map<String, dynamic>? slots,
+    Map<String, dynamic>? aliases,
+  }) async {
+    final next = <String, dynamic>{
+      'slots': Map<String, dynamic>.from(
+        (modelsStructured['slots'] as Map?) ?? <String, dynamic>{},
+      ),
+      'aliases': Map<String, dynamic>.from(
+        (modelsStructured['aliases'] as Map?) ?? <String, dynamic>{},
+      ),
+      'providers': modelsStructured['providers'] ?? <dynamic>[],
+    };
+    if (slots != null) {
+      (next['slots'] as Map<String, dynamic>).addAll(slots);
+    }
+    if (aliases != null) {
+      final target = next['aliases'] as Map<String, dynamic>;
+      aliases.forEach((name, value) {
+        if (value == null) {
+          target.remove(name);
+        } else {
+          target[name] = value;
+        }
+      });
+    }
+    modelsStructured = next;
+    return Map<String, dynamic>.from(modelsStructured);
+  }
+
+  @override
   Future<Map<String, dynamic>> saveOrchestratorConfig(
     Map<String, dynamic> oc,
   ) async => const <String, dynamic>{};
@@ -915,6 +997,22 @@ class HermeticSdkClient extends SdkApiClient {
   }) async => const <String, dynamic>{};
 
   @override
+  Future<Map<String, dynamic>> setMcpServerEnabled(
+    String name,
+    bool enabled,
+  ) async {
+    final entry = _mcpEntry(name);
+    if (entry.isEmpty) return const <String, dynamic>{};
+    final cfg = Map<String, dynamic>.from(entry['config'] as Map);
+    cfg['enabled'] = enabled;
+    final stats = Map<String, dynamic>.from(entry['stats'] as Map);
+    stats['state'] = enabled ? 'active' : 'disabled';
+    entry['config'] = cfg;
+    entry['stats'] = stats;
+    return entry;
+  }
+
+  @override
   Future<Map<String, dynamic>> setProject({
     required String sessionId,
     String? projectId,
@@ -975,6 +1073,26 @@ class HermeticSdkClient extends SdkApiClient {
     String? name,
     String? description,
   }) async => const Collection(id: '', name: '');
+
+  @override
+  Future<Map<String, dynamic>> updateMcpServer(
+    String name,
+    Map<String, dynamic> config,
+  ) async {
+    final entry = _mcpEntry(name);
+    final cfg = Map<String, dynamic>.from(config);
+    cfg['name'] = name;
+    final stats = entry.isEmpty
+        ? <String, dynamic>{'state': 'active', 'requests': 0, 'errors': 0}
+        : Map<String, dynamic>.from(entry['stats'] as Map);
+    if (entry.isEmpty) {
+      mcpServers.add(<String, dynamic>{'config': cfg, 'stats': stats});
+    } else {
+      entry['config'] = cfg;
+      entry['stats'] = stats;
+    }
+    return <String, dynamic>{'config': cfg, 'stats': stats};
+  }
 
   @override
   Future<Map<String, dynamic>> updateSessionDescription(

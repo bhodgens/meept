@@ -719,10 +719,7 @@ func NewDispatcher(cfg DispatcherConfig) *Dispatcher {
 		// path: when falling back to the main LLMClient, failure handling is
 		// a different concern and failover stays disabled.
 		failoverResolver := cfg.Resolver
-		failoverAlias := cfg.ClassifierAlias
-		if failoverAlias == "" {
-			failoverAlias = "classifier"
-		}
+		failoverAlias := defaultClassifierAlias(cfg.ClassifierAlias)
 		if cfg.ClassifierClient == nil {
 			failoverResolver = nil // main-client fallback: no alias failover
 		}

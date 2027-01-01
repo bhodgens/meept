@@ -923,11 +923,9 @@ void main() {
       final body = daemon.collectionCreateBodies.single;
       expect(body['name'], 'reading list');
       expect(body['description'], 'sessions worth rereading');
-      expect(
-        (body['session_ids'] as List).map((e) => '$e').toList(),
-        ['sess-alpha'],
-        reason: 'the picked session ids travel in the create payload',
-      );
+      expect((body['session_ids'] as List).map((e) => '$e').toList(), [
+        'sess-alpha',
+      ], reason: 'the picked session ids travel in the create payload');
       expect(
         (body['automation_ids'] as List).map((e) => '$e').toList(),
         isEmpty,

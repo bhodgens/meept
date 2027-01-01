@@ -233,3 +233,27 @@ func TestFindBarNoMatches(t *testing.T) {
 		t.Errorf("expected 0/0 indicator, got:\n%s", bar)
 	}
 }
+
+// TestHandleEscapeClosesFindBarFirst pins the Esc chain order: the find bar is
+// the innermost chat context, so HandleEscape closes it and leaves the input
+// text and focus untouched.
+func TestHandleEscapeClosesFindBarFirst(t *testing.T) {
+	m := newFindTestModel()
+	m.SetFocus(FocusInput)
+	m.textarea.SetValue("draft text")
+	m.openFindBar()
+	m.findInput.SetValue("hello")
+	m.recomputeFindMatches()
+
+	m.HandleEscape()
+
+	if m.findBarVisible {
+		t.Fatal("HandleEscape did not close the find bar")
+	}
+	if got := m.textarea.Value(); got != "draft text" {
+		t.Fatalf("HandleEscape with find bar open changed the input to %q, want draft text", got)
+	}
+	if !m.IsInputFocused() {
+		t.Fatal("HandleEscape with find bar open moved focus off the input")
+	}
+}

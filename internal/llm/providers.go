@@ -239,6 +239,52 @@ type ProvidersConfig struct {
 	DisabledProviders []string                   `json:"disabled_providers"`
 	ModelAliases      map[string]ModelAliasEntry `json:"model_aliases"`
 	Providers         map[string]ProviderConfig  `json:"providers"`
+
+	// ExplicitModels records, per "provider/model" key, which per-model
+	// fields came from an EXPLICIT user models.json5 value (not inherited
+	// from the bundled config/models.json5 defaults). Populated by
+	// LoadProvidersConfigDefault (issue #599). A nil map means "every
+	// non-zero value is explicit config" — directly constructed
+	// ProvidersConfig values (tests, callers) keep the pre-#599 reading.
+	// This distinction is what lets the effective-model precedence obey
+	// the frozen rule: explicit models.json5 values ALWAYS win, discovered
+	// metadata fills blank values, static/bundled defaults are last resort.
+	ExplicitModels map[string]ModelExplicit `json:"-"`
+}
+
+// ModelExplicit marks which per-model fields the user's models.json5
+// explicitly set (issue #599). Used to distinguish EXPLICIT config from
+// built-in defaults when applying discovered metadata.
+type ModelExplicit struct {
+	ContextLimit bool
+	MaxOutput    bool
+	InputCost    bool
+	OutputCost   bool
+	Capabilities bool
+}
+
+// explicitModelsFromConfig derives the explicit-field map from a loaded
+// user models.json5 ProvidersConfig: a field counts as explicit only when
+// the user file set it to a non-zero value.
+func explicitModelsFromConfig(cfg *ProvidersConfig) map[string]ModelExplicit {
+	out := make(map[string]ModelExplicit)
+	if cfg == nil {
+		return out
+	}
+	for providerID, provider := range cfg.Providers {
+		for modelKey, def := range provider.Models {
+			var ex ModelExplicit
+			ex.ContextLimit = def.ContextLimit != 0
+			ex.MaxOutput = def.MaxOutput != 0
+			ex.InputCost = def.InputCost != 0
+			ex.OutputCost = def.OutputCost != 0
+			ex.Capabilities = len(def.Capabilities) > 0
+			if ex != (ModelExplicit{}) {
+				out[providerID+"/"+modelKey] = ex
+			}
+		}
+	}
+	return out
 }
 
 // ModelAliasEntry represents a model alias configuration.
@@ -334,13 +380,22 @@ func LoadProvidersConfigDefault() (*ProvidersConfig, error) {
 		return nil, fmt.Errorf("models.json5 not found in the meept home or config/")
 	}
 	var merged *ProvidersConfig
+	var explicit map[string]ModelExplicit
 	switch {
 	case bundled == nil:
 		merged = user
+		explicit = explicitModelsFromConfig(user)
 	case user == nil:
 		merged = bundled
+		// No user overlay: every value is a built-in default, none is
+		// explicit operator config (issue #599).
+		explicit = map[string]ModelExplicit{}
 	default:
 		merged = MergeProvidersConfig(bundled, user)
+		explicit = explicitModelsFromConfig(user)
+	}
+	if merged.ExplicitModels == nil {
+		merged.ExplicitModels = explicit
 	}
 	// Each leg already carries the overlay, but re-apply on the merged result
 	// so a provider present only in the bundled file still picks up a stored
@@ -475,6 +530,11 @@ func MergeProvidersConfig(base, overlay *ProvidersConfig) *ProvidersConfig {
 		maps.Copy(aliases, base.ModelAliases)
 		maps.Copy(aliases, overlay.ModelAliases)
 		out.ModelAliases = aliases
+	}
+	// Explicit-field marks follow the overlay (issue #599): only the user
+	// config contributes explicit declarations.
+	if overlay.ExplicitModels != nil {
+		out.ExplicitModels = overlay.ExplicitModels
 	}
 	providers := make(map[string]ProviderConfig, len(base.Providers)+len(overlay.Providers))
 	for k, v := range base.Providers {

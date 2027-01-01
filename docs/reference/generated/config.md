@@ -909,7 +909,7 @@ NormalizeClusterSecurityDefaults enforces the leaf\-08 / C9 conditional flip: a 
 
 	func NormalizeContextDiscoveryDefaults(c *ContextDiscoveryConfig)
 
-NormalizeContextDiscoveryDefaults clamps invalid context\_discovery values to defaults: negative durations become the field default; zero means unset and takes the default. Idempotent on valid values.
+NormalizeContextDiscoveryDefaults clamps invalid context\_discovery values to defaults: negative durations become the field default; zero means unset and takes the default. Enabled and AllowContextOverride are left as\-is: their default\-true values are applied by DefaultConfig\(\) \(which every Load path unmarshals user config onto\), so a missing key resolves true and an explicit false survives every load. Idempotent on valid values.
 
 <a name="NormalizeDecisionLogDefaults"></a>
 ## func NormalizeDecisionLogDefaults
@@ -2747,16 +2747,28 @@ so the config key agent.context\_assembler.enabled resolves through the generic 
 ContextDiscoveryConfig configures provider context\-length discovery \(DECISIONS.md D13\): a background syncer fills model context lengths from the provider endpoints that expose them \(Ollama /api/show, OpenRouter models, llama.cpp /props\). OpenAI and Anthropic expose no context length, so they are never queried.
 
 	type ContextDiscoveryConfig struct {
-	    // Enabled turns discovery on. Default false — zero behavior change
-	    // when off (no syncer constructed, no network traffic).
+	    // Enabled turns discovery on. Default TRUE since issue #604
+	    // (2027-01-01). Load/LoadJSON5Config unmarshal user config ONTO
+	    // DefaultConfig(), so an absent key means on and an explicit
+	    // enabled=false still wins (opt-out; no syncer constructed, no
+	    // network traffic). A zero-value ContextDiscoveryConfig constructed
+	    // directly in code stays off — zero-value semantics are unchanged.
 	    Enabled bool `json:"enabled" toml:"enabled"`
 	    // Interval is the re-sync cadence. Zero/negative means the 6h default
 	    // (deliberately slow: the OpenRouter fetch shares the pricing sync's
 	    // politeness budget).
 	    Interval time.Duration `json:"interval" toml:"interval"`
-	    // AllowContextOverride lets a discovered value replace a non-zero
-	    // CATALOG context value. Explicit models.json5 context_limit values
-	    // always win regardless of this flag (master Contract 3 precedence).
+	    // AllowContextOverride controls whether discovered metadata may replace
+	    // a NON-BLANK, NON-EXPLICIT built-in/bundled default context value
+	    // (bundled config/models.json5 defaults). Default TRUE since issue
+	    // #604 (2027-01-01) so detected values beat built-in defaults out of
+	    // the box. An EXPLICIT models.json5 context_limit ALWAYS wins
+	    // regardless of this flag (master Contract 3 precedence), so the
+	    // effective precedence is: explicit user value > discovered metadata >
+	    // bundled/built-in/catalog defaults. Set false to pin bundled
+	    // defaults over discovered values while still letting discovery fill
+	    // blanks. Like Enabled, an absent key resolves true via DefaultConfig()
+	    // while a zero-value struct constructed directly stays false.
 	    AllowContextOverride bool `json:"allow_context_override" toml:"allow_context_override"`
 	}
 
@@ -4032,7 +4044,9 @@ LLMConfig holds LLM configuration including budget, broker, and metrics.
 	    // provider failures (llm-resilience-forest tree 02 leaf 02, D8).
 	    FailurePolicy FailurePolicyConfig `json:"failure_policy"    toml:"failure_policy"`
 	    // ContextDiscovery configures provider context-length discovery
-	    // (llm-resilience-forest tree 05 leaf 01). Default OFF.
+	    // (llm-resilience-forest tree 05 leaf 01). Default ON since issue
+	    // #604 (2027-01-01): detected metadata works out of the box; network
+	    // failures remain tolerated and logged per the Sync contract.
 	    ContextDiscovery ContextDiscoveryConfig `json:"context_discovery" toml:"context_discovery"`
 	    // SessionAffinity configures session affinity headers sent to
 	    // inference providers (session-affinity tree, Contract 1). Default

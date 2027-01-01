@@ -166,4 +166,26 @@ const _defaultCommands = <SlashCommand>[
     description: 'review and apply or skip pending improvement proposals',
     usage: '/implement-improvements [list|apply <id>|skip <id>]',
   ),
+  // TUI parity (audit 2026-12-31-tui-ux-B, B-04): input-state commands
+  // mirroring the TUI keys ctrl+s / ctrl+v / ctrl+t
+  // (internal/sharedclient/slash.go builtin "steer", "verbose", "tts").
+  // Routed locally in chat_input.dart _tryHandleSlashCommand to the same
+  // chat/verbosity/tts notifiers the composer rail buttons drive; never
+  // sent to the agent as a chat message.
+  SlashCommand(
+    name: '/steer',
+    description:
+        'toggle steer mode for the next message (requires an active agent)',
+    usage: '/steer [on|off]',
+  ),
+  SlashCommand(
+    name: '/verbose',
+    description: 'show, cycle, or set progress verbosity',
+    usage: '/verbose [quiet|normal|verbose|0|1|2]',
+  ),
+  SlashCommand(
+    name: '/tts',
+    description: 'toggle text-to-speech',
+    usage: '/tts [on|off]',
+  ),
 ];

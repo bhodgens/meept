@@ -42,8 +42,11 @@ import 'package:meept_ui/features/home/widgets/session_column.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/session_notifier.dart';
+
 import '../../mocks/mock_websocket_service.dart';
+
 import 'package:meept_ui/features/search/search_panel.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 class _StubClient extends HermeticSdkClient {
