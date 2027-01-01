@@ -608,6 +608,12 @@ func TestDeterministicRepeat(t *testing.T) {
 		for !hp.app.ProjectInfoSettled() && time.Now().Before(deadline) {
 			time.Sleep(10 * time.Millisecond)
 		}
+		// The "resumed session: <name>" banner in the left status zone is
+		// transient: SessionLoadedMsg arms a 2s tick that clears it
+		// (app.go StatusMessageClearMsg). The banner is wider than the
+		// steady-state "idle · turn N" zone, which also shifts the hint
+		// truncation — so snapshot the steady state, never the banner.
+		time.Sleep(2200 * time.Millisecond)
 		settleAsync()
 		app := hp.finish()
 		return app.View().Content
