@@ -22,6 +22,7 @@ import '../../services/voice_audio.dart';
 import '../../services/voice_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/command_menu.dart';
 import '../../widgets/tool_panel_shell.dart';
 import '../home/surface_kit.dart' show surfaceErrorLine;
 
@@ -852,53 +853,35 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
                 child: Tooltip(
                   message:
                       'pick the employee that answers this call, or choose manual id... to type one',
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      hint: Text(
-                        'employee...',
-                        style: CyberpunkTypography.bodySmall.copyWith(
-                          color: CyberpunkColors.active.textMuted,
-                        ),
-                      ),
-                      value: dropdownValue,
-                      dropdownColor: CyberpunkColors.darkGray,
-                      items: [
-                        for (final e in employees)
-                          if (((e['id'] ?? '').toString()).isNotEmpty)
-                            DropdownMenuItem<String>(
-                              value: (e['id'] ?? '').toString(),
-                              child: Text(
+                  child: MeeptSelect<String>(
+                    hint: 'employee...',
+                    value: dropdownValue,
+                    options: [
+                      for (final e in employees)
+                        if (((e['id'] ?? '').toString()).isNotEmpty)
+                          MeeptMenuOption<String>(
+                            value: (e['id'] ?? '').toString(),
+                            label:
                                 (e['name'] ?? e['id']).toString() ==
-                                        (e['id'] ?? '').toString()
-                                    ? (e['id'] ?? '').toString()
-                                    : '${e['name']} (${e['id']})',
-                                style: CyberpunkTypography.bodySmall.copyWith(
-                                  color: CyberpunkColors.active.textPrimary,
-                                ),
-                              ),
-                            ),
-                        DropdownMenuItem<String>(
-                          value: _manualIdOption,
-                          child: Text(
-                            'manual id...',
-                            style: CyberpunkTypography.bodySmall.copyWith(
-                              color: CyberpunkColors.active.textPrimary,
-                            ),
+                                    (e['id'] ?? '').toString()
+                                ? (e['id'] ?? '').toString()
+                                : '${e['name']} (${e['id']})',
                           ),
-                        ),
-                      ],
-                      onChanged: (id) {
-                        if (id == null) return;
-                        setState(() {
-                          if (id == _manualIdOption) {
-                            _manualSelected = true;
-                          } else {
-                            _manualSelected = false;
-                            _pickedEmployeeId = id;
-                          }
-                        });
-                      },
-                    ),
+                      const MeeptMenuOption<String>(
+                        value: _manualIdOption,
+                        label: 'manual id...',
+                      ),
+                    ],
+                    onSelected: (id) {
+                      setState(() {
+                        if (id == _manualIdOption) {
+                          _manualSelected = true;
+                        } else {
+                          _manualSelected = false;
+                          _pickedEmployeeId = id;
+                        }
+                      });
+                    },
                   ),
                 ),
               ),

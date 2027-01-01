@@ -20,6 +20,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../widgets/command_menu.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/api_models.dart';
@@ -361,7 +363,7 @@ class _AutomationsListState extends ConsumerState<AutomationsList> {
   int _cursor = -1;
 
   /// One menu state per row so `a` opens the SAME menu the pointer opens.
-  final Map<String, GlobalKey<PopupMenuButtonState<String>>> _menuKeys = {};
+  final Map<String, GlobalKey<MeeptMenuButtonState<String>>> _menuKeys = {};
 
   @override
   void initState() {
@@ -377,10 +379,10 @@ class _AutomationsListState extends ConsumerState<AutomationsList> {
     super.dispose();
   }
 
-  GlobalKey<PopupMenuButtonState<String>> _menuKeyFor(String id) =>
+  GlobalKey<MeeptMenuButtonState<String>> _menuKeyFor(String id) =>
       _menuKeys.putIfAbsent(
         id,
-        () => GlobalKey<PopupMenuButtonState<String>>(
+        () => GlobalKey<MeeptMenuButtonState<String>>(
           debugLabel: 'automations-menu-$id',
         ),
       );
@@ -429,7 +431,7 @@ class _AutomationsListState extends ConsumerState<AutomationsList> {
     final job = visible[next];
     ref.read(activeAutomationProvider.notifier).state = job;
     if (enter) widget.onOpenDetail(job);
-    if (actions) _menuKeyFor(job.id).currentState?.showButtonMenu();
+    if (actions) _menuKeyFor(job.id).currentState?.openMenu();
     return KeyEventResult.handled;
   }
 
@@ -537,7 +539,7 @@ class _AutomationRow extends ConsumerWidget {
   final AutomationJobView job;
   final bool selected;
   final bool compact;
-  final GlobalKey<PopupMenuButtonState<String>> menuStateKey;
+  final GlobalKey<MeeptMenuButtonState<String>> menuStateKey;
   final void Function(AutomationJobView job) onOpenDetail;
 
   @override

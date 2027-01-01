@@ -237,7 +237,14 @@ func (a *App) restoredStartupView() ViewType {
 //
 // The persist is COALESCED, not per-switch: see persistViewCoalesced.
 func (a *App) setView(v ViewType) tea.Cmd {
+	prev := a.currentView
+	prevPanelW := a.panelViewWidth()
 	a.currentView = v
+	// A section change clears the context panel's focus, scroll and
+	// changes-tab interaction and selects the new section's tab (D-02/D-13).
+	if prev != v {
+		a.panelOnSectionChange(prev, v)
+	}
 	// Switching to another view drops session-column focus; a switch that
 	// lands back on chat (a column click loads a session in chat) keeps it.
 	if v != ViewChat && a.appFocus == FocusColumn {
@@ -250,7 +257,17 @@ func (a *App) setView(v ViewType) tea.Cmd {
 		a.viewPersistMu.Unlock()
 		go a.persistViewCoalesced(path)
 	}
-	return a.initCurrentView()
+	initCmd := a.initCurrentView()
+	// A section with a panel (or none, ViewSearch) changes the main pane's
+	// width; re-run the size pass so every sub-model matches the region it
+	// now renders in (D-02).
+	if a.panelViewWidth() != prevPanelW {
+		resize := func() tea.Msg {
+			return tea.WindowSizeMsg{Width: a.width, Height: a.height}
+		}
+		return tea.Batch(initCmd, resize)
+	}
+	return initCmd
 }
 
 // persistViewCoalesced serializes the state-file write and always lands

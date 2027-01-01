@@ -199,8 +199,9 @@ func (m *MemoryModel) Update(msg tea.Msg) tea.Cmd {
 			}
 			return nil
 
-		case "tab":
-			// Toggle focus between search and list
+		case "[", "]":
+			// Toggle focus between search and list (Tab is the shell's pane
+			// cycle).
 			m.focusedSearch = !m.focusedSearch
 			if m.focusedSearch {
 				m.searchInput.Focus()
@@ -216,13 +217,8 @@ func (m *MemoryModel) Update(msg tea.Msg) tea.Cmd {
 			return nil
 
 		case KeyEsc:
-			if m.selectedItem != nil {
-				m.selectedItem = nil
-			} else if !m.focusedSearch {
-				m.focusedSearch = true
-				m.searchInput.Focus()
-			}
-			return nil
+			cmd, _ := m.HandleEscape()
+			return cmd
 		}
 	}
 
@@ -239,6 +235,21 @@ func (m *MemoryModel) Update(msg tea.Msg) tea.Cmd {
 	}
 
 	return cmd
+}
+
+// HandleEscape runs the memory view's Esc cascade: clear the selected result,
+// else return focus to the search input. Reports whether anything was closed.
+func (m *MemoryModel) HandleEscape() (tea.Cmd, bool) {
+	if m.selectedItem != nil {
+		m.selectedItem = nil
+		return nil, true
+	}
+	if !m.focusedSearch {
+		m.focusedSearch = true
+		m.searchInput.Focus()
+		return nil, true
+	}
+	return nil, false
 }
 
 func (m *MemoryModel) updateList() {
@@ -300,7 +311,7 @@ func (m *MemoryModel) View() string {
 		MarginTop(1)
 
 	b.WriteString("\n")
-	b.WriteString(hintStyle.Render("/ focus search | tab switch focus | enter select"))
+	b.WriteString(hintStyle.Render("/ focus search | [ ] switch focus | enter select"))
 
 	return b.String()
 }
@@ -473,4 +484,25 @@ func wrapText(text string, width int) string {
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+// MemoryPanelSummary is a read-only snapshot of the memory view for the
+// context panel: result count and the selected item's identity.
+type MemoryPanelSummary struct {
+	Results      int
+	SelectedID   string
+	SelectedType string
+}
+
+// PanelSummary returns the memory view's cached result count and selection.
+func (m *MemoryModel) PanelSummary() MemoryPanelSummary {
+	if m == nil {
+		return MemoryPanelSummary{}
+	}
+	s := MemoryPanelSummary{Results: len(m.results)}
+	if m.selectedItem != nil {
+		s.SelectedID = m.selectedItem.ID
+		s.SelectedType = m.selectedItem.GetType()
+	}
+	return s
 }

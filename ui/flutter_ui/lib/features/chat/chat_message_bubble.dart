@@ -8,8 +8,8 @@ import '../../providers/providers.dart';
 import '../../features/tasks/tasks_selection.dart' show activeTaskProvider;
 import '../../dialogs/fork_session_dialog.dart' show showForkSessionDialog;
 import '../../providers/status_message_provider.dart' show showStatusMessage;
-import '../../theme/palette_provider.dart';
 import '../../theme/colors.dart';
+import '../../widgets/command_menu.dart';
 import '../../theme/typography.dart';
 import '../../theme/markdown_style.dart';
 import '../../theme/syntax_highlighter.dart';
@@ -450,34 +450,14 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
   /// when `fork session` is chosen.
   Future<void> _showMessageMenu(Offset globalPosition) async {
     final fromMessageId = int.tryParse(message.id);
-    var position = RelativeRect.fromLTRB(
-      globalPosition.dx,
-      globalPosition.dy,
-      globalPosition.dx,
-      globalPosition.dy,
-    );
-    final overlay = Overlay.maybeOf(context)?.context.findRenderObject();
-    if (overlay is RenderBox && overlay.hasSize) {
-      final local = overlay.globalToLocal(globalPosition);
-      final size = overlay.size;
-      position = RelativeRect.fromLTRB(
-        local.dx,
-        local.dy,
-        (size.width - local.dx).clamp(0.0, size.width),
-        (size.height - local.dy).clamp(0.0, size.height),
-      );
-    }
-    final palette = ref.read(paletteProvider);
-    final selected = await showMenu<String>(
+    final selected = await showMeeptMenu<String>(
       context: context,
-      position: position,
-      color: palette.surfaceAlt,
-      items: [
-        PopupMenuItem<String>(
+      pointerPosition: globalPosition,
+      options: [
+        MeeptMenuOption<String>(
           value: 'fork-session',
+          label: 'fork session',
           enabled: fromMessageId != null,
-          height: 32,
-          child: const Text('fork session'),
         ),
       ],
     );

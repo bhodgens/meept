@@ -5,6 +5,7 @@ import '../../providers/providers.dart';
 import '../../services/sdk_client.dart';
 import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
+import '../../widgets/command_menu.dart';
 
 /// Modal form for hiring a new employee through `POST /api/v1/agents`
 /// (agents.create -> Manager.Hire).
@@ -323,33 +324,16 @@ class _NewEmployeeDialogState extends ConsumerState<NewEmployeeDialog> {
             style: TextStyle(fontSize: 10, color: palette.textMuted),
           ),
           const SizedBox(height: 3),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: palette.background,
-              border: Border.all(color: palette.border),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                key: const ValueKey('new-employee-tier'),
-                value: _tier,
-                isExpanded: true,
-                isDense: true,
-                dropdownColor: palette.surface,
-                style: TextStyle(fontSize: 11, color: palette.textPrimary),
-                items: [
-                  for (final tier in _tiers)
-                    DropdownMenuItem<String>(value: tier, child: Text(tier)),
-                ],
-                onChanged: _submitting
-                    ? null
-                    : (v) {
-                        if (v == null) return;
-                        setState(() => _tier = v);
-                      },
-              ),
-            ),
+          MeeptSelect<String>(
+            key: const ValueKey('new-employee-tier'),
+            value: _tier,
+            isExpanded: true,
+            enabled: !_submitting,
+            options: [
+              for (final tier in _tiers)
+                MeeptMenuOption<String>(value: tier, label: tier),
+            ],
+            onSelected: (v) => setState(() => _tier = v),
           ),
         ],
       ),

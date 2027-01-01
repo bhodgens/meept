@@ -26,6 +26,7 @@ import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/theme/app_palette.dart';
 import 'package:meept_ui/theme/colors.dart';
 import 'package:meept_ui/theme/palette_provider.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 import '../support/hermetic_sdk_client.dart';
 
 /// Locates the reusable mock dataset from the Flutter package root (the test
@@ -518,19 +519,19 @@ void main() {
       await tester.pumpAndSettle();
 
       await _selectSection(tester, 'keybindings');
-      final escape = tester.widget<DropdownButton<String>>(
+      final escape = tester.widget<MeeptSelect<String>>(
         find.descendant(
           of: _row('keybindings.escape_behavior'),
-          matching: find.byType(DropdownButton<String>),
+          matching: find.byType(MeeptSelect<String>),
         ),
       );
       expect(escape.value, 'cancel');
 
       await _selectSection(tester, 'speech');
-      final voice = tester.widget<DropdownButton<String>>(
+      final voice = tester.widget<MeeptSelect<String>>(
         find.descendant(
           of: _row('tts.voice'),
-          matching: find.byType(DropdownButton<String>),
+          matching: find.byType(MeeptSelect<String>),
         ),
       );
       expect(voice.value, 'default');
@@ -737,9 +738,9 @@ void main() {
       // Palette dropdown uses the stored variant and applies the palette live.
       final palette = find.descendant(
         of: _row('rendering.ui_theme'),
-        matching: find.byType(DropdownButton<String>),
+        matching: find.byType(MeeptSelect<String>),
       );
-      expect(tester.widget<DropdownButton<String>>(palette).value, 'meept');
+      expect(tester.widget<MeeptSelect<String>>(palette).value, 'meept');
       await _tapVisible(tester, palette);
       await tester.tap(find.text('midnight').last);
       await tester.pumpAndSettle();
@@ -752,9 +753,9 @@ void main() {
       // Quota timestamps is a string choice (dataset stores "local").
       final timestamps = find.descendant(
         of: _row('rendering.time_display'),
-        matching: find.byType(DropdownButton<String>),
+        matching: find.byType(MeeptSelect<String>),
       );
-      expect(tester.widget<DropdownButton<String>>(timestamps).value, 'local');
+      expect(tester.widget<MeeptSelect<String>>(timestamps).value, 'local');
       await _tapVisible(tester, timestamps);
       await tester.tap(find.text('daemon').last);
       await tester.pumpAndSettle();
@@ -797,7 +798,7 @@ void main() {
       expect(find.text('image path'), findsNothing);
       final select = find.descendant(
         of: _row('rendering.background_image_file'),
-        matching: find.byType(DropdownButton<String>),
+        matching: find.byType(MeeptSelect<String>),
       );
       await _tapVisible(tester, select);
       await tester.tap(find.text('choose image file...').last);
@@ -893,7 +894,7 @@ void main() {
 
       final voice = find.descendant(
         of: _row('tts.voice'),
-        matching: find.byType(DropdownButton<String>),
+        matching: find.byType(MeeptSelect<String>),
       );
       await _tapVisible(tester, voice);
       await tester.tap(find.text('amy').last);
@@ -943,14 +944,14 @@ void main() {
       await _selectSection(tester, 'keybindings');
       expect(
         tester
-            .widget<DropdownButton<String>>(
+            .widget<MeeptSelect<String>>(
               find.descendant(
                 of: _row('keybindings.escape_behavior'),
-                matching: find.byType(DropdownButton<String>),
+                matching: find.byType(MeeptSelect<String>),
               ),
             )
-            .onChanged,
-        isNull,
+            .enabled,
+        isFalse,
       );
       expect(tester.widget<Switch>(_switchIn('vim.enabled')).onChanged, isNull);
       expect(

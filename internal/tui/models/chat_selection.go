@@ -18,8 +18,8 @@ func (m *ChatModel) isClickInViewportArea(mouse tea.Mouse) bool {
 	viewportTop := m.screenYOffset + 1
 	viewportBottom := viewportTop + m.viewport.Height()
 
-	// X range: 1 (left border) to 1 + viewport width
-	viewportLeft := 1
+	// X range: main-pane left edge + 1 (left border) to 1 + viewport width
+	viewportLeft := m.screenXOffset + 1
 	viewportRight := viewportLeft + m.viewport.Width()
 
 	return mouse.Y >= viewportTop && mouse.Y < viewportBottom &&
@@ -30,7 +30,7 @@ func (m *ChatModel) isClickInViewportArea(mouse tea.Mouse) bool {
 // coordinates, accounting for screen Y offset and borders.
 func (m *ChatModel) viewportAdjustedCoords(mouse tea.Mouse) (y, x int) {
 	y = mouse.Y - m.screenYOffset - 1 // screenYOffset + border top
-	x = mouse.X - 1                   // left border
+	x = mouse.X - m.screenXOffset - 1 // screenXOffset + left border
 	return y, x
 }
 

@@ -14,5 +14,5 @@ memory browser
 
 
 
-/ focus search | tab switch focus | enter select
- ● idle · turn 0 │ ^X menu  ^S sessions… │ /test/project │ verbosity: quiet
+/ focus search | [ ] switch focus | enter select
+ ● idle · turn 0 │ ctrl+x menu… │ /test/project │ verbosity: normal

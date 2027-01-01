@@ -32,6 +32,7 @@ import 'package:meept_ui/features/settings/settings_row.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/theme/palette_provider.dart';
 import 'package:meept_ui/widgets/background_image.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 import '../../support/hermetic_sdk_client.dart';
 
 /// Stub client (same pattern as client_prefs_editor_test.dart): serves the
@@ -164,7 +165,7 @@ Finder _rowFor(String label) {
 
 Finder _backgroundSelect() => find.descendant(
   of: _rowFor('background image'),
-  matching: find.byType(DropdownButton<String>),
+  matching: find.byType(MeeptSelect<String>),
 );
 
 Finder _backgroundSwitch() => find.descendant(
@@ -172,8 +173,8 @@ Finder _backgroundSwitch() => find.descendant(
   matching: find.byType(Switch),
 );
 
-DropdownButton<String> _dropdownWidget(WidgetTester tester, Finder finder) =>
-    tester.widget<DropdownButton<String>>(finder);
+MeeptSelect<String> _dropdownWidget(WidgetTester tester, Finder finder) =>
+    tester.widget<MeeptSelect<String>>(finder);
 
 void main() {
   testWidgets('prefs default to show=true and the built-in image', (
@@ -480,7 +481,7 @@ void main() {
       palette: 'meept',
     );
     var dd = _dropdownWidget(tester, _backgroundSelect());
-    var values = dd.items!.map((item) => item.value).toList();
+    var values = dd.options.map((o) => o.value).toList();
     expect(values, contains('gui-bg (built in)'));
     expect(values, isNot(contains('clean-one.png')));
 
@@ -490,7 +491,7 @@ void main() {
       palette: 'meept-clean',
     );
     dd = _dropdownWidget(tester, _backgroundSelect());
-    values = dd.items!.map((item) => item.value).toList();
+    values = dd.options.map((o) => o.value).toList();
     expect(
       values,
       isNot(contains('gui-bg (built in)')),
@@ -572,7 +573,7 @@ void main() {
       palette: 'meept',
     );
     var dd = _dropdownWidget(tester, _backgroundSelect());
-    var values = dd.items!.map((item) => item.value).toList();
+    var values = dd.options.map((o) => o.value).toList();
     expect(
       values,
       contains('legacy.png'),
@@ -585,7 +586,7 @@ void main() {
       palette: 'meept-clean',
     );
     dd = _dropdownWidget(tester, _backgroundSelect());
-    values = dd.items!.map((item) => item.value).toList();
+    values = dd.options.map((o) => o.value).toList();
     expect(
       values,
       isNot(contains('legacy.png')),
@@ -618,8 +619,8 @@ void main() {
 
     expect(tester.widget<Switch>(_backgroundSwitch()).value, isFalse);
     expect(
-      _dropdownWidget(tester, _backgroundSelect()).onChanged,
-      isNull,
+      _dropdownWidget(tester, _backgroundSelect()).enabled,
+      isFalse,
       reason: 'background image select must be disabled while show is off',
     );
   });

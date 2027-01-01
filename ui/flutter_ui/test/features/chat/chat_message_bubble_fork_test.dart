@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/chat/chat_message_bubble.dart';
 import 'package:meept_ui/models/api_models.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 
 ChatMessage _message({required String id, required String content}) =>
     ChatMessage(
@@ -37,13 +38,14 @@ Future<void> _openBubbleMenu(WidgetTester tester, String content) async {
 }
 
 /// The popup menu item that renders `fork session`.
-PopupMenuItem<Object?> _forkMenuItem(WidgetTester tester) {
+MeeptMenuOption<Object?> _forkMenuItem(WidgetTester tester) {
   final finder = find.ancestor(
     of: find.text('fork session'),
-    matching: find.byWidgetPredicate((w) => w is PopupMenuItem),
+    matching: find.byWidgetPredicate((w) => w is MeeptMenuRow),
   );
   expect(finder, findsOneWidget, reason: 'exactly one fork session menu item');
-  return tester.widget<PopupMenuItem<Object?>>(finder);
+  final row = tester.widget<MeeptMenuRow>(finder);
+  return row.option as MeeptMenuOption<Object?>;
 }
 
 void main() {

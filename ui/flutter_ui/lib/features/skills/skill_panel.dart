@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/command_menu.dart';
 import '../../providers/providers.dart';
 import '../../models/api_models.dart';
 import '../../widgets/tool_panel_shell.dart';
@@ -731,41 +732,20 @@ class _SkillPanelState extends ConsumerState<SkillPanel> {
   Widget _buildSelectField(SkillFormField field) {
     final current = _selectValues[field.name];
     final options = field.options;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: CyberpunkColors.black,
-        border: Border.all(color: CyberpunkColors.midGray),
-        borderRadius: BorderRadius.circular(2),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: (current != null && options.contains(current))
-              ? current
-              : (options.isNotEmpty ? options.first : null),
-          isExpanded: true,
-          dropdownColor: CyberpunkColors.darkGray,
-          style: CyberpunkTypography.bodySmall.copyWith(
-            fontFamily: 'SourceCodePro',
-          ),
-          items: options.map((opt) {
-            return DropdownMenuItem<String>(
-              value: opt,
-              child: Text(
-                opt.toLowerCase(),
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  color: CyberpunkColors.active.textPrimary,
-                ),
-              ),
-            );
-          }).toList(),
-          onChanged: (val) {
-            setState(() {
-              _selectValues[field.name] = val;
-            });
-          },
-        ),
-      ),
+    return MeeptSelect<String>(
+      value: (current != null && options.contains(current))
+          ? current
+          : (options.isNotEmpty ? options.first : null),
+      isExpanded: true,
+      options: [
+        for (final opt in options)
+          MeeptMenuOption<String>(value: opt, label: opt.toLowerCase()),
+      ],
+      onSelected: (val) {
+        setState(() {
+          _selectValues[field.name] = val;
+        });
+      },
     );
   }
 

@@ -56,6 +56,19 @@ type CommandResult struct {
 	// session list for) this session id. Set by /fork so the fork becomes
 	// the active session, matching the GUI (E-01).
 	SwitchSessionID string
+	// ToggleSteer requests the app toggle steer mode via the shared
+	// toggleSteer helper (mirrors ctrl+s). Set by /steer.
+	ToggleSteer bool
+	// CycleVerbosity requests the app cycle verbosity 0..2 via the shared
+	// cycleVerbosity helper (mirrors ctrl+v). Set by bare /verbose.
+	CycleVerbosity bool
+	// SetVerbosity requests the app set verbosity to an explicit level
+	// (0 quiet, 1 normal, 2 verbose) via the shared setVerbosity helper.
+	// Nil when unset. Set by /verbose <level>.
+	SetVerbosity *int
+	// ToggleTTS requests the app toggle TTS via the shared toggleTTS
+	// helper (mirrors ctrl+t). Set by /tts.
+	ToggleTTS bool
 }
 
 // CommandResultMsg is a bubbletea message containing a command result.
@@ -280,6 +293,12 @@ func (h *CommandHandler) executeBuiltin(cmd *SlashCommand) *CommandResult {
 		return h.executeEval(cmd.Args)
 	case "facts":
 		return h.executeFacts(cmd.Args)
+	case "steer":
+		return h.executeSteer(cmd.Args)
+	case "verbose":
+		return h.executeVerbose(cmd.Args)
+	case "tts":
+		return h.executeTTS(cmd.Args)
 	default:
 		return &CommandResult{
 			Output:  fmt.Sprintf("unknown command: %s", cmd.Name),
@@ -333,6 +352,9 @@ func (h *CommandHandler) executeHelp(args []string) *CommandResult {
 	sb.WriteString("                      fetch dispatch job results\n")
 	sb.WriteString("  /voice <emp>|stop|list\n")
 	sb.WriteString("                      start, stop, or list local voice sessions\n")
+	sb.WriteString("  /steer [on|off]     toggle steer mode (requires an active agent)\n")
+	sb.WriteString("  /verbose [level]    cycle or set verbosity (quiet|normal|verbose|0|1|2)\n")
+	sb.WriteString("  /tts [on|off]       toggle text-to-speech\n")
 
 	return &CommandResult{Output: sb.String()}
 }
@@ -598,6 +620,23 @@ while a call is live the status bar shows the employee, leg, and
 call id. audio uses the leaf 08 client shim (mic via ffmpeg,
 speaker via oto) when a dialer is wired; without it the session
 is control-only.`,
+
+		"steer": `usage: /steer [on|off]
+
+toggle steer mode (mirror of ctrl+s). when on, the next message is sent
+as a steering message to the running agent. requires an active agent;
+otherwise refuses with "steer mode requires an active agent".`,
+
+		"verbose": `usage: /verbose [quiet|normal|verbose|0|1|2]
+
+without an argument, cycle progress verbosity (quiet -> normal -> verbose),
+persisting chat.verbosity to client.json5 (mirror of ctrl+v). with an
+argument, set that level explicitly (also persisted).`,
+
+		"tts": `usage: /tts [on|off]
+
+toggle text-to-speech (mirror of ctrl+t). when tts is unavailable in this
+session, reports "tts unavailable".`,
 	}
 
 	if text, ok := helpTexts[name]; ok {
@@ -995,6 +1034,110 @@ func (h *CommandHandler) executeVim() *CommandResult {
 		Output:        fmt.Sprintf("vim mode %s", mode),
 		ToggleVimMode: true,
 	}
+}
+
+// executeSteer implements /steer [on|off]. Bare form toggles; the explicit
+// form sets. Requires an active agent (same guard as ctrl+s). The App
+// performs the toggle through its shared toggleSteer helper so the key and
+// the command cannot drift.
+func (h *CommandHandler) executeSteer(args []string) *CommandResult {
+	var chat *models.ChatModel
+	if h.getChatModel != nil {
+		chat = h.getChatModel()
+	}
+	if chat == nil || !chat.IsAgentActive() {
+		return &CommandResult{
+			Output:  "steer mode requires an active agent",
+			IsError: true,
+		}
+	}
+	want := !chat.IsSteerMode()
+	if len(args) > 0 {
+		switch strings.ToLower(strings.TrimSpace(args[0])) {
+		case "on", "true", "1", "yes":
+			want = true
+		case "off", "false", "0", "no":
+			want = false
+		default:
+			return &CommandResult{
+				Output:  fmt.Sprintf("invalid argument: %s (expected on|off)", args[0]),
+				IsError: true,
+			}
+		}
+	}
+	if want == chat.IsSteerMode() {
+		state := "off"
+		if want {
+			state = "on"
+		}
+		return &CommandResult{Output: fmt.Sprintf("steer mode: %s", state)}
+	}
+	return &CommandResult{ToggleSteer: true}
+}
+
+// executeVerbose implements /verbose [quiet|normal|verbose|0|1|2]. Bare form
+// cycles 0..2 (the App's shared cycleVerbosity persists like ctrl+v); the
+// explicit form sets the level via the App's shared setVerbosity.
+func (h *CommandHandler) executeVerbose(args []string) *CommandResult {
+	if len(args) == 0 {
+		return &CommandResult{CycleVerbosity: true}
+	}
+	var level int
+	switch strings.ToLower(strings.TrimSpace(args[0])) {
+	case "quiet", "0":
+		level = 0
+	case "normal", "1":
+		level = 1
+	case "verbose", "2":
+		level = 2
+	default:
+		return &CommandResult{
+			Output:  fmt.Sprintf("invalid verbosity: %s (expected quiet|normal|verbose|0|1|2)", args[0]),
+			IsError: true,
+		}
+	}
+	lv := level
+	return &CommandResult{
+		SetVerbosity: &lv,
+	}
+}
+
+// executeTTS implements /tts [on|off]. Reports "tts unavailable" when no TTS
+// manager is attached (mirrors ctrl+t's guard). The App performs the toggle
+// through its shared toggleTTS helper.
+func (h *CommandHandler) executeTTS(args []string) *CommandResult {
+	var chat *models.ChatModel
+	if h.getChatModel != nil {
+		chat = h.getChatModel()
+	}
+	if chat == nil || !chat.IsTTSAvailable() {
+		return &CommandResult{
+			Output:  "tts unavailable",
+			IsError: true,
+		}
+	}
+	want := !chat.IsTTSEnabled()
+	if len(args) > 0 {
+		switch strings.ToLower(strings.TrimSpace(args[0])) {
+		case "on", "true", "1", "yes":
+			want = true
+		case "off", "false", "0", "no":
+			want = false
+		default:
+			return &CommandResult{
+				Output:  fmt.Sprintf("invalid argument: %s (expected on|off)", args[0]),
+				IsError: true,
+			}
+		}
+	}
+	if want == chat.IsTTSEnabled() {
+		state := "off"
+		if want {
+			state = "on"
+		}
+		return &CommandResult{Output: fmt.Sprintf("tts: %s", state)}
+	}
+	return &CommandResult{ToggleTTS: true}
 }
 
 // executeDnd toggles or sets do-not-disturb mode for TUI notifications.

@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/colors.dart';
+import '../../widgets/command_menu.dart';
 import 'kanban_models.dart';
 
 class KanbanCardTile extends StatelessWidget {
@@ -96,31 +97,26 @@ class KanbanCardTile extends StatelessWidget {
               if (moveTargets.isNotEmpty)
                 Align(
                   alignment: Alignment.centerRight,
-                  child: PopupMenuButton<String>(
+                  child: MeeptMenuButton<String>(
                     key: ValueKey('kanban-move-${card.id}'),
                     tooltip: 'move',
-                    enabled: true,
-                    icon: Icon(
-                      Icons.open_with,
-                      size: 16,
-                      // TX-1: white38 icon -> textMuted (AX-3 contrast)
-                      color: CyberpunkColors.active.textMuted,
-                    ),
-                    itemBuilder: (context) => [
+                    options: [
                       for (final target in moveTargets)
-                        PopupMenuItem<String>(
+                        MeeptMenuOption<String>(
                           value: target.id,
-                          child: Text(
-                            target.name.toLowerCase(),
-                            style: TextStyle(
-                              color: CyberpunkColors.active.textPrimary
-                                  .withValues(alpha: 0.7),
-                              fontSize: 12,
-                            ),
-                          ),
+                          label: target.name.toLowerCase(),
                         ),
                     ],
                     onSelected: onMove,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.open_with,
+                        size: 16,
+                        // TX-1: white38 icon -> textMuted (AX-3 contrast)
+                        color: CyberpunkColors.active.textMuted,
+                      ),
+                    ),
                   ),
                 ),
             ],

@@ -8,6 +8,7 @@ import '../../providers/plans_surface_providers.dart';
 import '../../providers/providers.dart';
 import '../../models/ws_events.dart' show WsEventTypes;
 import '../../theme/colors.dart';
+import '../../widgets/command_menu.dart';
 import '../../theme/typography.dart';
 import '../../widgets/destructive_confirmation_dialog.dart';
 import '../../widgets/loading.dart';
@@ -218,11 +219,7 @@ class _PlansTopbar extends ConsumerWidget {
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
-          ),
-        ),
+        border: Border(bottom: BorderSide(color: CyberpunkColors.lightGray)),
       ),
       child: Row(
         children: [
@@ -240,44 +237,21 @@ class _PlansTopbar extends ConsumerWidget {
           // ignore: prefer_const_constructors
           _ModeToggleGroup(),
           const SizedBox(width: 12),
-          // State filter dropdown (all states / hide completed / in flight
-          // only / needs gate). PopupMenuButton — same pattern as the
-          // sessions list filters (DropdownButton's intrinsic-width
-          // IndexedStack overflows the tight topbar row).
-          PopupMenuButton<PlansStateFilter>(
+          // State filter (all states / hide completed / in flight only /
+          // needs gate) — V2 command menu pill (2026-12-31).
+          MeeptSelect<PlansStateFilter>(
             key: const ValueKey('plans-state-filter'),
             tooltip: 'state filter',
-            color: CyberpunkColors.darkGray,
-            padding: EdgeInsets.zero,
-            initialValue: filter,
+            label: 'state',
+            value: filter,
+            options: [
+              for (final f in PlansStateFilter.values)
+                MeeptMenuOption<PlansStateFilter>(value: f, label: f.label),
+            ],
             onSelected: (f) {
               ref.read(planStateFilterProvider.notifier).state = f;
               _ensureValidSelection(ref);
             },
-            itemBuilder: (context) => [
-              for (final f in PlansStateFilter.values)
-                PopupMenuItem<PlansStateFilter>(
-                  value: f,
-                  child: Text(
-                    f.label,
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.veryLightGray,
-                    ),
-                  ),
-                ),
-            ],
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 44),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                child: Text(
-                  filter.label,
-                  style: CyberpunkTypography.bodySmall.copyWith(
-                    color: CyberpunkColors.orangePrimary,
-                  ),
-                ),
-              ),
-            ),
           ),
           const SizedBox(width: 12),
           const Expanded(child: _TotalsStrip()),
@@ -354,9 +328,7 @@ class _ModeToggleGroup extends ConsumerWidget {
     return Container(
       key: const ValueKey('plans-mode-group'),
       decoration: BoxDecoration(
-        border: Border.all(
-          color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
-        ),
+        border: Border.all(color: CyberpunkColors.lightGray),
         borderRadius: BorderRadius.circular(6),
       ),
       clipBehavior: Clip.antiAlias,
@@ -386,10 +358,7 @@ class _ModeToggleGroup extends ConsumerWidget {
     );
   }
 
-  Widget _divider() => Container(
-    width: 1,
-    color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
-  );
+  Widget _divider() => Container(width: 1, color: CyberpunkColors.lightGray);
 }
 
 class _TopbarButton extends StatelessWidget {
@@ -538,7 +507,7 @@ class _TotalsStrip extends ConsumerWidget {
             rollup.note,
             style: valueStyle.copyWith(
               color: CyberpunkColors.yellowWarning,
-              fontSize: 10,
+              fontSize: 11,
             ),
           ),
       ],
@@ -648,7 +617,7 @@ class _PlanTable extends ConsumerWidget {
     final rollup = ref.watch(planUsageRollupProvider).value;
     final headerStyle = CyberpunkTypography.label.copyWith(
       color: CyberpunkColors.active.textMuted,
-      fontSize: 9,
+      fontSize: 10,
       letterSpacing: 0.6,
     );
 
@@ -682,17 +651,13 @@ class _PlanTable extends ConsumerWidget {
         5: FixedColumnWidth(96),
       },
       border: TableBorder(
-        horizontalInside: BorderSide(
-          color: CyberpunkColors.lightGray.withValues(alpha: 0.3),
-        ),
+        horizontalInside: BorderSide(color: CyberpunkColors.lightGray),
       ),
       children: [
         TableRow(
           decoration: BoxDecoration(
             border: Border(
-              bottom: BorderSide(
-                color: CyberpunkColors.lightGray.withValues(alpha: 0.6),
-              ),
+              bottom: BorderSide(color: CyberpunkColors.lightGray),
             ),
           ),
           children: [
@@ -759,7 +724,7 @@ class _PlanTable extends ConsumerWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: CyberpunkTypography.bodySmall.copyWith(
                                     color: CyberpunkColors.active.textMuted,
-                                    fontSize: 10,
+                                    fontSize: 11,
                                   ),
                                 ),
                               ),
@@ -851,7 +816,7 @@ class _ProgressCell extends StatelessWidget {
             '$pct%',
             style: CyberpunkTypography.bodySmall.copyWith(
               color: CyberpunkColors.active.textMuted,
-              fontSize: 10,
+              fontSize: 11,
               fontFamily: 'SourceCodePro',
             ),
           ),
@@ -881,11 +846,7 @@ class _ChartPane extends ConsumerWidget {
     return Container(
       key: const ValueKey('plans-chart-pane'),
       decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
-          ),
-        ),
+        border: Border(top: BorderSide(color: CyberpunkColors.lightGray)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -994,7 +955,7 @@ class _AxisHeader extends StatelessWidget {
                   axis.label(axis.startOffset + d),
                   style: CyberpunkTypography.label.copyWith(
                     color: CyberpunkColors.active.textMuted,
-                    fontSize: 9,
+                    fontSize: 10,
                   ),
                 ),
               ),
@@ -1103,7 +1064,7 @@ class _PlanBar extends ConsumerWidget {
                 row.plan.title.toLowerCase(),
                 style: CyberpunkTypography.label.copyWith(
                   color: CyberpunkColors.active.textMuted,
-                  fontSize: 9,
+                  fontSize: 10,
                 ),
               ),
             ),
@@ -1270,9 +1231,7 @@ class _PhaseSubBar extends StatelessWidget {
       margin: const EdgeInsets.only(top: 2),
       width: barW,
       decoration: BoxDecoration(
-        border: Border.all(
-          color: CyberpunkColors.lightGray.withValues(alpha: 0.4),
-        ),
+        border: Border.all(color: CyberpunkColors.lightGray),
         borderRadius: BorderRadius.circular(3),
       ),
       child: ClipRRect(
@@ -1446,7 +1405,7 @@ class _BurnStripRow extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                     style: CyberpunkTypography.label.copyWith(
                       color: CyberpunkColors.active.textMuted,
-                      fontSize: 10,
+                      fontSize: 11,
                     ),
                   ),
                 ),
@@ -1540,7 +1499,7 @@ class _UnattributedRow extends StatelessWidget {
               'unattributed',
               style: CyberpunkTypography.label.copyWith(
                 color: CyberpunkColors.active.textMuted.withValues(alpha: 0.7),
-                fontSize: 10,
+                fontSize: 11,
               ),
             ),
           ),
@@ -1622,11 +1581,7 @@ class _BurnTotalsRow extends StatelessWidget {
       height: 96,
       margin: const EdgeInsets.only(top: 8),
       decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
-          ),
-        ),
+        border: Border(top: BorderSide(color: CyberpunkColors.lightGray)),
       ),
       child: Stack(
         children: [
@@ -1638,7 +1593,7 @@ class _BurnTotalsRow extends StatelessWidget {
               'burn · 30d',
               style: CyberpunkTypography.label.copyWith(
                 color: CyberpunkColors.orangePrimary,
-                fontSize: 10,
+                fontSize: 11,
               ),
             ),
           ),
@@ -1692,7 +1647,7 @@ class _BurnTotalsRow extends StatelessWidget {
               'tok/day · cum \$ ends \$${rollup.totalCostUsd.toStringAsFixed(2)} · peak ${_fmtTok(peak)}/day',
               style: CyberpunkTypography.label.copyWith(
                 color: CyberpunkColors.active.textMuted,
-                fontSize: 9,
+                fontSize: 10,
               ),
             ),
           ),
@@ -1727,11 +1682,7 @@ class _DetailChevronPane extends ConsumerWidget {
       key: const ValueKey('plans-detail-pane'),
       width: 400,
       decoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(
-            color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
-          ),
-        ),
+        border: Border(left: BorderSide(color: CyberpunkColors.lightGray)),
       ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(14),
@@ -1781,7 +1732,7 @@ class _DetailPaneBody extends ConsumerWidget {
           'detail',
           style: CyberpunkTypography.label.copyWith(
             color: CyberpunkColors.active.textMuted,
-            fontSize: 9,
+            fontSize: 10,
             letterSpacing: 0.8,
           ),
         ),
@@ -1894,7 +1845,7 @@ class _DetailPaneBody extends ConsumerWidget {
                 '* session-matched spend (heuristic, not task-verified)',
                 style: CyberpunkTypography.bodySmall.copyWith(
                   color: CyberpunkColors.active.textMuted,
-                  fontSize: 9,
+                  fontSize: 10,
                 ),
               ),
           ] else
@@ -1902,7 +1853,7 @@ class _DetailPaneBody extends ConsumerWidget {
               rollup?.note ?? 'usage data unavailable',
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: CyberpunkColors.yellowWarning,
-                fontSize: 10,
+                fontSize: 11,
               ),
             ),
           _kv('phases', '${row.plan.phases.length}'),
@@ -1977,7 +1928,7 @@ class _DetailLabel extends StatelessWidget {
         text,
         style: CyberpunkTypography.label.copyWith(
           color: CyberpunkColors.active.textMuted,
-          fontSize: 9,
+          fontSize: 10,
           letterSpacing: 0.8,
         ),
       ),
@@ -2029,14 +1980,14 @@ class _ArtifactLine extends StatelessWidget {
               text: produces ? '✓ ' : '▸ ',
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: color,
-                fontSize: 10,
+                fontSize: 11,
               ),
             ),
             TextSpan(
               text: artifact.name.toLowerCase(),
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: color,
-                fontSize: 10,
+                fontSize: 11,
               ),
             ),
             TextSpan(
@@ -2044,7 +1995,7 @@ class _ArtifactLine extends StatelessWidget {
                   ' (${artifact.kind.toLowerCase()}${artifact.required ? ', required' : ''})',
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: CyberpunkColors.active.textMuted,
-                fontSize: 10,
+                fontSize: 11,
                 fontFamily: 'SourceCodePro',
               ),
             ),
@@ -2083,9 +2034,7 @@ class _PhaseAccordionState extends ConsumerState<_PhaseAccordion> {
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        border: Border.all(
-          color: CyberpunkColors.lightGray.withValues(alpha: 0.5),
-        ),
+        border: Border.all(color: CyberpunkColors.lightGray),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Column(
@@ -2107,7 +2056,7 @@ class _PhaseAccordionState extends ConsumerState<_PhaseAccordion> {
                   '${widget.index + 1}',
                   style: CyberpunkTypography.label.copyWith(
                     color: CyberpunkColors.orangePrimary,
-                    fontSize: 10,
+                    fontSize: 11,
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -2123,7 +2072,7 @@ class _PhaseAccordionState extends ConsumerState<_PhaseAccordion> {
                   '${phase.completedSteps}/${phase.totalSteps} steps · $pct%',
                   style: CyberpunkTypography.label.copyWith(
                     color: CyberpunkColors.active.textMuted,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontFamily: 'SourceCodePro',
                   ),
                 ),
@@ -2154,7 +2103,7 @@ class _PhaseAccordionState extends ConsumerState<_PhaseAccordion> {
               'steps done ${phase.completedSteps} / ${phase.totalSteps}',
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: CyberpunkColors.active.textMuted,
-                fontSize: 10,
+                fontSize: 11,
               ),
             ),
           ],
@@ -2183,7 +2132,7 @@ class _StateBadge extends StatelessWidget {
         style: CyberpunkTypography.bodySmall.copyWith(
           color: color,
           fontFamily: 'SourceCodePro',
-          fontSize: 9,
+          fontSize: 10,
         ),
       ),
     );

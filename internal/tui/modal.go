@@ -9,6 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/bhodgens/meept/internal/tui/components"
 	"github.com/bhodgens/meept/internal/tui/types"
 )
@@ -59,17 +61,32 @@ type Modal struct {
 	visible  bool
 	width    int
 	styles   *Styles
+	// maxVisible is the number of item rows the body renders; View sizes
+	// it from the terminal height so the box never overflows a short
+	// screen (C-04). offset is the first item shown (scroll window).
+	maxVisible int
+	offset     int
 }
+
+// Modal chrome rows outside the item list: top border, top padding, title,
+// title bottom margin, separator, gap, footer hint, bottom padding, bottom
+// border. View reserves these so maxVisible rows always fit on screen.
+const (
+	modalChromeRows  = 9
+	modalMinRows     = 3
+	modalDefaultRows = 14
+)
 
 // NewModal creates a new modal.
 func NewModal(title string, styles *Styles) *Modal {
 	return &Modal{
-		title:    title,
-		items:    []ModalItem{},
-		selected: 0,
-		visible:  false,
-		width:    50,
-		styles:   styles,
+		title:      title,
+		items:      []ModalItem{},
+		selected:   0,
+		visible:    false,
+		width:      50,
+		styles:     styles,
+		maxVisible: modalDefaultRows,
 	}
 }
 
@@ -77,12 +94,14 @@ func NewModal(title string, styles *Styles) *Modal {
 func (m *Modal) SetItems(items []ModalItem) {
 	m.items = items
 	m.selected = 0
+	m.offset = 0
 }
 
 // Show makes the modal visible.
 func (m *Modal) Show() {
 	m.visible = true
 	m.selected = 0
+	m.offset = 0
 }
 
 // Hide hides the modal.
@@ -101,8 +120,82 @@ func (m *Modal) View(screenW, screenH int) string {
 		return ""
 	}
 
+	m.maxVisible = m.visibleRows(screenH)
+	m.clampScroll()
 	content := m.renderContent()
 	return lipgloss.Place(screenW, screenH, lipgloss.Center, lipgloss.Center, content)
+}
+
+// visibleRows sizes the item window to the terminal: the box keeps its
+// fixed chrome rows and shows as many item rows as fit below them (capped
+// at the item count), so a 24-row terminal never clips the title or the
+// bottom border.
+func (m *Modal) visibleRows(screenH int) int {
+	rows := modalDefaultRows
+	if screenH > 0 {
+		rows = screenH - modalChromeRows
+	}
+	if rows < modalMinRows {
+		rows = modalMinRows
+	}
+	if n := len(m.items); n > 0 && rows > n {
+		rows = n
+	}
+	if rows < 1 {
+		rows = 1
+	}
+	return rows
+}
+
+// window returns the [start,end) item rows rendered for the current scroll
+// offset (theme_picker.go pattern). One body row is reserved for each
+// "(N more ...)" marker that applies, so the body stays exactly maxVisible
+// rows tall.
+func (m *Modal) window() (start, end int) {
+	total := len(m.items)
+	rows := m.maxVisible
+	if rows <= 0 {
+		rows = modalDefaultRows
+	}
+	start = max(min(m.offset, total), 0)
+	if start > 0 {
+		rows-- // "more above" marker
+	}
+	if total-start > rows {
+		rows-- // "more below" marker
+	}
+	if rows < 1 {
+		rows = 1
+	}
+	end = min(start+rows, total)
+	return start, end
+}
+
+// clampScroll keeps the selected row inside the rendered window.
+func (m *Modal) clampScroll() {
+	total := len(m.items)
+	if total == 0 || m.maxVisible <= 0 {
+		m.offset = 0
+		return
+	}
+	m.selected = max(min(m.selected, total-1), 0)
+	m.offset = max(min(m.offset, total-1), 0)
+	for i := 0; i < total; i++ {
+		if _, end := m.window(); m.selected < end {
+			break
+		}
+		m.offset++
+	}
+	for m.offset > m.selected {
+		m.offset--
+	}
+	for m.offset > 0 {
+		m.offset--
+		if _, end := m.window(); m.selected >= end {
+			m.offset++
+			break
+		}
+	}
 }
 
 func (m *Modal) renderContent() string {
@@ -110,45 +203,128 @@ func (m *Modal) renderContent() string {
 
 	// Modal box style
 	boxStyle := m.styles.ModalBox.Width(m.width)
+	// innerW is the text budget between the box padding columns: the box
+	// is m.width wide including borders (m.width-2 inside) minus 2 cells
+	// of padding on each side.
+	innerW := max(m.width-6, 1)
 
 	// Title
-	titleStyle := m.styles.ModalTitle.Width(m.width - 4)
-	b.WriteString(titleStyle.Render(m.title))
+	b.WriteString(m.styles.ModalTitle.Width(innerW).Render(m.title))
 	b.WriteString("\n")
 
-	// Separator
-	b.WriteString(m.styles.Muted.Render(strings.Repeat("─", max(m.width-4, 1))))
+	// Separator (border role — one look across modals)
+	b.WriteString(m.styles.ModalRule.Render(strings.Repeat("─", innerW)))
 	b.WriteString("\n")
 
-	// Items
-	for i, item := range m.items {
-		style := m.styles.ModalItem
-		if i == m.selected {
-			style = m.styles.ModalItemSelected
+	// Items (windowed to the terminal height)
+	fill := m.styles.ModalRow
+	if len(m.items) == 0 {
+		empty := "no matching commands"
+		line := m.styles.ModalEmpty.Render(empty)
+		if pad := innerW - 2 - ansi.StringWidth(empty); pad > 0 {
+			line += fill.Render(strings.Repeat(" ", pad))
 		}
-		if item.Disabled {
-			style = m.styles.Muted
-		}
-
-		line := fmt.Sprintf("[%s]  %s", item.Key, item.Label)
-		if item.Description != "" {
-			descStyle := m.styles.Muted
-			if i == m.selected {
-				descStyle = descStyle.Background(Current().Border)
-			}
-			line += descStyle.Render(" - " + item.Description)
-		}
-
-		b.WriteString(style.Render(line))
+		b.WriteString(line)
 		b.WriteString("\n")
+	} else {
+		start, end := m.window()
+		if start > 0 {
+			marker := fmt.Sprintf("(%d more above)", start)
+			line := m.styles.ModalScroll.Render(marker)
+			if pad := innerW - 2 - ansi.StringWidth(marker); pad > 0 {
+				line += fill.Render(strings.Repeat(" ", pad))
+			}
+			b.WriteString(line)
+			b.WriteString("\n")
+		}
+		for i := start; i < end; i++ {
+			b.WriteString(m.renderRow(m.items[i], i == m.selected, innerW))
+			b.WriteString("\n")
+		}
+		if end < len(m.items) {
+			marker := fmt.Sprintf("(%d more below)", len(m.items)-end)
+			line := m.styles.ModalScroll.Render(marker)
+			if pad := innerW - 2 - ansi.StringWidth(marker); pad > 0 {
+				line += fill.Render(strings.Repeat(" ", pad))
+			}
+			b.WriteString(line)
+			b.WriteString("\n")
+		}
 	}
 
-	// Footer hint
+	// Footer hint: key/value badge pairs, like the session picker.
 	b.WriteString("\n")
-	hintStyle := m.styles.Muted.Align(lipgloss.Center).Width(m.width - 4)
-	b.WriteString(hintStyle.Render("press key or esc to cancel"))
+	b.WriteString(m.renderHint(innerW))
 
 	return boxStyle.Render(b.String())
+}
+
+// renderRow renders one item row: the [key] badge, the label and the
+// optional description, each styled by role. The row is composed by hand
+// (fill + 2-cell indent + segments + fill pad) so the selected row paints
+// ONE continuous surfaceAlt background across label, badge and description
+// (C-07), and a disabled row keeps the same indent as an enabled one (C-10).
+func (m *Modal) renderRow(item ModalItem, selected bool, innerW int) string {
+	fill := m.styles.ModalRow
+	keyStyle := m.styles.ModalKey
+	labelStyle := m.styles.ModalRow
+	descStyle := m.styles.ModalDesc
+	if selected {
+		keyStyle = m.styles.ModalKeySelected
+		labelStyle = m.styles.ModalRowSelected
+		descStyle = m.styles.ModalDescSelected
+	}
+	if item.Disabled {
+		keyStyle = m.styles.ModalKeyDisabled
+		labelStyle = m.styles.ModalRowDisabled
+		descStyle = m.styles.ModalDescDisabled
+	}
+
+	const indent = 2
+	budget := max(innerW-indent, 1)
+	keyStr := ansi.Truncate("["+item.Key+"]", budget, "…")
+	remain := budget - ansi.StringWidth(keyStr)
+	line := fill.Render(strings.Repeat(" ", indent)) + keyStyle.Render(keyStr)
+	if remain >= 2 {
+		line += fill.Render("  ")
+		remain -= 2
+	}
+	labelStr := ansi.Truncate(item.Label, remain, "…")
+	remain -= ansi.StringWidth(labelStr)
+	line += labelStyle.Render(labelStr)
+	if remain > 1 && item.Description != "" {
+		descStr := ansi.Truncate(" - "+item.Description, remain, "…")
+		remain -= ansi.StringWidth(descStr)
+		line += descStyle.Render(descStr)
+	}
+	if remain > 0 {
+		line += fill.Render(strings.Repeat(" ", remain))
+	}
+	return line
+}
+
+// renderHint renders the footer as HelpKey/HelpValue badge pairs, centered
+// on the modal fill. Centering is computed from the visible width because
+// lipgloss Width() wraps styled (ANSI-bearing) strings by byte-derived
+// width; the fill is applied per segment instead.
+func (m *Modal) renderHint(innerW int) string {
+	fill := m.styles.ModalRow
+	keyStyle := m.styles.HelpKey.Background(ColorSurfaceAlt)
+	valueStyle := m.styles.HelpValue.Background(ColorSurfaceAlt)
+	pairs := []struct{ key, value string }{
+		{"[enter]", " select"},
+		{"[j/k]", " move"},
+		{"[esc]", " cancel"},
+	}
+	parts := make([]string, 0, len(pairs))
+	for _, p := range pairs {
+		parts = append(parts, keyStyle.Render(p.key)+valueStyle.Render(p.value))
+	}
+	hint := ansi.Truncate(strings.Join(parts, "  "), innerW, "…")
+	visible := ansi.StringWidth(hint)
+	left := max(innerW-visible, 0) / 2
+	right := max(innerW-visible-left, 0)
+	return fill.Render(strings.Repeat(" ", left)) + hint + fill.Render(strings.Repeat(" ", right))
 }
 
 // HandleKey processes a key press and returns the selected item key or empty string.
@@ -181,10 +357,12 @@ func (m *Modal) HandleKey(key string) string {
 	case "up", "k":
 		if m.selected > 0 {
 			m.selected--
+			m.clampScroll()
 		}
 	case KeyDown, "j":
 		if m.selected < len(m.items)-1 {
 			m.selected++
+			m.clampScroll()
 		}
 	case KeyEnter:
 		if m.selected >= 0 && m.selected < len(m.items) && !m.items[m.selected].Disabled {
@@ -200,19 +378,23 @@ func (m *Modal) HandleKey(key string) string {
 }
 
 // CommandPaletteModal creates a command palette modal with standard items.
+// Rows are ordered in rail order (C-16) and every configured key is distinct
+// (TestPaletteKeysUnique guards the collision that used to shadow 'c').
+// ctrl+x s opens the sessions home; ctrl+x c opens the collections lane.
 func CommandPaletteModal(styles *Styles, config *ClientConfig) *Modal {
 	m := NewModal("command palette", styles)
 	keys := config.Keybindings.CommandPalette
 
 	m.SetItems([]ModalItem{
-		{Key: keys.ViewChat, Label: "chat", Description: "switch to chat view"},
+		{Key: keys.ViewChat, Label: "sessions", Description: "switch to the sessions home"},
+		{Key: keys.ViewCollections, Label: "collections", Description: "session collections lane"},
+		{Key: keys.ViewPlans, Label: "plans", Description: "switch to plans view"},
 		{Key: keys.ViewTasks, Label: CmdTasks, Description: "switch to tasks view"},
+		{Key: keys.ViewAgents, Label: "agents", Description: "switch to employees view"},
+		{Key: keys.ViewOverwatch, Label: "overwatch", Description: "project mission board"},
 		{Key: keys.ViewQueue, Label: "queue", Description: "switch to queue view"},
 		{Key: keys.ViewMemory, Label: "memory", Description: "switch to memory view"},
 		{Key: keys.ViewSearch, Label: "search", Description: "search sessions and tasks"},
-		{Key: keys.ViewPlans, Label: "plans", Description: "switch to plans view"},
-		{Key: keys.ViewAgents, Label: "agents", Description: "switch to employees view"},
-		{Key: keys.ViewOverwatch, Label: "overwatch", Description: "project mission board"},
 		{Key: keys.ViewActivity, Label: "activity view", Description: "agent activity, findings + drift"},
 		{Key: keys.ViewKanban, Label: "kanban board", Description: "work-item board: move/takeover/assign cards"},
 		{Key: keys.Projects, Label: "projects", Description: "manage projects"},

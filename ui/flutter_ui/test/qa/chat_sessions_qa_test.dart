@@ -395,17 +395,33 @@ void main() {
     );
 
     testWidgets(
-      'scrollbar is visible, interactive, has a track, and uses palette-role '
-      'thumb/track colours',
+      'scrollbar is hover-gated, interactive, gains a track on hover, and '
+      'uses palette-role thumb/track colours',
       (tester) async {
         await _pumpChat(tester);
 
         final scrollbar = tester.widget<Scrollbar>(
           find.byType(Scrollbar).first,
         );
-        expect(scrollbar.thumbVisibility, isTrue);
-        expect(scrollbar.trackVisibility, isTrue);
+        // Hover-gated since 2026-12-31 (owner request): no persistent bar.
+        expect(
+          scrollbar.thumbVisibility,
+          isFalse,
+          reason: 'the transcript scrollbar is hidden until hovered',
+        );
+        expect(scrollbar.trackVisibility, isFalse);
         expect(scrollbar.interactive, isTrue);
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(
+          tester.getCenter(find.byKey(const ValueKey('conversation-column'))),
+        );
+        await tester.pumpAndSettle();
+        final hovered = tester.widget<Scrollbar>(find.byType(Scrollbar).first);
+        expect(hovered.thumbVisibility, isTrue);
+        expect(hovered.trackVisibility, isTrue);
 
         final theme = tester.widget<ScrollbarTheme>(
           find

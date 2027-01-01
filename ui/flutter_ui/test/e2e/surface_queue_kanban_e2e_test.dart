@@ -49,6 +49,7 @@ import 'package:meept_ui/providers/providers.dart'
         websocketProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 
 import '../mocks/fake_tts_notifier.dart';
 import 'stub_daemon.dart' show useRealHttp;
@@ -1959,7 +1960,7 @@ void main() {
     /// One row of the OPEN move menu. The strip's column pills carry the same
     /// column words, so a target is addressed inside the menu.
     Finder menuWord(String word) => find.descendant(
-      of: find.byType(PopupMenuItem<String>),
+      of: find.byType(MeeptMenuRow<String>),
       matching: find.text(word),
     );
 

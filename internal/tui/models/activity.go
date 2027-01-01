@@ -448,16 +448,30 @@ func (m *ActivityModel) Update(msg tea.Msg) tea.Cmd {
 			}
 			return m.fetch()
 
-		case KeyTab:
-			// Cycle sort mode: chrono -> task -> plan -> chrono. The
+		case "]", "[":
+			// Cycle sort mode: chrono -> task -> plan -> chrono. `]` moves
+			// forward, `[` moves back (Tab is the shell's pane cycle). The
 			// daemon sorts; each cycle issues a fresh activity.query.
+			back := msg.String() == "["
 			switch m.sortMode {
 			case SortChrono:
-				m.SetSortMode(SortTask)
+				if back {
+					m.SetSortMode(SortPlan)
+				} else {
+					m.SetSortMode(SortTask)
+				}
 			case SortTask:
-				m.SetSortMode(SortPlan)
+				if back {
+					m.SetSortMode(SortChrono)
+				} else {
+					m.SetSortMode(SortPlan)
+				}
 			default:
-				m.SetSortMode(SortChrono)
+				if back {
+					m.SetSortMode(SortTask)
+				} else {
+					m.SetSortMode(SortChrono)
+				}
 			}
 			return m.fetch()
 
@@ -481,11 +495,8 @@ func (m *ActivityModel) Update(msg tea.Msg) tea.Cmd {
 			return nil
 
 		case KeyEsc:
-			if m.panelOpen {
-				m.panelOpen = false
-				return nil
-			}
-			return nil
+			cmd, _ := m.HandleEscape()
+			return cmd
 
 		case "up", "down", "j", "k":
 			var cmd tea.Cmd
@@ -498,6 +509,16 @@ func (m *ActivityModel) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	m.table, cmd = m.table.Update(msg)
 	return cmd
+}
+
+// HandleEscape runs the activity view's Esc cascade: close the findings +
+// drift panel when open. Reports whether anything was closed.
+func (m *ActivityModel) HandleEscape() (tea.Cmd, bool) {
+	if m.panelOpen {
+		m.panelOpen = false
+		return nil, true
+	}
+	return nil, false
 }
 
 // refreshRows rebuilds the table rows from the caches. In tail mode the
@@ -641,9 +662,9 @@ func (m *ActivityModel) View() string {
 		Foreground(paletteColor("textMuted")).
 		Width(m.width).
 		MaxWidth(m.width)
-	hint := "r: refresh | tab: sort mode | t: live tail | p: findings panel | j/k: navigate"
+	hint := "r: refresh | [ ]: sort mode | t: live tail | p: findings panel | j/k: navigate"
 	if m.tailOn {
-		hint = "r: refresh | tab: sort mode | t: stop tail | p: findings panel | j/k: navigate"
+		hint = "r: refresh | [ ]: sort mode | t: stop tail | p: findings panel | j/k: navigate"
 	}
 	b.WriteString(hintStyle.Render(hint))
 

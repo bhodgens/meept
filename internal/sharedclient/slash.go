@@ -122,6 +122,14 @@ var builtinCommands = map[string]struct{}{
 	// C3): /theme opens the picker, /theme <name> applies and persists.
 	// Routed to executeTheme in internal/tui/command_handler_theme.go.
 	"theme": {},
+
+	// Input-state commands mirroring the TUI key bindings (audit
+	// 2026-12-31-tui-ux-B, B-05): /steer (ctrl+s), /verbose (ctrl+v),
+	// /tts (ctrl+t). Routed in internal/tui/command_handler.go
+	// executeBuiltin; the App executes the shared toggle helpers.
+	"steer":   {},
+	"verbose": {},
+	"tts":     {},
 }
 
 // CommandTasks is the "tasks" command name, exported for compatibility with tui/constants.go.

@@ -36,6 +36,12 @@ func createTestApp() *App {
 	}
 	// Initialize sub-models
 	app.chat = models.NewChatModelWithConfig(rpc, styles.UserMessage, styles.AssistantMessage, styles.SystemMessage, "once", models.InputBehaviorConfig{EnterBehavior: "shift_sends"}, models.ChatConfig{LivenessTimeout: 120 * time.Second})
+	// Mirror NewApp: verbosity comes from the client config (default
+	// "normal" = 1) and is pushed into the chat model's state gutter. A
+	// zero-value App would otherwise show "verbosity: quiet" in the chip
+	// and "v:1" in the gutter at the same time.
+	app.verbosity = parseVerbosity(clientConfig.Chat.Verbosity)
+	app.chat.SetVerbosity(int(app.verbosity))
 	app.sessions = models.NewSessionsModel(rpc)
 	app.tasks = models.NewTasksModel(rpc)
 	app.queue = models.NewQueueModel(rpc)
@@ -92,7 +98,7 @@ func TestApp_ViewSwitching_Modal(t *testing.T) {
 		key          string
 		expectedView ViewType
 	}{
-		{"switch to chat", "c", ViewChat},
+		{"switch to sessions", "s", ViewChat},
 		{"switch to plans", "l", ViewPlans},
 		{"switch to tasks", "t", ViewTasks},
 		{"switch to queue", "q", ViewQueue},
@@ -210,9 +216,9 @@ func TestApp_RenderStatusBar(t *testing.T) {
 
 	statusBar := app.renderStatusBar()
 
-	// Check that help hints are present (^X menu format)
-	if !strings.Contains(statusBar, "^X") {
-		t.Error("expected ^X hint in status bar")
+	// Check that help hints are present (unified ctrl+x menu format)
+	if !strings.Contains(statusBar, "ctrl+x") {
+		t.Error("expected ctrl+x hint in status bar")
 	}
 	if !strings.Contains(statusBar, "menu") {
 		t.Error("expected menu hint in status bar")
@@ -330,17 +336,38 @@ func TestApp_EscapeClearsInput(t *testing.T) {
 	}
 }
 
+// TestApp_EscapeFromOtherView pins the Esc context-only rule: Esc in the
+// tasks view with nothing open stays on tasks (it no longer reverts to chat +
+// input), and with the task detail open it closes only the detail.
 func TestApp_EscapeFromOtherView(t *testing.T) {
 	app := createTestApp()
 	app.currentView = ViewTasks
+	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
 
-	// Send escape
-	msg := tea.KeyPressMsg{Code: tea.KeyEscape}
-	newModel, _ := app.Update(msg)
+	// Nothing open: Esc is a no-op on the section.
+	newModel, _ := app.Update(esc)
 	newApp := newModel.(*App)
+	if newApp.currentView != ViewTasks {
+		t.Fatalf("escape with nothing open switched view to %v, want ViewTasks", newApp.currentView)
+	}
 
-	if newApp.currentView != ViewChat {
-		t.Error("expected escape from tasks to switch to chat")
+	// Detail open: Esc closes only the detail; the selection stays.
+	newApp.tasks.OpenTaskDetailByID("task-1")
+	newApp.Update(esc)
+	if newApp.currentView != ViewTasks {
+		t.Fatalf("escape with detail open switched view to %v, want ViewTasks", newApp.currentView)
+	}
+	if got := newApp.tasks.PanelSummary().SelectedID; got != "task-1" {
+		t.Fatalf("escape with detail open cleared the selection (SelectedID=%q), want it kept until the next esc", got)
+	}
+
+	// Second Esc clears the selection and still stays on tasks.
+	newApp.Update(esc)
+	if newApp.currentView != ViewTasks {
+		t.Fatalf("escape clearing selection switched view to %v, want ViewTasks", newApp.currentView)
+	}
+	if got := newApp.tasks.PanelSummary().SelectedID; got != "" {
+		t.Fatalf("second escape left SelectedID=%q, want cleared", got)
 	}
 }
 
@@ -919,7 +946,7 @@ func TestShellRegionComposition(t *testing.T) {
 			// and the tab header sits directly after it, flush against the
 			// right edge (C4: the panel draws a '│' rule at its left edge).
 			if tc.panel > 0 {
-				idx := strings.Index(lines[row], "plan  tools  changes")
+				idx := strings.Index(lines[row], "session  tools  changes")
 				if idx < 0 {
 					t.Fatalf("panel header missing at %d cols: %q", tc.width, lines[row])
 				}
@@ -931,7 +958,7 @@ func TestShellRegionComposition(t *testing.T) {
 				if start != want {
 					t.Errorf("panel starts at cell %d, want %d (width %d - panel %d)", start, want, tc.width, tc.panel)
 				}
-			} else if strings.Contains(lines[row], "plan  tools  changes") {
+			} else if strings.Contains(lines[row], "session  tools  changes") {
 				t.Errorf("panel rendered under %d cols: %q", tc.width, lines[row])
 			}
 

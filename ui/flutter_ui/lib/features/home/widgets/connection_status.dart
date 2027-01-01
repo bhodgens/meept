@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/providers.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/typography.dart';
+import '../../../widgets/command_menu.dart';
 
 /// Dialog showing connection details (host, port, cert, uptime, version).
 class ConnectionDetailsDialog extends ConsumerWidget {
@@ -177,33 +178,19 @@ class ConnectionStatusButton extends ConsumerWidget {
     final details = ref.watch(connectionDetailsProvider);
     final summary = details?.summary;
 
-    final items = <PopupMenuEntry<String>>[
-      if (summary != null)
-        PopupMenuItem<String>(
-          enabled: false,
-          child: Text(
-            summary,
-            style: CyberpunkTypography.bodySmall.copyWith(
-              color: CyberpunkColors.active.textMuted,
-            ),
-          ),
-        ),
-      if (summary != null) const PopupMenuDivider(),
+    final options = <MeeptMenuOption<String>>[
       if (connected)
-        const PopupMenuItem<String>(value: 'details', child: Text('details')),
+        const MeeptMenuOption<String>(value: 'details', label: 'details'),
       if (connected)
-        const PopupMenuItem<String>(
-          value: 'disconnect',
-          child: Text('disconnect'),
-        ),
+        const MeeptMenuOption<String>(value: 'disconnect', label: 'disconnect'),
       if (!connected)
-        const PopupMenuItem<String>(
-          value: 'reconnect',
-          child: Text('reconnect'),
-        ),
+        const MeeptMenuOption<String>(value: 'reconnect', label: 'reconnect'),
     ];
 
-    return PopupMenuButton<String>(
+    return MeeptMenuButton<String>(
+      tooltip: 'connection',
+      header: summary,
+      options: options,
       onSelected: (value) {
         if (value == 'details') {
           final details = ref.read(connectionDetailsProvider);
@@ -217,7 +204,6 @@ class ConnectionStatusButton extends ConsumerWidget {
           ref.read(websocketProvider).connect();
         }
       },
-      itemBuilder: (context) => items,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

@@ -25,6 +25,7 @@ import 'package:meept_ui/features/plans/plans_tab.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/theme/colors.dart';
 
 import '../../mocks/mock_websocket_service.dart';
 import '../../support/hermetic_sdk_client.dart';
@@ -479,5 +480,35 @@ void main() {
         reason: 'no unattributed data exists; the row must not be faked',
       );
     });
+
+    testWidgets(
+      'structural lines use the theme border at full strength, not a faded grey',
+      (tester) async {
+        final client = _SurfaceSdkClient();
+        await _pump(tester, client: client);
+
+        // 2026-12-31: the plans surface drew its rules as
+        // `lightGray.withValues(alpha: 0.5)` while sessions and tasks use the
+        // palette's `border` role at full strength. Because the alpha is
+        // composited over each theme's own surface, the same 0.5 read as a
+        // different (lighter) grey on every theme - the owner's report. The
+        // rule is now the role itself, so all three surfaces agree.
+        BoxDecoration decoOf(String key) =>
+            tester.widget<Container>(find.byKey(ValueKey(key))).decoration!
+                as BoxDecoration;
+
+        final topbarRule = (decoOf('plans-topbar').border! as Border).bottom;
+        expect(
+          topbarRule.color,
+          CyberpunkColors.active.border,
+          reason: 'plans lines must use the same role as sessions and tasks',
+        );
+        expect(
+          topbarRule.color.a,
+          1.0,
+          reason: 'a faded alpha is what made the old rule look too light',
+        );
+      },
+    );
   });
 }

@@ -30,6 +30,7 @@ import 'package:meept_ui/features/kanban/kanban_tab.dart';
 import 'package:meept_ui/models/api_models.dart' show Project;
 import 'package:meept_ui/providers/providers.dart'
     show activeProjectProvider, projectsListProvider;
+import 'package:meept_ui/widgets/command_menu.dart';
 
 import 'fake_kanban_service.dart';
 
@@ -139,7 +140,7 @@ Future<void> _setAppWide(WidgetTester tester, String? id) async {
 /// One row of the OPEN move menu. The filter strip's column pills carry the
 /// same column words, so a move target must be addressed inside the menu.
 Finder _menuWord(String word) => find.descendant(
-  of: find.byType(PopupMenuItem<String>),
+  of: find.byType(MeeptMenuRow<String>),
   matching: find.text(word),
 );
 

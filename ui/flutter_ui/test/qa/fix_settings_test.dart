@@ -23,6 +23,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/tool_exit_guard.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/storage_service.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../support/hermetic_sdk_client.dart';
 
@@ -419,12 +420,12 @@ void main() {
             }
             final dropdownFinder = find.descendant(
               of: rowFinder,
-              matching: find.byType(DropdownButton<String>),
+              matching: find.byType(MeeptSelect<String>),
             );
             if (dropdownFinder.evaluate().isNotEmpty) {
               expect(
-                tester.widget<DropdownButton<String>>(dropdownFinder).onChanged,
-                isNull,
+                tester.widget<MeeptSelect<String>>(dropdownFinder).enabled,
+                isFalse,
                 reason: '${row.key} dropdown must be disabled',
               );
             }
@@ -513,9 +514,9 @@ void main() {
 
       final select = find.descendant(
         of: _row('rendering.background_image_file'),
-        matching: find.byType(DropdownButton<String>),
+        matching: find.byType(MeeptSelect<String>),
       );
-      expect(tester.widget<DropdownButton<String>>(select).value, 'sunset.png');
+      expect(tester.widget<MeeptSelect<String>>(select).value, 'sunset.png');
       await _tapVisible(tester, select);
       await tester.tap(find.text('gui-bg (built in)').last);
       await tester.pumpAndSettle();
@@ -528,7 +529,7 @@ void main() {
       );
       expect(find.text('1 unsaved change'), findsOneWidget);
       expect(
-        tester.widget<DropdownButton<String>>(select).value,
+        tester.widget<MeeptSelect<String>>(select).value,
         'gui-bg (built in)',
       );
 
@@ -540,7 +541,7 @@ void main() {
       expect(find.byKey(const ValueKey('settings-error-banner')), findsNothing);
       expect(find.text('1 unsaved change'), findsNothing);
       expect(
-        tester.widget<DropdownButton<String>>(select).value,
+        tester.widget<MeeptSelect<String>>(select).value,
         'gui-bg (built in)',
       );
     });
@@ -775,9 +776,9 @@ void main() {
       final voiceRow = _row('tts.voice');
       final voice = find.descendant(
         of: voiceRow,
-        matching: find.byType(DropdownButton<String>),
+        matching: find.byType(MeeptSelect<String>),
       );
-      expect(tester.widget<DropdownButton<String>>(voice).value, 'default');
+      expect(tester.widget<MeeptSelect<String>>(voice).value, 'default');
       expect(
         find.descendant(
           of: voiceRow,
@@ -796,7 +797,7 @@ void main() {
       expect(client.patches.last, {
         'tts': {'voice': 'amy'},
       });
-      expect(tester.widget<DropdownButton<String>>(voice).value, 'amy');
+      expect(tester.widget<MeeptSelect<String>>(voice).value, 'amy');
       expect(
         find.textContaining("stored value 'default' is not a supported option"),
         findsNothing,
@@ -820,14 +821,14 @@ void main() {
       );
       expect(
         tester
-            .widget<DropdownButton<String>>(
+            .widget<MeeptSelect<String>>(
               find.descendant(
                 of: escapeRow,
-                matching: find.byType(DropdownButton<String>),
+                matching: find.byType(MeeptSelect<String>),
               ),
             )
-            .onChanged,
-        isNull,
+            .enabled,
+        isFalse,
       );
       expect(client.patches, isEmpty);
     });

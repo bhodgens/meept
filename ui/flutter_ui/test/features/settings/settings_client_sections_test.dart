@@ -29,6 +29,7 @@ import 'package:meept_ui/theme/app_palette.dart';
 import 'package:meept_ui/theme/palette_provider.dart';
 import 'package:meept_ui/theme/tokens_data.dart';
 import 'package:meept_ui/theme/user_tokens.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 import '../../support/hermetic_sdk_client.dart';
 
 /// Stub client copied from test/features/settings/client_prefs_editor_test.dart:
@@ -159,9 +160,8 @@ Finder _rowFor(String label) {
   return row;
 }
 
-Finder _dropdownWithValue(String value) => find.byWidgetPredicate(
-  (w) => w is DropdownButton<String> && w.value == value,
-);
+Finder _dropdownWithValue(String value) =>
+    find.byWidgetPredicate((w) => w is MeeptSelect<String> && w.value == value);
 
 void main() {
   // Every test starts from the built-in mirror; user-theme tests opt in via
@@ -371,13 +371,13 @@ void main() {
 
     final paletteDropdown = find.descendant(
       of: _rowFor('palette'),
-      matching: find.byType(DropdownButton<String>),
+      matching: find.byType(MeeptSelect<String>),
     );
     expect(paletteDropdown, findsOneWidget);
-    final dropdown = tester.widget<DropdownButton<String>>(paletteDropdown);
+    final dropdown = tester.widget<MeeptSelect<String>>(paletteDropdown);
     expect(dropdown.value, 'meept', reason: 'stored variant drives the row');
     expect(
-      dropdown.items!.map((item) => item.value).toList(),
+      dropdown.options.map((o) => o.value).toList(),
       paletteVariantNames,
       reason: 'palette options are the merged registry, in tokens-file order',
     );
@@ -397,6 +397,10 @@ void main() {
     expect(find.text('paper'), findsNothing);
 
     // The last variant (sociopath) is selectable and PATCHes the pref.
+    // 2026-12-31 (V2 command menu): the 12-row palette menu scrolls inside its
+    // 380px cap, so scroll the last row into view before tapping it.
+    await tester.ensureVisible(find.text('sociopath').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('sociopath').last);
     await tester.pumpAndSettle();
     expect(client.patches, hasLength(1));
@@ -447,13 +451,10 @@ void main() {
 
     final paletteDropdown = find.descendant(
       of: _rowFor('palette'),
-      matching: find.byType(DropdownButton<String>),
+      matching: find.byType(MeeptSelect<String>),
     );
-    final dropdown = tester.widget<DropdownButton<String>>(paletteDropdown);
-    expect(
-      dropdown.items!.map((item) => item.value).toList(),
-      paletteVariantNames,
-    );
+    final dropdown = tester.widget<MeeptSelect<String>>(paletteDropdown);
+    expect(dropdown.options.map((o) => o.value).toList(), paletteVariantNames);
 
     await tester.tap(paletteDropdown);
     await tester.pumpAndSettle();
@@ -464,6 +465,8 @@ void main() {
         reason: 'open dropdown missing "$name" (user variant must merge)',
       );
     }
+    await tester.ensureVisible(find.text('paper-lantern').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('paper-lantern').last);
     await tester.pumpAndSettle();
     expect(client.patches, hasLength(1));

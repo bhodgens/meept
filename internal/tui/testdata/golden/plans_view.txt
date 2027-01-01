@@ -18,4 +18,4 @@ plans   all   active   pending   completed   (1/1)
 │                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────╯
 r: refresh | /: filter | a: approve | v: revise | c: confirm | d: reject | enter: details | ?: help
- ● idle · turn 0 │ ^X menu  ^S sessions… │ /test/project │ verbosity: quiet
+ ● idle · turn 0 │ ctrl+x menu… │ /test/project │ verbosity: normal

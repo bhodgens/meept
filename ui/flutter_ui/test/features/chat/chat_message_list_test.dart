@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -431,8 +432,28 @@ void main() {
         expect(list.reverse, isTrue);
         expect(list.controller!.offset, 0.0, reason: 'bottom is offset 0');
         final scrollbar = tester.widget<Scrollbar>(find.byType(Scrollbar));
-        expect(scrollbar.thumbVisibility, isTrue);
+        // Hover-gated since 2026-12-31: the thumb stays hidden until the
+        // pointer is over the transcript (RawScrollbar still fades it in
+        // during an actual scroll).
+        expect(
+          scrollbar.thumbVisibility,
+          isFalse,
+          reason: 'the transcript scrollbar stays hidden until hovered',
+        );
         expect(scrollbar.interactive, isTrue);
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(
+          tester.getCenter(find.byKey(const ValueKey('conversation-column'))),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<Scrollbar>(find.byType(Scrollbar)).thumbVisibility,
+          isTrue,
+          reason: 'hovering the transcript reveals the scrollbar',
+        );
 
         await tester.drag(find.byType(ListView), const Offset(0, 800));
         await tester.pumpAndSettle();
@@ -504,10 +525,25 @@ void main() {
         expect(scrollbarRect.width, greaterThan(8.0));
 
         final scrollbar = tester.widget<Scrollbar>(find.byType(Scrollbar));
-        expect(scrollbar.thumbVisibility, isTrue);
-        expect(scrollbar.trackVisibility, isTrue);
+        expect(
+          scrollbar.thumbVisibility,
+          isFalse,
+          reason: 'hidden until the pointer enters the transcript',
+        );
+        expect(scrollbar.trackVisibility, isFalse);
         expect(scrollbar.interactive, isTrue);
         expect(scrollbar.thickness, 8.0);
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(
+          tester.getCenter(find.byKey(const ValueKey('conversation-column'))),
+        );
+        await tester.pumpAndSettle();
+        final hovered = tester.widget<Scrollbar>(find.byType(Scrollbar));
+        expect(hovered.thumbVisibility, isTrue);
+        expect(hovered.trackVisibility, isTrue);
 
         // Scroll geometry still works: starts at the bottom (offset 0 on the
         // reversed list), can scroll back, and has a live attached position.
