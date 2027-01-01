@@ -452,7 +452,7 @@ List<Map<String, dynamic>>? _toolCallsToJson(List<ToolCallRecord>? rows) =>
     rows?.map((c) => c.toJson()).toList(growable: false);
 
 @freezed
-class ChatMessage with _$ChatMessage {
+abstract class ChatMessage with _$ChatMessage {
   const ChatMessage._();
 
   /// Role for a client-side transcript notice — a control event (e.g. a
@@ -492,7 +492,7 @@ class ChatMessage with _$ChatMessage {
   }) = _ChatMessage;
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) =>
-      _$$ChatMessageImplFromJson(json);
+      _$ChatMessageFromJson(json);
 
   /// Dedupe identity key (C1): the (turn_id, task_id) pair this message
   /// carries, or null when it carries no turn identity at all (older
@@ -510,9 +510,8 @@ class ChatMessage with _$ChatMessage {
     if (ts is String) {
       isoTimestamp = ts;
     } else if (ts is num) {
-      isoTimestamp = DateTime.fromMillisecondsSinceEpoch(
-        ts.toInt(),
-      ).toIso8601String();
+      isoTimestamp = DateTime.fromMillisecondsSinceEpoch(ts.toInt())
+          .toIso8601String();
     } else {
       isoTimestamp = DateTime.now().toIso8601String();
     }
@@ -677,7 +676,7 @@ Map<String, dynamic>? _serializeDesignation(SessionDesignation? v) {
 }
 
 @freezed
-class DetectionContext with _$DetectionContext {
+abstract class DetectionContext with _$DetectionContext {
   const factory DetectionContext({
     @JsonKey(name: 'cwd') String? cwd,
     @JsonKey(name: 'detected_project_id') String? detectedProjectId,
@@ -685,11 +684,11 @@ class DetectionContext with _$DetectionContext {
   }) = _DetectionContext;
 
   factory DetectionContext.fromJson(Map<String, dynamic> json) =>
-      _$$DetectionContextImplFromJson(json);
+      _$DetectionContextFromJson(json);
 }
 
 @freezed
-class Session with _$Session {
+abstract class Session with _$Session {
   const Session._();
 
   const factory Session({
@@ -753,7 +752,7 @@ class Session with _$Session {
   }) = _Session;
 
   factory Session.fromJson(Map<String, dynamic> json) =>
-      _$$SessionImplFromJson(_normaliseSessionJson(json));
+      _$SessionFromJson(_normaliseSessionJson(json));
 
   /// Normalise backend JSON before freezed parsing.
   ///
@@ -797,7 +796,7 @@ class Session with _$Session {
 // ===== Task Models =====
 
 @freezed
-class Task with _$Task {
+abstract class Task with _$Task {
   const Task._();
 
   const factory Task({
@@ -839,7 +838,7 @@ class Task with _$Task {
   }) = _Task;
 
   factory Task.fromJson(Map<String, dynamic> json) =>
-      _$$TaskImplFromJson(_normaliseTaskJson(json));
+      _$TaskFromJson(_normaliseTaskJson(json));
 
   /// True when this task belongs to the session identified by [sessionId] or
   /// [conversationId].
@@ -902,7 +901,7 @@ class Task with _$Task {
 }
 
 @freezed
-class TaskStep with _$TaskStep {
+abstract class TaskStep with _$TaskStep {
   const factory TaskStep({
     required String id,
     @JsonKey(name: 'task_id') required String taskId,
@@ -913,7 +912,7 @@ class TaskStep with _$TaskStep {
   }) = _TaskStep;
 
   factory TaskStep.fromJson(Map<String, dynamic> json) =>
-      _$$TaskStepImplFromJson(json);
+      _$TaskStepFromJson(json);
 }
 
 // ===== Agent Models =====
@@ -922,7 +921,7 @@ class TaskStep with _$TaskStep {
 /// Wire keys are snake_case from the C1 roster payload: `leg`, `tts_voice`.
 /// `haru` is tri-state: ABSENT decodes to null (inherit), never false.
 @freezed
-class VoiceLeg with _$VoiceLeg {
+abstract class VoiceLeg with _$VoiceLeg {
   const factory VoiceLeg({
     @Default('') String leg,
     @JsonKey(name: 'tts_voice') @Default('') String ttsVoice,
@@ -930,11 +929,11 @@ class VoiceLeg with _$VoiceLeg {
   }) = _VoiceLeg;
 
   factory VoiceLeg.fromJson(Map<String, dynamic> json) =>
-      _$$VoiceLegImplFromJson(json);
+      _$VoiceLegFromJson(json);
 }
 
 @freezed
-class Agent with _$Agent {
+abstract class Agent with _$Agent {
   const factory Agent({
     required String id,
     required String name,
@@ -967,14 +966,13 @@ class Agent with _$Agent {
     @JsonKey(name: 'voice_legs') @Default([]) List<VoiceLeg> voiceLegs,
   }) = _Agent;
 
-  factory Agent.fromJson(Map<String, dynamic> json) =>
-      _$$AgentImplFromJson(json);
+  factory Agent.fromJson(Map<String, dynamic> json) => _$AgentFromJson(json);
 }
 
 // ===== Queue/Job Models =====
 
 @freezed
-class Job with _$Job {
+abstract class Job with _$Job {
   const factory Job({
     required String id,
     required String type,
@@ -990,7 +988,7 @@ class Job with _$Job {
   }) = _Job;
 
   factory Job.fromJson(Map<String, dynamic> json) =>
-      _$$JobImplFromJson(_normaliseJobJson(json));
+      _$JobFromJson(_normaliseJobJson(json));
 
   /// Normalise backend JSON before freezed parsing.
   static Map<String, dynamic> _normaliseJobJson(Map<String, dynamic> json) {
@@ -1005,7 +1003,7 @@ class Job with _$Job {
 // ===== Skill/Tool Models =====
 
 @freezed
-class Skill with _$Skill {
+abstract class Skill with _$Skill {
   const factory Skill({
     required String slug,
     required String name,
@@ -1016,14 +1014,13 @@ class Skill with _$Skill {
     @Default(true) bool enabled,
   }) = _Skill;
 
-  factory Skill.fromJson(Map<String, dynamic> json) =>
-      _$$SkillImplFromJson(json);
+  factory Skill.fromJson(Map<String, dynamic> json) => _$SkillFromJson(json);
 }
 
 // ===== Metrics Models =====
 
 @freezed
-class MetricsSnapshot with _$MetricsSnapshot {
+abstract class MetricsSnapshot with _$MetricsSnapshot {
   const factory MetricsSnapshot({
     required DateTime timestamp,
     @JsonKey(name: 'active_agents') @Default(0) int activeAgents,
@@ -1039,7 +1036,7 @@ class MetricsSnapshot with _$MetricsSnapshot {
   }) = _MetricsSnapshot;
 
   factory MetricsSnapshot.fromJson(Map<String, dynamic> json) =>
-      _$$MetricsSnapshotImplFromJson(_normaliseMetricsJson(json));
+      _$MetricsSnapshotFromJson(_normaliseMetricsJson(json));
 
   /// Normalise backend JSON before freezed parsing.
   static Map<String, dynamic> _normaliseMetricsJson(Map<String, dynamic> json) {
@@ -1333,7 +1330,7 @@ class ReviewBreakdownRow {
 // ===== Plan Models =====
 
 @freezed
-class Plan with _$Plan {
+abstract class Plan with _$Plan {
   const factory Plan({
     required String id,
     required String title,
@@ -1365,11 +1362,11 @@ class Plan with _$Plan {
     @Default([]) List<PlanPhase> phases,
   }) = _Plan;
 
-  factory Plan.fromJson(Map<String, dynamic> json) => _$$PlanImplFromJson(json);
+  factory Plan.fromJson(Map<String, dynamic> json) => _$PlanFromJson(json);
 }
 
 @freezed
-class PlanPhase with _$PlanPhase {
+abstract class PlanPhase with _$PlanPhase {
   const factory PlanPhase({
     required String id,
     @JsonKey(name: 'plan_id') required String planID,
@@ -1384,11 +1381,11 @@ class PlanPhase with _$PlanPhase {
   }) = _PlanPhase;
 
   factory PlanPhase.fromJson(Map<String, dynamic> json) =>
-      _$$PlanPhaseImplFromJson(json);
+      _$PlanPhaseFromJson(json);
 }
 
 @freezed
-class PlanArtifact with _$PlanArtifact {
+abstract class PlanArtifact with _$PlanArtifact {
   const factory PlanArtifact({
     required String name,
     required String kind,
@@ -1397,7 +1394,7 @@ class PlanArtifact with _$PlanArtifact {
   }) = _PlanArtifact;
 
   factory PlanArtifact.fromJson(Map<String, dynamic> json) =>
-      _$$PlanArtifactImplFromJson(json);
+      _$PlanArtifactFromJson(json);
 }
 
 // ===== Search Models =====
@@ -1440,16 +1437,16 @@ extension SearchResultTypeX on SearchResultType {
 }
 
 @freezed
-class SearchResults with _$SearchResults {
+abstract class SearchResults with _$SearchResults {
   const factory SearchResults({@Default([]) List<SearchResultItem> results}) =
       _SearchResults;
 
   factory SearchResults.fromJson(Map<String, dynamic> json) =>
-      _$$SearchResultsImplFromJson(json);
+      _$SearchResultsFromJson(json);
 }
 
 @freezed
-class SearchResultItem with _$SearchResultItem {
+abstract class SearchResultItem with _$SearchResultItem {
   const factory SearchResultItem({
     required SearchResultType type,
     required String id,
@@ -1462,7 +1459,7 @@ class SearchResultItem with _$SearchResultItem {
   }) = _SearchResultItem;
 
   factory SearchResultItem.fromJson(Map<String, dynamic> json) =>
-      _$$SearchResultItemImplFromJson(json);
+      _$SearchResultItemFromJson(json);
 }
 
 /// Results from the semantic search endpoint (`POST /api/v1/search/semantic`).
@@ -1470,7 +1467,7 @@ class SearchResultItem with _$SearchResultItem {
 /// Kept separate from [SearchResults] so existing keyword-only callers are
 /// unaffected by the additional `mode`/`err` fields.
 @freezed
-class SemanticSearchResults with _$SemanticSearchResults {
+abstract class SemanticSearchResults with _$SemanticSearchResults {
   const factory SemanticSearchResults({
     @Default([]) List<SearchResultItem> results,
     @Default('semantic') String mode,
@@ -1478,7 +1475,7 @@ class SemanticSearchResults with _$SemanticSearchResults {
   }) = _SemanticSearchResults;
 
   factory SemanticSearchResults.fromJson(Map<String, dynamic> json) =>
-      _$$SemanticSearchResultsImplFromJson(json);
+      _$SemanticSearchResultsFromJson(json);
 }
 
 // ===== Project Models =====
@@ -1520,7 +1517,7 @@ class Project {
 // ===== Branch Models =====
 
 @freezed
-class BranchInfo with _$BranchInfo {
+abstract class BranchInfo with _$BranchInfo {
   const factory BranchInfo({
     required String name,
     @JsonKey(name: 'is_current') @Default(false) bool isCurrent,
@@ -1528,13 +1525,13 @@ class BranchInfo with _$BranchInfo {
   }) = _BranchInfo;
 
   factory BranchInfo.fromJson(Map<String, dynamic> json) =>
-      _$$BranchInfoImplFromJson(json);
+      _$BranchInfoFromJson(json);
 }
 
 // ===== Skill UI Descriptor Models =====
 
 @freezed
-class SkillFormField with _$SkillFormField {
+abstract class SkillFormField with _$SkillFormField {
   const factory SkillFormField({
     required String name,
     required String label,
@@ -1545,11 +1542,11 @@ class SkillFormField with _$SkillFormField {
   }) = _SkillFormField;
 
   factory SkillFormField.fromJson(Map<String, dynamic> json) =>
-      _$$SkillFormFieldImplFromJson(json);
+      _$SkillFormFieldFromJson(json);
 }
 
 @freezed
-class SkillUiDescriptor with _$SkillUiDescriptor {
+abstract class SkillUiDescriptor with _$SkillUiDescriptor {
   const factory SkillUiDescriptor({
     @JsonKey(name: 'ui_type') @Default('form') String uiType,
     @JsonKey(name: 'form_fields') @Default([]) List<SkillFormField> formFields,
@@ -1557,13 +1554,13 @@ class SkillUiDescriptor with _$SkillUiDescriptor {
   }) = _SkillUiDescriptor;
 
   factory SkillUiDescriptor.fromJson(Map<String, dynamic> json) =>
-      _$$SkillUiDescriptorImplFromJson(json);
+      _$SkillUiDescriptorFromJson(json);
 }
 
 // ===== Skill Execution Models =====
 
 @freezed
-class SkillExecuteResult with _$SkillExecuteResult {
+abstract class SkillExecuteResult with _$SkillExecuteResult {
   const factory SkillExecuteResult({
     required String output,
     required bool success,
@@ -1571,7 +1568,7 @@ class SkillExecuteResult with _$SkillExecuteResult {
   }) = _SkillExecuteResult;
 
   factory SkillExecuteResult.fromJson(Map<String, dynamic> json) =>
-      _$$SkillExecuteResultImplFromJson(json);
+      _$SkillExecuteResultFromJson(json);
 }
 
 // ===== Eval Models =====

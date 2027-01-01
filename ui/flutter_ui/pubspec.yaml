@@ -4,17 +4,12 @@ version: 1.0.0+1
 publish_to: none
 
 environment:
-  # Language version stays 3.12 on purpose: the lower bound of this constraint
-  # sets the package's LANGUAGE version, and Dart 3.13 flags `final` on formal
-  # parameters as extraneous_modifier (primary constructors). The committed
-  # freezed 2.5.2 generated files emit `@JsonKey(...) final T field,` in
-  # constructors, which CFE 3.13 rejects (freezed fixed this only in 4.0).
-  # The runtime SDK is still >=3.13 (flutter >=3.47.0 / material_ui needs it);
-  # 3.12 language also supports the private named initializing formals used
-  # across lib/. Raise to >=3.13.0 when freezed moves to 4.x and the generated
-  # files are regenerated.
-  sdk: '>=3.12.0 <4.0.0'
-  flutter: '>=3.47.0'
+  # Aligned with the pinned CI Flutter (3.50.1 ships Dart 3.14.0). The old
+  # 3.12 pin existed only because freezed 2.5.2 generated `final` formal
+  # parameters that Dart 3.13 rejects; freezed 4.0 emits valid code, so the
+  # language version now matches the runtime SDK.
+  sdk: '>=3.14.0 <4.0.0'
+  flutter: '>=3.50.1'
 
 dependencies:
   # Local OpenAPI SDK
@@ -70,7 +65,7 @@ dependencies:
   collection: ^1.18.0
   crypto: ^3.0.3
   equatable: ^2.0.5
-  freezed_annotation: ^2.4.1
+  freezed_annotation: ^3.1.0
   json_annotation: ^4.9.0
   timeago: ^3.6.1
   # Promote transitive dep for UTF-16 safe string truncation (emoji in
@@ -96,7 +91,7 @@ dev_dependencies:
   fake_async: ^1.3.3
   build_runner: ^2.4.8
   json_serializable: ^6.7.1
-  freezed: ^2.5.0
+  freezed: ^4.0.0
   pretty_dio_logger: ^1.3.1
 
 flutter:
