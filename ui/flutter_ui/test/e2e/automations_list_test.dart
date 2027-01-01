@@ -653,10 +653,16 @@ void main() {
     testWidgets('empty state is lowercase', (tester) async {
       final adapter = _SchedulerAdapter(jobs: []);
       await _pumpTab(tester, adapter);
-      expect(
-        find.text('no automations yet - use + new automation'),
-        findsOneWidget,
-      );
+      // The empty row appears only after the post-frame refresh round-trip
+      // lands; _pumpTab's fixed 100ms wait can miss it under CI load.
+      final empty = find.text('no automations yet - use + new automation');
+      for (var i = 0; i < 20 && empty.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+      expect(empty, findsOneWidget);
     });
   });
 
