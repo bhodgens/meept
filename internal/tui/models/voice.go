@@ -415,16 +415,7 @@ func (m *VoiceSessionModel) drainTailLocked(rpc VoiceSessionRPC, callID string, 
 		return
 	}
 	for _, ev := range res.Events {
-		m.applyEventLocked(VoiceHaruEventMsg{
-			Seq:    ev.Seq,
-			Kind:   ev.Kind,
-			At:     ev.At,
-			Text:   ev.Text,
-			Words:  ev.Words,
-			Ms:     ev.Ms,
-			Reason: ev.Reason,
-			Source: ev.Source,
-		})
+		m.applyEventLocked(VoiceHaruEventMsg(ev))
 	}
 }
 
@@ -485,16 +476,7 @@ func (m *VoiceSessionModel) PollHaruEvents() tea.Msg {
 
 	var msgs []tea.Msg
 	for _, ev := range res.Events {
-		msg := VoiceHaruEventMsg{
-			Seq:    ev.Seq,
-			Kind:   ev.Kind,
-			At:     ev.At,
-			Text:   ev.Text,
-			Words:  ev.Words,
-			Ms:     ev.Ms,
-			Reason: ev.Reason,
-			Source: ev.Source,
-		}
+		msg := VoiceHaruEventMsg(ev)
 		// E-10: every row commits HERE, on the poll goroutine, in the
 		// ring's seq order. tea.Batch delivery order is unspecified, so
 		// committing in the ordered loop (plus the seq gate inside

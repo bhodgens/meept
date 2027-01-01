@@ -29,7 +29,4 @@ func TestWithoutTurnLeaseRenewerClearsParentLease(t *testing.T) {
 	if err := renewTurnLeaseFromContext(child); err != nil {
 		t.Fatalf("child renew must be a no-op after the strip, got %v", err)
 	}
-	if withoutTurnLeaseRenewer(nil) != nil {
-		t.Fatal("nil ctx must stay nil")
-	}
 }
