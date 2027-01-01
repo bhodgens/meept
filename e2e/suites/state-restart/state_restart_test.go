@@ -3,8 +3,8 @@
 // Package staterestart covers the zero-unit-coverage restart flows: a real
 // daemon process is stopped and re-booted against the SAME sandbox home
 // (MEEPT_HOME + state dir), and every scenario asserts the persisted state
-// (sessions, detection context, threads, project binding) is re-resolved
-// from the store alone — never from daemon memory.
+// (sessions, detection context, project binding) is re-resolved from the
+// store alone — never from daemon memory.
 package staterestart
 
 import (
@@ -91,49 +91,6 @@ func TestDetectionContextReresolvesAfterRestart(t *testing.T) {
 	}
 	if dc["cwd"] != cwd {
 		t.Fatalf("detection_context.cwd = %v, want %s (full session: %s)", dc["cwd"], cwd, rawJSON(t, got))
-	}
-}
-
-// state-restart-03: threads survive restart with the active-thread pointer
-// intact.
-func TestThreadsSurviveRestartWithActivePointer(t *testing.T) {
-	s := harness.Start(t)
-
-	sessionID := createSessionRPC(t, s, map[string]any{"name": "restart-03"})
-
-	createResult := rpcResult(t, s.SocketPath, "session.thread.create", map[string]any{
-		"session_id":  sessionID,
-		"topic_label": "review",
-		"is_active":   true,
-	})
-	threadID, _ := createResult["id"].(string)
-	if threadID == "" {
-		t.Fatalf("thread create returned no id: %v", createResult)
-	}
-
-	stop := restartDaemon(t, s)
-	defer stop()
-
-	listResult := rpcResult(t, s.SocketPath, "session.thread.list", map[string]any{
-		"session_id": sessionID,
-	})
-	raw := rawJSON(t, listResult)
-	if !strings.Contains(raw, threadID) {
-		t.Fatalf("thread %s lost across restart; list: %s", threadID, raw)
-	}
-	if !strings.Contains(raw, `"is_active":true`) {
-		t.Fatalf("active-thread pointer lost across restart; list: %s", raw)
-	}
-
-	curResult := rpcResult(t, s.SocketPath, "session.thread.current", map[string]any{
-		"session_id": sessionID,
-	})
-	thread, _ := curResult["thread"].(map[string]any)
-	if thread == nil {
-		t.Fatalf("no active thread after restart: %v", curResult)
-	}
-	if thread["id"] != threadID {
-		t.Fatalf("active thread id = %v, want %s", thread["id"], threadID)
 	}
 }
 

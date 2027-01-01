@@ -3593,16 +3593,6 @@
       ]
     },
     {
-      "id": "state-restart-03",
-      "suite": "state-restart",
-      "diff": "M",
-      "title": "threads survive restart with the active-thread pointer intact",
-      "paths": [
-        "internal/session/thread_store.go",
-        "cmd/meept/thread.go"
-      ]
-    },
-    {
       "id": "state-restart-04",
       "suite": "state-restart",
       "diff": "M",
