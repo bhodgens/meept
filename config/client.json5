@@ -30,8 +30,7 @@
     // Owner remap — view_plans moved p -> l so projects could take p, and
     // view_overwatch takes the o projects vacated.
     "command_palette": {
-      "view_chat": "s",        // sessions home (2026-12-31 owner directive: ctrl+x s)
-      "view_collections": "c", // collections lane in the session column (ctrl+x c)
+      "view_chat": "c",
       "view_tasks": "t",
       "view_queue": "q",
       "view_memory": "m",      // palette only (no rail slot)
@@ -39,8 +38,6 @@
       "view_agents": "e",      // AI employees panel (ctrl+x e)
       "view_overwatch": "o",   // overwatch mission board (TUI-C2; took "o")
       "view_search": "/",      // palette only (no rail slot)
-      "view_activity": "a",    // activity view (palette only)
-      "view_kanban": "b",      // kanban board (palette only)
       "new_session": "n",      // Create new session
       "rename_session": "r",   // Rename current session
       "projects": "p",         // Open projects dialog (was "o", TUI-C2)
@@ -48,12 +45,6 @@
       // NOTE: GUI (Flutter) palette keys are hardcoded in
       // ui/flutter_ui/lib/widgets/command_palette.dart and are NOT
       // client-configurable — this block only affects the TUI.
-    },
-    // Keys within the sessions view
-    "sessions": {
-      "origin_filter": "o",   // cycle origin filter (all/origin/project)
-      "group_mode": "g",      // cycle group axis: project/employee/agent
-      "lane": "c",            // toggle sessions | collections lane
     },
   },
 

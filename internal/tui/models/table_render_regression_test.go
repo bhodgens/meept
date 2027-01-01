@@ -33,7 +33,7 @@ func TestTasksModel_JobsViewRendersRows(t *testing.T) {
 	model := NewTasksModel(mock)
 	model.SetSize(100, 30)
 
-	model.Update(tea.KeyPressMsg{Code: ']'}) // tasks -> jobs
+	model.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // tasks -> jobs
 	model.Update(JobsUpdateMsg{Jobs: mock.JobsResponse.Jobs})
 
 	out := model.View()
@@ -89,7 +89,7 @@ func TestTasksModel_LateTasksMsgInJobsViewDoesNotPanic(t *testing.T) {
 	model := NewTasksModel(mock)
 	model.SetSize(100, 30)
 
-	model.Update(tea.KeyPressMsg{Code: ']'}) // tasks -> jobs
+	model.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // tasks -> jobs
 	model.Update(JobsUpdateMsg{Jobs: mock.JobsResponse.Jobs})
 
 	// Late TasksUpdateMsg from the fetch started before the switch.
@@ -131,7 +131,7 @@ func TestTasksModel_ResizeKeepsRowsAndSelection(t *testing.T) {
 	model := NewTasksModel(mock)
 	model.SetSize(100, 30)
 
-	model.Update(tea.KeyPressMsg{Code: ']'}) // tasks -> jobs
+	model.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // tasks -> jobs
 	model.Update(JobsUpdateMsg{Jobs: mock.JobsResponse.Jobs})
 	model.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 

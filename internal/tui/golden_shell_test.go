@@ -27,11 +27,11 @@ func TestGoldenShell(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			app := retryWithFreshApp(t, "welcome to meept", func(t *testing.T) *App {
 				hp := newHeadlessApp(t, tc.w, tc.h)
-				// Drive the real chat-init path (ctrl+x, s — sessions) so the
-				// welcome bubble is deterministic at every breakpoint, matching
-				// the chat_empty golden script. `c` now opens collections.
+				// Drive the real chat-init path (ctrl+x, c) so the welcome
+				// bubble is deterministic at every breakpoint, matching the
+				// chat_empty golden script.
 				hp.send(keyPress('x', tea.ModCtrl))
-				hp.send(keyPress('s', 0))
+				hp.send(keyPress('c', 0))
 				settleAsync()
 				return hp.finish(tc.w, tc.h)
 			})

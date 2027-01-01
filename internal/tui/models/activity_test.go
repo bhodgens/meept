@@ -171,7 +171,7 @@ func TestActivityModel_TabCyclesSortMode(t *testing.T) {
 	m, fake := newTestActivityModel()
 	want := []string{SortTask, SortPlan, SortChrono}
 	for i, w := range want {
-		fetchCmd := m.Update(tea.KeyPressMsg{Code: ']'})
+		fetchCmd := m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 		if m.SortMode() != w {
 			t.Fatalf("press %d: mode = %q, want %q", i, m.SortMode(), w)
 		}

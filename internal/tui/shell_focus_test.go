@@ -31,9 +31,8 @@ func applySwitch(app *App, cmd tea.Cmd) {
 	}
 }
 
-// TestShellFocusTabCycle pins the four-stop focus cycle at 132x43 (all
-// panes rendered): input -> viewport -> column -> panel -> input, and the
-// reverse with Shift+Tab.
+// TestShellFocusTabCycle pins the three-stop focus cycle: input -> viewport
+// -> session column -> input, and the reverse with Shift+Tab.
 func TestShellFocusTabCycle(t *testing.T) {
 	app := shellFocusApp(t)
 	app.focusChatInput()
@@ -46,28 +45,16 @@ func TestShellFocusTabCycle(t *testing.T) {
 		t.Fatalf("tab from input: appFocus=%v chatFocus=%v, want FocusChat/FocusViewport", app.appFocus, app.chat.Focused())
 	}
 	app.Update(tab)
-	if app.appFocus != FocusColumn || !app.columnModel().focused {
-		t.Fatalf("tab from viewport: appFocus=%v columnFocused=%v, want FocusColumn/true", app.appFocus, app.columnModel().focused)
+	if app.appFocus != FocusColumn {
+		t.Fatalf("tab from viewport: appFocus=%v, want FocusColumn", app.appFocus)
 	}
 	app.Update(tab)
-	if app.appFocus != FocusPanel || !app.panel.Focused {
-		t.Fatalf("tab from column: appFocus=%v panelFocused=%v, want FocusPanel/true", app.appFocus, app.panel.Focused)
-	}
-	if app.chat.Focused() != models.FocusViewport {
-		t.Fatalf("tab from column: chatFocus=%v, want FocusViewport (never the composer)", app.chat.Focused())
-	}
-	app.Update(tab)
-	if app.appFocus != FocusChat || app.chat.Focused() != models.FocusInput || app.panel.Focused || app.columnModel().focused {
-		t.Fatalf("tab from panel: appFocus=%v chatFocus=%v panelFocused=%v columnFocused=%v, want FocusChat/FocusInput/false/false",
-			app.appFocus, app.chat.Focused(), app.panel.Focused, app.columnModel().focused)
+	if app.appFocus != FocusChat || app.chat.Focused() != models.FocusInput {
+		t.Fatalf("tab from column: appFocus=%v chatFocus=%v, want FocusChat/FocusInput", app.appFocus, app.chat.Focused())
 	}
 	app.Update(shiftTab)
-	if app.appFocus != FocusPanel || !app.panel.Focused {
-		t.Fatalf("shift+tab from input: appFocus=%v panelFocused=%v, want FocusPanel/true", app.appFocus, app.panel.Focused)
-	}
-	app.Update(shiftTab)
-	if app.appFocus != FocusColumn || app.panel.Focused {
-		t.Fatalf("shift+tab from panel: appFocus=%v panelFocused=%v, want FocusColumn/false", app.appFocus, app.panel.Focused)
+	if app.appFocus != FocusColumn {
+		t.Fatalf("shift+tab from input: appFocus=%v, want FocusColumn", app.appFocus)
 	}
 	app.Update(shiftTab)
 	if app.appFocus != FocusChat || app.chat.Focused() != models.FocusViewport {
@@ -77,119 +64,6 @@ func TestShellFocusTabCycle(t *testing.T) {
 	if app.appFocus != FocusChat || app.chat.Focused() != models.FocusInput {
 		t.Fatalf("shift+tab from viewport: appFocus=%v chatFocus=%v, want FocusChat/FocusInput", app.appFocus, app.chat.Focused())
 	}
-}
-
-// TestShellFocusTabCycleSkipsInvisiblePanes pins the width-dependent stop
-// skipping: 96x30 has no panel (input <-> viewport <-> column) and 80x24 has
-// neither panel nor column (input <-> viewport).
-func TestShellFocusTabCycleSkipsInvisiblePanes(t *testing.T) {
-	tab := tea.KeyPressMsg{Code: tea.KeyTab}
-	shiftTab := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
-
-	t.Run("96x30 skips panel", func(t *testing.T) {
-		app := createTestApp()
-		app.Update(tea.WindowSizeMsg{Width: 96, Height: 30})
-		app.columnModel().Update(SessionListMsg{Sessions: sessionColumnFixture()})
-		app.focusChatInput()
-
-		app.Update(tab)
-		if app.chat.Focused() != models.FocusViewport || app.appFocus != FocusChat {
-			t.Fatalf("tab 1: appFocus=%v chatFocus=%v, want FocusChat/FocusViewport", app.appFocus, app.chat.Focused())
-		}
-		app.Update(tab)
-		if app.appFocus != FocusColumn {
-			t.Fatalf("tab 2: appFocus=%v, want FocusColumn", app.appFocus)
-		}
-		app.Update(tab)
-		if app.appFocus != FocusChat || app.chat.Focused() != models.FocusInput {
-			t.Fatalf("tab 3: appFocus=%v chatFocus=%v, want FocusChat/FocusInput (panel skipped)", app.appFocus, app.chat.Focused())
-		}
-		app.Update(shiftTab)
-		if app.appFocus != FocusColumn {
-			t.Fatalf("shift+tab from input: appFocus=%v, want FocusColumn", app.appFocus)
-		}
-	})
-
-	t.Run("80x24 skips column and panel", func(t *testing.T) {
-		app := createTestApp()
-		app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-		app.focusChatInput()
-
-		app.Update(tab)
-		if app.appFocus != FocusChat || app.chat.Focused() != models.FocusViewport {
-			t.Fatalf("tab 1: appFocus=%v chatFocus=%v, want FocusChat/FocusViewport", app.appFocus, app.chat.Focused())
-		}
-		app.Update(tab)
-		if app.appFocus != FocusChat || app.chat.Focused() != models.FocusInput {
-			t.Fatalf("tab 2: appFocus=%v chatFocus=%v, want FocusChat/FocusInput", app.appFocus, app.chat.Focused())
-		}
-	})
-
-	t.Run("non-chat view cycles viewport column panel", func(t *testing.T) {
-		app := shellFocusApp(t)
-		app.setView(ViewTasks)
-		app.setShellFocus(stopViewport)
-
-		app.Update(tab)
-		if app.appFocus != FocusColumn {
-			t.Fatalf("tab 1 in tasks: appFocus=%v, want FocusColumn (no input stop)", app.appFocus)
-		}
-		app.Update(tab)
-		if app.appFocus != FocusPanel || !app.panel.Focused {
-			t.Fatalf("tab 2 in tasks: appFocus=%v panelFocused=%v, want FocusPanel/true", app.appFocus, app.panel.Focused)
-		}
-		app.Update(tab)
-		if app.appFocus != FocusChat || app.chat.Focused() != models.FocusViewport {
-			t.Fatalf("tab 3 in tasks: appFocus=%v chatFocus=%v, want FocusChat/FocusViewport (no input stop)", app.appFocus, app.chat.Focused())
-		}
-	})
-}
-
-// TestShellPaneFocusSwallowsPlainKeys pins the one-focus-owner rule: while the
-// panel or the column holds focus, plain keys never leak into the view or the
-// chat composer, while ctrl chords still reach the global handlers.
-func TestShellPaneFocusSwallowsPlainKeys(t *testing.T) {
-	plain := func(s string) tea.KeyPressMsg {
-		return tea.KeyPressMsg{Code: rune(s[0]), Text: s}
-	}
-
-	t.Run("panel swallows a plain key in a view", func(t *testing.T) {
-		app := shellFocusApp(t)
-		app.setView(ViewTasks)
-		app.setShellFocus(stopPanel)
-		before := app.tasks.PanelSummary().ViewMode
-		app.Update(plain("]")) // would cycle the tasks view if it leaked
-		if got := app.tasks.PanelSummary().ViewMode; got != before {
-			t.Fatalf("panel focus leaked ']' into the tasks view: viewMode %q -> %q", before, got)
-		}
-	})
-
-	t.Run("panel swallows a printable key in chat", func(t *testing.T) {
-		app := shellFocusApp(t)
-		app.setShellFocus(stopPanel)
-		app.Update(plain("a"))
-		if got := app.chat.GetInputValue(); got != "" {
-			t.Fatalf("panel focus leaked 'a' into the composer: input=%q", got)
-		}
-	})
-
-	t.Run("column swallows a printable key in chat", func(t *testing.T) {
-		app := shellFocusApp(t)
-		app.setShellFocus(stopColumn)
-		app.Update(plain("a"))
-		if got := app.chat.GetInputValue(); got != "" {
-			t.Fatalf("column focus leaked 'a' into the composer: input=%q", got)
-		}
-	})
-
-	t.Run("ctrl chords still run while a pane holds focus", func(t *testing.T) {
-		app := shellFocusApp(t)
-		app.setShellFocus(stopPanel)
-		app.Update(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
-		if app.activeModal != ModalCommandPalette {
-			t.Fatalf("ctrl+x with panel focused: activeModal=%v, want ModalCommandPalette", app.activeModal)
-		}
-	})
 }
 
 // TestSessionColumnArrowKeysLoadSession pins: with the column focused, the

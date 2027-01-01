@@ -213,18 +213,17 @@ type changeCardTheme struct {
 }
 
 func changeCardThemeNow() changeCardTheme {
-	surface := Current().Surface
 	return changeCardTheme{
-		border:         lipgloss.NewStyle().Foreground(ColorBorder).Background(surface),
-		tag:            lipgloss.NewStyle().Foreground(ColorMuted).Background(surface),
-		question:       lipgloss.NewStyle().Foreground(ColorForeground).Background(surface),
-		why:            lipgloss.NewStyle().Foreground(ColorMuted).Background(surface),
-		rule:           lipgloss.NewStyle().Foreground(ColorBorder).Background(surface),
-		recommendation: lipgloss.NewStyle().Foreground(ColorSecondary).Background(surface),
-		key:            lipgloss.NewStyle().Foreground(ColorPrimary).Background(surface).Bold(true),
-		label:          lipgloss.NewStyle().Foreground(ColorForeground).Background(surface),
-		armedLabel:     lipgloss.NewStyle().Foreground(ColorPrimary).Background(surface),
-		marker:         lipgloss.NewStyle().Foreground(ColorPrimary).Background(surface),
+		border:         lipgloss.NewStyle().Foreground(ColorBorder),
+		tag:            lipgloss.NewStyle().Foreground(ColorMuted),
+		question:       lipgloss.NewStyle().Foreground(ColorForeground),
+		why:            lipgloss.NewStyle().Foreground(ColorMuted),
+		rule:           lipgloss.NewStyle().Foreground(ColorBorder),
+		recommendation: lipgloss.NewStyle().Foreground(ColorSecondary),
+		key:            lipgloss.NewStyle().Foreground(ColorPrimary).Bold(true),
+		label:          lipgloss.NewStyle().Foreground(ColorForeground),
+		armedLabel:     lipgloss.NewStyle().Foreground(ColorPrimary),
+		marker:         lipgloss.NewStyle().Foreground(ColorPrimary),
 	}
 }
 

@@ -51,18 +51,8 @@ func TestShellPaint(t *testing.T) {
 	shellPaintWantSurface(t, "RailInactive", styles.RailInactive.GetBackground(), pal.Surface)
 	shellPaintWantSurface(t, "RailActive", styles.RailActive.GetBackground(), pal.Surface)
 
-	// Panel fill: the styles panelView actually paints with (D-10) — the
-	// rule, header/header padding, tab labels and body text.
-	shellPaintWantSurface(t, "PanelRule", styles.PanelRule.GetBackground(), pal.Surface)
-	shellPaintWantSurface(t, "PanelHeader", styles.PanelHeader.GetBackground(), pal.Surface)
-	shellPaintWantSurface(t, "PanelTab", styles.PanelTab.GetBackground(), pal.Surface)
-	shellPaintWantSurface(t, "PanelTabActive", styles.PanelTabActive.GetBackground(), pal.Surface)
-	shellPaintWantSurface(t, "PanelBody", styles.PanelBody.GetBackground(), pal.Surface)
-	if fg := styles.PanelBody.GetForeground(); fg == nil {
-		t.Errorf("PanelBody foreground is unset, want Current().TextPrimary %s", shellPaintHex(pal.TextPrimary))
-	} else if !strings.EqualFold(shellPaintHex(fg), shellPaintHex(pal.TextPrimary)) {
-		t.Errorf("PanelBody foreground = %s, want Current().TextPrimary %s (D-08)", shellPaintHex(fg), shellPaintHex(pal.TextPrimary))
-	}
+	// Panel fill.
+	shellPaintWantSurface(t, "Panel", styles.Panel.GetBackground(), pal.Surface)
 
 	// HeaderLine style field (new in leaf 05): background Surface,
 	// foreground TextPrimary.

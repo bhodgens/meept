@@ -18,6 +18,6 @@ tasks   tasks   jobs   lineage    [all]
 │  select a job to view details                                            │
 │                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────╯
-r: refresh | [/]: jobs view | t: lineage | f: filter | h/l: collapse/expand |
+r: refresh | tab: jobs view | t: lineage | f: filter | <-/->: collapse/expand |
 enter: details | ?: help
- ● idle · turn 0 │ ctrl+x menu… │ /test/project │ verbosity: normal
+ ● idle · turn 0 │ ^X menu  ^S sessions… │ /test/project │ verbosity: quiet

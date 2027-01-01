@@ -100,14 +100,9 @@ type AppFocus int
 const (
 	FocusChat AppFocus = iota
 	// FocusColumn is the session column (Tab cycle: input -> viewport ->
-	// column -> panel -> input); up/down select and load sessions while it
-	// holds focus.
+	// column -> input); up/down select and load sessions while it holds
+	// focus.
 	FocusColumn
-	// FocusPanel is the right-hand context panel. The four-stop cycle lives
-	// in shell_focus.go; appFocus only records which stop owns the keys
-	// (input and viewport both live in FocusChat and are told apart by the
-	// chat model's focus).
-	FocusPanel
 )
 
 // App is the main bubbletea model for the TUI.
@@ -595,9 +590,6 @@ func NewApp(socketPath string, cwd string) *App {
 
 	// Initialize verbosity from client config
 	app.verbosity = parseVerbosity(clientConfig.Chat.Verbosity)
-	if app.chat != nil {
-		app.chat.SetVerbosity(int(app.verbosity))
-	}
 
 	return app
 }
@@ -1118,22 +1110,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
-		// KeyPressMsg dispatch order (keep it in this order):
-		//   1. ctrl+c / ctrl+d / ctrl+g           (global app commands)
-		//   2. activeModal gate                    (modal owns every key)
-		//   3. ctrl+\                              (panel toggle)
-		//   4. ctrl+x / ctrl+t/m/s/v/p/b           (global ctrl chords)
-		//   5. Esc                                 -> handleEsc (esc_context.go)
-		//   6. slash autocomplete popup            (chat input only; Tab/Esc local)
-		//   7. Tab / Shift+Tab                     (global 4-stop focus cycle)
-		//   8. pane routers: panel, then column    (focused pane swallows
-		//                                           plain keys; ctrl+/alt+ fall
-		//                                           through to the view)
-		//   9. view-specific app keys (overwatch r) + view delegation
-		// The pane routers run AFTER the global ctrl chords so ctrl+x/ctrl+d/
-		// ctrl+\/ctrl+c always work while a pane holds focus.
-		a.normalizeShellFocus()
-
 		// Handle Ctrl+C - copy selection or double-press to exit
 		if msg.String() == "ctrl+c" {
 			// First check: if chat viewport has active text selection, copy it
@@ -1212,11 +1188,17 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a.handleModalKey(msg)
 		}
 
-		// Shell chrome (TUI-C1): ctrl+\ toggles the context panel. The panel
-		// key router itself runs after the global ctrl chords below (see the
-		// dispatch-order comment at the top of this case).
+		// Shell chrome (TUI-C1): ctrl+\ toggles the context panel; while the
+		// panel holds focus, j/k scroll its body and esc releases focus. The
+		// panel has no column under 120 cells, so the toggle explains itself
+		// there instead of resizing the shell.
 		if msg.String() == "ctrl+\\" {
 			return a, a.togglePanel()
+		}
+		if a.panel.Focused && a.panelViewWidth() > 0 {
+			if cmd, handled := a.handlePanelKey(msg.String()); handled {
+				return a, cmd
+			}
 		}
 
 		// Check for Ctrl+X to open command palette
@@ -1228,14 +1210,24 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Overwatch refresh (TUI-C2): `r` re-fetches the mission board. The
 		// board has no sub-model, so the key is answered here rather than
-		// delegated. A focused pane owns every plain key, so skip it there.
-		if a.currentView == ViewOverwatch && msg.String() == "r" && !a.shellPaneFocused() {
+		// delegated.
+		if a.currentView == ViewOverwatch && msg.String() == "r" {
 			return a, a.fetchOverwatchCmd()
 		}
 
 		// Check for Ctrl+T to toggle TTS
 		if key.Matches(msg, a.keys.ToggleTTS) {
-			return a, a.toggleTTS()
+			if a.ttsManager != nil {
+				// Toggle TTS enabled state
+				enabled := a.chat.ToggleTTS()
+				status := "off"
+				if enabled {
+					status = "on"
+				}
+				a.statusMessage = fmt.Sprintf("TTS: %s", status)
+				a.statusMessageTime = time.Now()
+			}
+			return a, nil
 		}
 
 		// Check for Ctrl+M to toggle markdown rendering (GUI parity:
@@ -1253,12 +1245,46 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Check for Ctrl+S: toggle steer mode when the agent is active.
 		if msg.String() == "ctrl+s" {
-			return a, a.toggleSteer()
+			if a.chat != nil && a.chat.IsAgentActive() {
+				// Agent is running - toggle steer mode
+				newState := a.chat.ToggleSteerMode()
+				status := "off"
+				if newState {
+					status = "on"
+				}
+				a.chat.AddSystemMessage(fmt.Sprintf("steer mode: %s", status))
+				return a, nil
+			}
+			a.statusMessage = "steer mode requires an active agent"
+			a.statusMessageTime = time.Now()
+			return a, tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
+				return StatusMessageClearMsg{}
+			})
 		}
 
 		// Check for Ctrl+V: cycle verbosity level
 		if msg.String() == "ctrl+v" {
-			return a, a.cycleVerbosity()
+			a.verbosity = (a.verbosity + 1) % 3
+			a.statusMessage = fmt.Sprintf("verbosity: %s", a.verbosity)
+			a.statusMessageTime = time.Now()
+			// Update in-memory config so subsequent saves are consistent
+			// (the goroutine below reads from disk, not from a.clientConfig,
+			// so this synchronous update is race-safe).
+			if a.clientConfig != nil {
+				a.clientConfig.Chat.Verbosity = a.verbosity.String()
+			}
+			// Persist the new verbosity to client.json5 (best-effort, non-blocking).
+			// UI state is already updated; if persistence fails we log but don't revert.
+			level := a.verbosity.String()
+			path := a.clientConfigPath
+			if path != "" {
+				go func(level, path string) {
+					if err := persistVerbosity(path, level); err != nil {
+						slog.Warn("verbosity persist: write failed", "err", err, "path", path)
+					}
+				}(level, path)
+			}
+			return a, nil
 		}
 
 		// Check for Ctrl+P to open fuzzy finder
@@ -1297,12 +1323,24 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, a.branchPicker.RefreshBranches(a.currentSession.ID)
 		}
 
-		// Esc obeys the context-only rule (esc_context.go): release the
-		// focused pane to its parent, else run the active view's own Esc
-		// cascade once; a view is only left for an explicit parent (search ->
-		// chat). It never jumps back to the chat input from another section.
+		// Session column focus: while the column holds focus every key is
+		// answered there (up/down select and load sessions, enter returns
+		// to the input, esc returns to the input) and never types into chat.
+		if a.currentView == ViewChat && a.appFocus == FocusColumn {
+			cmd, _ := a.handleColumnFocusKey(msg)
+			return a, cmd
+		}
+
+		// Global escape handler
 		if msg.String() == KeyEsc {
-			return a, a.handleEsc()
+			// If on non-chat view, switch to chat
+			if a.currentView != ViewChat {
+				cmd := a.setView(ViewChat)
+				a.chat.SetFocus(models.FocusInput)
+				return a, cmd
+			}
+			// Delegate to chat's escape handling
+			return a, a.chat.HandleEscape()
 		}
 
 		// Delegate based on focus
@@ -1372,56 +1410,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		// Shell focus cycle (Tab / Shift+Tab) from ANY view. The four visible
-		// stops are walked in shell_focus.go (input -> viewport -> column ->
-		// panel -> input, skipping panes the shell does not render; non-chat
-		// views have no input stop). A modal returned above and the slash
-		// popup above consumed its own Tab, so only pane cycling reaches here.
-		if msg.String() == KeyTab || msg.String() == "shift+tab" {
+		// Shell focus cycle (Tab / Shift+Tab) in the chat view:
+		// input -> viewport -> session column -> input.
+		if a.currentView == ViewChat && (msg.String() == KeyTab || msg.String() == "shift+tab") {
 			return a, a.cycleShellFocus(msg.String() == "shift+tab")
-		}
-
-		// Pane routers (after every global ctrl chord and after Tab/Esc):
-		// the focused pane is the one key owner. It answers what it knows and
-		// swallows every plain key; ctrl+/alt+ chords fall through so the
-		// global handlers above keep working. Context panel first, then the
-		// session column (the panel and column never hold focus together).
-		if a.panelHoldsFocus() {
-			// Right-panel Left/Right = panel tab cycle (A-07). h/l alias.
-			switch msg.String() {
-			case KeyLeft, "h":
-				a.panelTabStep(-1)
-				return a, nil
-			case KeyRight, "l":
-				a.panelTabStep(1)
-				return a, nil
-			}
-			if cmd, handled := a.handlePanelKey(msg.String()); handled {
-				return a, cmd
-			}
-			if !isShellModifierChord(msg) {
-				return a, nil
-			}
-		}
-		if a.columnHoldsFocus() {
-			if cmd, handled := a.handleColumnFocusKey(msg); handled {
-				return a, cmd
-			}
-		}
-
-		// Viewport Left/Right = section tabs (A-10). Only while the main
-		// pane owns the keys: the chat composer (FocusInput) keeps the
-		// caret keys, and a view with a focused sub-input keeps them too.
-		if a.appFocus == FocusChat && (msg.String() == KeyLeft || msg.String() == KeyRight) {
-			if a.currentView != ViewChat || (a.chat != nil && a.chat.Focused() == models.FocusViewport) {
-				if a.viewportSectionNavAllowed() {
-					delta := 1
-					if msg.String() == KeyLeft {
-						delta = -1
-					}
-					return a, a.cycleSection(delta)
-				}
-			}
 		}
 
 		// Otherwise fall through to delegate to current view
@@ -1450,29 +1442,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := a.sessions.Update(msg)
 		col := a.columnModel()
 		col.Update(SessionListMsg{Sessions: a.sessions.Rows()})
-		col.Update(a.columnCollectionsMsg())
 		if a.currentSession != nil {
 			col.selectByID(a.currentSession.ID)
 		}
 		return a, cmd
-
-	case models.CollectionsUpdateMsg, models.CollectionCreatedMsg:
-		// Collections lane (shell column, A-06): the sessions model owns the
-		// collections cache; push the refreshed rows into the column.
-		if a.sessions == nil {
-			return a, nil
-		}
-		cmd := a.sessions.Update(msg)
-		a.syncColumnCollections()
-		return a, cmd
-
-	case SessionColumnFetchCollectionsMsg:
-		// Lazy collections fetch armed by the column entering its
-		// collections lane (once per page load).
-		if a.sessions == nil {
-			return a, nil
-		}
-		return a, a.sessions.FetchCollections()
 
 	case SessionLoadedMsg:
 		// Stale startup result guard: an AutoResume-marked load that
@@ -1612,10 +1585,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.sessionMgr.SetSession(msg.Session)
 			}
 			a.columnModel().selectByID(msg.Session.ID)
-			// Pending changes are keyed to the session that fetched them
-			// (changes.go syncPendingChangesSession): a switch that
-			// bypasses SessionLoadedMsg must re-key/clear them here.
-			pendingCmd := a.refreshPendingChanges()
 			// Wire up session ID for tasks FilterMine feature
 			a.tasks.SetCurrentSession(msg.Session.ID)
 			// Wire up session ID for plans filtering
@@ -1641,9 +1610,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if promptCmd != nil {
 				cmds = append(cmds, promptCmd)
 			}
-			if pendingCmd != nil {
-				cmds = append(cmds, pendingCmd)
-			}
 			cmds = append(cmds, clearCmd)
 			return a, tea.Batch(cmds...)
 		}
@@ -1659,9 +1625,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.sessionMgr.SetSession(msg.Session)
 			}
 			a.columnModel().selectByID(msg.Session.ID)
-			// Pending changes are session-keyed: re-key/clear on this
-			// switch path too (bypasses SessionLoadedMsg).
-			pendingCmd := a.refreshPendingChanges()
 			// Wire up session ID for tasks FilterMine feature
 			a.tasks.SetCurrentSession(msg.Session.ID)
 			// Wire up session ID for plans filtering
@@ -1674,15 +1637,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 			// Switch to chat view
 			a.setView(ViewChat)
-			cmds := []tea.Cmd{}
 			if sessionCmd != nil {
-				cmds = append(cmds, sessionCmd)
+				return a, tea.Batch(sessionCmd, clearCmd)
 			}
-			if pendingCmd != nil {
-				cmds = append(cmds, pendingCmd)
-			}
-			cmds = append(cmds, clearCmd)
-			return a, tea.Batch(cmds...)
+			return a, clearCmd
 		}
 		return a, nil
 
@@ -2673,28 +2631,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.chat.ClearConversation()
 			}
 
-			// Input-state flags: execute through the same helpers the key
-			// handlers call so /steer, /verbose and /tts cannot drift from
-			// ctrl+s / ctrl+v / ctrl+t.
-			if msg.Result.ToggleSteer {
-				if cmd := a.toggleSteer(); cmd != nil {
-					cmds = append(cmds, cmd)
-				}
-			}
-			if msg.Result.CycleVerbosity {
-				if cmd := a.cycleVerbosity(); cmd != nil {
-					cmds = append(cmds, cmd)
-				}
-			}
-			if msg.Result.SetVerbosity != nil {
-				a.setVerbosity(VerbosityLevel(*msg.Result.SetVerbosity))
-			}
-			if msg.Result.ToggleTTS {
-				if cmd := a.toggleTTS(); cmd != nil {
-					cmds = append(cmds, cmd)
-				}
-			}
-
 			// Handle retry - re-send the last message
 			if msg.Result.RetryLast {
 				// The chat model already has the input set to the last user message
@@ -3149,17 +3085,6 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case keys.ViewChat:
 			cmd := a.setView(ViewChat)
 			return a, cmd
-		case keys.ViewCollections:
-			// ctrl+x c: open the sessions home with the left column in
-			// its collections lane. ToggleLane is idempotent only via the
-			// Lane guard; entering the lane arms the lazy fetch command.
-			if keys.ViewCollections != "" {
-				cmd := a.setView(ViewChat)
-				if col := a.columnModel(); col.Lane() != "collections" {
-					cmd = tea.Batch(cmd, col.ToggleLane())
-				}
-				return a, cmd
-			}
 		case keys.ViewTasks:
 			cmd := a.setView(ViewTasks)
 			return a, cmd
@@ -3300,24 +3225,13 @@ func (a *App) handleModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				a.sessionMgr.SetSession(sess)
 				a.tasks.SetCurrentSession(sess.ID)
 				a.plans.SetSession(sess.ID)
-				// Pending changes are session-keyed: re-key/clear on the
-				// fuzzy-finder switch path too (bypasses SessionLoadedMsg).
-				pendingCmd := a.refreshPendingChanges()
 				sessionCmd := a.chat.SetSession(sess)
 				a.statusMessage = fmt.Sprintf("switched to: %s", sess.Name)
 				a.statusMessageTime = time.Now()
 				clearCmd := tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
 					return StatusMessageClearMsg{}
 				})
-				cmds := []tea.Cmd{}
-				if sessionCmd != nil {
-					cmds = append(cmds, sessionCmd)
-				}
-				if pendingCmd != nil {
-					cmds = append(cmds, pendingCmd)
-				}
-				cmds = append(cmds, clearCmd)
-				return a, tea.Batch(cmds...)
+				return a, tea.Batch(sessionCmd, clearCmd)
 			}
 			if task := a.fuzzyFinder.GetSelectedTask(); task != nil {
 				// Switch to tasks view and select the task. The tasks model
@@ -3537,174 +3451,7 @@ func (a *App) columnModel() *SessionColumnModel {
 	return a.sessionColumn
 }
 
-// columnCollectionsMsg assembles the column's collections-lane state from the
-// sessions model's cached collections (member split + derived hot/aging
-// state). No RPC: render-time reads only cached state.
-func (a *App) columnCollectionsMsg() SessionColumnCollectionsMsg {
-	if a.sessions == nil {
-		return SessionColumnCollectionsMsg{}
-	}
-	cols := a.sessions.Collections()
-	rows := make([]SessionColumnCollection, 0, len(cols))
-	for _, c := range cols {
-		rows = append(rows, SessionColumnCollection{
-			ID:        c.ID,
-			Name:      c.Name,
-			Members:   models.CollectionMemberLabel(c),
-			State:     a.sessions.CollectionState(c),
-			MemberIDs: append([]string(nil), c.MemberIDs...),
-		})
-	}
-	return SessionColumnCollectionsMsg{
-		Collections: rows,
-		ActiveID:    a.sessions.ActiveCollectionID(),
-		Loading:     a.sessions.CollectionsLoading(),
-		Loaded:      a.sessions.CollectionsLoaded(),
-		Err:         a.sessions.CollectionsErr(),
-	}
-}
-
-// syncColumnCollections pushes the sessions model's collections state into
-// the shell column's collections lane.
-func (a *App) syncColumnCollections() {
-	a.columnModel().Update(a.columnCollectionsMsg())
-}
-
-// viewportSectionNavAllowed reports whether the viewport Left/Right section
-// cycle may take the keys: a view with a focused sub-input/text field keeps
-// them for its own caret/editing (Search's query is always focused).
-func (a *App) viewportSectionNavAllowed() bool {
-	switch a.currentView {
-	case ViewSearch:
-		return false
-	case ViewMemory:
-		return a.memory == nil || !a.memory.InputFocused()
-	case ViewPlans:
-		return a.plans == nil || !a.plans.InputFocused()
-	case ViewKanban:
-		return a.kanban == nil || !a.kanban.InputFocused()
-	}
-	return true
-}
-
-// cycleSection switches to the previous/next rail section in
-// railSections(a.clientConfig) order with wrap (sessions -> plans -> tasks ->
-// agents -> overwatch -> queue -> sessions), through setView so every
-// view-switch side effect runs. A view that is not a rail section enters at
-// the first (delta > 0) or last (delta < 0) rail row.
-func (a *App) cycleSection(delta int) tea.Cmd {
-	sections := railSections(a.clientConfig)
-	wired := make([]ViewType, 0, len(sections))
-	for _, s := range sections {
-		if s.Key != "" && s.View != viewNone {
-			wired = append(wired, s.View)
-		}
-	}
-	if len(wired) == 0 {
-		return nil
-	}
-	idx := -1
-	for i, v := range wired {
-		if v == a.currentView {
-			idx = i
-			break
-		}
-	}
-	var next int
-	if idx < 0 {
-		if delta > 0 {
-			next = 0
-		} else {
-			next = len(wired) - 1
-		}
-	} else {
-		n := len(wired)
-		next = ((idx+delta)%n + n) % n
-	}
-	return a.setView(wired[next])
-}
-
-// toggleSteer flips steer mode when an agent is active, otherwise it
-// surfaces the active-agent hint. Shared by ctrl+s and /steer so the key and
-// the command cannot drift.
-func (a *App) toggleSteer() tea.Cmd {
-	if a.chat != nil && a.chat.IsAgentActive() {
-		newState := a.chat.ToggleSteerMode()
-		status := "off"
-		if newState {
-			status = "on"
-		}
-		a.chat.AddSystemMessage(fmt.Sprintf("steer mode: %s", status))
-		return nil
-	}
-	a.statusMessage = "steer mode requires an active agent"
-	a.statusMessageTime = time.Now()
-	return tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
-		return StatusMessageClearMsg{}
-	})
-}
-
-// cycleVerbosity advances verbosity 0 -> 1 -> 2 -> 0. Shared by ctrl+v and
-// bare /verbose.
-func (a *App) cycleVerbosity() tea.Cmd {
-	a.setVerbosity((a.verbosity + 1) % 3)
-	return nil
-}
-
-// setVerbosity applies a verbosity level: updates in-memory state, the chat
-// model's state gutter, the status message, and persists chat.verbosity to
-// client.json5 (best-effort, non-blocking). Shared by ctrl+v, bare
-// /verbose, and /verbose <level>.
-func (a *App) setVerbosity(level VerbosityLevel) {
-	if level < VerbosityQuiet || level > VerbosityVerbose {
-		level = VerbosityNormal
-	}
-	a.verbosity = level
-	a.statusMessage = fmt.Sprintf("verbosity: %s", level)
-	a.statusMessageTime = time.Now()
-	if a.chat != nil {
-		a.chat.SetVerbosity(int(level))
-	}
-	// Update in-memory config so subsequent saves are consistent (the
-	// goroutine below reads from disk, not from a.clientConfig, so this
-	// synchronous update is race-safe).
-	if a.clientConfig != nil {
-		a.clientConfig.Chat.Verbosity = level.String()
-	}
-	// Persist the new verbosity to client.json5 (best-effort, non-blocking).
-	// UI state is already updated; if persistence fails we log but don't revert.
-	levelName := level.String()
-	path := a.clientConfigPath
-	if path != "" {
-		go func(level, path string) {
-			if err := persistVerbosity(path, level); err != nil {
-				slog.Warn("verbosity persist: write failed", "err", err, "path", path)
-			}
-		}(levelName, path)
-	}
-}
-
-// toggleTTS flips TTS on/off when a TTS manager is attached, otherwise it
-// surfaces "tts unavailable". Shared by ctrl+t and /tts.
-func (a *App) toggleTTS() tea.Cmd {
-	if a.ttsManager == nil || a.chat == nil {
-		a.statusMessage = "tts unavailable"
-		a.statusMessageTime = time.Now()
-		return tea.Tick(2*time.Second, func(_ time.Time) tea.Msg {
-			return StatusMessageClearMsg{}
-		})
-	}
-	enabled := a.chat.ToggleTTS()
-	status := "off"
-	if enabled {
-		status = "on"
-	}
-	a.statusMessage = fmt.Sprintf("tts: %s", status)
-	a.statusMessageTime = time.Now()
-	return nil
-}
-
-// View renders the entire application.
+// View renders the application.
 func (a *App) View() tea.View {
 	if a.width == 0 || a.height == 0 {
 		return tea.NewView("loading...")
@@ -3950,11 +3697,6 @@ func (a *App) renderHeader() string {
 	section := base.Bold(true).Render(sectionLabelForView(a.currentView))
 
 	name, desc := a.headerSessionText()
-	if a.currentView != ViewChat {
-		// D-12: session identity belongs to the sessions/chat section only;
-		// never paint the session crumb into other sections' chrome.
-		name, desc = "", ""
-	}
 	session := name
 	if desc != "" {
 		if session != "" {
@@ -4169,9 +3911,8 @@ func (a *App) statusChips() []string {
 	var chips []string
 
 	// Branch indicator: shown when the session carries a leaf message and
-	// branches are enabled. D-12: session identity stays out of the global
-	// chrome on non-chat sections.
-	if a.currentView == ViewChat && a.branchesEnabled && a.currentSession != nil && a.currentSession.LeafMessageID != nil {
+	// branches are enabled.
+	if a.branchesEnabled && a.currentSession != nil && a.currentSession.LeafMessageID != nil {
 		chips = append(chips, a.styles.Muted.Render("branch: "+a.currentSession.Name))
 	}
 
@@ -4253,12 +3994,10 @@ func shortProjectDir(dir string) string {
 func (a *App) getQuickActions() []string {
 	var actions []string
 
-	// Always show menu, steer, find, and quit. One spelling for the
-	// command-palette binding everywhere (ctrl+x, C-12); the old "^S
-	// sessions" hint was stale (ctrl+s is steer mode).
+	// Always show menu, sessions, find, and quit
 	actions = append(actions,
-		a.styles.HelpKey.Render("ctrl+x")+" "+a.styles.HelpValue.Render("menu"),
-		a.styles.HelpKey.Render("ctrl+s")+" "+a.styles.HelpValue.Render("steer"),
+		a.styles.HelpKey.Render("^X")+" "+a.styles.HelpValue.Render("menu"),
+		a.styles.HelpKey.Render("^S")+" "+a.styles.HelpValue.Render("sessions"),
 		a.styles.HelpKey.Render("^P")+" "+a.styles.HelpValue.Render("find"),
 	)
 
@@ -4272,21 +4011,6 @@ func (a *App) getQuickActions() []string {
 	actions = append(actions,
 		a.styles.HelpKey.Render("^C")+" "+a.styles.HelpValue.Render("quit"),
 	)
-
-	// Pane-tab navigation hints (Left/Right): the pane owning the keys says
-	// what the keys do — section tabs on the viewport, panel tabs on the
-	// context panel, lane tabs on the session column.
-	switch {
-	case a.panelHoldsFocus():
-		actions = append(actions, a.styles.HelpKey.Render("←/→")+" "+a.styles.HelpValue.Render("tab"))
-	case a.columnHoldsFocus():
-		actions = append(actions, a.styles.HelpKey.Render("←/→")+" "+a.styles.HelpValue.Render("tab"))
-	default:
-		if a.appFocus == FocusChat && a.viewportSectionNavAllowed() &&
-			(a.currentView != ViewChat || (a.chat != nil && a.chat.Focused() == models.FocusViewport)) {
-			actions = append(actions, a.styles.HelpKey.Render("←/→")+" "+a.styles.HelpValue.Render("section"))
-		}
-	}
 
 	switch a.currentView {
 	case ViewChat:
@@ -4329,13 +4053,14 @@ func (a *App) getQuickActions() []string {
 			a.styles.HelpKey.Render("j/k")+" "+a.styles.HelpValue.Render("navigate"),
 			a.styles.HelpKey.Render(KeyEnter)+" "+a.styles.HelpValue.Render("details"),
 			a.styles.HelpKey.Render("r")+" "+a.styles.HelpValue.Render("refresh"),
-			a.styles.HelpKey.Render("[/]")+" "+a.styles.HelpValue.Render("cycle view"),
+			a.styles.HelpKey.Render("tab")+" "+a.styles.HelpValue.Render("toggle view"),
 		)
 
 	case ViewQueue:
 		actions = append(actions,
 			a.styles.HelpKey.Render("j/k")+" "+a.styles.HelpValue.Render("navigate"),
 			a.styles.HelpKey.Render("r")+" "+a.styles.HelpValue.Render("refresh"),
+			a.styles.HelpKey.Render("tab")+" "+a.styles.HelpValue.Render("toggle view"),
 		)
 
 	case ViewMemory:
@@ -4364,13 +4089,14 @@ func (a *App) getQuickActions() []string {
 	case ViewOverwatch:
 		actions = append(actions,
 			a.styles.HelpKey.Render("r")+" "+a.styles.HelpValue.Render("refresh board"),
+			a.styles.HelpKey.Render("ctrl+x")+" "+a.styles.HelpValue.Render("sections"),
 		)
 
 	case ViewActivity:
 		actions = append(actions,
 			a.styles.HelpKey.Render("j/k")+" "+a.styles.HelpValue.Render("navigate"),
 			a.styles.HelpKey.Render("r")+" "+a.styles.HelpValue.Render("refresh"),
-			a.styles.HelpKey.Render("[/]")+" "+a.styles.HelpValue.Render("sort mode"),
+			a.styles.HelpKey.Render("tab")+" "+a.styles.HelpValue.Render("sort mode"),
 			a.styles.HelpKey.Render("t")+" "+a.styles.HelpValue.Render("live tail"),
 			a.styles.HelpKey.Render("p")+" "+a.styles.HelpValue.Render("findings + drift"),
 		)
@@ -4379,7 +4105,7 @@ func (a *App) getQuickActions() []string {
 		actions = append(actions,
 			a.styles.HelpKey.Render("j/k")+" "+a.styles.HelpValue.Render("select card"),
 			a.styles.HelpKey.Render(KeyEnter)+" "+a.styles.HelpValue.Render("details + timeline"),
-			a.styles.HelpKey.Render("h/l")+" "+a.styles.HelpValue.Render("move card"),
+			a.styles.HelpKey.Render("h/l")+" "+a.styles.HelpValue.Render("move card ←/→"),
 			a.styles.HelpKey.Render("t")+" "+a.styles.HelpValue.Render("takeover (lease bypass)"),
 			a.styles.HelpKey.Render("a/c")+" "+a.styles.HelpValue.Render("assign / comment"),
 			a.styles.HelpKey.Render("r")+" "+a.styles.HelpValue.Render("refresh"),
@@ -4392,7 +4118,7 @@ func (a *App) getQuickActions() []string {
 			a.styles.HelpKey.Render(KeyEnter)+" "+a.styles.HelpValue.Render("open"),
 			a.styles.HelpKey.Render(KeyEsc)+" "+a.styles.HelpValue.Render("back"),
 			a.styles.HelpKey.Render("j/k")+" "+a.styles.HelpValue.Render("navigate"),
-			a.styles.HelpKey.Render("[/]")+" "+a.styles.HelpValue.Render("scope"),
+			a.styles.HelpKey.Render("tab")+" "+a.styles.HelpValue.Render("scope"),
 		)
 	}
 

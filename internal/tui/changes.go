@@ -9,7 +9,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -117,14 +116,7 @@ func (a *App) pendingChangesTick() tea.Cmd {
 // refreshPendingChanges fetches the session's pending changes. One call
 // feeds both the status chip count and the panel cards, so the count can
 // never disagree with what the panel shows.
-//
-// The list is KEYED to the session that fetched it (D-04): a refresh for a
-// different session — or a session-less app — drops the old list before the
-// fetch starts, a result that lands after a session switch is discarded, and
-// a mismatch error clears the list instead of leaving another session's
-// changes on screen.
 func (a *App) refreshPendingChanges() tea.Cmd {
-	a.syncPendingChangesSession()
 	api := a.changesAPI
 	if api == nil || a.currentSession == nil {
 		return nil
@@ -133,64 +125,12 @@ func (a *App) refreshPendingChanges() tea.Cmd {
 	return func() tea.Msg {
 		changes, err := api.ListPendingChanges(sessionID)
 		if err != nil {
-			if isPendingChangesMismatchError(err) {
-				// A mismatch is not transient: clear the keyed list
-				// instead of keeping changes that belong elsewhere.
-				return PendingChangesListMsg{Changes: nil}
-			}
 			// Keep the list on a transient error: a failed poll must not
 			// erase the cards the operator is looking at.
 			return PendingChangesListMsg{Err: err}
 		}
-		if a.pendingChangesSessionID() != sessionID {
-			// The session switched while this fetch was in flight; drop
-			// the stale result rather than installing it under the new one.
-			return nil
-		}
 		return PendingChangesListMsg{Changes: changes}
 	}
-}
-
-// syncPendingChangesSession drops the cached pending-changes list when the
-// active session changed, and keys the new list to the current session. It
-// is idempotent and runs on every refresh, so the SessionLoadedMsg handler's
-// refresh call (app.go:1498) clears the previous session's changes at once.
-func (a *App) syncPendingChangesSession() {
-	sessionID := ""
-	if a.currentSession != nil {
-		sessionID = a.currentSession.ID
-	}
-	if a.panel.ChangesSessionID == sessionID {
-		return
-	}
-	a.pendingChanges = nil
-	a.pendingChangesCount = 0
-	a.resetChangesInteraction()
-	a.panel.ChangesSessionID = sessionID
-}
-
-// pendingChangesSessionID reads the bound session id under loadSessionMu,
-// the lock app.go's session handlers write it with.
-func (a *App) pendingChangesSessionID() string {
-	a.loadSessionMu.Lock()
-	defer a.loadSessionMu.Unlock()
-	if a.currentSession == nil {
-		return ""
-	}
-	return a.currentSession.ID
-}
-
-// isPendingChangesMismatchError reports whether a changes.list error is a
-// session-mismatch refusal (not a transient transport failure): those clear
-// the cached list instead of keeping stale cards.
-func isPendingChangesMismatchError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "mismatch") ||
-		strings.Contains(msg, "different session") ||
-		strings.Contains(msg, "belongs to session")
 }
 
 // applyPendingChanges installs a fetched list and keeps the panel's
@@ -567,27 +507,16 @@ func (a *App) panelChangeFileLines(width int) []string {
 		return []string{changeCardsEmpty}
 	}
 	inner := max(width-2, 8)
-	surface := Current().Surface
-	headerStyle := lipgloss.NewStyle().Foreground(Current().TextMuted).Background(surface)
-	rowStyle := lipgloss.NewStyle().Foreground(Current().TextPrimary).Background(surface)
-	selectedStyle := lipgloss.NewStyle().Foreground(Current().Primary).Background(surface).Bold(true)
-	helpStyle := lipgloss.NewStyle().Foreground(Current().TextMuted).Background(surface)
-
 	lines := make([]string, 0, len(changes)+3)
-	lines = append(lines, headerStyle.Render(fitCells(fmt.Sprintf("review one by one · %d %s", len(changes), pluralFiles(len(changes))), inner)))
+	lines = append(lines, fitCells(fmt.Sprintf("review one by one · %d %s", len(changes), pluralFiles(len(changes))), inner))
 	for i, change := range changes {
 		marker := "  "
 		if i == a.panel.File {
 			marker = "▸ "
 		}
-		row := fitCells(marker+tailCells(change.FilePath, inner-2), inner)
-		if i == a.panel.File {
-			lines = append(lines, selectedStyle.Render(row))
-			continue
-		}
-		lines = append(lines, rowStyle.Render(row))
+		lines = append(lines, marker+tailCells(change.FilePath, inner-2))
 	}
-	lines = append(lines, helpStyle.Render(fitCells("a accept · r reject · esc back", inner)))
+	lines = append(lines, fitCells("a accept · r reject · esc back", inner))
 	return lines
 }
 

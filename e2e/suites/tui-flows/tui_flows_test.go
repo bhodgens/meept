@@ -454,7 +454,7 @@ func TestAgentTabRendersTableRows(t *testing.T) {
 	// the panel's own sub-view tabs and column titles. The positive probe
 	// (the session column header "sessions") proves the chat view actually
 	// rendered, so the absence check cannot pass on an empty render.
-	chatApp := openViewWithKey(t, stack, "s") // palette action: sessions home (TUI `s`, 2026-12-31; `c` = collections)
+	chatApp := openViewWithKey(t, stack, "c") // palette action: chat view (surviving "c")
 	chatView := chatApp.View().Content
 	if !strings.Contains(chatView, "sessions") {
 		t.Fatalf("chat view does not render the session column header — the "+

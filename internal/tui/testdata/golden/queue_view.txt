@@ -18,4 +18,4 @@ filter: pending
 ╰─────────────────────────────────────────────────────────────────────────────────╯
 
 r: refresh | p/f/c/a: filter | R: retry | ?: help
- ● idle · turn 0 │ ctrl+x menu… │ /test/project │ verbosity: normal
+ ● idle · turn 0 │ ^X menu  ^S sessions… │ /test/project │ verbosity: quiet

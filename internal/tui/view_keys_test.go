@@ -50,7 +50,7 @@ func TestTUIViewKeys(t *testing.T) {
 			t.Fatalf("rail sections = %d, want 6 (C5: chat plans tasks agents overwatch queue)", len(sections))
 		}
 
-		wantKeys := []string{"s", "l", "t", "e", "o", "q"}
+		wantKeys := []string{"c", "l", "t", "e", "o", "q"}
 		for i, s := range sections {
 			if s.Action != railActions[i] {
 				t.Errorf("rail[%d].Action = %q, want %q (order: chat plans tasks agents overwatch queue)", i, s.Action, railActions[i])
@@ -106,14 +106,6 @@ func TestTUIKeyRemap(t *testing.T) {
 	}
 	if cp.ViewOverwatch != "o" {
 		t.Errorf("view_overwatch key = %q, want \"o\" (TUI-C2: new binding)", cp.ViewOverwatch)
-	}
-	// 2026-12-31 owner directive: ctrl+x s = sessions, ctrl+x c =
-	// collections (the "c" chat key moved to the collections lane).
-	if cp.ViewChat != "s" {
-		t.Errorf("view_chat key = %q, want \"s\" (2026-12-31 directive: ctrl+x s opens sessions)", cp.ViewChat)
-	}
-	if cp.ViewCollections != "c" {
-		t.Errorf("view_collections key = %q, want \"c\" (2026-12-31 directive: ctrl+x c opens collections)", cp.ViewCollections)
 	}
 }
 
@@ -201,9 +193,7 @@ func TestTUIUnboundViews(t *testing.T) {
 }
 
 // TestTUIHelpListsAllKeys pins that the key reference lists all six section
-// keys READ FROM CONFIG (a custom binding set must appear verbatim). The
-// palette labels follow the rail labels: the chat rail row is labelled
-// "sessions", so its palette row is too (2026-12-31 directive: ctrl+x s).
+// keys READ FROM CONFIG (a custom binding set must appear verbatim).
 func TestTUIHelpListsAllKeys(t *testing.T) {
 	cfg := DefaultClientConfig()
 	cp := &cfg.Keybindings.CommandPalette
@@ -216,31 +206,17 @@ func TestTUIHelpListsAllKeys(t *testing.T) {
 
 	items := CommandPaletteModal(DefaultStyles(), cfg).items
 
-	// rail action -> the palette row label that must carry its key.
-	railLabels := map[string]string{
-		"view_chat":      "sessions",
-		"view_plans":     "plans",
-		"view_tasks":     "tasks",
-		"view_agents":    "agents",
-		"view_overwatch": "overwatch",
-		"view_queue":     "queue",
-	}
-
 	for _, s := range railSections(cfg) {
-		label, ok := railLabels[s.Action]
-		if !ok {
-			t.Errorf("no palette label mapping for rail action %s — extend railLabels", s.Action)
-			continue
-		}
+		label := strings.TrimPrefix(s.Action, "view_")
 		found := false
 		for _, item := range items {
-			if item.Key == s.Key && strings.EqualFold(item.Label, label) {
+			if item.Key == s.Key && strings.Contains(strings.ToLower(item.Label), label) {
 				found = true
 				break
 			}
 		}
 		if !found {
-			t.Errorf("key reference has no row for %s (label %q, key %q): all six section keys must be listed and read from config", s.Action, label, s.Key)
+			t.Errorf("key reference has no row for %s (label ~%q, key %q): all seven section keys must be listed and read from config", s.Action, label, s.Key)
 		}
 	}
 }

@@ -1478,8 +1478,9 @@ func (p *AgentsPanel) Update(msg tea.Msg) tea.Cmd {
 			return p.fetchDetail
 
 		case KeyEsc:
-			cmd, _ := p.HandleEscape()
-			return cmd
+			p.setAgentsSubView(agentsViewList)
+			p.detail = nil
+			return nil
 
 		case "1":
 			p.setAgentsSubView(agentsViewList)
@@ -1528,6 +1529,7 @@ func (p *AgentsPanel) Update(msg tea.Msg) tea.Cmd {
 		}
 	}
 
+	// Pass other messages to the table.
 	var cmd tea.Cmd
 	switch p.subView {
 	case agentsViewGoals:
@@ -1540,24 +1542,12 @@ func (p *AgentsPanel) Update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-// HandleEscape closes the agents panel's innermost sub-view: the detail
-// drill-in (or any other sub-view) returns to the roster list. It reports
-// whether a sub-view was closed; on the list itself nothing is consumed so the
-// app's Esc rule leaves the agents section as it is.
-func (p *AgentsPanel) HandleEscape() (tea.Cmd, bool) {
-	if p.subView == agentsViewList {
-		return nil, false
-	}
-	p.setAgentsSubView(agentsViewList)
-	p.detail = nil
-	return nil, true
-}
-
 func (p *AgentsPanel) handleDetailKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case KeyEsc, "q":
-		cmd, _ := p.HandleEscape()
-		return cmd
+		p.setAgentsSubView(agentsViewList)
+		p.detail = nil
+		return nil
 
 	case "p":
 		// pause the currently selected agent.
@@ -2526,20 +2516,4 @@ func formatTimeAgoTime(t time.Time) string {
 		return StatusNA
 	}
 	return t.Format("15:04:05")
-}
-
-// AgentsPanelSummary is a read-only snapshot of the agents roster for the
-// context panel: roster size and the selected agent id.
-type AgentsPanelSummary struct {
-	Count      int
-	SelectedID string
-}
-
-// PanelSummary returns the roster count and selected agent id from cached
-// state (no RPC).
-func (p *AgentsPanel) PanelSummary() AgentsPanelSummary {
-	if p == nil {
-		return AgentsPanelSummary{}
-	}
-	return AgentsPanelSummary{Count: len(p.agents), SelectedID: p.selectedID}
 }

@@ -53,11 +53,10 @@ type guiInventory struct {
 	} `json:"shortcuts"`
 	StatusElements []string `json:"status_elements"`
 	Sections       []struct {
-		ID     string `json:"id"`
-		Label  string `json:"label"`
-		Key    string `json:"key"`
-		TuiKey string `json:"tui_key"`
-		TUI    bool   `json:"tui"`
+		ID    string `json:"id"`
+		Label string `json:"label"`
+		Key   string `json:"key"`
+		TUI   bool   `json:"tui"`
 	} `json:"sections"`
 	ShellRegions   []string          `json:"shell_regions"`
 	ColumnContents []string          `json:"column_contents"`
@@ -266,13 +265,9 @@ func TestParitySections(t *testing.T) {
 			t.Errorf("rail row %d (%s): TUI label %q, manifest label %q",
 				row, sec.ID, got.Label, sec.Label)
 		}
-		wantKey := sec.Key
-		if sec.TuiKey != "" {
-			wantKey = sec.TuiKey
-		}
-		if got.Key != wantKey {
-			t.Errorf("rail row %d (%s): TUI default key %q, manifest key %q (tui_key %q)",
-				row, sec.ID, got.Key, sec.Key, sec.TuiKey)
+		if got.Key != sec.Key {
+			t.Errorf("rail row %d (%s): TUI default key %q, manifest key %q",
+				row, sec.ID, got.Key, sec.Key)
 		}
 	}
 

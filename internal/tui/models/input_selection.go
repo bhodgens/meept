@@ -52,8 +52,8 @@ func (m *ChatModel) handleInputMousePress(msg tea.MouseClickMsg) tea.Cmd {
 	inputStartY, _ := m.getTextareaBounds()
 
 	// Adjust Y to be relative to textarea content area
-	// Adjust X to account for the state gutter + left border
-	adjustedX := mouse.X - m.inputContentInset()
+	// Adjust X to account for left border/padding
+	adjustedX := mouse.X - 1
 	adjustedY := mouse.Y - inputStartY
 
 	if adjustedX < 0 {
@@ -94,7 +94,7 @@ func (m *ChatModel) handleInputMouseDrag(msg tea.MouseMotionMsg) tea.Cmd {
 
 	// Convert screen coordinates to textarea-relative coordinates
 	inputStartY, _ := m.getTextareaBounds()
-	adjustedX := mouse.X - m.inputContentInset()
+	adjustedX := mouse.X - 1
 	adjustedY := mouse.Y - inputStartY
 
 	if adjustedX < 0 {

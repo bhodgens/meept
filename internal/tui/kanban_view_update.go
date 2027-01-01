@@ -127,8 +127,11 @@ func (p *KanbanPanel) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if p.subView == kanbanViewDetail {
 		switch key {
 		case KeyEsc:
-			cmd, _ := p.HandleEscape()
-			return cmd
+			p.subView = kanbanViewBoard
+			p.detailCard = nil
+			p.timeline = nil
+			p.updateTimelineTable()
+			return p.fetchBoardData()
 		case "r":
 			return p.fetchDetail(p.selectedID)
 		default:
@@ -139,15 +142,12 @@ func (p *KanbanPanel) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 
 	switch key {
-	case KeyEsc:
-		cmd, _ := p.HandleEscape()
-		return cmd
-	case "h":
+	case "h", KeyLeft:
 		if card, ok := p.selectedCard(); ok {
 			return p.moveCard(card, -1)
 		}
 		return nil
-	case "l":
+	case "l", KeyRight:
 		if card, ok := p.selectedCard(); ok {
 			return p.moveCard(card, 1)
 		}
@@ -216,12 +216,6 @@ func (p *KanbanPanel) cycleBoard(delta int) {
 	p.loading = true
 }
 
-// InputFocused reports whether a card prompt owns text entry, so the app's
-// viewport Left/Right section cycle leaves the keys to the prompt.
-func (p *KanbanPanel) InputFocused() bool {
-	return p != nil && p.prompt != kanbanPromptNone
-}
-
 // handlePromptKey drives the line-input prompts and the takeover confirm.
 func (p *KanbanPanel) handlePromptKey(key string) tea.Cmd {
 	if p.prompt == kanbanPromptTakeover {
@@ -240,20 +234,18 @@ func (p *KanbanPanel) handlePromptKey(key string) tea.Cmd {
 				}
 			}
 			return p.takeoverCard(id, "")
-		case "n":
+		case "n", KeyEsc:
 			p.prompt = kanbanPromptNone
 			return nil
-		case KeyEsc:
-			cmd, _ := p.HandleEscape()
-			return cmd
 		}
 		return nil
 	}
 
 	switch key {
 	case KeyEsc:
-		cmd, _ := p.HandleEscape()
-		return cmd
+		p.prompt = kanbanPromptNone
+		p.inputBuf = ""
+		return nil
 	case "backspace", "ctrl+h":
 		if p.inputBuf != "" {
 			p.inputBuf = p.inputBuf[:len(p.inputBuf)-1]
@@ -278,27 +270,4 @@ func (p *KanbanPanel) handlePromptKey(key string) tea.Cmd {
 		}
 	}
 	return nil
-}
-
-// HandleEscape runs the kanban view's Esc cascade innermost-context-first:
-// an open prompt -> the card detail -> the board (unconsumed: nothing left to
-// close, so the app keeps the kanban section active). Reports whether anything
-// was closed.
-func (p *KanbanPanel) HandleEscape() (tea.Cmd, bool) {
-	if p.prompt != kanbanPromptNone {
-		wasTakeover := p.prompt == kanbanPromptTakeover
-		p.prompt = kanbanPromptNone
-		if !wasTakeover {
-			p.inputBuf = ""
-		}
-		return nil, true
-	}
-	if p.subView == kanbanViewDetail {
-		p.subView = kanbanViewBoard
-		p.detailCard = nil
-		p.timeline = nil
-		p.updateTimelineTable()
-		return p.fetchBoardData(), true
-	}
-	return nil, false
 }

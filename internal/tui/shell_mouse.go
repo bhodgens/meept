@@ -18,20 +18,7 @@ import (
 // reports whether it did. Unhandled events must reach the view.
 func (a *App) handleShellMouse(msg tea.MouseMsg) (tea.Cmd, bool) {
 	click, isClick := msg.(tea.MouseClickMsg)
-	if !isClick {
-		return nil, false
-	}
-
-	// Any click outside the context panel releases panel focus (D-02/A-04),
-	// so j/k and the changes keys never stay bound to a pane the operator
-	// is no longer looking at.
-	panelWidth := a.panelWidth()
-	inPanel := panelWidth > 0 && click.X >= a.width-panelWidth
-	if !inPanel {
-		a.panel.Focused = false
-	}
-
-	if click.Button != tea.MouseLeft {
+	if !isClick || click.Button != tea.MouseLeft {
 		return nil, false
 	}
 
@@ -67,18 +54,22 @@ func (a *App) handleShellMouse(msg tea.MouseMsg) (tea.Cmd, bool) {
 		return a.columnModel().HandleClick(click.X-a.cols.Rail, row), true
 	}
 
-	// Panel: the header row selects a tab (and takes panel focus so j/k and
-	// the changes keys follow the click — A-05); anywhere else in the column
-	// takes scroll focus so j/k scroll the panel body instead of the main
-	// view.
-	if !inPanel {
+	// Panel: the header row selects a tab; anywhere else in the column takes
+	// scroll focus so j/k scroll the panel body instead of the main view.
+	panelWidth := a.panelWidth()
+	if panelWidth <= 0 || click.X < a.width-panelWidth {
 		return nil, false
 	}
 	panelX := click.X - (a.width - panelWidth)
 	if row == 0 {
 		if tab, ok := a.panelTabAt(panelX); ok {
-			a.selectPanelTab(tab)
-			a.panel.Focused = true
+			if tab != a.panel.Tab {
+				// Leaving the changes tab drops its card/per-file state;
+				// returning starts at the first card.
+				a.resetChangesInteraction()
+			}
+			a.panel.Tab = tab
+			a.panel.Scroll = 0
 			return nil, true
 		}
 		return nil, true

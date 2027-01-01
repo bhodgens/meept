@@ -489,9 +489,6 @@ func (m *TasksModel) Update(msg tea.Msg) tea.Cmd {
 		// Handle detail modal first
 		if m.showingDetail {
 			if msg.String() == KeyEsc || msg.String() == "q" {
-				if cmd, consumed := m.HandleEscape(); consumed {
-					return cmd
-				}
 				m.showingDetail = false
 				return nil
 			}
@@ -517,30 +514,16 @@ func (m *TasksModel) Update(msg tea.Msg) tea.Cmd {
 			m.showingHelp = true
 			return nil
 
-		case "]", "[":
-			// Cycle view mode: tasks -> jobs -> lineage -> tasks. `]` moves
-			// forward, `[` moves back (Tab is the shell's pane cycle).
-			back := msg.String() == "["
+		case "tab":
+			// Cycle view mode: tasks -> jobs -> lineage -> tasks
 			switch m.viewMode {
 			case ViewModeTasks:
-				if back {
-					m.SetViewMode(ViewModeLineage)
-					return m.fetchTasks
-				}
 				m.SetViewMode(ViewModeJobs)
 				return m.fetchJobs
 			case ViewModeJobs:
-				if back {
-					m.SetViewMode(ViewModeTasks)
-					return m.fetchTasks
-				}
 				m.SetViewMode(ViewModeLineage)
 				return m.fetchTasks
 			default: // ViewModeLineage
-				if back {
-					m.SetViewMode(ViewModeJobs)
-					return m.fetchJobs
-				}
 				m.SetViewMode(ViewModeTasks)
 				return m.fetchTasks
 			}
@@ -592,12 +575,13 @@ func (m *TasksModel) Update(msg tea.Msg) tea.Cmd {
 			return nil
 
 		case KeyEsc:
-			cmd, _ := m.HandleEscape()
-			return cmd
+			m.selectedJob = nil
+			m.selectedTask = nil
+			m.showingDetail = false
+			return nil
 
-		case "h":
-			// Collapse expanded parent task (h only: left/right are the
-			// viewport's section tabs).
+		case "left":
+			// Collapse expanded parent task
 			if m.viewMode == ViewModeTasks {
 				filtered := m.filterTasks()
 				idx := m.table.Cursor()
@@ -612,9 +596,8 @@ func (m *TasksModel) Update(msg tea.Msg) tea.Cmd {
 			}
 			return nil
 
-		case "l":
-			// Expand collapsed parent task (l only: left/right are the
-			// viewport's section tabs).
+		case "right":
+			// Expand collapsed parent task
 			if m.viewMode == ViewModeTasks {
 				filtered := m.filterTasks()
 				idx := m.table.Cursor()
@@ -651,27 +634,6 @@ func (m *TasksModel) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	m.table, cmd = m.table.Update(msg)
 	return cmd
-}
-
-// HandleEscape runs the tasks view's Esc cascade innermost-context-first:
-// detail modal -> help -> selection. It reports whether anything was closed.
-// The app calls this once per Esc (esc_context.go) and leaves the view only
-// when nothing was consumed and the view has a parent (it never does).
-func (m *TasksModel) HandleEscape() (tea.Cmd, bool) {
-	if m.showingDetail {
-		m.showingDetail = false
-		return nil, true
-	}
-	if m.showingHelp {
-		m.showingHelp = false
-		return nil, true
-	}
-	if m.selectedTask != nil || m.selectedJob != nil {
-		m.selectedJob = nil
-		m.selectedTask = nil
-		return nil, true
-	}
-	return nil, false
 }
 
 func (m *TasksModel) updateTable() {
@@ -1009,9 +971,9 @@ func (m *TasksModel) View() string {
 	b.WriteString("\n")
 
 	if m.viewMode == ViewModeTasks {
-		b.WriteString(hintStyle.Render("r: refresh | [/]: jobs view | t: lineage | f: filter | h/l: collapse/expand | enter: details | ?: help"))
+		b.WriteString(hintStyle.Render("r: refresh | tab: jobs view | t: lineage | f: filter | <-/->: collapse/expand | enter: details | ?: help"))
 	} else {
-		b.WriteString(hintStyle.Render("r: refresh | [/]: lineage view | enter: select | ?: help"))
+		b.WriteString(hintStyle.Render("r: refresh | tab: lineage view | enter: select | ?: help"))
 	}
 
 	return b.String()
@@ -1769,7 +1731,7 @@ func (m *TasksModel) renderLineageView() string {
 	hintStyle := lipgloss.NewStyle().
 		Foreground(paletteColor("textMuted")).
 		MarginTop(1)
-	b.WriteString(hintStyle.Render("[/]: tasks view | t: toggle | r: refresh | enter: details | ?: help"))
+	b.WriteString(hintStyle.Render("tab: tasks view | t: toggle | r: refresh | enter: details | ?: help"))
 
 	return b.String()
 }
@@ -1900,11 +1862,11 @@ func (m *TasksModel) renderHelp() string {
 	content += keyStyle.Render("esc") + descStyle.Render("close modal / clear selection") + "\n"
 
 	content += "\n" + sectionStyle.Render("view controls") + "\n"
-	content += keyStyle.Render("[/]") + descStyle.Render("cycle tasks/jobs/lineage views") + "\n"
+	content += keyStyle.Render("tab") + descStyle.Render("cycle tasks/jobs/lineage views") + "\n"
 	content += keyStyle.Render("t") + descStyle.Render("toggle lineage view") + "\n"
 	content += keyStyle.Render("f") + descStyle.Render("cycle through filters (all/active/mine/done/failed)") + "\n"
 	content += keyStyle.Render("r") + descStyle.Render("refresh data") + "\n"
-	content += keyStyle.Render("h/l") + descStyle.Render("collapse/expand task tree") + "\n"
+	content += keyStyle.Render("←/→") + descStyle.Render("collapse/expand task tree") + "\n"
 	content += keyStyle.Render("?") + descStyle.Render("toggle this help") + "\n"
 
 	content += "\n" + sectionStyle.Render("memory indicators") + "\n"
@@ -1924,60 +1886,4 @@ func (m *TasksModel) renderHelp() string {
 	content += lipgloss.NewStyle().Foreground(paletteColor("textMuted")).Render("press any key to close")
 
 	return panelStyle.Render(content)
-}
-
-// TasksPanelSummary is a read-only snapshot of the tasks view for the
-// context panel: row counts, per-state counts and the current selection.
-type TasksPanelSummary struct {
-	Tasks         int
-	Jobs          int
-	ByState       map[string]int
-	ViewMode      string
-	SelectedKind  string
-	SelectedID    string
-	SelectedName  string
-	SelectedState string
-}
-
-// PanelSummary returns the tasks view's cached counts and selection (no RPC,
-// map copied) so the context panel can render section-local state.
-func (m *TasksModel) PanelSummary() TasksPanelSummary {
-	if m == nil {
-		return TasksPanelSummary{}
-	}
-	s := TasksPanelSummary{
-		Tasks:    len(m.tasks),
-		Jobs:     len(m.jobs),
-		ByState:  make(map[string]int),
-		ViewMode: "tasks",
-	}
-	switch m.viewMode {
-	case ViewModeJobs:
-		s.ViewMode = "jobs"
-	case ViewModeLineage:
-		s.ViewMode = "lineage"
-	}
-	for _, t := range m.tasks {
-		state := t.State
-		if state == "" {
-			state = "unknown"
-		}
-		s.ByState[state]++
-	}
-	switch {
-	case m.viewMode == ViewModeJobs && m.selectedJob != nil:
-		s.SelectedKind = "job"
-		s.SelectedID = m.selectedJob.ID
-		s.SelectedName = m.selectedJob.Name
-		s.SelectedState = "active"
-		if m.selectedJob.Paused {
-			s.SelectedState = "paused"
-		}
-	case m.selectedTask != nil:
-		s.SelectedKind = "task"
-		s.SelectedID = m.selectedTask.ID
-		s.SelectedName = m.selectedTask.Name
-		s.SelectedState = m.selectedTask.State
-	}
-	return s
 }

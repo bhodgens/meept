@@ -390,28 +390,6 @@ func (m *SessionsModel) collectionState(col Collection) string {
 	return "hot until " + deadline
 }
 
-// CollectionMemberLabel renders a collection's member split in the GUI's
-// wording (collections_lane.dart _countLabel, E-07): "N sessions" plus
-// " · M automations" when the collection carries automations. It is the one
-// source of truth for both the sessions table and the shell column's
-// collections lane.
-func CollectionMemberLabel(c Collection) string {
-	sessions := len(c.MemberIDs)
-	automations := len(c.AutomationIDs)
-	members := fmt.Sprintf("%d sessions", sessions)
-	if sessions == 1 {
-		members = "1 session"
-	}
-	if automations > 0 {
-		autoLabel := fmt.Sprintf("%d automations", automations)
-		if automations == 1 {
-			autoLabel = "1 automation"
-		}
-		members += " · " + autoLabel
-	}
-	return members
-}
-
 // updateCollectionsTable rebuilds the collections table rows from the cached
 // list, preserving the cursor within range.
 func (m *SessionsModel) updateCollectionsTable() {
@@ -419,7 +397,23 @@ func (m *SessionsModel) updateCollectionsTable() {
 	rows := make([]table.Row, 0, len(m.collections))
 	for _, c := range m.collections {
 		name := strings.ToLower(c.Name)
-		rows = append(rows, table.Row{name, CollectionMemberLabel(c), m.collectionState(c)})
+		// E-07: the member label carries the GUI's split
+		// (`N sessions · M automations`, collections_lane.dart
+		// _countLabel) instead of an unlabeled "N items" total.
+		sessions := len(c.MemberIDs)
+		automations := len(c.AutomationIDs)
+		members := fmt.Sprintf("%d sessions", sessions)
+		if sessions == 1 {
+			members = "1 session"
+		}
+		if automations > 0 {
+			autoLabel := fmt.Sprintf("%d automations", automations)
+			if automations == 1 {
+				autoLabel = "1 automation"
+			}
+			members += " · " + autoLabel
+		}
+		rows = append(rows, table.Row{name, members, m.collectionState(c)})
 	}
 	tableutil.SetRows(&m.collTable, rows)
 	if len(rows) == 0 {

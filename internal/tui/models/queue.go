@@ -187,8 +187,8 @@ func (m *QueueModel) Update(msg tea.Msg) tea.Cmd {
 			return nil
 
 		case KeyEsc:
-			cmd, _ := m.HandleEscape()
-			return cmd
+			m.selectedJob = nil
+			return nil
 
 		case "R":
 			// Retry selected job
@@ -248,20 +248,6 @@ func (m *QueueModel) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	m.table, cmd = m.table.Update(msg)
 	return cmd
-}
-
-// HandleEscape runs the queue view's Esc cascade: close the help overlay,
-// else clear the selected job. Reports whether anything was closed.
-func (m *QueueModel) HandleEscape() (tea.Cmd, bool) {
-	if m.showingHelp {
-		m.showingHelp = false
-		return nil, true
-	}
-	if m.selectedJob != nil {
-		m.selectedJob = nil
-		return nil, true
-	}
-	return nil, false
 }
 
 func (m *QueueModel) updateTable() {
@@ -537,34 +523,4 @@ func (m *QueueModel) renderHelp() string {
 	content += lipgloss.NewStyle().Foreground(paletteColor("textMuted")).Render("press any key to close")
 
 	return panelStyle.Render(content)
-}
-
-// QueuePanelSummary is a read-only snapshot of the queue view for the
-// context panel: job count, per-state stats and the selected job.
-type QueuePanelSummary struct {
-	Jobs          int
-	ByState       map[string]int
-	Dead          int
-	SelectedID    string
-	SelectedState string
-}
-
-// PanelSummary returns the queue view's cached stats and selection (map
-// copied, no RPC).
-func (m *QueueModel) PanelSummary() QueuePanelSummary {
-	if m == nil {
-		return QueuePanelSummary{}
-	}
-	s := QueuePanelSummary{Jobs: len(m.jobs), ByState: make(map[string]int)}
-	if m.stats != nil {
-		s.Dead = m.stats.DeadCount
-		for k, v := range m.stats.ByState {
-			s.ByState[k] = v
-		}
-	}
-	if m.selectedJob != nil {
-		s.SelectedID = m.selectedJob.ID
-		s.SelectedState = m.selectedJob.State
-	}
-	return s
 }
