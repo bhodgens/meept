@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package setternil_test
 
 import (
