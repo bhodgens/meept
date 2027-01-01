@@ -78,3 +78,21 @@ Each page carries a `?selftest=1` harness that drives the controls and reports
   reject removes the row and decrements the top-bar pills and the inline banner count.
 - 04 changes: a file click loads its diff; accept or reject marks the row and the footer
   count; accept-all clears the queue; the right-slot tabs switch panes.
+
+## Decision
+
+Recorded 2027-01-01, after the work landed:
+
+- **branches -> drawer tab, scoped to the selected plan.** Variant B. The drawer already owns
+  session detail, and a branch belongs to the worktree a plan is running in. Variant A's
+  project-chip popover was kept as the entry point when no plan is selected.
+- **kanban -> project-scoped board on the shared surface kit.** Variant A. A board is a
+  project artifact, so it follows the app-wide project picker with a local override.
+- **memory review -> one attention queue.** Variant A. Approvals, memory claims and
+  reflection proposals were three separate places to look; they now merge into the overwatch
+  attention queue with per-origin resolve.
+- **changes -> drawer tab, with a review page on demand.** Variant B for normal review,
+  variant A for a large change set.
+
+The Tools entries for branches, changes and memory review were then retired and their routes
+redirected to these homes, so each object has one place.
