@@ -237,6 +237,13 @@ def _body_has_wire_token(body):
 def attribute_proof(cls, body, rel_file, dirpath, pkg_rel, pin_cache, exh_cache):
     if cls == "behavioral":
         return "none"
+    # strictjson proof is deliberately NOT auto-attributed from the converted
+    # seam file list: matching every roundtrip-classified test in a converted
+    # seam directory flagged 22 load-bearing seam tests (schema-drift gates,
+    # classification pins, typed pins) as retirable when spot-checked. The
+    # B3-1 rule needs a handler<->pin link that this static pass cannot
+    # establish, so attribution stays conservative ("none") until that link
+    # has an explicit, reviewable table. See issue #608.
     if cls == "roundtrip" and rel_file in CONVERTED_SEAM_FILES:
         if _dir_has_typed_pin(dirpath, pin_cache):
             return "strictjson"
@@ -286,7 +293,13 @@ def run(root):
             proof = attribute_proof(
                 cls, body, rel_file, dirpath, pkg_rel, pin_cache, exh_cache
             )
-            retirable = cls in SHAPE_CLASSES and proof != "none"
+            # Proof pins (TestTypedPin_*) are gate tests, never retirement
+            # candidates even when their body touches a map shape.
+            retirable = (
+                cls in SHAPE_CLASSES
+                and proof != "none"
+                and not name.startswith("TestTypedPin_")
+            )
             rows.append(
                 {
                     "file": rel_file,
