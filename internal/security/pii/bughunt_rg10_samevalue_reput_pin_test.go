@@ -40,7 +40,7 @@ func TestSwapStore_SameValueRePutKeepsForwardIndex_RG10(t *testing.T) {
 	time.Sleep(6 * time.Second) // A is past its (5s) window.
 
 	st.mu.Lock()
-	now := time.Now().Unix()
+	now := time.Now().UnixMilli()
 	var expMem []string
 	var expFwd []string
 	var expDisk []expiredDiskRow
@@ -114,7 +114,7 @@ func TestSwapStore_SameValueRePutKeepsForwardIndex_RG10(t *testing.T) {
 	time.Sleep(6 * time.Second) // C past its (5s) window.
 
 	st.mu.Lock()
-	now2 := time.Now().Unix()
+	now2 := time.Now().UnixMilli()
 	var expMem2, expFwd2 []string
 	var expDisk2 []expiredDiskRow
 	for k, row := range st.mem {
