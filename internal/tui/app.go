@@ -1533,6 +1533,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if restoreCmd != nil {
 				batch = append(batch, restoreCmd)
 			}
+			// Re-fetch the project indicator now that the session (and its
+			// project binding) is loaded. Init batches fetchCurrentProject
+			// in PARALLEL with loadSession, so that first fetch can run
+			// before a.currentSession is set, return an empty indicator,
+			// and leave the status bar without the project chip until some
+			// later event triggers a refresh (#569: the chip was present in
+			// one TUI run and absent in the next).
+			batch = append(batch, a.fetchCurrentProject)
 			return a, tea.Batch(batch...)
 		}
 		return a, nil
