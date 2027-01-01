@@ -49,7 +49,7 @@ func TestSwapStore_RePutDuringSweepSurvives_S7(t *testing.T) {
 	// SwapStore.sweepDeleteAndPrune — the same method Put calls — so a
 	// revert of the TOCTOU guards in production code fails this pin.
 	st.mu.Lock()
-	now := time.Now().Unix()
+	now := time.Now().UnixMilli()
 	var expMem []string
 	var expFwd []string
 	var expDisk []expiredDiskRow
