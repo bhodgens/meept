@@ -329,11 +329,11 @@ defect.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-typed-seams | PENDING | 0 | issue #550 |
-| 02-proof-analyzers | PENDING | 0 | issue #551 |
-| 03-test-restructuring | PENDING | 0 | issue #552 |
-| 04-runner-economics | PENDING | 0 | issue #553 |
-| 05-program-tracking | PENDING | 0 | issue #554 |
+| 01-typed-seams | REVIEWED | 1 | issue #550; all 9 leaves REVIEWED (00T,01-08); commits 4880e0f01..589ef0004; merge pending |
+| 02-proof-analyzers | REVIEWED | 1 | issue #551; all 6 leaves REVIEWED; analyzer+baseline+hook+CI+setternil landed; setter-test retirement deferred (05/02 KEEP-OPEN) |
+| 03-test-restructuring | REVIEWED | 1 | issue #552; all 4 leaves REVIEWED; census 16844 tests/2846 files, 1 retired, 21 kept; PR affected-only e2e live; recorded negative #608 |
+| 04-runner-economics | REVIEWED | 1 | issue #553; all 4 leaves REVIEWED; timing tool+report, cache/runner decision, typed-decode cost (-19.5% Strict MET, +39.3% Warn UNMET); CI PR critical path UNMET; #607 open |
+| 05-program-tracking | REVIEWED | 1 | issue #554; record.md + ledger.md + close-out verdicts committed d241d3029 |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
@@ -399,23 +399,23 @@ cross-reference verification (every cited path and issue number resolves).
 
 | # | Feature (from plan) | Source | Unit tests | E2E tests | Status |
 |---|---------------------|--------|-----------|-----------|--------|
-| F1 | strictjson Lenient/Warn/Strict decode + env policy | 01/01 | internal/strictjson tests (01/00T) | n/a (library) | PENDING |
-| F2 | RPC seam conversions (rpc.*) | 01/02-04 | per-file payload round-trip pins | `go test ./internal/rpc/` | PENDING |
-| F3 | HTTP request seams | 01/05-06 | handler body tests | `go test ./internal/comm/http/` | PENDING |
-| F4 | Config warn-mode unknown keys | 01/07 | config load pins (issue #195) | n/a (unit) | PENDING |
-| F5 | Generated wire types | 01/08 | generator determinism test | n/a | PENDING |
-| F6 | mapany analyzer + ratchet | 02/01-03 | analyzer fixtures + selftest | n/a (gate tool) | PENDING |
-| F7 | setternil analyzer | 02/04 | analyzer fixtures | n/a | PENDING |
-| F8 | shape-test census + retirement guard | 03/01-02 | python unittest | n/a | PENDING |
-| F9 | affected-only PR e2e | 03/03 | policy script test | `scripts/e2e-affected.sh --list` | PENDING |
-| F10 | CI timing report | 04/01 | python unittest (fixture) | live run smoke | PENDING |
-| F11 | cache seeding + runner decision | 04/02 | workflow diff review | measured run | PENDING |
-| F12 | typed-decode benchmarks | 04/03 | bench compile | bench numbers | PENDING |
-| F13 | tracking ledger | 05/01-02 | cross-ref check | n/a | PENDING |
+| F1 | strictjson Lenient/Warn/Strict decode + env policy | 01/01 | internal/strictjson tests (01/00T) | n/a (library) | VALIDATED |
+| F2 | RPC seam conversions (rpc.*) | 01/02-04 | per-file payload round-trip pins | `go test ./internal/rpc/` | VALIDATED |
+| F3 | HTTP request seams | 01/05-06 | handler body tests | `go test ./internal/comm/http/` | VALIDATED |
+| F4 | Config warn-mode unknown keys | 01/07 | config load pins (issue #195) | n/a (unit) | VALIDATED |
+| F5 | Generated wire types | 01/08 | generator determinism test | n/a | VALIDATED |
+| F6 | mapany analyzer + ratchet | 02/01-03 | analyzer fixtures + selftest | n/a (gate tool) | VALIDATED |
+| F7 | setternil analyzer | 02/04 | analyzer fixtures | n/a | VALIDATED |
+| F8 | shape-test census + retirement guard | 03/01-02 | python unittest | n/a | VALIDATED |
+| F9 | affected-only PR e2e | 03/03 | policy script test | `scripts/e2e-affected.sh --list` | VALIDATED |
+| F10 | CI timing report | 04/01 | python unittest (fixture) | live run smoke | VALIDATED |
+| F11 | cache seeding + runner decision | 04/02 | workflow diff review | measured run | VALIDATED |
+| F12 | typed-decode benchmarks | 04/03 | bench compile | bench numbers | VALIDATED |
+| F13 | tracking ledger | 05/01-02 | cross-ref check | n/a | VALIDATED |
 
 Statuses: PENDING | DELTA (mismatch, resolution in progress) | VALIDATED
 
-Delta log: none yet.
+Delta log: 2027-01-01 - F1-F13 VALIDATED on branch plan/ci-typed-proof-program (gate leaves TESTS_VALIDATED, impl leaves REVIEWED); deltas recorded in each branch orchestrator tracking table; #606 (ci.yml needs anchor drift), #607 (live timing payload gap), #608 (census strictjson attribution) remain open as follow-ups.
 
 ## Frozen Documents
 
