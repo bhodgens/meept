@@ -15,8 +15,7 @@ class _$CheckResponse extends CheckResponse {
   factory _$CheckResponse([void Function(CheckResponseBuilder)? updates]) =>
       (CheckResponseBuilder()..update(updates))._build();
 
-  _$CheckResponse._({required this.allowed, this.reason})
-      : super._();
+  _$CheckResponse._({required this.allowed, this.reason}) : super._();
   @override
   CheckResponse rebuild(void Function(CheckResponseBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -60,8 +59,7 @@ class CheckResponseBuilder
 
   String? _reason;
   String? get reason => _$this._reason;
-  set reason(String? reason) =>
-      _$this._reason = reason;
+  set reason(String? reason) => _$this._reason = reason;
 
   CheckResponseBuilder() {
     CheckResponse._defaults(this);

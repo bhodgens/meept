@@ -20,6 +20,11 @@ var _ MappedNullable = &CreateSessionRequest{}
 // CreateSessionRequest struct for CreateSessionRequest
 type CreateSessionRequest struct {
 	Name *string `json:"name,omitempty"`
+	ProjectId *string `json:"project_id,omitempty"`
+	DetectionContext map[string]interface{} `json:"detection_context,omitempty"`
+	OwnerId *string `json:"owner_id,omitempty"`
+	// Origin stamps the creation origin (session-origin-views C1) at
+	Origin *string `json:"origin,omitempty"`
 }
 
 // NewCreateSessionRequest instantiates a new CreateSessionRequest object
@@ -71,6 +76,135 @@ func (o *CreateSessionRequest) SetName(v string) {
 	o.Name = &v
 }
 
+// GetProjectId returns the ProjectId field value if set, zero value otherwise.
+func (o *CreateSessionRequest) GetProjectId() string {
+	if o == nil || IsNil(o.ProjectId) {
+		var ret string
+		return ret
+	}
+	return *o.ProjectId
+}
+
+// GetProjectIdOk returns a tuple with the ProjectId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *CreateSessionRequest) GetProjectIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ProjectId) {
+		return nil, false
+	}
+	return o.ProjectId, true
+}
+
+// HasProjectId returns a boolean if a field has been set.
+func (o *CreateSessionRequest) HasProjectId() bool {
+	if o != nil && !IsNil(o.ProjectId) {
+		return true
+	}
+
+	return false
+}
+
+// SetProjectId gets a reference to the given string and assigns it to the ProjectId field.
+func (o *CreateSessionRequest) SetProjectId(v string) {
+	o.ProjectId = &v
+}
+
+// GetDetectionContext returns the DetectionContext field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *CreateSessionRequest) GetDetectionContext() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.DetectionContext
+}
+
+// GetDetectionContextOk returns a tuple with the DetectionContext field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *CreateSessionRequest) GetDetectionContextOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.DetectionContext) {
+		return map[string]interface{}{}, false
+	}
+	return o.DetectionContext, true
+}
+
+// HasDetectionContext returns a boolean if a field has been set.
+func (o *CreateSessionRequest) HasDetectionContext() bool {
+	if o != nil && !IsNil(o.DetectionContext) {
+		return true
+	}
+
+	return false
+}
+
+// SetDetectionContext gets a reference to the given map[string]interface{} and assigns it to the DetectionContext field.
+func (o *CreateSessionRequest) SetDetectionContext(v map[string]interface{}) {
+	o.DetectionContext = v
+}
+
+// GetOwnerId returns the OwnerId field value if set, zero value otherwise.
+func (o *CreateSessionRequest) GetOwnerId() string {
+	if o == nil || IsNil(o.OwnerId) {
+		var ret string
+		return ret
+	}
+	return *o.OwnerId
+}
+
+// GetOwnerIdOk returns a tuple with the OwnerId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *CreateSessionRequest) GetOwnerIdOk() (*string, bool) {
+	if o == nil || IsNil(o.OwnerId) {
+		return nil, false
+	}
+	return o.OwnerId, true
+}
+
+// HasOwnerId returns a boolean if a field has been set.
+func (o *CreateSessionRequest) HasOwnerId() bool {
+	if o != nil && !IsNil(o.OwnerId) {
+		return true
+	}
+
+	return false
+}
+
+// SetOwnerId gets a reference to the given string and assigns it to the OwnerId field.
+func (o *CreateSessionRequest) SetOwnerId(v string) {
+	o.OwnerId = &v
+}
+
+// GetOrigin returns the Origin field value if set, zero value otherwise.
+func (o *CreateSessionRequest) GetOrigin() string {
+	if o == nil || IsNil(o.Origin) {
+		var ret string
+		return ret
+	}
+	return *o.Origin
+}
+
+// GetOriginOk returns a tuple with the Origin field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *CreateSessionRequest) GetOriginOk() (*string, bool) {
+	if o == nil || IsNil(o.Origin) {
+		return nil, false
+	}
+	return o.Origin, true
+}
+
+// HasOrigin returns a boolean if a field has been set.
+func (o *CreateSessionRequest) HasOrigin() bool {
+	if o != nil && !IsNil(o.Origin) {
+		return true
+	}
+
+	return false
+}
+
+// SetOrigin gets a reference to the given string and assigns it to the Origin field.
+func (o *CreateSessionRequest) SetOrigin(v string) {
+	o.Origin = &v
+}
+
 func (o CreateSessionRequest) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -83,6 +217,18 @@ func (o CreateSessionRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Name) {
 		toSerialize["name"] = o.Name
+	}
+	if !IsNil(o.ProjectId) {
+		toSerialize["project_id"] = o.ProjectId
+	}
+	if o.DetectionContext != nil {
+		toSerialize["detection_context"] = o.DetectionContext
+	}
+	if !IsNil(o.OwnerId) {
+		toSerialize["owner_id"] = o.OwnerId
+	}
+	if !IsNil(o.Origin) {
+		toSerialize["origin"] = o.Origin
 	}
 	return toSerialize, nil
 }

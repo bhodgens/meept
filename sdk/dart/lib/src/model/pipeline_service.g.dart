@@ -8,14 +8,12 @@ part of 'pipeline_service.dart';
 
 class _$PipelineService extends PipelineService {
   @override
-  final JsonObject? mu;
-  @override
   final String? pipelines;
 
   factory _$PipelineService([void Function(PipelineServiceBuilder)? updates]) =>
       (PipelineServiceBuilder()..update(updates))._build();
 
-  _$PipelineService._({this.mu, this.pipelines}) : super._();
+  _$PipelineService._({this.pipelines}) : super._();
   @override
   PipelineService rebuild(void Function(PipelineServiceBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -26,15 +24,12 @@ class _$PipelineService extends PipelineService {
   @override
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
-    return other is PipelineService &&
-        mu == other.mu &&
-        pipelines == other.pipelines;
+    return other is PipelineService && pipelines == other.pipelines;
   }
 
   @override
   int get hashCode {
     var _$hash = 0;
-    _$hash = $jc(_$hash, mu.hashCode);
     _$hash = $jc(_$hash, pipelines.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
@@ -43,7 +38,6 @@ class _$PipelineService extends PipelineService {
   @override
   String toString() {
     return (newBuiltValueToStringHelper(r'PipelineService')
-          ..add('mu', mu)
           ..add('pipelines', pipelines))
         .toString();
   }
@@ -52,10 +46,6 @@ class _$PipelineService extends PipelineService {
 class PipelineServiceBuilder
     implements Builder<PipelineService, PipelineServiceBuilder> {
   _$PipelineService? _$v;
-
-  JsonObject? _mu;
-  JsonObject? get mu => _$this._mu;
-  set mu(JsonObject? mu) => _$this._mu = mu;
 
   String? _pipelines;
   String? get pipelines => _$this._pipelines;
@@ -68,7 +58,6 @@ class PipelineServiceBuilder
   PipelineServiceBuilder get _$this {
     final $v = _$v;
     if ($v != null) {
-      _mu = $v.mu;
       _pipelines = $v.pipelines;
       _$v = null;
     }
@@ -91,7 +80,6 @@ class PipelineServiceBuilder
   _$PipelineService _build() {
     final _$result = _$v ??
         _$PipelineService._(
-          mu: mu,
           pipelines: pipelines,
         );
     replace(_$result);

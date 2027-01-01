@@ -12,10 +12,29 @@ part 'list_sessions_request.g.dart';
 ///
 /// Properties:
 /// * [limit] 
+/// * [designation] 
+/// * [originAny] - OriginAny restricts results to sessions whose origin is in this
+/// * [endReason] - EndReason restricts results to sessions whose durable end_reason
+/// * [includeArchives] - IncludeArchives opts the listing into the archive-resident session
 @BuiltValue()
 abstract class ListSessionsRequest implements Built<ListSessionsRequest, ListSessionsRequestBuilder> {
   @BuiltValueField(wireName: r'limit')
   int? get limit;
+
+  @BuiltValueField(wireName: r'designation')
+  String? get designation;
+
+  /// OriginAny restricts results to sessions whose origin is in this
+  @BuiltValueField(wireName: r'origin_any')
+  String? get originAny;
+
+  /// EndReason restricts results to sessions whose durable end_reason
+  @BuiltValueField(wireName: r'end_reason')
+  String? get endReason;
+
+  /// IncludeArchives opts the listing into the archive-resident session
+  @BuiltValueField(wireName: r'include_archives')
+  bool? get includeArchives;
 
   ListSessionsRequest._();
 
@@ -47,6 +66,34 @@ class _$ListSessionsRequestSerializer implements PrimitiveSerializer<ListSession
         specifiedType: const FullType(int),
       );
     }
+    if (object.designation != null) {
+      yield r'designation';
+      yield serializers.serialize(
+        object.designation,
+        specifiedType: const FullType.nullable(String),
+      );
+    }
+    if (object.originAny != null) {
+      yield r'origin_any';
+      yield serializers.serialize(
+        object.originAny,
+        specifiedType: const FullType.nullable(String),
+      );
+    }
+    if (object.endReason != null) {
+      yield r'end_reason';
+      yield serializers.serialize(
+        object.endReason,
+        specifiedType: const FullType(String),
+      );
+    }
+    if (object.includeArchives != null) {
+      yield r'include_archives';
+      yield serializers.serialize(
+        object.includeArchives,
+        specifiedType: const FullType.nullable(bool),
+      );
+    }
   }
 
   @override
@@ -76,6 +123,37 @@ class _$ListSessionsRequestSerializer implements PrimitiveSerializer<ListSession
             specifiedType: const FullType(int),
           ) as int;
           result.limit = valueDes;
+          break;
+        case r'designation':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
+          result.designation = valueDes;
+          break;
+        case r'origin_any':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
+          result.originAny = valueDes;
+          break;
+        case r'end_reason':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.endReason = valueDes;
+          break;
+        case r'include_archives':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(bool),
+          ) as bool?;
+          if (valueDes == null) continue;
+          result.includeArchives = valueDes;
           break;
         default:
           unhandled.add(key);

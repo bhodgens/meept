@@ -18,10 +18,7 @@ class _$VectorSearchRequest extends VectorSearchRequest {
           [void Function(VectorSearchRequestBuilder)? updates]) =>
       (VectorSearchRequestBuilder()..update(updates))._build();
 
-  _$VectorSearchRequest._(
-      {required this.query,
-      this.limit,
-      this.shardTypes})
+  _$VectorSearchRequest._({required this.query, this.limit, this.shardTypes})
       : super._();
   @override
   VectorSearchRequest rebuild(
@@ -71,13 +68,11 @@ class VectorSearchRequestBuilder
 
   int? _limit;
   int? get limit => _$this._limit;
-  set limit(int? limit) =>
-      _$this._limit = limit;
+  set limit(int? limit) => _$this._limit = limit;
 
   String? _shardTypes;
   String? get shardTypes => _$this._shardTypes;
-  set shardTypes(String? shardTypes) =>
-      _$this._shardTypes = shardTypes;
+  set shardTypes(String? shardTypes) => _$this._shardTypes = shardTypes;
 
   VectorSearchRequestBuilder() {
     VectorSearchRequest._defaults(this);

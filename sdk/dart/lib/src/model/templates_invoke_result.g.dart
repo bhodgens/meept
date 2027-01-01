@@ -21,10 +21,7 @@ class _$TemplatesInvokeResult extends TemplatesInvokeResult {
       (TemplatesInvokeResultBuilder()..update(updates))._build();
 
   _$TemplatesInvokeResult._(
-      {required this.prompt,
-      this.output,
-      required this.success,
-      this.error})
+      {required this.prompt, this.output, required this.success, this.error})
       : super._();
   @override
   TemplatesInvokeResult rebuild(
@@ -77,8 +74,7 @@ class TemplatesInvokeResultBuilder
 
   String? _output;
   String? get output => _$this._output;
-  set output(String? output) =>
-      _$this._output = output;
+  set output(String? output) => _$this._output = output;
 
   bool? _success;
   bool? get success => _$this._success;
@@ -86,8 +82,7 @@ class TemplatesInvokeResultBuilder
 
   String? _error;
   String? get error => _$this._error;
-  set error(String? error) =>
-      _$this._error = error;
+  set error(String? error) => _$this._error = error;
 
   TemplatesInvokeResultBuilder() {
     TemplatesInvokeResult._defaults(this);

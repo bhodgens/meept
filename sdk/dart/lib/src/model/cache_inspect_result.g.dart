@@ -111,8 +111,7 @@ class CacheInspectResultBuilder
 
   String? _fileHashes;
   String? get fileHashes => _$this._fileHashes;
-  set fileHashes(String? fileHashes) =>
-      _$this._fileHashes = fileHashes;
+  set fileHashes(String? fileHashes) => _$this._fileHashes = fileHashes;
 
   String? _source_;
   String? get source_ => _$this._source_;

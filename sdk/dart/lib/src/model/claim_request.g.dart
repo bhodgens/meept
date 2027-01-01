@@ -11,11 +11,13 @@ class _$ClaimRequest extends ClaimRequest {
   final String workerId;
   @override
   final String? capabilities;
+  @override
+  final String? agentId;
 
   factory _$ClaimRequest([void Function(ClaimRequestBuilder)? updates]) =>
       (ClaimRequestBuilder()..update(updates))._build();
 
-  _$ClaimRequest._({required this.workerId, this.capabilities})
+  _$ClaimRequest._({required this.workerId, this.capabilities, this.agentId})
       : super._();
   @override
   ClaimRequest rebuild(void Function(ClaimRequestBuilder) updates) =>
@@ -29,7 +31,8 @@ class _$ClaimRequest extends ClaimRequest {
     if (identical(other, this)) return true;
     return other is ClaimRequest &&
         workerId == other.workerId &&
-        capabilities == other.capabilities;
+        capabilities == other.capabilities &&
+        agentId == other.agentId;
   }
 
   @override
@@ -37,6 +40,7 @@ class _$ClaimRequest extends ClaimRequest {
     var _$hash = 0;
     _$hash = $jc(_$hash, workerId.hashCode);
     _$hash = $jc(_$hash, capabilities.hashCode);
+    _$hash = $jc(_$hash, agentId.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -45,7 +49,8 @@ class _$ClaimRequest extends ClaimRequest {
   String toString() {
     return (newBuiltValueToStringHelper(r'ClaimRequest')
           ..add('workerId', workerId)
-          ..add('capabilities', capabilities))
+          ..add('capabilities', capabilities)
+          ..add('agentId', agentId))
         .toString();
   }
 }
@@ -60,8 +65,11 @@ class ClaimRequestBuilder
 
   String? _capabilities;
   String? get capabilities => _$this._capabilities;
-  set capabilities(String? capabilities) =>
-      _$this._capabilities = capabilities;
+  set capabilities(String? capabilities) => _$this._capabilities = capabilities;
+
+  String? _agentId;
+  String? get agentId => _$this._agentId;
+  set agentId(String? agentId) => _$this._agentId = agentId;
 
   ClaimRequestBuilder() {
     ClaimRequest._defaults(this);
@@ -72,6 +80,7 @@ class ClaimRequestBuilder
     if ($v != null) {
       _workerId = $v.workerId;
       _capabilities = $v.capabilities;
+      _agentId = $v.agentId;
       _$v = null;
     }
     return this;
@@ -96,6 +105,7 @@ class ClaimRequestBuilder
           workerId: BuiltValueNullFieldError.checkNotNull(
               workerId, r'ClaimRequest', 'workerId'),
           capabilities: capabilities,
+          agentId: agentId,
         );
     replace(_$result);
     return _$result;

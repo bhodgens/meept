@@ -24,8 +24,7 @@ class _$TriggerRequest extends TriggerRequest {
   @override
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
-    return other is TriggerRequest &&
-        force == other.force;
+    return other is TriggerRequest && force == other.force;
   }
 
   @override
@@ -38,8 +37,7 @@ class _$TriggerRequest extends TriggerRequest {
 
   @override
   String toString() {
-    return (newBuiltValueToStringHelper(r'TriggerRequest')
-          ..add('force', force))
+    return (newBuiltValueToStringHelper(r'TriggerRequest')..add('force', force))
         .toString();
   }
 }
@@ -50,8 +48,7 @@ class TriggerRequestBuilder
 
   bool? _force;
   bool? get force => _$this._force;
-  set force(bool? force) =>
-      _$this._force = force;
+  set force(bool? force) => _$this._force = force;
 
   TriggerRequestBuilder() {
     TriggerRequest._defaults(this);

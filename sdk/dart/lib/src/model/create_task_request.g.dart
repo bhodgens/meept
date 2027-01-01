@@ -18,10 +18,7 @@ class _$CreateTaskRequest extends CreateTaskRequest {
           [void Function(CreateTaskRequestBuilder)? updates]) =>
       (CreateTaskRequestBuilder()..update(updates))._build();
 
-  _$CreateTaskRequest._(
-      {required this.name,
-      this.description,
-      this.sessionId})
+  _$CreateTaskRequest._({required this.name, this.description, this.sessionId})
       : super._();
   @override
   CreateTaskRequest rebuild(void Function(CreateTaskRequestBuilder) updates) =>
@@ -70,13 +67,11 @@ class CreateTaskRequestBuilder
 
   String? _description;
   String? get description => _$this._description;
-  set description(String? description) =>
-      _$this._description = description;
+  set description(String? description) => _$this._description = description;
 
   String? _sessionId;
   String? get sessionId => _$this._sessionId;
-  set sessionId(String? sessionId) =>
-      _$this._sessionId = sessionId;
+  set sessionId(String? sessionId) => _$this._sessionId = sessionId;
 
   CreateTaskRequestBuilder() {
     CreateTaskRequest._defaults(this);

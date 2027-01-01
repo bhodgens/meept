@@ -20,6 +20,11 @@ var _ MappedNullable = &TaskService{}
 // TaskService struct for TaskService
 type TaskService struct {
 	Registry map[string]interface{} `json:"registry,omitempty"`
+	// planLister is the optional IC2 goal_id -> plan join seam (same shape
+	PlanLister map[string]interface{} `json:"planLister,omitempty"`
+	// sessionStore backs include_lineage ancestor expansion (session-
+	SessionStore map[string]interface{} `json:"sessionStore,omitempty"`
+	Logger map[string]interface{} `json:"logger,omitempty"`
 }
 
 // NewTaskService instantiates a new TaskService object
@@ -72,6 +77,103 @@ func (o *TaskService) SetRegistry(v map[string]interface{}) {
 	o.Registry = v
 }
 
+// GetPlanLister returns the PlanLister field value if set, zero value otherwise.
+func (o *TaskService) GetPlanLister() map[string]interface{} {
+	if o == nil || IsNil(o.PlanLister) {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.PlanLister
+}
+
+// GetPlanListerOk returns a tuple with the PlanLister field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *TaskService) GetPlanListerOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.PlanLister) {
+		return map[string]interface{}{}, false
+	}
+	return o.PlanLister, true
+}
+
+// HasPlanLister returns a boolean if a field has been set.
+func (o *TaskService) HasPlanLister() bool {
+	if o != nil && !IsNil(o.PlanLister) {
+		return true
+	}
+
+	return false
+}
+
+// SetPlanLister gets a reference to the given map[string]interface{} and assigns it to the PlanLister field.
+func (o *TaskService) SetPlanLister(v map[string]interface{}) {
+	o.PlanLister = v
+}
+
+// GetSessionStore returns the SessionStore field value if set, zero value otherwise.
+func (o *TaskService) GetSessionStore() map[string]interface{} {
+	if o == nil || IsNil(o.SessionStore) {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.SessionStore
+}
+
+// GetSessionStoreOk returns a tuple with the SessionStore field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *TaskService) GetSessionStoreOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.SessionStore) {
+		return map[string]interface{}{}, false
+	}
+	return o.SessionStore, true
+}
+
+// HasSessionStore returns a boolean if a field has been set.
+func (o *TaskService) HasSessionStore() bool {
+	if o != nil && !IsNil(o.SessionStore) {
+		return true
+	}
+
+	return false
+}
+
+// SetSessionStore gets a reference to the given map[string]interface{} and assigns it to the SessionStore field.
+func (o *TaskService) SetSessionStore(v map[string]interface{}) {
+	o.SessionStore = v
+}
+
+// GetLogger returns the Logger field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *TaskService) GetLogger() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Logger
+}
+
+// GetLoggerOk returns a tuple with the Logger field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *TaskService) GetLoggerOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Logger) {
+		return map[string]interface{}{}, false
+	}
+	return o.Logger, true
+}
+
+// HasLogger returns a boolean if a field has been set.
+func (o *TaskService) HasLogger() bool {
+	if o != nil && !IsNil(o.Logger) {
+		return true
+	}
+
+	return false
+}
+
+// SetLogger gets a reference to the given map[string]interface{} and assigns it to the Logger field.
+func (o *TaskService) SetLogger(v map[string]interface{}) {
+	o.Logger = v
+}
+
 func (o TaskService) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -84,6 +186,15 @@ func (o TaskService) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if o.Registry != nil {
 		toSerialize["registry"] = o.Registry
+	}
+	if !IsNil(o.PlanLister) {
+		toSerialize["planLister"] = o.PlanLister
+	}
+	if !IsNil(o.SessionStore) {
+		toSerialize["sessionStore"] = o.SessionStore
+	}
+	if o.Logger != nil {
+		toSerialize["logger"] = o.Logger
 	}
 	return toSerialize, nil
 }

@@ -14,6 +14,8 @@ part 'plan_service.g.dart';
 /// Properties:
 /// * [manager] 
 /// * [store] 
+/// * [fallbackManager] 
+/// * [fallbackStore] 
 @BuiltValue()
 abstract class PlanService implements Built<PlanService, PlanServiceBuilder> {
   @BuiltValueField(wireName: r'manager')
@@ -21,6 +23,12 @@ abstract class PlanService implements Built<PlanService, PlanServiceBuilder> {
 
   @BuiltValueField(wireName: r'store')
   JsonObject? get store;
+
+  @BuiltValueField(wireName: r'fallbackManager')
+  JsonObject? get fallbackManager;
+
+  @BuiltValueField(wireName: r'fallbackStore')
+  JsonObject? get fallbackStore;
 
   PlanService._();
 
@@ -56,6 +64,20 @@ class _$PlanServiceSerializer implements PrimitiveSerializer<PlanService> {
       yield r'store';
       yield serializers.serialize(
         object.store,
+        specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.fallbackManager != null) {
+      yield r'fallbackManager';
+      yield serializers.serialize(
+        object.fallbackManager,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
+    if (object.fallbackStore != null) {
+      yield r'fallbackStore';
+      yield serializers.serialize(
+        object.fallbackStore,
         specifiedType: const FullType(JsonObject),
       );
     }
@@ -96,6 +118,21 @@ class _$PlanServiceSerializer implements PrimitiveSerializer<PlanService> {
             specifiedType: const FullType(JsonObject),
           ) as JsonObject;
           result.store = valueDes;
+          break;
+        case r'fallbackManager':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.fallbackManager = valueDes;
+          break;
+        case r'fallbackStore':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(JsonObject),
+          ) as JsonObject;
+          result.fallbackStore = valueDes;
           break;
         default:
           unhandled.add(key);

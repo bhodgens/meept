@@ -74,8 +74,7 @@ class StatusResponseBuilder
 
   String? _lastCycle;
   String? get lastCycle => _$this._lastCycle;
-  set lastCycle(String? lastCycle) =>
-      _$this._lastCycle = lastCycle;
+  set lastCycle(String? lastCycle) => _$this._lastCycle = lastCycle;
 
   int? _skillsLearned;
   int? get skillsLearned => _$this._skillsLearned;

@@ -3,6 +3,7 @@
 //
 
 // ignore_for_file: unused_element
+import 'package:built_value/json_object.dart';
 import 'package:built_value/built_value.dart';
 import 'package:built_value/serializer.dart';
 
@@ -20,6 +21,14 @@ part 'list_jobs_response.g.dart';
 /// * [lastError] 
 /// * [runCount] 
 /// * [isRunning] 
+/// * [type] - Additive C5 fields (omitempty: legacy consumers see byte-identical
+/// * [timing] 
+/// * [oneShotFailed] 
+/// * [target] 
+/// * [lastRunSessionId] 
+/// * [floorEndsAt] 
+/// * [floorSeconds] 
+/// * [config] 
 @BuiltValue()
 abstract class ListJobsResponse implements Built<ListJobsResponse, ListJobsResponseBuilder> {
   @BuiltValueField(wireName: r'id')
@@ -48,6 +57,31 @@ abstract class ListJobsResponse implements Built<ListJobsResponse, ListJobsRespo
 
   @BuiltValueField(wireName: r'is_running')
   bool get isRunning;
+
+  /// Additive C5 fields (omitempty: legacy consumers see byte-identical
+  @BuiltValueField(wireName: r'type')
+  String? get type;
+
+  @BuiltValueField(wireName: r'timing')
+  JsonObject? get timing;
+
+  @BuiltValueField(wireName: r'one_shot_failed')
+  bool? get oneShotFailed;
+
+  @BuiltValueField(wireName: r'target')
+  JsonObject? get target;
+
+  @BuiltValueField(wireName: r'last_run_session_id')
+  String? get lastRunSessionId;
+
+  @BuiltValueField(wireName: r'floor_ends_at')
+  String? get floorEndsAt;
+
+  @BuiltValueField(wireName: r'floor_seconds')
+  int? get floorSeconds;
+
+  @BuiltValueField(wireName: r'config')
+  JsonObject? get config;
 
   ListJobsResponse._();
 
@@ -123,6 +157,62 @@ class _$ListJobsResponseSerializer implements PrimitiveSerializer<ListJobsRespon
       object.isRunning,
       specifiedType: const FullType(bool),
     );
+    if (object.type != null) {
+      yield r'type';
+      yield serializers.serialize(
+        object.type,
+        specifiedType: const FullType(String),
+      );
+    }
+    if (object.timing != null) {
+      yield r'timing';
+      yield serializers.serialize(
+        object.timing,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
+    if (object.oneShotFailed != null) {
+      yield r'one_shot_failed';
+      yield serializers.serialize(
+        object.oneShotFailed,
+        specifiedType: const FullType(bool),
+      );
+    }
+    if (object.target != null) {
+      yield r'target';
+      yield serializers.serialize(
+        object.target,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
+    if (object.lastRunSessionId != null) {
+      yield r'last_run_session_id';
+      yield serializers.serialize(
+        object.lastRunSessionId,
+        specifiedType: const FullType(String),
+      );
+    }
+    if (object.floorEndsAt != null) {
+      yield r'floor_ends_at';
+      yield serializers.serialize(
+        object.floorEndsAt,
+        specifiedType: const FullType.nullable(String),
+      );
+    }
+    if (object.floorSeconds != null) {
+      yield r'floor_seconds';
+      yield serializers.serialize(
+        object.floorSeconds,
+        specifiedType: const FullType(int),
+      );
+    }
+    if (object.config != null) {
+      yield r'config';
+      yield serializers.serialize(
+        object.config,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
   }
 
   @override
@@ -210,6 +300,66 @@ class _$ListJobsResponseSerializer implements PrimitiveSerializer<ListJobsRespon
             specifiedType: const FullType(bool),
           ) as bool;
           result.isRunning = valueDes;
+          break;
+        case r'type':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.type = valueDes;
+          break;
+        case r'timing':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.timing = valueDes;
+          break;
+        case r'one_shot_failed':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(bool),
+          ) as bool;
+          result.oneShotFailed = valueDes;
+          break;
+        case r'target':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.target = valueDes;
+          break;
+        case r'last_run_session_id':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.lastRunSessionId = valueDes;
+          break;
+        case r'floor_ends_at':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
+          result.floorEndsAt = valueDes;
+          break;
+        case r'floor_seconds':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(int),
+          ) as int;
+          result.floorSeconds = valueDes;
+          break;
+        case r'config':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.config = valueDes;
           break;
         default:
           unhandled.add(key);

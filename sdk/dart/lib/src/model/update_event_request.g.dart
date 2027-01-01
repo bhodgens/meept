@@ -89,28 +89,23 @@ class UpdateEventRequestBuilder
 
   String? _summary;
   String? get summary => _$this._summary;
-  set summary(String? summary) =>
-      _$this._summary = summary;
+  set summary(String? summary) => _$this._summary = summary;
 
   String? _description;
   String? get description => _$this._description;
-  set description(String? description) =>
-      _$this._description = description;
+  set description(String? description) => _$this._description = description;
 
   String? _location;
   String? get location => _$this._location;
-  set location(String? location) =>
-      _$this._location = location;
+  set location(String? location) => _$this._location = location;
 
   String? _start;
   String? get start => _$this._start;
-  set start(String? start) =>
-      _$this._start = start;
+  set start(String? start) => _$this._start = start;
 
   String? _end;
   String? get end => _$this._end;
-  set end(String? end) =>
-      _$this._end = end;
+  set end(String? end) => _$this._end = end;
 
   UpdateEventRequestBuilder() {
     UpdateEventRequest._defaults(this);

@@ -84,8 +84,7 @@ class RejectPlanRequestBuilder
 
   String? _reason;
   String? get reason => _$this._reason;
-  set reason(String? reason) =>
-      _$this._reason = reason;
+  set reason(String? reason) => _$this._reason = reason;
 
   RejectPlanRequestBuilder() {
     RejectPlanRequest._defaults(this);

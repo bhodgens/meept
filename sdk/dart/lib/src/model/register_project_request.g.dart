@@ -21,10 +21,7 @@ class _$RegisterProjectRequest extends RegisterProjectRequest {
       (RegisterProjectRequestBuilder()..update(updates))._build();
 
   _$RegisterProjectRequest._(
-      {this.id,
-      required this.name,
-      this.gitUrl,
-      this.localPath})
+      {this.id, required this.name, this.gitUrl, this.localPath})
       : super._();
   @override
   RegisterProjectRequest rebuild(
@@ -73,8 +70,7 @@ class RegisterProjectRequestBuilder
 
   String? _id;
   String? get id => _$this._id;
-  set id(String? id) =>
-      _$this._id = id;
+  set id(String? id) => _$this._id = id;
 
   String? _name;
   String? get name => _$this._name;
@@ -82,13 +78,11 @@ class RegisterProjectRequestBuilder
 
   String? _gitUrl;
   String? get gitUrl => _$this._gitUrl;
-  set gitUrl(String? gitUrl) =>
-      _$this._gitUrl = gitUrl;
+  set gitUrl(String? gitUrl) => _$this._gitUrl = gitUrl;
 
   String? _localPath;
   String? get localPath => _$this._localPath;
-  set localPath(String? localPath) =>
-      _$this._localPath = localPath;
+  set localPath(String? localPath) => _$this._localPath = localPath;
 
   RegisterProjectRequestBuilder() {
     RegisterProjectRequest._defaults(this);

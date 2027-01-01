@@ -19,7 +19,6 @@ var _ MappedNullable = &PipelineService{}
 
 // PipelineService struct for PipelineService
 type PipelineService struct {
-	Mu map[string]interface{} `json:"mu,omitempty"`
 	Pipelines NullableString `json:"pipelines,omitempty"`
 }
 
@@ -38,38 +37,6 @@ func NewPipelineService() *PipelineService {
 func NewPipelineServiceWithDefaults() *PipelineService {
 	this := PipelineService{}
 	return &this
-}
-
-// GetMu returns the Mu field value if set, zero value otherwise.
-func (o *PipelineService) GetMu() map[string]interface{} {
-	if o == nil || IsNil(o.Mu) {
-		var ret map[string]interface{}
-		return ret
-	}
-	return o.Mu
-}
-
-// GetMuOk returns a tuple with the Mu field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *PipelineService) GetMuOk() (map[string]interface{}, bool) {
-	if o == nil || IsNil(o.Mu) {
-		return map[string]interface{}{}, false
-	}
-	return o.Mu, true
-}
-
-// HasMu returns a boolean if a field has been set.
-func (o *PipelineService) HasMu() bool {
-	if o != nil && !IsNil(o.Mu) {
-		return true
-	}
-
-	return false
-}
-
-// SetMu gets a reference to the given map[string]interface{} and assigns it to the Mu field.
-func (o *PipelineService) SetMu(v map[string]interface{}) {
-	o.Mu = v
 }
 
 // GetPipelines returns the Pipelines field value if set, zero value otherwise (both if not set or set to explicit null).
@@ -124,9 +91,6 @@ func (o PipelineService) MarshalJSON() ([]byte, error) {
 
 func (o PipelineService) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.Mu) {
-		toSerialize["mu"] = o.Mu
-	}
 	if o.Pipelines.IsSet() {
 		toSerialize["pipelines"] = o.Pipelines.Get()
 	}

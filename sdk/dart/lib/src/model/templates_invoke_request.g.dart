@@ -16,8 +16,7 @@ class _$TemplatesInvokeRequest extends TemplatesInvokeRequest {
           [void Function(TemplatesInvokeRequestBuilder)? updates]) =>
       (TemplatesInvokeRequestBuilder()..update(updates))._build();
 
-  _$TemplatesInvokeRequest._({required this.name, this.args})
-      : super._();
+  _$TemplatesInvokeRequest._({required this.name, this.args}) : super._();
   @override
   TemplatesInvokeRequest rebuild(
           void Function(TemplatesInvokeRequestBuilder) updates) =>
@@ -63,8 +62,7 @@ class TemplatesInvokeRequestBuilder
 
   String? _args;
   String? get args => _$this._args;
-  set args(String? args) =>
-      _$this._args = args;
+  set args(String? args) => _$this._args = args;
 
   TemplatesInvokeRequestBuilder() {
     TemplatesInvokeRequest._defaults(this);

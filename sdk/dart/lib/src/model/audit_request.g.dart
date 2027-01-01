@@ -24,8 +24,7 @@ class _$AuditRequest extends AuditRequest {
   @override
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
-    return other is AuditRequest &&
-        limit == other.limit;
+    return other is AuditRequest && limit == other.limit;
   }
 
   @override
@@ -38,8 +37,7 @@ class _$AuditRequest extends AuditRequest {
 
   @override
   String toString() {
-    return (newBuiltValueToStringHelper(r'AuditRequest')
-          ..add('limit', limit))
+    return (newBuiltValueToStringHelper(r'AuditRequest')..add('limit', limit))
         .toString();
   }
 }
@@ -50,8 +48,7 @@ class AuditRequestBuilder
 
   int? _limit;
   int? get limit => _$this._limit;
-  set limit(int? limit) =>
-      _$this._limit = limit;
+  set limit(int? limit) => _$this._limit = limit;
 
   AuditRequestBuilder() {
     AuditRequest._defaults(this);

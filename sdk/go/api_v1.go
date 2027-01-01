@@ -22,6 +22,127 @@ import (
 type V1API interface {
 
 	/*
+	ApiV1AcpAgentsGet s.handleACPAgentsList
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1AcpAgentsGetRequest
+	*/
+	ApiV1AcpAgentsGet(ctx context.Context) ApiApiV1AcpAgentsGetRequest
+
+	// ApiV1AcpAgentsGetExecute executes the request
+	ApiV1AcpAgentsGetExecute(r ApiApiV1AcpAgentsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1AcpPermissionsGet s.handleACPPermissionsList
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1AcpPermissionsGetRequest
+	*/
+	ApiV1AcpPermissionsGet(ctx context.Context) ApiApiV1AcpPermissionsGetRequest
+
+	// ApiV1AcpPermissionsGetExecute executes the request
+	ApiV1AcpPermissionsGetExecute(r ApiApiV1AcpPermissionsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1AcpPermissionsResolvePost s.handleACPPermissionsResolve
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1AcpPermissionsResolvePostRequest
+	*/
+	ApiV1AcpPermissionsResolvePost(ctx context.Context) ApiApiV1AcpPermissionsResolvePostRequest
+
+	// ApiV1AcpPermissionsResolvePostExecute executes the request
+	ApiV1AcpPermissionsResolvePostExecute(r ApiApiV1AcpPermissionsResolvePostRequest) (*http.Response, error)
+
+	/*
+	ApiV1ActivityFindingsGet s.handleActivityFindings
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ActivityFindingsGetRequest
+	*/
+	ApiV1ActivityFindingsGet(ctx context.Context) ApiApiV1ActivityFindingsGetRequest
+
+	// ApiV1ActivityFindingsGetExecute executes the request
+	ApiV1ActivityFindingsGetExecute(r ApiApiV1ActivityFindingsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ActivityGet s.handleActivityQuery
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ActivityGetRequest
+	*/
+	ApiV1ActivityGet(ctx context.Context) ApiApiV1ActivityGetRequest
+
+	// ApiV1ActivityGetExecute executes the request
+	ApiV1ActivityGetExecute(r ApiApiV1ActivityGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ActivityOverviewGet s.handleActivityOverview
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ActivityOverviewGetRequest
+	*/
+	ApiV1ActivityOverviewGet(ctx context.Context) ApiApiV1ActivityOverviewGetRequest
+
+	// ApiV1ActivityOverviewGetExecute executes the request
+	ApiV1ActivityOverviewGetExecute(r ApiApiV1ActivityOverviewGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ActivityRecentGet s.handleActivityRecent
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ActivityRecentGetRequest
+	*/
+	ApiV1ActivityRecentGet(ctx context.Context) ApiApiV1ActivityRecentGetRequest
+
+	// ApiV1ActivityRecentGetExecute executes the request
+	ApiV1ActivityRecentGetExecute(r ApiApiV1ActivityRecentGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1AgentsIdReviewGet s.handleAgentsReview
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1AgentsIdReviewGetRequest
+	*/
+	ApiV1AgentsIdReviewGet(ctx context.Context) ApiApiV1AgentsIdReviewGetRequest
+
+	// ApiV1AgentsIdReviewGetExecute executes the request
+	ApiV1AgentsIdReviewGetExecute(r ApiApiV1AgentsIdReviewGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1AgentsRosterGet s.handleAgentsRoster
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1AgentsRosterGetRequest
+	*/
+	ApiV1AgentsRosterGet(ctx context.Context) ApiApiV1AgentsRosterGetRequest
+
+	// ApiV1AgentsRosterGetExecute executes the request
+	ApiV1AgentsRosterGetExecute(r ApiApiV1AgentsRosterGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1AttentionGet s.handleAttentionList
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1AttentionGetRequest
+	*/
+	ApiV1AttentionGet(ctx context.Context) ApiApiV1AttentionGetRequest
+
+	// ApiV1AttentionGetExecute executes the request
+	ApiV1AttentionGetExecute(r ApiApiV1AttentionGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1BusCallPost s.handleBusCall
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1BusCallPostRequest
+	*/
+	ApiV1BusCallPost(ctx context.Context) ApiApiV1BusCallPostRequest
+
+	// ApiV1BusCallPostExecute executes the request
+	ApiV1BusCallPostExecute(r ApiApiV1BusCallPostRequest) (*http.Response, error)
+
+	/*
 	ApiV1BusPublishPost s.handleBusPublish
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -99,15 +220,15 @@ type V1API interface {
 	ApiV1CalendarEventsGetExecute(r ApiApiV1CalendarEventsGetRequest) (*http.Response, error)
 
 	/*
-	ApiV1CalendarEventsIdGet s.handleCalendarGet
+	ApiV1CalendarEventsIdPut s.handleCalendarUpdate
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1CalendarEventsIdGetRequest
+	@return ApiApiV1CalendarEventsIdPutRequest
 	*/
-	ApiV1CalendarEventsIdGet(ctx context.Context) ApiApiV1CalendarEventsIdGetRequest
+	ApiV1CalendarEventsIdPut(ctx context.Context) ApiApiV1CalendarEventsIdPutRequest
 
-	// ApiV1CalendarEventsIdGetExecute executes the request
-	ApiV1CalendarEventsIdGetExecute(r ApiApiV1CalendarEventsIdGetRequest) (*http.Response, error)
+	// ApiV1CalendarEventsIdPutExecute executes the request
+	ApiV1CalendarEventsIdPutExecute(r ApiApiV1CalendarEventsIdPutRequest) (*http.Response, error)
 
 	/*
 	ApiV1CalendarQuickaddPost s.handleCalendarQuickAdd
@@ -143,6 +264,50 @@ type V1API interface {
 	ApiV1CalendarUpcomingGetExecute(r ApiApiV1CalendarUpcomingGetRequest) (*http.Response, error)
 
 	/*
+	ApiV1CapabilitiesGet s.handleCapabilities
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1CapabilitiesGetRequest
+	*/
+	ApiV1CapabilitiesGet(ctx context.Context) ApiApiV1CapabilitiesGetRequest
+
+	// ApiV1CapabilitiesGetExecute executes the request
+	ApiV1CapabilitiesGetExecute(r ApiApiV1CapabilitiesGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ChangesJournalGet s.handleListJournal
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ChangesJournalGetRequest
+	*/
+	ApiV1ChangesJournalGet(ctx context.Context) ApiApiV1ChangesJournalGetRequest
+
+	// ApiV1ChangesJournalGetExecute executes the request
+	ApiV1ChangesJournalGetExecute(r ApiApiV1ChangesJournalGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ChangesJournalIdRevertPost s.handleRevertJournalEntry
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ChangesJournalIdRevertPostRequest
+	*/
+	ApiV1ChangesJournalIdRevertPost(ctx context.Context) ApiApiV1ChangesJournalIdRevertPostRequest
+
+	// ApiV1ChangesJournalIdRevertPostExecute executes the request
+	ApiV1ChangesJournalIdRevertPostExecute(r ApiApiV1ChangesJournalIdRevertPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1ChatFollowupPost s.handleChatFollowUp
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ChatFollowupPostRequest
+	*/
+	ApiV1ChatFollowupPost(ctx context.Context) ApiApiV1ChatFollowupPostRequest
+
+	// ApiV1ChatFollowupPostExecute executes the request
+	ApiV1ChatFollowupPostExecute(r ApiApiV1ChatFollowupPostRequest) (*http.Response, error)
+
+	/*
 	ApiV1ChatPost s.handleChat
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -165,6 +330,28 @@ type V1API interface {
 	ApiV1ChatQueueIdGetExecute(r ApiApiV1ChatQueueIdGetRequest) (*http.Response, error)
 
 	/*
+	ApiV1ChatSteerExplicitPost s.handleChatSteerExplicit
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ChatSteerExplicitPostRequest
+	*/
+	ApiV1ChatSteerExplicitPost(ctx context.Context) ApiApiV1ChatSteerExplicitPostRequest
+
+	// ApiV1ChatSteerExplicitPostExecute executes the request
+	ApiV1ChatSteerExplicitPostExecute(r ApiApiV1ChatSteerExplicitPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1ChatSteerPost s.handleChatSteer
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ChatSteerPostRequest
+	*/
+	ApiV1ChatSteerPost(ctx context.Context) ApiApiV1ChatSteerPostRequest
+
+	// ApiV1ChatSteerPostExecute executes the request
+	ApiV1ChatSteerPostExecute(r ApiApiV1ChatSteerPostRequest) (*http.Response, error)
+
+	/*
 	ApiV1ChatStreamGet s.handleChatStream
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -174,6 +361,17 @@ type V1API interface {
 
 	// ApiV1ChatStreamGetExecute executes the request
 	ApiV1ChatStreamGetExecute(r ApiApiV1ChatStreamGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ChatSubmitPost s.handleChatSubmit
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ChatSubmitPostRequest
+	*/
+	ApiV1ChatSubmitPost(ctx context.Context) ApiApiV1ChatSubmitPostRequest
+
+	// ApiV1ChatSubmitPostExecute executes the request
+	ApiV1ChatSubmitPostExecute(r ApiApiV1ChatSubmitPostRequest) (*http.Response, error)
 
 	/*
 	ApiV1ChatWithAgentPost s.handleChatWithAgent
@@ -187,6 +385,28 @@ type V1API interface {
 	ApiV1ChatWithAgentPostExecute(r ApiApiV1ChatWithAgentPostRequest) (*http.Response, error)
 
 	/*
+	ApiV1ClusterMetricsGet s.handleClusterMetrics
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ClusterMetricsGetRequest
+	*/
+	ApiV1ClusterMetricsGet(ctx context.Context) ApiApiV1ClusterMetricsGetRequest
+
+	// ApiV1ClusterMetricsGetExecute executes the request
+	ApiV1ClusterMetricsGetExecute(r ApiApiV1ClusterMetricsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1CompressionStatsGet s.handleCompressionStats
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1CompressionStatsGetRequest
+	*/
+	ApiV1CompressionStatsGet(ctx context.Context) ApiApiV1CompressionStatsGetRequest
+
+	// ApiV1CompressionStatsGetExecute executes the request
+	ApiV1CompressionStatsGetExecute(r ApiApiV1CompressionStatsGetRequest) (*http.Response, error)
+
+	/*
 	ApiV1ConfigAgentsGet s.handleListAgents
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -198,26 +418,37 @@ type V1API interface {
 	ApiV1ConfigAgentsGetExecute(r ApiApiV1ConfigAgentsGetRequest) (*http.Response, error)
 
 	/*
-	ApiV1ConfigAgentsIdPost s.handleSaveAgent
+	ApiV1ConfigAgentsIdGet s.handleGetAgent
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1ConfigAgentsIdPostRequest
+	@return ApiApiV1ConfigAgentsIdGetRequest
 	*/
-	ApiV1ConfigAgentsIdPost(ctx context.Context) ApiApiV1ConfigAgentsIdPostRequest
+	ApiV1ConfigAgentsIdGet(ctx context.Context) ApiApiV1ConfigAgentsIdGetRequest
 
-	// ApiV1ConfigAgentsIdPostExecute executes the request
-	ApiV1ConfigAgentsIdPostExecute(r ApiApiV1ConfigAgentsIdPostRequest) (*http.Response, error)
+	// ApiV1ConfigAgentsIdGetExecute executes the request
+	ApiV1ConfigAgentsIdGetExecute(r ApiApiV1ConfigAgentsIdGetRequest) (*http.Response, error)
 
 	/*
-	ApiV1ConfigClientPost s.handleSaveClientConfig
+	ApiV1ConfigClientGet s.handleGetClientConfig
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1ConfigClientPostRequest
+	@return ApiApiV1ConfigClientGetRequest
 	*/
-	ApiV1ConfigClientPost(ctx context.Context) ApiApiV1ConfigClientPostRequest
+	ApiV1ConfigClientGet(ctx context.Context) ApiApiV1ConfigClientGetRequest
 
-	// ApiV1ConfigClientPostExecute executes the request
-	ApiV1ConfigClientPostExecute(r ApiApiV1ConfigClientPostRequest) (*http.Response, error)
+	// ApiV1ConfigClientGetExecute executes the request
+	ApiV1ConfigClientGetExecute(r ApiApiV1ConfigClientGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ConfigMainPost s.handleSaveMainConfig
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ConfigMainPostRequest
+	*/
+	ApiV1ConfigMainPost(ctx context.Context) ApiApiV1ConfigMainPostRequest
+
+	// ApiV1ConfigMainPostExecute executes the request
+	ApiV1ConfigMainPostExecute(r ApiApiV1ConfigMainPostRequest) (*http.Response, error)
 
 	/*
 	ApiV1ConfigMenubarGet s.handleGetMenubarConfig
@@ -231,15 +462,15 @@ type V1API interface {
 	ApiV1ConfigMenubarGetExecute(r ApiApiV1ConfigMenubarGetRequest) (*http.Response, error)
 
 	/*
-	ApiV1ConfigModelsPost s.handleSaveModelsConfig
+	ApiV1ConfigModelsGet s.handleGetModelsConfig
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1ConfigModelsPostRequest
+	@return ApiApiV1ConfigModelsGetRequest
 	*/
-	ApiV1ConfigModelsPost(ctx context.Context) ApiApiV1ConfigModelsPostRequest
+	ApiV1ConfigModelsGet(ctx context.Context) ApiApiV1ConfigModelsGetRequest
 
-	// ApiV1ConfigModelsPostExecute executes the request
-	ApiV1ConfigModelsPostExecute(r ApiApiV1ConfigModelsPostRequest) (*http.Response, error)
+	// ApiV1ConfigModelsGetExecute executes the request
+	ApiV1ConfigModelsGetExecute(r ApiApiV1ConfigModelsGetRequest) (*http.Response, error)
 
 	/*
 	ApiV1ConfigNormalizePost s.handleNormalizeConfig
@@ -251,6 +482,28 @@ type V1API interface {
 
 	// ApiV1ConfigNormalizePostExecute executes the request
 	ApiV1ConfigNormalizePostExecute(r ApiApiV1ConfigNormalizePostRequest) (*http.Response, error)
+
+	/*
+	ApiV1ConfigOrchestratorGet s.handleGetOrchestratorConfig
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ConfigOrchestratorGetRequest
+	*/
+	ApiV1ConfigOrchestratorGet(ctx context.Context) ApiApiV1ConfigOrchestratorGetRequest
+
+	// ApiV1ConfigOrchestratorGetExecute executes the request
+	ApiV1ConfigOrchestratorGetExecute(r ApiApiV1ConfigOrchestratorGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ConfigUiStatePut s.handleSaveUIState
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ConfigUiStatePutRequest
+	*/
+	ApiV1ConfigUiStatePut(ctx context.Context) ApiApiV1ConfigUiStatePutRequest
+
+	// ApiV1ConfigUiStatePutExecute executes the request
+	ApiV1ConfigUiStatePutExecute(r ApiApiV1ConfigUiStatePutRequest) (*http.Response, error)
 
 	/*
 	ApiV1DaemonRestartPost s.handleDaemonRestart
@@ -297,6 +550,94 @@ type V1API interface {
 	ApiV1DaemonStopPostExecute(r ApiApiV1DaemonStopPostRequest) (*http.Response, error)
 
 	/*
+	ApiV1DispatchIdResultsGet s.handleDispatchResults
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1DispatchIdResultsGetRequest
+	*/
+	ApiV1DispatchIdResultsGet(ctx context.Context) ApiApiV1DispatchIdResultsGetRequest
+
+	// ApiV1DispatchIdResultsGetExecute executes the request
+	ApiV1DispatchIdResultsGetExecute(r ApiApiV1DispatchIdResultsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1DispatchIdStatusGet s.handleDispatchStatus
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1DispatchIdStatusGetRequest
+	*/
+	ApiV1DispatchIdStatusGet(ctx context.Context) ApiApiV1DispatchIdStatusGetRequest
+
+	// ApiV1DispatchIdStatusGetExecute executes the request
+	ApiV1DispatchIdStatusGetExecute(r ApiApiV1DispatchIdStatusGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1DispatchPost s.handleDispatchSubmit
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1DispatchPostRequest
+	*/
+	ApiV1DispatchPost(ctx context.Context) ApiApiV1DispatchPostRequest
+
+	// ApiV1DispatchPostExecute executes the request
+	ApiV1DispatchPostExecute(r ApiApiV1DispatchPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1EvalRunsGet h.handleGet
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1EvalRunsGetRequest
+	*/
+	ApiV1EvalRunsGet(ctx context.Context) ApiApiV1EvalRunsGetRequest
+
+	// ApiV1EvalRunsGetExecute executes the request
+	ApiV1EvalRunsGetExecute(r ApiApiV1EvalRunsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1EvalRunsPost h.handleRun
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1EvalRunsPostRequest
+	*/
+	ApiV1EvalRunsPost(ctx context.Context) ApiApiV1EvalRunsPostRequest
+
+	// ApiV1EvalRunsPostExecute executes the request
+	ApiV1EvalRunsPostExecute(r ApiApiV1EvalRunsPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1ExecutionsGet s.handleExecutionRuns
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ExecutionsGetRequest
+	*/
+	ApiV1ExecutionsGet(ctx context.Context) ApiApiV1ExecutionsGetRequest
+
+	// ApiV1ExecutionsGetExecute executes the request
+	ApiV1ExecutionsGetExecute(r ApiApiV1ExecutionsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ExecutionsHistogramGet s.handleExecutionHistogram
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ExecutionsHistogramGetRequest
+	*/
+	ApiV1ExecutionsHistogramGet(ctx context.Context) ApiApiV1ExecutionsHistogramGetRequest
+
+	// ApiV1ExecutionsHistogramGetExecute executes the request
+	ApiV1ExecutionsHistogramGetExecute(r ApiApiV1ExecutionsHistogramGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1FilesystemBrowseGet s.handleFilesystemBrowse
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1FilesystemBrowseGetRequest
+	*/
+	ApiV1FilesystemBrowseGet(ctx context.Context) ApiApiV1FilesystemBrowseGetRequest
+
+	// ApiV1FilesystemBrowseGetExecute executes the request
+	ApiV1FilesystemBrowseGetExecute(r ApiApiV1FilesystemBrowseGetRequest) (*http.Response, error)
+
+	/*
 	ApiV1HealthGet s.handleHealth
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -308,6 +649,160 @@ type V1API interface {
 	ApiV1HealthGetExecute(r ApiApiV1HealthGetRequest) (*http.Response, error)
 
 	/*
+	ApiV1InstructionsGet h.handleGetByID
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1InstructionsGetRequest
+	*/
+	ApiV1InstructionsGet(ctx context.Context) ApiApiV1InstructionsGetRequest
+
+	// ApiV1InstructionsGetExecute executes the request
+	ApiV1InstructionsGetExecute(r ApiApiV1InstructionsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1InstructionsPost h.handleCreate
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1InstructionsPostRequest
+	*/
+	ApiV1InstructionsPost(ctx context.Context) ApiApiV1InstructionsPostRequest
+
+	// ApiV1InstructionsPostExecute executes the request
+	ApiV1InstructionsPostExecute(r ApiApiV1InstructionsPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1InstructionsPreviewPost h.handlePreview
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1InstructionsPreviewPostRequest
+	*/
+	ApiV1InstructionsPreviewPost(ctx context.Context) ApiApiV1InstructionsPreviewPostRequest
+
+	// ApiV1InstructionsPreviewPostExecute executes the request
+	ApiV1InstructionsPreviewPostExecute(r ApiApiV1InstructionsPreviewPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1IntakeStatusGet s.handleIntakeStatus
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1IntakeStatusGetRequest
+	*/
+	ApiV1IntakeStatusGet(ctx context.Context) ApiApiV1IntakeStatusGetRequest
+
+	// ApiV1IntakeStatusGetExecute executes the request
+	ApiV1IntakeStatusGetExecute(r ApiApiV1IntakeStatusGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1McpServersGet s.handleMCPServersList
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1McpServersGetRequest
+	*/
+	ApiV1McpServersGet(ctx context.Context) ApiApiV1McpServersGetRequest
+
+	// ApiV1McpServersGetExecute executes the request
+	ApiV1McpServersGetExecute(r ApiApiV1McpServersGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1McpServersNameEnabledPut s.handleMCPServerSetEnabled
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1McpServersNameEnabledPutRequest
+	*/
+	ApiV1McpServersNameEnabledPut(ctx context.Context) ApiApiV1McpServersNameEnabledPutRequest
+
+	// ApiV1McpServersNameEnabledPutExecute executes the request
+	ApiV1McpServersNameEnabledPutExecute(r ApiApiV1McpServersNameEnabledPutRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryAutoClaimsGet s.handleEpistemicListAutoClaims
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryAutoClaimsGetRequest
+	*/
+	ApiV1MemoryAutoClaimsGet(ctx context.Context) ApiApiV1MemoryAutoClaimsGetRequest
+
+	// ApiV1MemoryAutoClaimsGetExecute executes the request
+	ApiV1MemoryAutoClaimsGetExecute(r ApiApiV1MemoryAutoClaimsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryAutoClaimsPurgePost s.handleEpistemicPurgeAutoClaims
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryAutoClaimsPurgePostRequest
+	*/
+	ApiV1MemoryAutoClaimsPurgePost(ctx context.Context) ApiApiV1MemoryAutoClaimsPurgePostRequest
+
+	// ApiV1MemoryAutoClaimsPurgePostExecute executes the request
+	ApiV1MemoryAutoClaimsPurgePostExecute(r ApiApiV1MemoryAutoClaimsPurgePostRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryCanonicalGet s.handleEpistemicFindCanonical
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryCanonicalGetRequest
+	*/
+	ApiV1MemoryCanonicalGet(ctx context.Context) ApiApiV1MemoryCanonicalGetRequest
+
+	// ApiV1MemoryCanonicalGetExecute executes the request
+	ApiV1MemoryCanonicalGetExecute(r ApiApiV1MemoryCanonicalGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryClaimsIdPromotePost s.handleEpistemicPromoteClaim
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryClaimsIdPromotePostRequest
+	*/
+	ApiV1MemoryClaimsIdPromotePost(ctx context.Context) ApiApiV1MemoryClaimsIdPromotePostRequest
+
+	// ApiV1MemoryClaimsIdPromotePostExecute executes the request
+	ApiV1MemoryClaimsIdPromotePostExecute(r ApiApiV1MemoryClaimsIdPromotePostRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryClaimsIdRejectPost s.handleEpistemicRejectClaim
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryClaimsIdRejectPostRequest
+	*/
+	ApiV1MemoryClaimsIdRejectPost(ctx context.Context) ApiApiV1MemoryClaimsIdRejectPostRequest
+
+	// ApiV1MemoryClaimsIdRejectPostExecute executes the request
+	ApiV1MemoryClaimsIdRejectPostExecute(r ApiApiV1MemoryClaimsIdRejectPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryClaimsPost s.handleEpistemicRetainClaim
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryClaimsPostRequest
+	*/
+	ApiV1MemoryClaimsPost(ctx context.Context) ApiApiV1MemoryClaimsPostRequest
+
+	// ApiV1MemoryClaimsPostExecute executes the request
+	ApiV1MemoryClaimsPostExecute(r ApiApiV1MemoryClaimsPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryDecisionsIdReviewPost s.handleEpistemicRecordReview
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryDecisionsIdReviewPostRequest
+	*/
+	ApiV1MemoryDecisionsIdReviewPost(ctx context.Context) ApiApiV1MemoryDecisionsIdReviewPostRequest
+
+	// ApiV1MemoryDecisionsIdReviewPostExecute executes the request
+	ApiV1MemoryDecisionsIdReviewPostExecute(r ApiApiV1MemoryDecisionsIdReviewPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryDecisionsPost s.handleEpistemicRetainDecision
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryDecisionsPostRequest
+	*/
+	ApiV1MemoryDecisionsPost(ctx context.Context) ApiApiV1MemoryDecisionsPostRequest
+
+	// ApiV1MemoryDecisionsPostExecute executes the request
+	ApiV1MemoryDecisionsPostExecute(r ApiApiV1MemoryDecisionsPostRequest) (*http.Response, error)
+
+	/*
 	ApiV1MemoryExportPost s.handleMemoryExport
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -317,6 +812,39 @@ type V1API interface {
 
 	// ApiV1MemoryExportPostExecute executes the request
 	ApiV1MemoryExportPostExecute(r ApiApiV1MemoryExportPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryFactsGet s.handleMemoryFacts
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryFactsGetRequest
+	*/
+	ApiV1MemoryFactsGet(ctx context.Context) ApiApiV1MemoryFactsGetRequest
+
+	// ApiV1MemoryFactsGetExecute executes the request
+	ApiV1MemoryFactsGetExecute(r ApiApiV1MemoryFactsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryPredictionsIdResolvePost s.handleEpistemicMarkResolved
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryPredictionsIdResolvePostRequest
+	*/
+	ApiV1MemoryPredictionsIdResolvePost(ctx context.Context) ApiApiV1MemoryPredictionsIdResolvePostRequest
+
+	// ApiV1MemoryPredictionsIdResolvePostExecute executes the request
+	ApiV1MemoryPredictionsIdResolvePostExecute(r ApiApiV1MemoryPredictionsIdResolvePostRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryPredictionsPost s.handleEpistemicRetainPrediction
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryPredictionsPostRequest
+	*/
+	ApiV1MemoryPredictionsPost(ctx context.Context) ApiApiV1MemoryPredictionsPostRequest
+
+	// ApiV1MemoryPredictionsPostExecute executes the request
+	ApiV1MemoryPredictionsPostExecute(r ApiApiV1MemoryPredictionsPostRequest) (*http.Response, error)
 
 	/*
 	ApiV1MemoryQueryPost s.handleMemoryQuery
@@ -339,6 +867,28 @@ type V1API interface {
 
 	// ApiV1MemoryRecentGetExecute executes the request
 	ApiV1MemoryRecentGetExecute(r ApiApiV1MemoryRecentGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemoryReviewQueueGet s.handleEpistemicReviewQueue
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemoryReviewQueueGetRequest
+	*/
+	ApiV1MemoryReviewQueueGet(ctx context.Context) ApiApiV1MemoryReviewQueueGetRequest
+
+	// ApiV1MemoryReviewQueueGetExecute executes the request
+	ApiV1MemoryReviewQueueGetExecute(r ApiApiV1MemoryReviewQueueGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1MemorySupersedePost s.handleEpistemicMarkSuperseded
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MemorySupersedePostRequest
+	*/
+	ApiV1MemorySupersedePost(ctx context.Context) ApiApiV1MemorySupersedePostRequest
+
+	// ApiV1MemorySupersedePostExecute executes the request
+	ApiV1MemorySupersedePostExecute(r ApiApiV1MemorySupersedePostRequest) (*http.Response, error)
 
 	/*
 	ApiV1MemoryVectorIdDelete s.handleMemoryVectorDelete
@@ -429,6 +979,17 @@ type V1API interface {
 	ApiV1MetricsRateLimitsGetExecute(r ApiApiV1MetricsRateLimitsGetRequest) (*http.Response, error)
 
 	/*
+	ApiV1MetricsReviewsGet s.handleReviewsMetrics
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1MetricsReviewsGetRequest
+	*/
+	ApiV1MetricsReviewsGet(ctx context.Context) ApiApiV1MetricsReviewsGetRequest
+
+	// ApiV1MetricsReviewsGetExecute executes the request
+	ApiV1MetricsReviewsGetExecute(r ApiApiV1MetricsReviewsGetRequest) (*http.Response, error)
+
+	/*
 	ApiV1MetricsStreamGet s.handleMetricsStream
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -440,26 +1001,48 @@ type V1API interface {
 	ApiV1MetricsStreamGetExecute(r ApiApiV1MetricsStreamGetRequest) (*http.Response, error)
 
 	/*
-	ApiV1ModelsCredentialsProviderDelete s.handleModelsDeleteCredential
+	ApiV1MetricsToolsetsHashGet s.handleToolsetGet
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1ModelsCredentialsProviderDeleteRequest
+	@return ApiApiV1MetricsToolsetsHashGetRequest
 	*/
-	ApiV1ModelsCredentialsProviderDelete(ctx context.Context) ApiApiV1ModelsCredentialsProviderDeleteRequest
+	ApiV1MetricsToolsetsHashGet(ctx context.Context) ApiApiV1MetricsToolsetsHashGetRequest
 
-	// ApiV1ModelsCredentialsProviderDeleteExecute executes the request
-	ApiV1ModelsCredentialsProviderDeleteExecute(r ApiApiV1ModelsCredentialsProviderDeleteRequest) (*http.Response, error)
+	// ApiV1MetricsToolsetsHashGetExecute executes the request
+	ApiV1MetricsToolsetsHashGetExecute(r ApiApiV1MetricsToolsetsHashGetRequest) (*http.Response, error)
 
 	/*
-	ApiV1ModelsDefaultPost s.handleModelsSetDefault
+	ApiV1MissionsGet s.handleMissionsAll
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1ModelsDefaultPostRequest
+	@return ApiApiV1MissionsGetRequest
 	*/
-	ApiV1ModelsDefaultPost(ctx context.Context) ApiApiV1ModelsDefaultPostRequest
+	ApiV1MissionsGet(ctx context.Context) ApiApiV1MissionsGetRequest
 
-	// ApiV1ModelsDefaultPostExecute executes the request
-	ApiV1ModelsDefaultPostExecute(r ApiApiV1ModelsDefaultPostRequest) (*http.Response, error)
+	// ApiV1MissionsGetExecute executes the request
+	ApiV1MissionsGetExecute(r ApiApiV1MissionsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ModelsCredentialsProviderGet s.handleModelsGetCredential
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ModelsCredentialsProviderGetRequest
+	*/
+	ApiV1ModelsCredentialsProviderGet(ctx context.Context) ApiApiV1ModelsCredentialsProviderGetRequest
+
+	// ApiV1ModelsCredentialsProviderGetExecute executes the request
+	ApiV1ModelsCredentialsProviderGetExecute(r ApiApiV1ModelsCredentialsProviderGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ModelsDefaultGet s.handleModelsGetDefault
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ModelsDefaultGetRequest
+	*/
+	ApiV1ModelsDefaultGet(ctx context.Context) ApiApiV1ModelsDefaultGetRequest
+
+	// ApiV1ModelsDefaultGetExecute executes the request
+	ApiV1ModelsDefaultGetExecute(r ApiApiV1ModelsDefaultGetRequest) (*http.Response, error)
 
 	/*
 	ApiV1ModelsGet s.handleModelsList
@@ -495,15 +1078,59 @@ type V1API interface {
 	ApiV1ModelsProvidersGetExecute(r ApiApiV1ModelsProvidersGetRequest) (*http.Response, error)
 
 	/*
-	ApiV1PlansGet s.handlePlanList
+	ApiV1NotificationsDndGet s.handleNotificationsGetDND
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1PlansGetRequest
+	@return ApiApiV1NotificationsDndGetRequest
 	*/
-	ApiV1PlansGet(ctx context.Context) ApiApiV1PlansGetRequest
+	ApiV1NotificationsDndGet(ctx context.Context) ApiApiV1NotificationsDndGetRequest
 
-	// ApiV1PlansGetExecute executes the request
-	ApiV1PlansGetExecute(r ApiApiV1PlansGetRequest) (*http.Response, error)
+	// ApiV1NotificationsDndGetExecute executes the request
+	ApiV1NotificationsDndGetExecute(r ApiApiV1NotificationsDndGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1PairExchangePost s.pairing.handleExchange
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1PairExchangePostRequest
+	*/
+	ApiV1PairExchangePost(ctx context.Context) ApiApiV1PairExchangePostRequest
+
+	// ApiV1PairExchangePostExecute executes the request
+	ApiV1PairExchangePostExecute(r ApiApiV1PairExchangePostRequest) (*http.Response, error)
+
+	/*
+	ApiV1PairStatusGet s.pairing.handleStatus
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1PairStatusGetRequest
+	*/
+	ApiV1PairStatusGet(ctx context.Context) ApiApiV1PairStatusGetRequest
+
+	// ApiV1PairStatusGetExecute executes the request
+	ApiV1PairStatusGetExecute(r ApiApiV1PairStatusGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1PendingChangesIdAcceptPost s.handleAcceptPendingChange
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1PendingChangesIdAcceptPostRequest
+	*/
+	ApiV1PendingChangesIdAcceptPost(ctx context.Context) ApiApiV1PendingChangesIdAcceptPostRequest
+
+	// ApiV1PendingChangesIdAcceptPostExecute executes the request
+	ApiV1PendingChangesIdAcceptPostExecute(r ApiApiV1PendingChangesIdAcceptPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1PendingChangesIdRejectPost s.handleRejectPendingChange
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1PendingChangesIdRejectPostRequest
+	*/
+	ApiV1PendingChangesIdRejectPost(ctx context.Context) ApiApiV1PendingChangesIdRejectPostRequest
+
+	// ApiV1PendingChangesIdRejectPostExecute executes the request
+	ApiV1PendingChangesIdRejectPostExecute(r ApiApiV1PendingChangesIdRejectPostRequest) (*http.Response, error)
 
 	/*
 	ApiV1PlansIdApprovePost s.handlePlanApprove
@@ -539,6 +1166,28 @@ type V1API interface {
 	ApiV1PlansIdGetExecute(r ApiApiV1PlansIdGetRequest) (*http.Response, error)
 
 	/*
+	ApiV1PlansIdHandoffsGet s.handlePlanHandoffs
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1PlansIdHandoffsGetRequest
+	*/
+	ApiV1PlansIdHandoffsGet(ctx context.Context) ApiApiV1PlansIdHandoffsGetRequest
+
+	// ApiV1PlansIdHandoffsGetExecute executes the request
+	ApiV1PlansIdHandoffsGetExecute(r ApiApiV1PlansIdHandoffsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1PlansIdPhasesGet s.handlePlanPhases
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1PlansIdPhasesGetRequest
+	*/
+	ApiV1PlansIdPhasesGet(ctx context.Context) ApiApiV1PlansIdPhasesGetRequest
+
+	// ApiV1PlansIdPhasesGetExecute executes the request
+	ApiV1PlansIdPhasesGetExecute(r ApiApiV1PlansIdPhasesGetRequest) (*http.Response, error)
+
+	/*
 	ApiV1PlansIdRejectPost s.handlePlanReject
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -561,6 +1210,17 @@ type V1API interface {
 	ApiV1PlansIdRevisePostExecute(r ApiApiV1PlansIdRevisePostRequest) (*http.Response, error)
 
 	/*
+	ApiV1PlansPost s.handlePlanCreate
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1PlansPostRequest
+	*/
+	ApiV1PlansPost(ctx context.Context) ApiApiV1PlansPostRequest
+
+	// ApiV1PlansPostExecute executes the request
+	ApiV1PlansPostExecute(r ApiApiV1PlansPostRequest) (*http.Response, error)
+
+	/*
 	ApiV1ProjectsDetectPost s.handleProjectDetect
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -570,17 +1230,6 @@ type V1API interface {
 
 	// ApiV1ProjectsDetectPostExecute executes the request
 	ApiV1ProjectsDetectPostExecute(r ApiApiV1ProjectsDetectPostRequest) (*http.Response, error)
-
-	/*
-	ApiV1ProjectsGet s.handleProjectList
-
-	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1ProjectsGetRequest
-	*/
-	ApiV1ProjectsGet(ctx context.Context) ApiApiV1ProjectsGetRequest
-
-	// ApiV1ProjectsGetExecute executes the request
-	ApiV1ProjectsGetExecute(r ApiApiV1ProjectsGetRequest) (*http.Response, error)
 
 	/*
 	ApiV1ProjectsIdBranchesGet s.handleProjectBranches
@@ -616,6 +1265,39 @@ type V1API interface {
 	ApiV1ProjectsIdGetExecute(r ApiApiV1ProjectsIdGetRequest) (*http.Response, error)
 
 	/*
+	ApiV1ProjectsIdMissionsGet s.handleProjectMissions
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ProjectsIdMissionsGetRequest
+	*/
+	ApiV1ProjectsIdMissionsGet(ctx context.Context) ApiApiV1ProjectsIdMissionsGetRequest
+
+	// ApiV1ProjectsIdMissionsGetExecute executes the request
+	ApiV1ProjectsIdMissionsGetExecute(r ApiApiV1ProjectsIdMissionsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ProjectsIdRebindPost s.handleProjectRebind
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ProjectsIdRebindPostRequest
+	*/
+	ApiV1ProjectsIdRebindPost(ctx context.Context) ApiApiV1ProjectsIdRebindPostRequest
+
+	// ApiV1ProjectsIdRebindPostExecute executes the request
+	ApiV1ProjectsIdRebindPostExecute(r ApiApiV1ProjectsIdRebindPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1ProjectsIdRenamePost s.handleProjectRename
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ProjectsIdRenamePostRequest
+	*/
+	ApiV1ProjectsIdRenamePost(ctx context.Context) ApiApiV1ProjectsIdRenamePostRequest
+
+	// ApiV1ProjectsIdRenamePostExecute executes the request
+	ApiV1ProjectsIdRenamePostExecute(r ApiApiV1ProjectsIdRenamePostRequest) (*http.Response, error)
+
+	/*
 	ApiV1ProjectsIdStatusGet s.handleProjectStatus
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -636,6 +1318,61 @@ type V1API interface {
 
 	// ApiV1ProjectsIdSyncPostExecute executes the request
 	ApiV1ProjectsIdSyncPostExecute(r ApiApiV1ProjectsIdSyncPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1ProjectsMkdirPost s.handleProjectMkdir
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ProjectsMkdirPostRequest
+	*/
+	ApiV1ProjectsMkdirPost(ctx context.Context) ApiApiV1ProjectsMkdirPostRequest
+
+	// ApiV1ProjectsMkdirPostExecute executes the request
+	ApiV1ProjectsMkdirPostExecute(r ApiApiV1ProjectsMkdirPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1ProjectsPost s.handleProjectRegister
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ProjectsPostRequest
+	*/
+	ApiV1ProjectsPost(ctx context.Context) ApiApiV1ProjectsPostRequest
+
+	// ApiV1ProjectsPostExecute executes the request
+	ApiV1ProjectsPostExecute(r ApiApiV1ProjectsPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1PromptsGet s.handlePromptsList
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1PromptsGetRequest
+	*/
+	ApiV1PromptsGet(ctx context.Context) ApiApiV1PromptsGetRequest
+
+	// ApiV1PromptsGetExecute executes the request
+	ApiV1PromptsGetExecute(r ApiApiV1PromptsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1PromptsPathDelete s.handlePromptsDelete
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1PromptsPathDeleteRequest
+	*/
+	ApiV1PromptsPathDelete(ctx context.Context) ApiApiV1PromptsPathDeleteRequest
+
+	// ApiV1PromptsPathDeleteExecute executes the request
+	ApiV1PromptsPathDeleteExecute(r ApiApiV1PromptsPathDeleteRequest) (*http.Response, error)
+
+	/*
+	ApiV1PromptsValidatePost s.handlePromptsValidate
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1PromptsValidatePostRequest
+	*/
+	ApiV1PromptsValidatePost(ctx context.Context) ApiApiV1PromptsValidatePostRequest
+
+	// ApiV1PromptsValidatePostExecute executes the request
+	ApiV1PromptsValidatePostExecute(r ApiApiV1PromptsValidatePostRequest) (*http.Response, error)
 
 	/*
 	ApiV1QueueFollowupPost s.handleQueueFollowUpRoute
@@ -748,6 +1485,83 @@ type V1API interface {
 	ApiV1QueueSteerPostExecute(r ApiApiV1QueueSteerPostRequest) (*http.Response, error)
 
 	/*
+	ApiV1ReasoningAgentsGet s.handleReasoningListAgents
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ReasoningAgentsGetRequest
+	*/
+	ApiV1ReasoningAgentsGet(ctx context.Context) ApiApiV1ReasoningAgentsGetRequest
+
+	// ApiV1ReasoningAgentsGetExecute executes the request
+	ApiV1ReasoningAgentsGetExecute(r ApiApiV1ReasoningAgentsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ReasoningBudgetsPost s.handleReasoningSetBudgets
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ReasoningBudgetsPostRequest
+	*/
+	ApiV1ReasoningBudgetsPost(ctx context.Context) ApiApiV1ReasoningBudgetsPostRequest
+
+	// ApiV1ReasoningBudgetsPostExecute executes the request
+	ApiV1ReasoningBudgetsPostExecute(r ApiApiV1ReasoningBudgetsPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1ReasoningTiersGet s.handleReasoningListTiers
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ReasoningTiersGetRequest
+	*/
+	ApiV1ReasoningTiersGet(ctx context.Context) ApiApiV1ReasoningTiersGetRequest
+
+	// ApiV1ReasoningTiersGetExecute executes the request
+	ApiV1ReasoningTiersGetExecute(r ApiApiV1ReasoningTiersGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ReflectionProposalsGet s.handleReflectionList
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ReflectionProposalsGetRequest
+	*/
+	ApiV1ReflectionProposalsGet(ctx context.Context) ApiApiV1ReflectionProposalsGetRequest
+
+	// ApiV1ReflectionProposalsGetExecute executes the request
+	ApiV1ReflectionProposalsGetExecute(r ApiApiV1ReflectionProposalsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ReflectionProposalsIdApplyPost s.handleReflectionApply
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ReflectionProposalsIdApplyPostRequest
+	*/
+	ApiV1ReflectionProposalsIdApplyPost(ctx context.Context) ApiApiV1ReflectionProposalsIdApplyPostRequest
+
+	// ApiV1ReflectionProposalsIdApplyPostExecute executes the request
+	ApiV1ReflectionProposalsIdApplyPostExecute(r ApiApiV1ReflectionProposalsIdApplyPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1ReflectionProposalsIdSkipPost s.handleReflectionSkip
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ReflectionProposalsIdSkipPostRequest
+	*/
+	ApiV1ReflectionProposalsIdSkipPost(ctx context.Context) ApiApiV1ReflectionProposalsIdSkipPostRequest
+
+	// ApiV1ReflectionProposalsIdSkipPostExecute executes the request
+	ApiV1ReflectionProposalsIdSkipPostExecute(r ApiApiV1ReflectionProposalsIdSkipPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1ReflectionRememberPost s.handleReflectionRemember
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ReflectionRememberPostRequest
+	*/
+	ApiV1ReflectionRememberPost(ctx context.Context) ApiApiV1ReflectionRememberPostRequest
+
+	// ApiV1ReflectionRememberPostExecute executes the request
+	ApiV1ReflectionRememberPostExecute(r ApiApiV1ReflectionRememberPostRequest) (*http.Response, error)
+
+	/*
 	ApiV1RuntimeRestartProviderPost s.handleRuntimeRestart
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -803,17 +1617,6 @@ type V1API interface {
 	ApiV1RuntimeStopProviderPostExecute(r ApiApiV1RuntimeStopProviderPostRequest) (*http.Response, error)
 
 	/*
-	ApiV1SchedulerJobsGet s.handleSchedulerListJobs
-
-	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1SchedulerJobsGetRequest
-	*/
-	ApiV1SchedulerJobsGet(ctx context.Context) ApiApiV1SchedulerJobsGetRequest
-
-	// ApiV1SchedulerJobsGetExecute executes the request
-	ApiV1SchedulerJobsGetExecute(r ApiApiV1SchedulerJobsGetRequest) (*http.Response, error)
-
-	/*
 	ApiV1SchedulerJobsIdDelete s.handleSchedulerRemoveJob
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -834,6 +1637,17 @@ type V1API interface {
 
 	// ApiV1SchedulerJobsIdEnablePostExecute executes the request
 	ApiV1SchedulerJobsIdEnablePostExecute(r ApiApiV1SchedulerJobsIdEnablePostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SchedulerJobsIdHistoryGet s.handleSchedulerJobHistory
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SchedulerJobsIdHistoryGetRequest
+	*/
+	ApiV1SchedulerJobsIdHistoryGet(ctx context.Context) ApiApiV1SchedulerJobsIdHistoryGetRequest
+
+	// ApiV1SchedulerJobsIdHistoryGetExecute executes the request
+	ApiV1SchedulerJobsIdHistoryGetExecute(r ApiApiV1SchedulerJobsIdHistoryGetRequest) (*http.Response, error)
 
 	/*
 	ApiV1SchedulerJobsIdPausePost s.handleSchedulerPauseJob
@@ -858,6 +1672,28 @@ type V1API interface {
 	ApiV1SchedulerJobsIdResumePostExecute(r ApiApiV1SchedulerJobsIdResumePostRequest) (*http.Response, error)
 
 	/*
+	ApiV1SchedulerJobsIdRunPost s.handleSchedulerRunJob
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SchedulerJobsIdRunPostRequest
+	*/
+	ApiV1SchedulerJobsIdRunPost(ctx context.Context) ApiApiV1SchedulerJobsIdRunPostRequest
+
+	// ApiV1SchedulerJobsIdRunPostExecute executes the request
+	ApiV1SchedulerJobsIdRunPostExecute(r ApiApiV1SchedulerJobsIdRunPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SchedulerJobsPost s.handleSchedulerAddJob
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SchedulerJobsPostRequest
+	*/
+	ApiV1SchedulerJobsPost(ctx context.Context) ApiApiV1SchedulerJobsPostRequest
+
+	// ApiV1SchedulerJobsPostExecute executes the request
+	ApiV1SchedulerJobsPostExecute(r ApiApiV1SchedulerJobsPostRequest) (*http.Response, error)
+
+	/*
 	ApiV1SearchPost s.handleSearch
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -867,6 +1703,17 @@ type V1API interface {
 
 	// ApiV1SearchPostExecute executes the request
 	ApiV1SearchPostExecute(r ApiApiV1SearchPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SearchSemanticPost s.handleSearchSemantic
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SearchSemanticPostRequest
+	*/
+	ApiV1SearchSemanticPost(ctx context.Context) ApiApiV1SearchSemanticPostRequest
+
+	// ApiV1SearchSemanticPostExecute executes the request
+	ApiV1SearchSemanticPostExecute(r ApiApiV1SearchSemanticPostRequest) (*http.Response, error)
 
 	/*
 	ApiV1SecurityCheckPost s.handleSecurityCheck
@@ -957,15 +1804,81 @@ type V1API interface {
 	ApiV1SelfimproveValidatePostExecute(r ApiApiV1SelfimproveValidatePostRequest) (*http.Response, error)
 
 	/*
-	ApiV1SessionsGet s.handleSessionList
+	ApiV1SessionCollectionsIdDelete s.handleSessionCollectionDelete
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1SessionsGetRequest
+	@return ApiApiV1SessionCollectionsIdDeleteRequest
 	*/
-	ApiV1SessionsGet(ctx context.Context) ApiApiV1SessionsGetRequest
+	ApiV1SessionCollectionsIdDelete(ctx context.Context) ApiApiV1SessionCollectionsIdDeleteRequest
 
-	// ApiV1SessionsGetExecute executes the request
-	ApiV1SessionsGetExecute(r ApiApiV1SessionsGetRequest) (*http.Response, error)
+	// ApiV1SessionCollectionsIdDeleteExecute executes the request
+	ApiV1SessionCollectionsIdDeleteExecute(r ApiApiV1SessionCollectionsIdDeleteRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionCollectionsIdMembersPost s.handleSessionCollectionAddMember
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionCollectionsIdMembersPostRequest
+	*/
+	ApiV1SessionCollectionsIdMembersPost(ctx context.Context) ApiApiV1SessionCollectionsIdMembersPostRequest
+
+	// ApiV1SessionCollectionsIdMembersPostExecute executes the request
+	ApiV1SessionCollectionsIdMembersPostExecute(r ApiApiV1SessionCollectionsIdMembersPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionCollectionsIdMembersSessionIdDelete s.handleSessionCollectionRemoveMember
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionCollectionsIdMembersSessionIdDeleteRequest
+	*/
+	ApiV1SessionCollectionsIdMembersSessionIdDelete(ctx context.Context) ApiApiV1SessionCollectionsIdMembersSessionIdDeleteRequest
+
+	// ApiV1SessionCollectionsIdMembersSessionIdDeleteExecute executes the request
+	ApiV1SessionCollectionsIdMembersSessionIdDeleteExecute(r ApiApiV1SessionCollectionsIdMembersSessionIdDeleteRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionCollectionsPost s.handleSessionCollectionCreate
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionCollectionsPostRequest
+	*/
+	ApiV1SessionCollectionsPost(ctx context.Context) ApiApiV1SessionCollectionsPostRequest
+
+	// ApiV1SessionCollectionsPostExecute executes the request
+	ApiV1SessionCollectionsPostExecute(r ApiApiV1SessionCollectionsPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionsDesignatedGet s.handleSessionsDesignated
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsDesignatedGetRequest
+	*/
+	ApiV1SessionsDesignatedGet(ctx context.Context) ApiApiV1SessionsDesignatedGetRequest
+
+	// ApiV1SessionsDesignatedGetExecute executes the request
+	ApiV1SessionsDesignatedGetExecute(r ApiApiV1SessionsDesignatedGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionsDesignatedIdPut s.handleSessionDesignatedAcknowledge
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsDesignatedIdPutRequest
+	*/
+	ApiV1SessionsDesignatedIdPut(ctx context.Context) ApiApiV1SessionsDesignatedIdPutRequest
+
+	// ApiV1SessionsDesignatedIdPutExecute executes the request
+	ApiV1SessionsDesignatedIdPutExecute(r ApiApiV1SessionsDesignatedIdPutRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionsIdAcknowledgePost s.handleSessionAcknowledge
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsIdAcknowledgePostRequest
+	*/
+	ApiV1SessionsIdAcknowledgePost(ctx context.Context) ApiApiV1SessionsIdAcknowledgePostRequest
+
+	// ApiV1SessionsIdAcknowledgePostExecute executes the request
+	ApiV1SessionsIdAcknowledgePostExecute(r ApiApiV1SessionsIdAcknowledgePostRequest) (*http.Response, error)
 
 	/*
 	ApiV1SessionsIdAttachPost s.handleSessionAttach
@@ -1001,6 +1914,17 @@ type V1API interface {
 	ApiV1SessionsIdBranchesGetExecute(r ApiApiV1SessionsIdBranchesGetRequest) (*http.Response, error)
 
 	/*
+	ApiV1SessionsIdBudgetGet s.handleGetBudgetStatus
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsIdBudgetGetRequest
+	*/
+	ApiV1SessionsIdBudgetGet(ctx context.Context) ApiApiV1SessionsIdBudgetGetRequest
+
+	// ApiV1SessionsIdBudgetGetExecute executes the request
+	ApiV1SessionsIdBudgetGetExecute(r ApiApiV1SessionsIdBudgetGetRequest) (*http.Response, error)
+
+	/*
 	ApiV1SessionsIdCompactPost s.handleSessionCompact
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -1012,15 +1936,15 @@ type V1API interface {
 	ApiV1SessionsIdCompactPostExecute(r ApiApiV1SessionsIdCompactPostRequest) (*http.Response, error)
 
 	/*
-	ApiV1SessionsIdDelete s.handleSessionDelete
+	ApiV1SessionsIdDesignationGet s.handleSessionDesignationGet
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1SessionsIdDeleteRequest
+	@return ApiApiV1SessionsIdDesignationGetRequest
 	*/
-	ApiV1SessionsIdDelete(ctx context.Context) ApiApiV1SessionsIdDeleteRequest
+	ApiV1SessionsIdDesignationGet(ctx context.Context) ApiApiV1SessionsIdDesignationGetRequest
 
-	// ApiV1SessionsIdDeleteExecute executes the request
-	ApiV1SessionsIdDeleteExecute(r ApiApiV1SessionsIdDeleteRequest) (*http.Response, error)
+	// ApiV1SessionsIdDesignationGetExecute executes the request
+	ApiV1SessionsIdDesignationGetExecute(r ApiApiV1SessionsIdDesignationGetRequest) (*http.Response, error)
 
 	/*
 	ApiV1SessionsIdDetachPost s.handleSessionDetach
@@ -1034,6 +1958,28 @@ type V1API interface {
 	ApiV1SessionsIdDetachPostExecute(r ApiApiV1SessionsIdDetachPostRequest) (*http.Response, error)
 
 	/*
+	ApiV1SessionsIdDispatchTraceGet s.handleSessionTrace
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsIdDispatchTraceGetRequest
+	*/
+	ApiV1SessionsIdDispatchTraceGet(ctx context.Context) ApiApiV1SessionsIdDispatchTraceGetRequest
+
+	// ApiV1SessionsIdDispatchTraceGetExecute executes the request
+	ApiV1SessionsIdDispatchTraceGetExecute(r ApiApiV1SessionsIdDispatchTraceGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionsIdExportGet s.handleSessionExport
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsIdExportGetRequest
+	*/
+	ApiV1SessionsIdExportGet(ctx context.Context) ApiApiV1SessionsIdExportGetRequest
+
+	// ApiV1SessionsIdExportGetExecute executes the request
+	ApiV1SessionsIdExportGetExecute(r ApiApiV1SessionsIdExportGetRequest) (*http.Response, error)
+
+	/*
 	ApiV1SessionsIdForkPost s.handleSessionFork
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -1043,6 +1989,28 @@ type V1API interface {
 
 	// ApiV1SessionsIdForkPostExecute executes the request
 	ApiV1SessionsIdForkPostExecute(r ApiApiV1SessionsIdForkPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionsIdGet s.handleSessionGet
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsIdGetRequest
+	*/
+	ApiV1SessionsIdGet(ctx context.Context) ApiApiV1SessionsIdGetRequest
+
+	// ApiV1SessionsIdGetExecute executes the request
+	ApiV1SessionsIdGetExecute(r ApiApiV1SessionsIdGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionsIdLineageGet s.handleSessionLineage
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsIdLineageGetRequest
+	*/
+	ApiV1SessionsIdLineageGet(ctx context.Context) ApiApiV1SessionsIdLineageGetRequest
+
+	// ApiV1SessionsIdLineageGetExecute executes the request
+	ApiV1SessionsIdLineageGetExecute(r ApiApiV1SessionsIdLineageGetRequest) (*http.Response, error)
 
 	/*
 	ApiV1SessionsIdMessagesGet s.handleSessionMessages
@@ -1078,6 +2046,28 @@ type V1API interface {
 	ApiV1SessionsIdResumePostExecute(r ApiApiV1SessionsIdResumePostRequest) (*http.Response, error)
 
 	/*
+	ApiV1SessionsIdStateGet s.handleGetAgentState
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsIdStateGetRequest
+	*/
+	ApiV1SessionsIdStateGet(ctx context.Context) ApiApiV1SessionsIdStateGetRequest
+
+	// ApiV1SessionsIdStateGetExecute executes the request
+	ApiV1SessionsIdStateGetExecute(r ApiApiV1SessionsIdStateGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionsIdTraceGet s.handleSessionTrace
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsIdTraceGetRequest
+	*/
+	ApiV1SessionsIdTraceGet(ctx context.Context) ApiApiV1SessionsIdTraceGetRequest
+
+	// ApiV1SessionsIdTraceGetExecute executes the request
+	ApiV1SessionsIdTraceGetExecute(r ApiApiV1SessionsIdTraceGetRequest) (*http.Response, error)
+
+	/*
 	ApiV1SessionsIdTreeGet s.handleSessionTree
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -1089,6 +2079,171 @@ type V1API interface {
 	ApiV1SessionsIdTreeGetExecute(r ApiApiV1SessionsIdTreeGetRequest) (*http.Response, error)
 
 	/*
+	ApiV1SessionsMostRecentGet s.handleSessionMostRecent
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsMostRecentGetRequest
+	*/
+	ApiV1SessionsMostRecentGet(ctx context.Context) ApiApiV1SessionsMostRecentGetRequest
+
+	// ApiV1SessionsMostRecentGetExecute executes the request
+	ApiV1SessionsMostRecentGetExecute(r ApiApiV1SessionsMostRecentGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionsPost s.handleSessionCreate
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsPostRequest
+	*/
+	ApiV1SessionsPost(ctx context.Context) ApiApiV1SessionsPostRequest
+
+	// ApiV1SessionsPostExecute executes the request
+	ApiV1SessionsPostExecute(r ApiApiV1SessionsPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SessionsSidPendingChangesGet s.handleListPendingChanges
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SessionsSidPendingChangesGetRequest
+	*/
+	ApiV1SessionsSidPendingChangesGet(ctx context.Context) ApiApiV1SessionsSidPendingChangesGetRequest
+
+	// ApiV1SessionsSidPendingChangesGetExecute executes the request
+	ApiV1SessionsSidPendingChangesGetExecute(r ApiApiV1SessionsSidPendingChangesGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SetupApplyPost s.handleSetupApply
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SetupApplyPostRequest
+	*/
+	ApiV1SetupApplyPost(ctx context.Context) ApiApiV1SetupApplyPostRequest
+
+	// ApiV1SetupApplyPostExecute executes the request
+	ApiV1SetupApplyPostExecute(r ApiApiV1SetupApplyPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SetupCatalogGet s.handleSetupCatalog
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SetupCatalogGetRequest
+	*/
+	ApiV1SetupCatalogGet(ctx context.Context) ApiApiV1SetupCatalogGetRequest
+
+	// ApiV1SetupCatalogGetExecute executes the request
+	ApiV1SetupCatalogGetExecute(r ApiApiV1SetupCatalogGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SetupCredentialsProviderGet s.handleSetupCredentialGet
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SetupCredentialsProviderGetRequest
+	*/
+	ApiV1SetupCredentialsProviderGet(ctx context.Context) ApiApiV1SetupCredentialsProviderGetRequest
+
+	// ApiV1SetupCredentialsProviderGetExecute executes the request
+	ApiV1SetupCredentialsProviderGetExecute(r ApiApiV1SetupCredentialsProviderGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SetupDevicesGet s.handleSetupDevices
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SetupDevicesGetRequest
+	*/
+	ApiV1SetupDevicesGet(ctx context.Context) ApiApiV1SetupDevicesGetRequest
+
+	// ApiV1SetupDevicesGetExecute executes the request
+	ApiV1SetupDevicesGetExecute(r ApiApiV1SetupDevicesGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SetupDevicesIdDelete s.handleSetupDeviceRevoke
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SetupDevicesIdDeleteRequest
+	*/
+	ApiV1SetupDevicesIdDelete(ctx context.Context) ApiApiV1SetupDevicesIdDeleteRequest
+
+	// ApiV1SetupDevicesIdDeleteExecute executes the request
+	ApiV1SetupDevicesIdDeleteExecute(r ApiApiV1SetupDevicesIdDeleteRequest) (*http.Response, error)
+
+	/*
+	ApiV1SetupPairCodePost s.handleSetupPairCode
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SetupPairCodePostRequest
+	*/
+	ApiV1SetupPairCodePost(ctx context.Context) ApiApiV1SetupPairCodePostRequest
+
+	// ApiV1SetupPairCodePostExecute executes the request
+	ApiV1SetupPairCodePostExecute(r ApiApiV1SetupPairCodePostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SetupPairExchangePost s.handleSetupPairExchange
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SetupPairExchangePostRequest
+	*/
+	ApiV1SetupPairExchangePost(ctx context.Context) ApiApiV1SetupPairExchangePostRequest
+
+	// ApiV1SetupPairExchangePostExecute executes the request
+	ApiV1SetupPairExchangePostExecute(r ApiApiV1SetupPairExchangePostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SetupPlanPost s.handleSetupPlan
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SetupPlanPostRequest
+	*/
+	ApiV1SetupPlanPost(ctx context.Context) ApiApiV1SetupPlanPostRequest
+
+	// ApiV1SetupPlanPostExecute executes the request
+	ApiV1SetupPlanPostExecute(r ApiApiV1SetupPlanPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SetupRunsIdGet s.handleSetupRun
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SetupRunsIdGetRequest
+	*/
+	ApiV1SetupRunsIdGet(ctx context.Context) ApiApiV1SetupRunsIdGetRequest
+
+	// ApiV1SetupRunsIdGetExecute executes the request
+	ApiV1SetupRunsIdGetExecute(r ApiApiV1SetupRunsIdGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SetupStatusGet s.handleSetupStatus
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SetupStatusGetRequest
+	*/
+	ApiV1SetupStatusGet(ctx context.Context) ApiApiV1SetupStatusGetRequest
+
+	// ApiV1SetupStatusGetExecute executes the request
+	ApiV1SetupStatusGetExecute(r ApiApiV1SetupStatusGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SetupVerifyPost s.handleSetupVerify
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SetupVerifyPostRequest
+	*/
+	ApiV1SetupVerifyPost(ctx context.Context) ApiApiV1SetupVerifyPostRequest
+
+	// ApiV1SetupVerifyPostExecute executes the request
+	ApiV1SetupVerifyPostExecute(r ApiApiV1SetupVerifyPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1SkillsEvolvePost s.handleSkillsEvolve
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SkillsEvolvePostRequest
+	*/
+	ApiV1SkillsEvolvePost(ctx context.Context) ApiApiV1SkillsEvolvePostRequest
+
+	// ApiV1SkillsEvolvePostExecute executes the request
+	ApiV1SkillsEvolvePostExecute(r ApiApiV1SkillsEvolvePostRequest) (*http.Response, error)
+
+	/*
 	ApiV1SkillsGet s.handleSkillsList
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -1098,6 +2253,17 @@ type V1API interface {
 
 	// ApiV1SkillsGetExecute executes the request
 	ApiV1SkillsGetExecute(r ApiApiV1SkillsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SkillsSlugArchivePost s.handleSkillsArchive
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SkillsSlugArchivePostRequest
+	*/
+	ApiV1SkillsSlugArchivePost(ctx context.Context) ApiApiV1SkillsSlugArchivePostRequest
+
+	// ApiV1SkillsSlugArchivePostExecute executes the request
+	ApiV1SkillsSlugArchivePostExecute(r ApiApiV1SkillsSlugArchivePostRequest) (*http.Response, error)
 
 	/*
 	ApiV1SkillsSlugExecutePost s.handleSkillsExecute
@@ -1122,6 +2288,28 @@ type V1API interface {
 	ApiV1SkillsSlugGetExecute(r ApiApiV1SkillsSlugGetRequest) (*http.Response, error)
 
 	/*
+	ApiV1SkillsSlugHistoryGet s.handleSkillsHistory
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SkillsSlugHistoryGetRequest
+	*/
+	ApiV1SkillsSlugHistoryGet(ctx context.Context) ApiApiV1SkillsSlugHistoryGetRequest
+
+	// ApiV1SkillsSlugHistoryGetExecute executes the request
+	ApiV1SkillsSlugHistoryGetExecute(r ApiApiV1SkillsSlugHistoryGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SkillsSlugRestorePost s.handleSkillsRestore
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SkillsSlugRestorePostRequest
+	*/
+	ApiV1SkillsSlugRestorePost(ctx context.Context) ApiApiV1SkillsSlugRestorePostRequest
+
+	// ApiV1SkillsSlugRestorePostExecute executes the request
+	ApiV1SkillsSlugRestorePostExecute(r ApiApiV1SkillsSlugRestorePostRequest) (*http.Response, error)
+
+	/*
 	ApiV1SkillsSlugUiGet s.handleSkillUI
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -1131,6 +2319,28 @@ type V1API interface {
 
 	// ApiV1SkillsSlugUiGetExecute executes the request
 	ApiV1SkillsSlugUiGetExecute(r ApiApiV1SkillsSlugUiGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SkillsStatsGet s.handleSkillsStats
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SkillsStatsGetRequest
+	*/
+	ApiV1SkillsStatsGet(ctx context.Context) ApiApiV1SkillsStatsGetRequest
+
+	// ApiV1SkillsStatsGetExecute executes the request
+	ApiV1SkillsStatsGetExecute(r ApiApiV1SkillsStatsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1SlackInteractionsPost s.slackInteractions.ServeHTTP
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1SlackInteractionsPostRequest
+	*/
+	ApiV1SlackInteractionsPost(ctx context.Context) ApiApiV1SlackInteractionsPostRequest
+
+	// ApiV1SlackInteractionsPostExecute executes the request
+	ApiV1SlackInteractionsPostExecute(r ApiApiV1SlackInteractionsPostRequest) (*http.Response, error)
 
 	/*
 	ApiV1TasksGet s.handleTaskList
@@ -1144,6 +2354,17 @@ type V1API interface {
 	ApiV1TasksGetExecute(r ApiApiV1TasksGetRequest) (*http.Response, error)
 
 	/*
+	ApiV1TasksIdApprovePost s.handleTaskApprove
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1TasksIdApprovePostRequest
+	*/
+	ApiV1TasksIdApprovePost(ctx context.Context) ApiApiV1TasksIdApprovePostRequest
+
+	// ApiV1TasksIdApprovePostExecute executes the request
+	ApiV1TasksIdApprovePostExecute(r ApiApiV1TasksIdApprovePostRequest) (*http.Response, error)
+
+	/*
 	ApiV1TasksIdCancelPost s.handleTaskCancel
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -1155,15 +2376,59 @@ type V1API interface {
 	ApiV1TasksIdCancelPostExecute(r ApiApiV1TasksIdCancelPostRequest) (*http.Response, error)
 
 	/*
-	ApiV1TasksIdDelete s.handleTaskDelete
+	ApiV1TasksIdDraftGet s.handleTaskDraft
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1TasksIdDeleteRequest
+	@return ApiApiV1TasksIdDraftGetRequest
 	*/
-	ApiV1TasksIdDelete(ctx context.Context) ApiApiV1TasksIdDeleteRequest
+	ApiV1TasksIdDraftGet(ctx context.Context) ApiApiV1TasksIdDraftGetRequest
 
-	// ApiV1TasksIdDeleteExecute executes the request
-	ApiV1TasksIdDeleteExecute(r ApiApiV1TasksIdDeleteRequest) (*http.Response, error)
+	// ApiV1TasksIdDraftGetExecute executes the request
+	ApiV1TasksIdDraftGetExecute(r ApiApiV1TasksIdDraftGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1TasksIdGet s.handleTaskGet
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1TasksIdGetRequest
+	*/
+	ApiV1TasksIdGet(ctx context.Context) ApiApiV1TasksIdGetRequest
+
+	// ApiV1TasksIdGetExecute executes the request
+	ApiV1TasksIdGetExecute(r ApiApiV1TasksIdGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1TasksIdLinkSessionPost s.handleTaskLinkSession
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1TasksIdLinkSessionPostRequest
+	*/
+	ApiV1TasksIdLinkSessionPost(ctx context.Context) ApiApiV1TasksIdLinkSessionPostRequest
+
+	// ApiV1TasksIdLinkSessionPostExecute executes the request
+	ApiV1TasksIdLinkSessionPostExecute(r ApiApiV1TasksIdLinkSessionPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1TasksIdRejectPost s.handleTaskReject
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1TasksIdRejectPostRequest
+	*/
+	ApiV1TasksIdRejectPost(ctx context.Context) ApiApiV1TasksIdRejectPostRequest
+
+	// ApiV1TasksIdRejectPostExecute executes the request
+	ApiV1TasksIdRejectPostExecute(r ApiApiV1TasksIdRejectPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1TasksIdSealPost s.handleTaskSeal
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1TasksIdSealPostRequest
+	*/
+	ApiV1TasksIdSealPost(ctx context.Context) ApiApiV1TasksIdSealPostRequest
+
+	// ApiV1TasksIdSealPostExecute executes the request
+	ApiV1TasksIdSealPostExecute(r ApiApiV1TasksIdSealPostRequest) (*http.Response, error)
 
 	/*
 	ApiV1TasksIdStepsGet s.handleTaskSteps
@@ -1175,6 +2440,61 @@ type V1API interface {
 
 	// ApiV1TasksIdStepsGetExecute executes the request
 	ApiV1TasksIdStepsGetExecute(r ApiApiV1TasksIdStepsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1TasksIdUnlinkSessionPost s.handleTaskUnlinkSession
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1TasksIdUnlinkSessionPostRequest
+	*/
+	ApiV1TasksIdUnlinkSessionPost(ctx context.Context) ApiApiV1TasksIdUnlinkSessionPostRequest
+
+	// ApiV1TasksIdUnlinkSessionPostExecute executes the request
+	ApiV1TasksIdUnlinkSessionPostExecute(r ApiApiV1TasksIdUnlinkSessionPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1TasksStepsStepIdToolCallsGet s.handleStepToolCalls
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1TasksStepsStepIdToolCallsGetRequest
+	*/
+	ApiV1TasksStepsStepIdToolCallsGet(ctx context.Context) ApiApiV1TasksStepsStepIdToolCallsGetRequest
+
+	// ApiV1TasksStepsStepIdToolCallsGetExecute executes the request
+	ApiV1TasksStepsStepIdToolCallsGetExecute(r ApiApiV1TasksStepsStepIdToolCallsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1TemplatesGet s.handleTemplatesList
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1TemplatesGetRequest
+	*/
+	ApiV1TemplatesGet(ctx context.Context) ApiApiV1TemplatesGetRequest
+
+	// ApiV1TemplatesGetExecute executes the request
+	ApiV1TemplatesGetExecute(r ApiApiV1TemplatesGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1TemplatesNameGet s.handleTemplatesGet
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1TemplatesNameGetRequest
+	*/
+	ApiV1TemplatesNameGet(ctx context.Context) ApiApiV1TemplatesNameGetRequest
+
+	// ApiV1TemplatesNameGetExecute executes the request
+	ApiV1TemplatesNameGetExecute(r ApiApiV1TemplatesNameGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1TemplatesNameInvokePost s.handleTemplatesInvoke
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1TemplatesNameInvokePostRequest
+	*/
+	ApiV1TemplatesNameInvokePost(ctx context.Context) ApiApiV1TemplatesNameInvokePostRequest
+
+	// ApiV1TemplatesNameInvokePostExecute executes the request
+	ApiV1TemplatesNameInvokePostExecute(r ApiApiV1TemplatesNameInvokePostRequest) (*http.Response, error)
 
 	/*
 	ApiV1TerminalClearPost s.handleTerminalClear
@@ -1219,6 +2539,72 @@ type V1API interface {
 
 	// ApiV1TerminalSessionsGetExecute executes the request
 	ApiV1TerminalSessionsGetExecute(r ApiApiV1TerminalSessionsGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1ThemesPost s.handleThemesPost
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ThemesPostRequest
+	*/
+	ApiV1ThemesPost(ctx context.Context) ApiApiV1ThemesPostRequest
+
+	// ApiV1ThemesPostExecute executes the request
+	ApiV1ThemesPostExecute(r ApiApiV1ThemesPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1UploadsIdGet s.handleUploadGet
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1UploadsIdGetRequest
+	*/
+	ApiV1UploadsIdGet(ctx context.Context) ApiApiV1UploadsIdGetRequest
+
+	// ApiV1UploadsIdGetExecute executes the request
+	ApiV1UploadsIdGetExecute(r ApiApiV1UploadsIdGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1UploadsIdMetadataGet s.handleUploadMetadata
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1UploadsIdMetadataGetRequest
+	*/
+	ApiV1UploadsIdMetadataGet(ctx context.Context) ApiApiV1UploadsIdMetadataGetRequest
+
+	// ApiV1UploadsIdMetadataGetExecute executes the request
+	ApiV1UploadsIdMetadataGetExecute(r ApiApiV1UploadsIdMetadataGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1UploadsPost s.handleUploadCreate
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1UploadsPostRequest
+	*/
+	ApiV1UploadsPost(ctx context.Context) ApiApiV1UploadsPostRequest
+
+	// ApiV1UploadsPostExecute executes the request
+	ApiV1UploadsPostExecute(r ApiApiV1UploadsPostRequest) (*http.Response, error)
+
+	/*
+	ApiV1UsageRollupGet s.handleUsageRollup
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1UsageRollupGetRequest
+	*/
+	ApiV1UsageRollupGet(ctx context.Context) ApiApiV1UsageRollupGetRequest
+
+	// ApiV1UsageRollupGetExecute executes the request
+	ApiV1UsageRollupGetExecute(r ApiApiV1UsageRollupGetRequest) (*http.Response, error)
+
+	/*
+	ApiV1UsageSessionIdGet s.handleUsageSession
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1UsageSessionIdGetRequest
+	*/
+	ApiV1UsageSessionIdGet(ctx context.Context) ApiApiV1UsageSessionIdGetRequest
+
+	// ApiV1UsageSessionIdGetExecute executes the request
+	ApiV1UsageSessionIdGetExecute(r ApiApiV1UsageSessionIdGetRequest) (*http.Response, error)
 
 	/*
 	ApiV1WorkersIdDelete s.handleWorkerRemove
@@ -1267,6 +2653,1106 @@ type V1API interface {
 
 // V1APIService V1API service
 type V1APIService service
+
+type ApiApiV1AcpAgentsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1AcpAgentsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1AcpAgentsGetExecute(r)
+}
+
+/*
+ApiV1AcpAgentsGet s.handleACPAgentsList
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1AcpAgentsGetRequest
+*/
+func (a *V1APIService) ApiV1AcpAgentsGet(ctx context.Context) ApiApiV1AcpAgentsGetRequest {
+	return ApiApiV1AcpAgentsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1AcpAgentsGetExecute(r ApiApiV1AcpAgentsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1AcpAgentsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/acp/agents"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1AcpPermissionsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1AcpPermissionsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1AcpPermissionsGetExecute(r)
+}
+
+/*
+ApiV1AcpPermissionsGet s.handleACPPermissionsList
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1AcpPermissionsGetRequest
+*/
+func (a *V1APIService) ApiV1AcpPermissionsGet(ctx context.Context) ApiApiV1AcpPermissionsGetRequest {
+	return ApiApiV1AcpPermissionsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1AcpPermissionsGetExecute(r ApiApiV1AcpPermissionsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1AcpPermissionsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/acp/permissions"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1AcpPermissionsResolvePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1AcpPermissionsResolvePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1AcpPermissionsResolvePostExecute(r)
+}
+
+/*
+ApiV1AcpPermissionsResolvePost s.handleACPPermissionsResolve
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1AcpPermissionsResolvePostRequest
+*/
+func (a *V1APIService) ApiV1AcpPermissionsResolvePost(ctx context.Context) ApiApiV1AcpPermissionsResolvePostRequest {
+	return ApiApiV1AcpPermissionsResolvePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1AcpPermissionsResolvePostExecute(r ApiApiV1AcpPermissionsResolvePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1AcpPermissionsResolvePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/acp/permissions/resolve"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ActivityFindingsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ActivityFindingsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ActivityFindingsGetExecute(r)
+}
+
+/*
+ApiV1ActivityFindingsGet s.handleActivityFindings
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ActivityFindingsGetRequest
+*/
+func (a *V1APIService) ApiV1ActivityFindingsGet(ctx context.Context) ApiApiV1ActivityFindingsGetRequest {
+	return ApiApiV1ActivityFindingsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ActivityFindingsGetExecute(r ApiApiV1ActivityFindingsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ActivityFindingsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/activity/findings"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ActivityGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ActivityGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ActivityGetExecute(r)
+}
+
+/*
+ApiV1ActivityGet s.handleActivityQuery
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ActivityGetRequest
+*/
+func (a *V1APIService) ApiV1ActivityGet(ctx context.Context) ApiApiV1ActivityGetRequest {
+	return ApiApiV1ActivityGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ActivityGetExecute(r ApiApiV1ActivityGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ActivityGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/activity"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ActivityOverviewGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ActivityOverviewGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ActivityOverviewGetExecute(r)
+}
+
+/*
+ApiV1ActivityOverviewGet s.handleActivityOverview
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ActivityOverviewGetRequest
+*/
+func (a *V1APIService) ApiV1ActivityOverviewGet(ctx context.Context) ApiApiV1ActivityOverviewGetRequest {
+	return ApiApiV1ActivityOverviewGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ActivityOverviewGetExecute(r ApiApiV1ActivityOverviewGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ActivityOverviewGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/activity/overview"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ActivityRecentGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ActivityRecentGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ActivityRecentGetExecute(r)
+}
+
+/*
+ApiV1ActivityRecentGet s.handleActivityRecent
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ActivityRecentGetRequest
+*/
+func (a *V1APIService) ApiV1ActivityRecentGet(ctx context.Context) ApiApiV1ActivityRecentGetRequest {
+	return ApiApiV1ActivityRecentGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ActivityRecentGetExecute(r ApiApiV1ActivityRecentGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ActivityRecentGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/activity/recent"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1AgentsIdReviewGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1AgentsIdReviewGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1AgentsIdReviewGetExecute(r)
+}
+
+/*
+ApiV1AgentsIdReviewGet s.handleAgentsReview
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1AgentsIdReviewGetRequest
+*/
+func (a *V1APIService) ApiV1AgentsIdReviewGet(ctx context.Context) ApiApiV1AgentsIdReviewGetRequest {
+	return ApiApiV1AgentsIdReviewGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1AgentsIdReviewGetExecute(r ApiApiV1AgentsIdReviewGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1AgentsIdReviewGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/agents/{id}/review"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1AgentsRosterGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1AgentsRosterGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1AgentsRosterGetExecute(r)
+}
+
+/*
+ApiV1AgentsRosterGet s.handleAgentsRoster
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1AgentsRosterGetRequest
+*/
+func (a *V1APIService) ApiV1AgentsRosterGet(ctx context.Context) ApiApiV1AgentsRosterGetRequest {
+	return ApiApiV1AgentsRosterGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1AgentsRosterGetExecute(r ApiApiV1AgentsRosterGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1AgentsRosterGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/agents/roster"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1AttentionGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1AttentionGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1AttentionGetExecute(r)
+}
+
+/*
+ApiV1AttentionGet s.handleAttentionList
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1AttentionGetRequest
+*/
+func (a *V1APIService) ApiV1AttentionGet(ctx context.Context) ApiApiV1AttentionGetRequest {
+	return ApiApiV1AttentionGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1AttentionGetExecute(r ApiApiV1AttentionGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1AttentionGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/attention"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1BusCallPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1BusCallPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1BusCallPostExecute(r)
+}
+
+/*
+ApiV1BusCallPost s.handleBusCall
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1BusCallPostRequest
+*/
+func (a *V1APIService) ApiV1BusCallPost(ctx context.Context) ApiApiV1BusCallPostRequest {
+	return ApiApiV1BusCallPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1BusCallPostExecute(r ApiApiV1BusCallPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1BusCallPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/bus/call"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
 
 type ApiApiV1BusPublishPostRequest struct {
 	ctx context.Context
@@ -1968,37 +4454,37 @@ func (a *V1APIService) ApiV1CalendarEventsGetExecute(r ApiApiV1CalendarEventsGet
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1CalendarEventsIdGetRequest struct {
+type ApiApiV1CalendarEventsIdPutRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1CalendarEventsIdGetRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1CalendarEventsIdGetExecute(r)
+func (r ApiApiV1CalendarEventsIdPutRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1CalendarEventsIdPutExecute(r)
 }
 
 /*
-ApiV1CalendarEventsIdGet s.handleCalendarGet
+ApiV1CalendarEventsIdPut s.handleCalendarUpdate
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1CalendarEventsIdGetRequest
+ @return ApiApiV1CalendarEventsIdPutRequest
 */
-func (a *V1APIService) ApiV1CalendarEventsIdGet(ctx context.Context) ApiApiV1CalendarEventsIdGetRequest {
-	return ApiApiV1CalendarEventsIdGetRequest{
+func (a *V1APIService) ApiV1CalendarEventsIdPut(ctx context.Context) ApiApiV1CalendarEventsIdPutRequest {
+	return ApiApiV1CalendarEventsIdPutRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1CalendarEventsIdGetExecute(r ApiApiV1CalendarEventsIdGetRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1CalendarEventsIdPutExecute(r ApiApiV1CalendarEventsIdPutRequest) (*http.Response, error) {
 	var (
-		localVarHTTPMethod   = http.MethodGet
+		localVarHTTPMethod   = http.MethodPut
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1CalendarEventsIdGet")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1CalendarEventsIdPut")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
@@ -2368,6 +4854,406 @@ func (a *V1APIService) ApiV1CalendarUpcomingGetExecute(r ApiApiV1CalendarUpcomin
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1CapabilitiesGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1CapabilitiesGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1CapabilitiesGetExecute(r)
+}
+
+/*
+ApiV1CapabilitiesGet s.handleCapabilities
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1CapabilitiesGetRequest
+*/
+func (a *V1APIService) ApiV1CapabilitiesGet(ctx context.Context) ApiApiV1CapabilitiesGetRequest {
+	return ApiApiV1CapabilitiesGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1CapabilitiesGetExecute(r ApiApiV1CapabilitiesGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1CapabilitiesGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/capabilities"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ChangesJournalGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ChangesJournalGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ChangesJournalGetExecute(r)
+}
+
+/*
+ApiV1ChangesJournalGet s.handleListJournal
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ChangesJournalGetRequest
+*/
+func (a *V1APIService) ApiV1ChangesJournalGet(ctx context.Context) ApiApiV1ChangesJournalGetRequest {
+	return ApiApiV1ChangesJournalGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ChangesJournalGetExecute(r ApiApiV1ChangesJournalGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ChangesJournalGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/changes/journal"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ChangesJournalIdRevertPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ChangesJournalIdRevertPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ChangesJournalIdRevertPostExecute(r)
+}
+
+/*
+ApiV1ChangesJournalIdRevertPost s.handleRevertJournalEntry
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ChangesJournalIdRevertPostRequest
+*/
+func (a *V1APIService) ApiV1ChangesJournalIdRevertPost(ctx context.Context) ApiApiV1ChangesJournalIdRevertPostRequest {
+	return ApiApiV1ChangesJournalIdRevertPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ChangesJournalIdRevertPostExecute(r ApiApiV1ChangesJournalIdRevertPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ChangesJournalIdRevertPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/changes/journal/{id}/revert"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ChatFollowupPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ChatFollowupPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ChatFollowupPostExecute(r)
+}
+
+/*
+ApiV1ChatFollowupPost s.handleChatFollowUp
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ChatFollowupPostRequest
+*/
+func (a *V1APIService) ApiV1ChatFollowupPost(ctx context.Context) ApiApiV1ChatFollowupPostRequest {
+	return ApiApiV1ChatFollowupPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ChatFollowupPostExecute(r ApiApiV1ChatFollowupPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ChatFollowupPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/chat/followup"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1ChatPostRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -2568,6 +5454,206 @@ func (a *V1APIService) ApiV1ChatQueueIdGetExecute(r ApiApiV1ChatQueueIdGetReques
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1ChatSteerExplicitPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ChatSteerExplicitPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ChatSteerExplicitPostExecute(r)
+}
+
+/*
+ApiV1ChatSteerExplicitPost s.handleChatSteerExplicit
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ChatSteerExplicitPostRequest
+*/
+func (a *V1APIService) ApiV1ChatSteerExplicitPost(ctx context.Context) ApiApiV1ChatSteerExplicitPostRequest {
+	return ApiApiV1ChatSteerExplicitPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ChatSteerExplicitPostExecute(r ApiApiV1ChatSteerExplicitPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ChatSteerExplicitPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/chat/steer-explicit"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ChatSteerPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ChatSteerPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ChatSteerPostExecute(r)
+}
+
+/*
+ApiV1ChatSteerPost s.handleChatSteer
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ChatSteerPostRequest
+*/
+func (a *V1APIService) ApiV1ChatSteerPost(ctx context.Context) ApiApiV1ChatSteerPostRequest {
+	return ApiApiV1ChatSteerPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ChatSteerPostExecute(r ApiApiV1ChatSteerPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ChatSteerPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/chat/steer"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1ChatStreamGetRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -2604,6 +5690,106 @@ func (a *V1APIService) ApiV1ChatStreamGetExecute(r ApiApiV1ChatStreamGetRequest)
 	}
 
 	localVarPath := localBasePath + "/api/v1/chat/stream"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ChatSubmitPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ChatSubmitPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ChatSubmitPostExecute(r)
+}
+
+/*
+ApiV1ChatSubmitPost s.handleChatSubmit
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ChatSubmitPostRequest
+*/
+func (a *V1APIService) ApiV1ChatSubmitPost(ctx context.Context) ApiApiV1ChatSubmitPostRequest {
+	return ApiApiV1ChatSubmitPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ChatSubmitPostExecute(r ApiApiV1ChatSubmitPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ChatSubmitPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/chat/submit"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -2768,6 +5954,206 @@ func (a *V1APIService) ApiV1ChatWithAgentPostExecute(r ApiApiV1ChatWithAgentPost
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1ClusterMetricsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ClusterMetricsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ClusterMetricsGetExecute(r)
+}
+
+/*
+ApiV1ClusterMetricsGet s.handleClusterMetrics
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ClusterMetricsGetRequest
+*/
+func (a *V1APIService) ApiV1ClusterMetricsGet(ctx context.Context) ApiApiV1ClusterMetricsGetRequest {
+	return ApiApiV1ClusterMetricsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ClusterMetricsGetExecute(r ApiApiV1ClusterMetricsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ClusterMetricsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/cluster/metrics"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1CompressionStatsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1CompressionStatsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1CompressionStatsGetExecute(r)
+}
+
+/*
+ApiV1CompressionStatsGet s.handleCompressionStats
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1CompressionStatsGetRequest
+*/
+func (a *V1APIService) ApiV1CompressionStatsGet(ctx context.Context) ApiApiV1CompressionStatsGetRequest {
+	return ApiApiV1CompressionStatsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1CompressionStatsGetExecute(r ApiApiV1CompressionStatsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1CompressionStatsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/compression/stats"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1ConfigAgentsGetRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -2868,37 +6254,37 @@ func (a *V1APIService) ApiV1ConfigAgentsGetExecute(r ApiApiV1ConfigAgentsGetRequ
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1ConfigAgentsIdPostRequest struct {
+type ApiApiV1ConfigAgentsIdGetRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1ConfigAgentsIdPostRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1ConfigAgentsIdPostExecute(r)
+func (r ApiApiV1ConfigAgentsIdGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ConfigAgentsIdGetExecute(r)
 }
 
 /*
-ApiV1ConfigAgentsIdPost s.handleSaveAgent
+ApiV1ConfigAgentsIdGet s.handleGetAgent
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1ConfigAgentsIdPostRequest
+ @return ApiApiV1ConfigAgentsIdGetRequest
 */
-func (a *V1APIService) ApiV1ConfigAgentsIdPost(ctx context.Context) ApiApiV1ConfigAgentsIdPostRequest {
-	return ApiApiV1ConfigAgentsIdPostRequest{
+func (a *V1APIService) ApiV1ConfigAgentsIdGet(ctx context.Context) ApiApiV1ConfigAgentsIdGetRequest {
+	return ApiApiV1ConfigAgentsIdGetRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1ConfigAgentsIdPostExecute(r ApiApiV1ConfigAgentsIdPostRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1ConfigAgentsIdGetExecute(r ApiApiV1ConfigAgentsIdGetRequest) (*http.Response, error) {
 	var (
-		localVarHTTPMethod   = http.MethodPost
+		localVarHTTPMethod   = http.MethodGet
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ConfigAgentsIdPost")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ConfigAgentsIdGet")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
@@ -2968,42 +6354,142 @@ func (a *V1APIService) ApiV1ConfigAgentsIdPostExecute(r ApiApiV1ConfigAgentsIdPo
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1ConfigClientPostRequest struct {
+type ApiApiV1ConfigClientGetRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1ConfigClientPostRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1ConfigClientPostExecute(r)
+func (r ApiApiV1ConfigClientGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ConfigClientGetExecute(r)
 }
 
 /*
-ApiV1ConfigClientPost s.handleSaveClientConfig
+ApiV1ConfigClientGet s.handleGetClientConfig
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1ConfigClientPostRequest
+ @return ApiApiV1ConfigClientGetRequest
 */
-func (a *V1APIService) ApiV1ConfigClientPost(ctx context.Context) ApiApiV1ConfigClientPostRequest {
-	return ApiApiV1ConfigClientPostRequest{
+func (a *V1APIService) ApiV1ConfigClientGet(ctx context.Context) ApiApiV1ConfigClientGetRequest {
+	return ApiApiV1ConfigClientGetRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1ConfigClientPostExecute(r ApiApiV1ConfigClientPostRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1ConfigClientGetExecute(r ApiApiV1ConfigClientGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ConfigClientGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/config/client"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ConfigMainPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ConfigMainPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ConfigMainPostExecute(r)
+}
+
+/*
+ApiV1ConfigMainPost s.handleSaveMainConfig
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ConfigMainPostRequest
+*/
+func (a *V1APIService) ApiV1ConfigMainPost(ctx context.Context) ApiApiV1ConfigMainPostRequest {
+	return ApiApiV1ConfigMainPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ConfigMainPostExecute(r ApiApiV1ConfigMainPostRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod   = http.MethodPost
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ConfigClientPost")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ConfigMainPost")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api/v1/config/client"
+	localVarPath := localBasePath + "/api/v1/config/main"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -3168,37 +6654,37 @@ func (a *V1APIService) ApiV1ConfigMenubarGetExecute(r ApiApiV1ConfigMenubarGetRe
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1ConfigModelsPostRequest struct {
+type ApiApiV1ConfigModelsGetRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1ConfigModelsPostRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1ConfigModelsPostExecute(r)
+func (r ApiApiV1ConfigModelsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ConfigModelsGetExecute(r)
 }
 
 /*
-ApiV1ConfigModelsPost s.handleSaveModelsConfig
+ApiV1ConfigModelsGet s.handleGetModelsConfig
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1ConfigModelsPostRequest
+ @return ApiApiV1ConfigModelsGetRequest
 */
-func (a *V1APIService) ApiV1ConfigModelsPost(ctx context.Context) ApiApiV1ConfigModelsPostRequest {
-	return ApiApiV1ConfigModelsPostRequest{
+func (a *V1APIService) ApiV1ConfigModelsGet(ctx context.Context) ApiApiV1ConfigModelsGetRequest {
+	return ApiApiV1ConfigModelsGetRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1ConfigModelsPostExecute(r ApiApiV1ConfigModelsPostRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1ConfigModelsGetExecute(r ApiApiV1ConfigModelsGetRequest) (*http.Response, error) {
 	var (
-		localVarHTTPMethod   = http.MethodPost
+		localVarHTTPMethod   = http.MethodGet
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ConfigModelsPost")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ConfigModelsGet")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
@@ -3304,6 +6790,206 @@ func (a *V1APIService) ApiV1ConfigNormalizePostExecute(r ApiApiV1ConfigNormalize
 	}
 
 	localVarPath := localBasePath + "/api/v1/config/normalize"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ConfigOrchestratorGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ConfigOrchestratorGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ConfigOrchestratorGetExecute(r)
+}
+
+/*
+ApiV1ConfigOrchestratorGet s.handleGetOrchestratorConfig
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ConfigOrchestratorGetRequest
+*/
+func (a *V1APIService) ApiV1ConfigOrchestratorGet(ctx context.Context) ApiApiV1ConfigOrchestratorGetRequest {
+	return ApiApiV1ConfigOrchestratorGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ConfigOrchestratorGetExecute(r ApiApiV1ConfigOrchestratorGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ConfigOrchestratorGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/config/orchestrator"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ConfigUiStatePutRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ConfigUiStatePutRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ConfigUiStatePutExecute(r)
+}
+
+/*
+ApiV1ConfigUiStatePut s.handleSaveUIState
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ConfigUiStatePutRequest
+*/
+func (a *V1APIService) ApiV1ConfigUiStatePut(ctx context.Context) ApiApiV1ConfigUiStatePutRequest {
+	return ApiApiV1ConfigUiStatePutRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ConfigUiStatePutExecute(r ApiApiV1ConfigUiStatePutRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPut
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ConfigUiStatePut")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/config/ui-state"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -3768,6 +7454,806 @@ func (a *V1APIService) ApiV1DaemonStopPostExecute(r ApiApiV1DaemonStopPostReques
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1DispatchIdResultsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1DispatchIdResultsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1DispatchIdResultsGetExecute(r)
+}
+
+/*
+ApiV1DispatchIdResultsGet s.handleDispatchResults
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1DispatchIdResultsGetRequest
+*/
+func (a *V1APIService) ApiV1DispatchIdResultsGet(ctx context.Context) ApiApiV1DispatchIdResultsGetRequest {
+	return ApiApiV1DispatchIdResultsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1DispatchIdResultsGetExecute(r ApiApiV1DispatchIdResultsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1DispatchIdResultsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/dispatch/{id}/results"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1DispatchIdStatusGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1DispatchIdStatusGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1DispatchIdStatusGetExecute(r)
+}
+
+/*
+ApiV1DispatchIdStatusGet s.handleDispatchStatus
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1DispatchIdStatusGetRequest
+*/
+func (a *V1APIService) ApiV1DispatchIdStatusGet(ctx context.Context) ApiApiV1DispatchIdStatusGetRequest {
+	return ApiApiV1DispatchIdStatusGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1DispatchIdStatusGetExecute(r ApiApiV1DispatchIdStatusGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1DispatchIdStatusGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/dispatch/{id}/status"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1DispatchPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1DispatchPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1DispatchPostExecute(r)
+}
+
+/*
+ApiV1DispatchPost s.handleDispatchSubmit
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1DispatchPostRequest
+*/
+func (a *V1APIService) ApiV1DispatchPost(ctx context.Context) ApiApiV1DispatchPostRequest {
+	return ApiApiV1DispatchPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1DispatchPostExecute(r ApiApiV1DispatchPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1DispatchPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/dispatch"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1EvalRunsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1EvalRunsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1EvalRunsGetExecute(r)
+}
+
+/*
+ApiV1EvalRunsGet h.handleGet
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1EvalRunsGetRequest
+*/
+func (a *V1APIService) ApiV1EvalRunsGet(ctx context.Context) ApiApiV1EvalRunsGetRequest {
+	return ApiApiV1EvalRunsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1EvalRunsGetExecute(r ApiApiV1EvalRunsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1EvalRunsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/eval/runs/"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1EvalRunsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1EvalRunsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1EvalRunsPostExecute(r)
+}
+
+/*
+ApiV1EvalRunsPost h.handleRun
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1EvalRunsPostRequest
+*/
+func (a *V1APIService) ApiV1EvalRunsPost(ctx context.Context) ApiApiV1EvalRunsPostRequest {
+	return ApiApiV1EvalRunsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1EvalRunsPostExecute(r ApiApiV1EvalRunsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1EvalRunsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/eval/runs"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ExecutionsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ExecutionsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ExecutionsGetExecute(r)
+}
+
+/*
+ApiV1ExecutionsGet s.handleExecutionRuns
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ExecutionsGetRequest
+*/
+func (a *V1APIService) ApiV1ExecutionsGet(ctx context.Context) ApiApiV1ExecutionsGetRequest {
+	return ApiApiV1ExecutionsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ExecutionsGetExecute(r ApiApiV1ExecutionsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ExecutionsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/executions"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ExecutionsHistogramGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ExecutionsHistogramGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ExecutionsHistogramGetExecute(r)
+}
+
+/*
+ApiV1ExecutionsHistogramGet s.handleExecutionHistogram
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ExecutionsHistogramGetRequest
+*/
+func (a *V1APIService) ApiV1ExecutionsHistogramGet(ctx context.Context) ApiApiV1ExecutionsHistogramGetRequest {
+	return ApiApiV1ExecutionsHistogramGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ExecutionsHistogramGetExecute(r ApiApiV1ExecutionsHistogramGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ExecutionsHistogramGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/executions/histogram"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1FilesystemBrowseGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1FilesystemBrowseGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1FilesystemBrowseGetExecute(r)
+}
+
+/*
+ApiV1FilesystemBrowseGet s.handleFilesystemBrowse
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1FilesystemBrowseGetRequest
+*/
+func (a *V1APIService) ApiV1FilesystemBrowseGet(ctx context.Context) ApiApiV1FilesystemBrowseGetRequest {
+	return ApiApiV1FilesystemBrowseGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1FilesystemBrowseGetExecute(r ApiApiV1FilesystemBrowseGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1FilesystemBrowseGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/filesystem/browse"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1HealthGetRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -3868,6 +8354,1406 @@ func (a *V1APIService) ApiV1HealthGetExecute(r ApiApiV1HealthGetRequest) (*http.
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1InstructionsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1InstructionsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1InstructionsGetExecute(r)
+}
+
+/*
+ApiV1InstructionsGet h.handleGetByID
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1InstructionsGetRequest
+*/
+func (a *V1APIService) ApiV1InstructionsGet(ctx context.Context) ApiApiV1InstructionsGetRequest {
+	return ApiApiV1InstructionsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1InstructionsGetExecute(r ApiApiV1InstructionsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1InstructionsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/instructions/"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1InstructionsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1InstructionsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1InstructionsPostExecute(r)
+}
+
+/*
+ApiV1InstructionsPost h.handleCreate
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1InstructionsPostRequest
+*/
+func (a *V1APIService) ApiV1InstructionsPost(ctx context.Context) ApiApiV1InstructionsPostRequest {
+	return ApiApiV1InstructionsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1InstructionsPostExecute(r ApiApiV1InstructionsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1InstructionsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/instructions"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1InstructionsPreviewPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1InstructionsPreviewPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1InstructionsPreviewPostExecute(r)
+}
+
+/*
+ApiV1InstructionsPreviewPost h.handlePreview
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1InstructionsPreviewPostRequest
+*/
+func (a *V1APIService) ApiV1InstructionsPreviewPost(ctx context.Context) ApiApiV1InstructionsPreviewPostRequest {
+	return ApiApiV1InstructionsPreviewPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1InstructionsPreviewPostExecute(r ApiApiV1InstructionsPreviewPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1InstructionsPreviewPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/instructions/preview"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1IntakeStatusGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1IntakeStatusGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1IntakeStatusGetExecute(r)
+}
+
+/*
+ApiV1IntakeStatusGet s.handleIntakeStatus
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1IntakeStatusGetRequest
+*/
+func (a *V1APIService) ApiV1IntakeStatusGet(ctx context.Context) ApiApiV1IntakeStatusGetRequest {
+	return ApiApiV1IntakeStatusGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1IntakeStatusGetExecute(r ApiApiV1IntakeStatusGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1IntakeStatusGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/intake/status"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1McpServersGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1McpServersGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1McpServersGetExecute(r)
+}
+
+/*
+ApiV1McpServersGet s.handleMCPServersList
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1McpServersGetRequest
+*/
+func (a *V1APIService) ApiV1McpServersGet(ctx context.Context) ApiApiV1McpServersGetRequest {
+	return ApiApiV1McpServersGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1McpServersGetExecute(r ApiApiV1McpServersGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1McpServersGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/mcp/servers"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1McpServersNameEnabledPutRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1McpServersNameEnabledPutRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1McpServersNameEnabledPutExecute(r)
+}
+
+/*
+ApiV1McpServersNameEnabledPut s.handleMCPServerSetEnabled
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1McpServersNameEnabledPutRequest
+*/
+func (a *V1APIService) ApiV1McpServersNameEnabledPut(ctx context.Context) ApiApiV1McpServersNameEnabledPutRequest {
+	return ApiApiV1McpServersNameEnabledPutRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1McpServersNameEnabledPutExecute(r ApiApiV1McpServersNameEnabledPutRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPut
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1McpServersNameEnabledPut")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/mcp/servers/{name}/enabled"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryAutoClaimsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryAutoClaimsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryAutoClaimsGetExecute(r)
+}
+
+/*
+ApiV1MemoryAutoClaimsGet s.handleEpistemicListAutoClaims
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryAutoClaimsGetRequest
+*/
+func (a *V1APIService) ApiV1MemoryAutoClaimsGet(ctx context.Context) ApiApiV1MemoryAutoClaimsGetRequest {
+	return ApiApiV1MemoryAutoClaimsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryAutoClaimsGetExecute(r ApiApiV1MemoryAutoClaimsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryAutoClaimsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/auto-claims"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryAutoClaimsPurgePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryAutoClaimsPurgePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryAutoClaimsPurgePostExecute(r)
+}
+
+/*
+ApiV1MemoryAutoClaimsPurgePost s.handleEpistemicPurgeAutoClaims
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryAutoClaimsPurgePostRequest
+*/
+func (a *V1APIService) ApiV1MemoryAutoClaimsPurgePost(ctx context.Context) ApiApiV1MemoryAutoClaimsPurgePostRequest {
+	return ApiApiV1MemoryAutoClaimsPurgePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryAutoClaimsPurgePostExecute(r ApiApiV1MemoryAutoClaimsPurgePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryAutoClaimsPurgePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/auto-claims/purge"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryCanonicalGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryCanonicalGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryCanonicalGetExecute(r)
+}
+
+/*
+ApiV1MemoryCanonicalGet s.handleEpistemicFindCanonical
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryCanonicalGetRequest
+*/
+func (a *V1APIService) ApiV1MemoryCanonicalGet(ctx context.Context) ApiApiV1MemoryCanonicalGetRequest {
+	return ApiApiV1MemoryCanonicalGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryCanonicalGetExecute(r ApiApiV1MemoryCanonicalGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryCanonicalGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/canonical"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryClaimsIdPromotePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryClaimsIdPromotePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryClaimsIdPromotePostExecute(r)
+}
+
+/*
+ApiV1MemoryClaimsIdPromotePost s.handleEpistemicPromoteClaim
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryClaimsIdPromotePostRequest
+*/
+func (a *V1APIService) ApiV1MemoryClaimsIdPromotePost(ctx context.Context) ApiApiV1MemoryClaimsIdPromotePostRequest {
+	return ApiApiV1MemoryClaimsIdPromotePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryClaimsIdPromotePostExecute(r ApiApiV1MemoryClaimsIdPromotePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryClaimsIdPromotePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/claims/{id}/promote"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryClaimsIdRejectPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryClaimsIdRejectPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryClaimsIdRejectPostExecute(r)
+}
+
+/*
+ApiV1MemoryClaimsIdRejectPost s.handleEpistemicRejectClaim
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryClaimsIdRejectPostRequest
+*/
+func (a *V1APIService) ApiV1MemoryClaimsIdRejectPost(ctx context.Context) ApiApiV1MemoryClaimsIdRejectPostRequest {
+	return ApiApiV1MemoryClaimsIdRejectPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryClaimsIdRejectPostExecute(r ApiApiV1MemoryClaimsIdRejectPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryClaimsIdRejectPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/claims/{id}/reject"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryClaimsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryClaimsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryClaimsPostExecute(r)
+}
+
+/*
+ApiV1MemoryClaimsPost s.handleEpistemicRetainClaim
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryClaimsPostRequest
+*/
+func (a *V1APIService) ApiV1MemoryClaimsPost(ctx context.Context) ApiApiV1MemoryClaimsPostRequest {
+	return ApiApiV1MemoryClaimsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryClaimsPostExecute(r ApiApiV1MemoryClaimsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryClaimsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/claims"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryDecisionsIdReviewPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryDecisionsIdReviewPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryDecisionsIdReviewPostExecute(r)
+}
+
+/*
+ApiV1MemoryDecisionsIdReviewPost s.handleEpistemicRecordReview
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryDecisionsIdReviewPostRequest
+*/
+func (a *V1APIService) ApiV1MemoryDecisionsIdReviewPost(ctx context.Context) ApiApiV1MemoryDecisionsIdReviewPostRequest {
+	return ApiApiV1MemoryDecisionsIdReviewPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryDecisionsIdReviewPostExecute(r ApiApiV1MemoryDecisionsIdReviewPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryDecisionsIdReviewPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/decisions/{id}/review"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryDecisionsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryDecisionsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryDecisionsPostExecute(r)
+}
+
+/*
+ApiV1MemoryDecisionsPost s.handleEpistemicRetainDecision
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryDecisionsPostRequest
+*/
+func (a *V1APIService) ApiV1MemoryDecisionsPost(ctx context.Context) ApiApiV1MemoryDecisionsPostRequest {
+	return ApiApiV1MemoryDecisionsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryDecisionsPostExecute(r ApiApiV1MemoryDecisionsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryDecisionsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/decisions"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1MemoryExportPostRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -3904,6 +9790,306 @@ func (a *V1APIService) ApiV1MemoryExportPostExecute(r ApiApiV1MemoryExportPostRe
 	}
 
 	localVarPath := localBasePath + "/api/v1/memory/export"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryFactsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryFactsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryFactsGetExecute(r)
+}
+
+/*
+ApiV1MemoryFactsGet s.handleMemoryFacts
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryFactsGetRequest
+*/
+func (a *V1APIService) ApiV1MemoryFactsGet(ctx context.Context) ApiApiV1MemoryFactsGetRequest {
+	return ApiApiV1MemoryFactsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryFactsGetExecute(r ApiApiV1MemoryFactsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryFactsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/facts"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryPredictionsIdResolvePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryPredictionsIdResolvePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryPredictionsIdResolvePostExecute(r)
+}
+
+/*
+ApiV1MemoryPredictionsIdResolvePost s.handleEpistemicMarkResolved
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryPredictionsIdResolvePostRequest
+*/
+func (a *V1APIService) ApiV1MemoryPredictionsIdResolvePost(ctx context.Context) ApiApiV1MemoryPredictionsIdResolvePostRequest {
+	return ApiApiV1MemoryPredictionsIdResolvePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryPredictionsIdResolvePostExecute(r ApiApiV1MemoryPredictionsIdResolvePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryPredictionsIdResolvePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/predictions/{id}/resolve"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryPredictionsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryPredictionsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryPredictionsPostExecute(r)
+}
+
+/*
+ApiV1MemoryPredictionsPost s.handleEpistemicRetainPrediction
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryPredictionsPostRequest
+*/
+func (a *V1APIService) ApiV1MemoryPredictionsPost(ctx context.Context) ApiApiV1MemoryPredictionsPostRequest {
+	return ApiApiV1MemoryPredictionsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryPredictionsPostExecute(r ApiApiV1MemoryPredictionsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryPredictionsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/predictions"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -4104,6 +10290,206 @@ func (a *V1APIService) ApiV1MemoryRecentGetExecute(r ApiApiV1MemoryRecentGetRequ
 	}
 
 	localVarPath := localBasePath + "/api/v1/memory/recent"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemoryReviewQueueGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemoryReviewQueueGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemoryReviewQueueGetExecute(r)
+}
+
+/*
+ApiV1MemoryReviewQueueGet s.handleEpistemicReviewQueue
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemoryReviewQueueGetRequest
+*/
+func (a *V1APIService) ApiV1MemoryReviewQueueGet(ctx context.Context) ApiApiV1MemoryReviewQueueGetRequest {
+	return ApiApiV1MemoryReviewQueueGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemoryReviewQueueGetExecute(r ApiApiV1MemoryReviewQueueGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemoryReviewQueueGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/review-queue"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MemorySupersedePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MemorySupersedePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MemorySupersedePostExecute(r)
+}
+
+/*
+ApiV1MemorySupersedePost s.handleEpistemicMarkSuperseded
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MemorySupersedePostRequest
+*/
+func (a *V1APIService) ApiV1MemorySupersedePost(ctx context.Context) ApiApiV1MemorySupersedePostRequest {
+	return ApiApiV1MemorySupersedePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MemorySupersedePostExecute(r ApiApiV1MemorySupersedePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MemorySupersedePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/memory/supersede"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -4968,6 +11354,106 @@ func (a *V1APIService) ApiV1MetricsRateLimitsGetExecute(r ApiApiV1MetricsRateLim
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1MetricsReviewsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MetricsReviewsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MetricsReviewsGetExecute(r)
+}
+
+/*
+ApiV1MetricsReviewsGet s.handleReviewsMetrics
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MetricsReviewsGetRequest
+*/
+func (a *V1APIService) ApiV1MetricsReviewsGet(ctx context.Context) ApiApiV1MetricsReviewsGetRequest {
+	return ApiApiV1MetricsReviewsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MetricsReviewsGetExecute(r ApiApiV1MetricsReviewsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MetricsReviewsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/metrics/reviews"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1MetricsStreamGetRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -5068,37 +11554,237 @@ func (a *V1APIService) ApiV1MetricsStreamGetExecute(r ApiApiV1MetricsStreamGetRe
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1ModelsCredentialsProviderDeleteRequest struct {
+type ApiApiV1MetricsToolsetsHashGetRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1ModelsCredentialsProviderDeleteRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1ModelsCredentialsProviderDeleteExecute(r)
+func (r ApiApiV1MetricsToolsetsHashGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MetricsToolsetsHashGetExecute(r)
 }
 
 /*
-ApiV1ModelsCredentialsProviderDelete s.handleModelsDeleteCredential
+ApiV1MetricsToolsetsHashGet s.handleToolsetGet
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1ModelsCredentialsProviderDeleteRequest
+ @return ApiApiV1MetricsToolsetsHashGetRequest
 */
-func (a *V1APIService) ApiV1ModelsCredentialsProviderDelete(ctx context.Context) ApiApiV1ModelsCredentialsProviderDeleteRequest {
-	return ApiApiV1ModelsCredentialsProviderDeleteRequest{
+func (a *V1APIService) ApiV1MetricsToolsetsHashGet(ctx context.Context) ApiApiV1MetricsToolsetsHashGetRequest {
+	return ApiApiV1MetricsToolsetsHashGetRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1ModelsCredentialsProviderDeleteExecute(r ApiApiV1ModelsCredentialsProviderDeleteRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1MetricsToolsetsHashGetExecute(r ApiApiV1MetricsToolsetsHashGetRequest) (*http.Response, error) {
 	var (
-		localVarHTTPMethod   = http.MethodDelete
+		localVarHTTPMethod   = http.MethodGet
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ModelsCredentialsProviderDelete")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MetricsToolsetsHashGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/metrics/toolsets/{hash}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1MissionsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1MissionsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1MissionsGetExecute(r)
+}
+
+/*
+ApiV1MissionsGet s.handleMissionsAll
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1MissionsGetRequest
+*/
+func (a *V1APIService) ApiV1MissionsGet(ctx context.Context) ApiApiV1MissionsGetRequest {
+	return ApiApiV1MissionsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1MissionsGetExecute(r ApiApiV1MissionsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1MissionsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/missions"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ModelsCredentialsProviderGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ModelsCredentialsProviderGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ModelsCredentialsProviderGetExecute(r)
+}
+
+/*
+ApiV1ModelsCredentialsProviderGet s.handleModelsGetCredential
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ModelsCredentialsProviderGetRequest
+*/
+func (a *V1APIService) ApiV1ModelsCredentialsProviderGet(ctx context.Context) ApiApiV1ModelsCredentialsProviderGetRequest {
+	return ApiApiV1ModelsCredentialsProviderGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ModelsCredentialsProviderGetExecute(r ApiApiV1ModelsCredentialsProviderGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ModelsCredentialsProviderGet")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
@@ -5168,37 +11854,37 @@ func (a *V1APIService) ApiV1ModelsCredentialsProviderDeleteExecute(r ApiApiV1Mod
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1ModelsDefaultPostRequest struct {
+type ApiApiV1ModelsDefaultGetRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1ModelsDefaultPostRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1ModelsDefaultPostExecute(r)
+func (r ApiApiV1ModelsDefaultGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ModelsDefaultGetExecute(r)
 }
 
 /*
-ApiV1ModelsDefaultPost s.handleModelsSetDefault
+ApiV1ModelsDefaultGet s.handleModelsGetDefault
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1ModelsDefaultPostRequest
+ @return ApiApiV1ModelsDefaultGetRequest
 */
-func (a *V1APIService) ApiV1ModelsDefaultPost(ctx context.Context) ApiApiV1ModelsDefaultPostRequest {
-	return ApiApiV1ModelsDefaultPostRequest{
+func (a *V1APIService) ApiV1ModelsDefaultGet(ctx context.Context) ApiApiV1ModelsDefaultGetRequest {
+	return ApiApiV1ModelsDefaultGetRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1ModelsDefaultPostExecute(r ApiApiV1ModelsDefaultPostRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1ModelsDefaultGetExecute(r ApiApiV1ModelsDefaultGetRequest) (*http.Response, error) {
 	var (
-		localVarHTTPMethod   = http.MethodPost
+		localVarHTTPMethod   = http.MethodGet
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ModelsDefaultPost")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ModelsDefaultGet")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
@@ -5568,42 +12254,442 @@ func (a *V1APIService) ApiV1ModelsProvidersGetExecute(r ApiApiV1ModelsProvidersG
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1PlansGetRequest struct {
+type ApiApiV1NotificationsDndGetRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1PlansGetRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1PlansGetExecute(r)
+func (r ApiApiV1NotificationsDndGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1NotificationsDndGetExecute(r)
 }
 
 /*
-ApiV1PlansGet s.handlePlanList
+ApiV1NotificationsDndGet s.handleNotificationsGetDND
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1PlansGetRequest
+ @return ApiApiV1NotificationsDndGetRequest
 */
-func (a *V1APIService) ApiV1PlansGet(ctx context.Context) ApiApiV1PlansGetRequest {
-	return ApiApiV1PlansGetRequest{
+func (a *V1APIService) ApiV1NotificationsDndGet(ctx context.Context) ApiApiV1NotificationsDndGetRequest {
+	return ApiApiV1NotificationsDndGetRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1PlansGetExecute(r ApiApiV1PlansGetRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1NotificationsDndGetExecute(r ApiApiV1NotificationsDndGetRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod   = http.MethodGet
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1PlansGet")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1NotificationsDndGet")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api/v1/plans"
+	localVarPath := localBasePath + "/api/v1/notifications/dnd"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1PairExchangePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1PairExchangePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1PairExchangePostExecute(r)
+}
+
+/*
+ApiV1PairExchangePost s.pairing.handleExchange
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1PairExchangePostRequest
+*/
+func (a *V1APIService) ApiV1PairExchangePost(ctx context.Context) ApiApiV1PairExchangePostRequest {
+	return ApiApiV1PairExchangePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1PairExchangePostExecute(r ApiApiV1PairExchangePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1PairExchangePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/pair/exchange"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1PairStatusGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1PairStatusGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1PairStatusGetExecute(r)
+}
+
+/*
+ApiV1PairStatusGet s.pairing.handleStatus
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1PairStatusGetRequest
+*/
+func (a *V1APIService) ApiV1PairStatusGet(ctx context.Context) ApiApiV1PairStatusGetRequest {
+	return ApiApiV1PairStatusGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1PairStatusGetExecute(r ApiApiV1PairStatusGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1PairStatusGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/pair/status"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1PendingChangesIdAcceptPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1PendingChangesIdAcceptPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1PendingChangesIdAcceptPostExecute(r)
+}
+
+/*
+ApiV1PendingChangesIdAcceptPost s.handleAcceptPendingChange
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1PendingChangesIdAcceptPostRequest
+*/
+func (a *V1APIService) ApiV1PendingChangesIdAcceptPost(ctx context.Context) ApiApiV1PendingChangesIdAcceptPostRequest {
+	return ApiApiV1PendingChangesIdAcceptPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1PendingChangesIdAcceptPostExecute(r ApiApiV1PendingChangesIdAcceptPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1PendingChangesIdAcceptPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/pending-changes/{id}/accept"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1PendingChangesIdRejectPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1PendingChangesIdRejectPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1PendingChangesIdRejectPostExecute(r)
+}
+
+/*
+ApiV1PendingChangesIdRejectPost s.handleRejectPendingChange
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1PendingChangesIdRejectPostRequest
+*/
+func (a *V1APIService) ApiV1PendingChangesIdRejectPost(ctx context.Context) ApiApiV1PendingChangesIdRejectPostRequest {
+	return ApiApiV1PendingChangesIdRejectPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1PendingChangesIdRejectPostExecute(r ApiApiV1PendingChangesIdRejectPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1PendingChangesIdRejectPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/pending-changes/{id}/reject"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -5968,6 +13054,206 @@ func (a *V1APIService) ApiV1PlansIdGetExecute(r ApiApiV1PlansIdGetRequest) (*htt
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1PlansIdHandoffsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1PlansIdHandoffsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1PlansIdHandoffsGetExecute(r)
+}
+
+/*
+ApiV1PlansIdHandoffsGet s.handlePlanHandoffs
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1PlansIdHandoffsGetRequest
+*/
+func (a *V1APIService) ApiV1PlansIdHandoffsGet(ctx context.Context) ApiApiV1PlansIdHandoffsGetRequest {
+	return ApiApiV1PlansIdHandoffsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1PlansIdHandoffsGetExecute(r ApiApiV1PlansIdHandoffsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1PlansIdHandoffsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/plans/{id}/handoffs"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1PlansIdPhasesGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1PlansIdPhasesGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1PlansIdPhasesGetExecute(r)
+}
+
+/*
+ApiV1PlansIdPhasesGet s.handlePlanPhases
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1PlansIdPhasesGetRequest
+*/
+func (a *V1APIService) ApiV1PlansIdPhasesGet(ctx context.Context) ApiApiV1PlansIdPhasesGetRequest {
+	return ApiApiV1PlansIdPhasesGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1PlansIdPhasesGetExecute(r ApiApiV1PlansIdPhasesGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1PlansIdPhasesGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/plans/{id}/phases"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1PlansIdRejectPostRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -6168,42 +13454,42 @@ func (a *V1APIService) ApiV1PlansIdRevisePostExecute(r ApiApiV1PlansIdRevisePost
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1ProjectsDetectPostRequest struct {
+type ApiApiV1PlansPostRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1ProjectsDetectPostRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1ProjectsDetectPostExecute(r)
+func (r ApiApiV1PlansPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1PlansPostExecute(r)
 }
 
 /*
-ApiV1ProjectsDetectPost s.handleProjectDetect
+ApiV1PlansPost s.handlePlanCreate
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1ProjectsDetectPostRequest
+ @return ApiApiV1PlansPostRequest
 */
-func (a *V1APIService) ApiV1ProjectsDetectPost(ctx context.Context) ApiApiV1ProjectsDetectPostRequest {
-	return ApiApiV1ProjectsDetectPostRequest{
+func (a *V1APIService) ApiV1PlansPost(ctx context.Context) ApiApiV1PlansPostRequest {
+	return ApiApiV1PlansPostRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1ProjectsDetectPostExecute(r ApiApiV1ProjectsDetectPostRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1PlansPostExecute(r ApiApiV1PlansPostRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod   = http.MethodPost
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ProjectsDetectPost")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1PlansPost")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api/v1/projects/detect"
+	localVarPath := localBasePath + "/api/v1/plans"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -6268,42 +13554,42 @@ func (a *V1APIService) ApiV1ProjectsDetectPostExecute(r ApiApiV1ProjectsDetectPo
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1ProjectsGetRequest struct {
+type ApiApiV1ProjectsDetectPostRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1ProjectsGetRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1ProjectsGetExecute(r)
+func (r ApiApiV1ProjectsDetectPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ProjectsDetectPostExecute(r)
 }
 
 /*
-ApiV1ProjectsGet s.handleProjectList
+ApiV1ProjectsDetectPost s.handleProjectDetect
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1ProjectsGetRequest
+ @return ApiApiV1ProjectsDetectPostRequest
 */
-func (a *V1APIService) ApiV1ProjectsGet(ctx context.Context) ApiApiV1ProjectsGetRequest {
-	return ApiApiV1ProjectsGetRequest{
+func (a *V1APIService) ApiV1ProjectsDetectPost(ctx context.Context) ApiApiV1ProjectsDetectPostRequest {
+	return ApiApiV1ProjectsDetectPostRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1ProjectsGetExecute(r ApiApiV1ProjectsGetRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1ProjectsDetectPostExecute(r ApiApiV1ProjectsDetectPostRequest) (*http.Response, error) {
 	var (
-		localVarHTTPMethod   = http.MethodGet
+		localVarHTTPMethod   = http.MethodPost
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ProjectsGet")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ProjectsDetectPost")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api/v1/projects"
+	localVarPath := localBasePath + "/api/v1/projects/detect"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -6668,6 +13954,306 @@ func (a *V1APIService) ApiV1ProjectsIdGetExecute(r ApiApiV1ProjectsIdGetRequest)
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1ProjectsIdMissionsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ProjectsIdMissionsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ProjectsIdMissionsGetExecute(r)
+}
+
+/*
+ApiV1ProjectsIdMissionsGet s.handleProjectMissions
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ProjectsIdMissionsGetRequest
+*/
+func (a *V1APIService) ApiV1ProjectsIdMissionsGet(ctx context.Context) ApiApiV1ProjectsIdMissionsGetRequest {
+	return ApiApiV1ProjectsIdMissionsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ProjectsIdMissionsGetExecute(r ApiApiV1ProjectsIdMissionsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ProjectsIdMissionsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/projects/{id}/missions"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ProjectsIdRebindPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ProjectsIdRebindPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ProjectsIdRebindPostExecute(r)
+}
+
+/*
+ApiV1ProjectsIdRebindPost s.handleProjectRebind
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ProjectsIdRebindPostRequest
+*/
+func (a *V1APIService) ApiV1ProjectsIdRebindPost(ctx context.Context) ApiApiV1ProjectsIdRebindPostRequest {
+	return ApiApiV1ProjectsIdRebindPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ProjectsIdRebindPostExecute(r ApiApiV1ProjectsIdRebindPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ProjectsIdRebindPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/projects/{id}/rebind"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ProjectsIdRenamePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ProjectsIdRenamePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ProjectsIdRenamePostExecute(r)
+}
+
+/*
+ApiV1ProjectsIdRenamePost s.handleProjectRename
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ProjectsIdRenamePostRequest
+*/
+func (a *V1APIService) ApiV1ProjectsIdRenamePost(ctx context.Context) ApiApiV1ProjectsIdRenamePostRequest {
+	return ApiApiV1ProjectsIdRenamePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ProjectsIdRenamePostExecute(r ApiApiV1ProjectsIdRenamePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ProjectsIdRenamePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/projects/{id}/rename"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1ProjectsIdStatusGetRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -6804,6 +14390,506 @@ func (a *V1APIService) ApiV1ProjectsIdSyncPostExecute(r ApiApiV1ProjectsIdSyncPo
 	}
 
 	localVarPath := localBasePath + "/api/v1/projects/{id}/sync"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ProjectsMkdirPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ProjectsMkdirPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ProjectsMkdirPostExecute(r)
+}
+
+/*
+ApiV1ProjectsMkdirPost s.handleProjectMkdir
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ProjectsMkdirPostRequest
+*/
+func (a *V1APIService) ApiV1ProjectsMkdirPost(ctx context.Context) ApiApiV1ProjectsMkdirPostRequest {
+	return ApiApiV1ProjectsMkdirPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ProjectsMkdirPostExecute(r ApiApiV1ProjectsMkdirPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ProjectsMkdirPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/projects/mkdir"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ProjectsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ProjectsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ProjectsPostExecute(r)
+}
+
+/*
+ApiV1ProjectsPost s.handleProjectRegister
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ProjectsPostRequest
+*/
+func (a *V1APIService) ApiV1ProjectsPost(ctx context.Context) ApiApiV1ProjectsPostRequest {
+	return ApiApiV1ProjectsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ProjectsPostExecute(r ApiApiV1ProjectsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ProjectsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/projects"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1PromptsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1PromptsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1PromptsGetExecute(r)
+}
+
+/*
+ApiV1PromptsGet s.handlePromptsList
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1PromptsGetRequest
+*/
+func (a *V1APIService) ApiV1PromptsGet(ctx context.Context) ApiApiV1PromptsGetRequest {
+	return ApiApiV1PromptsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1PromptsGetExecute(r ApiApiV1PromptsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1PromptsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/prompts"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1PromptsPathDeleteRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1PromptsPathDeleteRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1PromptsPathDeleteExecute(r)
+}
+
+/*
+ApiV1PromptsPathDelete s.handlePromptsDelete
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1PromptsPathDeleteRequest
+*/
+func (a *V1APIService) ApiV1PromptsPathDelete(ctx context.Context) ApiApiV1PromptsPathDeleteRequest {
+	return ApiApiV1PromptsPathDeleteRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1PromptsPathDeleteExecute(r ApiApiV1PromptsPathDeleteRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodDelete
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1PromptsPathDelete")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/prompts/{path}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1PromptsValidatePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1PromptsValidatePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1PromptsValidatePostExecute(r)
+}
+
+/*
+ApiV1PromptsValidatePost s.handlePromptsValidate
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1PromptsValidatePostRequest
+*/
+func (a *V1APIService) ApiV1PromptsValidatePost(ctx context.Context) ApiApiV1PromptsValidatePostRequest {
+	return ApiApiV1PromptsValidatePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1PromptsValidatePostExecute(r ApiApiV1PromptsValidatePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1PromptsValidatePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/prompts/validate"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -7868,6 +15954,706 @@ func (a *V1APIService) ApiV1QueueSteerPostExecute(r ApiApiV1QueueSteerPostReques
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1ReasoningAgentsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ReasoningAgentsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ReasoningAgentsGetExecute(r)
+}
+
+/*
+ApiV1ReasoningAgentsGet s.handleReasoningListAgents
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ReasoningAgentsGetRequest
+*/
+func (a *V1APIService) ApiV1ReasoningAgentsGet(ctx context.Context) ApiApiV1ReasoningAgentsGetRequest {
+	return ApiApiV1ReasoningAgentsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ReasoningAgentsGetExecute(r ApiApiV1ReasoningAgentsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ReasoningAgentsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/reasoning/agents"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ReasoningBudgetsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ReasoningBudgetsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ReasoningBudgetsPostExecute(r)
+}
+
+/*
+ApiV1ReasoningBudgetsPost s.handleReasoningSetBudgets
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ReasoningBudgetsPostRequest
+*/
+func (a *V1APIService) ApiV1ReasoningBudgetsPost(ctx context.Context) ApiApiV1ReasoningBudgetsPostRequest {
+	return ApiApiV1ReasoningBudgetsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ReasoningBudgetsPostExecute(r ApiApiV1ReasoningBudgetsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ReasoningBudgetsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/reasoning/budgets"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ReasoningTiersGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ReasoningTiersGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ReasoningTiersGetExecute(r)
+}
+
+/*
+ApiV1ReasoningTiersGet s.handleReasoningListTiers
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ReasoningTiersGetRequest
+*/
+func (a *V1APIService) ApiV1ReasoningTiersGet(ctx context.Context) ApiApiV1ReasoningTiersGetRequest {
+	return ApiApiV1ReasoningTiersGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ReasoningTiersGetExecute(r ApiApiV1ReasoningTiersGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ReasoningTiersGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/reasoning/tiers"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ReflectionProposalsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ReflectionProposalsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ReflectionProposalsGetExecute(r)
+}
+
+/*
+ApiV1ReflectionProposalsGet s.handleReflectionList
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ReflectionProposalsGetRequest
+*/
+func (a *V1APIService) ApiV1ReflectionProposalsGet(ctx context.Context) ApiApiV1ReflectionProposalsGetRequest {
+	return ApiApiV1ReflectionProposalsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ReflectionProposalsGetExecute(r ApiApiV1ReflectionProposalsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ReflectionProposalsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/reflection/proposals"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ReflectionProposalsIdApplyPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ReflectionProposalsIdApplyPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ReflectionProposalsIdApplyPostExecute(r)
+}
+
+/*
+ApiV1ReflectionProposalsIdApplyPost s.handleReflectionApply
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ReflectionProposalsIdApplyPostRequest
+*/
+func (a *V1APIService) ApiV1ReflectionProposalsIdApplyPost(ctx context.Context) ApiApiV1ReflectionProposalsIdApplyPostRequest {
+	return ApiApiV1ReflectionProposalsIdApplyPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ReflectionProposalsIdApplyPostExecute(r ApiApiV1ReflectionProposalsIdApplyPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ReflectionProposalsIdApplyPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/reflection/proposals/{id}/apply"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ReflectionProposalsIdSkipPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ReflectionProposalsIdSkipPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ReflectionProposalsIdSkipPostExecute(r)
+}
+
+/*
+ApiV1ReflectionProposalsIdSkipPost s.handleReflectionSkip
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ReflectionProposalsIdSkipPostRequest
+*/
+func (a *V1APIService) ApiV1ReflectionProposalsIdSkipPost(ctx context.Context) ApiApiV1ReflectionProposalsIdSkipPostRequest {
+	return ApiApiV1ReflectionProposalsIdSkipPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ReflectionProposalsIdSkipPostExecute(r ApiApiV1ReflectionProposalsIdSkipPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ReflectionProposalsIdSkipPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/reflection/proposals/{id}/skip"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ReflectionRememberPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ReflectionRememberPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ReflectionRememberPostExecute(r)
+}
+
+/*
+ApiV1ReflectionRememberPost s.handleReflectionRemember
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ReflectionRememberPostRequest
+*/
+func (a *V1APIService) ApiV1ReflectionRememberPost(ctx context.Context) ApiApiV1ReflectionRememberPostRequest {
+	return ApiApiV1ReflectionRememberPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ReflectionRememberPostExecute(r ApiApiV1ReflectionRememberPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ReflectionRememberPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/reflection/remember"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1RuntimeRestartProviderPostRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -8368,106 +17154,6 @@ func (a *V1APIService) ApiV1RuntimeStopProviderPostExecute(r ApiApiV1RuntimeStop
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1SchedulerJobsGetRequest struct {
-	ctx context.Context
-	ApiService V1API
-}
-
-func (r ApiApiV1SchedulerJobsGetRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1SchedulerJobsGetExecute(r)
-}
-
-/*
-ApiV1SchedulerJobsGet s.handleSchedulerListJobs
-
- @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1SchedulerJobsGetRequest
-*/
-func (a *V1APIService) ApiV1SchedulerJobsGet(ctx context.Context) ApiApiV1SchedulerJobsGetRequest {
-	return ApiApiV1SchedulerJobsGetRequest{
-		ApiService: a,
-		ctx: ctx,
-	}
-}
-
-// Execute executes the request
-func (a *V1APIService) ApiV1SchedulerJobsGetExecute(r ApiApiV1SchedulerJobsGetRequest) (*http.Response, error) {
-	var (
-		localVarHTTPMethod   = http.MethodGet
-		localVarPostBody     interface{}
-		formFiles            []formFile
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SchedulerJobsGet")
-	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/api/v1/scheduler/jobs"
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	if r.ctx != nil {
-		// API Key Authentication
-		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
-			if apiKey, ok := auth["ApiKeyAuth"]; ok {
-				var key string
-				if apiKey.Prefix != "" {
-					key = apiKey.Prefix + " " + apiKey.Key
-				} else {
-					key = apiKey.Key
-				}
-				localVarHeaderParams["Authorization"] = key
-			}
-		}
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		return localVarHTTPResponse, newErr
-	}
-
-	return localVarHTTPResponse, nil
-}
-
 type ApiApiV1SchedulerJobsIdDeleteRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -8604,6 +17290,106 @@ func (a *V1APIService) ApiV1SchedulerJobsIdEnablePostExecute(r ApiApiV1Scheduler
 	}
 
 	localVarPath := localBasePath + "/api/v1/scheduler/jobs/{id}/enable"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SchedulerJobsIdHistoryGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SchedulerJobsIdHistoryGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SchedulerJobsIdHistoryGetExecute(r)
+}
+
+/*
+ApiV1SchedulerJobsIdHistoryGet s.handleSchedulerJobHistory
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SchedulerJobsIdHistoryGetRequest
+*/
+func (a *V1APIService) ApiV1SchedulerJobsIdHistoryGet(ctx context.Context) ApiApiV1SchedulerJobsIdHistoryGetRequest {
+	return ApiApiV1SchedulerJobsIdHistoryGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SchedulerJobsIdHistoryGetExecute(r ApiApiV1SchedulerJobsIdHistoryGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SchedulerJobsIdHistoryGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/scheduler/jobs/{id}/history"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -8868,6 +17654,206 @@ func (a *V1APIService) ApiV1SchedulerJobsIdResumePostExecute(r ApiApiV1Scheduler
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1SchedulerJobsIdRunPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SchedulerJobsIdRunPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SchedulerJobsIdRunPostExecute(r)
+}
+
+/*
+ApiV1SchedulerJobsIdRunPost s.handleSchedulerRunJob
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SchedulerJobsIdRunPostRequest
+*/
+func (a *V1APIService) ApiV1SchedulerJobsIdRunPost(ctx context.Context) ApiApiV1SchedulerJobsIdRunPostRequest {
+	return ApiApiV1SchedulerJobsIdRunPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SchedulerJobsIdRunPostExecute(r ApiApiV1SchedulerJobsIdRunPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SchedulerJobsIdRunPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/scheduler/jobs/{id}/run"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SchedulerJobsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SchedulerJobsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SchedulerJobsPostExecute(r)
+}
+
+/*
+ApiV1SchedulerJobsPost s.handleSchedulerAddJob
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SchedulerJobsPostRequest
+*/
+func (a *V1APIService) ApiV1SchedulerJobsPost(ctx context.Context) ApiApiV1SchedulerJobsPostRequest {
+	return ApiApiV1SchedulerJobsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SchedulerJobsPostExecute(r ApiApiV1SchedulerJobsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SchedulerJobsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/scheduler/jobs"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1SearchPostRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -8904,6 +17890,106 @@ func (a *V1APIService) ApiV1SearchPostExecute(r ApiApiV1SearchPostRequest) (*htt
 	}
 
 	localVarPath := localBasePath + "/api/v1/search"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SearchSemanticPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SearchSemanticPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SearchSemanticPostExecute(r)
+}
+
+/*
+ApiV1SearchSemanticPost s.handleSearchSemantic
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SearchSemanticPostRequest
+*/
+func (a *V1APIService) ApiV1SearchSemanticPost(ctx context.Context) ApiApiV1SearchSemanticPostRequest {
+	return ApiApiV1SearchSemanticPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SearchSemanticPostExecute(r ApiApiV1SearchSemanticPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SearchSemanticPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/search/semantic"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -9768,42 +18854,642 @@ func (a *V1APIService) ApiV1SelfimproveValidatePostExecute(r ApiApiV1Selfimprove
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1SessionsGetRequest struct {
+type ApiApiV1SessionCollectionsIdDeleteRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1SessionsGetRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1SessionsGetExecute(r)
+func (r ApiApiV1SessionCollectionsIdDeleteRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionCollectionsIdDeleteExecute(r)
 }
 
 /*
-ApiV1SessionsGet s.handleSessionList
+ApiV1SessionCollectionsIdDelete s.handleSessionCollectionDelete
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1SessionsGetRequest
+ @return ApiApiV1SessionCollectionsIdDeleteRequest
 */
-func (a *V1APIService) ApiV1SessionsGet(ctx context.Context) ApiApiV1SessionsGetRequest {
-	return ApiApiV1SessionsGetRequest{
+func (a *V1APIService) ApiV1SessionCollectionsIdDelete(ctx context.Context) ApiApiV1SessionCollectionsIdDeleteRequest {
+	return ApiApiV1SessionCollectionsIdDeleteRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1SessionsGetExecute(r ApiApiV1SessionsGetRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1SessionCollectionsIdDeleteExecute(r ApiApiV1SessionCollectionsIdDeleteRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodDelete
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionCollectionsIdDelete")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/session-collections/{id}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionCollectionsIdMembersPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionCollectionsIdMembersPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionCollectionsIdMembersPostExecute(r)
+}
+
+/*
+ApiV1SessionCollectionsIdMembersPost s.handleSessionCollectionAddMember
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionCollectionsIdMembersPostRequest
+*/
+func (a *V1APIService) ApiV1SessionCollectionsIdMembersPost(ctx context.Context) ApiApiV1SessionCollectionsIdMembersPostRequest {
+	return ApiApiV1SessionCollectionsIdMembersPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionCollectionsIdMembersPostExecute(r ApiApiV1SessionCollectionsIdMembersPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionCollectionsIdMembersPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/session-collections/{id}/members"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionCollectionsIdMembersSessionIdDeleteRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionCollectionsIdMembersSessionIdDeleteRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionCollectionsIdMembersSessionIdDeleteExecute(r)
+}
+
+/*
+ApiV1SessionCollectionsIdMembersSessionIdDelete s.handleSessionCollectionRemoveMember
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionCollectionsIdMembersSessionIdDeleteRequest
+*/
+func (a *V1APIService) ApiV1SessionCollectionsIdMembersSessionIdDelete(ctx context.Context) ApiApiV1SessionCollectionsIdMembersSessionIdDeleteRequest {
+	return ApiApiV1SessionCollectionsIdMembersSessionIdDeleteRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionCollectionsIdMembersSessionIdDeleteExecute(r ApiApiV1SessionCollectionsIdMembersSessionIdDeleteRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodDelete
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionCollectionsIdMembersSessionIdDelete")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/session-collections/{id}/members/{session_id}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionCollectionsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionCollectionsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionCollectionsPostExecute(r)
+}
+
+/*
+ApiV1SessionCollectionsPost s.handleSessionCollectionCreate
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionCollectionsPostRequest
+*/
+func (a *V1APIService) ApiV1SessionCollectionsPost(ctx context.Context) ApiApiV1SessionCollectionsPostRequest {
+	return ApiApiV1SessionCollectionsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionCollectionsPostExecute(r ApiApiV1SessionCollectionsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionCollectionsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/session-collections"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionsDesignatedGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsDesignatedGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsDesignatedGetExecute(r)
+}
+
+/*
+ApiV1SessionsDesignatedGet s.handleSessionsDesignated
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsDesignatedGetRequest
+*/
+func (a *V1APIService) ApiV1SessionsDesignatedGet(ctx context.Context) ApiApiV1SessionsDesignatedGetRequest {
+	return ApiApiV1SessionsDesignatedGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsDesignatedGetExecute(r ApiApiV1SessionsDesignatedGetRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod   = http.MethodGet
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsGet")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsDesignatedGet")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api/v1/sessions"
+	localVarPath := localBasePath + "/api/v1/sessions/designated"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionsDesignatedIdPutRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsDesignatedIdPutRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsDesignatedIdPutExecute(r)
+}
+
+/*
+ApiV1SessionsDesignatedIdPut s.handleSessionDesignatedAcknowledge
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsDesignatedIdPutRequest
+*/
+func (a *V1APIService) ApiV1SessionsDesignatedIdPut(ctx context.Context) ApiApiV1SessionsDesignatedIdPutRequest {
+	return ApiApiV1SessionsDesignatedIdPutRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsDesignatedIdPutExecute(r ApiApiV1SessionsDesignatedIdPutRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPut
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsDesignatedIdPut")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions/designated/{id}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionsIdAcknowledgePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsIdAcknowledgePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsIdAcknowledgePostExecute(r)
+}
+
+/*
+ApiV1SessionsIdAcknowledgePost s.handleSessionAcknowledge
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsIdAcknowledgePostRequest
+*/
+func (a *V1APIService) ApiV1SessionsIdAcknowledgePost(ctx context.Context) ApiApiV1SessionsIdAcknowledgePostRequest {
+	return ApiApiV1SessionsIdAcknowledgePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsIdAcknowledgePostExecute(r ApiApiV1SessionsIdAcknowledgePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsIdAcknowledgePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions/{id}/acknowledge"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -10168,6 +19854,106 @@ func (a *V1APIService) ApiV1SessionsIdBranchesGetExecute(r ApiApiV1SessionsIdBra
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1SessionsIdBudgetGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsIdBudgetGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsIdBudgetGetExecute(r)
+}
+
+/*
+ApiV1SessionsIdBudgetGet s.handleGetBudgetStatus
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsIdBudgetGetRequest
+*/
+func (a *V1APIService) ApiV1SessionsIdBudgetGet(ctx context.Context) ApiApiV1SessionsIdBudgetGetRequest {
+	return ApiApiV1SessionsIdBudgetGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsIdBudgetGetExecute(r ApiApiV1SessionsIdBudgetGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsIdBudgetGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions/{id}/budget"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1SessionsIdCompactPostRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -10268,42 +20054,42 @@ func (a *V1APIService) ApiV1SessionsIdCompactPostExecute(r ApiApiV1SessionsIdCom
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1SessionsIdDeleteRequest struct {
+type ApiApiV1SessionsIdDesignationGetRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1SessionsIdDeleteRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1SessionsIdDeleteExecute(r)
+func (r ApiApiV1SessionsIdDesignationGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsIdDesignationGetExecute(r)
 }
 
 /*
-ApiV1SessionsIdDelete s.handleSessionDelete
+ApiV1SessionsIdDesignationGet s.handleSessionDesignationGet
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1SessionsIdDeleteRequest
+ @return ApiApiV1SessionsIdDesignationGetRequest
 */
-func (a *V1APIService) ApiV1SessionsIdDelete(ctx context.Context) ApiApiV1SessionsIdDeleteRequest {
-	return ApiApiV1SessionsIdDeleteRequest{
+func (a *V1APIService) ApiV1SessionsIdDesignationGet(ctx context.Context) ApiApiV1SessionsIdDesignationGetRequest {
+	return ApiApiV1SessionsIdDesignationGetRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1SessionsIdDeleteExecute(r ApiApiV1SessionsIdDeleteRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1SessionsIdDesignationGetExecute(r ApiApiV1SessionsIdDesignationGetRequest) (*http.Response, error) {
 	var (
-		localVarHTTPMethod   = http.MethodDelete
+		localVarHTTPMethod   = http.MethodGet
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsIdDelete")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsIdDesignationGet")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api/v1/sessions/{id}"
+	localVarPath := localBasePath + "/api/v1/sessions/{id}/designation"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -10468,6 +20254,206 @@ func (a *V1APIService) ApiV1SessionsIdDetachPostExecute(r ApiApiV1SessionsIdDeta
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1SessionsIdDispatchTraceGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsIdDispatchTraceGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsIdDispatchTraceGetExecute(r)
+}
+
+/*
+ApiV1SessionsIdDispatchTraceGet s.handleSessionTrace
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsIdDispatchTraceGetRequest
+*/
+func (a *V1APIService) ApiV1SessionsIdDispatchTraceGet(ctx context.Context) ApiApiV1SessionsIdDispatchTraceGetRequest {
+	return ApiApiV1SessionsIdDispatchTraceGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsIdDispatchTraceGetExecute(r ApiApiV1SessionsIdDispatchTraceGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsIdDispatchTraceGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions/{id}/dispatch-trace"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionsIdExportGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsIdExportGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsIdExportGetExecute(r)
+}
+
+/*
+ApiV1SessionsIdExportGet s.handleSessionExport
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsIdExportGetRequest
+*/
+func (a *V1APIService) ApiV1SessionsIdExportGet(ctx context.Context) ApiApiV1SessionsIdExportGetRequest {
+	return ApiApiV1SessionsIdExportGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsIdExportGetExecute(r ApiApiV1SessionsIdExportGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsIdExportGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions/{id}/export"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1SessionsIdForkPostRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -10504,6 +20490,206 @@ func (a *V1APIService) ApiV1SessionsIdForkPostExecute(r ApiApiV1SessionsIdForkPo
 	}
 
 	localVarPath := localBasePath + "/api/v1/sessions/{id}/fork"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionsIdGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsIdGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsIdGetExecute(r)
+}
+
+/*
+ApiV1SessionsIdGet s.handleSessionGet
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsIdGetRequest
+*/
+func (a *V1APIService) ApiV1SessionsIdGet(ctx context.Context) ApiApiV1SessionsIdGetRequest {
+	return ApiApiV1SessionsIdGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsIdGetExecute(r ApiApiV1SessionsIdGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsIdGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions/{id}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionsIdLineageGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsIdLineageGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsIdLineageGetExecute(r)
+}
+
+/*
+ApiV1SessionsIdLineageGet s.handleSessionLineage
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsIdLineageGetRequest
+*/
+func (a *V1APIService) ApiV1SessionsIdLineageGet(ctx context.Context) ApiApiV1SessionsIdLineageGetRequest {
+	return ApiApiV1SessionsIdLineageGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsIdLineageGetExecute(r ApiApiV1SessionsIdLineageGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsIdLineageGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions/{id}/lineage"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -10868,6 +21054,206 @@ func (a *V1APIService) ApiV1SessionsIdResumePostExecute(r ApiApiV1SessionsIdResu
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1SessionsIdStateGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsIdStateGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsIdStateGetExecute(r)
+}
+
+/*
+ApiV1SessionsIdStateGet s.handleGetAgentState
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsIdStateGetRequest
+*/
+func (a *V1APIService) ApiV1SessionsIdStateGet(ctx context.Context) ApiApiV1SessionsIdStateGetRequest {
+	return ApiApiV1SessionsIdStateGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsIdStateGetExecute(r ApiApiV1SessionsIdStateGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsIdStateGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions/{id}/state"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionsIdTraceGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsIdTraceGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsIdTraceGetExecute(r)
+}
+
+/*
+ApiV1SessionsIdTraceGet s.handleSessionTrace
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsIdTraceGetRequest
+*/
+func (a *V1APIService) ApiV1SessionsIdTraceGet(ctx context.Context) ApiApiV1SessionsIdTraceGetRequest {
+	return ApiApiV1SessionsIdTraceGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsIdTraceGetExecute(r ApiApiV1SessionsIdTraceGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsIdTraceGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions/{id}/trace"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1SessionsIdTreeGetRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -10968,6 +21354,1506 @@ func (a *V1APIService) ApiV1SessionsIdTreeGetExecute(r ApiApiV1SessionsIdTreeGet
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1SessionsMostRecentGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsMostRecentGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsMostRecentGetExecute(r)
+}
+
+/*
+ApiV1SessionsMostRecentGet s.handleSessionMostRecent
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsMostRecentGetRequest
+*/
+func (a *V1APIService) ApiV1SessionsMostRecentGet(ctx context.Context) ApiApiV1SessionsMostRecentGetRequest {
+	return ApiApiV1SessionsMostRecentGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsMostRecentGetExecute(r ApiApiV1SessionsMostRecentGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsMostRecentGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions/most-recent"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsPostExecute(r)
+}
+
+/*
+ApiV1SessionsPost s.handleSessionCreate
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsPostRequest
+*/
+func (a *V1APIService) ApiV1SessionsPost(ctx context.Context) ApiApiV1SessionsPostRequest {
+	return ApiApiV1SessionsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsPostExecute(r ApiApiV1SessionsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SessionsSidPendingChangesGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SessionsSidPendingChangesGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SessionsSidPendingChangesGetExecute(r)
+}
+
+/*
+ApiV1SessionsSidPendingChangesGet s.handleListPendingChanges
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SessionsSidPendingChangesGetRequest
+*/
+func (a *V1APIService) ApiV1SessionsSidPendingChangesGet(ctx context.Context) ApiApiV1SessionsSidPendingChangesGetRequest {
+	return ApiApiV1SessionsSidPendingChangesGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SessionsSidPendingChangesGetExecute(r ApiApiV1SessionsSidPendingChangesGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SessionsSidPendingChangesGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/sessions/{sid}/pending-changes"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SetupApplyPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SetupApplyPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SetupApplyPostExecute(r)
+}
+
+/*
+ApiV1SetupApplyPost s.handleSetupApply
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SetupApplyPostRequest
+*/
+func (a *V1APIService) ApiV1SetupApplyPost(ctx context.Context) ApiApiV1SetupApplyPostRequest {
+	return ApiApiV1SetupApplyPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SetupApplyPostExecute(r ApiApiV1SetupApplyPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SetupApplyPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/setup/apply"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SetupCatalogGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SetupCatalogGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SetupCatalogGetExecute(r)
+}
+
+/*
+ApiV1SetupCatalogGet s.handleSetupCatalog
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SetupCatalogGetRequest
+*/
+func (a *V1APIService) ApiV1SetupCatalogGet(ctx context.Context) ApiApiV1SetupCatalogGetRequest {
+	return ApiApiV1SetupCatalogGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SetupCatalogGetExecute(r ApiApiV1SetupCatalogGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SetupCatalogGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/setup/catalog"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SetupCredentialsProviderGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SetupCredentialsProviderGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SetupCredentialsProviderGetExecute(r)
+}
+
+/*
+ApiV1SetupCredentialsProviderGet s.handleSetupCredentialGet
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SetupCredentialsProviderGetRequest
+*/
+func (a *V1APIService) ApiV1SetupCredentialsProviderGet(ctx context.Context) ApiApiV1SetupCredentialsProviderGetRequest {
+	return ApiApiV1SetupCredentialsProviderGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SetupCredentialsProviderGetExecute(r ApiApiV1SetupCredentialsProviderGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SetupCredentialsProviderGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/setup/credentials/{provider}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SetupDevicesGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SetupDevicesGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SetupDevicesGetExecute(r)
+}
+
+/*
+ApiV1SetupDevicesGet s.handleSetupDevices
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SetupDevicesGetRequest
+*/
+func (a *V1APIService) ApiV1SetupDevicesGet(ctx context.Context) ApiApiV1SetupDevicesGetRequest {
+	return ApiApiV1SetupDevicesGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SetupDevicesGetExecute(r ApiApiV1SetupDevicesGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SetupDevicesGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/setup/devices"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SetupDevicesIdDeleteRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SetupDevicesIdDeleteRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SetupDevicesIdDeleteExecute(r)
+}
+
+/*
+ApiV1SetupDevicesIdDelete s.handleSetupDeviceRevoke
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SetupDevicesIdDeleteRequest
+*/
+func (a *V1APIService) ApiV1SetupDevicesIdDelete(ctx context.Context) ApiApiV1SetupDevicesIdDeleteRequest {
+	return ApiApiV1SetupDevicesIdDeleteRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SetupDevicesIdDeleteExecute(r ApiApiV1SetupDevicesIdDeleteRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodDelete
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SetupDevicesIdDelete")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/setup/devices/{id}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SetupPairCodePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SetupPairCodePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SetupPairCodePostExecute(r)
+}
+
+/*
+ApiV1SetupPairCodePost s.handleSetupPairCode
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SetupPairCodePostRequest
+*/
+func (a *V1APIService) ApiV1SetupPairCodePost(ctx context.Context) ApiApiV1SetupPairCodePostRequest {
+	return ApiApiV1SetupPairCodePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SetupPairCodePostExecute(r ApiApiV1SetupPairCodePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SetupPairCodePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/setup/pair/code"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SetupPairExchangePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SetupPairExchangePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SetupPairExchangePostExecute(r)
+}
+
+/*
+ApiV1SetupPairExchangePost s.handleSetupPairExchange
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SetupPairExchangePostRequest
+*/
+func (a *V1APIService) ApiV1SetupPairExchangePost(ctx context.Context) ApiApiV1SetupPairExchangePostRequest {
+	return ApiApiV1SetupPairExchangePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SetupPairExchangePostExecute(r ApiApiV1SetupPairExchangePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SetupPairExchangePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/setup/pair/exchange"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SetupPlanPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SetupPlanPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SetupPlanPostExecute(r)
+}
+
+/*
+ApiV1SetupPlanPost s.handleSetupPlan
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SetupPlanPostRequest
+*/
+func (a *V1APIService) ApiV1SetupPlanPost(ctx context.Context) ApiApiV1SetupPlanPostRequest {
+	return ApiApiV1SetupPlanPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SetupPlanPostExecute(r ApiApiV1SetupPlanPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SetupPlanPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/setup/plan"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SetupRunsIdGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SetupRunsIdGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SetupRunsIdGetExecute(r)
+}
+
+/*
+ApiV1SetupRunsIdGet s.handleSetupRun
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SetupRunsIdGetRequest
+*/
+func (a *V1APIService) ApiV1SetupRunsIdGet(ctx context.Context) ApiApiV1SetupRunsIdGetRequest {
+	return ApiApiV1SetupRunsIdGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SetupRunsIdGetExecute(r ApiApiV1SetupRunsIdGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SetupRunsIdGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/setup/runs/{id}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SetupStatusGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SetupStatusGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SetupStatusGetExecute(r)
+}
+
+/*
+ApiV1SetupStatusGet s.handleSetupStatus
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SetupStatusGetRequest
+*/
+func (a *V1APIService) ApiV1SetupStatusGet(ctx context.Context) ApiApiV1SetupStatusGetRequest {
+	return ApiApiV1SetupStatusGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SetupStatusGetExecute(r ApiApiV1SetupStatusGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SetupStatusGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/setup/status"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SetupVerifyPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SetupVerifyPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SetupVerifyPostExecute(r)
+}
+
+/*
+ApiV1SetupVerifyPost s.handleSetupVerify
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SetupVerifyPostRequest
+*/
+func (a *V1APIService) ApiV1SetupVerifyPost(ctx context.Context) ApiApiV1SetupVerifyPostRequest {
+	return ApiApiV1SetupVerifyPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SetupVerifyPostExecute(r ApiApiV1SetupVerifyPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SetupVerifyPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/setup/verify"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SkillsEvolvePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SkillsEvolvePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SkillsEvolvePostExecute(r)
+}
+
+/*
+ApiV1SkillsEvolvePost s.handleSkillsEvolve
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SkillsEvolvePostRequest
+*/
+func (a *V1APIService) ApiV1SkillsEvolvePost(ctx context.Context) ApiApiV1SkillsEvolvePostRequest {
+	return ApiApiV1SkillsEvolvePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SkillsEvolvePostExecute(r ApiApiV1SkillsEvolvePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SkillsEvolvePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/skills/evolve"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1SkillsGetRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -11004,6 +22890,106 @@ func (a *V1APIService) ApiV1SkillsGetExecute(r ApiApiV1SkillsGetRequest) (*http.
 	}
 
 	localVarPath := localBasePath + "/api/v1/skills"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SkillsSlugArchivePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SkillsSlugArchivePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SkillsSlugArchivePostExecute(r)
+}
+
+/*
+ApiV1SkillsSlugArchivePost s.handleSkillsArchive
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SkillsSlugArchivePostRequest
+*/
+func (a *V1APIService) ApiV1SkillsSlugArchivePost(ctx context.Context) ApiApiV1SkillsSlugArchivePostRequest {
+	return ApiApiV1SkillsSlugArchivePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SkillsSlugArchivePostExecute(r ApiApiV1SkillsSlugArchivePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SkillsSlugArchivePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/skills/{slug}/archive"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -11268,6 +23254,206 @@ func (a *V1APIService) ApiV1SkillsSlugGetExecute(r ApiApiV1SkillsSlugGetRequest)
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1SkillsSlugHistoryGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SkillsSlugHistoryGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SkillsSlugHistoryGetExecute(r)
+}
+
+/*
+ApiV1SkillsSlugHistoryGet s.handleSkillsHistory
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SkillsSlugHistoryGetRequest
+*/
+func (a *V1APIService) ApiV1SkillsSlugHistoryGet(ctx context.Context) ApiApiV1SkillsSlugHistoryGetRequest {
+	return ApiApiV1SkillsSlugHistoryGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SkillsSlugHistoryGetExecute(r ApiApiV1SkillsSlugHistoryGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SkillsSlugHistoryGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/skills/{slug}/history"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SkillsSlugRestorePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SkillsSlugRestorePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SkillsSlugRestorePostExecute(r)
+}
+
+/*
+ApiV1SkillsSlugRestorePost s.handleSkillsRestore
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SkillsSlugRestorePostRequest
+*/
+func (a *V1APIService) ApiV1SkillsSlugRestorePost(ctx context.Context) ApiApiV1SkillsSlugRestorePostRequest {
+	return ApiApiV1SkillsSlugRestorePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SkillsSlugRestorePostExecute(r ApiApiV1SkillsSlugRestorePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SkillsSlugRestorePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/skills/{slug}/restore"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1SkillsSlugUiGetRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -11304,6 +23490,206 @@ func (a *V1APIService) ApiV1SkillsSlugUiGetExecute(r ApiApiV1SkillsSlugUiGetRequ
 	}
 
 	localVarPath := localBasePath + "/api/v1/skills/{slug}/ui"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SkillsStatsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SkillsStatsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SkillsStatsGetExecute(r)
+}
+
+/*
+ApiV1SkillsStatsGet s.handleSkillsStats
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SkillsStatsGetRequest
+*/
+func (a *V1APIService) ApiV1SkillsStatsGet(ctx context.Context) ApiApiV1SkillsStatsGetRequest {
+	return ApiApiV1SkillsStatsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SkillsStatsGetExecute(r ApiApiV1SkillsStatsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SkillsStatsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/skills/stats"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1SlackInteractionsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1SlackInteractionsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1SlackInteractionsPostExecute(r)
+}
+
+/*
+ApiV1SlackInteractionsPost s.slackInteractions.ServeHTTP
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1SlackInteractionsPostRequest
+*/
+func (a *V1APIService) ApiV1SlackInteractionsPost(ctx context.Context) ApiApiV1SlackInteractionsPostRequest {
+	return ApiApiV1SlackInteractionsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1SlackInteractionsPostExecute(r ApiApiV1SlackInteractionsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1SlackInteractionsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/slack/interactions"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -11468,6 +23854,106 @@ func (a *V1APIService) ApiV1TasksGetExecute(r ApiApiV1TasksGetRequest) (*http.Re
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1TasksIdApprovePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1TasksIdApprovePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1TasksIdApprovePostExecute(r)
+}
+
+/*
+ApiV1TasksIdApprovePost s.handleTaskApprove
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1TasksIdApprovePostRequest
+*/
+func (a *V1APIService) ApiV1TasksIdApprovePost(ctx context.Context) ApiApiV1TasksIdApprovePostRequest {
+	return ApiApiV1TasksIdApprovePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1TasksIdApprovePostExecute(r ApiApiV1TasksIdApprovePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TasksIdApprovePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/tasks/{id}/approve"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1TasksIdCancelPostRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -11568,42 +24054,442 @@ func (a *V1APIService) ApiV1TasksIdCancelPostExecute(r ApiApiV1TasksIdCancelPost
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1TasksIdDeleteRequest struct {
+type ApiApiV1TasksIdDraftGetRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1TasksIdDeleteRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1TasksIdDeleteExecute(r)
+func (r ApiApiV1TasksIdDraftGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1TasksIdDraftGetExecute(r)
 }
 
 /*
-ApiV1TasksIdDelete s.handleTaskDelete
+ApiV1TasksIdDraftGet s.handleTaskDraft
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1TasksIdDeleteRequest
+ @return ApiApiV1TasksIdDraftGetRequest
 */
-func (a *V1APIService) ApiV1TasksIdDelete(ctx context.Context) ApiApiV1TasksIdDeleteRequest {
-	return ApiApiV1TasksIdDeleteRequest{
+func (a *V1APIService) ApiV1TasksIdDraftGet(ctx context.Context) ApiApiV1TasksIdDraftGetRequest {
+	return ApiApiV1TasksIdDraftGetRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1TasksIdDeleteExecute(r ApiApiV1TasksIdDeleteRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1TasksIdDraftGetExecute(r ApiApiV1TasksIdDraftGetRequest) (*http.Response, error) {
 	var (
-		localVarHTTPMethod   = http.MethodDelete
+		localVarHTTPMethod   = http.MethodGet
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TasksIdDelete")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TasksIdDraftGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/tasks/{id}/draft"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1TasksIdGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1TasksIdGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1TasksIdGetExecute(r)
+}
+
+/*
+ApiV1TasksIdGet s.handleTaskGet
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1TasksIdGetRequest
+*/
+func (a *V1APIService) ApiV1TasksIdGet(ctx context.Context) ApiApiV1TasksIdGetRequest {
+	return ApiApiV1TasksIdGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1TasksIdGetExecute(r ApiApiV1TasksIdGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TasksIdGet")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/api/v1/tasks/{id}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1TasksIdLinkSessionPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1TasksIdLinkSessionPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1TasksIdLinkSessionPostExecute(r)
+}
+
+/*
+ApiV1TasksIdLinkSessionPost s.handleTaskLinkSession
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1TasksIdLinkSessionPostRequest
+*/
+func (a *V1APIService) ApiV1TasksIdLinkSessionPost(ctx context.Context) ApiApiV1TasksIdLinkSessionPostRequest {
+	return ApiApiV1TasksIdLinkSessionPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1TasksIdLinkSessionPostExecute(r ApiApiV1TasksIdLinkSessionPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TasksIdLinkSessionPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/tasks/{id}/link-session"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1TasksIdRejectPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1TasksIdRejectPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1TasksIdRejectPostExecute(r)
+}
+
+/*
+ApiV1TasksIdRejectPost s.handleTaskReject
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1TasksIdRejectPostRequest
+*/
+func (a *V1APIService) ApiV1TasksIdRejectPost(ctx context.Context) ApiApiV1TasksIdRejectPostRequest {
+	return ApiApiV1TasksIdRejectPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1TasksIdRejectPostExecute(r ApiApiV1TasksIdRejectPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TasksIdRejectPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/tasks/{id}/reject"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1TasksIdSealPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1TasksIdSealPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1TasksIdSealPostExecute(r)
+}
+
+/*
+ApiV1TasksIdSealPost s.handleTaskSeal
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1TasksIdSealPostRequest
+*/
+func (a *V1APIService) ApiV1TasksIdSealPost(ctx context.Context) ApiApiV1TasksIdSealPostRequest {
+	return ApiApiV1TasksIdSealPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1TasksIdSealPostExecute(r ApiApiV1TasksIdSealPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TasksIdSealPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/tasks/{id}/seal"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -11704,6 +24590,506 @@ func (a *V1APIService) ApiV1TasksIdStepsGetExecute(r ApiApiV1TasksIdStepsGetRequ
 	}
 
 	localVarPath := localBasePath + "/api/v1/tasks/{id}/steps"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1TasksIdUnlinkSessionPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1TasksIdUnlinkSessionPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1TasksIdUnlinkSessionPostExecute(r)
+}
+
+/*
+ApiV1TasksIdUnlinkSessionPost s.handleTaskUnlinkSession
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1TasksIdUnlinkSessionPostRequest
+*/
+func (a *V1APIService) ApiV1TasksIdUnlinkSessionPost(ctx context.Context) ApiApiV1TasksIdUnlinkSessionPostRequest {
+	return ApiApiV1TasksIdUnlinkSessionPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1TasksIdUnlinkSessionPostExecute(r ApiApiV1TasksIdUnlinkSessionPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TasksIdUnlinkSessionPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/tasks/{id}/unlink-session"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1TasksStepsStepIdToolCallsGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1TasksStepsStepIdToolCallsGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1TasksStepsStepIdToolCallsGetExecute(r)
+}
+
+/*
+ApiV1TasksStepsStepIdToolCallsGet s.handleStepToolCalls
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1TasksStepsStepIdToolCallsGetRequest
+*/
+func (a *V1APIService) ApiV1TasksStepsStepIdToolCallsGet(ctx context.Context) ApiApiV1TasksStepsStepIdToolCallsGetRequest {
+	return ApiApiV1TasksStepsStepIdToolCallsGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1TasksStepsStepIdToolCallsGetExecute(r ApiApiV1TasksStepsStepIdToolCallsGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TasksStepsStepIdToolCallsGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/tasks/steps/{step_id}/tool-calls"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1TemplatesGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1TemplatesGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1TemplatesGetExecute(r)
+}
+
+/*
+ApiV1TemplatesGet s.handleTemplatesList
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1TemplatesGetRequest
+*/
+func (a *V1APIService) ApiV1TemplatesGet(ctx context.Context) ApiApiV1TemplatesGetRequest {
+	return ApiApiV1TemplatesGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1TemplatesGetExecute(r ApiApiV1TemplatesGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TemplatesGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/templates"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1TemplatesNameGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1TemplatesNameGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1TemplatesNameGetExecute(r)
+}
+
+/*
+ApiV1TemplatesNameGet s.handleTemplatesGet
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1TemplatesNameGetRequest
+*/
+func (a *V1APIService) ApiV1TemplatesNameGet(ctx context.Context) ApiApiV1TemplatesNameGetRequest {
+	return ApiApiV1TemplatesNameGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1TemplatesNameGetExecute(r ApiApiV1TemplatesNameGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TemplatesNameGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/templates/{name}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1TemplatesNameInvokePostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1TemplatesNameInvokePostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1TemplatesNameInvokePostExecute(r)
+}
+
+/*
+ApiV1TemplatesNameInvokePost s.handleTemplatesInvoke
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1TemplatesNameInvokePostRequest
+*/
+func (a *V1APIService) ApiV1TemplatesNameInvokePost(ctx context.Context) ApiApiV1TemplatesNameInvokePostRequest {
+	return ApiApiV1TemplatesNameInvokePostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1TemplatesNameInvokePostExecute(r ApiApiV1TemplatesNameInvokePostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1TemplatesNameInvokePost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/templates/{name}/invoke"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -12104,6 +25490,606 @@ func (a *V1APIService) ApiV1TerminalSessionsGetExecute(r ApiApiV1TerminalSession
 	}
 
 	localVarPath := localBasePath + "/api/v1/terminal/sessions"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1ThemesPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ThemesPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ThemesPostExecute(r)
+}
+
+/*
+ApiV1ThemesPost s.handleThemesPost
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ThemesPostRequest
+*/
+func (a *V1APIService) ApiV1ThemesPost(ctx context.Context) ApiApiV1ThemesPostRequest {
+	return ApiApiV1ThemesPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ThemesPostExecute(r ApiApiV1ThemesPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ThemesPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/themes"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1UploadsIdGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1UploadsIdGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1UploadsIdGetExecute(r)
+}
+
+/*
+ApiV1UploadsIdGet s.handleUploadGet
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1UploadsIdGetRequest
+*/
+func (a *V1APIService) ApiV1UploadsIdGet(ctx context.Context) ApiApiV1UploadsIdGetRequest {
+	return ApiApiV1UploadsIdGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1UploadsIdGetExecute(r ApiApiV1UploadsIdGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1UploadsIdGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/uploads/{id}"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1UploadsIdMetadataGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1UploadsIdMetadataGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1UploadsIdMetadataGetExecute(r)
+}
+
+/*
+ApiV1UploadsIdMetadataGet s.handleUploadMetadata
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1UploadsIdMetadataGetRequest
+*/
+func (a *V1APIService) ApiV1UploadsIdMetadataGet(ctx context.Context) ApiApiV1UploadsIdMetadataGetRequest {
+	return ApiApiV1UploadsIdMetadataGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1UploadsIdMetadataGetExecute(r ApiApiV1UploadsIdMetadataGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1UploadsIdMetadataGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/uploads/{id}/metadata"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1UploadsPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1UploadsPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1UploadsPostExecute(r)
+}
+
+/*
+ApiV1UploadsPost s.handleUploadCreate
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1UploadsPostRequest
+*/
+func (a *V1APIService) ApiV1UploadsPost(ctx context.Context) ApiApiV1UploadsPostRequest {
+	return ApiApiV1UploadsPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1UploadsPostExecute(r ApiApiV1UploadsPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1UploadsPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/uploads"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1UsageRollupGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1UsageRollupGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1UsageRollupGetExecute(r)
+}
+
+/*
+ApiV1UsageRollupGet s.handleUsageRollup
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1UsageRollupGetRequest
+*/
+func (a *V1APIService) ApiV1UsageRollupGet(ctx context.Context) ApiApiV1UsageRollupGetRequest {
+	return ApiApiV1UsageRollupGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1UsageRollupGetExecute(r ApiApiV1UsageRollupGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1UsageRollupGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/usage/rollup"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1UsageSessionIdGetRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1UsageSessionIdGetRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1UsageSessionIdGetExecute(r)
+}
+
+/*
+ApiV1UsageSessionIdGet s.handleUsageSession
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1UsageSessionIdGetRequest
+*/
+func (a *V1APIService) ApiV1UsageSessionIdGet(ctx context.Context) ApiApiV1UsageSessionIdGetRequest {
+	return ApiApiV1UsageSessionIdGetRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1UsageSessionIdGetExecute(r ApiApiV1UsageSessionIdGetRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodGet
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1UsageSessionIdGet")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/usage/session/{id}"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}

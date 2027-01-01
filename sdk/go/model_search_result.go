@@ -26,6 +26,8 @@ type SearchResult struct {
 	Title string `json:"title"`
 	Snippet string `json:"snippet"`
 	Relevance float32 `json:"relevance"`
+	// SessionID is set for \"message\" results so clients can navigate to
+	SessionId *string `json:"session_id,omitempty"`
 }
 
 type _SearchResult SearchResult
@@ -172,6 +174,38 @@ func (o *SearchResult) SetRelevance(v float32) {
 	o.Relevance = v
 }
 
+// GetSessionId returns the SessionId field value if set, zero value otherwise.
+func (o *SearchResult) GetSessionId() string {
+	if o == nil || IsNil(o.SessionId) {
+		var ret string
+		return ret
+	}
+	return *o.SessionId
+}
+
+// GetSessionIdOk returns a tuple with the SessionId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *SearchResult) GetSessionIdOk() (*string, bool) {
+	if o == nil || IsNil(o.SessionId) {
+		return nil, false
+	}
+	return o.SessionId, true
+}
+
+// HasSessionId returns a boolean if a field has been set.
+func (o *SearchResult) HasSessionId() bool {
+	if o != nil && !IsNil(o.SessionId) {
+		return true
+	}
+
+	return false
+}
+
+// SetSessionId gets a reference to the given string and assigns it to the SessionId field.
+func (o *SearchResult) SetSessionId(v string) {
+	o.SessionId = &v
+}
+
 func (o SearchResult) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -187,6 +221,9 @@ func (o SearchResult) ToMap() (map[string]interface{}, error) {
 	toSerialize["title"] = o.Title
 	toSerialize["snippet"] = o.Snippet
 	toSerialize["relevance"] = o.Relevance
+	if !IsNil(o.SessionId) {
+		toSerialize["session_id"] = o.SessionId
+	}
 	return toSerialize, nil
 }
 

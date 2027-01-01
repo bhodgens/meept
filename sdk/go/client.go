@@ -51,9 +51,9 @@ type APIClient struct {
 
 	HealthAPI HealthAPI
 
-	V1API V1API
+	KanbanAPI KanbanAPI
 
-	WebSocketAPI WebSocketAPI
+	V1API V1API
 }
 
 type service struct {
@@ -73,8 +73,8 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 
 	// API Services
 	c.HealthAPI = (*HealthAPIService)(&c.common)
+	c.KanbanAPI = (*KanbanAPIService)(&c.common)
 	c.V1API = (*V1APIService)(&c.common)
-	c.WebSocketAPI = (*WebSocketAPIService)(&c.common)
 
 	return c
 }

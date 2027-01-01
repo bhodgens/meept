@@ -14,6 +14,8 @@ part 'search_request.g.dart';
 /// * [query] 
 /// * [scope] 
 /// * [limit] 
+/// * [mode] - Mode selects the message search index: \"\" (default word search) or
+/// * [includeArchives] - IncludeArchives opts into archive fan-out for session metadata and
 @BuiltValue()
 abstract class SearchRequest implements Built<SearchRequest, SearchRequestBuilder> {
   @BuiltValueField(wireName: r'query')
@@ -24,6 +26,14 @@ abstract class SearchRequest implements Built<SearchRequest, SearchRequestBuilde
 
   @BuiltValueField(wireName: r'limit')
   int? get limit;
+
+  /// Mode selects the message search index: \"\" (default word search) or
+  @BuiltValueField(wireName: r'mode')
+  String? get mode;
+
+  /// IncludeArchives opts into archive fan-out for session metadata and
+  @BuiltValueField(wireName: r'include_archives')
+  bool? get includeArchives;
 
   SearchRequest._();
 
@@ -65,6 +75,20 @@ class _$SearchRequestSerializer implements PrimitiveSerializer<SearchRequest> {
       yield serializers.serialize(
         object.limit,
         specifiedType: const FullType(int),
+      );
+    }
+    if (object.mode != null) {
+      yield r'mode';
+      yield serializers.serialize(
+        object.mode,
+        specifiedType: const FullType(String),
+      );
+    }
+    if (object.includeArchives != null) {
+      yield r'include_archives';
+      yield serializers.serialize(
+        object.includeArchives,
+        specifiedType: const FullType.nullable(bool),
       );
     }
   }
@@ -110,6 +134,21 @@ class _$SearchRequestSerializer implements PrimitiveSerializer<SearchRequest> {
             specifiedType: const FullType(int),
           ) as int;
           result.limit = valueDes;
+          break;
+        case r'mode':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.mode = valueDes;
+          break;
+        case r'include_archives':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(bool),
+          ) as bool?;
+          if (valueDes == null) continue;
+          result.includeArchives = valueDes;
           break;
         default:
           unhandled.add(key);

@@ -13,10 +13,18 @@ part 'session_service.g.dart';
 ///
 /// Properties:
 /// * [store] 
+/// * [pm] 
+/// * [logger] 
 @BuiltValue()
 abstract class SessionService implements Built<SessionService, SessionServiceBuilder> {
   @BuiltValueField(wireName: r'store')
   JsonObject? get store;
+
+  @BuiltValueField(wireName: r'pm')
+  JsonObject? get pm;
+
+  @BuiltValueField(wireName: r'logger')
+  JsonObject? get logger;
 
   SessionService._();
 
@@ -48,6 +56,20 @@ class _$SessionServiceSerializer implements PrimitiveSerializer<SessionService> 
         specifiedType: const FullType(JsonObject),
       );
     }
+    if (object.pm != null) {
+      yield r'pm';
+      yield serializers.serialize(
+        object.pm,
+        specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.logger != null) {
+      yield r'logger';
+      yield serializers.serialize(
+        object.logger,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
   }
 
   @override
@@ -77,6 +99,21 @@ class _$SessionServiceSerializer implements PrimitiveSerializer<SessionService> 
             specifiedType: const FullType(JsonObject),
           ) as JsonObject;
           result.store = valueDes;
+          break;
+        case r'pm':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(JsonObject),
+          ) as JsonObject;
+          result.pm = valueDes;
+          break;
+        case r'logger':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.logger = valueDes;
           break;
         default:
           unhandled.add(key);
