@@ -38,8 +38,10 @@ package rpc
 // Where CLI and Dart disagree with EACH OTHER (takeover target column_id vs
 // to_column_id), the CLI is primary for meept and the handler accepts BOTH
 // with the documented precedence; parity leaf 05/06 normalises the lanes.
-// Decoding is TOLERANT of unknown keys (forwarded proxies must not 400 on a
-// key another lane adds); required-field checks are explicit per handler.
+// Decoding is TOLERANT of unknown keys by default: the rpc.kanban strictjson
+// seam policy is Warn (forwarded proxies must not 400 on a key another lane
+// adds; MEEPT_STRICT_DECODE=strict rejects unknown keys); required-field
+// checks are explicit per handler.
 //
 // Reply shape: successes ride the ok-envelope {"ok":true, …payload}.
 // Business refusals (lease held, WIP full, unknown card/column, stale card,
@@ -68,6 +70,7 @@ import (
 
 	"github.com/bhodgens/meept/internal/errcls"
 	"github.com/bhodgens/meept/internal/kanban"
+	"github.com/bhodgens/meept/internal/strictjson"
 	"github.com/bhodgens/meept/pkg/id"
 )
 
@@ -238,22 +241,40 @@ func resolveActor(ctx context.Context, paramsActor string) string {
 
 // ---- envelope + error helpers ----------------------------------------------
 
-func kanbanOK() map[string]any { return map[string]any{"ok": true} }
+// kanbanOKResult is the bare success envelope {"ok":true}.
+type kanbanOKResult struct {
+	OK bool `json:"ok"`
+}
+
+func kanbanOK() kanbanOKResult { return kanbanOKResult{OK: true} }
 
 func kanbanParamsErr(msg string) error {
 	return fmt.Errorf("%w: %s", ErrKanbanInvalidParams, msg)
 }
 
-// decodeParams unmarshals the request body into dst, TOLERANT of unknown
-// keys (a forwarded proxy must not reject a key another lane adds). Empty
-// params (a legal GET-forwarded read with no query values) decodes as the
-// zero struct. Malformed JSON is an InvalidParams error.
+// kanbanDecodeErr maps a param-decode failure onto the InvalidParams sentinel.
+// A typed *strictjson.UnknownFieldsError (Strict mode) stays in the wrap chain
+// so callers can classify it with errors.As; the sentinel keeps server.dispatch
+// answering -32602.
+func kanbanDecodeErr(err error) error {
+	if _, ok := errors.AsType[*strictjson.UnknownFieldsError](err); ok {
+		return fmt.Errorf("%w: %w", ErrKanbanInvalidParams, err)
+	}
+	return kanbanParamsErr(err.Error())
+}
+
+// decodeParams unmarshals the request body into dst under the rpc.kanban
+// strictjson policy: Lenient (unknown keys ignored), Warn (the default:
+// unknown keys ignored + logged) or Strict (unknown key rejected with
+// *UnknownFieldsError through kanbanDecodeErr). Empty params (a legal
+// GET-forwarded read with no query values) decodes as the zero struct.
+// Malformed JSON is an InvalidParams error.
 func decodeParams(params json.RawMessage, dst any) error {
 	if len(params) == 0 || string(params) == "null" {
 		return nil
 	}
-	if err := json.Unmarshal(params, dst); err != nil {
-		return kanbanParamsErr(err.Error())
+	if _, err := strictjson.Decode(params, dst, strictjson.Policy("rpc.kanban")); err != nil {
+		return kanbanDecodeErr(err)
 	}
 	return nil
 }
@@ -264,30 +285,123 @@ func decodeParams(params json.RawMessage, dst any) error {
 // (kanban_models.dart _pick) actually read. Every key below is pinned by a
 // test against the reader-key lists from those three surfaces.) --------------------
 
-func boardDTO(b kanban.Board) map[string]any {
-	return map[string]any{"id": b.ID, "name": b.Name}
+type kanbanWorkRefDTO struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
 }
 
-func columnDTO(c kanban.Column) map[string]any {
-	return map[string]any{
-		"id": c.ID, "board_id": c.BoardID, "name": c.Name,
-		"position": c.Position, "wip": c.WIP,
+type kanbanBoardDTO struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type kanbanColumnDTO struct {
+	ID       string `json:"id"`
+	BoardID  string `json:"board_id"`
+	Name     string `json:"name"`
+	Position int    `json:"position"`
+	WIP      int    `json:"wip"`
+}
+
+type kanbanCardDTO struct {
+	ID         string           `json:"id"`
+	BoardID    string           `json:"board_id"`
+	ColumnID   string           `json:"column_id"`
+	Title      string           `json:"title"`
+	Ref        kanbanWorkRefDTO `json:"ref"`
+	Labels     []string         `json:"labels"`
+	GoalID     string           `json:"goal_id"`
+	EmployeeID string           `json:"employee_id"`
+	PlanID     string           `json:"plan_id"`
+	SessionID  string           `json:"session_id"`
+	TriggerRef string           `json:"trigger_ref"`
+	Order      int              `json:"order"`
+}
+
+type kanbanCardEventDTO struct {
+	ID        string `json:"id"`
+	CardID    string `json:"card_id"`
+	Kind      string `json:"kind"`
+	Actor     string `json:"actor"`
+	Body      string `json:"body"`
+	CreatedAt string `json:"created_at"`
+}
+
+type kanbanBoardListResult struct {
+	OK     bool             `json:"ok"`
+	Boards []kanbanBoardDTO `json:"boards"`
+}
+
+type kanbanBoardResult struct {
+	OK    bool           `json:"ok"`
+	Board kanbanBoardDTO `json:"board"`
+}
+
+type kanbanColumnListResult struct {
+	OK      bool              `json:"ok"`
+	Columns []kanbanColumnDTO `json:"columns"`
+}
+
+type kanbanCardListResult struct {
+	OK    bool            `json:"ok"`
+	Cards []kanbanCardDTO `json:"cards"`
+}
+
+type kanbanCardResult struct {
+	OK   bool          `json:"ok"`
+	Card kanbanCardDTO `json:"card"`
+}
+
+// kanbanTakeoverResult: lease_blocked is stamped ONLY by the takeover bypass
+// move, so the key is omitted on the plain takeover answer.
+type kanbanTakeoverResult struct {
+	OK           bool `json:"ok"`
+	LeaseBlocked bool `json:"lease_blocked,omitempty"`
+}
+
+type kanbanCardCommentResult struct {
+	OK    bool               `json:"ok"`
+	Event kanbanCardEventDTO `json:"event"`
+}
+
+type kanbanCardTimelineResult struct {
+	OK     bool                 `json:"ok"`
+	Events []kanbanCardEventDTO `json:"events"`
+}
+
+type kanbanReconcileResult struct {
+	OK      bool `json:"ok"`
+	Created int  `json:"created"`
+	Moved   int  `json:"moved"`
+	Fixed   int  `json:"fixed"`
+	Deleted int  `json:"deleted"`
+	Total   int  `json:"total"`
+}
+
+func boardDTO(b kanban.Board) kanbanBoardDTO {
+	return kanbanBoardDTO{ID: b.ID, Name: b.Name}
+}
+
+func columnDTO(c kanban.Column) kanbanColumnDTO {
+	return kanbanColumnDTO{
+		ID: c.ID, BoardID: c.BoardID, Name: c.Name,
+		Position: c.Position, WIP: c.WIP,
 	}
 }
 
-func cardDTO(c kanban.Card) map[string]any {
+func cardDTO(c kanban.Card) kanbanCardDTO {
 	labels := c.Labels
 	if labels == nil {
 		labels = []string{}
 	}
-	return map[string]any{
-		"id": c.ID, "board_id": c.BoardID, "column_id": c.ColumnID,
-		"title":   c.Title,
-		"ref":     map[string]any{"kind": c.Ref.Kind, "id": c.Ref.ID},
-		"labels":  labels,
-		"goal_id": c.GoalID, "employee_id": c.EmployeeID,
-		"plan_id": c.PlanID, "session_id": c.SessionID,
-		"trigger_ref": c.TriggerRef, "order": c.Order,
+	return kanbanCardDTO{
+		ID: c.ID, BoardID: c.BoardID, ColumnID: c.ColumnID,
+		Title:  c.Title,
+		Ref:    kanbanWorkRefDTO{Kind: c.Ref.Kind, ID: c.Ref.ID},
+		Labels: labels,
+		GoalID: c.GoalID, EmployeeID: c.EmployeeID,
+		PlanID: c.PlanID, SessionID: c.SessionID,
+		TriggerRef: c.TriggerRef, Order: c.Order,
 	}
 }
 
@@ -296,16 +410,16 @@ func cardDTO(c kanban.Card) map[string]any {
 // createdAt), kind, actor, body — NOT "created_at_rfc3339", which was the
 // pre-alignment handler coinage no reader consumes. The value is the
 // RFC3339 string (DateTime.tryParse + time.Parse both take it).
-func cardEventDTO(ev kanban.CardEvent) map[string]any {
-	return map[string]any{
-		"id": ev.ID, "card_id": ev.CardID, "kind": ev.Kind,
-		"actor": ev.Actor, "body": ev.Body,
-		"created_at": ev.CreatedAt.UTC().Format(time.RFC3339),
+func cardEventDTO(ev kanban.CardEvent) kanbanCardEventDTO {
+	return kanbanCardEventDTO{
+		ID: ev.ID, CardID: ev.CardID, Kind: ev.Kind,
+		Actor: ev.Actor, Body: ev.Body,
+		CreatedAt: ev.CreatedAt.UTC().Format(time.RFC3339),
 	}
 }
 
-func cardDTOs(cs []kanban.Card) []map[string]any {
-	out := make([]map[string]any, 0, len(cs))
+func cardDTOs(cs []kanban.Card) []kanbanCardDTO {
+	out := make([]kanbanCardDTO, 0, len(cs))
 	for _, c := range cs {
 		out = append(out, cardDTO(c))
 	}
@@ -334,13 +448,11 @@ func (h *KanbanHandler) handleBoardList(ctx context.Context, params json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	out := kanbanOK()
-	dtos := make([]map[string]any, 0, len(boards))
+	dtos := make([]kanbanBoardDTO, 0, len(boards))
 	for _, b := range boards {
 		dtos = append(dtos, boardDTO(b))
 	}
-	out["boards"] = dtos
-	return out, nil
+	return kanbanBoardListResult{OK: true, Boards: dtos}, nil
 }
 
 // handleColumnList serves kanban.column.list {board_id}.
@@ -362,13 +474,11 @@ func (h *KanbanHandler) handleColumnList(ctx context.Context, params json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	out := kanbanOK()
-	dtos := make([]map[string]any, 0, len(columns))
+	dtos := make([]kanbanColumnDTO, 0, len(columns))
 	for _, c := range columns {
 		dtos = append(dtos, columnDTO(c))
 	}
-	out["columns"] = dtos
-	return out, nil
+	return kanbanColumnListResult{OK: true, Columns: dtos}, nil
 }
 
 // kanbanCardListParams: card.list. The CLI keys on column_id; the Dart
@@ -424,9 +534,7 @@ func (h *KanbanHandler) handleCardList(ctx context.Context, params json.RawMessa
 	if p.Limit != nil && int(*p.Limit) >= 0 && int(*p.Limit) < len(cards) {
 		cards = cards[:int(*p.Limit)]
 	}
-	out := kanbanOK()
-	out["cards"] = cardDTOs(cards)
-	return out, nil
+	return kanbanCardListResult{OK: true, Cards: cardDTOs(cards)}, nil
 }
 
 // handleCardGet serves kanban.card.get {card_id}. An unknown card answers
@@ -449,9 +557,7 @@ func (h *KanbanHandler) handleCardGet(ctx context.Context, params json.RawMessag
 	if err != nil {
 		return nil, err
 	}
-	out := kanbanOK()
-	out["card"] = cardDTO(card)
-	return out, nil
+	return kanbanCardResult{OK: true, Card: cardDTO(card)}, nil
 }
 
 // handleCardTimeline serves kanban.card.timeline {card_id} (C3/C4: the
@@ -474,13 +580,11 @@ func (h *KanbanHandler) handleCardTimeline(ctx context.Context, params json.RawM
 	if err != nil {
 		return nil, err
 	}
-	out := kanbanOK()
-	dtos := make([]map[string]any, 0, len(events))
+	dtos := make([]kanbanCardEventDTO, 0, len(events))
 	for _, ev := range events {
 		dtos = append(dtos, cardEventDTO(ev))
 	}
-	out["events"] = dtos
-	return out, nil
+	return kanbanCardTimelineResult{OK: true, Events: dtos}, nil
 }
 
 // ---- mutation handlers ------------------------------------------------------
@@ -514,9 +618,7 @@ func (h *KanbanHandler) handleBoardCreate(ctx context.Context, params json.RawMe
 	if err := h.depsRef().Store.CreateBoard(ctx, b); err != nil {
 		return nil, err
 	}
-	out := kanbanOK()
-	out["board"] = boardDTO(b)
-	return out, nil
+	return kanbanBoardResult{OK: true, Board: boardDTO(b)}, nil
 }
 
 // kanbanSetWIPParams: set_wip. The CLI (`meept kanban wip <column_id>
@@ -641,9 +743,7 @@ func (h *KanbanHandler) handleCardCreate(ctx context.Context, params json.RawMes
 	if err := h.depsRef().Store.CreateCard(ctx, c); err != nil {
 		return nil, err
 	}
-	out := kanbanOK()
-	out["card"] = cardDTO(c)
-	return out, nil
+	return kanbanCardResult{OK: true, Card: cardDTO(c)}, nil
 }
 
 // kanbanCardMoveParams: move. Every lane (CLI, Dart, TUI) names the target
@@ -750,11 +850,11 @@ func (h *KanbanHandler) handleCardTakeover(ctx context.Context, params json.RawM
 	}
 	target := firstNonEmpty(p.ColumnID, p.ToColumnID, p.ToColumn)
 	actor := resolveActor(ctx, p.Actor)
+	out := kanbanTakeoverResult{OK: true}
 	var err error
-	out := kanbanOK()
 	if target != "" {
 		err = h.depsRef().Human.TakeoverMove(ctx, p.CardID, "", target, actor)
-		out["lease_blocked"] = true
+		out.LeaseBlocked = true
 	} else {
 		err = h.depsRef().Human.Takeover(ctx, p.CardID, actor)
 	}
@@ -822,9 +922,7 @@ func (h *KanbanHandler) handleCardComment(ctx context.Context, params json.RawMe
 	if err != nil {
 		return nil, err
 	}
-	out := kanbanOK()
-	out["event"] = cardEventDTO(ev)
-	return out, nil
+	return kanbanCardCommentResult{OK: true, Event: cardEventDTO(ev)}, nil
 }
 
 // handleReconcileNow serves kanban.reconcile.now {} (no params; the gateway
@@ -845,11 +943,8 @@ func (h *KanbanHandler) handleReconcileNow(ctx context.Context, params json.RawM
 	if err != nil {
 		return nil, err
 	}
-	out := kanbanOK()
-	out["created"] = stats.Created
-	out["moved"] = stats.Moved
-	out["fixed"] = stats.Fixed
-	out["deleted"] = stats.Deleted
-	out["total"] = stats.Total()
-	return out, nil
+	return kanbanReconcileResult{
+		OK: true, Created: stats.Created, Moved: stats.Moved,
+		Fixed: stats.Fixed, Deleted: stats.Deleted, Total: stats.Total(),
+	}, nil
 }

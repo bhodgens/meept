@@ -29,6 +29,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -303,11 +305,54 @@ func callRaw(t *testing.T, h *KanbanHandler, method, raw string) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	m, ok := res.(map[string]any)
-	if !ok {
-		t.Fatalf("%s: result type %T, want envelope map", method, res)
+	// The typed-seam conversion has handlers answer response structs; freeze
+	// the wire shape the assertions below read by round-tripping through JSON.
+	b, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("%s: marshal result: %v", method, err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil || m == nil {
+		t.Fatalf("%s: result type %T is not a JSON object envelope: %s (err=%v)", method, res, b, err)
+	}
+	// Integral numbers come back as int so the assertions below keep comparing
+	// Go ints — the value type the pre-conversion map literals carried.
+	for k, v := range m {
+		m[k] = callRawNumbers(v)
 	}
 	return m, nil
+}
+
+// callRawNumbers restores integral JSON numbers to int (see callRaw).
+func callRawNumbers(v any) any {
+	switch x := v.(type) {
+	case float64:
+		if x == math.Trunc(x) && x >= math.MinInt && x <= math.MaxInt {
+			return int(x)
+		}
+		return x
+	case []any:
+		for i := range x {
+			x[i] = callRawNumbers(x[i])
+		}
+		return x
+	}
+	// JSON objects: walk the map through reflection so this helper adds no
+	// map[string]any literal to the seam package (mapany ratchet).
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Map {
+		return v
+	}
+	for _, k := range rv.MapKeys() {
+		cur := rv.MapIndex(k)
+		next := callRawNumbers(cur.Interface())
+		if next == nil {
+			rv.SetMapIndex(k, reflect.Zero(cur.Type()))
+			continue
+		}
+		rv.SetMapIndex(k, reflect.ValueOf(next))
+	}
+	return v
 }
 
 func call(t *testing.T, h *KanbanHandler, method string, params any) map[string]any {
@@ -699,7 +744,7 @@ func TestKanbanActorResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.(map[string]any)["ok"] != true || hu.lastActor != "Sam" {
+	if !strings.Contains(jsonOf(res), `"ok":true`) || hu.lastActor != "Sam" {
 		t.Errorf("validated identity name must become the audit actor, got %q", hu.lastActor)
 	}
 }

@@ -7,7 +7,110 @@ import (
 
 	"github.com/bhodgens/meept/internal/skills"
 	"github.com/bhodgens/meept/internal/skills/lifecycle"
+	"github.com/bhodgens/meept/internal/strictjson"
 )
+
+// ---- param + response DTOs (rpc.skills strictjson seam) --------------------
+
+type skillsNameParams struct {
+	Name string `json:"name"`
+}
+
+type skillsExecuteParams struct {
+	Name  string `json:"name"`
+	Input string `json:"input"`
+}
+
+type skillsRestoreParams struct {
+	Name    string `json:"name"`
+	Version int    `json:"version"`
+}
+
+type skillsListEntry struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Tags        []string `json:"tags"`
+	Requires    []string `json:"requires"`
+	Path        string   `json:"path"`
+	Priority    int      `json:"priority"`
+	RiskLevel   string   `json:"risk_level"`
+}
+
+type skillsListResult struct {
+	Skills []skillsListEntry `json:"skills"`
+	Count  int               `json:"count"`
+}
+
+type skillsGetResult struct {
+	Name          string   `json:"name"`
+	Description   string   `json:"description"`
+	Tags          []string `json:"tags"`
+	Requires      []string `json:"requires"`
+	Examples      []string `json:"examples"`
+	Body          string   `json:"body"`
+	Path          string   `json:"path"`
+	Priority      int      `json:"priority"`
+	AllowedTools  []string `json:"allowed_tools"`
+	RiskLevel     string   `json:"risk_level"`
+	MaxIterations int      `json:"max_iterations"`
+}
+
+type skillsExecuteResult struct {
+	Content          string `json:"content"`
+	Model            string `json:"model"`
+	PromptTokens     int    `json:"prompt_tokens"`
+	CompletionTokens int    `json:"completion_tokens"`
+	TotalTokens      int    `json:"total_tokens"`
+}
+
+type skillsStatsResult struct {
+	Stats map[string]*lifecycle.UsageStats `json:"stats"`
+	Count int                              `json:"count"`
+}
+
+type skillsArchiveResult struct {
+	Archived bool   `json:"archived"`
+	Name     string `json:"name"`
+}
+
+// skillsRestoreResult: version rides only the version-restore answer
+// (the archive-restore path leaves it zero and the key absent).
+type skillsRestoreResult struct {
+	Restored bool   `json:"restored"`
+	Name     string `json:"name"`
+	Version  int    `json:"version,omitempty"`
+}
+
+type skillsHistoryResult struct {
+	Name    string                   `json:"name"`
+	Entries []lifecycle.VersionEntry `json:"entries"`
+	Count   int                      `json:"count"`
+}
+
+type skillsEvolveResult struct {
+	Refined  int                           `json:"refined"`
+	Promoted int                           `json:"promoted"`
+	Pruned   int                           `json:"pruned"`
+	Gaps     int                           `json:"gaps"`
+	Skipped  int                           `json:"skipped"`
+	Rejected int                           `json:"rejected"`
+	Planned  int                           `json:"planned"`
+	Details  []lifecycle.EvolutionProposal `json:"details"`
+}
+
+type skillsGapsResult struct {
+	Gaps  []lifecycle.LowMatchQuery `json:"gaps"`
+	Count int                       `json:"count"`
+}
+
+// decodeSkillsParams decodes params under the rpc.skills strictjson policy
+// (Warn by default: unknown keys ignored and logged; Strict rejects them).
+func decodeSkillsParams(params json.RawMessage, dst any) error {
+	if _, err := strictjson.Decode(params, dst, strictjson.Policy("rpc.skills")); err != nil {
+		return fmt.Errorf("invalid parameters: %w", err)
+	}
+	return nil
+}
 
 // RegisterDirectHandlers registers skill handlers directly on the RPC server.
 // This is an alternative to using the message bus for skills operations.
@@ -22,32 +125,30 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 		}
 
 		skillsList := registry.List()
-		skillsData := make([]map[string]any, len(skillsList))
+		skillsData := make([]skillsListEntry, len(skillsList))
 		for i, s := range skillsList {
-			skillsData[i] = map[string]any{
-				RPCKeyName:        s.Name,
-				RPCKeyDescription: s.Description,
-				RPCKeyTags:        s.Tags,
-				RPCKeyRequires:    s.Requires,
-				RPCKeyPath:        s.Path,
-				RPCKeyPriority:    s.Priority,
-				RPCKeyRiskLevel:   s.RiskLevel,
+			skillsData[i] = skillsListEntry{
+				Name:        s.Name,
+				Description: s.Description,
+				Tags:        s.Tags,
+				Requires:    s.Requires,
+				Path:        s.Path,
+				Priority:    s.Priority,
+				RiskLevel:   s.RiskLevel,
 			}
 		}
 
-		return map[string]any{
-			"skills":    skillsData,
-			RPCKeyCount: len(skillsData),
+		return skillsListResult{
+			Skills: skillsData,
+			Count:  len(skillsData),
 		}, nil
 	})
 
 	// skills.get - get skill details by name
 	server.RegisterHandler("skills.get", func(ctx context.Context, params json.RawMessage) (any, error) {
-		var p struct {
-			Name string `json:"name"`
-		}
-		if err := json.Unmarshal(params, &p); err != nil {
-			return nil, fmt.Errorf("invalid parameters: %w", err)
+		var p skillsNameParams
+		if err := decodeSkillsParams(params, &p); err != nil {
+			return nil, err
 		}
 
 		if registry == nil {
@@ -59,29 +160,26 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 			return nil, fmt.Errorf("skill not found: %s", p.Name)
 		}
 
-		return map[string]any{
-			RPCKeyName:        skill.Name,
-			RPCKeyDescription: skill.Description,
-			RPCKeyTags:        skill.Tags,
-			RPCKeyRequires:    skill.Requires,
-			"examples":        skill.Examples,
-			"body":            skill.Body,
-			RPCKeyPath:        skill.Path,
-			RPCKeyPriority:    skill.Priority,
-			"allowed_tools":   skill.AllowedTools,
-			RPCKeyRiskLevel:   skill.RiskLevel,
-			"max_iterations":  skill.MaxIterations,
+		return skillsGetResult{
+			Name:          skill.Name,
+			Description:   skill.Description,
+			Tags:          skill.Tags,
+			Requires:      skill.Requires,
+			Examples:      skill.Examples,
+			Body:          skill.Body,
+			Path:          skill.Path,
+			Priority:      skill.Priority,
+			AllowedTools:  skill.AllowedTools,
+			RiskLevel:     skill.RiskLevel,
+			MaxIterations: skill.MaxIterations,
 		}, nil
 	})
 
 	// skills.execute - execute a skill
 	server.RegisterHandler("skills.execute", func(ctx context.Context, params json.RawMessage) (any, error) {
-		var p struct {
-			Name  string `json:"name"`
-			Input string `json:"input"`
-		}
-		if err := json.Unmarshal(params, &p); err != nil {
-			return nil, fmt.Errorf("invalid parameters: %w", err)
+		var p skillsExecuteParams
+		if err := decodeSkillsParams(params, &p); err != nil {
+			return nil, err
 		}
 
 		if registry == nil {
@@ -103,12 +201,12 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 			return nil, fmt.Errorf("skill execution failed: %w", err)
 		}
 
-		return map[string]any{
-			RPCKeyContent:       result.Content,
-			RPCKeyModel:         result.Model,
-			"prompt_tokens":     result.PromptTokens,
-			"completion_tokens": result.CompletionTokens,
-			"total_tokens":      result.TotalTokens,
+		return skillsExecuteResult{
+			Content:          result.Content,
+			Model:            result.Model,
+			PromptTokens:     result.PromptTokens,
+			CompletionTokens: result.CompletionTokens,
+			TotalTokens:      result.TotalTokens,
 		}, nil
 	})
 
@@ -118,12 +216,10 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 			return nil, fmt.Errorf("skill usage tracker not configured")
 		}
 
-		var p struct {
-			Name string `json:"name"`
-		}
+		var p skillsNameParams
 		if len(params) > 0 {
-			if err := json.Unmarshal(params, &p); err != nil {
-				return nil, fmt.Errorf("invalid parameters: %w", err)
+			if err := decodeSkillsParams(params, &p); err != nil {
+				return nil, err
 			}
 		}
 
@@ -140,9 +236,9 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 		if err != nil {
 			return nil, fmt.Errorf("failed to get all stats: %w", err)
 		}
-		return map[string]any{
-			"stats": all,
-			"count": len(all),
+		return skillsStatsResult{
+			Stats: all,
+			Count: len(all),
 		}, nil
 	})
 
@@ -152,11 +248,9 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 			return nil, fmt.Errorf("skill writer not configured")
 		}
 
-		var p struct {
-			Name string `json:"name"`
-		}
-		if err := json.Unmarshal(params, &p); err != nil {
-			return nil, fmt.Errorf("invalid parameters: %w", err)
+		var p skillsNameParams
+		if err := decodeSkillsParams(params, &p); err != nil {
+			return nil, err
 		}
 		if p.Name == "" {
 			return nil, fmt.Errorf("skill name is required")
@@ -166,21 +260,18 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 			return nil, fmt.Errorf("failed to archive skill: %w", err)
 		}
 
-		return map[string]any{
-			"archived": true,
-			"name":     p.Name,
+		return skillsArchiveResult{
+			Archived: true,
+			Name:     p.Name,
 		}, nil
 	})
 
 	// skills.restore - restore an archived skill (move back, re-register) or
 	// restore a prior version (when version > 0).
 	server.RegisterHandler("skills.restore", func(ctx context.Context, params json.RawMessage) (any, error) {
-		var p struct {
-			Name    string `json:"name"`
-			Version int    `json:"version"`
-		}
-		if err := json.Unmarshal(params, &p); err != nil {
-			return nil, fmt.Errorf("invalid parameters: %w", err)
+		var p skillsRestoreParams
+		if err := decodeSkillsParams(params, &p); err != nil {
+			return nil, err
 		}
 		if p.Name == "" {
 			return nil, fmt.Errorf("skill name is required")
@@ -194,10 +285,10 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 			if err := versioner.Restore(p.Name, p.Version); err != nil {
 				return nil, fmt.Errorf("failed to restore skill version: %w", err)
 			}
-			return map[string]any{
-				"restored": true,
-				"name":     p.Name,
-				"version":  p.Version,
+			return skillsRestoreResult{
+				Restored: true,
+				Name:     p.Name,
+				Version:  p.Version,
 			}, nil
 		}
 
@@ -208,9 +299,9 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 		if err := writer.RestoreSkill(p.Name); err != nil {
 			return nil, fmt.Errorf("failed to restore skill: %w", err)
 		}
-		return map[string]any{
-			"restored": true,
-			"name":     p.Name,
+		return skillsRestoreResult{
+			Restored: true,
+			Name:     p.Name,
 		}, nil
 	})
 
@@ -220,11 +311,9 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 			return nil, fmt.Errorf("skill versioner not configured")
 		}
 
-		var p struct {
-			Name string `json:"name"`
-		}
-		if err := json.Unmarshal(params, &p); err != nil {
-			return nil, fmt.Errorf("invalid parameters: %w", err)
+		var p skillsNameParams
+		if err := decodeSkillsParams(params, &p); err != nil {
+			return nil, err
 		}
 		if p.Name == "" {
 			return nil, fmt.Errorf("skill name is required")
@@ -235,10 +324,10 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 			return nil, fmt.Errorf("failed to get skill history: %w", err)
 		}
 
-		return map[string]any{
-			"name":    p.Name,
-			"entries": entries,
-			"count":   len(entries),
+		return skillsHistoryResult{
+			Name:    p.Name,
+			Entries: entries,
+			Count:   len(entries),
 		}, nil
 	})
 
@@ -257,15 +346,15 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 			return nil, fmt.Errorf("evolution cycle failed: %w", err)
 		}
 
-		return map[string]any{
-			"refined":  report.Refined,
-			"promoted": report.Promoted,
-			"pruned":   report.Pruned,
-			"gaps":     report.Gaps,
-			"skipped":  report.Skipped,
-			"rejected": report.Rejected,
-			"planned":  report.Planned,
-			"details":  report.Details,
+		return skillsEvolveResult{
+			Refined:  report.Refined,
+			Promoted: report.Promoted,
+			Pruned:   report.Pruned,
+			Gaps:     report.Gaps,
+			Skipped:  report.Skipped,
+			Rejected: report.Rejected,
+			Planned:  report.Planned,
+			Details:  report.Details,
 		}, nil
 	})
 
@@ -283,9 +372,9 @@ func RegisterSkillsHandlers(server *Server, registry *skills.Registry, executor 
 			return nil, fmt.Errorf("failed to get low-match queries: %w", err)
 		}
 
-		return map[string]any{
-			"gaps":  gaps,
-			"count": len(gaps),
+		return skillsGapsResult{
+			Gaps:  gaps,
+			Count: len(gaps),
 		}, nil
 	})
 }
