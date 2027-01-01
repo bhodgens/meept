@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/settings/settings_mcp_section.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 Map<String, dynamic> _entry({
@@ -449,7 +451,7 @@ void main() {
     expect(_fieldText(tester, 'mcp-form-rate-limit-burst'), '4');
     expect(
       tester
-          .widget<DropdownButton<String>>(
+          .widget<MeeptSelect<String>>(
             find.byKey(const ValueKey('mcp-form-type')),
           )
           .value,

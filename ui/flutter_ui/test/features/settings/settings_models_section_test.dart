@@ -7,6 +7,7 @@ import 'package:meept_ui/features/settings/settings_models_section.dart';
 import 'package:meept_ui/features/settings/settings_surface_state.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 
 import '../../support/hermetic_sdk_client.dart';
 
@@ -231,7 +232,7 @@ void main() {
     expect(_fieldText(tester, 'models-alias-max-fails-classifier'), '2');
     expect(
       tester
-          .widget<DropdownButton<String>>(
+          .widget<MeeptSelect<String>>(
             _key('models-alias-price-group-classifier'),
           )
           .value,
@@ -251,7 +252,7 @@ void main() {
     );
     expect(
       tester
-          .widget<DropdownButton<String>>(
+          .widget<MeeptSelect<String>>(
             _key('models-alias-price-group-thinkhard'),
           )
           .value,

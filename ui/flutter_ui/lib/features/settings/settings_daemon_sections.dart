@@ -15,6 +15,7 @@ import 'settings_models_section.dart';
 import 'settings_row.dart';
 import 'settings_surface_state.dart';
 import 'setup_section.dart';
+import '../../widgets/command_menu.dart';
 
 /// Daemon-side settings sections (C1/C3): orchestrator, session aging,
 /// config files, users.
@@ -1283,28 +1284,19 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
   }
 
   Widget _buildChoiceField(_OrchField field) {
-    final palette = CyberpunkColors.active;
     final current = _choices[field.configKey] ?? '${field.defaultValue}';
     final options = <String>[
       if (!field.options.contains(current)) current,
       ...field.options,
     ];
-    return DropdownButton<String>(
+    return MeeptSelect<String>(
       key: ValueKey('orch-field-${field.rowKey}'),
       value: current,
-      isDense: true,
-      dropdownColor: palette.surface,
-      style: CyberpunkTypography.bodySmall.copyWith(
-        color: palette.textPrimary,
-        fontSize: 11,
-      ),
-      underline: Container(height: 1, color: palette.border),
-      items: <DropdownMenuItem<String>>[
+      options: [
         for (final option in options)
-          DropdownMenuItem<String>(value: option, child: Text(option)),
+          MeeptMenuOption<String>(value: option, label: option),
       ],
-      onChanged: (value) {
-        if (value == null) return;
+      onSelected: (value) {
         setState(() => _choices[field.configKey] = value);
         _onEdited();
       },
