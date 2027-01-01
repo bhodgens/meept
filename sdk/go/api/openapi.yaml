@@ -668,6 +668,22 @@ paths:
       summary: s.handleGetModelsConfig
       tags:
       - v1
+  /api/v1/config/models/structured:
+    put:
+      responses:
+        "200":
+          description: Success
+        "400":
+          description: Bad request
+        "401":
+          description: Unauthorized
+        "500":
+          description: Internal server error
+      security:
+      - ApiKeyAuth: []
+      summary: s.handlePutModelsStructured
+      tags:
+      - v1
   /api/v1/config/normalize:
     post:
       responses:
@@ -989,7 +1005,7 @@ paths:
       tags:
       - v1
   /api/v1/mcp/servers:
-    get:
+    post:
       responses:
         "200":
           description: Success
@@ -1001,7 +1017,7 @@ paths:
           description: Internal server error
       security:
       - ApiKeyAuth: []
-      summary: s.handleMCPServersList
+      summary: s.handleMCPServersCreate
       tags:
       - v1
   /api/v1/mcp/servers/{name}/enabled:
@@ -1018,6 +1034,22 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: s.handleMCPServerSetEnabled
+      tags:
+      - v1
+  /api/v1/mcp/servers/{name}:
+    delete:
+      responses:
+        "200":
+          description: Success
+        "400":
+          description: Bad request
+        "401":
+          description: Unauthorized
+        "500":
+          description: Internal server error
+      security:
+      - ApiKeyAuth: []
+      summary: s.handleMCPServerDelete
       tags:
       - v1
   /api/v1/memory/auto-claims:
