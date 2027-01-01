@@ -630,16 +630,34 @@
     "line": 89
   },
   {
+    "topic": "mcp.create",
+    "handler": "h.handleCreate",
+    "file": "internal/rpc/mcp.go",
+    "line": 77
+  },
+  {
+    "topic": "mcp.delete",
+    "handler": "h.handleDelete",
+    "file": "internal/rpc/mcp.go",
+    "line": 79
+  },
+  {
     "topic": "mcp.list",
     "handler": "h.handleList",
     "file": "internal/rpc/mcp.go",
-    "line": 56
+    "line": 75
   },
   {
     "topic": "mcp.set_enabled",
     "handler": "h.handleSetEnabled",
     "file": "internal/rpc/mcp.go",
-    "line": 57
+    "line": 76
+  },
+  {
+    "topic": "mcp.update",
+    "handler": "h.handleUpdate",
+    "file": "internal/rpc/mcp.go",
+    "line": 78
   },
   {
     "topic": "memory.bridges",

@@ -1762,6 +1762,8 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/config/ui-state", s.handleSaveUIState)
 	mux.HandleFunc("GET /api/v1/config/models", s.handleGetModelsConfig)
 	mux.HandleFunc("POST /api/v1/config/models", s.handleSaveModelsConfig)
+	mux.HandleFunc("GET /api/v1/config/models/structured", s.handleGetModelsStructured)
+	mux.HandleFunc("PUT /api/v1/config/models/structured", s.handlePutModelsStructured)
 	mux.HandleFunc("GET /api/v1/config/menubar", s.handleGetMenubarConfig)
 	mux.HandleFunc("POST /api/v1/config/menubar", s.handleSaveMenubarConfig)
 	mux.HandleFunc("POST /api/v1/config/normalize", s.handleNormalizeConfig)
@@ -2117,10 +2119,13 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 		s.evalHandler.RegisterRoutes(mux)
 	}
 
-	// MCP server management endpoints (mcp.list + mcp.set_enabled).
+	// MCP server management endpoints (mcp.list + mcp.set_enabled + CRUD).
 	// Dispatched via rpcCall so the MCPManager has a single owner.
 	if s.rpcCall != nil {
 		mux.HandleFunc("GET /api/v1/mcp/servers", s.handleMCPServersList)
+		mux.HandleFunc("POST /api/v1/mcp/servers", s.handleMCPServersCreate)
+		mux.HandleFunc("PUT /api/v1/mcp/servers/{name}", s.handleMCPServerUpdate)
+		mux.HandleFunc("DELETE /api/v1/mcp/servers/{name}", s.handleMCPServerDelete)
 		mux.HandleFunc("PUT /api/v1/mcp/servers/{name}/enabled", s.handleMCPServerSetEnabled)
 		mux.HandleFunc("GET /api/v1/acp/agents", s.handleACPAgentsList)
 		mux.HandleFunc("GET /api/v1/acp/permissions", s.handleACPPermissionsList)

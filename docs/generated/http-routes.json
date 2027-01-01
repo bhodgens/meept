@@ -39,14 +39,14 @@
     "path": "DELETE /api/v1/calendar/events/{id}",
     "handler": "s.handleCalendarDelete",
     "file": "internal/comm/http/server.go",
-    "line": 2005
+    "line": 2007
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/config/agents/{id}",
     "handler": "s.handleDeleteAgent",
     "file": "internal/comm/http/server.go",
-    "line": 1773
+    "line": 1775
   },
   {
     "method": "ANY",
@@ -64,66 +64,73 @@
   },
   {
     "method": "ANY",
+    "path": "DELETE /api/v1/mcp/servers/{name}",
+    "handler": "s.handleMCPServerDelete",
+    "file": "internal/comm/http/server.go",
+    "line": 2128
+  },
+  {
+    "method": "ANY",
     "path": "DELETE /api/v1/memory/vector/{id}",
     "handler": "s.handleMemoryVectorDelete",
     "file": "internal/comm/http/server.go",
-    "line": 1840
+    "line": 1842
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/models/credentials/{provider}",
     "handler": "s.handleModelsDeleteCredential",
     "file": "internal/comm/http/server.go",
-    "line": 1793
+    "line": 1795
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/models/{provider}/{model}",
     "handler": "s.handleModelsRemove",
     "file": "internal/comm/http/server.go",
-    "line": 1790
+    "line": 1792
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/projects/{id}",
     "handler": "s.handleProjectUnregister",
     "file": "internal/comm/http/server.go",
-    "line": 2053
+    "line": 2055
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/prompts/{path}",
     "handler": "s.handlePromptsDelete",
     "file": "internal/comm/http/server.go",
-    "line": 2159
+    "line": 2164
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/scheduler/jobs/{id}",
     "handler": "s.handleSchedulerRemoveJob",
     "file": "internal/comm/http/server.go",
-    "line": 1992
+    "line": 1994
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/session-collections/{id}",
     "handler": "s.handleSessionCollectionDelete",
     "file": "internal/comm/http/server.go",
-    "line": 1932
+    "line": 1934
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/session-collections/{id}/members/{session_id}",
     "handler": "s.handleSessionCollectionRemoveMember",
     "file": "internal/comm/http/server.go",
-    "line": 1934
+    "line": 1936
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/sessions/{id}",
     "handler": "s.handleSessionDelete",
     "file": "internal/comm/http/server.go",
-    "line": 1903
+    "line": 1905
   },
   {
     "method": "ANY",
@@ -151,28 +158,28 @@
     "path": "DELETE /api/v1/tasks/{id}",
     "handler": "s.handleTaskDelete",
     "file": "internal/comm/http/server.go",
-    "line": 1862
+    "line": 1864
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/templates/{name}",
     "handler": "s.handleTemplatesClear",
     "file": "internal/comm/http/server.go",
-    "line": 1969
+    "line": 1971
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/uploads/{id}",
     "handler": "s.handleUploadDelete",
     "file": "internal/comm/http/server.go",
-    "line": 1829
+    "line": 1831
   },
   {
     "method": "ANY",
     "path": "DELETE /api/v1/workers/{id}",
     "handler": "s.handleWorkerRemove",
     "file": "internal/comm/http/server.go",
-    "line": 1948
+    "line": 1950
   },
   {
     "method": "ANY",
@@ -186,42 +193,42 @@
     "path": "GET /api/v1/acp/agents",
     "handler": "s.handleACPAgentsList",
     "file": "internal/comm/http/server.go",
-    "line": 2125
+    "line": 2130
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/acp/permissions",
     "handler": "s.handleACPPermissionsList",
     "file": "internal/comm/http/server.go",
-    "line": 2126
+    "line": 2131
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/activity",
     "handler": "s.handleActivityQuery",
     "file": "internal/comm/http/server.go",
-    "line": 1879
+    "line": 1881
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/activity/findings",
     "handler": "s.handleActivityFindings",
     "file": "internal/comm/http/server.go",
-    "line": 1882
+    "line": 1884
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/activity/overview",
     "handler": "s.handleActivityOverview",
     "file": "internal/comm/http/server.go",
-    "line": 1881
+    "line": 1883
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/activity/recent",
     "handler": "s.handleActivityRecent",
     "file": "internal/comm/http/server.go",
-    "line": 1880
+    "line": 1882
   },
   {
     "method": "ANY",
@@ -242,7 +249,7 @@
     "path": "GET /api/v1/agents/roster",
     "handler": "s.handleAgentsRoster",
     "file": "internal/comm/http/server.go",
-    "line": 1889
+    "line": 1891
   },
   {
     "method": "ANY",
@@ -291,63 +298,63 @@
     "path": "GET /api/v1/agents/{id}/review",
     "handler": "s.handleAgentsReview",
     "file": "internal/comm/http/server.go",
-    "line": 1883
+    "line": 1885
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/attention",
     "handler": "s.handleAttentionList",
     "file": "internal/comm/http/server.go",
-    "line": 2063
+    "line": 2065
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/bus/stats",
     "handler": "s.handleBusStats",
     "file": "internal/comm/http/server.go",
-    "line": 2035
+    "line": 2037
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/cache/inspect",
     "handler": "s.handleCacheInspect",
     "file": "internal/comm/http/server.go",
-    "line": 1984
+    "line": 1986
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/cache/stats",
     "handler": "s.handleCacheStats",
     "file": "internal/comm/http/server.go",
-    "line": 1981
+    "line": 1983
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/calendar/events",
     "handler": "s.handleCalendarList",
     "file": "internal/comm/http/server.go",
-    "line": 2001
+    "line": 2003
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/calendar/events/{id}",
     "handler": "s.handleCalendarGet",
     "file": "internal/comm/http/server.go",
-    "line": 2002
+    "line": 2004
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/calendar/today",
     "handler": "s.handleCalendarToday",
     "file": "internal/comm/http/server.go",
-    "line": 2006
+    "line": 2008
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/calendar/upcoming",
     "handler": "s.handleCalendarUpcoming",
     "file": "internal/comm/http/server.go",
-    "line": 2007
+    "line": 2009
   },
   {
     "method": "ANY",
@@ -361,49 +368,49 @@
     "path": "GET /api/v1/changes/journal",
     "handler": "s.handleListJournal",
     "file": "internal/comm/http/server.go",
-    "line": 1941
+    "line": 1943
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/chat/queue/{id}",
     "handler": "s.handleChatQueueStatus",
     "file": "internal/comm/http/server.go",
-    "line": 1819
+    "line": 1821
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/chat/stream",
     "handler": "s.handleChatStream",
     "file": "internal/comm/http/server.go",
-    "line": 1818
+    "line": 1820
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/cluster/metrics",
     "handler": "s.handleClusterMetrics",
     "file": "internal/comm/http/server.go",
-    "line": 1802
+    "line": 1804
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/compression/stats",
     "handler": "s.handleCompressionStats",
     "file": "internal/comm/http/server.go",
-    "line": 2146
+    "line": 2151
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/config/agents",
     "handler": "s.handleListAgents",
     "file": "internal/comm/http/server.go",
-    "line": 1770
+    "line": 1772
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/config/agents/{id}",
     "handler": "s.handleGetAgent",
     "file": "internal/comm/http/server.go",
-    "line": 1771
+    "line": 1773
   },
   {
     "method": "ANY",
@@ -417,14 +424,14 @@
     "path": "GET /api/v1/config/main",
     "handler": "s.handleGetMainConfig",
     "file": "internal/comm/http/server.go",
-    "line": 1805
+    "line": 1807
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/config/menubar",
     "handler": "s.handleGetMenubarConfig",
     "file": "internal/comm/http/server.go",
-    "line": 1765
+    "line": 1767
   },
   {
     "method": "ANY",
@@ -435,10 +442,17 @@
   },
   {
     "method": "ANY",
+    "path": "GET /api/v1/config/models/structured",
+    "handler": "s.handleGetModelsStructured",
+    "file": "internal/comm/http/server.go",
+    "line": 1765
+  },
+  {
+    "method": "ANY",
     "path": "GET /api/v1/config/orchestrator",
     "handler": "s.handleGetOrchestratorConfig",
     "file": "internal/comm/http/server.go",
-    "line": 1768
+    "line": 1770
   },
   {
     "method": "ANY",
@@ -452,21 +466,21 @@
     "path": "GET /api/v1/daemon/status",
     "handler": "s.handleDaemonStatus",
     "file": "internal/comm/http/server.go",
-    "line": 1780
+    "line": 1782
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/dispatch/{id}/results",
     "handler": "s.handleDispatchResults",
     "file": "internal/comm/http/server.go",
-    "line": 2165
+    "line": 2170
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/dispatch/{id}/status",
     "handler": "s.handleDispatchStatus",
     "file": "internal/comm/http/server.go",
-    "line": 2164
+    "line": 2169
   },
   {
     "method": "ANY",
@@ -487,21 +501,21 @@
     "path": "GET /api/v1/executions",
     "handler": "s.handleExecutionRuns",
     "file": "internal/comm/http/server.go",
-    "line": 1887
+    "line": 1889
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/executions/histogram",
     "handler": "s.handleExecutionHistogram",
     "file": "internal/comm/http/server.go",
-    "line": 1888
+    "line": 1890
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/filesystem/browse",
     "handler": "s.handleFilesystemBrowse",
     "file": "internal/comm/http/server.go",
-    "line": 2050
+    "line": 2052
   },
   {
     "method": "ANY",
@@ -536,7 +550,7 @@
     "path": "GET /api/v1/intake/status",
     "handler": "s.handleIntakeStatus",
     "file": "internal/comm/http/server.go",
-    "line": 1893
+    "line": 1895
   },
   {
     "method": "ANY",
@@ -557,42 +571,42 @@
     "path": "GET /api/v1/mcp/servers",
     "handler": "s.handleMCPServersList",
     "file": "internal/comm/http/server.go",
-    "line": 2123
+    "line": 2125
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/memory/auto-claims",
     "handler": "s.handleEpistemicListAutoClaims",
     "file": "internal/comm/http/server.go",
-    "line": 2140
+    "line": 2145
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/memory/canonical",
     "handler": "s.handleEpistemicFindCanonical",
     "file": "internal/comm/http/server.go",
-    "line": 2138
+    "line": 2143
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/memory/facts",
     "handler": "s.handleMemoryFacts",
     "file": "internal/comm/http/server.go",
-    "line": 1835
+    "line": 1837
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/memory/recent",
     "handler": "s.handleMemoryRecent",
     "file": "internal/comm/http/server.go",
-    "line": 1833
+    "line": 1835
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/memory/review-queue",
     "handler": "s.handleEpistemicReviewQueue",
     "file": "internal/comm/http/server.go",
-    "line": 2139
+    "line": 2144
   },
   {
     "method": "ANY",
@@ -606,98 +620,98 @@
     "path": "GET /api/v1/memory/vector/stats",
     "handler": "s.handleMemoryVectorStats",
     "file": "internal/comm/http/server.go",
-    "line": 1841
+    "line": 1843
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/metrics/firewall",
     "handler": "s.handleFirewallStats",
     "file": "internal/comm/http/server.go",
-    "line": 2044
+    "line": 2046
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/metrics/historical",
     "handler": "s.handleHistoricalMetrics",
     "file": "internal/comm/http/server.go",
-    "line": 1797
+    "line": 1799
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/metrics/live",
     "handler": "s.handleLiveMetrics",
     "file": "internal/comm/http/server.go",
-    "line": 1796
+    "line": 1798
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/metrics/rate-limits",
     "handler": "s.handleRateLimitSummary",
     "file": "internal/comm/http/server.go",
-    "line": 1801
+    "line": 1803
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/metrics/reviews",
     "handler": "s.handleReviewsMetrics",
     "file": "internal/comm/http/server.go",
-    "line": 1798
+    "line": 1800
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/metrics/stream",
     "handler": "s.handleMetricsStream",
     "file": "internal/comm/http/server.go",
-    "line": 1800
+    "line": 1802
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/metrics/toolsets/{hash}",
     "handler": "s.handleToolsetGet",
     "file": "internal/comm/http/server.go",
-    "line": 1799
+    "line": 1801
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/missions",
     "handler": "s.handleMissionsAll",
     "file": "internal/comm/http/server.go",
-    "line": 2062
+    "line": 2064
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/models",
     "handler": "s.handleModelsList",
     "file": "internal/comm/http/server.go",
-    "line": 1786
+    "line": 1788
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/models/credentials/{provider}",
     "handler": "s.handleModelsGetCredential",
     "file": "internal/comm/http/server.go",
-    "line": 1791
+    "line": 1793
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/models/default",
     "handler": "s.handleModelsGetDefault",
     "file": "internal/comm/http/server.go",
-    "line": 1788
+    "line": 1790
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/models/providers",
     "handler": "s.handleModelsProviders",
     "file": "internal/comm/http/server.go",
-    "line": 1787
+    "line": 1789
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/notifications/dnd",
     "handler": "s.handleNotificationsGetDND",
     "file": "internal/comm/http/server.go",
-    "line": 2026
+    "line": 2028
   },
   {
     "method": "ANY",
@@ -711,196 +725,196 @@
     "path": "GET /api/v1/plans",
     "handler": "s.handlePlanList",
     "file": "internal/comm/http/server.go",
-    "line": 2071
+    "line": 2073
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/plans/{id}",
     "handler": "s.handlePlanGet",
     "file": "internal/comm/http/server.go",
-    "line": 2075
+    "line": 2077
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/plans/{id}/handoffs",
     "handler": "s.handlePlanHandoffs",
     "file": "internal/comm/http/server.go",
-    "line": 2077
+    "line": 2079
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/plans/{id}/phases",
     "handler": "s.handlePlanPhases",
     "file": "internal/comm/http/server.go",
-    "line": 2076
+    "line": 2078
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/projects",
     "handler": "s.handleProjectList",
     "file": "internal/comm/http/server.go",
-    "line": 2047
+    "line": 2049
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/projects/{id}",
     "handler": "s.handleProjectGet",
     "file": "internal/comm/http/server.go",
-    "line": 2051
+    "line": 2053
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/projects/{id}/branches",
     "handler": "s.handleProjectBranches",
     "file": "internal/comm/http/server.go",
-    "line": 2056
+    "line": 2058
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/projects/{id}/missions",
     "handler": "s.handleProjectMissions",
     "file": "internal/comm/http/server.go",
-    "line": 2061
+    "line": 2063
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/projects/{id}/status",
     "handler": "s.handleProjectStatus",
     "file": "internal/comm/http/server.go",
-    "line": 2055
+    "line": 2057
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/prompts",
     "handler": "s.handlePromptsList",
     "file": "internal/comm/http/server.go",
-    "line": 2156
+    "line": 2161
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/prompts/{path}",
     "handler": "s.handlePromptsGet",
     "file": "internal/comm/http/server.go",
-    "line": 2157
+    "line": 2162
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/queue/jobs",
     "handler": "s.handleQueueList",
     "file": "internal/comm/http/server.go",
-    "line": 1845
+    "line": 1847
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/queue/jobs/{id}",
     "handler": "s.handleQueueGet",
     "file": "internal/comm/http/server.go",
-    "line": 1846
+    "line": 1848
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/queue/stats",
     "handler": "s.handleQueueStats",
     "file": "internal/comm/http/server.go",
-    "line": 1851
+    "line": 1853
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/queue/status/{id}",
     "handler": "s.handleQueueStatusRoute",
     "file": "internal/comm/http/server.go",
-    "line": 1855
+    "line": 1857
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/reasoning/agents",
     "handler": "s.handleReasoningListAgents",
     "file": "internal/comm/http/server.go",
-    "line": 2021
+    "line": 2023
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/reasoning/budgets",
     "handler": "s.handleReasoningGetBudgets",
     "file": "internal/comm/http/server.go",
-    "line": 2019
+    "line": 2021
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/reasoning/tiers",
     "handler": "s.handleReasoningListTiers",
     "file": "internal/comm/http/server.go",
-    "line": 2018
+    "line": 2020
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/reflection/proposals",
     "handler": "s.handleReflectionList",
     "file": "internal/comm/http/server.go",
-    "line": 2150
+    "line": 2155
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/runtime/status",
     "handler": "s.handleRuntimeStatus",
     "file": "internal/comm/http/server.go",
-    "line": 1809
+    "line": 1811
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/runtime/status/{provider}",
     "handler": "s.handleRuntimeStatusProvider",
     "file": "internal/comm/http/server.go",
-    "line": 1810
+    "line": 1812
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/scheduler/jobs",
     "handler": "s.handleSchedulerListJobs",
     "file": "internal/comm/http/server.go",
-    "line": 1990
+    "line": 1992
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/scheduler/jobs/{id}",
     "handler": "s.handleSchedulerGetJob",
     "file": "internal/comm/http/server.go",
-    "line": 1996
+    "line": 1998
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/scheduler/jobs/{id}/history",
     "handler": "s.handleSchedulerJobHistory",
     "file": "internal/comm/http/server.go",
-    "line": 1998
+    "line": 2000
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/selfimprove/status",
     "handler": "s.handleSelfImproveStatus",
     "file": "internal/comm/http/server.go",
-    "line": 1972
+    "line": 1974
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/session-collections",
     "handler": "s.handleSessionCollectionList",
     "file": "internal/comm/http/server.go",
-    "line": 1928
+    "line": 1930
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/session-collections/{id}",
     "handler": "s.handleSessionCollectionGet",
     "file": "internal/comm/http/server.go",
-    "line": 1930
+    "line": 1932
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions",
     "handler": "s.handleSessionList",
     "file": "internal/comm/http/server.go",
-    "line": 1897
+    "line": 1899
   },
   {
     "method": "ANY",
@@ -914,21 +928,21 @@
     "path": "GET /api/v1/sessions/designated",
     "handler": "s.handleSessionsDesignated",
     "file": "internal/comm/http/server.go",
-    "line": 1899
+    "line": 1901
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/most-recent",
     "handler": "s.handleSessionMostRecent",
     "file": "internal/comm/http/server.go",
-    "line": 1898
+    "line": 1900
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{id}",
     "handler": "s.handleSessionGet",
     "file": "internal/comm/http/server.go",
-    "line": 1901
+    "line": 1903
   },
   {
     "method": "ANY",
@@ -942,84 +956,84 @@
     "path": "GET /api/v1/sessions/{id}/branches",
     "handler": "s.handleSessionBranches",
     "file": "internal/comm/http/server.go",
-    "line": 1908
+    "line": 1910
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{id}/budget",
     "handler": "s.handleGetBudgetStatus",
     "file": "internal/comm/http/server.go",
-    "line": 2041
+    "line": 2043
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{id}/designation",
     "handler": "s.handleSessionDesignationGet",
     "file": "internal/comm/http/server.go",
-    "line": 1915
+    "line": 1917
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{id}/dispatch-trace",
     "handler": "s.handleSessionTrace",
     "file": "internal/comm/http/server.go",
-    "line": 1924
+    "line": 1926
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{id}/export",
     "handler": "s.handleSessionExport",
     "file": "internal/comm/http/server.go",
-    "line": 1912
+    "line": 1914
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{id}/lineage",
     "handler": "s.handleSessionLineage",
     "file": "internal/comm/http/server.go",
-    "line": 1911
+    "line": 1913
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{id}/messages",
     "handler": "s.handleSessionMessages",
     "file": "internal/comm/http/server.go",
-    "line": 1913
+    "line": 1915
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{id}/plans",
     "handler": "s.handleSessionPlans",
     "file": "internal/comm/http/server.go",
-    "line": 2082
+    "line": 2084
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{id}/state",
     "handler": "s.handleGetAgentState",
     "file": "internal/comm/http/server.go",
-    "line": 2038
+    "line": 2040
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{id}/trace",
     "handler": "s.handleSessionTrace",
     "file": "internal/comm/http/server.go",
-    "line": 1920
+    "line": 1922
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{id}/tree",
     "handler": "s.handleSessionTree",
     "file": "internal/comm/http/server.go",
-    "line": 1910
+    "line": 1912
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/sessions/{sid}/pending-changes",
     "handler": "s.handleListPendingChanges",
     "file": "internal/comm/http/server.go",
-    "line": 1938
+    "line": 1940
   },
   {
     "method": "ANY",
@@ -1061,7 +1075,7 @@
     "path": "GET /api/v1/skills",
     "handler": "s.handleSkillsList",
     "file": "internal/comm/http/server.go",
-    "line": 1952
+    "line": 1954
   },
   {
     "method": "ANY",
@@ -1075,28 +1089,28 @@
     "path": "GET /api/v1/skills/stats",
     "handler": "s.handleSkillsStats",
     "file": "internal/comm/http/server.go",
-    "line": 1958
+    "line": 1960
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/skills/{slug}",
     "handler": "s.handleSkillsGet",
     "file": "internal/comm/http/server.go",
-    "line": 1953
+    "line": 1955
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/skills/{slug}/history",
     "handler": "s.handleSkillsHistory",
     "file": "internal/comm/http/server.go",
-    "line": 1959
+    "line": 1961
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/skills/{slug}/ui",
     "handler": "s.handleSkillUI",
     "file": "internal/comm/http/server.go",
-    "line": 2085
+    "line": 2087
   },
   {
     "method": "ANY",
@@ -1110,70 +1124,70 @@
     "path": "GET /api/v1/tasks",
     "handler": "s.handleTaskList",
     "file": "internal/comm/http/server.go",
-    "line": 1859
+    "line": 1861
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/tasks/steps/{step_id}/tool-calls",
     "handler": "s.handleStepToolCalls",
     "file": "internal/comm/http/server.go",
-    "line": 1874
+    "line": 1876
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/tasks/{id}",
     "handler": "s.handleTaskGet",
     "file": "internal/comm/http/server.go",
-    "line": 1860
+    "line": 1862
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/tasks/{id}/draft",
     "handler": "s.handleTaskDraft",
     "file": "internal/comm/http/server.go",
-    "line": 1871
+    "line": 1873
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/tasks/{id}/steps",
     "handler": "s.handleTaskSteps",
     "file": "internal/comm/http/server.go",
-    "line": 1873
+    "line": 1875
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/templates",
     "handler": "s.handleTemplatesList",
     "file": "internal/comm/http/server.go",
-    "line": 1966
+    "line": 1968
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/templates/{name}",
     "handler": "s.handleTemplatesGet",
     "file": "internal/comm/http/server.go",
-    "line": 1967
+    "line": 1969
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/terminal/history",
     "handler": "s.handleTerminalHistory",
     "file": "internal/comm/http/server.go",
-    "line": 2011
+    "line": 2013
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/terminal/sessions",
     "handler": "s.handleTerminalSessions",
     "file": "internal/comm/http/server.go",
-    "line": 2013
+    "line": 2015
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/themes",
     "handler": "s.handleThemesGet",
     "file": "internal/comm/http/server.go",
-    "line": 1776
+    "line": 1778
   },
   {
     "method": "ANY",
@@ -1187,42 +1201,42 @@
     "path": "GET /api/v1/uploads/{id}",
     "handler": "s.handleUploadGet",
     "file": "internal/comm/http/server.go",
-    "line": 1827
+    "line": 1829
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/uploads/{id}/metadata",
     "handler": "s.handleUploadMetadata",
     "file": "internal/comm/http/server.go",
-    "line": 1828
+    "line": 1830
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/usage/rollup",
     "handler": "s.handleUsageRollup",
     "file": "internal/comm/http/server.go",
-    "line": 2072
+    "line": 2074
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/usage/session/{id}",
     "handler": "s.handleUsageSession",
     "file": "internal/comm/http/server.go",
-    "line": 2073
+    "line": 2075
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/workers",
     "handler": "s.handleWorkerList",
     "file": "internal/comm/http/server.go",
-    "line": 1945
+    "line": 1947
   },
   {
     "method": "ANY",
     "path": "GET /api/v1/workers/stats",
     "handler": "s.handleWorkerStats",
     "file": "internal/comm/http/server.go",
-    "line": 1946
+    "line": 1948
   },
   {
     "method": "ANY",
@@ -1271,14 +1285,14 @@
     "path": "PATCH /api/v1/session-collections/{id}",
     "handler": "s.handleSessionCollectionUpdate",
     "file": "internal/comm/http/server.go",
-    "line": 1931
+    "line": 1933
   },
   {
     "method": "ANY",
     "path": "PATCH /api/v1/sessions/{id}",
     "handler": "s.handleSessionArchive",
     "file": "internal/comm/http/server.go",
-    "line": 1902
+    "line": 1904
   },
   {
     "method": "ANY",
@@ -1292,7 +1306,7 @@
     "path": "POST /api/v1/acp/permissions/resolve",
     "handler": "s.handleACPPermissionsResolve",
     "file": "internal/comm/http/server.go",
-    "line": 2127
+    "line": 2132
   },
   {
     "method": "ANY",
@@ -1362,56 +1376,56 @@
     "path": "POST /api/v1/bus/call",
     "handler": "s.handleBusCall",
     "file": "internal/comm/http/server.go",
-    "line": 2032
+    "line": 2034
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/bus/publish",
     "handler": "s.handleBusPublish",
     "file": "internal/comm/http/server.go",
-    "line": 2034
+    "line": 2036
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/cache/clear",
     "handler": "s.handleCacheClear",
     "file": "internal/comm/http/server.go",
-    "line": 1982
+    "line": 1984
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/cache/invalidate",
     "handler": "s.handleCacheInvalidate",
     "file": "internal/comm/http/server.go",
-    "line": 1983
+    "line": 1985
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/calendar/events",
     "handler": "s.handleCalendarCreate",
     "file": "internal/comm/http/server.go",
-    "line": 2003
+    "line": 2005
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/calendar/quickadd",
     "handler": "s.handleCalendarQuickAdd",
     "file": "internal/comm/http/server.go",
-    "line": 2008
+    "line": 2010
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/changes/journal/{id}/revert",
     "handler": "s.handleRevertJournalEntry",
     "file": "internal/comm/http/server.go",
-    "line": 1942
+    "line": 1944
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/chat",
     "handler": "s.handleChat",
     "file": "internal/comm/http/server.go",
-    "line": 1816
+    "line": 1818
   },
   {
     "method": "ANY",
@@ -1425,21 +1439,21 @@
     "path": "POST /api/v1/chat/followup",
     "handler": "s.handleChatFollowUp",
     "file": "internal/comm/http/server.go",
-    "line": 1823
+    "line": 1825
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/chat/steer",
     "handler": "s.handleChatSteer",
     "file": "internal/comm/http/server.go",
-    "line": 1821
+    "line": 1823
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/chat/steer-explicit",
     "handler": "s.handleChatSteerExplicit",
     "file": "internal/comm/http/server.go",
-    "line": 1822
+    "line": 1824
   },
   {
     "method": "ANY",
@@ -1453,21 +1467,21 @@
     "path": "POST /api/v1/chat/submit",
     "handler": "s.handleChatSubmit",
     "file": "internal/comm/http/server.go",
-    "line": 1817
+    "line": 1819
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/chat/with-agent",
     "handler": "s.handleChatWithAgent",
     "file": "internal/comm/http/server.go",
-    "line": 1820
+    "line": 1822
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/config/agents/{id}",
     "handler": "s.handleSaveAgent",
     "file": "internal/comm/http/server.go",
-    "line": 1772
+    "line": 1774
   },
   {
     "method": "ANY",
@@ -1481,14 +1495,14 @@
     "path": "POST /api/v1/config/main",
     "handler": "s.handleSaveMainConfig",
     "file": "internal/comm/http/server.go",
-    "line": 1806
+    "line": 1808
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/config/menubar",
     "handler": "s.handleSaveMenubarConfig",
     "file": "internal/comm/http/server.go",
-    "line": 1766
+    "line": 1768
   },
   {
     "method": "ANY",
@@ -1502,35 +1516,35 @@
     "path": "POST /api/v1/config/normalize",
     "handler": "s.handleNormalizeConfig",
     "file": "internal/comm/http/server.go",
-    "line": 1767
+    "line": 1769
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/daemon/restart",
     "handler": "s.handleDaemonRestart",
     "file": "internal/comm/http/server.go",
-    "line": 1781
+    "line": 1783
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/daemon/start",
     "handler": "s.handleDaemonStart",
     "file": "internal/comm/http/server.go",
-    "line": 1782
+    "line": 1784
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/daemon/stop",
     "handler": "s.handleDaemonStop",
     "file": "internal/comm/http/server.go",
-    "line": 1783
+    "line": 1785
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/dispatch",
     "handler": "s.handleDispatchSubmit",
     "file": "internal/comm/http/server.go",
-    "line": 2163
+    "line": 2168
   },
   {
     "method": "ANY",
@@ -1569,6 +1583,13 @@
   },
   {
     "method": "ANY",
+    "path": "POST /api/v1/mcp/servers",
+    "handler": "s.handleMCPServersCreate",
+    "file": "internal/comm/http/server.go",
+    "line": 2126
+  },
+  {
+    "method": "ANY",
     "path": "POST /api/v1/memory",
     "handler": "s.handleMemoryStore",
     "file": "internal/comm/web/server.go",
@@ -1579,112 +1600,112 @@
     "path": "POST /api/v1/memory/auto-claims/purge",
     "handler": "s.handleEpistemicPurgeAutoClaims",
     "file": "internal/comm/http/server.go",
-    "line": 2141
+    "line": 2146
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/claims",
     "handler": "s.handleEpistemicRetainClaim",
     "file": "internal/comm/http/server.go",
-    "line": 2130
+    "line": 2135
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/claims/{id}/promote",
     "handler": "s.handleEpistemicPromoteClaim",
     "file": "internal/comm/http/server.go",
-    "line": 2131
+    "line": 2136
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/claims/{id}/reject",
     "handler": "s.handleEpistemicRejectClaim",
     "file": "internal/comm/http/server.go",
-    "line": 2132
+    "line": 2137
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/decisions",
     "handler": "s.handleEpistemicRetainDecision",
     "file": "internal/comm/http/server.go",
-    "line": 2133
+    "line": 2138
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/decisions/{id}/review",
     "handler": "s.handleEpistemicRecordReview",
     "file": "internal/comm/http/server.go",
-    "line": 2134
+    "line": 2139
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/export",
     "handler": "s.handleMemoryExport",
     "file": "internal/comm/http/server.go",
-    "line": 1834
+    "line": 1836
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/predictions",
     "handler": "s.handleEpistemicRetainPrediction",
     "file": "internal/comm/http/server.go",
-    "line": 2135
+    "line": 2140
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/predictions/{id}/resolve",
     "handler": "s.handleEpistemicMarkResolved",
     "file": "internal/comm/http/server.go",
-    "line": 2136
+    "line": 2141
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/query",
     "handler": "s.handleMemoryQuery",
     "file": "internal/comm/http/server.go",
-    "line": 1832
+    "line": 1834
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/supersede",
     "handler": "s.handleEpistemicMarkSuperseded",
     "file": "internal/comm/http/server.go",
-    "line": 2137
+    "line": 2142
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/vector/search",
     "handler": "s.handleMemoryVectorSearch",
     "file": "internal/comm/http/server.go",
-    "line": 1838
+    "line": 1840
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/memory/vector/store",
     "handler": "s.handleMemoryVectorStore",
     "file": "internal/comm/http/server.go",
-    "line": 1839
+    "line": 1841
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/models/credentials/{provider}",
     "handler": "s.handleModelsSetCredential",
     "file": "internal/comm/http/server.go",
-    "line": 1792
+    "line": 1794
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/models/default",
     "handler": "s.handleModelsSetDefault",
     "file": "internal/comm/http/server.go",
-    "line": 1789
+    "line": 1791
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/notifications/dnd",
     "handler": "s.handleNotificationsSetDND",
     "file": "internal/comm/http/server.go",
-    "line": 2027
+    "line": 2029
   },
   {
     "method": "ANY",
@@ -1698,105 +1719,105 @@
     "path": "POST /api/v1/pending-changes/{id}/accept",
     "handler": "s.handleAcceptPendingChange",
     "file": "internal/comm/http/server.go",
-    "line": 1939
+    "line": 1941
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/pending-changes/{id}/reject",
     "handler": "s.handleRejectPendingChange",
     "file": "internal/comm/http/server.go",
-    "line": 1940
+    "line": 1942
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/plans",
     "handler": "s.handlePlanCreate",
     "file": "internal/comm/http/server.go",
-    "line": 2074
+    "line": 2076
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/plans/{id}/approve",
     "handler": "s.handlePlanApprove",
     "file": "internal/comm/http/server.go",
-    "line": 2078
+    "line": 2080
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/plans/{id}/confirm",
     "handler": "s.handlePlanConfirm",
     "file": "internal/comm/http/server.go",
-    "line": 2080
+    "line": 2082
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/plans/{id}/reject",
     "handler": "s.handlePlanReject",
     "file": "internal/comm/http/server.go",
-    "line": 2079
+    "line": 2081
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/plans/{id}/revise",
     "handler": "s.handlePlanRevise",
     "file": "internal/comm/http/server.go",
-    "line": 2081
+    "line": 2083
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/projects",
     "handler": "s.handleProjectRegister",
     "file": "internal/comm/http/server.go",
-    "line": 2052
+    "line": 2054
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/projects/detect",
     "handler": "s.handleProjectDetect",
     "file": "internal/comm/http/server.go",
-    "line": 2064
+    "line": 2066
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/projects/mkdir",
     "handler": "s.handleProjectMkdir",
     "file": "internal/comm/http/server.go",
-    "line": 2060
+    "line": 2062
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/projects/{id}/checkout",
     "handler": "s.handleProjectCheckout",
     "file": "internal/comm/http/server.go",
-    "line": 2057
+    "line": 2059
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/projects/{id}/rebind",
     "handler": "s.handleProjectRebind",
     "file": "internal/comm/http/server.go",
-    "line": 2059
+    "line": 2061
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/projects/{id}/rename",
     "handler": "s.handleProjectRename",
     "file": "internal/comm/http/server.go",
-    "line": 2058
+    "line": 2060
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/projects/{id}/sync",
     "handler": "s.handleProjectSync",
     "file": "internal/comm/http/server.go",
-    "line": 2054
+    "line": 2056
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/prompts/validate",
     "handler": "s.handlePromptsValidate",
     "file": "internal/comm/http/server.go",
-    "line": 2160
+    "line": 2165
   },
   {
     "method": "ANY",
@@ -1810,217 +1831,217 @@
     "path": "POST /api/v1/queue/followup",
     "handler": "s.handleQueueFollowUpRoute",
     "file": "internal/comm/http/server.go",
-    "line": 1854
+    "line": 1856
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/queue/jobs",
     "handler": "s.handleQueueEnqueue",
     "file": "internal/comm/http/server.go",
-    "line": 1844
+    "line": 1846
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/queue/jobs/{id}/claim",
     "handler": "s.handleQueueClaim",
     "file": "internal/comm/http/server.go",
-    "line": 1847
+    "line": 1849
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/queue/jobs/{id}/complete",
     "handler": "s.handleQueueComplete",
     "file": "internal/comm/http/server.go",
-    "line": 1848
+    "line": 1850
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/queue/jobs/{id}/fail",
     "handler": "s.handleQueueFail",
     "file": "internal/comm/http/server.go",
-    "line": 1849
+    "line": 1851
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/queue/jobs/{id}/retry",
     "handler": "s.handleQueueRetry",
     "file": "internal/comm/http/server.go",
-    "line": 1850
+    "line": 1852
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/queue/steer",
     "handler": "s.handleQueueSteerRoute",
     "file": "internal/comm/http/server.go",
-    "line": 1853
+    "line": 1855
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/reasoning/budgets",
     "handler": "s.handleReasoningSetBudgets",
     "file": "internal/comm/http/server.go",
-    "line": 2020
+    "line": 2022
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/reflection/proposals/{id}/apply",
     "handler": "s.handleReflectionApply",
     "file": "internal/comm/http/server.go",
-    "line": 2151
+    "line": 2156
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/reflection/proposals/{id}/skip",
     "handler": "s.handleReflectionSkip",
     "file": "internal/comm/http/server.go",
-    "line": 2152
+    "line": 2157
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/reflection/remember",
     "handler": "s.handleReflectionRemember",
     "file": "internal/comm/http/server.go",
-    "line": 2153
+    "line": 2158
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/runtime/restart/{provider}",
     "handler": "s.handleRuntimeRestart",
     "file": "internal/comm/http/server.go",
-    "line": 1813
+    "line": 1815
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/runtime/start/{provider}",
     "handler": "s.handleRuntimeStart",
     "file": "internal/comm/http/server.go",
-    "line": 1811
+    "line": 1813
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/runtime/stop/{provider}",
     "handler": "s.handleRuntimeStop",
     "file": "internal/comm/http/server.go",
-    "line": 1812
+    "line": 1814
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/scheduler/jobs",
     "handler": "s.handleSchedulerAddJob",
     "file": "internal/comm/http/server.go",
-    "line": 1991
+    "line": 1993
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/scheduler/jobs/{id}/enable",
     "handler": "s.handleSchedulerEnableJob",
     "file": "internal/comm/http/server.go",
-    "line": 1993
+    "line": 1995
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/scheduler/jobs/{id}/pause",
     "handler": "s.handleSchedulerPauseJob",
     "file": "internal/comm/http/server.go",
-    "line": 1994
+    "line": 1996
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/scheduler/jobs/{id}/resume",
     "handler": "s.handleSchedulerResumeJob",
     "file": "internal/comm/http/server.go",
-    "line": 1995
+    "line": 1997
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/scheduler/jobs/{id}/run",
     "handler": "s.handleSchedulerRunJob",
     "file": "internal/comm/http/server.go",
-    "line": 1997
+    "line": 1999
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/search",
     "handler": "s.handleSearch",
     "file": "internal/comm/http/server.go",
-    "line": 2067
+    "line": 2069
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/search/semantic",
     "handler": "s.handleSearchSemantic",
     "file": "internal/comm/http/server.go",
-    "line": 2068
+    "line": 2070
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/security/check",
     "handler": "s.handleSecurityCheck",
     "file": "internal/comm/http/server.go",
-    "line": 1987
+    "line": 1989
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/selfimprove/analyze",
     "handler": "s.handleSelfImproveAnalyze",
     "file": "internal/comm/http/server.go",
-    "line": 1974
+    "line": 1976
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/selfimprove/apply",
     "handler": "s.handleSelfImproveApply",
     "file": "internal/comm/http/server.go",
-    "line": 1977
+    "line": 1979
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/selfimprove/generate",
     "handler": "s.handleSelfImproveGenerate",
     "file": "internal/comm/http/server.go",
-    "line": 1975
+    "line": 1977
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/selfimprove/reject",
     "handler": "s.handleSelfImproveReject",
     "file": "internal/comm/http/server.go",
-    "line": 1978
+    "line": 1980
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/selfimprove/trigger",
     "handler": "s.handleSelfImproveTrigger",
     "file": "internal/comm/http/server.go",
-    "line": 1973
+    "line": 1975
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/selfimprove/validate",
     "handler": "s.handleSelfImproveValidate",
     "file": "internal/comm/http/server.go",
-    "line": 1976
+    "line": 1978
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/session-collections",
     "handler": "s.handleSessionCollectionCreate",
     "file": "internal/comm/http/server.go",
-    "line": 1929
+    "line": 1931
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/session-collections/{id}/members",
     "handler": "s.handleSessionCollectionAddMember",
     "file": "internal/comm/http/server.go",
-    "line": 1933
+    "line": 1935
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/sessions",
     "handler": "s.handleSessionCreate",
     "file": "internal/comm/http/server.go",
-    "line": 1896
+    "line": 1898
   },
   {
     "method": "ANY",
@@ -2034,49 +2055,49 @@
     "path": "POST /api/v1/sessions/{id}/acknowledge",
     "handler": "s.handleSessionAcknowledge",
     "file": "internal/comm/http/server.go",
-    "line": 1916
+    "line": 1918
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/sessions/{id}/attach",
     "handler": "s.handleSessionAttach",
     "file": "internal/comm/http/server.go",
-    "line": 1904
+    "line": 1906
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/sessions/{id}/branch",
     "handler": "s.handleSessionBranch",
     "file": "internal/comm/http/server.go",
-    "line": 1907
+    "line": 1909
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/sessions/{id}/compact",
     "handler": "s.handleSessionCompact",
     "file": "internal/comm/http/server.go",
-    "line": 1914
+    "line": 1916
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/sessions/{id}/detach",
     "handler": "s.handleSessionDetach",
     "file": "internal/comm/http/server.go",
-    "line": 1905
+    "line": 1907
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/sessions/{id}/fork",
     "handler": "s.handleSessionFork",
     "file": "internal/comm/http/server.go",
-    "line": 1909
+    "line": 1911
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/sessions/{id}/resume",
     "handler": "s.handleSessionResume",
     "file": "internal/comm/http/server.go",
-    "line": 1906
+    "line": 1908
   },
   {
     "method": "ANY",
@@ -2118,7 +2139,7 @@
     "path": "POST /api/v1/skills/evolve",
     "handler": "s.handleSkillsEvolve",
     "file": "internal/comm/http/server.go",
-    "line": 1962
+    "line": 1964
   },
   {
     "method": "ANY",
@@ -2132,21 +2153,21 @@
     "path": "POST /api/v1/skills/{slug}/archive",
     "handler": "s.handleSkillsArchive",
     "file": "internal/comm/http/server.go",
-    "line": 1960
+    "line": 1962
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/skills/{slug}/execute",
     "handler": "s.handleSkillsExecute",
     "file": "internal/comm/http/server.go",
-    "line": 1954
+    "line": 1956
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/skills/{slug}/restore",
     "handler": "s.handleSkillsRestore",
     "file": "internal/comm/http/server.go",
-    "line": 1961
+    "line": 1963
   },
   {
     "method": "ANY",
@@ -2160,84 +2181,84 @@
     "path": "POST /api/v1/tasks",
     "handler": "s.handleTaskCreate",
     "file": "internal/comm/http/server.go",
-    "line": 1858
+    "line": 1860
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/tasks/{id}/approve",
     "handler": "s.handleTaskApprove",
     "file": "internal/comm/http/server.go",
-    "line": 1866
+    "line": 1868
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/tasks/{id}/cancel",
     "handler": "s.handleTaskCancel",
     "file": "internal/comm/http/server.go",
-    "line": 1863
+    "line": 1865
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/tasks/{id}/link-session",
     "handler": "s.handleTaskLinkSession",
     "file": "internal/comm/http/server.go",
-    "line": 1875
+    "line": 1877
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/tasks/{id}/reject",
     "handler": "s.handleTaskReject",
     "file": "internal/comm/http/server.go",
-    "line": 1867
+    "line": 1869
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/tasks/{id}/seal",
     "handler": "s.handleTaskSeal",
     "file": "internal/comm/http/server.go",
-    "line": 1872
+    "line": 1874
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/tasks/{id}/unlink-session",
     "handler": "s.handleTaskUnlinkSession",
     "file": "internal/comm/http/server.go",
-    "line": 1876
+    "line": 1878
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/templates/{name}/invoke",
     "handler": "s.handleTemplatesInvoke",
     "file": "internal/comm/http/server.go",
-    "line": 1968
+    "line": 1970
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/terminal/clear",
     "handler": "s.handleTerminalClear",
     "file": "internal/comm/http/server.go",
-    "line": 2014
+    "line": 2016
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/terminal/exec",
     "handler": "s.handleTerminalExec",
     "file": "internal/comm/http/server.go",
-    "line": 2012
+    "line": 2014
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/themes",
     "handler": "s.handleThemesPost",
     "file": "internal/comm/http/server.go",
-    "line": 1777
+    "line": 1779
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/uploads",
     "handler": "s.handleUploadCreate",
     "file": "internal/comm/http/server.go",
-    "line": 1826
+    "line": 1828
   },
   {
     "method": "ANY",
@@ -2251,14 +2272,14 @@
     "path": "POST /api/v1/workers",
     "handler": "s.handleWorkerAdd",
     "file": "internal/comm/http/server.go",
-    "line": 1947
+    "line": 1949
   },
   {
     "method": "ANY",
     "path": "POST /api/v1/workers/scale",
     "handler": "s.handleWorkerScale",
     "file": "internal/comm/http/server.go",
-    "line": 1949
+    "line": 1951
   },
   {
     "method": "ANY",
@@ -2279,14 +2300,21 @@
     "path": "PUT /api/v1/calendar/events/{id}",
     "handler": "s.handleCalendarUpdate",
     "file": "internal/comm/http/server.go",
-    "line": 2004
+    "line": 2006
+  },
+  {
+    "method": "ANY",
+    "path": "PUT /api/v1/config/models/structured",
+    "handler": "s.handlePutModelsStructured",
+    "file": "internal/comm/http/server.go",
+    "line": 1766
   },
   {
     "method": "ANY",
     "path": "PUT /api/v1/config/orchestrator",
     "handler": "s.handlePutOrchestratorConfig",
     "file": "internal/comm/http/server.go",
-    "line": 1769
+    "line": 1771
   },
   {
     "method": "ANY",
@@ -2304,24 +2332,31 @@
   },
   {
     "method": "ANY",
+    "path": "PUT /api/v1/mcp/servers/{name}",
+    "handler": "s.handleMCPServerUpdate",
+    "file": "internal/comm/http/server.go",
+    "line": 2127
+  },
+  {
+    "method": "ANY",
     "path": "PUT /api/v1/mcp/servers/{name}/enabled",
     "handler": "s.handleMCPServerSetEnabled",
     "file": "internal/comm/http/server.go",
-    "line": 2124
+    "line": 2129
   },
   {
     "method": "ANY",
     "path": "PUT /api/v1/prompts/{path}",
     "handler": "s.handlePromptsPut",
     "file": "internal/comm/http/server.go",
-    "line": 2158
+    "line": 2163
   },
   {
     "method": "ANY",
     "path": "PUT /api/v1/sessions/designated/{id}",
     "handler": "s.handleSessionDesignatedAcknowledge",
     "file": "internal/comm/http/server.go",
-    "line": 1900
+    "line": 1902
   },
   {
     "method": "ANY",
@@ -2335,6 +2370,6 @@
     "path": "PUT /api/v1/tasks/{id}",
     "handler": "s.handleTaskUpdate",
     "file": "internal/comm/http/server.go",
-    "line": 1861
+    "line": 1863
   }
 ]

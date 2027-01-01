@@ -2724,6 +2724,85 @@ class SdkApiClient {
     return _put('/api/v1/config/orchestrator', body: oc);
   }
 
+  // ===== Models configuration (structured) =====
+
+  /// GET /api/v1/config/models/structured — the model slots, model aliases
+  /// and provider overview read from the bundled + user models.json5 files.
+  /// Provider API keys are never returned (only `has_api_key`).
+  Future<Map<String, dynamic>> getModelsStructured() async {
+    return _get('/api/v1/config/models/structured');
+  }
+
+  /// PUT /api/v1/config/models/structured — apply slot changes and per-alias
+  /// upserts/deletes to the user models.json5. An alias entry of `null`
+  /// removes that alias; omitted aliases stay unchanged. Returns the updated
+  /// structured view.
+  Future<Map<String, dynamic>> saveModelsStructured({
+    Map<String, dynamic>? slots,
+    Map<String, dynamic>? aliases,
+  }) async {
+    return _put(
+      '/api/v1/config/models/structured',
+      body: <String, dynamic>{
+        if (slots != null) 'slots': slots,
+        if (aliases != null) 'aliases': aliases,
+      },
+    );
+  }
+
+  // ===== MCP servers =====
+
+  /// GET /api/v1/mcp/servers — every configured MCP client server with its
+  /// runtime state. The daemon masks secret values ("***") in env, headers,
+  /// URL userinfo and credential command flags.
+  Future<List<Map<String, dynamic>>> listMcpServers() async {
+    final raw = await _get('/api/v1/mcp/servers');
+    final servers = raw['servers'];
+    if (servers is! List) return const <Map<String, dynamic>>[];
+    return servers
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList(growable: false);
+  }
+
+  /// PUT /api/v1/mcp/servers/{name}/enabled — toggle one server's enabled
+  /// flag. Returns the updated ServerStatusEntry (masked).
+  Future<Map<String, dynamic>> setMcpServerEnabled(
+    String name,
+    bool enabled,
+  ) async {
+    return _put(
+      '/api/v1/mcp/servers/${Uri.encodeComponent(name)}/enabled',
+      body: {'enabled': enabled},
+    );
+  }
+
+  /// POST /api/v1/mcp/servers — create a new MCP server entry. Returns the
+  /// created ServerStatusEntry (masked).
+  Future<Map<String, dynamic>> createMcpServer(
+    Map<String, dynamic> config,
+  ) async {
+    return _post('/api/v1/mcp/servers', body: {'config': config});
+  }
+
+  /// PUT /api/v1/mcp/servers/{name} — replace an existing server entry. Any
+  /// secret-bearing value that still carries the daemon's mask sentinel
+  /// ("***") keeps its stored on-disk value. Returns the updated entry.
+  Future<Map<String, dynamic>> updateMcpServer(
+    String name,
+    Map<String, dynamic> config,
+  ) async {
+    return _put(
+      '/api/v1/mcp/servers/${Uri.encodeComponent(name)}',
+      body: {'config': config},
+    );
+  }
+
+  /// DELETE /api/v1/mcp/servers/{name} — remove a server entry.
+  Future<void> deleteMcpServer(String name) async {
+    await _delete('/api/v1/mcp/servers/${Uri.encodeComponent(name)}');
+  }
+
   // ===== Themes =====
 
   /// GET /api/v1/themes — user palette variants saved on the daemon.

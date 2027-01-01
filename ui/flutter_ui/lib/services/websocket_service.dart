@@ -107,6 +107,18 @@ class WebSocketService {
 
   bool _disposed = false;
   int _retryCount = 0;
+
+  /// Wall-clock start of the most recent connection attempt.
+  DateTime? _lastAttemptAt;
+
+  /// Wall-clock time of the next scheduled retry while the reconnect loop is
+  /// waiting out its backoff delay; null while an attempt is running, while
+  /// connected, or while explicitly disconnected.
+  DateTime? _nextRetryAt;
+
+  /// Completer a [retryNow] call completes to cut the current backoff wait
+  /// short.
+  Completer<void>? _backoffWake;
   Timer? _pongTimeoutTimer;
   final _random = Random();
 
@@ -270,6 +282,16 @@ class WebSocketService {
   /// Short form of [lastConnectError] suitable for a status line.
   String? get lastConnectErrorTag => _lastConnectErrorTag;
 
+  /// Consecutive failed connection attempts since the last success.
+  int get connectAttempts => _retryCount;
+
+  /// When the most recent connection attempt started (null before the first).
+  DateTime? get lastAttemptAt => _lastAttemptAt;
+
+  /// When the reconnect loop wakes for its next attempt; null while an
+  /// attempt is running, while connected, or while explicitly disconnected.
+  DateTime? get nextRetryAt => _nextRetryAt;
+
   /// Connect to WebSocket.
   ///
   /// Uses a manual reconnect loop with exponential backoff (1 s base,
@@ -305,13 +327,15 @@ class WebSocketService {
     try {
       while (!_disposed && !_wasExplicitlyDisconnected) {
         try {
+          _lastAttemptAt = DateTime.now();
+          _nextRetryAt = null;
           await _openConnection(wsPath);
           // Connection succeeded and the WebSocket stream ended (onDone).
           // _isConnecting was set to false in _openConnection on success.
           if (_disposed || _wasExplicitlyDisconnected) return;
           _errorSubject.addSafe('Connection closed, reconnecting...');
           final delay = _nextReconnectDelay();
-          await Future<void>.delayed(delay);
+          await _waitBackoff(delay);
         } catch (e) {
           if (_disposed || _wasExplicitlyDisconnected) return;
 
@@ -355,7 +379,7 @@ class WebSocketService {
           }
 
           final delay = _nextReconnectDelay();
-          await Future<void>.delayed(delay);
+          await _waitBackoff(delay);
         }
       }
     } finally {
@@ -427,6 +451,48 @@ class WebSocketService {
     final jitter = Duration(milliseconds: _random.nextInt(1000));
     _retryCount++;
     return capped + jitter;
+  }
+
+  /// Force an immediate connection attempt: resets the exponential backoff
+  /// and wakes a sleeping retry wait. No-op while connected or disposed.
+  ///
+  /// Safe to call while an attempt is already in flight: the in-flight
+  /// attempt is not cancelled, and the next retry (if any) starts at 1 s.
+  void retryNow() {
+    if (_disposed || isConnected) return;
+    _retryCount = 0;
+    _wasExplicitlyDisconnected = false;
+    _wakeBackoff();
+    if (!_isConnecting) {
+      connect();
+    }
+  }
+
+  /// Wait out the reconnect backoff delay, but return early when [retryNow],
+  /// [pause] or [disconnect] wakes the wait.
+  Future<void> _waitBackoff(Duration delay) async {
+    if (_isDisposed || _wasExplicitlyDisconnected) return;
+    _nextRetryAt = DateTime.now().add(delay);
+    final wake = Completer<void>();
+    _backoffWake = wake;
+    final timer = Timer(delay, () {
+      if (!wake.isCompleted) wake.complete();
+    });
+    try {
+      await wake.future;
+    } finally {
+      timer.cancel();
+      if (identical(_backoffWake, wake)) _backoffWake = null;
+      _nextRetryAt = null;
+    }
+  }
+
+  /// Complete the current backoff wait (if any) so the retry loop re-checks
+  /// its exit conditions immediately.
+  void _wakeBackoff() {
+    final wake = _backoffWake;
+    _backoffWake = null;
+    if (wake != null && !wake.isCompleted) wake.complete();
   }
 
   /// Open a single WebSocket connection (no retry logic).
@@ -518,6 +584,7 @@ class WebSocketService {
             false; // Stop showing "connecting..." once we're connected
         _lastConnectError = null;
         _lastConnectErrorTag = null;
+        _nextRetryAt = null;
         _connectedAt = DateTime.now();
         _connectionSubject.add(true);
         _startPingTimer();
@@ -633,6 +700,8 @@ class WebSocketService {
   /// rxdart subjects open so [connect] can re-establish the channel.
   void pause() {
     _wasExplicitlyDisconnected = true;
+    _nextRetryAt = null;
+    _wakeBackoff();
     _cleanupChannel();
     _retryCount = 0;
     _connectionSubject.add(false);
@@ -643,6 +712,8 @@ class WebSocketService {
     if (_disposed) return;
     _disposed = true;
     _wasExplicitlyDisconnected = true;
+    _nextRetryAt = null;
+    _wakeBackoff();
     _cleanupChannel();
     _pendingFrames.clear();
     _channelSessionRefs.clear();

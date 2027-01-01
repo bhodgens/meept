@@ -385,16 +385,33 @@ void main() {
       });
       expect(find.byKey(kContextDrawerKey), findsOneWidget);
 
-      // Connection chip opens the details dialog.
+      // Connection chip opens the connection status window.
       await runReal(tester, () async {
         await tester.tap(find.byTooltip('connection details'));
         await tester.pump();
       });
-      expect(find.text('connection details'), findsOneWidget);
+      // 2026-12-31 contract delta: the chip now opens the state-aware
+      // connection status window (title `connection` + one of the
+      // disconnected / connecting / connected views) instead of the old
+      // read-only `connection details` dialog.
+      expect(
+        find.byKey(const ValueKey('connection-status-dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('connection'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('connection-close-button')),
+        findsOneWidget,
+      );
       await runReal(tester, () async {
-        await tester.tap(find.text('close'));
+        await tester.tap(find.byKey(const ValueKey('connection-close-button')));
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
       });
+      expect(
+        find.byKey(const ValueKey('connection-status-dialog')),
+        findsNothing,
+      );
     });
 
     testWidgets('footer shows per-section hint, verbosity chip, changes chip '

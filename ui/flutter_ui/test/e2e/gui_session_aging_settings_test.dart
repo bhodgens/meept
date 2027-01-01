@@ -71,6 +71,12 @@ void main() {
   }
 
   Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
+    // 2026-12-31 contract delta: the aging card grew from 7 to 11 rows (the
+    // aging enabled / archive dir / search archives / auto thaw keys), so
+    // lower controls (the prune switch and the save button) can sit below the
+    // hub's fold; scroll them into view before tapping.
+    await tester.ensureVisible(finder);
+    await tester.pump();
     await tester.runAsync(() async {
       await tester.tap(finder);
       await tester.pump();

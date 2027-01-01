@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -334,5 +335,450 @@ func TestMCPHandler_HandleList_MasksSecrets(t *testing.T) {
 	}
 	if len(liveStdio.Command) != 5 || liveStdio.Command[4] != "credFlagValue" {
 		t.Errorf("manager argv was masked in place: %v", liveStdio.Command)
+	}
+}
+
+// findMCPServer returns the named server from a loaded config, or nil.
+func findMCPServer(cfg *config.MCPServersConfig, name string) *mcp.ServerConfig {
+	for i := range cfg.Servers {
+		if cfg.Servers[i].Name == name {
+			return &cfg.Servers[i]
+		}
+	}
+	return nil
+}
+
+// TestMCPHandler_HandleCreate_WritesAndReloads verifies mcp.create persists
+// the new entry, reloads the manager so ServerStatus sees it, invokes the
+// tool refresher once, and returns a masked ServerStatusEntry.
+func TestMCPHandler_HandleCreate_WritesAndReloads(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns subprocess")
+	}
+	stubPath := stubMCPServerScript(t)
+	cfgPath := writeMCPConfigTmp(t, nil)
+
+	manager := mcp.NewManager(nil)
+	t.Cleanup(manager.StopAll)
+	handler := NewMCPHandler(manager, cfgPath)
+	refresher := &stubToolRefresher{}
+	handler.SetToolRefresher(refresher)
+
+	params := json.RawMessage(fmt.Sprintf(
+		`{"config":{"name":"created-srv","type":"stdio","command":[%q],"headers":{"Authorization":"Bearer create-secret-123"}}}`,
+		stubPath))
+	result, err := handler.handleCreate(context.Background(), params)
+	if err != nil {
+		t.Fatalf("handleCreate: %v", err)
+	}
+	entry, ok := result.(mcp.ServerStatusEntry)
+	if !ok {
+		t.Fatalf("expected mcp.ServerStatusEntry, got %T", result)
+	}
+	if entry.Config.Name != "created-srv" {
+		t.Errorf("entry name = %q, want created-srv", entry.Config.Name)
+	}
+	if entry.RefreshWarning != "" {
+		t.Errorf("expected empty RefreshWarning, got %q", entry.RefreshWarning)
+	}
+	if got := atomic.LoadInt32(&refresher.calls); got != 1 {
+		t.Errorf("expected 1 refresher call, got %d", got)
+	}
+
+	// Reply must be masked.
+	wire, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+	if bytes.Contains(wire, []byte("create-secret-123")) {
+		t.Errorf("mcp.create leaked secret in reply: %s", wire)
+	}
+	if !bytes.Contains(wire, []byte(mcp.SecretMask)) {
+		t.Errorf("mcp.create reply not masked: %s", wire)
+	}
+
+	// Manager must have reloaded the new entry.
+	if live, _, ok := manager.ServerStatus("created-srv"); !ok || live.Name != "created-srv" {
+		t.Fatalf("manager did not reload created-srv (ok=%v, name=%q)", ok, live.Name)
+	}
+
+	// Disk must contain the new entry.
+	disk, err := config.LoadMCPConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("load disk: %v", err)
+	}
+	srv := findMCPServer(disk, "created-srv")
+	if srv == nil {
+		t.Fatalf("created-srv missing from disk config: %+v", disk.Servers)
+	}
+	if srv.Type != "stdio" || len(srv.Command) == 0 || srv.Command[0] != stubPath {
+		t.Errorf("persisted config = %+v, want stdio command [%s]", srv, stubPath)
+	}
+}
+
+// TestMCPHandler_HandleCreate_InfersType verifies an empty type is inferred
+// as http when only a URL is present (and stdio when a command is present).
+func TestMCPHandler_HandleCreate_InfersType(t *testing.T) {
+	cfgPath := writeMCPConfigTmp(t, nil)
+	manager := mcp.NewManager(nil)
+	t.Cleanup(manager.StopAll)
+	handler := NewMCPHandler(manager, cfgPath)
+
+	params := json.RawMessage(`{"config":{"name":"http-inferred","enabled":false,"url":"https://example.com/mcp"}}`)
+	result, err := handler.handleCreate(context.Background(), params)
+	if err != nil {
+		t.Fatalf("handleCreate: %v", err)
+	}
+	entry, ok := result.(mcp.ServerStatusEntry)
+	if !ok {
+		t.Fatalf("expected mcp.ServerStatusEntry, got %T", result)
+	}
+	if entry.Config.Type != "http" {
+		t.Errorf("inferred type = %q, want http", entry.Config.Type)
+	}
+	disk, err := config.LoadMCPConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("load disk: %v", err)
+	}
+	srv := findMCPServer(disk, "http-inferred")
+	if srv == nil || srv.Type != "http" || srv.URL != "https://example.com/mcp" {
+		t.Errorf("persisted inferred entry = %+v", srv)
+	}
+}
+
+// TestMCPHandler_HandleCreate_DuplicateRejected verifies duplicate names are
+// rejected with ErrMCPAlreadyExists and do not modify the file.
+func TestMCPHandler_HandleCreate_DuplicateRejected(t *testing.T) {
+	enabled := false
+	cfgPath := writeMCPConfigTmp(t, []mcp.ServerConfig{
+		{Name: "dup-srv", Enabled: &enabled, Type: "http", URL: "https://example.com/mcp"},
+	})
+	manager := mcp.NewManager(nil)
+	t.Cleanup(manager.StopAll)
+	handler := NewMCPHandler(manager, cfgPath)
+
+	params := json.RawMessage(`{"config":{"name":"dup-srv","enabled":false,"type":"http","url":"https://other.example.com/mcp"}}`)
+	_, err := handler.handleCreate(context.Background(), params)
+	if !errors.Is(err, ErrMCPAlreadyExists) {
+		t.Fatalf("error = %v, want ErrMCPAlreadyExists", err)
+	}
+	disk, err := config.LoadMCPConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("load disk: %v", err)
+	}
+	if len(disk.Servers) != 1 || disk.Servers[0].URL != "https://example.com/mcp" {
+		t.Errorf("duplicate create mutated config: %+v", disk.Servers)
+	}
+}
+
+// TestMCPHandler_HandleUpdate_PreservesMaskedSecrets verifies a masked
+// update payload restores the stored env/header values and argv tokens from
+// disk while replacing non-masked fields, and returns a masked reply.
+func TestMCPHandler_HandleUpdate_PreservesMaskedSecrets(t *testing.T) {
+	enabled := false
+	servers := []mcp.ServerConfig{
+		{
+			Name:        "upd-srv",
+			Enabled:     &enabled,
+			Type:        "stdio",
+			Command:     []string{"/usr/bin/old-server", "--api-key", "old-argv-secret"},
+			Env:         map[string]string{"GITHUB_TOKEN": "old-env-secret", "PLAIN_ENV": "old-plain"},
+			Headers:     map[string]string{"Authorization": "Bearer old-header-secret"},
+			Description: "old desc",
+		},
+	}
+	cfgPath := writeMCPConfigTmp(t, servers)
+	manager := mcp.NewManager(nil)
+	t.Cleanup(manager.StopAll)
+	handler := NewMCPHandler(manager, cfgPath)
+	refresher := &stubToolRefresher{}
+	handler.SetToolRefresher(refresher)
+
+	params := json.RawMessage(`{
+		"name":"upd-srv",
+		"config":{
+			"name":"upd-srv",
+			"enabled":false,
+			"command":["/usr/bin/new-server","--api-key","***"],
+			"env":{"GITHUB_TOKEN":"***","PLAIN_ENV":"new-plain"},
+			"headers":{"Authorization":"***","X-New":"new-header"},
+			"description":"new desc",
+			"category":"tools"
+		}
+	}`)
+	result, err := handler.handleUpdate(context.Background(), params)
+	if err != nil {
+		t.Fatalf("handleUpdate: %v", err)
+	}
+	entry, ok := result.(mcp.ServerStatusEntry)
+	if !ok {
+		t.Fatalf("expected mcp.ServerStatusEntry, got %T", result)
+	}
+	if entry.Config.Type != "stdio" {
+		t.Errorf("type = %q, want existing stdio preserved", entry.Config.Type)
+	}
+	if entry.Config.Description != "new desc" || entry.Config.Category != "tools" {
+		t.Errorf("non-masked fields not updated: %+v", entry.Config)
+	}
+	if got := atomic.LoadInt32(&refresher.calls); got != 1 {
+		t.Errorf("expected 1 refresher call, got %d", got)
+	}
+
+	wire, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+	for _, secret := range []string{"old-env-secret", "old-header-secret", "old-argv-secret"} {
+		if bytes.Contains(wire, []byte(secret)) {
+			t.Errorf("mcp.update reply leaked %q: %s", secret, wire)
+		}
+	}
+	if !bytes.Contains(wire, []byte(mcp.SecretMask)) {
+		t.Errorf("mcp.update reply not masked: %s", wire)
+	}
+
+	disk, err := config.LoadMCPConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("load disk: %v", err)
+	}
+	srv := findMCPServer(disk, "upd-srv")
+	if srv == nil {
+		t.Fatal("upd-srv missing from disk config")
+	}
+	if srv.Type != "stdio" {
+		t.Errorf("disk type = %q, want stdio", srv.Type)
+	}
+	if len(srv.Command) != 3 || srv.Command[0] != "/usr/bin/new-server" || srv.Command[1] != "--api-key" || srv.Command[2] != "old-argv-secret" {
+		t.Errorf("disk command = %v, want new argv head + restored masked token", srv.Command)
+	}
+	if srv.Env["GITHUB_TOKEN"] != "old-env-secret" || srv.Env["PLAIN_ENV"] != "new-plain" {
+		t.Errorf("disk env = %v, want masked value restored and plain value replaced", srv.Env)
+	}
+	if srv.Headers["Authorization"] != "Bearer old-header-secret" || srv.Headers["X-New"] != "new-header" {
+		t.Errorf("disk headers = %v, want masked value restored and new header kept", srv.Headers)
+	}
+	if srv.Description != "new desc" || srv.Category != "tools" {
+		t.Errorf("disk description/category = %q/%q, want new desc/tools", srv.Description, srv.Category)
+	}
+
+	// Manager loaded the restored secret into runtime state.
+	live, _, ok := manager.ServerStatus("upd-srv")
+	if !ok || live.Env["GITHUB_TOKEN"] != "old-env-secret" {
+		t.Errorf("manager runtime env = %v (ok=%v), want restored secret", live.Env, ok)
+	}
+}
+
+// TestMCPHandler_HandleUpdate_RejectsBadPayloads verifies update sentinel
+// mapping: unmatched masked argv token, mismatched config.name, and unknown
+// target name.
+func TestMCPHandler_HandleUpdate_RejectsBadPayloads(t *testing.T) {
+	enabled := false
+	servers := []mcp.ServerConfig{
+		{
+			Name:    "upd-srv",
+			Enabled: &enabled,
+			Type:    "stdio",
+			Command: []string{"/usr/bin/server", "--api-key", "stored-secret"},
+		},
+	}
+	cfgPath := writeMCPConfigTmp(t, servers)
+	manager := mcp.NewManager(nil)
+	t.Cleanup(manager.StopAll)
+	handler := NewMCPHandler(manager, cfgPath)
+
+	cases := []struct {
+		name   string
+		params string
+		want   error
+	}{
+		{
+			name:   "unmatched masked argv token",
+			params: `{"name":"upd-srv","config":{"enabled":false,"command":["/usr/bin/server","--api-key","***","***"]}}`,
+			want:   ErrMCPInvalidConfig,
+		},
+		{
+			name:   "config name mismatch",
+			params: `{"name":"upd-srv","config":{"name":"other","enabled":false,"command":["/usr/bin/server"]}}`,
+			want:   ErrMCPInvalidConfig,
+		},
+		{
+			name:   "unsupported type",
+			params: `{"name":"upd-srv","config":{"type":"websocket","enabled":false,"url":"https://example.com/mcp"}}`,
+			want:   ErrMCPInvalidConfig,
+		},
+		{
+			name:   "unknown server",
+			params: `{"name":"missing-srv","config":{"enabled":false,"command":["/usr/bin/server"]}}`,
+			want:   ErrMCPNotFound,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := handler.handleUpdate(context.Background(), json.RawMessage(tc.params))
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+
+	// None of the rejected updates may have mutated the file.
+	disk, err := config.LoadMCPConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("load disk: %v", err)
+	}
+	srv := findMCPServer(disk, "upd-srv")
+	if srv == nil || len(srv.Command) != 3 || srv.Command[2] != "stored-secret" {
+		t.Errorf("rejected updates mutated disk: %+v", srv)
+	}
+}
+
+// TestMCPHandler_HandleDelete_RemovesEntry verifies delete removes the entry
+// from disk and manager, invokes the refresher, returns {"deleted": name},
+// and maps a second delete to ErrMCPNotFound.
+func TestMCPHandler_HandleDelete_RemovesEntry(t *testing.T) {
+	enabled := false
+	servers := []mcp.ServerConfig{
+		{Name: "keep-srv", Enabled: &enabled, Type: "http", URL: "https://keep.example.com/mcp"},
+		{Name: "del-srv", Enabled: &enabled, Type: "http", URL: "https://del.example.com/mcp"},
+	}
+	cfgPath := writeMCPConfigTmp(t, servers)
+	manager := mcp.NewManager(nil)
+	t.Cleanup(manager.StopAll)
+	manager.SetConfigs(servers)
+	handler := NewMCPHandler(manager, cfgPath)
+	refresher := &stubToolRefresher{}
+	handler.SetToolRefresher(refresher)
+
+	result, err := handler.handleDelete(context.Background(), json.RawMessage(`{"name":"del-srv"}`))
+	if err != nil {
+		t.Fatalf("handleDelete: %v", err)
+	}
+	deleted, ok := result.(map[string]string)
+	if !ok || deleted["deleted"] != "del-srv" {
+		t.Fatalf("result = %#v (%T), want {\"deleted\":\"del-srv\"}", result, result)
+	}
+	if got := atomic.LoadInt32(&refresher.calls); got != 1 {
+		t.Errorf("expected 1 refresher call, got %d", got)
+	}
+
+	disk, err := config.LoadMCPConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("load disk: %v", err)
+	}
+	if len(disk.Servers) != 1 || disk.Servers[0].Name != "keep-srv" {
+		t.Errorf("disk servers = %+v, want only keep-srv", disk.Servers)
+	}
+	if _, _, ok := manager.ServerStatus("del-srv"); ok {
+		t.Error("deleted server still present in manager")
+	}
+	if _, _, ok := manager.ServerStatus("keep-srv"); !ok {
+		t.Error("keep-srv vanished from manager after delete")
+	}
+
+	_, err = handler.handleDelete(context.Background(), json.RawMessage(`{"name":"del-srv"}`))
+	if !errors.Is(err, ErrMCPNotFound) {
+		t.Fatalf("second delete error = %v, want ErrMCPNotFound", err)
+	}
+}
+
+// TestMCPHandler_CreateUpdate_PreservesPlaceholders pins the
+// placeholder-preserving save lane for the CRUD handlers: an existing
+// ${VAR} env token must survive create and masked update as the literal
+// token, never the expanded secret value.
+func TestMCPHandler_CreateUpdate_PreservesPlaceholders(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "expanded-secret-value")
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "mcp_servers.json5")
+	raw := `{
+  "servers": [
+    {
+      "name": "ph-srv",
+      "enabled": false,
+      "type": "http",
+      "url": "https://example.com/mcp",
+      "env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}
+    }
+  ]
+}`
+	if err := os.WriteFile(cfgPath, []byte(raw), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	manager := mcp.NewManager(nil)
+	t.Cleanup(manager.StopAll)
+	handler := NewMCPHandler(manager, cfgPath)
+
+	// Create an unrelated disabled server; the placeholder must survive.
+	createParams := json.RawMessage(`{"config":{"name":"second-srv","enabled":false,"type":"http","url":"https://second.example.com/mcp"}}`)
+	if _, err := handler.handleCreate(context.Background(), createParams); err != nil {
+		t.Fatalf("handleCreate: %v", err)
+	}
+	afterCreate, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	if !bytes.Contains(afterCreate, []byte("${GITHUB_TOKEN}")) {
+		t.Errorf("placeholder lost after create: %s", afterCreate)
+	}
+	if bytes.Contains(afterCreate, []byte("expanded-secret-value")) {
+		t.Errorf("create persisted expanded secret: %s", afterCreate)
+	}
+
+	// Masked update of the placeholder entry must also keep the placeholder.
+	updateParams := json.RawMessage(`{"name":"ph-srv","config":{"enabled":false,"type":"http","url":"https://example.com/mcp","env":{"GITHUB_TOKEN":"***"},"description":"updated"}}`)
+	if _, err := handler.handleUpdate(context.Background(), updateParams); err != nil {
+		t.Fatalf("handleUpdate: %v", err)
+	}
+	afterUpdate, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	if !bytes.Contains(afterUpdate, []byte("${GITHUB_TOKEN}")) {
+		t.Errorf("placeholder lost after masked update: %s", afterUpdate)
+	}
+	if bytes.Contains(afterUpdate, []byte("expanded-secret-value")) {
+		t.Errorf("update persisted expanded secret: %s", afterUpdate)
+	}
+	if !bytes.Contains(afterUpdate, []byte(`"description": "updated"`)) && !bytes.Contains(afterUpdate, []byte(`"description":"updated"`)) {
+		t.Errorf("update did not persist description: %s", afterUpdate)
+	}
+}
+
+// TestMCPHandler_HandleCreate_RejectsInvalidConfig pins the validation rules
+// for create (name shape, type inference/validation, command/url presence).
+func TestMCPHandler_HandleCreate_RejectsInvalidConfig(t *testing.T) {
+	cases := []struct {
+		name   string
+		config string
+	}{
+		{"empty name", `{"type":"http","url":"https://example.com/mcp"}`},
+		{"whitespace name", `{"name":"bad name","type":"http","url":"https://example.com/mcp"}`},
+		{"tab in name", `{"name":"bad	name","type":"http","url":"https://example.com/mcp"}`},
+		{"slash in name", `{"name":"bad/name","type":"http","url":"https://example.com/mcp"}`},
+		{"explicit bad type", `{"name":"bad-type","type":"websocket","url":"https://example.com/mcp"}`},
+		{"stdio without command", `{"name":"no-cmd","type":"stdio"}`},
+		{"http without url", `{"name":"no-url","type":"http"}`},
+		{"no command or url", `{"name":"empty-srv"}`},
+		{"blank command head", `{"name":"blank-cmd","type":"stdio","command":["   "]}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfgPath := writeMCPConfigTmp(t, nil)
+			manager := mcp.NewManager(nil)
+			t.Cleanup(manager.StopAll)
+			handler := NewMCPHandler(manager, cfgPath)
+
+			params := json.RawMessage(`{"config":` + tc.config + `}`)
+			_, err := handler.handleCreate(context.Background(), params)
+			if !errors.Is(err, ErrMCPInvalidConfig) {
+				t.Fatalf("error = %v, want ErrMCPInvalidConfig", err)
+			}
+			disk, err := config.LoadMCPConfig(cfgPath)
+			if err != nil {
+				t.Fatalf("load disk: %v", err)
+			}
+			if len(disk.Servers) != 0 {
+				t.Errorf("invalid create wrote servers to disk: %+v", disk.Servers)
+			}
+		})
 	}
 }

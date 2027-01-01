@@ -23,8 +23,9 @@ import 'settings_surface_state.dart';
 /// raw editor stays the comment-preserving path.
 ///
 /// Absent `session.aging` values fall back to the daemon defaults (C2):
-/// keep hot 90 days, never archive hot on, roll together on, prune off,
-/// archived grace 45 days, cold grace 365 days, check interval 24 hours.
+/// aging off, keep hot 90 days, never archive hot on, roll together on,
+/// prune off, archived grace 45 days, cold grace 365 days, check interval
+/// 24 hours, archive directory empty, search archives off, auto thaw on.
 class SessionAgingCard extends ConsumerStatefulWidget {
   const SessionAgingCard({super.key});
 
@@ -42,7 +43,11 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
   final TextEditingController _graceDays = TextEditingController();
   final TextEditingController _coldGraceDays = TextEditingController();
   final TextEditingController _intervalHours = TextEditingController();
+  final TextEditingController _archiveDir = TextEditingController();
 
+  bool _enabled = false;
+  bool _searchArchives = false;
+  bool _autoThaw = true;
   bool _neverArchiveHot = true;
   bool _rollTogether = true;
   bool _pruneInsteadOfArchive = false;
@@ -76,6 +81,7 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
     _graceDays.dispose();
     _coldGraceDays.dispose();
     _intervalHours.dispose();
+    _archiveDir.dispose();
     super.dispose();
   }
 
@@ -115,7 +121,9 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
 
   void _applyDocument(Map<String, dynamic> doc) {
     final aging = _agingBlock(doc);
-    // C2 defaults; nil never_archive_hot / roll_together read as true.
+    // C2 defaults; nil never_archive_hot / roll_together read as true;
+    // aging enabled off, archive_dir empty, search_archives off, auto_thaw on.
+    final enabled = _boolOf(aging['enabled'], false);
     final keepHot = _intOf(aging['keep_hot_days'], 90);
     final neverArchive = _boolOf(aging['never_archive_hot'], true);
     final rollTogether = _boolOf(aging['roll_together'], true);
@@ -123,7 +131,15 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
     final grace = _intOf(aging['grace_days'], 45);
     final coldGrace = _intOf(aging['cold_grace_days'], 365);
     final interval = _intOf(aging['interval_hours'], 24);
+    final archiveDir = aging['archive_dir'] is String
+        ? aging['archive_dir'] as String
+        : '';
+    final searchArchives = _boolOf(aging['search_archives'], false);
+    final autoThaw = _boolOf(aging['auto_thaw'], true);
     _root = doc;
+    _enabled = enabled;
+    _searchArchives = searchArchives;
+    _autoThaw = autoThaw;
     _neverArchiveHot = neverArchive;
     _rollTogether = rollTogether;
     _pruneInsteadOfArchive = prune;
@@ -131,7 +147,9 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
     _graceDays.text = '$grace';
     _coldGraceDays.text = '$coldGrace';
     _intervalHours.text = '$interval';
+    _archiveDir.text = archiveDir;
     _loaded = <String, dynamic>{
+      'enabled': enabled,
       'keep_hot_days': keepHot,
       'never_archive_hot': neverArchive,
       'roll_together': rollTogether,
@@ -139,6 +157,9 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
       'grace_days': grace,
       'cold_grace_days': coldGrace,
       'interval_hours': interval,
+      'archive_dir': archiveDir,
+      'search_archives': searchArchives,
+      'auto_thaw': autoThaw,
     };
   }
 
@@ -194,6 +215,10 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
         _graceDays.text.trim() != '${_loaded['grace_days']}' ||
         _coldGraceDays.text.trim() != '${_loaded['cold_grace_days']}' ||
         _intervalHours.text.trim() != '${_loaded['interval_hours']}' ||
+        _archiveDir.text.trim() != '${_loaded['archive_dir']}' ||
+        _enabled != _loaded['enabled'] ||
+        _searchArchives != _loaded['search_archives'] ||
+        _autoThaw != _loaded['auto_thaw'] ||
         _neverArchiveHot != _loaded['never_archive_hot'] ||
         _rollTogether != _loaded['roll_together'] ||
         _pruneInsteadOfArchive != _loaded['prune_instead_of_archive'];
@@ -235,6 +260,7 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
     final nextAging = agingRaw is Map
         ? _stringKeyed(agingRaw)
         : <String, dynamic>{};
+    nextAging['enabled'] = _enabled;
     nextAging['keep_hot_days'] = _intValue(_keepHotDays);
     nextAging['never_archive_hot'] = _neverArchiveHot;
     nextAging['roll_together'] = _rollTogether;
@@ -242,6 +268,9 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
     nextAging['grace_days'] = _intValue(_graceDays);
     nextAging['cold_grace_days'] = _intValue(_coldGraceDays);
     nextAging['interval_hours'] = _intValue(_intervalHours);
+    nextAging['archive_dir'] = _archiveDir.text.trim();
+    nextAging['search_archives'] = _searchArchives;
+    nextAging['auto_thaw'] = _autoThaw;
     nextSession['aging'] = nextAging;
     nextRoot['session'] = nextSession;
     return const JsonEncoder.withIndent('  ').convert(nextRoot);
@@ -419,6 +448,55 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
   List<Widget> _buildBody() {
     return <Widget>[
       _switchRow(
+        keyName: 'session-aging-enabled',
+        label: 'aging enabled',
+        hint: 'run the periodic archive rollover',
+        help:
+            'turns on the periodic rollover ticker that ages sessions into '
+            'archive files. even when off, boot recovery runs and archived '
+            'sessions stay readable',
+        value: _enabled,
+        onChanged: (value) {
+          setState(() => _enabled = value);
+          _onEdited();
+        },
+      ),
+      _textRow(
+        keyName: 'session-aging-archive-dir',
+        controller: _archiveDir,
+        label: 'archive directory',
+        hint: 'empty uses the default archive folder',
+        help:
+            'folder where monthly archive files are written. leave empty to '
+            'use the archive folder under the daemon data directory',
+      ),
+      _switchRow(
+        keyName: 'session-aging-search-archives',
+        label: 'search archives',
+        hint: 'include archived sessions in search by default',
+        help:
+            'when on, search looks inside archive files unless the caller '
+            'asks for a specific scope',
+        value: _searchArchives,
+        onChanged: (value) {
+          setState(() => _searchArchives = value);
+          _onEdited();
+        },
+      ),
+      _switchRow(
+        keyName: 'session-aging-auto-thaw',
+        label: 'auto thaw',
+        hint: 'move archived sessions back on read',
+        help:
+            'when on, reading messages from an archived session moves it back '
+            'into hot storage. when off, reads of archived sessions fail',
+        value: _autoThaw,
+        onChanged: (value) {
+          setState(() => _autoThaw = value);
+          _onEdited();
+        },
+      ),
+      _switchRow(
         keyName: 'session-aging-never-archive-hot',
         label: 'keep collection members hot',
         hint: 'never archive hot sessions',
@@ -518,6 +596,52 @@ class _SessionAgingCardState extends ConsumerState<SessionAgingCard> {
         activeThumbColor: palette.primary,
         inactiveThumbColor: palette.textMuted,
         inactiveTrackColor: palette.surfaceAlt,
+      ),
+    );
+  }
+
+  Widget _textRow({
+    required String keyName,
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+    required String help,
+  }) {
+    final palette = CyberpunkColors.active;
+    return SettingsRow(
+      key: ValueKey('settings-row-$keyName'),
+      label: label,
+      help: help,
+      hint: hint,
+      dirty: _isDirty(),
+      trailing: SizedBox(
+        width: 200,
+        child: TextField(
+          key: ValueKey(keyName),
+          controller: controller,
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: palette.textPrimary,
+            fontSize: 11,
+          ),
+          decoration: InputDecoration(
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 9,
+              vertical: 8,
+            ),
+            filled: true,
+            fillColor: palette.background,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: BorderSide(color: palette.border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: BorderSide(color: palette.primary),
+            ),
+          ),
+          onChanged: (_) => _onEdited(),
+        ),
       ),
     );
   }
