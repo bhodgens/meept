@@ -339,3 +339,44 @@ func assertSwept(t *testing.T, store *Store, id string) {
 		t.Errorf("step %s result = %q, want daemon_shutdown", id, steps[0].Result)
 	}
 }
+
+// TestRecoverStaleTasksAtStartup_SparesThisBootsTasks pins the boot cutoff:
+// the startup sweep can land after the RPC transport accepts a request, so
+// it must only recover rows that predate process start. A task created or
+// advanced by this boot stays non-terminal (the restore gate fixture was
+// executing→failed-flipped by the sweep at boot+200ms).
+func TestRecoverStaleTasksAtStartup_SparesThisBootsTasks(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(filepath.Join(dir, "tasks.db"), nil)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	seedExecuting(t, store, "task-this-boot")
+	seedExecuting(t, store, "task-prior-boot")
+	// seedExecuting leaves UpdatedAt zero; stamp the fresh row like the
+	// registry does at create time (AFTER the process-start cutoff) and
+	// backdate the prior-boot row.
+	bootTime := time.Now().UTC()
+	if _, err := store.db.Exec(`UPDATE tasks SET updated_at = ? WHERE id = ?`,
+		bootTime.Add(time.Second).Format(time.RFC3339), "task-this-boot"); err != nil {
+		t.Fatalf("stamp this-boot task: %v", err)
+	}
+	if _, err := store.db.Exec(`UPDATE tasks SET updated_at = ? WHERE id = ?`,
+		"2020-01-01T00:00:00Z", "task-prior-boot"); err != nil {
+		t.Fatalf("backdate prior-boot task: %v", err)
+	}
+
+	n, err := store.RecoverStaleTasksAtStartup(nil, nil, bootTime)
+	if err != nil {
+		t.Fatalf("RecoverStaleTasksAtStartup: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("recovered = %d, want 1 (only the pre-boot row)", n)
+	}
+	if got := taskState(t, store, "task-this-boot"); got != StateExecuting {
+		t.Errorf("this-boot task state = %q, want executing (spared by the start cutoff)", got)
+	}
+	assertSwept(t, store, "task-prior-boot")
+}

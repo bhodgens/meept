@@ -233,7 +233,13 @@ type App struct {
 	// ProjectInfoSettled() to wait out the async session->project fetch
 	// chain before a snapshot (#569: a fixed sleep raced it on CI, so the
 	// status-bar project chip existed in one run and not the other).
-	projectInfoSettled   atomic.Bool
+	projectInfoSettled atomic.Bool
+	// restoreSettled flips once the armed post-restore tasks fetch has run
+	// its awareness sink (the interrupted-work marker is on the transcript
+	// at that point). The e2e restore flow polls this instead of a fixed
+	// 250ms settle; under load the fetch chain outlived the sleep and the
+	// boot was quit before the marker could render (tui-flows flake).
+	restoreSettled       atomic.Bool
 	currentProjectBranch string
 
 	// SessionManager is the shared session manager used by both TUI and meept-lite
@@ -894,6 +900,7 @@ func (a *App) armRestoreAwareness(session *types.Session) {
 	if a.tasks == nil || a.chat == nil || session == nil {
 		return
 	}
+	a.restoreSettled.Store(false)
 	a.tasks.ArmRestoreAwareness(func(awareness models.RestoreAwareness) {
 		for _, t := range awareness.Tasks {
 			name := t.Name
@@ -904,7 +911,16 @@ func (a *App) armRestoreAwareness(session *types.Session) {
 				"[restore] interrupted work on this session: task %q (%s) was still %s when the daemon stopped; review it in the tasks view or restart it",
 				name, t.ID, t.State))
 		}
+		a.restoreSettled.Store(true)
 	})
+}
+
+// RestoreSettled reports whether the post-restore tasks awareness sink has
+// run for the loaded session (the interrupted-work marker, if any, is on
+// the transcript). Safe to poll while the tea event loop runs: it reads an
+// atomic set on the Update goroutine.
+func (a *App) RestoreSettled() bool {
+	return a.restoreSettled.Load()
 }
 
 // SessionLoadedMsg indicates a session was loaded or created.

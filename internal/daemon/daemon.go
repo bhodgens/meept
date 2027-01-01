@@ -2979,7 +2979,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	// later completion can exist for it (its claim was never reset).
 	if d.components != nil && d.components.TaskRegistry != nil {
 		if store := d.components.TaskRegistry.Store(); store != nil {
-			count, err := store.RecoverStaleTasks(d.components.TurnJournal, d.components.Queue)
+			count, err := store.RecoverStaleTasksAtStartup(d.components.TurnJournal, d.components.Queue, d.startTime)
 			if err != nil {
 				d.logger.Error("daemon: failed to recover stale tasks", "error", err)
 			} else if count > 0 {

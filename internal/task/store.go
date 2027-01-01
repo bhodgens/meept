@@ -850,6 +850,20 @@ func decodeStringSlice(s string) []string {
 // requeue closure puts back to pending. A closed run, a missing job, or a
 // job already completed/dead stays in the sweep.
 func (s *Store) RecoverStaleTasks(journal turnjournal.JournalStore, jobs queue.Queue) (int, error) {
+	return s.RecoverStaleTasksAtStartup(journal, jobs, time.Time{})
+}
+
+// RecoverStaleTasksAtStartup is RecoverStaleTasks bounded to rows that
+// predate before: a zero before sweeps every non-terminal row (unit-test and
+// explicit-recovery contract). The daemon passes its process start time so a
+// task created or advanced by this run's first RPC cannot be force-failed by
+// the startup sweep — the sweep can land AFTER the RPC transport accepts a
+// request (delegate/seam restore gate: a fixture task created at boot+0.2s
+// was recovered as "from previous run" and flipped executing→failed, so the
+// TUI's interrupted-work marker never rendered). Timestamps are RFC3339
+// strings; truncating the cutoff to the second only ever spares more rows,
+// which is the conservative direction.
+func (s *Store) RecoverStaleTasksAtStartup(journal turnjournal.JournalStore, jobs queue.Queue, before time.Time) (int, error) {
 	ctx := context.Background()
 
 	spare, err := s.journalReclaimableTasks(ctx, journal, jobs)
@@ -860,9 +874,15 @@ func (s *Store) RecoverStaleTasks(journal turnjournal.JournalStore, jobs queue.Q
 	}
 
 	// Collect IDs of stale tasks in non-terminal states.
-	rows, err := s.db.QueryContext(ctx, `
+	query := `
 		SELECT id FROM tasks
-		WHERE state IN ('pending', 'planning', 'executing', 'testing')`)
+		WHERE state IN ('pending', 'planning', 'executing', 'testing')`
+	args := []any{}
+	if !before.IsZero() {
+		query += ` AND updated_at < ?`
+		args = append(args, before.UTC().Format(time.RFC3339))
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return 0, fmt.Errorf("failed to query stale tasks: %w", err)
 	}
@@ -916,6 +936,13 @@ func (s *Store) RecoverStaleTasks(journal turnjournal.JournalStore, jobs queue.Q
 	updateArgs := make([]any, 0, 1+len(spareArgs))
 	updateArgs = append(updateArgs, now)
 	updateArgs = append(updateArgs, spareArgs...)
+	// The blanket update is also bounded by the start cutoff: a row
+	// created or advanced by this boot is not previous-run debris even
+	// though it is non-terminal.
+	if !before.IsZero() {
+		clause += " AND updated_at < ?"
+		updateArgs = append(updateArgs, before.UTC().Format(time.RFC3339))
+	}
 	// #nosec G202 -- `clause` is sqlNotIn's own " AND id NOT IN (?,?,?)"
 	// placeholder string (internal-built, zero user input; ids ride args).
 	if _, err := tx.ExecContext(ctx, `

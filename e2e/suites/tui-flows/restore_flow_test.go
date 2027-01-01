@@ -195,7 +195,14 @@ func resumeMarkerVisible(t *testing.T, stack *harness.Stack, sess string) (*tui.
 	t.Helper()
 	writeClientJSON5(t, stack, true)
 	hp := startTUIAgainst(t, stack, WithTargetSession(sess))
-	settleAsync()
+	// Poll the restore-settled flag instead of one fixed 250ms sleep: the
+	// restore fetch chain (SessionLoadedMsg -> goroutine fetch -> RPC ->
+	// TasksUpdateMsg -> AddSystemMessage) outlived the sleep under load
+	// and the boot quit before the marker could render.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && !hp.app.RestoreSettled() {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if got := hp.app.ActiveSessionID(); got != sess {
 		hp.finish()
 		return hp.app, false
