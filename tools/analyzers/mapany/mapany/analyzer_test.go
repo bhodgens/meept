@@ -1,5 +1,3 @@
-//go:build gate_pending
-
 package mapany_test
 
 import (

@@ -10,7 +10,7 @@
 //   - Holder.Method: method returning map[string]interface{} -> owner
 //     "Holder.Method".
 //
-// Every // want comment quotes the C3 diagnostic text as a regular
+// Every want comment quotes the C3 diagnostic text as a regular
 // expression (analysistest unquotes the string before compiling).
 package rpc
 
