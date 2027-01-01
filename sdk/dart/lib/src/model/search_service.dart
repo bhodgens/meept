@@ -16,6 +16,7 @@ part 'search_service.g.dart';
 /// * [taskRegistry] 
 /// * [memoryMgr] 
 /// * [planStore] 
+/// * [searchArchives] - searchArchives is the configured default for include_archives
 @BuiltValue()
 abstract class SearchService implements Built<SearchService, SearchServiceBuilder> {
   @BuiltValueField(wireName: r'sessionStore')
@@ -29,6 +30,10 @@ abstract class SearchService implements Built<SearchService, SearchServiceBuilde
 
   @BuiltValueField(wireName: r'planStore')
   JsonObject? get planStore;
+
+  /// searchArchives is the configured default for include_archives
+  @BuiltValueField(wireName: r'searchArchives')
+  bool? get searchArchives;
 
   SearchService._();
 
@@ -79,6 +84,13 @@ class _$SearchServiceSerializer implements PrimitiveSerializer<SearchService> {
       yield serializers.serialize(
         object.planStore,
         specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.searchArchives != null) {
+      yield r'searchArchives';
+      yield serializers.serialize(
+        object.searchArchives,
+        specifiedType: const FullType(bool),
       );
     }
   }
@@ -133,6 +145,13 @@ class _$SearchServiceSerializer implements PrimitiveSerializer<SearchService> {
             specifiedType: const FullType(JsonObject),
           ) as JsonObject;
           result.planStore = valueDes;
+          break;
+        case r'searchArchives':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(bool),
+          ) as bool;
+          result.searchArchives = valueDes;
           break;
         default:
           unhandled.add(key);

@@ -13,7 +13,7 @@ part 'publish_request.g.dart';
 /// Properties:
 /// * [topic] 
 /// * [type] 
-/// * [source] 
+/// * [source_] 
 /// * [payload] 
 @BuiltValue()
 abstract class PublishRequest implements Built<PublishRequest, PublishRequestBuilder> {
@@ -24,7 +24,7 @@ abstract class PublishRequest implements Built<PublishRequest, PublishRequestBui
   String get type;
 
   @BuiltValueField(wireName: r'source')
-  String? get source;
+  String? get source_;
 
   @BuiltValueField(wireName: r'payload')
   String? get payload;
@@ -62,10 +62,10 @@ class _$PublishRequestSerializer implements PrimitiveSerializer<PublishRequest> 
       object.type,
       specifiedType: const FullType(String),
     );
-    if (object.source != null) {
+    if (object.source_ != null) {
       yield r'source';
       yield serializers.serialize(
-        object.source,
+        object.source_,
         specifiedType: const FullType(String),
       );
     }
@@ -118,7 +118,7 @@ class _$PublishRequestSerializer implements PrimitiveSerializer<PublishRequest> 
             value,
             specifiedType: const FullType(String),
           ) as String;
-          result.source = valueDes;
+          result.source_ = valueDes;
           break;
         case r'payload':
           final valueDes = serializers.deserialize(

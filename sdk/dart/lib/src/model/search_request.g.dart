@@ -13,12 +13,20 @@ class _$SearchRequest extends SearchRequest {
   final String? scope;
   @override
   final int? limit;
+  @override
+  final String? mode;
+  @override
+  final bool? includeArchives;
 
   factory _$SearchRequest([void Function(SearchRequestBuilder)? updates]) =>
       (SearchRequestBuilder()..update(updates))._build();
 
   _$SearchRequest._(
-      {required this.query, this.scope, this.limit})
+      {required this.query,
+      this.scope,
+      this.limit,
+      this.mode,
+      this.includeArchives})
       : super._();
   @override
   SearchRequest rebuild(void Function(SearchRequestBuilder) updates) =>
@@ -33,7 +41,9 @@ class _$SearchRequest extends SearchRequest {
     return other is SearchRequest &&
         query == other.query &&
         scope == other.scope &&
-        limit == other.limit;
+        limit == other.limit &&
+        mode == other.mode &&
+        includeArchives == other.includeArchives;
   }
 
   @override
@@ -42,6 +52,8 @@ class _$SearchRequest extends SearchRequest {
     _$hash = $jc(_$hash, query.hashCode);
     _$hash = $jc(_$hash, scope.hashCode);
     _$hash = $jc(_$hash, limit.hashCode);
+    _$hash = $jc(_$hash, mode.hashCode);
+    _$hash = $jc(_$hash, includeArchives.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -51,7 +63,9 @@ class _$SearchRequest extends SearchRequest {
     return (newBuiltValueToStringHelper(r'SearchRequest')
           ..add('query', query)
           ..add('scope', scope)
-          ..add('limit', limit))
+          ..add('limit', limit)
+          ..add('mode', mode)
+          ..add('includeArchives', includeArchives))
         .toString();
   }
 }
@@ -66,13 +80,20 @@ class SearchRequestBuilder
 
   String? _scope;
   String? get scope => _$this._scope;
-  set scope(String? scope) =>
-      _$this._scope = scope;
+  set scope(String? scope) => _$this._scope = scope;
 
   int? _limit;
   int? get limit => _$this._limit;
-  set limit(int? limit) =>
-      _$this._limit = limit;
+  set limit(int? limit) => _$this._limit = limit;
+
+  String? _mode;
+  String? get mode => _$this._mode;
+  set mode(String? mode) => _$this._mode = mode;
+
+  bool? _includeArchives;
+  bool? get includeArchives => _$this._includeArchives;
+  set includeArchives(bool? includeArchives) =>
+      _$this._includeArchives = includeArchives;
 
   SearchRequestBuilder() {
     SearchRequest._defaults(this);
@@ -84,6 +105,8 @@ class SearchRequestBuilder
       _query = $v.query;
       _scope = $v.scope;
       _limit = $v.limit;
+      _mode = $v.mode;
+      _includeArchives = $v.includeArchives;
       _$v = null;
     }
     return this;
@@ -109,6 +132,8 @@ class SearchRequestBuilder
               query, r'SearchRequest', 'query'),
           scope: scope,
           limit: limit,
+          mode: mode,
+          includeArchives: includeArchives,
         );
     replace(_$result);
     return _$result;

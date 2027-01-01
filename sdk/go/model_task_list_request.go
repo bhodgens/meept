@@ -21,6 +21,7 @@ var _ MappedNullable = &TaskListRequest{}
 type TaskListRequest struct {
 	Limit *int32 `json:"limit,omitempty"`
 	SessionId *string `json:"session_id,omitempty"`
+	IncludeLineage *bool `json:"include_lineage,omitempty"`
 }
 
 // NewTaskListRequest instantiates a new TaskListRequest object
@@ -104,6 +105,38 @@ func (o *TaskListRequest) SetSessionId(v string) {
 	o.SessionId = &v
 }
 
+// GetIncludeLineage returns the IncludeLineage field value if set, zero value otherwise.
+func (o *TaskListRequest) GetIncludeLineage() bool {
+	if o == nil || IsNil(o.IncludeLineage) {
+		var ret bool
+		return ret
+	}
+	return *o.IncludeLineage
+}
+
+// GetIncludeLineageOk returns a tuple with the IncludeLineage field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *TaskListRequest) GetIncludeLineageOk() (*bool, bool) {
+	if o == nil || IsNil(o.IncludeLineage) {
+		return nil, false
+	}
+	return o.IncludeLineage, true
+}
+
+// HasIncludeLineage returns a boolean if a field has been set.
+func (o *TaskListRequest) HasIncludeLineage() bool {
+	if o != nil && !IsNil(o.IncludeLineage) {
+		return true
+	}
+
+	return false
+}
+
+// SetIncludeLineage gets a reference to the given bool and assigns it to the IncludeLineage field.
+func (o *TaskListRequest) SetIncludeLineage(v bool) {
+	o.IncludeLineage = &v
+}
+
 func (o TaskListRequest) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -119,6 +152,9 @@ func (o TaskListRequest) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.SessionId) {
 		toSerialize["session_id"] = o.SessionId
+	}
+	if !IsNil(o.IncludeLineage) {
+		toSerialize["include_lineage"] = o.IncludeLineage
 	}
 	return toSerialize, nil
 }

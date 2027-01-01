@@ -114,13 +114,11 @@ class CalendarEventBuilder
 
   String? _description;
   String? get description => _$this._description;
-  set description(String? description) =>
-      _$this._description = description;
+  set description(String? description) => _$this._description = description;
 
   String? _location;
   String? get location => _$this._location;
-  set location(String? location) =>
-      _$this._location = location;
+  set location(String? location) => _$this._location = location;
 
   String? _start;
   String? get start => _$this._start;
@@ -136,13 +134,11 @@ class CalendarEventBuilder
 
   String? _status;
   String? get status => _$this._status;
-  set status(String? status) =>
-      _$this._status = status;
+  set status(String? status) => _$this._status = status;
 
   String? _htmlLink;
   String? get htmlLink => _$this._htmlLink;
-  set htmlLink(String? htmlLink) =>
-      _$this._htmlLink = htmlLink;
+  set htmlLink(String? htmlLink) => _$this._htmlLink = htmlLink;
 
   ListBuilder<String>? _attendees;
   ListBuilder<String> get attendees =>

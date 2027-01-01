@@ -36,12 +36,17 @@ type ServiceRegistry struct {
 	Templates map[string]interface{} `json:"Templates,omitempty"`
 	Daemon map[string]interface{} `json:"Daemon,omitempty"`
 	Model map[string]interface{} `json:"Model,omitempty"`
+	Setup map[string]interface{} `json:"Setup,omitempty"`
 	Calendar map[string]interface{} `json:"Calendar,omitempty"`
-	Runtime map[string]interface{} `json:"Runtime,omitempty"`
 	Terminal map[string]interface{} `json:"Terminal,omitempty"`
 	Project map[string]interface{} `json:"Project,omitempty"`
 	Plan map[string]interface{} `json:"Plan,omitempty"`
+	Runtime map[string]interface{} `json:"Runtime,omitempty"`
 	Search map[string]interface{} `json:"Search,omitempty"`
+	Upload map[string]interface{} `json:"Upload,omitempty"`
+	Employee map[string]interface{} `json:"Employee,omitempty"`
+	Reflection map[string]interface{} `json:"Reflection,omitempty"`
+	Prompt map[string]interface{} `json:"Prompt,omitempty"`
 }
 
 // NewServiceRegistry instantiates a new ServiceRegistry object
@@ -621,6 +626,39 @@ func (o *ServiceRegistry) SetModel(v map[string]interface{}) {
 	o.Model = v
 }
 
+// GetSetup returns the Setup field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ServiceRegistry) GetSetup() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Setup
+}
+
+// GetSetupOk returns a tuple with the Setup field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ServiceRegistry) GetSetupOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Setup) {
+		return map[string]interface{}{}, false
+	}
+	return o.Setup, true
+}
+
+// HasSetup returns a boolean if a field has been set.
+func (o *ServiceRegistry) HasSetup() bool {
+	if o != nil && !IsNil(o.Setup) {
+		return true
+	}
+
+	return false
+}
+
+// SetSetup gets a reference to the given map[string]interface{} and assigns it to the Setup field.
+func (o *ServiceRegistry) SetSetup(v map[string]interface{}) {
+	o.Setup = v
+}
+
 // GetCalendar returns the Calendar field value if set, zero value otherwise (both if not set or set to explicit null).
 func (o *ServiceRegistry) GetCalendar() map[string]interface{} {
 	if o == nil {
@@ -652,39 +690,6 @@ func (o *ServiceRegistry) HasCalendar() bool {
 // SetCalendar gets a reference to the given map[string]interface{} and assigns it to the Calendar field.
 func (o *ServiceRegistry) SetCalendar(v map[string]interface{}) {
 	o.Calendar = v
-}
-
-// GetRuntime returns the Runtime field value if set, zero value otherwise (both if not set or set to explicit null).
-func (o *ServiceRegistry) GetRuntime() map[string]interface{} {
-	if o == nil {
-		var ret map[string]interface{}
-		return ret
-	}
-	return o.Runtime
-}
-
-// GetRuntimeOk returns a tuple with the Runtime field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-// NOTE: If the value is an explicit nil, `nil, true` will be returned
-func (o *ServiceRegistry) GetRuntimeOk() (map[string]interface{}, bool) {
-	if o == nil || IsNil(o.Runtime) {
-		return map[string]interface{}{}, false
-	}
-	return o.Runtime, true
-}
-
-// HasRuntime returns a boolean if a field has been set.
-func (o *ServiceRegistry) HasRuntime() bool {
-	if o != nil && !IsNil(o.Runtime) {
-		return true
-	}
-
-	return false
-}
-
-// SetRuntime gets a reference to the given map[string]interface{} and assigns it to the Runtime field.
-func (o *ServiceRegistry) SetRuntime(v map[string]interface{}) {
-	o.Runtime = v
 }
 
 // GetTerminal returns the Terminal field value if set, zero value otherwise (both if not set or set to explicit null).
@@ -786,6 +791,39 @@ func (o *ServiceRegistry) SetPlan(v map[string]interface{}) {
 	o.Plan = v
 }
 
+// GetRuntime returns the Runtime field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ServiceRegistry) GetRuntime() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Runtime
+}
+
+// GetRuntimeOk returns a tuple with the Runtime field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ServiceRegistry) GetRuntimeOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Runtime) {
+		return map[string]interface{}{}, false
+	}
+	return o.Runtime, true
+}
+
+// HasRuntime returns a boolean if a field has been set.
+func (o *ServiceRegistry) HasRuntime() bool {
+	if o != nil && !IsNil(o.Runtime) {
+		return true
+	}
+
+	return false
+}
+
+// SetRuntime gets a reference to the given map[string]interface{} and assigns it to the Runtime field.
+func (o *ServiceRegistry) SetRuntime(v map[string]interface{}) {
+	o.Runtime = v
+}
+
 // GetSearch returns the Search field value if set, zero value otherwise (both if not set or set to explicit null).
 func (o *ServiceRegistry) GetSearch() map[string]interface{} {
 	if o == nil {
@@ -817,6 +855,138 @@ func (o *ServiceRegistry) HasSearch() bool {
 // SetSearch gets a reference to the given map[string]interface{} and assigns it to the Search field.
 func (o *ServiceRegistry) SetSearch(v map[string]interface{}) {
 	o.Search = v
+}
+
+// GetUpload returns the Upload field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ServiceRegistry) GetUpload() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Upload
+}
+
+// GetUploadOk returns a tuple with the Upload field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ServiceRegistry) GetUploadOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Upload) {
+		return map[string]interface{}{}, false
+	}
+	return o.Upload, true
+}
+
+// HasUpload returns a boolean if a field has been set.
+func (o *ServiceRegistry) HasUpload() bool {
+	if o != nil && !IsNil(o.Upload) {
+		return true
+	}
+
+	return false
+}
+
+// SetUpload gets a reference to the given map[string]interface{} and assigns it to the Upload field.
+func (o *ServiceRegistry) SetUpload(v map[string]interface{}) {
+	o.Upload = v
+}
+
+// GetEmployee returns the Employee field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ServiceRegistry) GetEmployee() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Employee
+}
+
+// GetEmployeeOk returns a tuple with the Employee field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ServiceRegistry) GetEmployeeOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Employee) {
+		return map[string]interface{}{}, false
+	}
+	return o.Employee, true
+}
+
+// HasEmployee returns a boolean if a field has been set.
+func (o *ServiceRegistry) HasEmployee() bool {
+	if o != nil && !IsNil(o.Employee) {
+		return true
+	}
+
+	return false
+}
+
+// SetEmployee gets a reference to the given map[string]interface{} and assigns it to the Employee field.
+func (o *ServiceRegistry) SetEmployee(v map[string]interface{}) {
+	o.Employee = v
+}
+
+// GetReflection returns the Reflection field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ServiceRegistry) GetReflection() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Reflection
+}
+
+// GetReflectionOk returns a tuple with the Reflection field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ServiceRegistry) GetReflectionOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Reflection) {
+		return map[string]interface{}{}, false
+	}
+	return o.Reflection, true
+}
+
+// HasReflection returns a boolean if a field has been set.
+func (o *ServiceRegistry) HasReflection() bool {
+	if o != nil && !IsNil(o.Reflection) {
+		return true
+	}
+
+	return false
+}
+
+// SetReflection gets a reference to the given map[string]interface{} and assigns it to the Reflection field.
+func (o *ServiceRegistry) SetReflection(v map[string]interface{}) {
+	o.Reflection = v
+}
+
+// GetPrompt returns the Prompt field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ServiceRegistry) GetPrompt() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Prompt
+}
+
+// GetPromptOk returns a tuple with the Prompt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ServiceRegistry) GetPromptOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Prompt) {
+		return map[string]interface{}{}, false
+	}
+	return o.Prompt, true
+}
+
+// HasPrompt returns a boolean if a field has been set.
+func (o *ServiceRegistry) HasPrompt() bool {
+	if o != nil && !IsNil(o.Prompt) {
+		return true
+	}
+
+	return false
+}
+
+// SetPrompt gets a reference to the given map[string]interface{} and assigns it to the Prompt field.
+func (o *ServiceRegistry) SetPrompt(v map[string]interface{}) {
+	o.Prompt = v
 }
 
 func (o ServiceRegistry) MarshalJSON() ([]byte, error) {
@@ -880,11 +1050,11 @@ func (o ServiceRegistry) ToMap() (map[string]interface{}, error) {
 	if o.Model != nil {
 		toSerialize["Model"] = o.Model
 	}
+	if o.Setup != nil {
+		toSerialize["Setup"] = o.Setup
+	}
 	if o.Calendar != nil {
 		toSerialize["Calendar"] = o.Calendar
-	}
-	if o.Runtime != nil {
-		toSerialize["Runtime"] = o.Runtime
 	}
 	if o.Terminal != nil {
 		toSerialize["Terminal"] = o.Terminal
@@ -895,8 +1065,23 @@ func (o ServiceRegistry) ToMap() (map[string]interface{}, error) {
 	if o.Plan != nil {
 		toSerialize["Plan"] = o.Plan
 	}
+	if o.Runtime != nil {
+		toSerialize["Runtime"] = o.Runtime
+	}
 	if o.Search != nil {
 		toSerialize["Search"] = o.Search
+	}
+	if o.Upload != nil {
+		toSerialize["Upload"] = o.Upload
+	}
+	if o.Employee != nil {
+		toSerialize["Employee"] = o.Employee
+	}
+	if o.Reflection != nil {
+		toSerialize["Reflection"] = o.Reflection
+	}
+	if o.Prompt != nil {
+		toSerialize["Prompt"] = o.Prompt
 	}
 	return toSerialize, nil
 }

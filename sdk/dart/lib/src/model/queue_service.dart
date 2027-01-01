@@ -13,10 +13,15 @@ part 'queue_service.g.dart';
 ///
 /// Properties:
 /// * [q] 
+/// * [sessions] - sessions resolves the enqueue request's session_id for the interactive
 @BuiltValue()
 abstract class QueueService implements Built<QueueService, QueueServiceBuilder> {
   @BuiltValueField(wireName: r'q')
   JsonObject? get q;
+
+  /// sessions resolves the enqueue request's session_id for the interactive
+  @BuiltValueField(wireName: r'sessions')
+  JsonObject? get sessions;
 
   QueueService._();
 
@@ -45,6 +50,13 @@ class _$QueueServiceSerializer implements PrimitiveSerializer<QueueService> {
       yield r'q';
       yield serializers.serialize(
         object.q,
+        specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.sessions != null) {
+      yield r'sessions';
+      yield serializers.serialize(
+        object.sessions,
         specifiedType: const FullType(JsonObject),
       );
     }
@@ -77,6 +89,13 @@ class _$QueueServiceSerializer implements PrimitiveSerializer<QueueService> {
             specifiedType: const FullType(JsonObject),
           ) as JsonObject;
           result.q = valueDes;
+          break;
+        case r'sessions':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(JsonObject),
+          ) as JsonObject;
+          result.sessions = valueDes;
           break;
         default:
           unhandled.add(key);

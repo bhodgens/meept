@@ -97,18 +97,15 @@ class PipelineStepStatusBuilder
 
   String? _error;
   String? get error => _$this._error;
-  set error(String? error) =>
-      _$this._error = error;
+  set error(String? error) => _$this._error = error;
 
   String? _startedAt;
   String? get startedAt => _$this._startedAt;
-  set startedAt(String? startedAt) =>
-      _$this._startedAt = startedAt;
+  set startedAt(String? startedAt) => _$this._startedAt = startedAt;
 
   String? _endedAt;
   String? get endedAt => _$this._endedAt;
-  set endedAt(String? endedAt) =>
-      _$this._endedAt = endedAt;
+  set endedAt(String? endedAt) => _$this._endedAt = endedAt;
 
   PipelineStepStatusBuilder() {
     PipelineStepStatus._defaults(this);

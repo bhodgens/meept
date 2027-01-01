@@ -130,40 +130,31 @@ class SkillUIDescriptorBuilder
 
   String? _category;
   String? get category => _$this._category;
-  set category(String? category) =>
-      _$this._category = category;
+  set category(String? category) => _$this._category = category;
 
   String? _tags;
   String? get tags => _$this._tags;
-  set tags(String? tags) =>
-      _$this._tags = tags;
+  set tags(String? tags) => _$this._tags = tags;
 
   String? _examples;
   String? get examples => _$this._examples;
-  set examples(String? examples) =>
-      _$this._examples = examples;
+  set examples(String? examples) => _$this._examples = examples;
 
   String? _riskLevel;
   String? get riskLevel => _$this._riskLevel;
-  set riskLevel(String? riskLevel) =>
-      _$this._riskLevel = riskLevel;
+  set riskLevel(String? riskLevel) => _$this._riskLevel = riskLevel;
 
   String? _body;
   String? get body => _$this._body;
-  set body(String? body) =>
-      _$this._body = body;
+  set body(String? body) => _$this._body = body;
 
   ListBuilder<String>? _fields;
-  ListBuilder<String> get fields =>
-      _$this._fields ??= ListBuilder<String>();
-  set fields(ListBuilder<String>? fields) =>
-      _$this._fields = fields;
+  ListBuilder<String> get fields => _$this._fields ??= ListBuilder<String>();
+  set fields(ListBuilder<String>? fields) => _$this._fields = fields;
 
   ListBuilder<String>? _actions;
-  ListBuilder<String> get actions =>
-      _$this._actions ??= ListBuilder<String>();
-  set actions(ListBuilder<String>? actions) =>
-      _$this._actions = actions;
+  ListBuilder<String> get actions => _$this._actions ??= ListBuilder<String>();
+  set actions(ListBuilder<String>? actions) => _$this._actions = actions;
 
   SkillUIDescriptorBuilder() {
     SkillUIDescriptor._defaults(this);

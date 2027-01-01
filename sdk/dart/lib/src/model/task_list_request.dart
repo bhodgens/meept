@@ -13,6 +13,7 @@ part 'task_list_request.g.dart';
 /// Properties:
 /// * [limit] 
 /// * [sessionId] 
+/// * [includeLineage] 
 @BuiltValue()
 abstract class TaskListRequest implements Built<TaskListRequest, TaskListRequestBuilder> {
   @BuiltValueField(wireName: r'limit')
@@ -20,6 +21,9 @@ abstract class TaskListRequest implements Built<TaskListRequest, TaskListRequest
 
   @BuiltValueField(wireName: r'session_id')
   String? get sessionId;
+
+  @BuiltValueField(wireName: r'include_lineage')
+  bool? get includeLineage;
 
   TaskListRequest._();
 
@@ -58,6 +62,13 @@ class _$TaskListRequestSerializer implements PrimitiveSerializer<TaskListRequest
         specifiedType: const FullType(String),
       );
     }
+    if (object.includeLineage != null) {
+      yield r'include_lineage';
+      yield serializers.serialize(
+        object.includeLineage,
+        specifiedType: const FullType(bool),
+      );
+    }
   }
 
   @override
@@ -94,6 +105,13 @@ class _$TaskListRequestSerializer implements PrimitiveSerializer<TaskListRequest
             specifiedType: const FullType(String),
           ) as String;
           result.sessionId = valueDes;
+          break;
+        case r'include_lineage':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(bool),
+          ) as bool;
+          result.includeLineage = valueDes;
           break;
         default:
           unhandled.add(key);

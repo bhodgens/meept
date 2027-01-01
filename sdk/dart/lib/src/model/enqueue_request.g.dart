@@ -92,13 +92,11 @@ class EnqueueRequestBuilder
 
   int? _priority;
   int? get priority => _$this._priority;
-  set priority(int? priority) =>
-      _$this._priority = priority;
+  set priority(int? priority) => _$this._priority = priority;
 
   String? _taskId;
   String? get taskId => _$this._taskId;
-  set taskId(String? taskId) =>
-      _$this._taskId = taskId;
+  set taskId(String? taskId) => _$this._taskId = taskId;
 
   String? _prompt;
   String? get prompt => _$this._prompt;
@@ -106,18 +104,15 @@ class EnqueueRequestBuilder
 
   String? _sessionId;
   String? get sessionId => _$this._sessionId;
-  set sessionId(String? sessionId) =>
-      _$this._sessionId = sessionId;
+  set sessionId(String? sessionId) => _$this._sessionId = sessionId;
 
   String? _requiredCaps;
   String? get requiredCaps => _$this._requiredCaps;
-  set requiredCaps(String? requiredCaps) =>
-      _$this._requiredCaps = requiredCaps;
+  set requiredCaps(String? requiredCaps) => _$this._requiredCaps = requiredCaps;
 
   String? _payload;
   String? get payload => _$this._payload;
-  set payload(String? payload) =>
-      _$this._payload = payload;
+  set payload(String? payload) => _$this._payload = payload;
 
   EnqueueRequestBuilder() {
     EnqueueRequest._defaults(this);

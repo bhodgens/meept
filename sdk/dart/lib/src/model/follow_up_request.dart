@@ -13,7 +13,7 @@ part 'follow_up_request.g.dart';
 /// Properties:
 /// * [message] 
 /// * [conversationId] 
-/// * [source] 
+/// * [source_] 
 @BuiltValue()
 abstract class FollowUpRequest implements Built<FollowUpRequest, FollowUpRequestBuilder> {
   @BuiltValueField(wireName: r'message')
@@ -23,7 +23,7 @@ abstract class FollowUpRequest implements Built<FollowUpRequest, FollowUpRequest
   String get conversationId;
 
   @BuiltValueField(wireName: r'source')
-  String? get source;
+  String? get source_;
 
   FollowUpRequest._();
 
@@ -58,10 +58,10 @@ class _$FollowUpRequestSerializer implements PrimitiveSerializer<FollowUpRequest
       object.conversationId,
       specifiedType: const FullType(String),
     );
-    if (object.source != null) {
+    if (object.source_ != null) {
       yield r'source';
       yield serializers.serialize(
-        object.source,
+        object.source_,
         specifiedType: const FullType(String),
       );
     }
@@ -107,7 +107,7 @@ class _$FollowUpRequestSerializer implements PrimitiveSerializer<FollowUpRequest
             value,
             specifiedType: const FullType(String),
           ) as String;
-          result.source = valueDes;
+          result.source_ = valueDes;
           break;
         default:
           unhandled.add(key);

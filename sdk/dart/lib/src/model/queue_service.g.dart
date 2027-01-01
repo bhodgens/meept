@@ -9,11 +9,13 @@ part of 'queue_service.dart';
 class _$QueueService extends QueueService {
   @override
   final JsonObject? q;
+  @override
+  final JsonObject? sessions;
 
   factory _$QueueService([void Function(QueueServiceBuilder)? updates]) =>
       (QueueServiceBuilder()..update(updates))._build();
 
-  _$QueueService._({this.q}) : super._();
+  _$QueueService._({this.q, this.sessions}) : super._();
   @override
   QueueService rebuild(void Function(QueueServiceBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -24,20 +26,23 @@ class _$QueueService extends QueueService {
   @override
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
-    return other is QueueService && q == other.q;
+    return other is QueueService && q == other.q && sessions == other.sessions;
   }
 
   @override
   int get hashCode {
     var _$hash = 0;
     _$hash = $jc(_$hash, q.hashCode);
+    _$hash = $jc(_$hash, sessions.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
 
   @override
   String toString() {
-    return (newBuiltValueToStringHelper(r'QueueService')..add('q', q))
+    return (newBuiltValueToStringHelper(r'QueueService')
+          ..add('q', q)
+          ..add('sessions', sessions))
         .toString();
   }
 }
@@ -50,6 +55,10 @@ class QueueServiceBuilder
   JsonObject? get q => _$this._q;
   set q(JsonObject? q) => _$this._q = q;
 
+  JsonObject? _sessions;
+  JsonObject? get sessions => _$this._sessions;
+  set sessions(JsonObject? sessions) => _$this._sessions = sessions;
+
   QueueServiceBuilder() {
     QueueService._defaults(this);
   }
@@ -58,6 +67,7 @@ class QueueServiceBuilder
     final $v = _$v;
     if ($v != null) {
       _q = $v.q;
+      _sessions = $v.sessions;
       _$v = null;
     }
     return this;
@@ -80,6 +90,7 @@ class QueueServiceBuilder
     final _$result = _$v ??
         _$QueueService._(
           q: q,
+          sessions: sessions,
         );
     replace(_$result);
     return _$result;

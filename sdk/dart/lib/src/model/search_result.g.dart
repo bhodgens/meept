@@ -17,6 +17,8 @@ class _$SearchResult extends SearchResult {
   final String snippet;
   @override
   final num relevance;
+  @override
+  final String? sessionId;
 
   factory _$SearchResult([void Function(SearchResultBuilder)? updates]) =>
       (SearchResultBuilder()..update(updates))._build();
@@ -26,7 +28,8 @@ class _$SearchResult extends SearchResult {
       required this.id,
       required this.title,
       required this.snippet,
-      required this.relevance})
+      required this.relevance,
+      this.sessionId})
       : super._();
   @override
   SearchResult rebuild(void Function(SearchResultBuilder) updates) =>
@@ -43,7 +46,8 @@ class _$SearchResult extends SearchResult {
         id == other.id &&
         title == other.title &&
         snippet == other.snippet &&
-        relevance == other.relevance;
+        relevance == other.relevance &&
+        sessionId == other.sessionId;
   }
 
   @override
@@ -54,6 +58,7 @@ class _$SearchResult extends SearchResult {
     _$hash = $jc(_$hash, title.hashCode);
     _$hash = $jc(_$hash, snippet.hashCode);
     _$hash = $jc(_$hash, relevance.hashCode);
+    _$hash = $jc(_$hash, sessionId.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -65,7 +70,8 @@ class _$SearchResult extends SearchResult {
           ..add('id', id)
           ..add('title', title)
           ..add('snippet', snippet)
-          ..add('relevance', relevance))
+          ..add('relevance', relevance)
+          ..add('sessionId', sessionId))
         .toString();
   }
 }
@@ -94,6 +100,10 @@ class SearchResultBuilder
   num? get relevance => _$this._relevance;
   set relevance(num? relevance) => _$this._relevance = relevance;
 
+  String? _sessionId;
+  String? get sessionId => _$this._sessionId;
+  set sessionId(String? sessionId) => _$this._sessionId = sessionId;
+
   SearchResultBuilder() {
     SearchResult._defaults(this);
   }
@@ -106,6 +116,7 @@ class SearchResultBuilder
       _title = $v.title;
       _snippet = $v.snippet;
       _relevance = $v.relevance;
+      _sessionId = $v.sessionId;
       _$v = null;
     }
     return this;
@@ -136,6 +147,7 @@ class SearchResultBuilder
               snippet, r'SearchResult', 'snippet'),
           relevance: BuiltValueNullFieldError.checkNotNull(
               relevance, r'SearchResult', 'relevance'),
+          sessionId: sessionId,
         );
     replace(_$result);
     return _$result;

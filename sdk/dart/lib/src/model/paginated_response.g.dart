@@ -21,10 +21,7 @@ class _$PaginatedResponse extends PaginatedResponse {
       (PaginatedResponseBuilder()..update(updates))._build();
 
   _$PaginatedResponse._(
-      {this.items,
-      required this.total,
-      required this.hasMore,
-      this.nextOffset})
+      {this.items, required this.total, required this.hasMore, this.nextOffset})
       : super._();
   @override
   PaginatedResponse rebuild(void Function(PaginatedResponseBuilder) updates) =>
@@ -84,8 +81,7 @@ class PaginatedResponseBuilder
 
   int? _nextOffset;
   int? get nextOffset => _$this._nextOffset;
-  set nextOffset(int? nextOffset) =>
-      _$this._nextOffset = nextOffset;
+  set nextOffset(int? nextOffset) => _$this._nextOffset = nextOffset;
 
   PaginatedResponseBuilder() {
     PaginatedResponse._defaults(this);

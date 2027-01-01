@@ -29,12 +29,17 @@ part 'service_registry.g.dart';
 /// * [templates] 
 /// * [daemon] 
 /// * [model] 
+/// * [setup] 
 /// * [calendar] 
-/// * [runtime] 
 /// * [terminal] 
 /// * [project] 
 /// * [plan] 
+/// * [runtime] 
 /// * [search] 
+/// * [upload] 
+/// * [employee] 
+/// * [reflection] 
+/// * [prompt] 
 @BuiltValue()
 abstract class ServiceRegistry implements Built<ServiceRegistry, ServiceRegistryBuilder> {
   @BuiltValueField(wireName: r'Chat')
@@ -88,11 +93,11 @@ abstract class ServiceRegistry implements Built<ServiceRegistry, ServiceRegistry
   @BuiltValueField(wireName: r'Model')
   JsonObject? get model;
 
+  @BuiltValueField(wireName: r'Setup')
+  JsonObject? get setup;
+
   @BuiltValueField(wireName: r'Calendar')
   JsonObject? get calendar;
-
-  @BuiltValueField(wireName: r'Runtime')
-  JsonObject? get runtime;
 
   @BuiltValueField(wireName: r'Terminal')
   JsonObject? get terminal;
@@ -103,8 +108,23 @@ abstract class ServiceRegistry implements Built<ServiceRegistry, ServiceRegistry
   @BuiltValueField(wireName: r'Plan')
   JsonObject? get plan;
 
+  @BuiltValueField(wireName: r'Runtime')
+  JsonObject? get runtime;
+
   @BuiltValueField(wireName: r'Search')
   JsonObject? get search;
+
+  @BuiltValueField(wireName: r'Upload')
+  JsonObject? get upload;
+
+  @BuiltValueField(wireName: r'Employee')
+  JsonObject? get employee;
+
+  @BuiltValueField(wireName: r'Reflection')
+  JsonObject? get reflection;
+
+  @BuiltValueField(wireName: r'Prompt')
+  JsonObject? get prompt;
 
   ServiceRegistry._();
 
@@ -248,17 +268,17 @@ class _$ServiceRegistrySerializer implements PrimitiveSerializer<ServiceRegistry
         specifiedType: const FullType.nullable(JsonObject),
       );
     }
+    if (object.setup != null) {
+      yield r'Setup';
+      yield serializers.serialize(
+        object.setup,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
     if (object.calendar != null) {
       yield r'Calendar';
       yield serializers.serialize(
         object.calendar,
-        specifiedType: const FullType.nullable(JsonObject),
-      );
-    }
-    if (object.runtime != null) {
-      yield r'Runtime';
-      yield serializers.serialize(
-        object.runtime,
         specifiedType: const FullType.nullable(JsonObject),
       );
     }
@@ -283,10 +303,45 @@ class _$ServiceRegistrySerializer implements PrimitiveSerializer<ServiceRegistry
         specifiedType: const FullType.nullable(JsonObject),
       );
     }
+    if (object.runtime != null) {
+      yield r'Runtime';
+      yield serializers.serialize(
+        object.runtime,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
     if (object.search != null) {
       yield r'Search';
       yield serializers.serialize(
         object.search,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
+    if (object.upload != null) {
+      yield r'Upload';
+      yield serializers.serialize(
+        object.upload,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
+    if (object.employee != null) {
+      yield r'Employee';
+      yield serializers.serialize(
+        object.employee,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
+    if (object.reflection != null) {
+      yield r'Reflection';
+      yield serializers.serialize(
+        object.reflection,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
+    if (object.prompt != null) {
+      yield r'Prompt';
+      yield serializers.serialize(
+        object.prompt,
         specifiedType: const FullType.nullable(JsonObject),
       );
     }
@@ -448,6 +503,14 @@ class _$ServiceRegistrySerializer implements PrimitiveSerializer<ServiceRegistry
           if (valueDes == null) continue;
           result.model = valueDes;
           break;
+        case r'Setup':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.setup = valueDes;
+          break;
         case r'Calendar':
           final valueDes = serializers.deserialize(
             value,
@@ -455,14 +518,6 @@ class _$ServiceRegistrySerializer implements PrimitiveSerializer<ServiceRegistry
           ) as JsonObject?;
           if (valueDes == null) continue;
           result.calendar = valueDes;
-          break;
-        case r'Runtime':
-          final valueDes = serializers.deserialize(
-            value,
-            specifiedType: const FullType.nullable(JsonObject),
-          ) as JsonObject?;
-          if (valueDes == null) continue;
-          result.runtime = valueDes;
           break;
         case r'Terminal':
           final valueDes = serializers.deserialize(
@@ -488,6 +543,14 @@ class _$ServiceRegistrySerializer implements PrimitiveSerializer<ServiceRegistry
           if (valueDes == null) continue;
           result.plan = valueDes;
           break;
+        case r'Runtime':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.runtime = valueDes;
+          break;
         case r'Search':
           final valueDes = serializers.deserialize(
             value,
@@ -495,6 +558,38 @@ class _$ServiceRegistrySerializer implements PrimitiveSerializer<ServiceRegistry
           ) as JsonObject?;
           if (valueDes == null) continue;
           result.search = valueDes;
+          break;
+        case r'Upload':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.upload = valueDes;
+          break;
+        case r'Employee':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.employee = valueDes;
+          break;
+        case r'Reflection':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.reflection = valueDes;
+          break;
+        case r'Prompt':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.prompt = valueDes;
           break;
         default:
           unhandled.add(key);

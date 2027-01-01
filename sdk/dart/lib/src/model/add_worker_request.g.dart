@@ -11,12 +11,15 @@ class _$AddWorkerRequest extends AddWorkerRequest {
   final String id;
   @override
   final String? capabilities;
+  @override
+  final String? agentId;
 
   factory _$AddWorkerRequest(
           [void Function(AddWorkerRequestBuilder)? updates]) =>
       (AddWorkerRequestBuilder()..update(updates))._build();
 
-  _$AddWorkerRequest._({required this.id, this.capabilities}) : super._();
+  _$AddWorkerRequest._({required this.id, this.capabilities, this.agentId})
+      : super._();
   @override
   AddWorkerRequest rebuild(void Function(AddWorkerRequestBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -30,7 +33,8 @@ class _$AddWorkerRequest extends AddWorkerRequest {
     if (identical(other, this)) return true;
     return other is AddWorkerRequest &&
         id == other.id &&
-        capabilities == other.capabilities;
+        capabilities == other.capabilities &&
+        agentId == other.agentId;
   }
 
   @override
@@ -38,6 +42,7 @@ class _$AddWorkerRequest extends AddWorkerRequest {
     var _$hash = 0;
     _$hash = $jc(_$hash, id.hashCode);
     _$hash = $jc(_$hash, capabilities.hashCode);
+    _$hash = $jc(_$hash, agentId.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -46,7 +51,8 @@ class _$AddWorkerRequest extends AddWorkerRequest {
   String toString() {
     return (newBuiltValueToStringHelper(r'AddWorkerRequest')
           ..add('id', id)
-          ..add('capabilities', capabilities))
+          ..add('capabilities', capabilities)
+          ..add('agentId', agentId))
         .toString();
   }
 }
@@ -63,6 +69,10 @@ class AddWorkerRequestBuilder
   String? get capabilities => _$this._capabilities;
   set capabilities(String? capabilities) => _$this._capabilities = capabilities;
 
+  String? _agentId;
+  String? get agentId => _$this._agentId;
+  set agentId(String? agentId) => _$this._agentId = agentId;
+
   AddWorkerRequestBuilder() {
     AddWorkerRequest._defaults(this);
   }
@@ -72,6 +82,7 @@ class AddWorkerRequestBuilder
     if ($v != null) {
       _id = $v.id;
       _capabilities = $v.capabilities;
+      _agentId = $v.agentId;
       _$v = null;
     }
     return this;
@@ -96,6 +107,7 @@ class AddWorkerRequestBuilder
           id: BuiltValueNullFieldError.checkNotNull(
               id, r'AddWorkerRequest', 'id'),
           capabilities: capabilities,
+          agentId: agentId,
         );
     replace(_$result);
     return _$result;

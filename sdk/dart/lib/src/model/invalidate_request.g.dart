@@ -26,8 +26,7 @@ class _$InvalidateRequest extends InvalidateRequest {
   @override
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
-    return other is InvalidateRequest &&
-        path == other.path;
+    return other is InvalidateRequest && path == other.path;
   }
 
   @override
@@ -52,8 +51,7 @@ class InvalidateRequestBuilder
 
   String? _path;
   String? get path => _$this._path;
-  set path(String? path) =>
-      _$this._path = path;
+  set path(String? path) => _$this._path = path;
 
   InvalidateRequestBuilder() {
     InvalidateRequest._defaults(this);

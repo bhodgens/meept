@@ -13,13 +13,15 @@ class _$GetMessagesRequest extends GetMessagesRequest {
   final int? offset;
   @override
   final int? limit;
+  @override
+  final bool? includeArchives;
 
   factory _$GetMessagesRequest(
           [void Function(GetMessagesRequestBuilder)? updates]) =>
       (GetMessagesRequestBuilder()..update(updates))._build();
 
   _$GetMessagesRequest._(
-      {required this.id, this.offset, this.limit})
+      {required this.id, this.offset, this.limit, this.includeArchives})
       : super._();
   @override
   GetMessagesRequest rebuild(
@@ -36,7 +38,8 @@ class _$GetMessagesRequest extends GetMessagesRequest {
     return other is GetMessagesRequest &&
         id == other.id &&
         offset == other.offset &&
-        limit == other.limit;
+        limit == other.limit &&
+        includeArchives == other.includeArchives;
   }
 
   @override
@@ -45,6 +48,7 @@ class _$GetMessagesRequest extends GetMessagesRequest {
     _$hash = $jc(_$hash, id.hashCode);
     _$hash = $jc(_$hash, offset.hashCode);
     _$hash = $jc(_$hash, limit.hashCode);
+    _$hash = $jc(_$hash, includeArchives.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -54,7 +58,8 @@ class _$GetMessagesRequest extends GetMessagesRequest {
     return (newBuiltValueToStringHelper(r'GetMessagesRequest')
           ..add('id', id)
           ..add('offset', offset)
-          ..add('limit', limit))
+          ..add('limit', limit)
+          ..add('includeArchives', includeArchives))
         .toString();
   }
 }
@@ -69,13 +74,16 @@ class GetMessagesRequestBuilder
 
   int? _offset;
   int? get offset => _$this._offset;
-  set offset(int? offset) =>
-      _$this._offset = offset;
+  set offset(int? offset) => _$this._offset = offset;
 
   int? _limit;
   int? get limit => _$this._limit;
-  set limit(int? limit) =>
-      _$this._limit = limit;
+  set limit(int? limit) => _$this._limit = limit;
+
+  bool? _includeArchives;
+  bool? get includeArchives => _$this._includeArchives;
+  set includeArchives(bool? includeArchives) =>
+      _$this._includeArchives = includeArchives;
 
   GetMessagesRequestBuilder() {
     GetMessagesRequest._defaults(this);
@@ -87,6 +95,7 @@ class GetMessagesRequestBuilder
       _id = $v.id;
       _offset = $v.offset;
       _limit = $v.limit;
+      _includeArchives = $v.includeArchives;
       _$v = null;
     }
     return this;
@@ -112,6 +121,7 @@ class GetMessagesRequestBuilder
               id, r'GetMessagesRequest', 'id'),
           offset: offset,
           limit: limit,
+          includeArchives: includeArchives,
         );
     replace(_$result);
     return _$result;

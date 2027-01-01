@@ -16,6 +16,7 @@ part 'chat_service.g.dart';
 /// * [agentRegistry] 
 /// * [sessionStore] 
 /// * [logger] 
+/// * [timeout] 
 @BuiltValue()
 abstract class ChatService implements Built<ChatService, ChatServiceBuilder> {
   @BuiltValueField(wireName: r'bus')
@@ -29,6 +30,9 @@ abstract class ChatService implements Built<ChatService, ChatServiceBuilder> {
 
   @BuiltValueField(wireName: r'logger')
   JsonObject? get logger;
+
+  @BuiltValueField(wireName: r'timeout')
+  JsonObject? get timeout;
 
   ChatService._();
 
@@ -79,6 +83,13 @@ class _$ChatServiceSerializer implements PrimitiveSerializer<ChatService> {
       yield serializers.serialize(
         object.logger,
         specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
+    if (object.timeout != null) {
+      yield r'timeout';
+      yield serializers.serialize(
+        object.timeout,
+        specifiedType: const FullType(JsonObject),
       );
     }
   }
@@ -134,6 +145,13 @@ class _$ChatServiceSerializer implements PrimitiveSerializer<ChatService> {
           ) as JsonObject?;
           if (valueDes == null) continue;
           result.logger = valueDes;
+          break;
+        case r'timeout':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(JsonObject),
+          ) as JsonObject;
+          result.timeout = valueDes;
           break;
         default:
           unhandled.add(key);

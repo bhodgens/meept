@@ -15,12 +15,18 @@ class _$ChatService extends ChatService {
   final JsonObject? sessionStore;
   @override
   final JsonObject? logger;
+  @override
+  final JsonObject? timeout;
 
   factory _$ChatService([void Function(ChatServiceBuilder)? updates]) =>
       (ChatServiceBuilder()..update(updates))._build();
 
   _$ChatService._(
-      {this.bus, this.agentRegistry, this.sessionStore, this.logger})
+      {this.bus,
+      this.agentRegistry,
+      this.sessionStore,
+      this.logger,
+      this.timeout})
       : super._();
   @override
   ChatService rebuild(void Function(ChatServiceBuilder) updates) =>
@@ -36,7 +42,8 @@ class _$ChatService extends ChatService {
         bus == other.bus &&
         agentRegistry == other.agentRegistry &&
         sessionStore == other.sessionStore &&
-        logger == other.logger;
+        logger == other.logger &&
+        timeout == other.timeout;
   }
 
   @override
@@ -46,6 +53,7 @@ class _$ChatService extends ChatService {
     _$hash = $jc(_$hash, agentRegistry.hashCode);
     _$hash = $jc(_$hash, sessionStore.hashCode);
     _$hash = $jc(_$hash, logger.hashCode);
+    _$hash = $jc(_$hash, timeout.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -56,7 +64,8 @@ class _$ChatService extends ChatService {
           ..add('bus', bus)
           ..add('agentRegistry', agentRegistry)
           ..add('sessionStore', sessionStore)
-          ..add('logger', logger))
+          ..add('logger', logger)
+          ..add('timeout', timeout))
         .toString();
   }
 }
@@ -82,6 +91,10 @@ class ChatServiceBuilder implements Builder<ChatService, ChatServiceBuilder> {
   JsonObject? get logger => _$this._logger;
   set logger(JsonObject? logger) => _$this._logger = logger;
 
+  JsonObject? _timeout;
+  JsonObject? get timeout => _$this._timeout;
+  set timeout(JsonObject? timeout) => _$this._timeout = timeout;
+
   ChatServiceBuilder() {
     ChatService._defaults(this);
   }
@@ -93,6 +106,7 @@ class ChatServiceBuilder implements Builder<ChatService, ChatServiceBuilder> {
       _agentRegistry = $v.agentRegistry;
       _sessionStore = $v.sessionStore;
       _logger = $v.logger;
+      _timeout = $v.timeout;
       _$v = null;
     }
     return this;
@@ -118,6 +132,7 @@ class ChatServiceBuilder implements Builder<ChatService, ChatServiceBuilder> {
           agentRegistry: agentRegistry,
           sessionStore: sessionStore,
           logger: logger,
+          timeout: timeout,
         );
     replace(_$result);
     return _$result;

@@ -89,13 +89,11 @@ class CreateEventRequestBuilder
 
   String? _description;
   String? get description => _$this._description;
-  set description(String? description) =>
-      _$this._description = description;
+  set description(String? description) => _$this._description = description;
 
   String? _location;
   String? get location => _$this._location;
-  set location(String? location) =>
-      _$this._location = location;
+  set location(String? location) => _$this._location = location;
 
   String? _start;
   String? get start => _$this._start;
@@ -107,8 +105,7 @@ class CreateEventRequestBuilder
 
   String? _attendees;
   String? get attendees => _$this._attendees;
-  set attendees(String? attendees) =>
-      _$this._attendees = attendees;
+  set attendees(String? attendees) => _$this._attendees = attendees;
 
   CreateEventRequestBuilder() {
     CreateEventRequest._defaults(this);
