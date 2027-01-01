@@ -54,8 +54,8 @@ meept.dev relay for shipped builds; pairing code/QR carries the cert fingerprint
 composer keeps all three options (compact docked, bottom tray, peek pill); sidebar
 uses the slide-in tray with an edge-swipe gesture (swipe right from the left edge to
 open, swipe left to close) plus `<<`; bundle id com.meept.ui; TestFlight internal
-first; v1 scope is full desktop feature parity. Push/background is pending an owner
-explanation answer. Composer: the text entry stretches to the
+first; v1 scope is full desktop feature parity. Push/background: APNs in v1, as a leaf
+right after the shell runs on a device. Composer: the text entry stretches to the
 full composer row height in both orientations (entry = rail = 140pt portrait, 102pt
 landscape) so there is no dead whitespace; landscape compacts the rail (gap 0, 34pt
 buttons, 38pt mic/send; composer 135pt) and can collapse to a 39pt tray bar or a

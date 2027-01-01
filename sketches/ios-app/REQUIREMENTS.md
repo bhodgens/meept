@@ -116,8 +116,9 @@ shipped builds; cert trust = pairing code/QR fingerprint + phone confirm; compos
 all three kept (compact docked default, bottom tray, peek pill); sidebar = slide-in
 tray with edge-swipe gesture now (strip kept as `<<` fallback); bundle id =
 `com.meept.ui` + Apple Developer team; distribution = TestFlight internal first;
-v1 scope = full desktop feature parity. Push/background: explanation sent to owner,
-answer pending.
+v1 scope = full desktop feature parity. Push/background: APNs in v1 — scheduled as a
+leaf right after the shell runs on a device (owner decision, 2026-12-31), so parity
+includes turn-done / quota / error alerts while the app is closed.
 
 Full parity notes: desktop-only or loopback-only surfaces need explicit work, not
 omission — `users` panel and raw `/api/v1/config/main` are loopback-only today (must
