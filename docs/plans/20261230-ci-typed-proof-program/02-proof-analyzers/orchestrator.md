@@ -172,7 +172,7 @@ Owns master rows R4 (mapany analyzer, growth refusal, self-tests) and R5
 |-------|--------|------------|-------------|
 | 00T-mapany-analyzer-gate | TESTS_VALIDATED | 1 | commit aaccdfd0c; delta: 4 // want findings (owner list beats leaf T3 count-3 wording); +doc.go scaffold (staticcheck U1000 on tag-gated-only pkg); fixture `_ = m` -> `return m` (ignored-error hook) |
 | 01T-setternil-gate | TESTS_VALIDATED | 1 | commit 90262f166; delta: want regex `\*Svc` -> `Svc` to match 02/04 diagnostic recvBase (no pointer marker); +doc.go scaffold |
-| 01-mapany-analyzer | PENDING | 0 | |
+| 01-mapany-analyzer | REVIEWED | 1 | commit 1f594cc4a; gate pass (4 findings); delta: analyzer_test.go tag+blank removed for gofmt; fixture prose line 13 literal `// want` token fixed (analysistest misparse); analyzer skips GenDecl nested in func bodies (no pkgvar double count) |
 | 02-baseline-ratchet | PENDING | 0 | |
 | 03-hook-and-ci-wiring | PENDING | 0 | |
 | 04-setternil-analyzer | PENDING | 0 | |
