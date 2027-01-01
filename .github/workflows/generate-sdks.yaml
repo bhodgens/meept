@@ -56,14 +56,25 @@ jobs:
             --skip-validate-spec \
             --additional-properties=packageName=meeptclient,packageVersion=0.2.0,generateInterfaces=true,interfaceMode=deferentially
 
+      # Must match `make sdk-generate-dart`: the committed SDK is dart-dio
+      # (dio + built_value). The plain `dart` template uses package:http and
+      # a different lib layout; generating it over the dart-dio tree left
+      # both sets of files and `dart analyze` failed on missing dio imports
+      # (run 53189589561).
       - name: Generate Dart SDK
         run: |
           openapi-generator-cli generate \
             -i docs/reference/http-api/openapi.yaml \
-            -g dart \
+            -g dart-dio \
             -o sdk/dart \
             --skip-validate-spec \
-            --additional-properties=packageName=meept_client,packageVersion=0.2.0,pubName=meept_client,useNullSafety=true
+            --additional-properties=packageName=meept_client,pubspecVersion=0.3.0,pubName=meept_client,useNullSafety=true,clientName=MeeptClient
+
+      - name: Build Dart serializers
+        run: |
+          cd sdk/dart
+          dart pub get
+          dart run build_runner build --delete-conflicting-outputs
 
       - name: Clean up generated docs/tests (reduce PR size)
         run: |
@@ -76,7 +87,9 @@ jobs:
         run: cd sdk/go && go build ./...
 
       - name: Verify Dart SDK compiles
-        run: cd sdk/dart && dart pub get && dart analyze
+        # Generated dart-dio code trips unused_import/unused_field warnings;
+        # they are not failures. Errors still fail the step.
+        run: cd sdk/dart && dart analyze --no-fatal-warnings
 
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v6
