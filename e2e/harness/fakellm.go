@@ -610,9 +610,20 @@ func (f *FakeLLM) handleCompletions(w http.ResponseWriter, r *http.Request) {
 
 	// Scripted slow-endpoint: hold the reply back before ANY bytes go out.
 	// The caller's ctx budget expires against this (the C-O7 classifier
-	// fail-open lane); a caller with no budget simply waits it out.
+	// fail-open lane); a caller with no budget simply waits it out. A
+	// canceled client request releases the hold immediately: a real provider
+	// drops the call on disconnect, and an unconditional Sleep left the
+	// handler running for the whole delay after the daemon was stopped,
+	// blocking httptest.Server.Close's active-handler wait (TestT9's 120s
+	// hold logged "blocked in Close after 5 seconds" and stalled teardown).
 	if delay > 0 {
-		time.Sleep(delay)
+		timer := time.NewTimer(delay)
+		select {
+		case <-timer.C:
+		case <-r.Context().Done():
+			timer.Stop()
+			return
+		}
 	}
 
 	// Raw HTTP error injection (ScriptedResponse.Status). Status == -1 is

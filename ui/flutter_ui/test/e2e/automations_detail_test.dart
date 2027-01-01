@@ -412,8 +412,11 @@ void main() {
         find.byKey(const ValueKey('automation-detail-floor-hint')),
         findsOneWidget,
       );
+      // Label + a formatted local timestamp: the year is wall-clock (the
+      // fixture floor is now+2h), so a hardcoded year rots at the year
+      // boundary (2027-01-01 CI run failed on 'until 2026-').
       expect(
-        find.textContaining('delivery floor: locked until 2026-'),
+        find.textContaining('delivery floor: locked until '),
         findsOneWidget,
       );
       // target kind + short session id link.

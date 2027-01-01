@@ -2,6 +2,7 @@ package tui
 
 import (
 	"sync"
+	"sync/atomic"
 
 	"context"
 	"encoding/json"
@@ -223,10 +224,16 @@ type App struct {
 	showProjectPrompt        bool
 
 	// Current project
-	currentProjectID     string
-	currentProjectName   string
-	currentProjectMode   string
-	currentProjectDirty  bool
+	currentProjectID    string
+	currentProjectName  string
+	currentProjectMode  string
+	currentProjectDirty bool
+	// projectInfoSettled flips once a project-info fetch that observed the
+	// loaded session has been APPLIED to the model. The e2e driver polls
+	// ProjectInfoSettled() to wait out the async session->project fetch
+	// chain before a snapshot (#569: a fixed sleep raced it on CI, so the
+	// status-bar project chip existed in one run and not the other).
+	projectInfoSettled   atomic.Bool
 	currentProjectBranch string
 
 	// SessionManager is the shared session manager used by both TUI and meept-lite
@@ -645,6 +652,15 @@ func (a *App) ActiveSessionID() string {
 	return a.currentSession.ID
 }
 
+// ProjectInfoSettled reports whether a project-info fetch that observed
+// the loaded session has been applied to the model. The e2e driver polls
+// this to wait out the async session->project fetch chain before taking a
+// snapshot (#569). Safe to call while the tea event loop runs: it reads
+// an atomic set on the Update goroutine.
+func (a *App) ProjectInfoSettled() bool {
+	return a.projectInfoSettled.Load()
+}
+
 // ChatSessionID reports the session ID the chat model is bound to (the
 // transcript target). Read accessor for status surfaces and behavioral
 // tests; empty when no session is loaded.
@@ -977,9 +993,15 @@ func (a *App) fetchCurrentProject() tea.Msg {
 	session := a.currentSession
 	a.loadSessionMu.Unlock()
 
-	// No current session or no project binding -> empty project indicator.
-	if session == nil || session.ProjectID == "" {
+	// No current session -> the project indicator is not resolvable yet;
+	// the fetch re-runs after SessionLoadedMsg.
+	if session == nil {
 		return ProjectInfoUpdatedMsg{}
+	}
+	// Session loaded but unbound: the indicator is legitimately empty and
+	// the fetch chain is settled.
+	if session.ProjectID == "" {
+		return ProjectInfoUpdatedMsg{SessionBound: true}
 	}
 
 	projectID := session.ProjectID
@@ -987,7 +1009,7 @@ func (a *App) fetchCurrentProject() tea.Msg {
 	if err != nil {
 		// The bound project may have been unregistered, or the daemon may
 		// be momentarily unavailable. Show empty rather than crashing.
-		return ProjectInfoUpdatedMsg{}
+		return ProjectInfoUpdatedMsg{SessionBound: true}
 	}
 
 	dirty := false
@@ -1000,11 +1022,12 @@ func (a *App) fetchCurrentProject() tea.Msg {
 		}
 	}
 	return ProjectInfoUpdatedMsg{
-		ProjectID:   p.ID,
-		ProjectName: p.Name,
-		ProjectMode: p.Mode,
-		Dirty:       dirty,
-		Branch:      branch,
+		ProjectID:    p.ID,
+		ProjectName:  p.Name,
+		ProjectMode:  p.Mode,
+		Dirty:        dirty,
+		Branch:       branch,
+		SessionBound: true,
 	}
 }
 
@@ -1015,6 +1038,10 @@ type ProjectInfoUpdatedMsg struct {
 	ProjectMode string
 	Dirty       bool
 	Branch      string
+	// SessionBound is true when the fetch observed a loaded session (the
+	// indicator is resolved, possibly to the empty state). False only for
+	// the pre-session fetch that Init batches in parallel with loadSession.
+	SessionBound bool
 }
 
 // flashTab marks view v's tab indicator as newly active.
@@ -1511,6 +1538,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if restoreCmd != nil {
 				batch = append(batch, restoreCmd)
 			}
+			// Re-fetch the project indicator now that the session (and its
+			// project binding) is loaded. Init batches fetchCurrentProject
+			// in PARALLEL with loadSession, so that first fetch can run
+			// before a.currentSession is set, return an empty indicator,
+			// and leave the status bar without the project chip until some
+			// later event triggers a refresh (#569: the chip was present in
+			// one TUI run and absent in the next).
+			batch = append(batch, a.fetchCurrentProject)
 			return a, tea.Batch(batch...)
 		}
 		return a, nil
@@ -2916,6 +2951,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.currentProjectMode = msg.ProjectMode
 		a.currentProjectDirty = msg.Dirty
 		a.currentProjectBranch = msg.Branch
+		if msg.SessionBound {
+			a.projectInfoSettled.Store(true)
+		}
 		return a, nil
 
 	case overwatchMissionsMsg:
