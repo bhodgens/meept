@@ -2,6 +2,7 @@ package tui
 
 import (
 	"sync"
+	"sync/atomic"
 
 	"context"
 	"encoding/json"
@@ -228,10 +229,34 @@ type App struct {
 	showProjectPrompt        bool
 
 	// Current project
-	currentProjectID     string
-	currentProjectName   string
-	currentProjectMode   string
-	currentProjectDirty  bool
+	currentProjectID    string
+	currentProjectName  string
+	currentProjectMode  string
+	currentProjectDirty bool
+	// projectInfoSettled flips once a project-info fetch that observed the
+	// loaded session has been APPLIED to the model. The e2e driver polls
+	// ProjectInfoSettled() to wait out the async session->project fetch
+	// chain before a snapshot (#569: a fixed sleep raced it on CI, so the
+	// status-bar project chip existed in one run and not the other).
+	projectInfoSettled atomic.Bool
+	// restoreSettled flips once the armed post-restore tasks fetch has run
+	// its awareness sink (the interrupted-work marker is on the transcript
+	// at that point). The e2e restore flow polls this instead of a fixed
+	// 250ms settle; under load the fetch chain outlived the sleep and the
+	// boot was quit before the marker could render (tui-flows flake).
+	restoreSettled atomic.Bool
+	// sessionLoadSettled flips once the startup SessionLoadedMsg has been
+	// handled AND any deferred transcript rebuild it armed
+	// (SessionMessagesLoadedMsg) has been applied. Golden/headless tests
+	// wait on it before firing the Ctrl+X-c path: chat.Init adds the
+	// welcome bubble only on an empty transcript, and a late SetSession /
+	// rebuild wipes it (CI-load race on TestGoldenShell).
+	sessionLoadSettled atomic.Bool
+	// sessionLoadIssued latches the startup load once it produced a
+	// session, so the duplicate Init + ConnectSuccessMsg dispatch cannot
+	// run a second create/resume (a second SessionLoadedMsg re-binds the
+	// chat and wipes a re-inited welcome bubble). Guarded by loadSessionMu.
+	sessionLoadIssued    bool
 	currentProjectBranch string
 
 	// SessionManager is the shared session manager used by both TUI and meept-lite
@@ -653,6 +678,15 @@ func (a *App) ActiveSessionID() string {
 	return a.currentSession.ID
 }
 
+// ProjectInfoSettled reports whether a project-info fetch that observed
+// the loaded session has been applied to the model. The e2e driver polls
+// this to wait out the async session->project fetch chain before taking a
+// snapshot (#569). Safe to call while the tea event loop runs: it reads
+// an atomic set on the Update goroutine.
+func (a *App) ProjectInfoSettled() bool {
+	return a.projectInfoSettled.Load()
+}
+
 // ChatSessionID reports the session ID the chat model is bound to (the
 // transcript target). Read accessor for status surfaces and behavioral
 // tests; empty when no session is loaded.
@@ -815,7 +849,14 @@ func (a *App) Init() tea.Cmd {
 func (a *App) loadSession() tea.Msg {
 	a.loadSessionMu.Lock()
 	defer a.loadSessionMu.Unlock()
-	return a.loadSessionImpl()
+	if a.sessionLoadIssued {
+		return nil
+	}
+	msg := a.loadSessionImpl()
+	if slm, ok := msg.(SessionLoadedMsg); ok && slm.Session != nil {
+		a.sessionLoadIssued = true
+	}
+	return msg
 }
 
 func (a *App) loadSessionImpl() tea.Msg {
@@ -886,6 +927,7 @@ func (a *App) armRestoreAwareness(session *types.Session) {
 	if a.tasks == nil || a.chat == nil || session == nil {
 		return
 	}
+	a.restoreSettled.Store(false)
 	a.tasks.ArmRestoreAwareness(func(awareness models.RestoreAwareness) {
 		for _, t := range awareness.Tasks {
 			name := t.Name
@@ -896,7 +938,23 @@ func (a *App) armRestoreAwareness(session *types.Session) {
 				"[restore] interrupted work on this session: task %q (%s) was still %s when the daemon stopped; review it in the tasks view or restart it",
 				name, t.ID, t.State))
 		}
+		a.restoreSettled.Store(true)
 	})
+}
+
+// SessionLoadSettled reports whether the first SessionLoadedMsg has been
+// handled. Safe to poll while the tea event loop runs: it reads an atomic
+// set on the Update goroutine.
+func (a *App) SessionLoadSettled() bool {
+	return a.sessionLoadSettled.Load()
+}
+
+// RestoreSettled reports whether the post-restore tasks awareness sink has
+// run for the loaded session (the interrupted-work marker, if any, is on
+// the transcript). Safe to poll while the tea event loop runs: it reads an
+// atomic set on the Update goroutine.
+func (a *App) RestoreSettled() bool {
+	return a.restoreSettled.Load()
 }
 
 // SessionLoadedMsg indicates a session was loaded or created.
@@ -985,9 +1043,15 @@ func (a *App) fetchCurrentProject() tea.Msg {
 	session := a.currentSession
 	a.loadSessionMu.Unlock()
 
-	// No current session or no project binding -> empty project indicator.
-	if session == nil || session.ProjectID == "" {
+	// No current session -> the project indicator is not resolvable yet;
+	// the fetch re-runs after SessionLoadedMsg.
+	if session == nil {
 		return ProjectInfoUpdatedMsg{}
+	}
+	// Session loaded but unbound: the indicator is legitimately empty and
+	// the fetch chain is settled.
+	if session.ProjectID == "" {
+		return ProjectInfoUpdatedMsg{SessionBound: true}
 	}
 
 	projectID := session.ProjectID
@@ -995,7 +1059,7 @@ func (a *App) fetchCurrentProject() tea.Msg {
 	if err != nil {
 		// The bound project may have been unregistered, or the daemon may
 		// be momentarily unavailable. Show empty rather than crashing.
-		return ProjectInfoUpdatedMsg{}
+		return ProjectInfoUpdatedMsg{SessionBound: true}
 	}
 
 	dirty := false
@@ -1008,11 +1072,12 @@ func (a *App) fetchCurrentProject() tea.Msg {
 		}
 	}
 	return ProjectInfoUpdatedMsg{
-		ProjectID:   p.ID,
-		ProjectName: p.Name,
-		ProjectMode: p.Mode,
-		Dirty:       dirty,
-		Branch:      branch,
+		ProjectID:    p.ID,
+		ProjectName:  p.Name,
+		ProjectMode:  p.Mode,
+		Dirty:        dirty,
+		Branch:       branch,
+		SessionBound: true,
 	}
 }
 
@@ -1023,6 +1088,10 @@ type ProjectInfoUpdatedMsg struct {
 	ProjectMode string
 	Dirty       bool
 	Branch      string
+	// SessionBound is true when the fetch observed a loaded session (the
+	// indicator is resolved, possibly to the empty state). False only for
+	// the pre-session fetch that Init batches in parallel with loadSession.
+	SessionBound bool
 }
 
 // flashTab marks view v's tab indicator as newly active.
@@ -1484,12 +1553,27 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			slog.Debug("dropping stale startup session load", "stale", msg.Session.ID, "bound", a.currentSession.ID)
 			return a, nil
 		}
+		// Replayed startup load: App.Init and ConnectSuccessMsg both
+		// dispatch loadSession and the once-guard hands the SECOND caller
+		// the first load's message. Re-running the bind for the same
+		// already-settled session is not harmless: chat.SetSession wipes
+		// chat.Init's welcome bubble and the transcript rebuilds empty
+		// (TestGoldenShell failed on CI: duplicate landed after Ctrl+X-c).
+		if msg.AutoResume && msg.Session != nil && a.currentSession != nil &&
+			msg.Session.ID == a.currentSession.ID && a.sessionLoadSettled.Load() {
+			slog.Debug("dropping replayed startup session load", "session", msg.Session.ID)
+			return a, nil
+		}
 		// Release the create-in-flight latch (a SessionLoadedMsg with
 		// Session:nil is a failed create; either way this create is done).
 		a.createInFlight = false
+		// A new session load starts a fresh settle window; it flips true
+		// once the transcript rebuild (if one is armed) has been applied.
+		a.sessionLoadSettled.Store(false)
 		if msg.Err != nil {
 			a.statusMessage = fmt.Sprintf("session error: %v", msg.Err)
 			a.statusMessageTime = time.Now()
+			a.sessionLoadSettled.Store(true)
 		} else if msg.Session != nil {
 			// Check if session lacks project binding (legacy session)
 			if !msg.IsNew && msg.Session.ProjectPath == "" && msg.Session.DetectionContext == nil {
@@ -1514,6 +1598,15 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Wire up session ID for plans filtering
 			a.plans.SetSession(msg.Session.ID)
 			sessionCmd := a.chat.SetSession(msg.Session)
+			// SetSession arms the deferred session.messages.get rebuild
+			// when the session has no local buffer and the RPC is
+			// connected; IsSessionLoadSettled() stays false while it is in
+			// flight. Only settle the startup load once the transcript
+			// rebuild has been applied too, or a test's welcome bubble can
+			// be wiped by the rebuild landing after it.
+			if a.chat.IsSessionLoadSettled() {
+				a.sessionLoadSettled.Store(true)
+			}
 			if msg.IsNew {
 				a.statusMessage = fmt.Sprintf("created session: %s", msg.Session.Name)
 			} else {
@@ -1539,8 +1632,17 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if restoreCmd != nil {
 				batch = append(batch, restoreCmd)
 			}
+			// Re-fetch the project indicator now that the session (and its
+			// project binding) is loaded. Init batches fetchCurrentProject
+			// in PARALLEL with loadSession, so that first fetch can run
+			// before a.currentSession is set, return an empty indicator,
+			// and leave the status bar without the project chip until some
+			// later event triggers a refresh (#569: the chip was present in
+			// one TUI run and absent in the next).
+			batch = append(batch, a.fetchCurrentProject)
 			return a, tea.Batch(batch...)
 		}
+		a.sessionLoadSettled.Store(true)
 		return a, nil
 
 	case models.TaskChipNavMsg:
@@ -2981,6 +3083,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.currentProjectMode = msg.ProjectMode
 		a.currentProjectDirty = msg.Dirty
 		a.currentProjectBranch = msg.Branch
+		if msg.SessionBound {
+			a.projectInfoSettled.Store(true)
+		}
 		return a, nil
 
 	case overwatchMissionsMsg:
@@ -3044,6 +3149,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// cmd must be scheduled, not swallowed.
 		hydrateCmd := a.chat.Update(msg)
 		a.drainParkedGateCards(msg.SessionID)
+		if a.chat.IsSessionLoadSettled() {
+			a.sessionLoadSettled.Store(true)
+		}
 		return a, hydrateCmd
 	}
 

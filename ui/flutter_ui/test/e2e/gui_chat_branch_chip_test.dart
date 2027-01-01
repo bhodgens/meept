@@ -17,7 +17,7 @@
 //   * status endpoint down (404)                  -> no chip
 //   * an ACTIVE GLOBAL project must NOT create a chip for an UNBOUND session
 //     (the chip is session-scoped, never "whichever project sorts first")
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

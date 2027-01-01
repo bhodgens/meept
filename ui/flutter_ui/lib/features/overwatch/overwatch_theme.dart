@@ -8,7 +8,8 @@
 /// not.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../../theme/colors.dart';
 
 /// Semantic roles the overwatch shell + panes (leaves 04/05/06) paint with.

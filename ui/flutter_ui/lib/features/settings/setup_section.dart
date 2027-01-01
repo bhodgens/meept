@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/providers.dart' show sdkClientProvider;
@@ -1300,9 +1300,8 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
       padding: const EdgeInsets.only(top: 4),
       child: Text(
         parts.join(' · '),
-        style: _muted(
-          palette,
-        ).copyWith(color: ok ? palette.success : palette.error),
+        style: _muted(palette)
+            .copyWith(color: ok ? palette.success : palette.error),
       ),
     );
   }

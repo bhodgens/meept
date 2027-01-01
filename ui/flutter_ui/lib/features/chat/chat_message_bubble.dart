@@ -1,9 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../providers/providers.dart';
 import '../../features/tasks/tasks_selection.dart' show activeTaskProvider;
 import '../../dialogs/fork_session_dialog.dart' show showForkSessionDialog;

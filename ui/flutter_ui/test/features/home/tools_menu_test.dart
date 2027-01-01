@@ -12,10 +12,13 @@
 // (kanban), and toolRouteFor/toolPanelFor completeness.
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/material_finders.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:meept_ui/core/router.dart' show router;
 import 'package:meept_ui/features/calendar/calendar_panel.dart';
@@ -35,6 +38,7 @@ import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/storage_service.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Offline stub: every fetch the panels issue on first build resolves to
@@ -264,7 +268,7 @@ void main() {
         await tester.pumpWidget(_hostedPanel(builder!()));
         await tester.pump(const Duration(milliseconds: 50));
         expect(
-          find.byTooltip('back (esc)'),
+          findByTooltip('back (esc)'),
           findsOneWidget,
           reason: '$tool panel is missing the shared back control',
         );

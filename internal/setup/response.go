@@ -84,14 +84,7 @@ func BuildCatalogResponse() *CatalogResponse {
 	for _, entry := range entries {
 		models := make([]CatalogModelEntry, 0, len(entry.Models))
 		for _, m := range entry.Models {
-			models = append(models, CatalogModelEntry{
-				ID:          m.ID,
-				Name:        m.Name,
-				Recommended: m.Recommended,
-				Local:       m.Local,
-				Size:        m.Size,
-				SizeBytes:   m.SizeBytes,
-			})
+			models = append(models, CatalogModelEntry(m))
 		}
 		resp.ModelSources = append(resp.ModelSources, CatalogSourceEntry{
 			ID:         entry.ID,

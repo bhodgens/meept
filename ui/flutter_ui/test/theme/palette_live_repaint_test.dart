@@ -28,7 +28,7 @@
 //     `const` probe keeps #2A2A2A while every non-const probe updates.
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart'
     show RenderDecoratedBox, RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';

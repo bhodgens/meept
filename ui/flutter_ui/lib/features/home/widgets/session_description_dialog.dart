@@ -5,7 +5,7 @@
 // pick moved from the legacy top-tab shell into [GuiShell]: the dialog has to
 // travel with the handler or the palette loses a user-facing action. The
 // legacy screen keeps its own private copy until leaf 01-04 deletes it.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/api_models.dart' show Session;

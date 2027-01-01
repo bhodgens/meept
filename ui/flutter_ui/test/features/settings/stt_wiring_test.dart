@@ -9,12 +9,13 @@
 //
 // RED until leaf 04 adds SttPrefs/sttPrefsFrom and the composer mic control.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/chat/chat_input.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../mocks/fake_tts_notifier.dart';
 import '../../support/hermetic_sdk_client.dart';
 

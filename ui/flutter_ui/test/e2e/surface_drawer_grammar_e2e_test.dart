@@ -32,7 +32,7 @@
 // `StubDaemon` (the other gui e2e suites' harness); the plan and the project's
 // branches are provider overrides (the stub serves neither route), which is
 // the same seam context_drawer_branches_tab_test.dart uses.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -906,11 +906,9 @@ void main() {
         findsNothing,
         reason: 'no revert control on an entry this drawer already reverted',
       );
-      expect(
-        daemon.revertedJournalIds,
-        ['j-1'],
-        reason: 'exactly one revert was dispatched in total',
-      );
+      expect(daemon.revertedJournalIds, [
+        'j-1',
+      ], reason: 'exactly one revert was dispatched in total');
       expect(
         _present('drawer-journal-result'),
         isFalse,

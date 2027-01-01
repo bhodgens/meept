@@ -33,10 +33,13 @@ type SwapStore struct {
 	db     *sql.DB
 	ins    *sql.Stmt
 	closed bool
-	// ttlSec is the restore window in seconds (research D4). 0 = session
-	// lifetime (rows never expire). When > 0, Put stamps each row's
-	// expiry and the Resolve paths refuse expired rows.
-	ttlSec int64
+	// ttl is the restore window (research D4). 0 = session lifetime (rows
+	// never expire). When > 0, Put stamps each row's expiry in unix
+	// MILLISECONDS and the Resolve paths refuse expired rows. Millisecond
+	// precision: a 1s window stamped in whole seconds expired instantly
+	// whenever Put crossed a second boundary (TestSwapStoreRestoreWindowExpiry
+	// flaked on CI).
+	ttl time.Duration
 }
 
 // storeRow is one swap mapping.
@@ -44,7 +47,7 @@ type storeRow struct {
 	Token  string
 	Value  string
 	Class  string
-	Expiry int64 // unix seconds; 0 = session lifetime (leaf 02 owns TTL wiring)
+	Expiry int64 // unix milliseconds; 0 = session lifetime (legacy disk rows may hold seconds)
 }
 
 // NewSwapStore opens (or creates) the durable store under dir. A missing
@@ -171,16 +174,26 @@ func (st *SwapStore) SetRestoreWindow(d time.Duration) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if d <= 0 {
-		st.ttlSec = 0
+		st.ttl = 0
 		return
 	}
-	st.ttlSec = int64(d / time.Second)
+	st.ttl = d
 }
 
-// expiredLocked reports whether a row is past its restore window. Rows
-// carry a stamp = now + ttlSec at Put time; 0 = no expiry.
+// expiryMillis normalizes a stored expiry to unix milliseconds. Current
+// writes stamp milliseconds; rows written before the precision fix hold
+// unix seconds (a value far below 1e12) and convert by *1000.
+func expiryMillis(exp int64) int64 {
+	if exp > 0 && exp < 1_000_000_000_000 {
+		return exp * 1000
+	}
+	return exp
+}
+
+// expiredLocked reports whether a row is past its restore window. now is
+// unix milliseconds; row.Expiry is unix milliseconds (or legacy seconds).
 func expiredLocked(row storeRow, now int64) bool {
-	return row.Expiry != 0 && now >= row.Expiry
+	return row.Expiry != 0 && now >= expiryMillis(row.Expiry)
 }
 
 // expiredDiskRow is one swept row destined for the on-disk DELETE: the
@@ -260,7 +273,7 @@ func (st *SwapStore) sweepDeleteAndPrune(expMem []string, expFwd []string, expDi
 				delete(st.fwd, k) // malformed key: prune (orphan cleanup)
 				continue
 			}
-			if row, has := st.mem[storeKey(sid, tok)]; has && !expiredLocked(row, time.Now().Unix()) {
+			if row, has := st.mem[storeKey(sid, tok)]; has && !expiredLocked(row, time.Now().UnixMilli()) {
 				// The row was refreshed: keep its forward mapping.
 				continue
 			}
@@ -291,9 +304,9 @@ func (st *SwapStore) Put(sessionID, token, value, class string) error {
 		return ErrStoreClosed
 	}
 	var expiry int64
-	now := time.Now().Unix()
-	if st.ttlSec > 0 {
-		expiry = now + st.ttlSec
+	now := time.Now().UnixMilli()
+	if st.ttl > 0 {
+		expiry = now + st.ttl.Milliseconds()
 	}
 	mkey := storeKey(sessionID, token)
 	fkey := forwardKey(sessionID, class, value)
@@ -309,7 +322,7 @@ func (st *SwapStore) Put(sessionID, token, value, class string) error {
 	// below runs OUTSIDE the lock, so it must be able to tell a still-
 	// expired row from one a concurrent Put has refreshed in the interim.
 	var expDisk []expiredDiskRow // {sessionID, token, expiry}
-	if st.ttlSec > 0 {
+	if st.ttl > 0 {
 		for k, row := range st.mem {
 			if k != mkey && expiredLocked(row, now) {
 				expMem = append(expMem, k)
@@ -383,7 +396,7 @@ func (st *SwapStore) Resolve(sessionID, token string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if expiredLocked(row, time.Now().Unix()) {
+	if expiredLocked(row, time.Now().UnixMilli()) {
 		return "", false
 	}
 	return row.Value, true
@@ -406,7 +419,7 @@ func (st *SwapStore) TokenFor(sessionID, class, value string) (string, bool) {
 func (st *SwapStore) ResolveForRestore(sessionID, text string) (string, int) {
 	// Snapshot the session's token set under the lock; replacement runs
 	// after unlock (fixed-string matching, no I/O).
-	now := time.Now().Unix()
+	now := time.Now().UnixMilli()
 	st.mu.RLock()
 	tokens := make(map[string]string, len(st.mem))
 	for key, row := range st.mem {

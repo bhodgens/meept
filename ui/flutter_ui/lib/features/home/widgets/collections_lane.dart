@@ -10,7 +10,7 @@
 // dialog while the collections lane is active. [searchQuery] filters the
 // rendered collection rows client-side by case-insensitive substring over
 // name + description (the semantic endpoint has no collections scope).
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/collection.dart';

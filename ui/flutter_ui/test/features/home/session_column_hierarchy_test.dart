@@ -33,7 +33,7 @@
 // Hierarchy-era rework (2026-12-26): pins previously implied by the deleted
 // new_session_menu_test.dart (dropdown menu) moved to
 // new_session_modal_test.dart.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/gui_shell.dart'
@@ -42,8 +42,11 @@ import 'package:meept_ui/features/home/widgets/session_column.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/session_notifier.dart';
+
 import '../../mocks/mock_websocket_service.dart';
+
 import 'package:meept_ui/features/search/search_panel.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 class _StubClient extends HermeticSdkClient {

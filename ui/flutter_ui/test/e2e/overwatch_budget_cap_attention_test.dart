@@ -9,7 +9,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -122,43 +122,37 @@ class _CapAdapter implements HttpClientAdapter {
               'plan_id': 'p-1',
               'task_id': '',
               'step_id': '',
-              'question':
-                  'Goal g-290 has spent \$25.00 of its \$20.00 budget cap — continue, raise the cap, or stop?',
+              'question': 'Goal g-290 has spent \$25.00 of its \$20.00 budget cap — continue, raise the cap, or stop?',
               'why': 'the recorded spend crossed the budget cap set on it',
               'options': [
                 {
                   'key': 'A',
                   'label': 'continue (raise the per-task cap)',
-                  'rationale':
-                      'raises the per-task cost cap (2x current) and resumes the goal through goal.budget_continue',
+                  'rationale': 'raises the per-task cost cap (2x current) and resumes the goal through goal.budget_continue',
                   'resolve': {
                     'rpc': 'goal.budget_continue',
                     'params': {
                       'goal_id': 'g-290',
                       'task_id': '',
                       'new_cap_usd': 40.0,
-                      'reason':
-                          'operator continue from the overwatch budget-cap trip',
+                      'reason': 'operator continue from the overwatch budget-cap trip',
                     },
                   },
                 },
                 {
                   'key': 'B',
                   'label': 'raise the goal budget cap',
-                  'rationale':
-                      'sets a new per-goal cap through agents.goals.set_budget_cap; the trip re-arms and stays quiet until the new cap is crossed',
+                  'rationale': 'sets a new per-goal cap through agents.goals.set_budget_cap; the trip re-arms and stays quiet until the new cap is crossed',
                 },
                 {
                   'key': 'C',
                   'label': 'stop the goal',
-                  'rationale':
-                      'pauses the goal through goal.pause; spend freezes at the recorded total',
+                  'rationale': 'pauses the goal through goal.pause; spend freezes at the recorded total',
                 },
               ],
               'recommendation': {
                 'key': 'B',
-                'rationale':
-                    'raising the per-goal cap keeps the mission running under a bound you choose; the trip re-arms on the new cap',
+                'rationale': 'raising the per-goal cap keeps the mission running under a bound you choose; the trip re-arms on the new cap',
               },
               'evidence': [
                 {'kind': 'journal', 'ref': 'g-290'},

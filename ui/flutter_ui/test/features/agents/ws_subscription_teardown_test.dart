@@ -1,11 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/agents/agents_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// POL-01 regression pins: the tab's two WS subscriptions must be canceled

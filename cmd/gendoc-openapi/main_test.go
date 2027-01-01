@@ -86,3 +86,20 @@ func splitLines(s string) []string {
 	}
 	return out
 }
+
+// TestExtractJSONTagStripsOptions pins the JSON property-name rule: option
+// suffixes must not become property names, and json:"-" is the skip marker
+// (both leaked into openapi.yaml and broke generated Go SDK syntax).
+func TestExtractJSONTagStripsOptions(t *testing.T) {
+	cases := map[string]string{
+		`json:"viewer,omitempty"`:    "viewer",
+		`json:"name"`:                "name",
+		`json:"-"`:                   "-",
+		`json:"id,omitempty,string"`: "id",
+	}
+	for tag, want := range cases {
+		if got := extractJSONTag(tag); got != want {
+			t.Errorf("extractJSONTag(%s) = %q, want %q", tag, got, want)
+		}
+	}
+}

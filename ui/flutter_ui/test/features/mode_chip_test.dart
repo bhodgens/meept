@@ -22,7 +22,7 @@
 //
 // Gate tests: do not weaken. GREEN after 06-planning/03 T2 (+05/02 chip).
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/chat/chat_message_bubble.dart';

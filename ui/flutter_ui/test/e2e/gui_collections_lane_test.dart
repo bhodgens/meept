@@ -19,7 +19,7 @@
 //   * the `+` new-collection control is reached as the `+` text (or an
 //     add icon) inside `collections-lane` — C5 names it the `"+" control`.
 //   * picking a collection is tapping its `collection-row-<id>`.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -923,11 +923,9 @@ void main() {
       final body = daemon.collectionCreateBodies.single;
       expect(body['name'], 'reading list');
       expect(body['description'], 'sessions worth rereading');
-      expect(
-        (body['session_ids'] as List).map((e) => '$e').toList(),
-        ['sess-alpha'],
-        reason: 'the picked session ids travel in the create payload',
-      );
+      expect((body['session_ids'] as List).map((e) => '$e').toList(), [
+        'sess-alpha',
+      ], reason: 'the picked session ids travel in the create payload');
       expect(
         (body['automation_ids'] as List).map((e) => '$e').toList(),
         isEmpty,

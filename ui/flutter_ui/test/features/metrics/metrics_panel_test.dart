@@ -5,13 +5,17 @@
 // `getLiveMetrics()` is a public method on SdkApiClient, so a stub client
 // can serve a canned /api/v1/metrics/live payload.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/material_finders.dart';
+
 import 'package:meept_ui/features/metrics/metrics_panel.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Serves a fixed live-metrics payload and counts fetches (for refresh).
@@ -140,7 +144,7 @@ void main() {
 
       // Live indicator + refresh action + updated stamp.
       expect(find.text('live'), findsOneWidget);
-      expect(find.byTooltip('refresh metrics'), findsOneWidget);
+      expect(findByTooltip('refresh metrics'), findsOneWidget);
       expect(find.textContaining('updated '), findsOneWidget);
 
       expect(tester.takeException(), isNull);
@@ -151,7 +155,7 @@ void main() {
       await _settle(tester, client);
       expect(client.fetchCount, 1);
 
-      await tester.tap(find.byTooltip('refresh metrics'));
+      await tester.tap(findByTooltip('refresh metrics'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
 

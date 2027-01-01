@@ -5,11 +5,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io; // ignore: web_unsafe_import - guarded by kIsWeb checks
 import 'dart:math';
+
 import 'package:flutter/foundation.dart'
     show debugPrint, kIsWeb, kReleaseMode, visibleForTesting;
 import 'package:rxdart/rxdart.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:web_socket_channel/io.dart' show IOWebSocketChannel;
+
 import '../core/constants.dart';
 import 'storage_service.dart';
 import '../models/ws_events.dart';
@@ -193,16 +195,12 @@ class WebSocketService {
   WebSocketService({
     String? host,
     int? port,
-    String? apiKey,
-    StorageService? storage,
-    String scheme = 'wss',
-    String? embeddedFallbackApiKey,
+    this._apiKey,
+    this._storage,
+    this._scheme = 'wss',
+    this._embeddedFallbackApiKey,
   }) : _host = host ?? AppConstants.defaultApiHost,
-       _port = port ?? AppConstants.defaultApiPort,
-       _scheme = scheme,
-       _apiKey = apiKey,
-       _storage = storage,
-       _embeddedFallbackApiKey = embeddedFallbackApiKey;
+       _port = port ?? AppConstants.defaultApiPort;
 
   /// URL scheme for the upgrade request: 'wss' (production default) or
   /// 'ws' (test-only; the e2e stub serves plain HTTP/WS on loopback).
@@ -1065,9 +1063,11 @@ class WebSocketService {
   /// self-signed TLS cert.
   io.HttpClient _createHttpClient() {
     final client = io.HttpClient();
-    client.badCertificateCallback =
-        (io.X509Certificate cert, String host, int port) =>
-            DaemonCertPinner.validateCert(cert, host);
+    client.badCertificateCallback = (
+      io.X509Certificate cert,
+      String host,
+      int port,
+    ) => DaemonCertPinner.validateCert(cert, host);
     return client;
   }
 

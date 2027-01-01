@@ -6,7 +6,7 @@
 //
 // Gate test for leaf 04-gui-fork/02-fork-thread-actions (T5/T6). RED before
 // the row menu entry and the fork dialog exist.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/widgets/session_column.dart';
@@ -14,6 +14,7 @@ import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/session_notifier.dart' show SessionNotifier;
 import 'package:meept_ui/widgets/command_menu.dart';
+
 import '../../mocks/mock_websocket_service.dart';
 import '../../support/hermetic_sdk_client.dart';
 

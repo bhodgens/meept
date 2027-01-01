@@ -13,7 +13,7 @@
 //   surfaceAlt (--panel2), border (--border), accent (--accent),
 //   success (--pos), warning (--run), error (--err).
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../services/sdk_client.dart' show SdkApiException;
 import '../../theme/colors.dart';

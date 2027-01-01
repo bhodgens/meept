@@ -17,7 +17,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart' show Color;
+import 'package:material_ui/material_ui.dart' show Color;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/theme/app_palette.dart';
@@ -301,9 +301,8 @@ $body
 
     test('loadUserTokens accepts JSON5 trailing commas and comments', () async {
       final roles = _houseRoles()..['primary'] = '#112233';
-      await File(
-        '${tempDir.path}/theme.json5',
-      ).writeAsString(json5Doc('json5-theme', roles));
+      await File('${tempDir.path}/theme.json5')
+          .writeAsString(json5Doc('json5-theme', roles));
 
       await loadUserTokens(tempDir.path);
 
@@ -315,9 +314,8 @@ $body
       'save keeps sibling variants in a JSON5 file with trailing commas',
       () async {
         final existing = _houseRoles()..['primary'] = '#123456';
-        await File(
-          '${tempDir.path}/theme.json5',
-        ).writeAsString(json5Doc('custom-a', existing));
+        await File('${tempDir.path}/theme.json5')
+            .writeAsString(json5Doc('custom-a', existing));
 
         final roles = _houseRoles()..['primary'] = '#445566';
         final status = await saveUserThemeVariant(

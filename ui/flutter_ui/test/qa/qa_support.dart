@@ -9,7 +9,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -245,9 +245,9 @@ class SurfaceSdkClient extends HermeticSdkClient {
     String sessionId,
   ) async {
     _hit('listPlansBySession');
-    return _list(
-      ds['plans'],
-    ).where((p) => p['session_id'] == sessionId).toList();
+    return _list(ds['plans'])
+        .where((p) => p['session_id'] == sessionId)
+        .toList();
   }
 
   @override
@@ -1020,9 +1020,8 @@ class SurfaceSdkClient extends HermeticSdkClient {
     _hit('searchWithScope');
     searchedQueries.add('keyword:$query');
     final key = query.toLowerCase();
-    final results = _searchFixtures(
-      scope,
-    ).where((r) => r.title.toLowerCase().contains(key) || key.isNotEmpty);
+    final results = _searchFixtures(scope)
+        .where((r) => r.title.toLowerCase().contains(key) || key.isNotEmpty);
     return SearchResults(results: results.toList());
   }
 

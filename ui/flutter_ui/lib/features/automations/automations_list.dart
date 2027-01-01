@@ -17,11 +17,12 @@
 // stay on line one, target/schedule/outcome move to line two — instead of
 // dropping a word (same rule as queue_list.dart).
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../widgets/command_menu.dart';
+
 import 'package:intl/intl.dart';
 
 import '../../models/api_models.dart';
@@ -101,9 +102,9 @@ String _hhmm(String time) {
 /// label never prints `0s`).
 String _everyLabel(String every) {
   if (every.isEmpty) return 'every';
-  final matches = RegExp(
-    r'(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)',
-  ).allMatches(every).toList();
+  final matches = RegExp(r'(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)')
+      .allMatches(every)
+      .toList();
   if (matches.isEmpty) return 'every $every';
   final buffer = StringBuffer();
   for (final match in matches) {

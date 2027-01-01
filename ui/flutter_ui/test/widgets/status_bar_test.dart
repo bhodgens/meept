@@ -1,6 +1,6 @@
 import 'dart:ui' show SemanticsAction;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +12,7 @@ import 'package:meept_ui/models/acp_status.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/session_notifier.dart' show SessionNotifier;
 import 'package:meept_ui/widgets/status_bar.dart';
+
 import '../mocks/mock_websocket_service.dart';
 import '../support/hermetic_sdk_client.dart';
 
@@ -63,9 +64,8 @@ Widget _wrapWithSession({
         return notifier;
       }),
       if (session != null) ...[
-        sessionPendingChangesProvider(
-          session.id,
-        ).overrideWith((ref) => Future<int>.value(pendingChanges ?? 0)),
+        sessionPendingChangesProvider(session.id)
+            .overrideWith((ref) => Future<int>.value(pendingChanges ?? 0)),
         memoryReviewPendingProvider.overrideWith(
           (ref) => Future<int>.value(pendingClaims ?? 0),
         ),

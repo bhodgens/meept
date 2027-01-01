@@ -17,7 +17,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/core/client_config_parse.dart';
@@ -30,6 +30,7 @@ import 'package:meept_ui/theme/palette_provider.dart';
 import 'package:meept_ui/theme/tokens_data.dart';
 import 'package:meept_ui/theme/user_tokens.dart';
 import 'package:meept_ui/widgets/command_menu.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Stub client copied from test/features/settings/client_prefs_editor_test.dart:
@@ -350,24 +351,20 @@ void main() {
     // 01-01): 11 -> 12 built-ins (`meept-lite` added after `meept-clean`).
     expect(paletteVariantNames, kTokensData.keys.toList());
     expect(paletteVariantNames, hasLength(12));
-    expect(
-      paletteVariantNames.toSet(),
-      {
-        'meept',
-        'meept-clean',
-        'meept-lite',
-        'cyberpunk',
-        'midnight',
-        'solarized',
-        'nord',
-        'gruvbox',
-        'dracula',
-        'acid',
-        'ember',
-        'sociopath',
-      },
-      reason: 'the dropdown registry must contain every shipped variant',
-    );
+    expect(paletteVariantNames.toSet(), {
+      'meept',
+      'meept-clean',
+      'meept-lite',
+      'cyberpunk',
+      'midnight',
+      'solarized',
+      'nord',
+      'gruvbox',
+      'dracula',
+      'acid',
+      'ember',
+      'sociopath',
+    }, reason: 'the dropdown registry must contain every shipped variant');
 
     final paletteDropdown = find.descendant(
       of: _rowFor('palette'),
@@ -426,9 +423,8 @@ void main() {
     });
     final roles = Map<String, String>.of(kTokensData['meept']!);
     roles['primary'] = '#123456';
-    File(
-      '${dir.path}${Platform.pathSeparator}theme.json5',
-    ).writeAsStringSync(jsonEncode({'paper-lantern': roles}));
+    File('${dir.path}${Platform.pathSeparator}theme.json5')
+        .writeAsStringSync(jsonEncode({'paper-lantern': roles}));
     await tester.runAsync(() => loadUserTokens(dir.path));
 
     // 2026-12-31 contract delta (plan 20261231-rail-shell-theme-parity leaf

@@ -23,7 +23,7 @@ import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +36,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/status_message_provider.dart';
 import 'package:meept_ui/services/session_notifier.dart' show SessionNotifier;
 import 'package:meept_ui/theme/palette_provider.dart';
+
 import '../../mocks/mock_websocket_service.dart';
 import '../../support/hermetic_sdk_client.dart';
 

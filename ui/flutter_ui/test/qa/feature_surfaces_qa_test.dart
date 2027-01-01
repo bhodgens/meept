@@ -13,10 +13,13 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/material_finders.dart';
+
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/router.dart';
@@ -360,7 +363,7 @@ void main() {
       await pumpSurface(tester, const AgentsTab(), client: client);
       await _pumpFetches(tester);
 
-      await tester.tap(find.byTooltip('pause agent').first);
+      await tester.tap(findByTooltip('pause agent').first);
       await _pumpFetches(tester, rounds: 4);
       expect(client.pausedAgents, isNotEmpty);
       await _drainSnackbars(tester);
@@ -863,7 +866,7 @@ void main() {
       expect(find.text('calendar'), findsOneWidget);
       expect(find.text('qa review'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('create event'));
+      await tester.tap(findByTooltip('create event'));
       await tester.pumpAndSettle();
       expect(find.text('create event'), findsOneWidget);
 
@@ -884,7 +887,7 @@ void main() {
       await pumpSurface(tester, const CalendarPanel(), client: client);
       await _pumpFetches(tester);
 
-      await tester.tap(find.byTooltip('create event'));
+      await tester.tap(findByTooltip('create event'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ElevatedButton, 'create'));
       await tester.pumpAndSettle();
@@ -926,7 +929,7 @@ void main() {
       expect(find.text('qa-local/qa-model-1'), findsWidgets);
 
       final before = client.calls.where((c) => c == 'getLiveMetrics').length;
-      await tester.tap(find.byTooltip('refresh metrics'));
+      await tester.tap(findByTooltip('refresh metrics'));
       await _pumpFetches(tester, rounds: 5);
       expect(
         client.calls.where((c) => c == 'getLiveMetrics').length,
@@ -972,7 +975,7 @@ void main() {
       expect(client.searchedQueries, contains('keyword:qa'));
 
       // Clear resets to the empty prompt.
-      await tester.tap(find.byTooltip('clear search'));
+      await tester.tap(findByTooltip('clear search'));
       await _pumpFetches(tester, rounds: 2);
       expect(
         find.text('search across sessions, tasks, memories, and plans'),

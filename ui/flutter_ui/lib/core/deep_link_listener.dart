@@ -9,7 +9,7 @@
 // and SdkApiClient use; the web payload server internal/comm/web listens on
 // the daemon's transport).
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart'
     show ConsumerStatefulWidget, ConsumerState;
 

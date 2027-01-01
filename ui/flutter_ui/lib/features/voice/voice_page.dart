@@ -13,7 +13,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/poll_guard.dart';
@@ -133,9 +133,8 @@ class VoicePageNotifier extends StateNotifier<VoicePageState> {
   VoicePageNotifier({
     required this.voiceService,
     this.employeeLister,
-    Random? random,
-  }) : _random = random,
-       super(const VoicePageState(isLoading: true));
+    this._random,
+  }) : super(const VoicePageState(isLoading: true));
 
   final VoiceServiceContract voiceService;
 
@@ -610,23 +609,20 @@ class _VoiceBody extends ConsumerWidget {
         // ignore: prefer_const_constructors
         _VoiceZoneCard(
           title: 'capture',
-          help:
-              'record microphone audio in the browser for this call; unavailable on desktop builds',
+          help: 'record microphone audio in the browser for this call; unavailable on desktop builds',
           child: const _VoiceAudioRow(),
         ),
         // ignore: prefer_const_constructors
         _VoiceZoneCard(
           title: 'start a local call',
-          help:
-              'pick the employee that answers this call, then start a local voice leg on the sidecar',
+          help: 'pick the employee that answers this call, then start a local voice leg on the sidecar',
           child: const _VoiceStartRow(),
         ),
         const SizedBox(height: 8),
         Expanded(
           child: _VoiceZoneCard(
             title: 'live calls (both legs, 2s poll)',
-            help:
-                'every active call across local and phone legs, refreshed from the daemon every two seconds',
+            help: 'every active call across local and phone legs, refreshed from the daemon every two seconds',
             expand: true,
             child: _VoiceSessionList(
               sessions: state.sessions,
@@ -851,8 +847,7 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
               Semantics(
                 label: 'employee, choose who answers the call',
                 child: Tooltip(
-                  message:
-                      'pick the employee that answers this call, or choose manual id... to type one',
+                  message: 'pick the employee that answers this call, or choose manual id... to type one',
                   child: MeeptSelect<String>(
                     hint: 'employee...',
                     value: dropdownValue,
@@ -891,8 +886,7 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
                 SizedBox(
                   width: 140,
                   child: Tooltip(
-                    message:
-                        'type the employee id to call when the roster has no match',
+                    message: 'type the employee id to call when the roster has no match',
                     child: TextField(
                       focusNode: _manualIdFocus,
                       controller: _manualIdController,
@@ -912,8 +906,7 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
               SizedBox(
                 width: 140,
                 child: Tooltip(
-                  message:
-                      'optional short label shown on the call row; leave empty for none',
+                  message: 'optional short label shown on the call row; leave empty for none',
                   child: TextField(
                     controller: _labelController,
                     style: CyberpunkTypography.bodySmall.copyWith(

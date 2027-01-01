@@ -5,7 +5,7 @@
 // ^[A-Za-z0-9-]+$) and delegates all resolution logic to this module, so
 // this file is the single grammar authority (documented Swift limitation:
 // no in-repo Swift test harness).
-import 'package:flutter/material.dart' show SizedBox;
+import 'package:material_ui/material_ui.dart' show SizedBox;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:go_router/go_router.dart';

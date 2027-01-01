@@ -1,8 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/command_menu.dart';
@@ -212,8 +213,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                 Semantics(
                   label: 'search scope, currently ${_scope.displayName}',
                   child: Tooltip(
-                    message:
-                        'limit results to one area, or keep all to search every area at once',
+                    message: 'limit results to one area, or keep all to search every area at once',
                     child: MeeptSelect<SearchScope>(
                       value: _scope,
                       options: [
@@ -246,8 +246,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                 ),
                 const SizedBox(width: 8),
                 Tooltip(
-                  message:
-                      'turn on to search by meaning with embeddings; turn off to match exact words only',
+                  message: 'turn on to search by meaning with embeddings; turn off to match exact words only',
                   child: Semantics(
                     label: 'semantic search',
                     toggled: _semanticEnabled,

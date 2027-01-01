@@ -339,3 +339,36 @@ func assertSwept(t *testing.T, store *Store, id string) {
 		t.Errorf("step %s result = %q, want daemon_shutdown", id, steps[0].Result)
 	}
 }
+
+// TestRecoverStaleTasksAmong_SparesTasksCreatedAfterSnapshot pins the boot
+// snapshot contract: recovery only sweeps ids that were non-terminal when
+// the daemon captured candidates (before the RPC transport started), so a
+// task created or advanced after boot is never force-failed as previous-run
+// debris (the restore gate fixture was executing→failed-flipped).
+func TestRecoverStaleTasksAmong_SparesTasksCreatedAfterSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(filepath.Join(dir, "tasks.db"), nil)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	seedExecuting(t, store, "task-prior-boot")
+	snapshot, err := store.StaleCandidateIDs()
+	if err != nil {
+		t.Fatalf("StaleCandidateIDs: %v", err)
+	}
+	seedExecuting(t, store, "task-this-boot")
+
+	n, err := store.RecoverStaleTasksAmong(nil, nil, snapshot)
+	if err != nil {
+		t.Fatalf("RecoverStaleTasksAmong: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("recovered = %d, want 1 (only the pre-boot snapshot row)", n)
+	}
+	assertSwept(t, store, "task-prior-boot")
+	if got := taskState(t, store, "task-this-boot"); got != StateExecuting {
+		t.Errorf("post-snapshot task state = %q, want executing (not in the boot snapshot)", got)
+	}
+}

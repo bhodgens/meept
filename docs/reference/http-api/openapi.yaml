@@ -44,9 +44,9 @@ components:
           type: string
         type:
           type: string
-        source,omitempty:
+        source:
           type: string
-        payload,omitempty:
+        payload:
           type: string
           nullable: true
       required:
@@ -87,12 +87,12 @@ components:
     ClearCacheRequest:
       type: object
       properties:
-        prefix,omitempty:
+        prefix:
           type: string
     InvalidateRequest:
       type: object
       properties:
-        path,omitempty:
+        path:
           type: string
     CacheInspectResult:
       type: object
@@ -107,7 +107,7 @@ components:
           type: string
         hit_count:
           type: integer
-        file_hashes,omitempty:
+        file_hashes:
           type: string
           nullable: true
         source:
@@ -132,9 +132,9 @@ components:
           type: string
         summary:
           type: string
-        description,omitempty:
+        description:
           type: string
-        location,omitempty:
+        location:
           type: string
         start:
           type: string
@@ -142,11 +142,11 @@ components:
           type: string
         all_day:
           type: boolean
-        status,omitempty:
+        status:
           type: string
-        html_link,omitempty:
+        html_link:
           type: string
-        attendees,omitempty:
+        attendees:
           type: array
           nullable: true
       required:
@@ -160,24 +160,24 @@ components:
       properties:
         email:
           type: string
-        display_name,omitempty:
+        display_name:
           type: string
-        response,omitempty:
+        response:
           type: string
       required:
         - email
     ListEventsRequest:
       type: object
       properties:
-        time_min,omitzero:
+        time_min:
           type: string
-        time_max,omitzero:
+        time_max:
           type: string
-        max_results,omitempty:
+        max_results:
           type: integer
       required:
-        - time_min,omitzero
-        - time_max,omitzero
+        - time_min
+        - time_max
     ListEventsResponse:
       type: object
       properties:
@@ -194,15 +194,15 @@ components:
       properties:
         summary:
           type: string
-        description,omitempty:
+        description:
           type: string
-        location,omitempty:
+        location:
           type: string
         start:
           type: string
         end:
           type: string
-        attendees,omitempty:
+        attendees:
           type: string
           nullable: true
       required:
@@ -214,16 +214,16 @@ components:
       properties:
         id:
           type: string
-        summary,omitempty:
+        summary:
           type: string
-        description,omitempty:
+        description:
           type: string
-        location,omitempty:
+        location:
           type: string
-        start,omitempty:
+        start:
           type: string
           nullable: true
-        end,omitempty:
+        end:
           type: string
           nullable: true
       required:
@@ -249,14 +249,14 @@ components:
       properties:
         message:
           type: string
-        parts,omitempty:
+        parts:
           type: array
           nullable: true
         conversation_id:
           type: string
-        agent_id,omitempty:
+        agent_id:
           type: string
-        model,omitempty:
+        model:
           description: "Model optionally names the model that serves THIS turn: a"
           type: string
       required:
@@ -267,20 +267,20 @@ components:
       properties:
         message:
           type: string
-        session_id,omitempty:
+        session_id:
           type: string
-        conversation_id,omitempty:
+        conversation_id:
           type: string
-        agent_id,omitempty:
+        agent_id:
           type: string
-        source_client,omitempty:
+        source_client:
           type: string
-        parts,omitempty:
+        parts:
           type: array
           nullable: true
-        model,omitempty:
+        model:
           type: string
-        turn_id,omitempty:
+        turn_id:
           type: string
       required:
         - message
@@ -289,11 +289,11 @@ components:
       properties:
         reply:
           type: string
-        model,omitempty:
+        model:
           type: string
-        tokens_used,omitempty:
+        tokens_used:
           type: integer
-        error,omitempty:
+        error:
           type: string
       required:
         - reply
@@ -304,7 +304,7 @@ components:
           type: string
         conversation_id:
           type: string
-        source,omitempty:
+        source:
           type: string
       required:
         - message
@@ -316,7 +316,7 @@ components:
           type: string
         conversation_id:
           type: string
-        source,omitempty:
+        source:
           type: string
       required:
         - message
@@ -354,11 +354,11 @@ components:
       properties:
         status:
           type: string
-        pid,omitempty:
+        pid:
           type: integer
-        uptime_seconds,omitempty:
+        uptime_seconds:
           type: number
-        model,omitempty:
+        model:
           type: string
         tokens_used:
           type: integer
@@ -377,7 +377,7 @@ components:
           type: integer
         bus_subscribers:
           type: integer
-        runtimes,omitempty:
+        runtimes:
           type: string
           nullable: true
       required:
@@ -467,9 +467,9 @@ components:
       properties:
         query:
           type: string
-        limit,omitempty:
+        limit:
           type: integer
-        category,omitempty:
+        category:
           type: string
       required:
         - query
@@ -500,11 +500,11 @@ components:
           nullable: true
         evidence_count:
           type: integer
-        created_at,omitempty:
+        created_at:
           type: string
-        entity,omitempty:
+        entity:
           type: string
-        metadata,omitempty:
+        metadata:
           type: string
           nullable: true
       required:
@@ -518,9 +518,9 @@ components:
       properties:
         query:
           type: string
-        limit,omitempty:
+        limit:
           type: integer
-        shard_types,omitempty:
+        shard_types:
           type: string
           nullable: true
       required:
@@ -532,7 +532,7 @@ components:
           type: string
         content:
           type: string
-        metadata,omitempty:
+        metadata:
           type: string
           nullable: true
         relevance_score:
@@ -551,7 +551,7 @@ components:
           type: string
         content:
           type: string
-        metadata,omitempty:
+        metadata:
           type: string
           nullable: true
       required:
@@ -676,11 +676,11 @@ components:
     NotificationPreferences:
       type: object
       properties:
-        per_type,omitempty:
+        per_type:
           description: PerType enables/disables specific notification types.
           type: string
           nullable: true
-        per_channel,omitempty:
+        per_channel:
           description: PerChannel enables/disables specific delivery channels.
           type: string
           nullable: true
@@ -756,12 +756,12 @@ components:
           type: string
         status:
           type: string
-        error,omitempty:
+        error:
           type: string
-        started_at,omitempty:
+        started_at:
           type: string
           nullable: true
-        ended_at,omitempty:
+        ended_at:
           type: string
           nullable: true
       required:
@@ -813,12 +813,12 @@ components:
           type: string
         status:
           type: string
-        error,omitempty:
+        error:
           type: string
-        started_at,omitempty:
+        started_at:
           type: string
           nullable: true
-        ended_at,omitempty:
+        ended_at:
           type: string
           nullable: true
       required:
@@ -828,7 +828,7 @@ components:
     PipelineListRequest:
       type: object
       properties:
-        limit,omitempty:
+        limit:
           type: integer
     PipelineInfo:
       type: object
@@ -849,16 +849,16 @@ components:
     CreatePipelineRequest:
       type: object
       properties:
-        id,omitempty:
+        id:
           type: string
         name:
           type: string
-        description,omitempty:
+        description:
           type: string
-        steps,omitempty:
+        steps:
           type: array
           nullable: true
-        metadata,omitempty:
+        metadata:
           type: string
           nullable: true
       required:
@@ -898,11 +898,11 @@ components:
       properties:
         title:
           type: string
-        description,omitempty:
+        description:
           type: string
-        project_id,omitempty:
+        project_id:
           type: string
-        project_path,omitempty:
+        project_path:
           type: string
         session_id:
           type: string
@@ -931,7 +931,7 @@ components:
           type: string
         by:
           type: string
-        reason,omitempty:
+        reason:
           type: string
       required:
         - plan_id
@@ -976,13 +976,13 @@ components:
     RegisterProjectRequest:
       type: object
       properties:
-        id,omitempty:
+        id:
           type: string
         name:
           type: string
-        git_url,omitempty:
+        git_url:
           type: string
-        local_path,omitempty:
+        local_path:
           type: string
       required:
         - name
@@ -1054,13 +1054,10 @@ components:
       properties:
         name:
           type: string
-        -:
-          type: object
         error:
           type: string
       required:
         - name
-        - "-"
         - error
     PushMessage:
       type: object
@@ -1069,7 +1066,7 @@ components:
           type: string
         source:
           type: string
-        channel_id,omitempty:
+        channel_id:
           type: string
         type:
           type: object
@@ -1079,7 +1076,7 @@ components:
           type: string
         timestamp:
           type: string
-        metadata,omitempty:
+        metadata:
           type: string
           nullable: true
       required:
@@ -1227,12 +1224,6 @@ components:
         Priority:
           description: Priority indicates urgency.
           type: object
-        -:
-          description: Extra is an optional map attached to the payload for downstream consumers.
-          type: string
-          nullable: true
-      required:
-        - "-"
     PushResult:
       type: object
       properties:
@@ -1256,18 +1247,18 @@ components:
       properties:
         type:
           type: string
-        priority,omitempty:
+        priority:
           type: integer
-        task_id,omitempty:
+        task_id:
           type: string
         prompt:
           type: string
-        session_id,omitempty:
+        session_id:
           type: string
-        required_caps,omitempty:
+        required_caps:
           type: string
           nullable: true
-        payload,omitempty:
+        payload:
           type: string
           nullable: true
       required:
@@ -1278,10 +1269,10 @@ components:
       properties:
         worker_id:
           type: string
-        capabilities,omitempty:
+        capabilities:
           type: string
           nullable: true
-        agent_id,omitempty:
+        agent_id:
           type: string
       required:
         - worker_id
@@ -1290,7 +1281,7 @@ components:
       properties:
         job_id:
           type: string
-        result,omitempty:
+        result:
           type: object
       required:
         - job_id
@@ -1321,9 +1312,9 @@ components:
     ListRequest:
       type: object
       properties:
-        state,omitempty:
+        state:
           type: string
-        limit,omitempty:
+        limit:
           type: integer
     stampableQueue:
       type: object
@@ -1420,37 +1411,37 @@ components:
           type: string
         enabled:
           type: boolean
-        last_run,omitempty:
+        last_run:
           type: string
           nullable: true
-        next_run,omitempty:
+        next_run:
           type: string
           nullable: true
-        last_error,omitempty:
+        last_error:
           type: string
         run_count:
           type: integer
         is_running:
           type: boolean
-        type,omitempty:
+        type:
           description: "Additive C5 fields (omitempty: legacy consumers see byte-identical"
           type: string
-        timing,omitempty:
+        timing:
           type: object
           nullable: true
-        one_shot_failed,omitempty:
+        one_shot_failed:
           type: boolean
-        target,omitempty:
+        target:
           type: object
           nullable: true
-        last_run_session_id,omitempty:
+        last_run_session_id:
           type: string
-        floor_ends_at,omitempty:
+        floor_ends_at:
           type: string
           nullable: true
-        floor_seconds,omitempty:
+        floor_seconds:
           type: integer
-        config,omitempty:
+        config:
           type: object
           nullable: true
       required:
@@ -1471,13 +1462,13 @@ components:
           type: string
         type:
           type: string
-        agent_config,omitempty:
+        agent_config:
           type: object
           nullable: true
-        shell_config,omitempty:
+        shell_config:
           type: object
           nullable: true
-        enabled,omitempty:
+        enabled:
           type: boolean
       required:
         - id
@@ -1489,14 +1480,14 @@ components:
       properties:
         prompt:
           type: string
-        context,omitempty:
+        context:
           type: string
           nullable: true
-        model,omitempty:
+        model:
           type: string
-        max_tokens,omitempty:
+        max_tokens:
           type: integer
-        temperature,omitempty:
+        temperature:
           type: number
       required:
         - prompt
@@ -1505,15 +1496,15 @@ components:
       properties:
         command:
           type: string
-        args,omitempty:
+        args:
           type: string
           nullable: true
-        work_dir,omitempty:
+        work_dir:
           type: string
-        env,omitempty:
+        env:
           type: string
           nullable: true
-        timeout_secs,omitempty:
+        timeout_secs:
           type: integer
         capture_output:
           type: boolean
@@ -1531,13 +1522,13 @@ components:
           type: string
         enabled:
           type: boolean
-        last_run,omitempty:
+        last_run:
           type: string
           nullable: true
-        next_run,omitempty:
+        next_run:
           type: string
           nullable: true
-        last_error,omitempty:
+        last_error:
           type: string
         run_count:
           type: integer
@@ -1593,7 +1584,7 @@ components:
       properties:
         job:
           type: object
-        config,omitempty:
+        config:
           type: object
           nullable: true
       required:
@@ -1630,7 +1621,7 @@ components:
           type: string
         relevance:
           type: number
-        session_id,omitempty:
+        session_id:
           description: "SessionID is set for \"message\" results so clients can navigate to"
           type: string
       required:
@@ -1644,14 +1635,14 @@ components:
       properties:
         query:
           type: string
-        scope,omitempty:
+        scope:
           type: string
-        limit,omitempty:
+        limit:
           type: integer
-        mode,omitempty:
+        mode:
           description: "Mode selects the message search index: \"\" (default word search) or"
           type: string
-        include_archives,omitempty:
+        include_archives:
           description: IncludeArchives opts into archive fan-out for session metadata and
           type: boolean
           nullable: true
@@ -1678,14 +1669,14 @@ components:
       properties:
         query:
           type: string
-        scope,omitempty:
+        scope:
           type: string
-        limit,omitempty:
+        limit:
           type: integer
-        mode,omitempty:
+        mode:
           description: "Mode selects the message search index: \"\" (default word search) or"
           type: string
-        include_archives,omitempty:
+        include_archives:
           description: IncludeArchives opts into archive fan-out for session metadata and
           type: boolean
           nullable: true
@@ -1699,7 +1690,7 @@ components:
           nullable: true
         mode:
           type: string
-        err,omitempty:
+        err:
           type: string
       required:
         - results
@@ -1772,7 +1763,7 @@ components:
       properties:
         allowed:
           type: boolean
-        reason,omitempty:
+        reason:
           type: string
       required:
         - allowed
@@ -1787,7 +1778,7 @@ components:
       properties:
         enabled:
           type: boolean
-        last_cycle,omitempty:
+        last_cycle:
           type: string
         skills_learned:
           type: integer
@@ -1800,7 +1791,7 @@ components:
     TriggerRequest:
       type: object
       properties:
-        force,omitempty:
+        force:
           type: boolean
     GenerateImprovementRequest:
       type: object
@@ -2024,16 +2015,16 @@ components:
     CreateSessionRequest:
       type: object
       properties:
-        name,omitempty:
+        name:
           type: string
-        project_id,omitempty:
+        project_id:
           type: string
-        detection_context,omitempty:
+        detection_context:
           type: object
           nullable: true
-        owner_id,omitempty:
+        owner_id:
           type: string
-        origin,omitempty:
+        origin:
           description: Origin stamps the creation origin (session-origin-views C1) at
           type: string
     GetSessionRequest:
@@ -2048,11 +2039,11 @@ components:
       properties:
         id:
           type: string
-        offset,omitempty:
+        offset:
           type: integer
-        limit,omitempty:
+        limit:
           type: integer
-        include_archives,omitempty:
+        include_archives:
           description: IncludeArchives is accepted for surface parity with the archive-aware
           type: boolean
           nullable: true
@@ -2084,28 +2075,22 @@ components:
     ListSessionsRequest:
       type: object
       properties:
-        limit,omitempty:
+        limit:
           type: integer
-        designation,omitempty:
+        designation:
           type: string
           nullable: true
-        origin_any,omitempty:
+        origin_any:
           description: OriginAny restricts results to sessions whose origin is in this
           type: string
           nullable: true
-        end_reason,omitempty:
+        end_reason:
           description: EndReason restricts results to sessions whose durable end_reason
           type: string
-        -:
-          description: Viewer restricts results to sessions owned by this multi-user viewer.
-          type: object
-          nullable: true
-        include_archives,omitempty:
+        include_archives:
           description: IncludeArchives opts the listing into the archive-resident session
           type: boolean
           nullable: true
-      required:
-        - "-"
     AttachSessionRequest:
       type: object
       properties:
@@ -2133,7 +2118,7 @@ components:
           type: string
         from_message_id:
           type: integer
-        name,omitempty:
+        name:
           type: string
       required:
         - session_id
@@ -2208,7 +2193,7 @@ components:
       properties:
         query:
           type: string
-        limit,omitempty:
+        limit:
           type: integer
       required:
         - query
@@ -2272,9 +2257,9 @@ components:
     SkillsListRequest:
       type: object
       properties:
-        category,omitempty:
+        category:
           type: string
-        limit,omitempty:
+        limit:
           type: integer
     SkillInfo:
       type: object
@@ -2285,14 +2270,14 @@ components:
           type: string
         description:
           type: string
-        category,omitempty:
+        category:
           type: string
-        capabilities,omitempty:
+        capabilities:
           type: string
           nullable: true
         enabled:
           type: boolean
-        ui_type,omitempty:
+        ui_type:
           type: string
       required:
         - slug
@@ -2310,22 +2295,22 @@ components:
           type: string
         ui_type:
           type: string
-        category,omitempty:
+        category:
           type: string
-        tags,omitempty:
-          type: string
-          nullable: true
-        examples,omitempty:
+        tags:
           type: string
           nullable: true
-        risk_level,omitempty:
+        examples:
           type: string
-        body,omitempty:
+          nullable: true
+        risk_level:
           type: string
-        fields,omitempty:
+        body:
+          type: string
+        fields:
           type: array
           nullable: true
-        actions,omitempty:
+        actions:
           type: array
           nullable: true
       required:
@@ -2342,16 +2327,16 @@ components:
           type: string
         type:
           type: string
-        required,omitempty:
+        required:
           type: boolean
-        default,omitempty:
+        default:
           type: object
-        options,omitempty:
+        options:
           type: string
           nullable: true
-        placeholder,omitempty:
+        placeholder:
           type: string
-        help,omitempty:
+        help:
           type: string
       required:
         - name
@@ -2366,7 +2351,7 @@ components:
           type: string
         type:
           type: string
-        style,omitempty:
+        style:
           type: string
       required:
         - id
@@ -2396,7 +2381,7 @@ components:
           type: string
         success:
           type: boolean
-        error,omitempty:
+        error:
           type: string
       required:
         - output
@@ -2421,9 +2406,9 @@ components:
       properties:
         name:
           type: string
-        description,omitempty:
+        description:
           type: string
-        session_id,omitempty:
+        session_id:
           type: string
       required:
         - name
@@ -2437,20 +2422,20 @@ components:
     TaskListRequest:
       type: object
       properties:
-        limit,omitempty:
+        limit:
           type: integer
-        session_id,omitempty:
+        session_id:
           type: string
-        include_lineage,omitempty:
+        include_lineage:
           type: boolean
     UpdateTaskRequest:
       type: object
       properties:
         id:
           type: string
-        state,omitempty:
+        state:
           type: string
-        name,omitempty:
+        name:
           type: string
       required:
         - id
@@ -2532,7 +2517,7 @@ components:
     TemplatesListRequest:
       type: object
       properties:
-        limit,omitempty:
+        limit:
           type: integer
     TemplateInfo:
       type: object
@@ -2543,11 +2528,11 @@ components:
           type: string
         scope:
           type: object
-        path,omitempty:
+        path:
           type: string
         priority:
           type: integer
-        body,omitempty:
+        body:
           type: string
       required:
         - name
@@ -2566,7 +2551,7 @@ components:
       properties:
         name:
           type: string
-        args,omitempty:
+        args:
           type: string
           nullable: true
       required:
@@ -2576,11 +2561,11 @@ components:
       properties:
         prompt:
           type: string
-        output,omitempty:
+        output:
           type: string
         success:
           type: boolean
-        error,omitempty:
+        error:
           type: string
       required:
         - prompt
@@ -2590,7 +2575,7 @@ components:
       properties:
         conversation_id:
           type: string
-        name,omitempty:
+        name:
           type: string
       required:
         - conversation_id
@@ -2614,9 +2599,9 @@ components:
           type: string
         command:
           type: string
-        output,omitempty:
+        output:
           type: string
-        stderr,omitempty:
+        stderr:
           type: string
         exit_code:
           type: integer
@@ -2681,11 +2666,11 @@ components:
     ListOptions:
       type: object
       properties:
-        limit,omitempty:
+        limit:
           type: integer
-        offset,omitempty:
+        offset:
           type: integer
-        filter,omitempty:
+        filter:
           type: string
     PaginatedResponse:
       type: object
@@ -2697,7 +2682,7 @@ components:
           type: integer
         has_more:
           type: boolean
-        next_offset,omitempty:
+        next_offset:
           type: integer
       required:
         - items
@@ -2714,9 +2699,9 @@ components:
           type: string
         size_bytes:
           type: integer
-        width,omitempty:
+        width:
           type: integer
-        height,omitempty:
+        height:
           type: integer
         created_at:
           type: string
@@ -2800,7 +2785,7 @@ components:
         capabilities:
           type: string
           nullable: true
-        agent_id,omitempty:
+        agent_id:
           type: string
       required:
         - id

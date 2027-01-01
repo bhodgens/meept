@@ -5,7 +5,7 @@
 // request), and switching scope back to project refetches + resets the
 // selection like a project switch.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/plans/plans_tab.dart';
@@ -135,11 +135,9 @@ void main() {
     final client = _GlobalPlansClient();
     await _pump(tester, client);
 
-    expect(
-      client.planCalls,
-      [null],
-      reason: 'one GET /api/v1/plans with no project_id for all projects',
-    );
+    expect(client.planCalls, [
+      null,
+    ], reason: 'one GET /api/v1/plans with no project_id for all projects');
     expect(
       client.rollupCalls,
       isEmpty,

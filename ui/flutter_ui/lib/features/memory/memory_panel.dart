@@ -1,7 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/api_models.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
@@ -229,9 +230,8 @@ class _MemoryPanelState extends ConsumerState<MemoryPanel> {
       decoration: BoxDecoration(
         color: CyberpunkColors.black.withValues(alpha: 0.3),
         border: Border.all(
-          color: _getRelevanceColor(
-            memory.relevanceScore,
-          ).withValues(alpha: 0.3),
+          color: _getRelevanceColor(memory.relevanceScore)
+              .withValues(alpha: 0.3),
           width: 1,
         ),
         borderRadius: BorderRadius.circular(8),

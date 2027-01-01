@@ -9,7 +9,7 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meept_ui/core/router.dart' show rootNavigatorKey;
@@ -21,6 +21,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 import 'package:meept_ui/widgets/acp_permission_dialog.dart';
 import 'package:meept_ui/widgets/status_bar.dart';
+
 import '../support/hermetic_sdk_client.dart';
 
 class _StubSdkClient extends HermeticSdkClient {

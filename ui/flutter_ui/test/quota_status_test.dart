@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meept_ui/features/agents/agents_tab.dart';
@@ -8,6 +8,7 @@ import 'package:meept_ui/providers/agent_provider.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/utils/format_duration.dart';
+
 import 'support/hermetic_sdk_client.dart';
 
 void main() {
@@ -247,9 +248,8 @@ void main() {
           to: 'quota_wait',
           unblockAt: '2026-08-31T12:00:00Z',
         );
-        final before = DateTime.parse(
-          '2026-08-31T12:00:00Z',
-        ).millisecondsSinceEpoch;
+        final before = DateTime.parse('2026-08-31T12:00:00Z')
+            .millisecondsSinceEpoch;
         var ep = notifier.state.quotaEpisodes['agent-esc']!;
         expect(ep.quotaWaitUntilEpoch, before);
         expect(ep.quotaBlocked, isFalse);
@@ -794,9 +794,8 @@ void main() {
   // offsets must produce byte-identical labels on the TUI side.
   group('zone label parity (fixed instant)', () {
     // 2026-09-02 12:05 UTC — the exact fixture used by TestFormatZoneLabel.
-    final instantEpoch = DateTime.parse(
-      '2026-09-02T12:05:00Z',
-    ).millisecondsSinceEpoch;
+    final instantEpoch = DateTime.parse('2026-09-02T12:05:00Z')
+        .millisecondsSinceEpoch;
 
     String hhmmAt(int offsetMinutes) {
       // Wall-clock AT the given offset, device-zone-independent: UTC epoch
@@ -843,9 +842,8 @@ void main() {
     // the same instant in all three encodings.
     final daemonWall = DateTime.parse('2026-09-02T14:05:00+02:00');
     // 2026-09-02T12:05:00Z.
-    final daemonEpoch = DateTime.parse(
-      '2026-09-02T12:05:00Z',
-    ).millisecondsSinceEpoch;
+    final daemonEpoch = DateTime.parse('2026-09-02T12:05:00Z')
+        .millisecondsSinceEpoch;
     const daemonOffsetMinutes = 120;
 
     int epochOf(DateTime t) => t.millisecondsSinceEpoch;
@@ -882,9 +880,9 @@ void main() {
         quotaWaitUntilEpoch: daemonEpoch,
         quotaWaitUntilOffsetMinutes: daemonOffsetMinutes,
       );
-      final expected = DateTime.fromMillisecondsSinceEpoch(
-        daemonEpoch,
-      ).toIso8601String().substring(11, 16);
+      final expected = DateTime.fromMillisecondsSinceEpoch(daemonEpoch)
+          .toIso8601String()
+          .substring(11, 16);
       expect(
         quotaWaitLabel(state, useDeviceTime: true),
         equals('quota_wait · reset $expected'),
@@ -913,9 +911,9 @@ void main() {
           quotaWaitUntilEpoch: daemonEpoch,
           quotaWaitUntilOffsetMinutes: deviceOffsetMinutes,
         );
-        final deviceWall = DateTime.fromMillisecondsSinceEpoch(
-          daemonEpoch,
-        ).toIso8601String().substring(11, 16);
+        final deviceWall = DateTime.fromMillisecondsSinceEpoch(daemonEpoch)
+            .toIso8601String()
+            .substring(11, 16);
         expect(quotaWaitLabel(state), equals('quota_wait · reset $deviceWall'));
         expect(
           quotaWaitLabel(state, useDeviceTime: true),
@@ -931,9 +929,9 @@ void main() {
         quotaBlocked: false,
         quotaWaitUntilEpoch: daemonEpoch,
       );
-      final deviceWall = DateTime.fromMillisecondsSinceEpoch(
-        daemonEpoch,
-      ).toIso8601String().substring(11, 16);
+      final deviceWall = DateTime.fromMillisecondsSinceEpoch(daemonEpoch)
+          .toIso8601String()
+          .substring(11, 16);
       expect(quotaWaitLabel(state), equals('quota_wait · reset $deviceWall'));
     });
 

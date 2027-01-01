@@ -19,7 +19,7 @@
 //
 // Theme: palette roles only through the CyberpunkColors forwarding layer —
 // zero literal hex (GUI-C3, pinned by test/e2e/gui_accent_law_test.dart).
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/status_message_provider.dart';

@@ -15,9 +15,12 @@
 //     (the two-stack GuiTopBar + ChatView header used to measure 96px).
 //
 // Hermetic: shell slots stubbed like gui_key_dispatch_test.dart.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/material_finders.dart';
+
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/features/home/gui_shell.dart';
@@ -28,6 +31,7 @@ import 'package:meept_ui/features/home/widgets/gui_topbar.dart'
 import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider;
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../support/hermetic_sdk_client.dart';
 
 class _OfflineSdkClient extends HermeticSdkClient {
@@ -181,7 +185,7 @@ void main() {
 
       // Close the drawer through the top bar toggle (the toggle itself
       // stays visible when closed — the observable is the reopen strip).
-      await tester.tap(find.byTooltip('context drawer'));
+      await tester.tap(findByTooltip('context drawer'));
       await tester.pump();
       final strips = find.byKey(const ValueKey('context-drawer-reopen'));
       expect(
@@ -253,9 +257,9 @@ void main() {
 
       // The yield fires on TOGGLE (both panels start open on mount): cycle
       // the drawer closed->open so _setDrawerOpen(true) runs at 1100px.
-      await tester.tap(find.byTooltip('context drawer'));
+      await tester.tap(findByTooltip('context drawer'));
       await tester.pump();
-      await tester.tap(find.byTooltip('context drawer'));
+      await tester.tap(findByTooltip('context drawer'));
       await tester.pump();
 
       expect(
@@ -307,7 +311,7 @@ void main() {
 
         // chat: drawer slot + topbar toggle present.
         expect(find.byKey(kContextDrawerSlotKey), findsOneWidget);
-        expect(find.byTooltip('context drawer'), findsOneWidget);
+        expect(findByTooltip('context drawer'), findsOneWidget);
 
         for (final section in GuiSection.values) {
           if (section == GuiSection.chat) continue;
@@ -320,7 +324,7 @@ void main() {
             reason: 'no drawer slot on ${section.name}',
           );
           expect(
-            find.byTooltip('context drawer'),
+            findByTooltip('context drawer'),
             findsNothing,
             reason: 'no drawer toggle on ${section.name}',
           );

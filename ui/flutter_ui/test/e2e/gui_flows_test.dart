@@ -34,7 +34,7 @@
 import 'dart:convert';
 import 'dart:io' show WebSocket;
 
-import 'package:flutter/material.dart' show MaterialApp;
+import 'package:material_ui/material_ui.dart' show MaterialApp;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -575,106 +575,102 @@ void main() {
       await daemon.dispose();
     });
 
-    testWidgets(
-      'TestQuotaParkSurfacesAndWaitResolves — quota_wait progress surfaces '
-      'a waiting row, later terminal resolves it',
-      (tester) async {
-        const turnId = 'turn-quota-01';
-        const sessionId = 'e2e-session';
-        // Script the quota-wait progress as the turn's only queued event;
-        // the terminal is pushed LATER via broadcastWsEvent (public stub
-        // API) AFTER the intermediate waiting state has been asserted —
-        // deterministic ordering instead of racing two 10ms-apart frames.
-        daemon.enqueueChatTurn(
-          turnId: turnId,
-          sessionId: sessionId,
-          events: const [
-            StubSseEvent('agent_progress', {
-              'stage': 'quota_wait',
-              'message': 'waiting for provider quota',
-            }),
-          ],
-        );
-        final wsFrames = <Map<String, dynamic>>[];
-        final container = await pumpAndAwaitSubscribe(
-          tester,
-          daemon: daemon,
-          sessionId: sessionId,
-          wsFrames: wsFrames,
-        );
-
-        await submitAndAwaitRegistration(
-          tester,
-          container,
-          sessionId,
-          text: 'run against quota',
-          expectedTurnId: turnId,
-        );
-
-        // Intermediate: the waiting state renders BEFORE the terminal.
-        // progressText non-empty on the pending entry = surfaced waiting
-        // state at the provider level; PendingTurnIndicator row at the
-        // widget level.
-        await waitFor(
-          tester,
-          () {
-            final t = container
-                .read(chatProvider(sessionId))
-                .pendingTurns[turnId];
-            return t != null &&
-                t.status == PendingTurnStatus.progress &&
-                t.progressText.isNotEmpty;
-          },
-          reason:
-              'quota_wait progress must surface as a waiting pending turn '
-              'with progress text',
-        );
-        expect(
-          find.byType(PendingTurnIndicator),
-          findsOneWidget,
-          reason: 'the waiting state must render as a pending-turn row',
-        );
-
-        // Resolution: NOW push the terminal event, pendingTurns empties,
-        // content renders, no error state. broadcastWsEvent takes a raw
-        // payload (no turn/session injection), so carry the turn id and
-        // the terminal shape (turn_id + handler_case) explicitly.
-        daemon.broadcastWsEvent(
-          const StubSseEvent('agent_progress', {
-            'turn_id': turnId,
-            'conversation_id': sessionId,
-            'handler_case': 'direct_reply',
-            'status': 'completed',
-            'reply': 'quota wait resolved reply',
-            'duration_ms': 42,
+    testWidgets('TestQuotaParkSurfacesAndWaitResolves — quota_wait progress surfaces '
+        'a waiting row, later terminal resolves it', (tester) async {
+      const turnId = 'turn-quota-01';
+      const sessionId = 'e2e-session';
+      // Script the quota-wait progress as the turn's only queued event;
+      // the terminal is pushed LATER via broadcastWsEvent (public stub
+      // API) AFTER the intermediate waiting state has been asserted —
+      // deterministic ordering instead of racing two 10ms-apart frames.
+      daemon.enqueueChatTurn(
+        turnId: turnId,
+        sessionId: sessionId,
+        events: const [
+          StubSseEvent('agent_progress', {
+            'stage': 'quota_wait',
+            'message': 'waiting for provider quota',
           }),
-        );
-        await waitFor(
-          tester,
-          () => container.read(chatProvider(sessionId)).pendingTurns.isEmpty,
-          reason: 'the terminal event must resolve the parked/waiting turn',
-        );
-        final state = container.read(chatProvider(sessionId));
-        expect(state.error, isNull);
-        expect(
-          state.messages.any(
-            (m) =>
-                m.role == 'assistant' &&
-                m.content == 'quota wait resolved reply',
-          ),
-          isTrue,
-          reason:
-              'the resolved reply must land in the provider transcript; '
-              'messages=${state.messages.map((m) => '${m.role}:${m.content}').toList()}',
-        );
-        expect(
-          renderedTexts(tester),
-          contains('quota wait resolved reply'),
-          reason: 'the resolved reply must render',
-        );
-        expect(find.byType(PendingTurnIndicator), findsNothing);
-      },
-    );
+        ],
+      );
+      final wsFrames = <Map<String, dynamic>>[];
+      final container = await pumpAndAwaitSubscribe(
+        tester,
+        daemon: daemon,
+        sessionId: sessionId,
+        wsFrames: wsFrames,
+      );
+
+      await submitAndAwaitRegistration(
+        tester,
+        container,
+        sessionId,
+        text: 'run against quota',
+        expectedTurnId: turnId,
+      );
+
+      // Intermediate: the waiting state renders BEFORE the terminal.
+      // progressText non-empty on the pending entry = surfaced waiting
+      // state at the provider level; PendingTurnIndicator row at the
+      // widget level.
+      await waitFor(
+        tester,
+        () {
+          final t = container
+              .read(chatProvider(sessionId))
+              .pendingTurns[turnId];
+          return t != null &&
+              t.status == PendingTurnStatus.progress &&
+              t.progressText.isNotEmpty;
+        },
+        reason:
+            'quota_wait progress must surface as a waiting pending turn '
+            'with progress text',
+      );
+      expect(
+        find.byType(PendingTurnIndicator),
+        findsOneWidget,
+        reason: 'the waiting state must render as a pending-turn row',
+      );
+
+      // Resolution: NOW push the terminal event, pendingTurns empties,
+      // content renders, no error state. broadcastWsEvent takes a raw
+      // payload (no turn/session injection), so carry the turn id and
+      // the terminal shape (turn_id + handler_case) explicitly.
+      daemon.broadcastWsEvent(
+        const StubSseEvent('agent_progress', {
+          'turn_id': turnId,
+          'conversation_id': sessionId,
+          'handler_case': 'direct_reply',
+          'status': 'completed',
+          'reply': 'quota wait resolved reply',
+          'duration_ms': 42,
+        }),
+      );
+      await waitFor(
+        tester,
+        () => container.read(chatProvider(sessionId)).pendingTurns.isEmpty,
+        reason: 'the terminal event must resolve the parked/waiting turn',
+      );
+      final state = container.read(chatProvider(sessionId));
+      expect(state.error, isNull);
+      expect(
+        state.messages.any(
+          (m) =>
+              m.role == 'assistant' && m.content == 'quota wait resolved reply',
+        ),
+        isTrue,
+        reason:
+            'the resolved reply must land in the provider transcript; '
+            'messages=${state.messages.map((m) => '${m.role}:${m.content}').toList()}',
+      );
+      expect(
+        renderedTexts(tester),
+        contains('quota wait resolved reply'),
+        reason: 'the resolved reply must render',
+      );
+      expect(find.byType(PendingTurnIndicator), findsNothing);
+    });
   });
 
   // --------------------------------------------------------------------

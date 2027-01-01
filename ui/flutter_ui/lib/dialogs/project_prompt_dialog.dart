@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Dialog shown when a session loads without a project bound.
 class ProjectPromptDialog extends StatefulWidget {
@@ -43,9 +43,8 @@ class _ProjectPromptDialogState extends State<ProjectPromptDialog> {
           const SizedBox(height: 8),
           Text(
             widget.defaultPath,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(fontFamily: 'monospace'),
             overflow: TextOverflow.ellipsis,
             maxLines: 2,
           ),

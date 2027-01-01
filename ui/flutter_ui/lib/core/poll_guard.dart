@@ -82,13 +82,11 @@ class PollGuard {
 class PollJitterTicker {
   PollJitterTicker({
     required Duration interval,
-    required VoidCallback onTick,
+    required this._onTick,
     Random? random,
-    double fraction = pollJitterFraction,
+    this._fraction = pollJitterFraction,
   }) : _base = interval,
-       _onTick = onTick,
-       _random = random ?? Random(),
-       _fraction = fraction;
+       _random = random ?? Random();
 
   final Duration _base;
   final VoidCallback _onTick;

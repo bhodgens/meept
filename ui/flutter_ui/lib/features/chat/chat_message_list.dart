@@ -1,8 +1,9 @@
 import 'dart:async' show Timer, unawaited;
 import 'dart:math' show max, min;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/error_banner.dart';

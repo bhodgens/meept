@@ -7,13 +7,17 @@
 // a public method on SdkApiClient, so the stub serves canned payloads per
 // group_by and records requests for the wire-shape assertions.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/material_finders.dart';
+
 import 'package:meept_ui/features/metrics/metrics_panel.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Serves fixed live-metrics + review-grades payloads and records every
@@ -235,7 +239,7 @@ void main() {
       await _settle(tester, client);
       expect(find.textContaining('grades unavailable'), findsNWidgets(2));
 
-      await tester.tap(find.byTooltip('refresh metrics'));
+      await tester.tap(findByTooltip('refresh metrics'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
       await tester.pump(const Duration(milliseconds: 20));
@@ -277,7 +281,7 @@ void main() {
       await _settle(tester, client);
       expect(find.textContaining('breakdown unavailable'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('refresh metrics'));
+      await tester.tap(findByTooltip('refresh metrics'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
       await tester.pump(const Duration(milliseconds: 20));
@@ -302,7 +306,7 @@ void main() {
           .length;
       expect(modelFetches, 1);
 
-      await tester.tap(find.byTooltip('refresh metrics'));
+      await tester.tap(findByTooltip('refresh metrics'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
       await tester.pump(const Duration(milliseconds: 20));

@@ -27,6 +27,7 @@ func TestGoldenShell(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			app := retryWithFreshApp(t, "welcome to meept", func(t *testing.T) *App {
 				hp := newHeadlessApp(t, tc.w, tc.h)
+				waitForSessionLoad(t, hp)
 				// Drive the real chat-init path (ctrl+x, s — sessions) so the
 				// welcome bubble is deterministic at every breakpoint, matching
 				// the chat_empty golden script. `c` now opens collections.

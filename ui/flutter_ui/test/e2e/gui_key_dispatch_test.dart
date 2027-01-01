@@ -9,7 +9,7 @@
 //
 // Hermetic: no daemon, no sockets. GuiShell's own body/column/drawer slots are
 // stubbed so the shell chrome and the key path are the only things under test.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +20,7 @@ import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider;
 import 'package:meept_ui/services/websocket_service.dart';
 import 'package:meept_ui/widgets/command_palette.dart';
+
 import '../support/hermetic_sdk_client.dart';
 
 /// Offline SDK: the shell re-reads the active project on every section switch

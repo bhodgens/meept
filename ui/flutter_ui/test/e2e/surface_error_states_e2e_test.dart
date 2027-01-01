@@ -30,9 +30,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/material_finders.dart';
 
 import 'package:meept_ui/features/automations/automations_tab.dart';
 import 'package:meept_ui/features/home/tools_dropdown.dart' show kToolEntries;
@@ -381,7 +383,7 @@ void _expectBoundedErrorLine(String surface, String text) {
 }
 
 Future<void> _tapRefresh(WidgetTester tester) async {
-  final refresh = find.byTooltip('refresh');
+  final refresh = findByTooltip('refresh');
   expect(refresh, findsOneWidget, reason: 'the kit strip carries a refresh');
   await tester.tap(refresh);
   await tester.pump();
@@ -748,47 +750,44 @@ void main() {
     },
   );
 
-  errorTest(
-    'TestToolsOffline: an unreachable daemon still renders the directory with '
-    'a word per row',
-    (tester) async {
-      // The bind must complete on the REAL event loop: a socket future
-      // awaited inside the fake-async test body never settles.
-      final port = (await tester.runAsync(_closedPort))!;
-      await _mountOffline(tester, const ToolsHub(), port: port);
-      await _settle(
-        tester,
-        () => _present('tool-row-memory'),
-        reason: 'the tools rows with no daemon',
-      );
-      expect(
-        (find
-                .descendant(
-                  of: find.byKey(const ValueKey('tool-row-memory')),
-                  matching: find.byType(Text),
-                )
-                .evaluate()
-                .map((e) => (e.widget as Text).data ?? '')
-                .toList())
-            .join(' '),
-        contains('unknown'),
-        reason:
-            'CONTRACT DELTA 2026-12-30 (fix/v-caps): a transport failure is not '
-            'a state the surface can name, so the row says `unknown` — it used '
-            'to say `ready`, which claimed a daemon nobody could reach was fine',
-      );
-      final leaked = [
-        for (final text in _allRenderedText(tester))
-          if (text.contains('SdkApiException') ||
-              text.contains('DioException') ||
-              text.contains('Cannot connect'))
-            text,
-      ];
-      expect(
-        leaked,
-        isEmpty,
-        reason: 'transport text leaked into the tools surface: $leaked',
-      );
-    },
-  );
+  errorTest('TestToolsOffline: an unreachable daemon still renders the directory with '
+      'a word per row', (tester) async {
+    // The bind must complete on the REAL event loop: a socket future
+    // awaited inside the fake-async test body never settles.
+    final port = (await tester.runAsync(_closedPort))!;
+    await _mountOffline(tester, const ToolsHub(), port: port);
+    await _settle(
+      tester,
+      () => _present('tool-row-memory'),
+      reason: 'the tools rows with no daemon',
+    );
+    expect(
+      (find
+              .descendant(
+                of: find.byKey(const ValueKey('tool-row-memory')),
+                matching: find.byType(Text),
+              )
+              .evaluate()
+              .map((e) => (e.widget as Text).data ?? '')
+              .toList())
+          .join(' '),
+      contains('unknown'),
+      reason:
+          'CONTRACT DELTA 2026-12-30 (fix/v-caps): a transport failure is not '
+          'a state the surface can name, so the row says `unknown` — it used '
+          'to say `ready`, which claimed a daemon nobody could reach was fine',
+    );
+    final leaked = [
+      for (final text in _allRenderedText(tester))
+        if (text.contains('SdkApiException') ||
+            text.contains('DioException') ||
+            text.contains('Cannot connect'))
+          text,
+    ];
+    expect(
+      leaked,
+      isEmpty,
+      reason: 'transport text leaked into the tools surface: $leaked',
+    );
+  });
 }

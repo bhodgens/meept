@@ -41,7 +41,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -198,9 +198,8 @@ class SurfaceStub {
       if (method == 'GET' && path == '/api/v1/agents') {
         return _json(req, 200, {'agents': legacyAgents});
       }
-      final goalsMatch = RegExp(
-        r'^/api/v1/agents/([^/]+)/goals$',
-      ).firstMatch(path);
+      final goalsMatch = RegExp(r'^/api/v1/agents/([^/]+)/goals$')
+          .firstMatch(path);
       if (method == 'GET' && goalsMatch != null) {
         final goals = goalsByAgent[goalsMatch.group(1)!] ?? const [];
         return _json(req, 200, {'goals': goals});

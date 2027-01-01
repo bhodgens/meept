@@ -4,10 +4,11 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart' show kIsWeb, FlutterError, debugPrint;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:window_manager/window_manager.dart';
+
 import 'services/storage_service.dart';
 import 'services/sdk_client.dart';
 import 'services/websocket_service.dart';

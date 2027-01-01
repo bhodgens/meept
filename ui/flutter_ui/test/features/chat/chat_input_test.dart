@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show SemanticsAction;
-import 'package:flutter/material.dart';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,7 @@ import 'package:meept_ui/providers/status_message_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/stt_service.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../mocks/fake_tts_notifier.dart';
 import '../../support/hermetic_sdk_client.dart';
 
@@ -1807,9 +1809,8 @@ void main() {
         );
       }
 
-      Focus.of(
-        tester.element(find.byKey(const ValueKey('composer-steer'))),
-      ).requestFocus();
+      Focus.of(tester.element(find.byKey(const ValueKey('composer-steer'))))
+          .requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await pumpBounded(tester);

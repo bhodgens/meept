@@ -7,11 +7,12 @@
 // error branch, and `_records` is only replaced on success — so after the first
 // good poll that conjunct was false forever and `_error` was never shown again.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/activity/activity_recent_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Succeeds on the first call, throws on every later one.

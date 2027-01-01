@@ -10,6 +10,14 @@ on:
 jobs:
   generate-sdks:
     runs-on: ubuntu-latest
+    # The repo default workflow token is read-only (actions/permissions/workflow
+    # default_workflow_permissions=read), so peter-evans/create-pull-request's
+    # git push and PR create returned 403 ("The requested URL returned error:
+    # 403"). Grant the job the two scopes the action needs; everything else
+    # stays read-only.
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -29,6 +37,13 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # The Dart SDK verification step needs `dart` on PATH; the runner
+      # image does not ship it (run 53188704973 exited 127 at that step).
+      - name: Set up Dart
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
       - name: Install OpenAPI Generator CLI
         run: npm install -g @openapitools/openapi-generator-cli
 
@@ -41,19 +56,40 @@ jobs:
             --skip-validate-spec \
             --additional-properties=packageName=meeptclient,packageVersion=0.2.0,generateInterfaces=true,interfaceMode=deferentially
 
+      # Must match `make sdk-generate-dart`: the committed SDK is dart-dio
+      # (dio + built_value). The plain `dart` template uses package:http and
+      # a different lib layout; generating it over the dart-dio tree left
+      # both sets of files and `dart analyze` failed on missing dio imports
+      # (run 53189589561).
       - name: Generate Dart SDK
         run: |
           openapi-generator-cli generate \
             -i docs/reference/http-api/openapi.yaml \
-            -g dart \
+            -g dart-dio \
             -o sdk/dart \
             --skip-validate-spec \
-            --additional-properties=packageName=meept_client,packageVersion=0.2.0,pubName=meept_client,useNullSafety=true
+            --additional-properties=packageName=meept_client,pubspecVersion=0.3.0,pubName=meept_client,useNullSafety=true,clientName=MeeptClient
+
+      - name: Build Dart serializers
+        run: |
+          cd sdk/dart
+          dart pub get
+          dart run build_runner build --delete-conflicting-outputs
 
       - name: Clean up generated docs/tests (reduce PR size)
         run: |
           rm -rf sdk/go/docs sdk/go/test sdk/go/.openapi-generator
           rm -rf sdk/dart/doc sdk/dart/test sdk/dart/.openapi-generator
+
+      # Verify BEFORE opening the PR: a broken generated SDK should fail the
+      # run without leaving an unmergeable pull request behind.
+      - name: Verify Go SDK compiles
+        run: cd sdk/go && go build ./...
+
+      - name: Verify Dart SDK compiles
+        # Generated dart-dio code trips unused_import/unused_field warnings;
+        # they are not failures. Errors still fail the step.
+        run: cd sdk/dart && dart analyze --no-fatal-warnings
 
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v6
@@ -68,8 +104,3 @@ jobs:
           base: main
           labels: automated-pr, sdk
 
-      - name: Verify Go SDK compiles
-        run: cd sdk/go && go build ./...
-
-      - name: Verify Dart SDK compiles
-        run: cd sdk/dart && dart pub get && dart analyze

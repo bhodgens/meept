@@ -7,7 +7,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/core/client_config_parse.dart';
@@ -21,6 +21,7 @@ import 'package:meept_ui/theme/app_palette.dart';
 import 'package:meept_ui/theme/colors.dart';
 import 'package:meept_ui/theme/palette_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 class _StubConfigClient extends HermeticSdkClient {

@@ -8,9 +8,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/material_finders.dart';
+
 import 'package:meept_ui/core/client_config_parse.dart';
 import 'package:meept_ui/features/settings/background_picker.dart';
 import 'package:meept_ui/features/settings/json5_ish.dart';
@@ -27,6 +30,7 @@ import 'package:meept_ui/theme/app_palette.dart';
 import 'package:meept_ui/theme/colors.dart';
 import 'package:meept_ui/theme/palette_provider.dart';
 import 'package:meept_ui/widgets/command_menu.dart';
+
 import '../support/hermetic_sdk_client.dart';
 
 /// Locates the reusable mock dataset from the Flutter package root (the test
@@ -1259,7 +1263,7 @@ void main() {
       // Flipping multiuser.enabled in the json5 file updates on refresh.
       client.mainText =
           '{\n  // enabled now\n  multiuser: { enabled: true },\n}';
-      await tester.tap(find.byTooltip('refresh the multi-user status'));
+      await tester.tap(findByTooltip('refresh the multi-user status'));
       await tester.pumpAndSettle();
       expect(
         find.descendant(of: status, matching: find.text('on')),

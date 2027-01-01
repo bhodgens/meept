@@ -20,7 +20,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/core/client_config_parse.dart';
@@ -33,6 +33,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/theme/palette_provider.dart';
 import 'package:meept_ui/widgets/background_image.dart';
 import 'package:meept_ui/widgets/command_menu.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Stub client (same pattern as client_prefs_editor_test.dart): serves the
@@ -516,9 +517,8 @@ void main() {
     );
     expect(stored, 'source.png');
     expect(
-      File(
-        '${root.path}/.meept/backgrounds/meept-clean/source.png',
-      ).existsSync(),
+      File('${root.path}/.meept/backgrounds/meept-clean/source.png')
+          .existsSync(),
       isTrue,
     );
     expect(
@@ -545,9 +545,8 @@ void main() {
     _writeBackgroundFile(root, 'meept', 'dup.png');
     _writeBackgroundFile(root, 'meept-clean', 'clean-one.png');
     // A subdirectory directly under backgrounds/ must never be listed.
-    Directory(
-      '${root.path}/.meept/backgrounds/not-a-file.png',
-    ).createSync(recursive: true);
+    Directory('${root.path}/.meept/backgrounds/not-a-file.png')
+        .createSync(recursive: true);
 
     final meeptFiles = listUserBackgroundFiles(palette: 'meept');
     expect(
@@ -555,11 +554,9 @@ void main() {
       <String>['dup.png', 'flat.png', 'meept-one.png'],
       reason: 'meept merges its folder with legacy flat files, sorted/deduped',
     );
-    expect(
-      listUserBackgroundFiles(palette: 'meept-clean'),
-      <String>['clean-one.png'],
-      reason: 'other palettes list only their own folder',
-    );
+    expect(listUserBackgroundFiles(palette: 'meept-clean'), <String>[
+      'clean-one.png',
+    ], reason: 'other palettes list only their own folder');
   });
 
   testWidgets('the background select includes legacy flat files for meept and '

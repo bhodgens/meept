@@ -27,9 +27,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/material_finders.dart';
+
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/features/automations/automations_tab.dart';
@@ -228,9 +231,8 @@ class _SurfaceStub {
         'count': schedulerJobs.length,
       });
     }
-    final historyMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)/history$',
-    ).firstMatch(path);
+    final historyMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)/history$')
+        .firstMatch(path);
     if (req.method == 'GET' && historyMatch != null) {
       return _json(req, 200, {
         'success': true,
@@ -258,9 +260,8 @@ class _SurfaceStub {
       ];
       return _json(req, 200, {'success': true});
     }
-    final jobIdMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)$',
-    ).firstMatch(path);
+    final jobIdMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)$')
+        .firstMatch(path);
     if (req.method == 'DELETE' && jobIdMatch != null) {
       return _json(req, 200, {'success': true});
     }
@@ -1104,7 +1105,7 @@ void main() {
       expect(jobsBefore, greaterThanOrEqualTo(1));
       expect(statsBefore, greaterThanOrEqualTo(1));
 
-      await tester.tap(find.byTooltip('refresh'));
+      await tester.tap(findByTooltip('refresh'));
       await _settle(
         tester,
         () =>
@@ -1311,7 +1312,7 @@ void main() {
       // ... and a retry that succeeds replaces the error with rows.
       stub.fail.remove('/api/v1/scheduler/jobs');
       stub.schedulerJobs = [_dailyJob()];
-      await tester.tap(find.byTooltip('refresh'));
+      await tester.tap(findByTooltip('refresh'));
       await _settle(
         tester,
         () => find.text('daily standup').evaluate().isNotEmpty,

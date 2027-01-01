@@ -32,7 +32,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -1654,9 +1654,8 @@ void main() {
       await _tapDrawerTab(tester, ContextTab.plans);
       expect(find.byType(ErrorBanner), findsNothing);
       expect(
-        _visibleTexts(
-          tester,
-        ).any((t) => t.toLowerCase().contains('unavailable')),
+        _visibleTexts(tester)
+            .any((t) => t.toLowerCase().contains('unavailable')),
         isFalse,
         reason: 'the drawer tabs must not show generic failure copy either',
       );

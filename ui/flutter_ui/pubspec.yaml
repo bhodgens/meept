@@ -4,8 +4,12 @@ version: 1.0.0+1
 publish_to: none
 
 environment:
-  sdk: '>=3.10.3 <4.0.0'
-  flutter: '>=3.38.4'
+  # Aligned with the pinned CI Flutter (3.50.1 ships Dart 3.14.0). The old
+  # 3.12 pin existed only because freezed 2.5.2 generated `final` formal
+  # parameters that Dart 3.13 rejects; freezed 4.0 emits valid code, so the
+  # language version now matches the runtime SDK.
+  sdk: '>=3.14.0 <4.0.0'
+  flutter: '>=3.50.1'
 
 dependencies:
   # Local OpenAPI SDK
@@ -13,6 +17,11 @@ dependencies:
     path: ../../sdk/dart
   flutter:
     sdk: flutter
+
+  # Material Design widgets. Flutter 3.47 decoupled the Material library out of
+  # the framework (the framework's flutter/material.dart is deprecated) into
+  # package:material_ui/material_ui.dart (#590).
+  material_ui: ^1.14.0
 
   # State management
   flutter_riverpod: ^2.4.9
@@ -28,8 +37,10 @@ dependencies:
   # Navigation
   go_router: ^14.0.0
 
-  # Forms
-  flutter_form_builder: ^9.2.1
+  # Forms. flutter_form_builder 9.x pins intl <0.20, which cannot co-resolve
+  # with material_ui 1.14 (intl ^0.20.2) on Flutter 3.47; 11.x is the
+  # material_ui-native release (depends on material_ui ^1.0.0).
+  flutter_form_builder: ^11.0.0
   formz: ^0.7.0
 
   # Local storage
@@ -49,12 +60,12 @@ dependencies:
   rxdart: ^0.28.0
 
   # Utilities
-  intl: ^0.19.0
+  intl: ^0.20.2
   uuid: ^4.2.2
   collection: ^1.18.0
   crypto: ^3.0.3
   equatable: ^2.0.5
-  freezed_annotation: ^2.4.1
+  freezed_annotation: ^3.1.0
   json_annotation: ^4.9.0
   timeago: ^3.6.1
   # Promote transitive dep for UTF-16 safe string truncation (emoji in
@@ -80,7 +91,7 @@ dev_dependencies:
   fake_async: ^1.3.3
   build_runner: ^2.4.8
   json_serializable: ^6.7.1
-  freezed: ^2.5.0
+  freezed: ^4.0.0
   pretty_dio_logger: ^1.3.1
 
 flutter:

@@ -20,7 +20,7 @@
 
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +30,7 @@ import 'package:meept_ui/core/router.dart' show router;
 import 'package:meept_ui/features/activity/activity_list.dart';
 import 'package:meept_ui/features/activity/activity_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
+
 import '../support/hermetic_sdk_client.dart';
 
 /// SDK stub: activity records for TWO sessions; panels answer empty.
@@ -175,9 +176,8 @@ void main() {
             // SourceCodePro); textScaler 1.0 keeps the fixed-width
             // column deterministic.
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.noScaling),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.noScaling),
               child: child!,
             ),
             routerConfig: _activityRouter(target.fallbackUrl),
@@ -232,9 +232,8 @@ void main() {
           container: container,
           child: MaterialApp.router(
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.noScaling),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.noScaling),
               child: child!,
             ),
             routerConfig: _activityRouter('/activity'),

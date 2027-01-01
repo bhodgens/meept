@@ -23,13 +23,14 @@
 // text is lowercase per the repo UI convention.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/intake/intake_status_view.dart';
 import 'package:meept_ui/features/intake/intake_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Wire shape copied from the frozen cross-surface intake.status contract

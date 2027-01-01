@@ -2,12 +2,13 @@
 // is reachable (not dead UX). When the panel loads with no memories, the
 // placeholder renders instead of being masked by an unreachable branch.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meept_ui/features/memory/memory_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 class _EmptyMemoriesSdkClient extends HermeticSdkClient {

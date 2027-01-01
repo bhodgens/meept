@@ -6,7 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -57,8 +57,7 @@ class _ContinueAdapter implements HttpClientAdapter {
           jsonEncode({
             'error': {
               'code': -32603,
-              'message':
-                  'goal.budget_continue: goal g-292 is paused by an operator — resume it through goal.resume, not the budget continue',
+              'message': 'goal.budget_continue: goal g-292 is paused by an operator — resume it through goal.resume, not the budget continue',
             },
           }),
           500,

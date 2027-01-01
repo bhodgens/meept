@@ -329,9 +329,8 @@ func TestT8_ForkSeedGate(t *testing.T) {
 
 	s := harness.Start(t,
 		harness.WithPreBootHook(func(st *harness.Stack) error {
-			// Grant the chat agent the delegation controls + a shell tool
-			// for the keep-alive call (registered name: shell) (same grant seam the other scenarios
-			// use).
+			// Grant the chat agent the delegation controls (same grant seam
+			// the other scenarios use).
 			chatSpec := filepath.Join(st.MeeptHome, "agents", "chat", "AGENT.md")
 			data, err := os.ReadFile(chatSpec)
 			if err != nil {
@@ -339,7 +338,7 @@ func TestT8_ForkSeedGate(t *testing.T) {
 			}
 			patched := strings.Replace(string(data),
 				"additional_tools:\n",
-				"additional_tools:\n  - subagent_send_message\n  - subagent_interrupt\n  - subagent_list_children\n  - workflow\n  - shell_execute\n", 1)
+				"additional_tools:\n  - subagent_send_message\n  - subagent_interrupt\n  - subagent_list_children\n  - workflow\n", 1)
 			patched = strings.Replace(patched, "can_delegate: false", "can_delegate: true", 1)
 			if patched == string(data) {
 				return errors.New("chat AGENT.md has no additional_tools block / can_delegate:false to patch")
@@ -350,9 +349,11 @@ func TestT8_ForkSeedGate(t *testing.T) {
 
 			// The full-context child: a writer variant whose ONLY difference
 			// from the task-scope coder is delegate_context: full. Distinct
-			// id + name keeps the fake-LLM child scripts unambiguous
-			// (SystemPromptContains anchors on the agent NAME).
-			fullSpec := "---\nid: writer-fork-full\nname: Fork Full Specialist\nrole: executor\ndescription: full-context fork child for the delegate-seam fork gate scenario\ncan_delegate: false\ndelegate_context: full\nadditional_tools:\n  - file_read\n  - tool_view\nmax_iterations: 10\ntimeout_seconds: 300\n---\n\nYou complete writing tasks precisely.\n"
+			// body heading + purpose keeps the fake-LLM child scripts
+			// unambiguous: the system prompt renders the AGENT.md BODY, not
+			// the frontmatter name, so the heading must be in the body for
+			// SystemPromptContains("Fork Full Specialist") to match.
+			fullSpec := "---\nid: writer-fork-full\nname: Fork Full Specialist\nrole: executor\ndescription: full-context fork child for the delegate-seam fork gate scenario\ncan_delegate: false\ndelegate_context: full\nadditional_tools:\n  - file_read\n  - tool_view\nmax_iterations: 10\ntimeout_seconds: 300\n---\n\n# Fork Full Specialist\n\nYou complete writing tasks precisely.\n"
 			dir := filepath.Join(st.MeeptHome, "agents", "writer-fork-full")
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				return err
@@ -378,23 +379,35 @@ func TestT8_ForkSeedGate(t *testing.T) {
 		"Remember the code "+parentMarker+" for later. Just acknowledge briefly.",
 		5*time.Minute)
 
-	// Parent turn 2: fork-spawn the full-context child, task-spawn the
-	// default coder, then sleep so the children's first LLM calls land
-	// BEFORE the parent turn's context cancels (children derive their
-	// context from the spawning turn).
+	// Parent turn 2: fork-spawn the full-context child and task-spawn the
+	// default coder. The children run async (their contexts detach from
+	// the spawning turn via WithoutCancel), so the wire assertions below
+	// poll for both children's first LLM requests instead of assuming they
+	// landed before the parent turn returned. (An earlier revision tried
+	// to hold the parent turn open with a scripted `shell sleep 1` tool
+	// call; the FakeLLM tool-call queue is shared by every executor
+	// request, so the child loop popped that call instead of the parent
+	// and the test still raced the children's first requests.)
 	s.Fake.EnqueueToolCalls(
 		forkDelegateCall("writer-fork-full", "Reply with exactly: "+fullMarker),
 		delegateCall("coder", "Reply with exactly: "+taskMarker),
-		harness.ToolCall{Name: "shell", Arguments: `{"command":"sleep 1"}`},
 	)
-	s.Fake.SetPostToolText(`delegate_task child_id fork-full (running); delegate_task child_id fork-task (running); sleep done. Return both raw tool results verbatim.`)
+	s.Fake.SetPostToolText(`delegate_task child_id fork-full (running); delegate_task child_id fork-task (running). Return both raw tool results verbatim.`)
 	reply := s.ChatTurn(t, sessionID,
-		"Use delegate_task twice with delegate_context \"full\" on both: first agent writer-fork-full with goal \"Reply with exactly: "+fullMarker+"\", then agent coder with goal \"Reply with exactly: "+taskMarker+"\". Then run the shell command \"sleep 1\". Return both raw tool results verbatim.",
+		"Use delegate_task twice with delegate_context \"full\" on both: first agent writer-fork-full with goal \"Reply with exactly: "+fullMarker+"\", then agent coder with goal \"Reply with exactly: "+taskMarker+"\". Return both raw tool results verbatim.",
 		5*time.Minute)
 	lower := strings.ToLower(reply)
 	if strings.Count(lower, "child_id") < 2 {
 		t.Fatalf("expected two child_ids from the two spawns: %s", reply)
 	}
+
+	// Both children are async: wait until each one's first request is on
+	// the wire before reading the recorded bodies. The assertions still
+	// require the fork marker/preamble and the coder's task brief.
+	harness.WaitFor(t, 30*time.Second, "fork-seed child and coder wire requests", func() bool {
+		return len(userTextsBySystem(s.Fake, "You complete writing tasks precisely.")) > 0 &&
+			len(userTextsBySystem(s.Fake, "Code Specialist")) > 0
+	})
 
 	// DSH-1 seeded side: the writer-fork-full child's LLM requests (system
 	// prompt anchored on its name) carry the parent marker — the seeded

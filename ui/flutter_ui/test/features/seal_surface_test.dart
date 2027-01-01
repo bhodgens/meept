@@ -23,7 +23,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/plans/plans_tab.dart';
@@ -212,9 +212,9 @@ void main() {
         final client = _sealClient(adapter);
 
         // dynamic: method absent today (NoSuchMethodError = RED).
-        final result =
-            await (client as dynamic).getDraft('task-seal-gui-01')
-                as Map<String, dynamic>;
+        final result = await (client as dynamic).getDraft(
+          'task-seal-gui-01',
+        ) as Map<String, dynamic>;
 
         expect(result['markdown'], _draftMarkdown);
         final gets = adapter.captured.where((r) => r.method == 'GET').toList();
@@ -234,9 +234,9 @@ void main() {
         });
       final client = _sealClient(adapter);
 
-      final result =
-          await (client as dynamic).sealTask('task-seal-gui-01')
-              as Map<String, dynamic>;
+      final result = await (client as dynamic).sealTask(
+        'task-seal-gui-01',
+      ) as Map<String, dynamic>;
 
       expect(result['status'], 'sealed');
       final posts = adapter.captured.where((r) => r.method == 'POST').toList();

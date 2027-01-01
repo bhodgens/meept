@@ -2628,6 +2628,23 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}()
 	}
 
+	// Snapshot non-terminal task ids BEFORE any listener accepts RPC: the
+	// startup stale-task sweep runs later in boot and must only ever touch
+	// rows that predate this boot (a task created by the first RPC must
+	// not be force-failed as previous-run debris).
+	var preBootTaskIDs []string
+	var preBootTaskSnapshotted bool
+	if d.components != nil && d.components.TaskRegistry != nil {
+		if store := d.components.TaskRegistry.Store(); store != nil {
+			if ids, err := store.StaleCandidateIDs(); err != nil {
+				d.logger.Error("daemon: failed to snapshot stale task candidates", "error", err)
+			} else {
+				preBootTaskIDs = ids
+				preBootTaskSnapshotted = true
+			}
+		}
+	}
+
 	// Start all registry components (RPC server, etc.)
 	if err := d.registry.StartAll(ctx); err != nil {
 		// D5: Clean up any partially-initialized state.
@@ -2983,9 +3000,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	// (the rehydrate/requeue path owns it), and a job the reset did NOT
 	// touch is honestly abandoned, so the force-fail here is final: no
 	// later completion can exist for it (its claim was never reset).
-	if d.components != nil && d.components.TaskRegistry != nil {
+	if d.components != nil && d.components.TaskRegistry != nil && preBootTaskSnapshotted {
 		if store := d.components.TaskRegistry.Store(); store != nil {
-			count, err := store.RecoverStaleTasks(d.components.TurnJournal, d.components.Queue)
+			count, err := store.RecoverStaleTasksAmong(d.components.TurnJournal, d.components.Queue, preBootTaskIDs)
 			if err != nil {
 				d.logger.Error("daemon: failed to recover stale tasks", "error", err)
 			} else if count > 0 {

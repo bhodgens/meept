@@ -22,6 +22,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../services/sdk_client.dart';
 import '../services/retry_interceptor.dart' show ReconnectState;
 import '../services/websocket_service.dart';
@@ -525,12 +526,10 @@ class ConnectionMonitor {
   bool _confirmed = false;
 
   ConnectionMonitor({
-    required WebSocketService websocket,
-    required SdkApiClient sdkClient,
-    required ProviderContainer container,
-  }) : _websocket = websocket,
-       _sdkClient = sdkClient,
-       _container = container {
+    required this._websocket,
+    required this._sdkClient,
+    required this._container,
+  }) {
     _listenToWebSocket();
     _startHealthChecks();
     // Kick off the initial WebSocket connection immediately rather than
