@@ -473,6 +473,17 @@ type V1API interface {
 	ApiV1ConfigModelsGetExecute(r ApiApiV1ConfigModelsGetRequest) (*http.Response, error)
 
 	/*
+	ApiV1ConfigModelsStructuredPut s.handlePutModelsStructured
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1ConfigModelsStructuredPutRequest
+	*/
+	ApiV1ConfigModelsStructuredPut(ctx context.Context) ApiApiV1ConfigModelsStructuredPutRequest
+
+	// ApiV1ConfigModelsStructuredPutExecute executes the request
+	ApiV1ConfigModelsStructuredPutExecute(r ApiApiV1ConfigModelsStructuredPutRequest) (*http.Response, error)
+
+	/*
 	ApiV1ConfigNormalizePost s.handleNormalizeConfig
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -693,15 +704,15 @@ type V1API interface {
 	ApiV1IntakeStatusGetExecute(r ApiApiV1IntakeStatusGetRequest) (*http.Response, error)
 
 	/*
-	ApiV1McpServersGet s.handleMCPServersList
+	ApiV1McpServersNameDelete s.handleMCPServerDelete
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiApiV1McpServersGetRequest
+	@return ApiApiV1McpServersNameDeleteRequest
 	*/
-	ApiV1McpServersGet(ctx context.Context) ApiApiV1McpServersGetRequest
+	ApiV1McpServersNameDelete(ctx context.Context) ApiApiV1McpServersNameDeleteRequest
 
-	// ApiV1McpServersGetExecute executes the request
-	ApiV1McpServersGetExecute(r ApiApiV1McpServersGetRequest) (*http.Response, error)
+	// ApiV1McpServersNameDeleteExecute executes the request
+	ApiV1McpServersNameDeleteExecute(r ApiApiV1McpServersNameDeleteRequest) (*http.Response, error)
 
 	/*
 	ApiV1McpServersNameEnabledPut s.handleMCPServerSetEnabled
@@ -713,6 +724,17 @@ type V1API interface {
 
 	// ApiV1McpServersNameEnabledPutExecute executes the request
 	ApiV1McpServersNameEnabledPutExecute(r ApiApiV1McpServersNameEnabledPutRequest) (*http.Response, error)
+
+	/*
+	ApiV1McpServersPost s.handleMCPServersCreate
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiApiV1McpServersPostRequest
+	*/
+	ApiV1McpServersPost(ctx context.Context) ApiApiV1McpServersPostRequest
+
+	// ApiV1McpServersPostExecute executes the request
+	ApiV1McpServersPostExecute(r ApiApiV1McpServersPostRequest) (*http.Response, error)
 
 	/*
 	ApiV1MemoryAutoClaimsGet s.handleEpistemicListAutoClaims
@@ -6754,6 +6776,106 @@ func (a *V1APIService) ApiV1ConfigModelsGetExecute(r ApiApiV1ConfigModelsGetRequ
 	return localVarHTTPResponse, nil
 }
 
+type ApiApiV1ConfigModelsStructuredPutRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1ConfigModelsStructuredPutRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1ConfigModelsStructuredPutExecute(r)
+}
+
+/*
+ApiV1ConfigModelsStructuredPut s.handlePutModelsStructured
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1ConfigModelsStructuredPutRequest
+*/
+func (a *V1APIService) ApiV1ConfigModelsStructuredPut(ctx context.Context) ApiApiV1ConfigModelsStructuredPutRequest {
+	return ApiApiV1ConfigModelsStructuredPutRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1ConfigModelsStructuredPutExecute(r ApiApiV1ConfigModelsStructuredPutRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPut
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1ConfigModelsStructuredPut")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/config/models/structured"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiApiV1ConfigNormalizePostRequest struct {
 	ctx context.Context
 	ApiService V1API
@@ -8754,42 +8876,42 @@ func (a *V1APIService) ApiV1IntakeStatusGetExecute(r ApiApiV1IntakeStatusGetRequ
 	return localVarHTTPResponse, nil
 }
 
-type ApiApiV1McpServersGetRequest struct {
+type ApiApiV1McpServersNameDeleteRequest struct {
 	ctx context.Context
 	ApiService V1API
 }
 
-func (r ApiApiV1McpServersGetRequest) Execute() (*http.Response, error) {
-	return r.ApiService.ApiV1McpServersGetExecute(r)
+func (r ApiApiV1McpServersNameDeleteRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1McpServersNameDeleteExecute(r)
 }
 
 /*
-ApiV1McpServersGet s.handleMCPServersList
+ApiV1McpServersNameDelete s.handleMCPServerDelete
 
  @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
- @return ApiApiV1McpServersGetRequest
+ @return ApiApiV1McpServersNameDeleteRequest
 */
-func (a *V1APIService) ApiV1McpServersGet(ctx context.Context) ApiApiV1McpServersGetRequest {
-	return ApiApiV1McpServersGetRequest{
+func (a *V1APIService) ApiV1McpServersNameDelete(ctx context.Context) ApiApiV1McpServersNameDeleteRequest {
+	return ApiApiV1McpServersNameDeleteRequest{
 		ApiService: a,
 		ctx: ctx,
 	}
 }
 
 // Execute executes the request
-func (a *V1APIService) ApiV1McpServersGetExecute(r ApiApiV1McpServersGetRequest) (*http.Response, error) {
+func (a *V1APIService) ApiV1McpServersNameDeleteExecute(r ApiApiV1McpServersNameDeleteRequest) (*http.Response, error) {
 	var (
-		localVarHTTPMethod   = http.MethodGet
+		localVarHTTPMethod   = http.MethodDelete
 		localVarPostBody     interface{}
 		formFiles            []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1McpServersGet")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1McpServersNameDelete")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api/v1/mcp/servers"
+	localVarPath := localBasePath + "/api/v1/mcp/servers/{name}"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -8890,6 +9012,106 @@ func (a *V1APIService) ApiV1McpServersNameEnabledPutExecute(r ApiApiV1McpServers
 	}
 
 	localVarPath := localBasePath + "/api/v1/mcp/servers/{name}/enabled"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ctx != nil {
+		// API Key Authentication
+		if auth, ok := r.ctx.Value(ContextAPIKeys).(map[string]APIKey); ok {
+			if apiKey, ok := auth["ApiKeyAuth"]; ok {
+				var key string
+				if apiKey.Prefix != "" {
+					key = apiKey.Prefix + " " + apiKey.Key
+				} else {
+					key = apiKey.Key
+				}
+				localVarHeaderParams["Authorization"] = key
+			}
+		}
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiApiV1McpServersPostRequest struct {
+	ctx context.Context
+	ApiService V1API
+}
+
+func (r ApiApiV1McpServersPostRequest) Execute() (*http.Response, error) {
+	return r.ApiService.ApiV1McpServersPostExecute(r)
+}
+
+/*
+ApiV1McpServersPost s.handleMCPServersCreate
+
+ @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+ @return ApiApiV1McpServersPostRequest
+*/
+func (a *V1APIService) ApiV1McpServersPost(ctx context.Context) ApiApiV1McpServersPostRequest {
+	return ApiApiV1McpServersPostRequest{
+		ApiService: a,
+		ctx: ctx,
+	}
+}
+
+// Execute executes the request
+func (a *V1APIService) ApiV1McpServersPostExecute(r ApiApiV1McpServersPostRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod   = http.MethodPost
+		localVarPostBody     interface{}
+		formFiles            []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "V1APIService.ApiV1McpServersPost")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/v1/mcp/servers"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}

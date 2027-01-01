@@ -114,6 +114,7 @@ Class | Method | HTTP request | Description
 *V1API* | [**ApiV1ConfigMainPost**](docs/V1API.md#apiv1configmainpost) | **Post** /api/v1/config/main | s.handleSaveMainConfig
 *V1API* | [**ApiV1ConfigMenubarGet**](docs/V1API.md#apiv1configmenubarget) | **Get** /api/v1/config/menubar | s.handleGetMenubarConfig
 *V1API* | [**ApiV1ConfigModelsGet**](docs/V1API.md#apiv1configmodelsget) | **Get** /api/v1/config/models | s.handleGetModelsConfig
+*V1API* | [**ApiV1ConfigModelsStructuredPut**](docs/V1API.md#apiv1configmodelsstructuredput) | **Put** /api/v1/config/models/structured | s.handlePutModelsStructured
 *V1API* | [**ApiV1ConfigNormalizePost**](docs/V1API.md#apiv1confignormalizepost) | **Post** /api/v1/config/normalize | s.handleNormalizeConfig
 *V1API* | [**ApiV1ConfigOrchestratorGet**](docs/V1API.md#apiv1configorchestratorget) | **Get** /api/v1/config/orchestrator | s.handleGetOrchestratorConfig
 *V1API* | [**ApiV1ConfigUiStatePut**](docs/V1API.md#apiv1configuistateput) | **Put** /api/v1/config/ui-state | s.handleSaveUIState
@@ -134,8 +135,9 @@ Class | Method | HTTP request | Description
 *V1API* | [**ApiV1InstructionsPost**](docs/V1API.md#apiv1instructionspost) | **Post** /api/v1/instructions | h.handleCreate
 *V1API* | [**ApiV1InstructionsPreviewPost**](docs/V1API.md#apiv1instructionspreviewpost) | **Post** /api/v1/instructions/preview | h.handlePreview
 *V1API* | [**ApiV1IntakeStatusGet**](docs/V1API.md#apiv1intakestatusget) | **Get** /api/v1/intake/status | s.handleIntakeStatus
-*V1API* | [**ApiV1McpServersGet**](docs/V1API.md#apiv1mcpserversget) | **Get** /api/v1/mcp/servers | s.handleMCPServersList
+*V1API* | [**ApiV1McpServersNameDelete**](docs/V1API.md#apiv1mcpserversnamedelete) | **Delete** /api/v1/mcp/servers/{name} | s.handleMCPServerDelete
 *V1API* | [**ApiV1McpServersNameEnabledPut**](docs/V1API.md#apiv1mcpserversnameenabledput) | **Put** /api/v1/mcp/servers/{name}/enabled | s.handleMCPServerSetEnabled
+*V1API* | [**ApiV1McpServersPost**](docs/V1API.md#apiv1mcpserverspost) | **Post** /api/v1/mcp/servers | s.handleMCPServersCreate
 *V1API* | [**ApiV1MemoryAutoClaimsGet**](docs/V1API.md#apiv1memoryautoclaimsget) | **Get** /api/v1/memory/auto-claims | s.handleEpistemicListAutoClaims
 *V1API* | [**ApiV1MemoryAutoClaimsPurgePost**](docs/V1API.md#apiv1memoryautoclaimspurgepost) | **Post** /api/v1/memory/auto-claims/purge | s.handleEpistemicPurgeAutoClaims
 *V1API* | [**ApiV1MemoryCanonicalGet**](docs/V1API.md#apiv1memorycanonicalget) | **Get** /api/v1/memory/canonical | s.handleEpistemicFindCanonical
