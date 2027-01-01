@@ -32,8 +32,18 @@ Go httptest tests beside `internal/comm/http/pairing.go`. Build a `PairingServic
 
 ### What This Leaf Exposes
 
+## Addenda (dated)
+
+2027-01-01: Go treats a `_ios_test.go` suffix as a GOOS=ios build constraint, so the
+first path in the Tasks table (`pairing_gate_ios_test.go`) silently compiles on no
+CI host (vet clean, zero tests). Implemented filename is
+`internal/comm/http/pairing_gate_remote_test.go` (issue #610). Pinned API addendum:
+`SetAllowRemotePairing(allow bool)` and `SetCertFingerprintFn(fn func() string)` on
+`*PairingService`; `HTTPTransportConfig.AllowRemotePairing` (json/toml
+`allow_remote_pairing`).
+
 ```
-// new test file: internal/comm/http/pairing_gate_ios_test.go
+// new test file: internal/comm/http/pairing_gate_remote_test.go
 // asserts C2 JSON keys: cert_sha256 (64 lowercase hex), api_key, pairing, code_outstanding, expires_in_s
 ```
 
@@ -46,7 +56,7 @@ Go httptest tests beside `internal/comm/http/pairing.go`. Build a `PairingServic
 
 | Task ID | Objective | Files | Verify command | RED reason | PASS state | Given/When/Then |
 |---------|-----------|-------|----------------|------------|------------|-----------------|
-| T1 | Remote status/exchange return 403 by default | Create: `internal/comm/http/pairing_gate_ios_test.go` | `go test ./internal/comm/http/ -run TestPairingRemote` | `AllowRemotePairing`/new option does not exist -> compile fail | tests compile and fail on missing 200/cert_sha256 behavior | Given flag false; When remote calls status/exchange; Then 403 "pairing is restricted to loopback clients" |
+| T1 | Remote status/exchange return 403 by default | Create: `internal/comm/http/pairing_gate_remote_test.go` | `go test ./internal/comm/http/ -run TestPairingRemote` | `AllowRemotePairing`/new option does not exist -> compile fail | tests compile and fail on missing 200/cert_sha256 behavior | Given flag false; When remote calls status/exchange; Then 403 "pairing is restricted to loopback clients" |
 | T2 | Flag enabled allows off-host exchange and returns cert_sha256 | Modify: same test | `go test ./internal/comm/http/ -run TestPairingRemote` | status/exchange lack cert_sha256 key | 200 body has api_key + 64-hex cert_sha256; status has cert_sha256 | Given flag true and valid code; When remote exchanges; Then 200 with both fields |
 | T3 | Loopback path unchanged and code single-use | same | `go test ./internal/comm/http/ -run TestPairing` | - | existing pairing tests pass; second exchange fails | Given loopback caller; When exchange runs twice; Then first 200, second 403 |
 

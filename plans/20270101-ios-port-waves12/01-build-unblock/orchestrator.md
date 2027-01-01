@@ -43,6 +43,12 @@ AllowRemotePairing bool `json:"allow_remote_pairing" toml:"allow_remote_pairing"
 
 ## Dispatch Protocol
 
+Dated addendum (2027-01-01): the four group-A leaves are file-disjoint but share
+Flutter tool state (`ui/flutter_ui/pubspec.lock`, `.dart_tool/`, `build/`). Serialize:
+A1 = 01-ios-runner + 03-daemon-offhost-pairing (Flutter + Go, no shared files);
+A2 = 02-flutter-platform-gates (owns pubspec + C1); A3 = 04-client-remote-trust
+(imports C1) + 05-ci-ios-build (needs 01+02).
+
 1. Phase 0: dispatch `00T-daemon-pairing-gate.md`. Validate the returned Go tests in-session against the Test Gate matrix (F1, F2 rows). Commit the gate tests. Set status TESTS_VALIDATED.
 2. Phase 1 (group A): dispatch 01, 02, 03, 04 in one `delegate_task` call. Their write sets are disjoint: 01 = `ui/flutter_ui/ios/**`, `macos/Runner/DeepLinkChannel.swift` reference only (no edits outside ios/); 02 = `lib/core/platform/platform_target.dart`, `lib/main.dart`, `lib/services/window_geometry_service.dart`, `lib/core/platform/platform_open_native.dart`, `lib/theme/user_tokens.dart`, `lib/services/storage_service.dart`, `pubspec.yaml`, `pubspec.lock`; 03 = `internal/comm/http/pairing.go`, pairing tests, `internal/config/schema_daemon.go`, server config wiring; 04 = `lib/services/daemon_cert_pinner.dart`, `lib/services/pairing_service.dart`, `lib/features/pairing/pairing_gate.dart`, `lib/services/sdk_client.dart`.
 3. Review each leaf in-session (read the diff, run the leaf's verify commands).
@@ -83,7 +89,7 @@ The orchestrator verifies each child in-session:
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-daemon-pairing-gate | PENDING | 0 | |
+| 00T-daemon-pairing-gate | TESTS_VALIDATED | 1 | 4 tests committed; RED only on pinned setters; #610 renamed file |
 | 01-ios-runner | PENDING | 0 | |
 | 02-flutter-platform-gates | PENDING | 0 | |
 | 03-daemon-offhost-pairing | PENDING | 0 | |
@@ -130,6 +136,7 @@ None.
 
 ## Notes
 
+- Issue #610 (fixed in this tree): Go test filenames must not end in `_test.go` preceded by a GOOS name (`_ios_test.go`, `_linux_test.go`); the gate test is `internal/comm/http/pairing_gate_remote_test.go`. Leaf 03 must implement `SetAllowRemotePairing(bool)` and `SetCertFingerprintFn(func() string)` and make the committed gate tests pass without editing them.
 - Server config wiring: grep `FingerprintFile` and `WithPairing` to find where ServerConfig is assembled from `HTTPTransportConfig`; add `AllowRemotePairing` there.
 - `setupTLSFingerprint` (internal/comm/http/setup_pairing.go:256) already computes the lowercase hex SHA-256 of the cert DER; reuse `LoadCertFingerprint`.
 - Pairing response shape change is additive; existing clients ignore unknown fields.

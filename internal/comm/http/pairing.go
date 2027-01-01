@@ -57,6 +57,14 @@ type PairingService struct {
 	// It must return the SAME key the auth middleware accepts.
 	keyFn func() string
 
+	// allowRemotePairing opts non-loopback callers into the pairing routes
+	// (transport.http.allow_remote_pairing). Default false = loopback only.
+	allowRemotePairing bool
+
+	// certFingerprintFn returns the server certificate SHA-256 (lowercase hex)
+	// carried as cert_sha256 in pairing responses. nil = omit the field's value.
+	certFingerprintFn func() string
+
 	logger *slog.Logger
 
 	mu         sync.Mutex
@@ -79,6 +87,51 @@ func NewPairingService(keyFn func() string, logger *slog.Logger) *PairingService
 		logger:     logger,
 		timeSource: time.Now,
 	}
+}
+
+// SetAllowRemotePairing toggles the off-host pairing gate. Nil-safe; false
+// keeps the historical loopback-only behaviour.
+func (p *PairingService) SetAllowRemotePairing(allow bool) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.allowRemotePairing = allow
+}
+
+// SetCertFingerprintFn registers the source of the server certificate SHA-256
+// (lowercase hex) returned by the pairing routes. Nil-safe; nil clears it.
+func (p *PairingService) SetCertFingerprintFn(fn func() string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.certFingerprintFn = fn
+}
+
+// allowPairingRequest reports whether the caller may use the pairing routes:
+// loopback always, non-loopback only when remote pairing is enabled.
+func (p *PairingService) allowPairingRequest(r *http.Request) bool {
+	if isLoopbackRequest(r) {
+		return true
+	}
+	p.mu.Lock()
+	allow := p.allowRemotePairing
+	p.mu.Unlock()
+	return allow
+}
+
+// certFingerprint returns the configured certificate SHA-256 (lowercase hex).
+func (p *PairingService) certFingerprint() string {
+	p.mu.Lock()
+	fn := p.certFingerprintFn
+	p.mu.Unlock()
+	if fn == nil {
+		return ""
+	}
+	return fn()
 }
 
 // Activate mints a fresh single-use pairing code and prints it to the
@@ -210,7 +263,7 @@ func writePairingError(w http.ResponseWriter, status int, msg string) {
 // tells a fresh GUI whether pairing is armed and whether a code is
 // outstanding — never the code itself.
 func (p *PairingService) handleStatus(w http.ResponseWriter, r *http.Request) {
-	if !isLoopbackRequest(r) {
+	if !p.allowPairingRequest(r) {
 		writePairingError(w, http.StatusForbidden, "pairing is restricted to loopback clients")
 		return
 	}
@@ -220,6 +273,7 @@ func (p *PairingService) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"pairing":          armed,
 		"code_outstanding": outstanding,
 		"expires_in_s":     int(remaining.Seconds()),
+		"cert_sha256":      p.certFingerprint(),
 	})
 }
 
@@ -228,7 +282,7 @@ func (p *PairingService) handleStatus(w http.ResponseWriter, r *http.Request) {
 // {"code": "XXXX-XXXX-XXXX"}. Success consumes the code and returns
 // {"api_key": "..."} exactly once.
 func (p *PairingService) handleExchange(w http.ResponseWriter, r *http.Request) {
-	if !isLoopbackRequest(r) {
+	if !p.allowPairingRequest(r) {
 		writePairingError(w, http.StatusForbidden, "pairing is restricted to loopback clients")
 		return
 	}

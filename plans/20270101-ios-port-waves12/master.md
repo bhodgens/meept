@@ -189,7 +189,7 @@ Output: APPROVED or a specific gap list with file:line.
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-build-unblock | PENDING | 0 | |
+| 01-build-unblock | TESTS_IN_PROGRESS | 0 | gate leaf dispatched |
 | 02-ios-shell | PENDING | 0 | |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS | IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
@@ -255,6 +255,7 @@ None. All 9 decisions are recorded on #592 (2027-01-01).
 
 ## Notes
 
+- Go file naming: never use GOOS suffixes (`_ios`, `_linux`) in Go test filenames — silent build constraint (issue #610).
 - The primary checkout stays untouched during execution; merge `plan/ios-waves12` to main at top-level COMPLETE and then remove the worktree.
 - Existing desktop code must keep working: every change is additive or platform-gated; desktop tests pin the old behaviour.
 - iOS build gate uses `--no-codesign`; no Apple signing is needed in this tree.
