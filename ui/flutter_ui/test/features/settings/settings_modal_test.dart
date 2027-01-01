@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/material_finders.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/router.dart' show buildRouter;
@@ -68,7 +69,7 @@ void main() {
   final scrim = find.byWidgetPredicate(
     (w) => w is ModalBarrier && w.semanticsLabel == 'settings open',
   );
-  final backControl = find.byTooltip('back (esc)');
+  final backControl = findByTooltip('back (esc)');
 
   testWidgets('opening settings keeps the shell mounted under a greyed scrim', (
     tester,

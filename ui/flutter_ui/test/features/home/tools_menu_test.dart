@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/material_finders.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meept_ui/core/router.dart' show router;
 import 'package:meept_ui/features/calendar/calendar_panel.dart';
@@ -264,7 +265,7 @@ void main() {
         await tester.pumpWidget(_hostedPanel(builder!()));
         await tester.pump(const Duration(milliseconds: 50));
         expect(
-          find.byTooltip('back (esc)'),
+          findByTooltip('back (esc)'),
           findsOneWidget,
           reason: '$tool panel is missing the shared back control',
         );

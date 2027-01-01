@@ -52,6 +52,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/material_finders.dart';
 
 import 'package:meept_ui/features/calendar/calendar_panel.dart';
 import 'package:meept_ui/features/metrics/metrics_panel.dart';
@@ -838,8 +839,8 @@ void main() {
       expect(find.textContaining('daemon is busy'), findsNothing);
       expect(find.textContaining('unavailable'), findsNothing);
       // And no affordance that could never succeed.
-      expect(find.byTooltip('refresh'), findsNothing);
-      expect(find.byTooltip('create event'), findsNothing);
+      expect(findByTooltip('refresh'), findsNothing);
+      expect(findByTooltip('create event'), findsNothing);
 
       // Permanence: the switched-off 503 is not retried.
       expect(

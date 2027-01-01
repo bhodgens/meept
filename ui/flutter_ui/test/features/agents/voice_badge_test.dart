@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/material_finders.dart';
 import 'package:meept_ui/features/agents/agents_tab.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/agent_provider.dart';
@@ -185,7 +186,7 @@ void main() {
         // Exactly one badge: the voice row only, never the plain row.
         expect(find.byIcon(Icons.mic), findsOneWidget);
         // Tooltip message byte-matches the frozen C2/C3 token format.
-        expect(find.byTooltip(_kVoiceTooltip), findsOneWidget);
+        expect(findByTooltip(_kVoiceTooltip), findsOneWidget);
       },
     );
 

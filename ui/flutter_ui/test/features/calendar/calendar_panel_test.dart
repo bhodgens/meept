@@ -12,6 +12,7 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/material_finders.dart';
 import 'package:meept_ui/features/calendar/calendar_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
@@ -138,7 +139,7 @@ void main() {
     expect(find.text('no events today'), findsOneWidget);
 
     client.events = [_timedEvent()];
-    await tester.tap(find.byTooltip('refresh'));
+    await tester.tap(findByTooltip('refresh'));
     await _pumpFetches(tester);
 
     expect(client.todayCalls, 2);
@@ -157,7 +158,7 @@ void main() {
       expect(find.textContaining('connection refused'), findsOneWidget);
 
       client.failToday = false;
-      await tester.tap(find.byTooltip('refresh'));
+      await tester.tap(findByTooltip('refresh'));
       await _pumpFetches(tester);
 
       expect(find.textContaining('connection refused'), findsNothing);
@@ -173,7 +174,7 @@ void main() {
       final client = _CalendarSdkClient(events: const []);
       await _pumpPanel(tester, client);
 
-      await tester.tap(find.byTooltip('create event'));
+      await tester.tap(findByTooltip('create event'));
       await tester.pumpAndSettle();
       expect(find.text('create event'), findsOneWidget);
 
@@ -217,7 +218,7 @@ void main() {
     final client = _CalendarSdkClient(events: const [])..failCreate = true;
     await _pumpPanel(tester, client);
 
-    await tester.tap(find.byTooltip('create event'));
+    await tester.tap(findByTooltip('create event'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'qa follow-up');
     await tester.tap(find.widgetWithText(ElevatedButton, 'create'));
@@ -275,8 +276,8 @@ void main() {
       expect(find.textContaining('daemon is busy'), findsNothing);
       expect(find.textContaining('SdkApiException'), findsNothing);
       // Neither affordance could do anything but 503 again.
-      expect(find.byTooltip('refresh'), findsNothing);
-      expect(find.byTooltip('create event'), findsNothing);
+      expect(findByTooltip('refresh'), findsNothing);
+      expect(findByTooltip('create event'), findsNothing);
       expect(find.text('no events today'), findsNothing);
     },
   );
@@ -298,7 +299,7 @@ void main() {
         findsNothing,
       );
       expect(find.textContaining('not configured'), findsNothing);
-      expect(find.byTooltip('refresh'), findsOneWidget);
+      expect(findByTooltip('refresh'), findsOneWidget);
     },
   );
 

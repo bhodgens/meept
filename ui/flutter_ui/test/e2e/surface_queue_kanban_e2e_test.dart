@@ -30,6 +30,7 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/material_finders.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/features/automations/automations_tab.dart';
@@ -1103,7 +1104,7 @@ void main() {
       expect(jobsBefore, greaterThanOrEqualTo(1));
       expect(statsBefore, greaterThanOrEqualTo(1));
 
-      await tester.tap(find.byTooltip('refresh'));
+      await tester.tap(findByTooltip('refresh'));
       await _settle(
         tester,
         () =>
@@ -1310,7 +1311,7 @@ void main() {
       // ... and a retry that succeeds replaces the error with rows.
       stub.fail.remove('/api/v1/scheduler/jobs');
       stub.schedulerJobs = [_dailyJob()];
-      await tester.tap(find.byTooltip('refresh'));
+      await tester.tap(findByTooltip('refresh'));
       await _settle(
         tester,
         () => find.text('daily standup').evaluate().isNotEmpty,

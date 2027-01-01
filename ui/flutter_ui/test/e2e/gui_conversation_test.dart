@@ -18,6 +18,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/material_finders.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/router.dart';
@@ -51,7 +52,7 @@ void main() {
   /// pins the column/pane RATIO, not the panel state, so the multi-width
   /// measurements collapse the drawer to a state the product can render.
   Future<void> collapseDrawer(WidgetTester tester) async {
-    await tester.tap(find.byTooltip('context drawer'));
+    await tester.tap(findByTooltip('context drawer'));
     await tester.pump();
   }
 
