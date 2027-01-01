@@ -113,7 +113,7 @@ criteria).
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 01-implementation-record | REVIEWED | 1 | commit 808c678d6; record.md created: 23 landed rows + 9 recorded negatives; 24 SHAs resolve; verify commands quoted verbatim from leaf docs; issue refs #606-#608 resolve |
-| 02-rollout-gates-exit-criteria | PENDING | 0 | |
+| 02-rollout-gates-exit-criteria | REVIEWED | 1 | commit follows; ledger.md: 10-seam strict-decode rollout (all Warn, 0 promoted), C6 ledger 8/8 rows verbatim from master (MET 6, UNMET 1, UNMEASURED 1), close-out verdicts (01 CLOSED, 02 KEEP-OPEN, 03 CLOSED #608, 04 KEEP-OPEN #607, 05 STANDING); record.md close-out table reconciled |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED

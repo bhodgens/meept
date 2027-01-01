@@ -50,4 +50,13 @@ leaf documents.
 
 ## Close-out verdicts (branch 05/02 fills at program end)
 
-_Pending — branch 05/02 writes the CLOSED / KEEP-OPEN / STANDING verdicts for branches 01-05 at program end._
+Filled by branch 05/02 at program end — authoritative rows with blocking items
+in `ledger.md` § "Close-out verdicts".
+
+| branch | verdict |
+|--------|---------|
+| 01-typed-seams (#550) | CLOSED |
+| 02-proof-analyzers (#551) | KEEP-OPEN (setter-test retirement deferred; 107 unguarded setters) |
+| 03-test-restructuring (#552) | CLOSED (recorded negative, issue #608) |
+| 04-runner-economics (#553) | KEEP-OPEN (CI PR critical path UNMET; cache + live timing UNMEASURED, issue #607) |
+| 05-program-tracking (#554) | STANDING |
