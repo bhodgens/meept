@@ -112,7 +112,7 @@ criteria).
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 01-implementation-record | PENDING | 0 | |
+| 01-implementation-record | REVIEWED | 1 | commit 808c678d6; record.md created: 23 landed rows + 9 recorded negatives; 24 SHAs resolve; verify commands quoted verbatim from leaf docs; issue refs #606-#608 resolve |
 | 02-rollout-gates-exit-criteria | PENDING | 0 | |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
