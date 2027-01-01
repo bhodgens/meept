@@ -180,6 +180,12 @@ func parseSchema(typeSpec *ast.TypeSpec, structType *ast.StructType) SchemaInfo 
 		if field.Tag != nil {
 			tag := field.Tag.Value
 			if jsonTag := extractJSONTag(tag); jsonTag != "" {
+				// json:"-" fields are not part of the wire shape: emitting
+				// "-" as a property name produced syntactically invalid
+				// generated SDKs (Go field `_`, unnamed constructor params).
+				if jsonTag == "-" {
+					continue
+				}
 				prop.Name = jsonTag
 			}
 		}
@@ -460,12 +466,17 @@ func exprToString(expr ast.Expr) string {
 	}
 }
 
+// extractJSONTag returns the bare JSON property name: the first comma-
+// separated part of the `json:"name,omitempty"` tag. Returning the whole
+// option string leaked ",omitempty" into schema property names (177 keys
+// in openapi.yaml, which made generated SDKs fail to compile).
 func extractJSONTag(tag string) string {
 	jsonTag := strings.Split(tag, "json:\"")
 	if len(jsonTag) < 2 {
 		return ""
 	}
-	return strings.Split(jsonTag[1], "\"")[0]
+	raw := strings.Split(jsonTag[1], "\"")[0]
+	return strings.Split(raw, ",")[0]
 }
 
 func isNullableType(expr ast.Expr) bool {
