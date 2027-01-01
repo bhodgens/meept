@@ -850,20 +850,46 @@ func decodeStringSlice(s string) []string {
 // requeue closure puts back to pending. A closed run, a missing job, or a
 // job already completed/dead stays in the sweep.
 func (s *Store) RecoverStaleTasks(journal turnjournal.JournalStore, jobs queue.Queue) (int, error) {
-	return s.RecoverStaleTasksAtStartup(journal, jobs, time.Time{})
+	return s.recoverStaleTasks(journal, jobs, nil)
 }
 
-// RecoverStaleTasksAtStartup is RecoverStaleTasks bounded to rows that
-// predate before: a zero before sweeps every non-terminal row (unit-test and
-// explicit-recovery contract). The daemon passes its process start time so a
-// task created or advanced by this run's first RPC cannot be force-failed by
-// the startup sweep — the sweep can land AFTER the RPC transport accepts a
-// request (delegate/seam restore gate: a fixture task created at boot+0.2s
-// was recovered as "from previous run" and flipped executing→failed, so the
-// TUI's interrupted-work marker never rendered). Timestamps are RFC3339
-// strings; truncating the cutoff to the second only ever spares more rows,
-// which is the conservative direction.
-func (s *Store) RecoverStaleTasksAtStartup(journal turnjournal.JournalStore, jobs queue.Queue, before time.Time) (int, error) {
+// RecoverStaleTasksAmong is RecoverStaleTasks restricted to the ids that
+// were non-terminal when the caller snapshotted them (StaleCandidateIDs).
+// The daemon snapshots BEFORE the RPC transport starts accepting requests
+// and sweeps later in boot: the sweep therefore cannot touch a task that
+// this boot's first RPC created or advanced (observed: a fixture task
+// created at boot+0.2s was force-failed as "from previous run", so the
+// TUI's interrupted-work marker never rendered). A nil/empty candidates
+// slice means the unrestricted recovery contract.
+func (s *Store) RecoverStaleTasksAmong(journal turnjournal.JournalStore, jobs queue.Queue, candidates []string) (int, error) {
+	if candidates == nil {
+		return s.recoverStaleTasks(journal, jobs, nil)
+	}
+	return s.recoverStaleTasks(journal, jobs, candidates)
+}
+
+// StaleCandidateIDs returns the ids of tasks in non-terminal states right
+// now. Snapshot it at the start of boot before any listener accepts RPC.
+func (s *Store) StaleCandidateIDs() ([]string, error) {
+	rows, err := s.db.QueryContext(context.Background(), `
+		SELECT id FROM tasks
+		WHERE state IN ('pending', 'planning', 'executing', 'testing')`)
+	if err != nil {
+		return nil, fmt.Errorf("query stale task candidates: %w", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan stale task candidate: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (s *Store) recoverStaleTasks(journal turnjournal.JournalStore, jobs queue.Queue, candidates []string) (int, error) {
 	ctx := context.Background()
 
 	spare, err := s.journalReclaimableTasks(ctx, journal, jobs)
@@ -873,16 +899,19 @@ func (s *Store) RecoverStaleTasksAtStartup(journal turnjournal.JournalStore, job
 		return 0, fmt.Errorf("failed to list journal-reclaimable tasks: %w", err)
 	}
 
-	// Collect IDs of stale tasks in non-terminal states.
+	// Collect IDs of stale tasks in non-terminal states (restricted to the
+	// caller's pre-boot snapshot when one is given).
+	var candidateSet map[string]struct{}
+	if candidates != nil {
+		candidateSet = make(map[string]struct{}, len(candidates))
+		for _, id := range candidates {
+			candidateSet[id] = struct{}{}
+		}
+	}
 	query := `
 		SELECT id FROM tasks
 		WHERE state IN ('pending', 'planning', 'executing', 'testing')`
-	args := []any{}
-	if !before.IsZero() {
-		query += ` AND updated_at < ?`
-		args = append(args, before.UTC().Format(time.RFC3339))
-	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return 0, fmt.Errorf("failed to query stale tasks: %w", err)
 	}
@@ -895,6 +924,11 @@ func (s *Store) RecoverStaleTasksAtStartup(journal turnjournal.JournalStore, job
 		if err := rows.Scan(&id); err != nil {
 			s.logger.Error("Failed to scan stale task ID", "error", err)
 			continue
+		}
+		if candidateSet != nil {
+			if _, ok := candidateSet[id]; !ok {
+				continue
+			}
 		}
 		if _, ok := spare[id]; ok {
 			spared++
@@ -929,28 +963,26 @@ func (s *Store) RecoverStaleTasksAtStartup(journal turnjournal.JournalStore, job
 		s.logger.Error("Failed to sweep orphaned stale steps", "error", err)
 	}
 
-	// Mark abandoned stale tasks as failed. Journal-reclaimable IDs are
-	// excluded here, not only from taskIDs: a spared row that the SELECT
-	// already saw must not be failed by the blanket update.
-	clause, spareArgs := sqlNotIn("id", mapKeys(spare))
-	updateArgs := make([]any, 0, 1+len(spareArgs))
-	updateArgs = append(updateArgs, now)
-	updateArgs = append(updateArgs, spareArgs...)
-	// The blanket update is also bounded by the start cutoff: a row
-	// created or advanced by this boot is not previous-run debris even
-	// though it is non-terminal.
-	if !before.IsZero() {
-		clause += " AND updated_at < ?"
-		updateArgs = append(updateArgs, before.UTC().Format(time.RFC3339))
-	}
-	// #nosec G202 -- `clause` is sqlNotIn's own " AND id NOT IN (?,?,?)"
-	// placeholder string (internal-built, zero user input; ids ride args).
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE tasks
-		SET state = 'failed', updated_at = ?
-		WHERE state IN ('pending', 'planning', 'executing', 'testing')`+clause,
-		updateArgs...); err != nil {
-		return 0, fmt.Errorf("failed to mark stale tasks as failed: %w", err)
+	// Mark abandoned stale tasks as failed. The update targets exactly the
+	// collected taskIDs (already spare-filtered and candidate-restricted),
+	// in chunks, so a row outside this sweep can never be touched.
+	for start := 0; start < len(taskIDs); start += 500 {
+		end := min(start+500, len(taskIDs))
+		chunk := taskIDs[start:end]
+		args := make([]any, 0, 1+len(chunk))
+		args = append(args, now)
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		// #nosec G202 -- placeholders only; ids ride args.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE tasks
+			SET state = 'failed', updated_at = ?
+			WHERE state IN ('pending', 'planning', 'executing', 'testing')
+			  AND id IN (`+placeholders(len(chunk))+`)`,
+			args...); err != nil {
+			return 0, fmt.Errorf("failed to mark stale tasks as failed: %w", err)
+		}
 	}
 
 	// Mark non-terminal steps belonging to abandoned stale tasks as failed.
@@ -1100,28 +1132,12 @@ func projectTaskResumable(jobs []*queue.Job) bool {
 // sqlNotIn builds an " AND col NOT IN (?,?,?)" clause. An empty id list
 // returns an empty clause so the caller SQL stays byte-identical to the
 // no-journal sweep.
-func sqlNotIn(column string, ids []string) (string, []any) {
-	if len(ids) == 0 {
-		return "", nil
+// placeholders returns n comma-separated SQL bind placeholders.
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
 	}
-	placeholders := make([]string, len(ids))
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		placeholders[i] = "?"
-		args[i] = id
-	}
-	return " AND " + column + " NOT IN (" + strings.Join(placeholders, ",") + ")", args
-}
-
-func mapKeys(m map[string]struct{}) []string {
-	if len(m) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	return keys
+	return strings.Repeat("?,", n-1) + "?"
 }
 
 // Ensure TaskStore implements io.Closer

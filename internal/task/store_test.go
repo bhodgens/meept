@@ -340,12 +340,12 @@ func assertSwept(t *testing.T, store *Store, id string) {
 	}
 }
 
-// TestRecoverStaleTasksAtStartup_SparesThisBootsTasks pins the boot cutoff:
-// the startup sweep can land after the RPC transport accepts a request, so
-// it must only recover rows that predate process start. A task created or
-// advanced by this boot stays non-terminal (the restore gate fixture was
-// executing→failed-flipped by the sweep at boot+200ms).
-func TestRecoverStaleTasksAtStartup_SparesThisBootsTasks(t *testing.T) {
+// TestRecoverStaleTasksAmong_SparesTasksCreatedAfterSnapshot pins the boot
+// snapshot contract: recovery only sweeps ids that were non-terminal when
+// the daemon captured candidates (before the RPC transport started), so a
+// task created or advanced after boot is never force-failed as previous-run
+// debris (the restore gate fixture was executing→failed-flipped).
+func TestRecoverStaleTasksAmong_SparesTasksCreatedAfterSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	store, err := NewStore(filepath.Join(dir, "tasks.db"), nil)
 	if err != nil {
@@ -353,30 +353,22 @@ func TestRecoverStaleTasksAtStartup_SparesThisBootsTasks(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	seedExecuting(t, store, "task-this-boot")
 	seedExecuting(t, store, "task-prior-boot")
-	// seedExecuting leaves UpdatedAt zero; stamp the fresh row like the
-	// registry does at create time (AFTER the process-start cutoff) and
-	// backdate the prior-boot row.
-	bootTime := time.Now().UTC()
-	if _, err := store.db.Exec(`UPDATE tasks SET updated_at = ? WHERE id = ?`,
-		bootTime.Add(time.Second).Format(time.RFC3339), "task-this-boot"); err != nil {
-		t.Fatalf("stamp this-boot task: %v", err)
-	}
-	if _, err := store.db.Exec(`UPDATE tasks SET updated_at = ? WHERE id = ?`,
-		"2020-01-01T00:00:00Z", "task-prior-boot"); err != nil {
-		t.Fatalf("backdate prior-boot task: %v", err)
-	}
-
-	n, err := store.RecoverStaleTasksAtStartup(nil, nil, bootTime)
+	snapshot, err := store.StaleCandidateIDs()
 	if err != nil {
-		t.Fatalf("RecoverStaleTasksAtStartup: %v", err)
+		t.Fatalf("StaleCandidateIDs: %v", err)
+	}
+	seedExecuting(t, store, "task-this-boot")
+
+	n, err := store.RecoverStaleTasksAmong(nil, nil, snapshot)
+	if err != nil {
+		t.Fatalf("RecoverStaleTasksAmong: %v", err)
 	}
 	if n != 1 {
-		t.Errorf("recovered = %d, want 1 (only the pre-boot row)", n)
-	}
-	if got := taskState(t, store, "task-this-boot"); got != StateExecuting {
-		t.Errorf("this-boot task state = %q, want executing (spared by the start cutoff)", got)
+		t.Errorf("recovered = %d, want 1 (only the pre-boot snapshot row)", n)
 	}
 	assertSwept(t, store, "task-prior-boot")
+	if got := taskState(t, store, "task-this-boot"); got != StateExecuting {
+		t.Errorf("post-snapshot task state = %q, want executing (not in the boot snapshot)", got)
+	}
 }

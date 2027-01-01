@@ -76,6 +76,7 @@ func retryWithFreshApp(t *testing.T, wantIn string, attempt func(t *testing.T) *
 func TestGoldenChatEmpty(t *testing.T) {
 	app := retryWithFreshApp(t, "welcome to meept", func(t *testing.T) *App {
 		hp := newHeadlessApp(t, goldenWidth, goldenHeight)
+		waitForSessionLoad(t, hp)
 		settleAsync()
 		// chat.Init adds the welcome bubble only when the transcript
 		// is empty; the startup loadSession's SetSession clears it, so

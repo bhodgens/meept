@@ -27,6 +27,10 @@ func TestGoldenShell(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			app := retryWithFreshApp(t, "welcome to meept", func(t *testing.T) *App {
 				hp := newHeadlessApp(t, tc.w, tc.h)
+				// Wait out the startup session load BEFORE the chat-init
+				// path: a late SetSession wipes chat.Init's welcome bubble
+				// (CI-slow flake; the fixed retry loop could not outrun it).
+				waitForSessionLoad(t, hp)
 				// Drive the real chat-init path (ctrl+x, c) so the welcome
 				// bubble is deterministic at every breakpoint, matching the
 				// chat_empty golden script.

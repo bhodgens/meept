@@ -239,7 +239,14 @@ type App struct {
 	// at that point). The e2e restore flow polls this instead of a fixed
 	// 250ms settle; under load the fetch chain outlived the sleep and the
 	// boot was quit before the marker could render (tui-flows flake).
-	restoreSettled       atomic.Bool
+	restoreSettled atomic.Bool
+	// sessionLoadSettled flips once the first SessionLoadedMsg has been
+	// handled (success or failure). Golden/headless tests wait on it before
+	// firing the Ctrl+X-c path: chat.Init adds the welcome bubble only on an
+	// empty transcript, and a startup load whose SetSession lands AFTER the
+	// welcome wipes it — under slow CI both attempts retried into the same
+	// race and the golden waited out its retries with an empty transcript.
+	sessionLoadSettled   atomic.Bool
 	currentProjectBranch string
 
 	// SessionManager is the shared session manager used by both TUI and meept-lite
@@ -915,6 +922,13 @@ func (a *App) armRestoreAwareness(session *types.Session) {
 	})
 }
 
+// SessionLoadSettled reports whether the first SessionLoadedMsg has been
+// handled. Safe to poll while the tea event loop runs: it reads an atomic
+// set on the Update goroutine.
+func (a *App) SessionLoadSettled() bool {
+	return a.sessionLoadSettled.Load()
+}
+
 // RestoreSettled reports whether the post-restore tasks awareness sink has
 // run for the loaded session (the interrupted-work marker, if any, is on
 // the transcript). Safe to poll while the tea event loop runs: it reads an
@@ -1502,6 +1516,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Release the create-in-flight latch (a SessionLoadedMsg with
 		// Session:nil is a failed create; either way this create is done).
 		a.createInFlight = false
+		a.sessionLoadSettled.Store(true)
 		if msg.Err != nil {
 			a.statusMessage = fmt.Sprintf("session error: %v", msg.Err)
 			a.statusMessageTime = time.Now()

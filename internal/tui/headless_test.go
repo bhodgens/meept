@@ -285,6 +285,18 @@ func newHeadlessApp(t *testing.T, w, h int) *headlessProgram {
 }
 
 // newHeadlessAppSocket is the raw constructor for both variants above.
+// waitForSessionLoad blocks until the app has handled its first
+// SessionLoadedMsg. Golden flows send Ctrl+X-c only after this: chat.Init's
+// welcome bubble is added on an empty transcript, and a startup load
+// landing later wipes it (CI-slow flake the retry loop could not outrun).
+func waitForSessionLoad(t *testing.T, hp *headlessProgram) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !hp.app.SessionLoadSettled() && time.Now().Before(deadline) {
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
 func newHeadlessAppSocket(t *testing.T, socketPath string, w, h int) *headlessProgram {
 	t.Helper()
 	if socketPath == "" {
