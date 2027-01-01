@@ -25,6 +25,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_palette.dart';
 import '../theme/colors.dart';
+import '../theme/effects.dart';
 import '../theme/typography.dart';
 
 /// Options above this count get the auto-focused filter field.
@@ -229,13 +230,7 @@ BoxDecoration _meeptPanelDecoration(AppPalette palette) => BoxDecoration(
   color: palette.surfaceAlt,
   border: Border.all(color: palette.border),
   borderRadius: BorderRadius.circular(6),
-  boxShadow: [
-    BoxShadow(
-      color: Colors.black.withValues(alpha: 0.55),
-      blurRadius: 28,
-      offset: const Offset(0, 10),
-    ),
-  ],
+  boxShadow: CyberpunkEffects.menuShadow(),
 );
 
 /// Positions the menu in the overlay: beneath the trigger (flipping above

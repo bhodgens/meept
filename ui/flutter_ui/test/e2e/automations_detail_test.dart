@@ -412,8 +412,10 @@ void main() {
         find.byKey(const ValueKey('automation-detail-floor-hint')),
         findsOneWidget,
       );
+      // 2026-12-31: the fixture's floor is now + 2h, so around New Year the
+      // local date rolls into 2027; pin the prefix, not the year.
       expect(
-        find.textContaining('delivery floor: locked until 2026-'),
+        find.textContaining('delivery floor: locked until 20'),
         findsOneWidget,
       );
       // target kind + short session id link.

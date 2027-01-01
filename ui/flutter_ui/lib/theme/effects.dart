@@ -17,6 +17,18 @@ abstract class CyberpunkEffects {
     ),
   ];
 
+  /// Soft drop shadow for floating panels (V2 command menu chrome).
+  ///
+  /// Lives here, not in the widget, because the theme law forbids raw
+  /// `Colors.*` / `Color(0x` literals outside `lib/theme/`.
+  static List<BoxShadow> menuShadow() => [
+    BoxShadow(
+      color: Colors.black.withValues(alpha: 0.55),
+      blurRadius: 28,
+      offset: const Offset(0, 10),
+    ),
+  ];
+
   /// Subtle border glow for containers
   static List<BoxShadow> borderGlow({double intensity = 1.0}) => [
     BoxShadow(
