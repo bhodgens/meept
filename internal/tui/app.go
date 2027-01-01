@@ -240,13 +240,18 @@ type App struct {
 	// 250ms settle; under load the fetch chain outlived the sleep and the
 	// boot was quit before the marker could render (tui-flows flake).
 	restoreSettled atomic.Bool
-	// sessionLoadSettled flips once the first SessionLoadedMsg has been
-	// handled (success or failure). Golden/headless tests wait on it before
-	// firing the Ctrl+X-c path: chat.Init adds the welcome bubble only on an
-	// empty transcript, and a startup load whose SetSession lands AFTER the
-	// welcome wipes it — under slow CI both attempts retried into the same
-	// race and the golden waited out its retries with an empty transcript.
-	sessionLoadSettled   atomic.Bool
+	// sessionLoadSettled flips once the startup SessionLoadedMsg has been
+	// handled AND any deferred transcript rebuild it armed
+	// (SessionMessagesLoadedMsg) has been applied. Golden/headless tests
+	// wait on it before firing the Ctrl+X-c path: chat.Init adds the
+	// welcome bubble only on an empty transcript, and a late SetSession /
+	// rebuild wipes it (CI-load race on TestGoldenShell).
+	sessionLoadSettled atomic.Bool
+	// sessionLoadIssued latches the startup load once it produced a
+	// session, so the duplicate Init + ConnectSuccessMsg dispatch cannot
+	// run a second create/resume (a second SessionLoadedMsg re-binds the
+	// chat and wipes a re-inited welcome bubble). Guarded by loadSessionMu.
+	sessionLoadIssued    bool
 	currentProjectBranch string
 
 	// SessionManager is the shared session manager used by both TUI and meept-lite
@@ -836,7 +841,14 @@ func (a *App) Init() tea.Cmd {
 func (a *App) loadSession() tea.Msg {
 	a.loadSessionMu.Lock()
 	defer a.loadSessionMu.Unlock()
-	return a.loadSessionImpl()
+	if a.sessionLoadIssued {
+		return nil
+	}
+	msg := a.loadSessionImpl()
+	if slm, ok := msg.(SessionLoadedMsg); ok && slm.Session != nil {
+		a.sessionLoadIssued = true
+	}
+	return msg
 }
 
 func (a *App) loadSessionImpl() tea.Msg {
@@ -1516,10 +1528,13 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Release the create-in-flight latch (a SessionLoadedMsg with
 		// Session:nil is a failed create; either way this create is done).
 		a.createInFlight = false
-		a.sessionLoadSettled.Store(true)
+		// A new session load starts a fresh settle window; it flips true
+		// once the transcript rebuild (if one is armed) has been applied.
+		a.sessionLoadSettled.Store(false)
 		if msg.Err != nil {
 			a.statusMessage = fmt.Sprintf("session error: %v", msg.Err)
 			a.statusMessageTime = time.Now()
+			a.sessionLoadSettled.Store(true)
 		} else if msg.Session != nil {
 			// Check if session lacks project binding (legacy session)
 			if !msg.IsNew && msg.Session.ProjectPath == "" && msg.Session.DetectionContext == nil {
@@ -1544,6 +1559,15 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Wire up session ID for plans filtering
 			a.plans.SetSession(msg.Session.ID)
 			sessionCmd := a.chat.SetSession(msg.Session)
+			// SetSession arms the deferred session.messages.get rebuild
+			// when the session has no local buffer and the RPC is
+			// connected; IsSessionLoadSettled() stays false while it is in
+			// flight. Only settle the startup load once the transcript
+			// rebuild has been applied too, or a test's welcome bubble can
+			// be wiped by the rebuild landing after it.
+			if a.chat.IsSessionLoadSettled() {
+				a.sessionLoadSettled.Store(true)
+			}
 			if msg.IsNew {
 				a.statusMessage = fmt.Sprintf("created session: %s", msg.Session.Name)
 			} else {
@@ -1579,6 +1603,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			batch = append(batch, a.fetchCurrentProject)
 			return a, tea.Batch(batch...)
 		}
+		a.sessionLoadSettled.Store(true)
 		return a, nil
 
 	case models.TaskChipNavMsg:
@@ -3048,6 +3073,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// cmd must be scheduled, not swallowed.
 		hydrateCmd := a.chat.Update(msg)
 		a.drainParkedGateCards(msg.SessionID)
+		if a.chat.IsSessionLoadSettled() {
+			a.sessionLoadSettled.Store(true)
+		}
 		return a, hydrateCmd
 	}
 
