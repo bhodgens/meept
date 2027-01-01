@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>meept ios — variant c · chat-first</title>
+<link rel="stylesheet" href="../shared/ios.css">
+</head>
+<body>
+<div class="phone" id="phone">
+  <div class="statusbar"><span>9:41</span><span class="island" aria-hidden="true"></span>
+    <span class="sys"><span>5g</span><span class="batt" aria-hidden="true"></span></span></div>
+
+  <header class="appbar">
+    <button class="iconbtn" id="c-back" aria-label="back to sessions" style="display:none">‹</button>
+    <button class="iconbtn" id="open-more-page" aria-label="all sections" title="all sections">▦</button>
+    <span class="title" id="pane-title">sessions</span>
+    <button class="iconbtn" data-ctx aria-label="context panel" title="context panel">▤</button>
+    <button class="iconbtn" id="sheet-conn" data-open-connect aria-label="connect to daemon" title="connect to daemon">◈</button>
+    <button class="connchip" id="conn-chip" data-open-connect aria-label="connection: connected"><span class="led"></span><span id="conn-state">connected</span></button>
+  </header>
+
+  <div class="body">
+    <main class="panes">
+      <section class="pane active" id="pane-sessions" aria-label="sessions"></section>
+
+      <section class="pane" id="pane-plans" aria-label="plans">
+        <div class="panehead"><h1>plans</h1><span class="count">4 active trees</span></div>
+        <div class="scroll" id="plan-list"></div>
+      </section>
+
+      <section class="pane" id="pane-tasks" aria-label="tasks">
+        <div class="panehead"><h1>tasks</h1><span class="count">4 tasks</span></div>
+        <div class="scroll" id="task-list"></div>
+      </section>
+
+      <section class="pane" id="pane-agents" aria-label="agents">
+        <div class="panehead"><h1>agents</h1><span class="count">4 agents</span></div>
+        <div class="scroll" id="agent-list"></div>
+      </section>
+
+      <section class="pane" id="pane-overwatch" aria-label="overwatch">
+        <div class="panehead"><h1>overwatch</h1><span class="count">4 need attention</span></div>
+        <div class="scroll" id="overwatch-list"></div>
+      </section>
+
+      <section class="pane" id="pane-queue" aria-label="queue">
+        <div class="panehead"><h1>queue</h1><span class="count">4 queues</span></div>
+        <div class="scroll" id="queue-list"></div>
+      </section>
+
+      <section class="pane" id="pane-automations" aria-label="automations">
+        <div class="panehead"><h1>automations</h1><span class="count">3 schedules</span></div>
+        <div class="scroll" id="automation-list"></div>
+      </section>
+
+      <section class="pane" id="pane-tools" aria-label="tools"></section>
+
+      <section class="pane" id="pane-settings" aria-label="settings">
+        <div class="panehead"><h1>settings</h1><span class="count">ios deltas</span></div>
+        <div class="scroll" id="settings-list"></div>
+      </section>
+    </main>
+
+    <div class="chatview" id="chat-view" aria-label="conversation">
+      <div class="chathead">
+        <button class="iconbtn" id="chat-back" data-back aria-label="back to sessions">‹</button>
+        <div class="title"><span id="chat-title"></span></div><span class="branchchip" title="branch"><span class="ic" aria-hidden="true">⑂</span><span id="chat-branch">main</span></span>
+      </div>
+      <div class="stream" id="chat-stream" role="log" aria-live="polite" aria-label="conversation"></div>
+      <div data-composer></div>
+    </div>
+
+    <div id="more-page" aria-label="all sections" role="dialog" aria-modal="true"
+      style="position:absolute;inset:0;z-index:40;background:var(--bg);display:none;flex-direction:column">
+      <div class="panehead">
+        <h1 style="font-size:17px">sections</h1>
+        <button class="iconbtn" id="more-close" aria-label="close sections" style="width:32px;height:32px">✕</button>
+      </div>
+      <div class="scroll">
+        <div class="toolsgrid" style="grid-template-columns:1fr 1fr">
+          <button class="tool" data-more="plans"><span class="g">▦</span><span class="n">plans</span><span class="s">4 active trees</span></button>
+          <button class="tool" data-more="tasks"><span class="g">✓</span><span class="n">tasks</span><span class="s">4 tasks</span></button>
+          <button class="tool" data-more="agents"><span class="g">◎</span><span class="n">agents</span><span class="s">4 agents</span></button>
+          <button class="tool" data-more="overwatch"><span class="g">◉</span><span class="n">overwatch</span><span class="s">4 need attention</span></button>
+          <button class="tool" data-more="queue"><span class="g">≡</span><span class="n">queue</span><span class="s">4 queues</span></button>
+          <button class="tool" data-more="automations"><span class="g">↻</span><span class="n">automations</span><span class="s">3 schedules</span></button>
+          <button class="tool" data-more="tools"><span class="g">⚒</span><span class="n">tools</span><span class="s">9 panels</span></button>
+          <button class="tool" data-more="settings"><span class="g">⚙</span><span class="n">settings</span><span class="s">ios deltas</span></button>
+          <button class="tool" data-open-connect><span class="g">◈</span><span class="n">connect to daemon</span><span class="s">host, port, pairing code</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="homeind" aria-hidden="true"><i></i></div>
+
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="panel">
+    <div class="scrim" data-close></div>
+    <div class="panel">
+      <div class="handle" aria-hidden="true"><i></i></div>
+      <div class="sheettop"><h2 id="sheet-title">context</h2><button class="iconbtn" data-close aria-label="close panel">✕</button></div>
+      <div class="body2" id="sheet-body"></div>
+    </div>
+  </div>
+</div>
+
+<script src="../shared/core.js"></script>
+<script>
+"use strict";
+/* variant c — chat-first messaging app: sessions list is home, the conversation
+   is the main surface, every other section sits in a sections grid page, and
+   context opens as a bottom sheet. */
+const mp = document.getElementById("more-page");
+document.getElementById("open-more-page").addEventListener("click", () => { mp.style.display = "flex"; });
+document.getElementById("more-close").addEventListener("click", () => { mp.style.display = "none"; });
+document.getElementById("c-back").addEventListener("click", () => M.go("sessions"));
+window.onSection = (s) => {
+  mp.style.display = "none";
+  document.getElementById("c-back").style.display = s === "sessions" ? "none" : "flex";
+  document.getElementById("open-more-page").style.display = s === "sessions" ? "flex" : "none";
+};
+window.navTo = async (s) => {
+  if (s === "sessions") { M.go("sessions"); M.closeChat(); return; }
+  if (mp.style.display !== "flex") document.getElementById("open-more-page").click();
+  const tile = mp.querySelector('[data-more="' + s + '"]');
+  if (tile) tile.click();
+};
+window.variantChecks = (chk) => {
+  document.getElementById("open-more-page").click();
+  chk("sections page opens from menu button", mp.style.display === "flex");
+  chk("sections page has 8 sections + connect", mp.querySelectorAll("[data-more],[data-open-connect]").length === 9);
+  mp.querySelector('[data-more="queue"]').click();
+  chk("sections tile navigates and closes page", document.getElementById("pane-queue").classList.contains("active") && mp.style.display === "none");
+  chk("back button appears on non-home section", document.getElementById("c-back").style.display === "flex");
+  document.getElementById("c-back").click();
+  chk("back returns to sessions home", document.getElementById("pane-sessions").classList.contains("active") && document.getElementById("c-back").style.display === "none");
+};
+M.init();
+document.getElementById("c-back").style.display = "none";
+</script>
+</body>
+</html>

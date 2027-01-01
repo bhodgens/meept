@@ -1,0 +1,31 @@
+# variant b panels — landscape composer + sidebar options
+
+Picked shell: variant b (compact rail). This page puts a harness bar above the
+landscape phone so both landscape problems can be compared in one place.
+
+## composer options
+
+| option | what it does | composer height | chat stream |
+|--------|--------------|-----------------|-------------|
+| compact docked | always visible; landscape compaction applies (icon gap 0, rail buttons 34pt, 26pt visuals, 38pt entry/send); the entry stretches to the full composer row height in both orientations | 135pt | 197pt |
+| bottom tray | composer starts collapsed to a 39pt tray bar (`message meept… ▴`); tap the bar to open, `▾` collapses again | 39pt collapsed | 293pt |
+| peek pill | composer hidden; a floating orange `message` pill bottom-right opens it; `▾` collapses back to the pill | 0pt collapsed | 332pt |
+
+## sidebar options (session list, not the rail)
+
+| option | what it does |
+|--------|--------------|
+| docked | session column sits at 280pt between rail and conversation |
+| strip (‹‹) | column hidden; a 26pt strip handle on the left reopens it and pushes the conversation right (layout column, never overlays); `<<` in the header collapses it; in landscape the strip shows only the chevron, not the word "sessions" |
+| slide-in tray | column hidden behind a 22pt edge handle; tapping it slides the column in over the conversation (after the rail) with a scrim; picking a session or tapping the scrim closes it |
+
+Orientation: the harness has an `orient` group (auto / portrait / landscape). landscape
+forces the 844×390 frame in any window; auto follows the viewport (wide and ≤520px
+tall). Deep states: `?composer=docked|tray|peek`, `?sidebar=docked|strip|tray`,
+`?tray=open`, `?orient=portrait|landscape`.
+The same options work on the picked variant page (`../variant-b-rail/index.html`).
+
+Verified: 77/77 self-test checks pass in landscape (844×390); 0 fail. No horizontal overflow.
+Files: `index.html`, screenshots `../shots/panels.png`, `../shots/panels-tray.png`,
+`../shots/panels-peek.png`, `../shots/b-landscape-tray.png`, `../shots/b-landscape-strip.png`,
+`../shots/b-landscape-sidebar-tray.png`.

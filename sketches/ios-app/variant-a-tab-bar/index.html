@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>meept ios — variant a · bottom tabs</title>
+<link rel="stylesheet" href="../shared/ios.css">
+</head>
+<body>
+<div class="phone" id="phone">
+  <div class="statusbar"><span>9:41</span><span class="island" aria-hidden="true"></span>
+    <span class="sys"><span>5g</span><span class="batt" aria-hidden="true"></span></span></div>
+
+  <header class="appbar">
+    <span class="brand" aria-label="meept">meept</span>
+    <span class="title" id="pane-title">sessions</span>
+    <button class="iconbtn" data-ctx aria-label="context panel" title="context panel">▤</button>
+    <button class="iconbtn" id="sheet-conn" data-open-connect aria-label="connect to daemon" title="connect to daemon">◈</button>
+    <button class="connchip" id="conn-chip" data-open-connect aria-label="connection: connected"><span class="led"></span><span id="conn-state">connected</span></button>
+  </header>
+
+  <div class="body">
+    <main class="panes">
+      <section class="pane active" id="pane-sessions" aria-label="sessions"></section>
+
+      <section class="pane" id="pane-plans" aria-label="plans">
+        <div class="panehead"><h1>plans</h1><span class="count">4 active trees</span></div>
+        <div class="scroll" id="plan-list"></div>
+      </section>
+
+      <section class="pane" id="pane-tasks" aria-label="tasks">
+        <div class="panehead"><h1>tasks</h1><span class="count">4 tasks</span></div>
+        <div class="scroll" id="task-list"></div>
+      </section>
+
+      <section class="pane" id="pane-agents" aria-label="agents">
+        <div class="panehead"><h1>agents</h1><span class="count">4 agents</span></div>
+        <div class="scroll" id="agent-list"></div>
+      </section>
+
+      <section class="pane" id="pane-overwatch" aria-label="overwatch">
+        <div class="panehead"><h1>overwatch</h1><span class="count">4 need attention</span></div>
+        <div class="scroll" id="overwatch-list"></div>
+      </section>
+
+      <section class="pane" id="pane-queue" aria-label="queue">
+        <div class="panehead"><h1>queue</h1><span class="count">4 queues</span></div>
+        <div class="scroll" id="queue-list"></div>
+      </section>
+
+      <section class="pane" id="pane-automations" aria-label="automations">
+        <div class="panehead"><h1>automations</h1><span class="count">3 schedules</span></div>
+        <div class="scroll" id="automation-list"></div>
+      </section>
+
+      <section class="pane" id="pane-tools" aria-label="tools"></section>
+
+      <section class="pane" id="pane-settings" aria-label="settings">
+        <div class="panehead"><h1>settings</h1><span class="count">ios deltas</span></div>
+        <div class="scroll" id="settings-list"></div>
+      </section>
+    </main>
+
+    <div class="chatview" id="chat-view" aria-label="conversation">
+      <div class="chathead">
+        <button class="iconbtn" id="chat-back" data-back aria-label="back to sessions">‹</button>
+        <div class="title"><span id="chat-title"></span></div><span class="branchchip" title="branch"><span class="ic" aria-hidden="true">⑂</span><span id="chat-branch">main</span></span>
+      </div>
+      <div class="stream" id="chat-stream" role="log" aria-live="polite" aria-label="conversation"></div>
+      <div data-composer></div>
+    </div>
+  </div>
+
+  <nav class="tabbar" aria-label="sections">
+    <button class="tabbtn" data-tab="sessions" aria-selected="true" aria-current="page"><span class="g">◉</span>sessions</button>
+    <button class="tabbtn" data-tab="plans" aria-selected="false"><span class="g">▦</span>plans</button>
+    <button class="tabbtn" data-tab="tasks" aria-selected="false"><span class="g">✓</span>tasks</button>
+    <button class="tabbtn" data-tab="agents" aria-selected="false"><span class="g">◎</span>agents</button>
+    <button id="open-more" data-sheet="more" aria-label="more sections"><span class="g">⋯</span>more</button>
+  </nav>
+  <div class="homeind" aria-hidden="true"><i></i></div>
+
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="panel">
+    <div class="scrim" data-close></div>
+    <div class="panel">
+      <div class="handle" aria-hidden="true"><i></i></div>
+      <div class="sheettop"><h2 id="sheet-title">context</h2><button class="iconbtn" data-close aria-label="close panel">✕</button></div>
+      <div class="body2" id="sheet-body"></div>
+    </div>
+  </div>
+</div>
+
+<script src="../shared/core.js"></script>
+<script>
+"use strict";
+/* variant a — standard ios tab bar: 4 direct destinations + a more sheet.
+   sections beyond the four live in the more sheet; context opens as a bottom sheet. */
+window.navTo = async (section) => {
+  const tab = document.querySelector('.tabbar [data-tab="' + section + '"]');
+  if (tab) { tab.click(); return; }
+  document.getElementById("open-more").click();
+  const item = document.querySelector('#sheet-body [data-more="' + section + '"]');
+  if (item) item.click();
+};
+window.variantChecks = (chk) => {
+  document.getElementById("open-more").click();
+  chk("more sheet opens with 6 destinations", document.querySelectorAll("#sheet-body [data-more], #sheet-body [data-open-connect]").length === 6);
+  const item = document.querySelector('#sheet-body [data-more="settings"]');
+  item.click();
+  chk("more item navigates and closes sheet", document.getElementById("pane-settings").classList.contains("active") && !document.getElementById("sheet").classList.contains("open"));
+  chk("tab bar marks no tab active on more-only section", document.querySelectorAll('.tabbar [aria-selected="true"]').length === 0);
+};
+M.init();
+</script>
+</body>
+</html>
