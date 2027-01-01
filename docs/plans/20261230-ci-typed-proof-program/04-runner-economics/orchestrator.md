@@ -136,7 +136,7 @@ decision, typed-decode benchmarks).
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-timing-report-tests | PENDING | 0 | |
+| 00T-timing-report-tests | TESTS_VALIDATED | 1 | commit c850b70f3; RED verified in-session (2 unittest failures, missing script); addendum for 04/01: hardcode CURRENT ci.yml ci-success needs (6 entries incl misc-gates, ci.yml:491-497 after #570), ignore needs names absent from input, jobs[] = all input jobs; frozen test stays green |
 | 01-ci-timing-report | PENDING | 0 | |
 | 02-cache-and-runner-decision | PENDING | 0 | |
 | 03-typed-decode-benchmarks | PENDING | 0 | |

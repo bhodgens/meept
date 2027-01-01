@@ -186,7 +186,7 @@ Owns master rows R1 (01/01-01/07), R2 (C1/C2 modes), R3 (01/08).
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-gate-tests | PENDING | 0 | |
+| 00T-gate-tests | TESTS_VALIDATED | 1 | commit 4880e0f01; RED verified in-session (vet undefined Decode; rpc+config pins FAIL); orchestrator delta: +internal/strictjson/doc.go scaffold, AGENTS.md Key Components row, e2e/manifest.json path_map entry, docs/workflows/strictjson.md (feature-doc gate) |
 | 01-decode-helper | PENDING | 0 | |
 | 02-rpc-epistemic-reasoning | PENDING | 0 | |
 | 03-rpc-kanban-skills | PENDING | 0 | |

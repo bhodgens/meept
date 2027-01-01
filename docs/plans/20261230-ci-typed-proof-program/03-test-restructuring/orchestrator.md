@@ -159,7 +159,7 @@ full main).
 
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
-| 00T-census-tool-tests | PENDING | 0 | |
+| 00T-census-tool-tests | TESTS_VALIDATED | 1 | commit 452be420a; RED verified in-session (3 unittest failures, missing script) |
 | 01-shape-test-census | PENDING | 0 | |
 | 02-retire-covered-shape-tests | PENDING | 0 | |
 | 03-affected-e2e-ci-policy | PENDING | 0 | |
