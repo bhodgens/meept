@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bhodgens/meept/internal/memory"
+	"github.com/bhodgens/meept/internal/strictjson"
 )
 
 // EpistemicHandler provides native RPC methods for epistemic memory management.
@@ -49,6 +50,60 @@ func (h *EpistemicHandler) RegisterEpistemicHandlers(server *Server) {
 	server.RegisterHandler("memory.listConflicts", h.handleListConflicts)
 }
 
+// rpcIDResult is the shared {"id": ...} response for the RPCs that store or
+// resolve a memory item.
+type rpcIDResult struct {
+	ID string `json:"id"`
+}
+
+// markSupersededResult is the memory.markSuperseded response payload.
+type markSupersededResult struct {
+	RedirectedEdges int    `json:"redirected_edges"`
+	AuditID         string `json:"audit_id"`
+}
+
+// recordReviewResult is the memory.recordReview response payload.
+type recordReviewResult struct {
+	OverlapScore float64 `json:"overlap_score"`
+	AuditID      string  `json:"audit_id"`
+}
+
+// claimVerdictResult is the memory.promoteClaim / memory.rejectClaim response.
+type claimVerdictResult struct {
+	Status string `json:"status"`
+}
+
+// listAutoClaimsResult is the memory.listAutoClaims response payload.
+type listAutoClaimsResult struct {
+	Claims []memory.MemoryResult `json:"claims"`
+}
+
+// listMemoriesResult is the memory.listExpired / memory.listConflicts response.
+type listMemoriesResult struct {
+	Memories []memory.MemoryResult `json:"memories"`
+}
+
+// listPendingReviewsResult is the memory.listPendingReviews response payload.
+type listPendingReviewsResult struct {
+	Decisions   []memory.MemoryResult `json:"decisions"`
+	Predictions []memory.MemoryResult `json:"predictions"`
+}
+
+// findCanonicalResult is the memory.findCanonical response payload. Memory is
+// emitted only when a canonical claim was found.
+type findCanonicalResult struct {
+	Found  bool           `json:"found"`
+	Memory *memory.Memory `json:"memory,omitempty"`
+}
+
+// reviewQueueResult is the memory.reviewQueue response payload.
+type reviewQueueResult struct {
+	AutoClaims         []memory.MemoryResult `json:"auto_claims"`
+	Total              int                   `json:"total"`
+	PendingDecisions   []memory.MemoryResult `json:"pending_decisions"`
+	PendingPredictions []memory.MemoryResult `json:"pending_predictions"`
+}
+
 type retainClaimParams struct {
 	Text       string   `json:"text"`
 	Premises   []string `json:"premises,omitempty"`
@@ -63,7 +118,7 @@ func (h *EpistemicHandler) handleRetainClaim(ctx context.Context, params json.Ra
 		return nil, err
 	}
 	var p retainClaimParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	id, err := mgr.StoreClaim(ctx, memory.Claim{
@@ -77,7 +132,7 @@ func (h *EpistemicHandler) handleRetainClaim(ctx context.Context, params json.Ra
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": id}, nil
+	return rpcIDResult{ID: id}, nil
 }
 
 type retainDecisionParams struct {
@@ -94,7 +149,7 @@ func (h *EpistemicHandler) handleRetainDecision(ctx context.Context, params json
 		return nil, err
 	}
 	var p retainDecisionParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	id, err := mgr.StoreDecision(ctx, memory.Decision{
@@ -107,7 +162,7 @@ func (h *EpistemicHandler) handleRetainDecision(ctx context.Context, params json
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": id}, nil
+	return rpcIDResult{ID: id}, nil
 }
 
 type retainPredictionParams struct {
@@ -122,7 +177,7 @@ func (h *EpistemicHandler) handleRetainPrediction(ctx context.Context, params js
 		return nil, err
 	}
 	var p retainPredictionParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	id, err := mgr.StorePrediction(ctx, memory.Prediction{
@@ -133,7 +188,7 @@ func (h *EpistemicHandler) handleRetainPrediction(ctx context.Context, params js
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": id}, nil
+	return rpcIDResult{ID: id}, nil
 }
 
 type markSupersededParams struct {
@@ -147,16 +202,16 @@ func (h *EpistemicHandler) handleMarkSuperseded(ctx context.Context, params json
 		return nil, err
 	}
 	var p markSupersededParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	redirected, auditID, err := mgr.MarkSuperseded(ctx, p.OldID, p.NewID)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
-		"redirected_edges": redirected,
-		"audit_id":         auditID,
+	return markSupersededResult{
+		RedirectedEdges: redirected,
+		AuditID:         auditID,
 	}, nil
 }
 
@@ -171,14 +226,14 @@ func (h *EpistemicHandler) handleMarkResolved(ctx context.Context, params json.R
 		return nil, err
 	}
 	var p markResolvedParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	id, err := mgr.MarkResolved(ctx, p.PredictionID, p.Outcome)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": id}, nil
+	return rpcIDResult{ID: id}, nil
 }
 
 type recordReviewParams struct {
@@ -192,16 +247,16 @@ func (h *EpistemicHandler) handleRecordReview(ctx context.Context, params json.R
 		return nil, err
 	}
 	var p recordReviewParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	score, auditID, err := mgr.RecordReview(ctx, p.DecisionID, p.ActualOutcome)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
-		"overlap_score": score,
-		"audit_id":      auditID,
+	return recordReviewResult{
+		OverlapScore: score,
+		AuditID:      auditID,
 	}, nil
 }
 
@@ -218,13 +273,13 @@ func (h *EpistemicHandler) handlePromoteClaim(ctx context.Context, params json.R
 		return nil, err
 	}
 	var p verdictParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if err := mgr.PromoteClaimWithReason(ctx, p.ID, p.Reason); err != nil {
 		return nil, err
 	}
-	return map[string]any{"status": "promoted"}, nil
+	return claimVerdictResult{Status: "promoted"}, nil
 }
 
 func (h *EpistemicHandler) handleRejectClaim(ctx context.Context, params json.RawMessage) (any, error) {
@@ -233,13 +288,13 @@ func (h *EpistemicHandler) handleRejectClaim(ctx context.Context, params json.Ra
 		return nil, err
 	}
 	var p verdictParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if err := mgr.RejectClaimWithReason(ctx, p.ID, p.Reason); err != nil {
 		return nil, err
 	}
-	return map[string]any{"status": "rejected"}, nil
+	return claimVerdictResult{Status: "rejected"}, nil
 }
 
 type listAutoClaimsParams struct {
@@ -253,7 +308,7 @@ func (h *EpistemicHandler) handleListAutoClaims(ctx context.Context, params json
 		return nil, err
 	}
 	var p listAutoClaimsParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	since := time.Now().Add(-time.Duration(p.SinceHours) * time.Hour)
@@ -268,7 +323,7 @@ func (h *EpistemicHandler) handleListAutoClaims(ctx context.Context, params json
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"claims": claims}, nil
+	return listAutoClaimsResult{Claims: claims}, nil
 }
 
 type listExpiredClaimsParams struct {
@@ -285,7 +340,7 @@ func (h *EpistemicHandler) handleListExpiredClaims(ctx context.Context, params j
 	}
 	var p listExpiredClaimsParams
 	if len(params) > 0 {
-		if err := json.Unmarshal(params, &p); err != nil {
+		if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 			return nil, fmt.Errorf("invalid params: %w", err)
 		}
 	}
@@ -297,7 +352,7 @@ func (h *EpistemicHandler) handleListExpiredClaims(ctx context.Context, params j
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"memories": claims}, nil
+	return listMemoriesResult{Memories: claims}, nil
 }
 
 type purgeAutoClaimsParams struct {
@@ -312,7 +367,7 @@ func (h *EpistemicHandler) handlePurgeAutoClaims(ctx context.Context, params jso
 		return nil, err
 	}
 	var p purgeAutoClaimsParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if p.OlderThanDays <= 0 {
@@ -329,6 +384,11 @@ func (h *EpistemicHandler) handlePurgeAutoClaims(ctx context.Context, params jso
 		if err != nil {
 			autoClaims = nil
 		}
+		// The preview and the execute response below keep a dynamic map
+		// payload because the committed epistemic_purge_test.go type-asserts
+		// the raw handler result to a plain JSON object map (CallMethod does
+		// not JSON round-trip). Documented residual sites for the branch-02
+		// mapany baseline.
 		return map[string]any{
 			"requires_confirmation": true,
 			"action":                "purge_auto_claims",
@@ -374,9 +434,9 @@ func (h *EpistemicHandler) handleListPendingReviews(ctx context.Context, params 
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
-		"decisions":   decisions,
-		"predictions": predictions,
+	return listPendingReviewsResult{
+		Decisions:   decisions,
+		Predictions: predictions,
 	}, nil
 }
 
@@ -390,7 +450,7 @@ func (h *EpistemicHandler) handleFindCanonical(ctx context.Context, params json.
 		return nil, err
 	}
 	var p findCanonicalParams
-	if err := json.Unmarshal(params, &p); err != nil {
+	if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	mem, err := mgr.FindCanonicalFor(ctx, p.Topic)
@@ -398,9 +458,9 @@ func (h *EpistemicHandler) handleFindCanonical(ctx context.Context, params json.
 		return nil, err
 	}
 	if mem == nil {
-		return map[string]any{"found": false}, nil
+		return findCanonicalResult{Found: false}, nil
 	}
-	return map[string]any{"found": true, "memory": mem}, nil
+	return findCanonicalResult{Found: true, Memory: mem}, nil
 }
 
 func (h *EpistemicHandler) handleReviewQueue(ctx context.Context, params json.RawMessage) (any, error) {
@@ -421,7 +481,7 @@ func (h *EpistemicHandler) handleReviewQueue(ctx context.Context, params json.Ra
 		Offset        int      `json:"offset,omitempty"`
 	}
 	if len(params) > 0 {
-		if err := json.Unmarshal(params, &p); err != nil {
+		if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 			return nil, fmt.Errorf("invalid params: %w", err)
 		}
 	}
@@ -456,11 +516,11 @@ func (h *EpistemicHandler) handleReviewQueue(ctx context.Context, params json.Ra
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
-		"auto_claims":         autoClaims,
-		"total":               total,
-		"pending_decisions":   decisions,
-		"pending_predictions": predictions,
+	return reviewQueueResult{
+		AutoClaims:         autoClaims,
+		Total:              total,
+		PendingDecisions:   decisions,
+		PendingPredictions: predictions,
 	}, nil
 }
 
@@ -480,7 +540,7 @@ func (h *EpistemicHandler) handleListConflicts(ctx context.Context, params json.
 	}
 	var p listConflictsParams
 	if len(params) > 0 {
-		if err := json.Unmarshal(params, &p); err != nil {
+		if _, err := strictjson.Decode(params, &p, strictjson.Policy("rpc.epistemic")); err != nil {
 			return nil, fmt.Errorf("invalid params: %w", err)
 		}
 	}
@@ -496,5 +556,5 @@ func (h *EpistemicHandler) handleListConflicts(ctx context.Context, params json.
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"memories": claims}, nil
+	return listMemoriesResult{Memories: claims}, nil
 }

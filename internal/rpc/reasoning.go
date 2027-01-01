@@ -11,6 +11,7 @@ import (
 	"github.com/bhodgens/meept/internal/agent"
 	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/llm"
+	"github.com/bhodgens/meept/internal/strictjson"
 )
 
 // tierDescriptions maps each effort tier to a short human-readable label.
@@ -104,6 +105,18 @@ func (h *ReasoningHandler) RegisterReasoningMethods(server *Server) {
 	server.RegisterHandler("reasoning.list_agents", h.handleListAgents)
 }
 
+// reasoningTier is one entry of the reasoning.list_tiers result.
+type reasoningTier struct {
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	DefaultBudget int    `json:"default_budget"`
+}
+
+// reasoningTiersResult is the reasoning.list_tiers response payload.
+type reasoningTiersResult struct {
+	Tiers []reasoningTier `json:"tiers"`
+}
+
 // handleListTiers returns the list of recognized effort tiers with their
 // descriptions and default token budgets.
 //
@@ -111,15 +124,15 @@ func (h *ReasoningHandler) RegisterReasoningMethods(server *Server) {
 // Result: {"tiers": [{name, description, default_budget}]}.
 func (h *ReasoningHandler) handleListTiers(_ context.Context, _ json.RawMessage) (any, error) {
 	defaults := llm.DefaultBudgetTable()
-	tiers := make([]map[string]any, 0, len(orderedTiers))
+	tiers := make([]reasoningTier, 0, len(orderedTiers))
 	for _, name := range orderedTiers {
-		tiers = append(tiers, map[string]any{
-			"name":           name,
-			"description":    tierDescriptions[name],
-			"default_budget": defaults[name],
+		tiers = append(tiers, reasoningTier{
+			Name:          name,
+			Description:   tierDescriptions[name],
+			DefaultBudget: defaults[name],
 		})
 	}
-	return map[string]any{"tiers": tiers}, nil
+	return reasoningTiersResult{Tiers: tiers}, nil
 }
 
 // reasoningGetResult is the response shape for reasoning.get.
@@ -143,7 +156,7 @@ func (h *ReasoningHandler) handleGet(_ context.Context, params json.RawMessage) 
 		AgentID string `json:"agent_id"`
 	}
 	if len(params) > 0 {
-		if err := json.Unmarshal(params, &req); err != nil {
+		if _, err := strictjson.Decode(params, &req, strictjson.Policy("rpc.reasoning")); err != nil {
 			return nil, fmt.Errorf("invalid params: %w", err)
 		}
 	}
@@ -209,7 +222,7 @@ func (h *ReasoningHandler) handleSet(_ context.Context, params json.RawMessage) 
 		BudgetTokens        *int   `json:"budget_tokens,omitempty"`
 		Force               *bool  `json:"force,omitempty"`
 	}
-	if err := json.Unmarshal(params, &req); err != nil {
+	if _, err := strictjson.Decode(params, &req, strictjson.Policy("rpc.reasoning")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if req.AgentID == "" {
@@ -269,10 +282,28 @@ func (h *ReasoningHandler) handleSet(_ context.Context, params json.RawMessage) 
 	// via SetReasoningForNextTurn, but the bounds cannot. This matches the
 	// spec §4.4 design: loop restart picks up new bounds.
 
-	return map[string]any{
-		"ok":               true,
-		"effective_effort": rc.Effort,
+	return reasoningSetResult{
+		OK:              true,
+		EffectiveEffort: rc.Effort,
 	}, nil
+}
+
+// reasoningSetResult is the reasoning.set response payload.
+type reasoningSetResult struct {
+	OK              bool   `json:"ok"`
+	EffectiveEffort string `json:"effective_effort"`
+}
+
+// reasoningBudgetsResult is the reasoning.get_budgets response payload.
+type reasoningBudgetsResult struct {
+	Budgets map[string]int `json:"budgets"`
+	Source  string         `json:"source"`
+}
+
+// reasoningSetBudgetsResult is the reasoning.set_budgets response payload.
+type reasoningSetBudgetsResult struct {
+	OK      bool           `json:"ok"`
+	Budgets map[string]int `json:"budgets"`
 }
 
 // handleGetBudgets returns the current global tier→budget mapping.
@@ -281,14 +312,14 @@ func (h *ReasoningHandler) handleSet(_ context.Context, params json.RawMessage) 
 // Result: {"budgets": {low, medium, high, xhigh, max}, "source": "config"|"default"}.
 func (h *ReasoningHandler) handleGetBudgets(_ context.Context, _ json.RawMessage) (any, error) {
 	if h.cfg != nil && len(h.cfg.Reasoning.Budgets) > 0 {
-		return map[string]any{
-			"budgets": h.cfg.Reasoning.Budgets,
-			"source":  "config",
+		return reasoningBudgetsResult{
+			Budgets: h.cfg.Reasoning.Budgets,
+			Source:  "config",
 		}, nil
 	}
-	return map[string]any{
-		"budgets": llm.DefaultBudgetTable(),
-		"source":  "default",
+	return reasoningBudgetsResult{
+		Budgets: llm.DefaultBudgetTable(),
+		Source:  "default",
 	}, nil
 }
 
@@ -320,7 +351,10 @@ func (h *ReasoningHandler) handleSetBudgets(_ context.Context, params json.RawMe
 		return nil, fmt.Errorf("config path not configured")
 	}
 	var req map[string]int
-	if err := json.Unmarshal(params, &req); err != nil {
+	// req is a map (dynamic tier keys validated below), so strictjson.Decode
+	// runs the Lenient path for this target; unknown-key rejection does not
+	// apply to map targets by design.
+	if _, err := strictjson.Decode(params, &req, strictjson.Policy("rpc.reasoning")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if len(req) == 0 {
@@ -394,10 +428,33 @@ func (h *ReasoningHandler) handleSetBudgets(_ context.Context, params json.RawMe
 		}
 	}
 
-	return map[string]any{
-		"ok":      true,
-		"budgets": h.cfg.Reasoning.Budgets,
+	return reasoningSetBudgetsResult{
+		OK:      true,
+		Budgets: h.cfg.Reasoning.Budgets,
 	}, nil
+}
+
+// reasoningModelDefaultResult is the reasoning.get_model_default response
+// payload. DefaultReasoning is always present (null until the schema
+// carries the field).
+type reasoningModelDefaultResult struct {
+	ModelID          string `json:"model_id"`
+	DefaultReasoning any    `json:"default_reasoning"`
+}
+
+// reasoningSetModelDefaultResult is the reasoning.set_model_default response
+// payload.
+type reasoningSetModelDefaultResult struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error"`
+}
+
+// reasoningSessionResult is the reasoning.session_set / session_clear response
+// payload.
+type reasoningSessionResult struct {
+	OK        bool   `json:"ok"`
+	SessionID string `json:"session_id"`
+	AgentID   string `json:"agent_id"`
 }
 
 // handleGetModelDefault returns the default reasoning config for a model.
@@ -412,7 +469,7 @@ func (h *ReasoningHandler) handleGetModelDefault(_ context.Context, params json.
 	var req struct {
 		ModelID string `json:"model_id"`
 	}
-	if err := json.Unmarshal(params, &req); err != nil {
+	if _, err := strictjson.Decode(params, &req, strictjson.Policy("rpc.reasoning")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if req.ModelID == "" {
@@ -432,9 +489,9 @@ func (h *ReasoningHandler) handleGetModelDefault(_ context.Context, params json.
 	// config.Model does not carry DefaultReasoning today (the runtime
 	// llm.ModelConfig does). Return null until the schema migration is
 	// complete.
-	return map[string]any{
-		"model_id":          req.ModelID,
-		"default_reasoning": nil,
+	return reasoningModelDefaultResult{
+		ModelID:          req.ModelID,
+		DefaultReasoning: nil,
 	}, nil
 }
 
@@ -459,7 +516,7 @@ func (h *ReasoningHandler) handleSetModelDefault(_ context.Context, params json.
 		Effort       string `json:"effort"`
 		BudgetTokens *int   `json:"budget_tokens,omitempty"`
 	}
-	if err := json.Unmarshal(params, &req); err != nil {
+	if _, err := strictjson.Decode(params, &req, strictjson.Policy("rpc.reasoning")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if req.ModelID == "" {
@@ -484,9 +541,9 @@ func (h *ReasoningHandler) handleSetModelDefault(_ context.Context, params json.
 	// the on-disk config.ModelsConfig does not. Until migration is
 	// complete, return a clear not-implemented message so callers know
 	// the change didn't persist.
-	return map[string]any{
-		"ok":    false,
-		"error": "model default persistence requires schema migration; use reasoning.set per-agent instead",
+	return reasoningSetModelDefaultResult{
+		OK:    false,
+		Error: "model default persistence requires schema migration; use reasoning.set per-agent instead",
 	}, nil
 }
 
@@ -533,7 +590,7 @@ func (h *ReasoningHandler) handleSessionSet(_ context.Context, params json.RawMe
 		BudgetTokens *int   `json:"budget_tokens,omitempty"`
 		Force        *bool  `json:"force,omitempty"`
 	}
-	if err := json.Unmarshal(params, &req); err != nil {
+	if _, err := strictjson.Decode(params, &req, strictjson.Policy("rpc.reasoning")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if req.SessionID == "" {
@@ -564,10 +621,10 @@ func (h *ReasoningHandler) handleSessionSet(_ context.Context, params json.RawMe
 	}
 	loop.SetReasoningOverride(rc)
 
-	return map[string]any{
-		"ok":         true,
-		"session_id": req.SessionID,
-		"agent_id":   req.AgentID,
+	return reasoningSessionResult{
+		OK:        true,
+		SessionID: req.SessionID,
+		AgentID:   req.AgentID,
 	}, nil
 }
 
@@ -586,7 +643,7 @@ func (h *ReasoningHandler) handleSessionClear(_ context.Context, params json.Raw
 		SessionID string `json:"session_id"`
 		AgentID   string `json:"agent_id"`
 	}
-	if err := json.Unmarshal(params, &req); err != nil {
+	if _, err := strictjson.Decode(params, &req, strictjson.Policy("rpc.reasoning")); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if req.SessionID == "" {
@@ -606,10 +663,10 @@ func (h *ReasoningHandler) handleSessionClear(_ context.Context, params json.Raw
 
 	loop.ClearReasoningOverride()
 
-	return map[string]any{
-		"ok":         true,
-		"session_id": req.SessionID,
-		"agent_id":   req.AgentID,
+	return reasoningSessionResult{
+		OK:        true,
+		SessionID: req.SessionID,
+		AgentID:   req.AgentID,
 	}, nil
 }
 
