@@ -819,6 +819,16 @@ void main() {
         () => stub.requestCount('GET /api/v1/capabilities') >= 1,
         describe: 'the capabilities probe',
       );
+      // Wait for the FIRST probe to be applied before tapping refresh: the
+      // probe() single-flight guard drops a refresh that arrives while the
+      // initial request is still in flight (requestCount counts arrival).
+      await waitForOutcome(
+        tester,
+        () =>
+            presentKey('tool-row-state-calendar') &&
+            rowState(tester, 'calendar') == 'ready',
+        describe: 'the initial capabilities answer applied',
+      );
 
       stub.capabilitiesBody = capabilitiesPayload(
         states: {'calendar': 'needs_config'},
