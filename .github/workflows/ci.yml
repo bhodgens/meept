@@ -60,11 +60,15 @@ jobs:
           cache: true
 
       # Cache the two static-analysis tool binaries installed below with
-      # `go install`. Building golangci-lint and gosec from source takes
-      # ~4 min on a cold runner and put this job on the critical path;
-      # the version check in each install step re-installs on a stale cache.
-      - name: Cache Go static-analysis tools (golangci-lint, gosec)
-        uses: actions/cache@v4
+      # `go install`. Split into restore (every event) + save (push: main only)
+      # so a PR ref restores the cache main wrote and can never write it itself.
+      # Measured on main 2027-01-01 (docs/ci/runner-decision.md): cached
+      # golangci-lint step 122s vs 197s cold, gosec 35s vs 112s cold.
+      # Tool versions live in the key, so a bump starts a fresh cache; the
+      # version check in each install step re-installs on a stale hit.
+      - name: Restore Go static-analysis tools cache (golangci-lint, gosec)
+        id: static-tools-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/go/bin
           key: go-static-tools-${{ runner.os }}-golangci-v2.16.0-gosec-v2.31.0-v1
@@ -133,6 +137,16 @@ jobs:
             go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
           fi
           "$gobin/gosec" -include=G201,G202 ./...
+
+      # Save only on push to main, and only after the install steps above have
+      # populated ~/go/bin (a save placed next to the restore would store an
+      # empty directory). A primary-key hit is already current, so skip it.
+      - name: Save Go static-analysis tools cache (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.static-tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/go/bin
+          key: go-static-tools-${{ runner.os }}-golangci-v2.16.0-gosec-v2.31.0-v1
 
       # Project analyzers — these enforce CLAUDE.md project rules.
       #   - mutexio: no I/O under mutex (CLAUDE.md "Mutex scope" rule)
@@ -494,8 +508,34 @@ jobs:
       - name: Install cgo build deps (alsa headers for the oto audio driver)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
 
+      # The deadcode binary is rebuilt from source every run today; cache it the
+      # same way as the static-analysis tools: restore on every event, save only
+      # on push to main. Key carries the pinned version, so bumping the pin
+      # starts a fresh cache. No e2e binaries or fixtures are cached here.
+      - name: Restore deadcode binary cache
+        id: deadcode-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/go/bin/deadcode
+          key: deadcode-${{ runner.os }}-v0.52.0
+
       - name: Install deadcode (pinned to the go.mod x/tools version)
-        run: go install golang.org/x/tools/cmd/deadcode@v0.52.0
+        run: |
+          gobin="$(go env GOPATH)/bin"
+          # Reuse the cached binary only when the embedded module version
+          # matches the pin (`deadcode` has no --version flag).
+          if ! go version -m "$gobin/deadcode" 2>/dev/null | grep -qE 'golang\.org/x/tools[[:space:]]+v0\.52\.0'; then
+            go install golang.org/x/tools/cmd/deadcode@v0.52.0
+          fi
+
+      # Save only on push to main, after the install step has populated
+      # ~/go/bin/deadcode. A primary-key hit is already current.
+      - name: Save deadcode binary cache (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deadcode-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/go/bin/deadcode
+          key: deadcode-${{ runner.os }}-v0.52.0
 
       - name: Run deadcode gate over the full tree
         # Fail-closed by design: the hook exits non-zero when the binary is
