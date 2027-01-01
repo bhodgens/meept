@@ -37,6 +37,13 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # The Dart SDK verification step needs `dart` on PATH; the runner
+      # image does not ship it (run 53188704973 exited 127 at that step).
+      - name: Set up Dart
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
       - name: Install OpenAPI Generator CLI
         run: npm install -g @openapitools/openapi-generator-cli
 
@@ -63,6 +70,14 @@ jobs:
           rm -rf sdk/go/docs sdk/go/test sdk/go/.openapi-generator
           rm -rf sdk/dart/doc sdk/dart/test sdk/dart/.openapi-generator
 
+      # Verify BEFORE opening the PR: a broken generated SDK should fail the
+      # run without leaving an unmergeable pull request behind.
+      - name: Verify Go SDK compiles
+        run: cd sdk/go && go build ./...
+
+      - name: Verify Dart SDK compiles
+        run: cd sdk/dart && dart pub get && dart analyze
+
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v6
         with:
@@ -76,8 +91,3 @@ jobs:
           base: main
           labels: automated-pr, sdk
 
-      - name: Verify Go SDK compiles
-        run: cd sdk/go && go build ./...
-
-      - name: Verify Dart SDK compiles
-        run: cd sdk/dart && dart pub get && dart analyze
