@@ -54,6 +54,14 @@ Key contextTabBodyKey(ContextTab tab) => ValueKey('drawer-body-${tab.name}');
 /// exactly 0 width while collapsed, so this widget never has to know whether
 /// it is visible. Tab selection lives in the shell ([tab] + [onTab]) so the
 /// open/closed toggle can unmount the body without losing the chosen tab.
+/// One-shot activation delay for the changes tab's feed read (POL-05).
+///
+/// `@visibleForTesting` seam: production keeps the documented 1s timer; a test
+/// that asserts the PRE-activation state (no registry read at mount) raises it
+/// so wall-clock load cannot fire the timer mid-assertion.
+@visibleForTesting
+Duration changesTabActivationDelay = const Duration(seconds: 1);
+
 class ContextDrawer extends ConsumerWidget {
   const ContextDrawer({
     super.key,
@@ -869,7 +877,7 @@ class _ChangesBodyState extends ConsumerState<_ChangesBody> {
     // One feed read when the tab opens, deferred onto a one-shot timer per
     // the overwatch activation contract (see [_feedReadTimer]). A failure
     // leaves the stale/error treatment to the provider's own state.
-    _feedReadTimer = Timer(const Duration(seconds: 1), () {
+    _feedReadTimer = Timer(changesTabActivationDelay, () {
       _feedReadTimer = null;
       if (!mounted) return;
       setState(() => _activated = true);

@@ -129,11 +129,78 @@ Map<String, dynamic> taskApprovalItem({String id = 'task-1'}) => {
   },
 };
 
+/// Wait in small real-time slices until [condition] holds, then pump.
+///
+/// The harness talks to a real stub daemon over sockets, so HTTP roundtrips
+/// scale with machine load: a fixed sleep both under-waits (row missing) and
+/// over-waits (the changes tab's 1s activation timer fires mid-assertion).
+Future<void> waitFor(
+  WidgetTester tester,
+  bool Function() condition, {
+  required String reason,
+  Duration timeout = const Duration(seconds: 10),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('timed out after ${timeout.inSeconds}s waiting for: $reason');
+    }
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await tester.pump();
+    });
+  }
+  await tester.runAsync(tester.pump);
+}
+
+/// Wait until the stub daemon's request counter stops moving for
+/// [quietSlices] consecutive real slices (each slice pumps a frame first).
+///
+/// The change surface fires follow-up reads after mount, after activation and
+/// after a decision (feed re-poll, journal, diff re-read); this drains them by
+/// observation instead of sleeping a fixed beat. Tests that assert a specific
+/// outcome use [waitFor] on that outcome — this only proves nothing is still
+/// in flight before teardown.
+Future<void> drainIdle(
+  WidgetTester tester,
+  StubDaemon daemon, {
+  int quietSlices = 6,
+  Duration timeout = const Duration(seconds: 10),
+}) async {
+  var last = -1;
+  var quiet = 0;
+  final deadline = DateTime.now().add(timeout);
+  while (quiet < quietSlices) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail(
+        'timed out after ${timeout.inSeconds}s waiting for the stub to go idle',
+      );
+    }
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      await tester.pump();
+    });
+    final now = daemon.servedRequestCount;
+    if (now == last) {
+      quiet++;
+    } else {
+      quiet = 0;
+      last = now;
+    }
+  }
+}
+
 /// Pump the context drawer's changes tab against [daemon].
+///
+/// [onMounted] runs immediately after the first frame — BEFORE any real-time
+/// wait — with the registry read count at that instant, so the POL-05
+/// "no mount-time registry read" pin cannot race the tab's activation timer
+/// on a loaded machine.
 Future<ProviderContainer> pumpChangesTab(
   WidgetTester tester,
   StubDaemon daemon, {
   List<Override> extra = const [],
+  void Function(int registryReadsAtMount)? onMounted,
 }) async {
   tester.view.physicalSize = const Size(420, 900);
   tester.view.devicePixelRatio = 1.0;
@@ -162,70 +229,88 @@ Future<ProviderContainer> pumpChangesTab(
         ),
       ),
     );
-    // The tab asks for one feed read on mount; give the stub's real sockets
-    // time to answer on the real event loop.
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    onMounted?.call(daemon.pendingChangesRequestCount);
   });
   await tester.pump();
+  // Mount-time traffic (project list, session row) settles on the real event
+  // loop before the test drives the feed itself.
+  await drainIdle(tester, daemon);
   return container;
 }
 
-/// Poll the feed once more through the real notifier.
-Future<void> refreshFeed(WidgetTester tester, ProviderContainer c) async {
-  // Pump inside runAsync: the re-poll callback can schedule the changes
-  // tab's C-06 diff re-read from a post-frame callback, and that HTTP must
-  // start in the real zone so it settles before teardown.
+/// Poll the feed once more through the real notifier, then drain whatever
+/// follow-up read the re-poll scheduled (the changes tab's C-06 diff re-read
+/// starts from a post-frame callback, so its HTTP starts in the real zone).
+Future<void> refreshFeed(
+  WidgetTester tester,
+  ProviderContainer c,
+  StubDaemon daemon,
+) async {
   await tester.runAsync(() async {
     await c.read(overwatchProvider.notifier).refresh();
     await tester.pump();
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await tester.pump();
   });
-  await tester.pump();
+  await drainIdle(tester, daemon);
 }
 
-/// Fire the tab's one-shot activation timer (POL-05) and let the real sockets
-/// answer, so the registry diff join lands in the surface.
+/// Fire the tab's one-shot activation timer (POL-05) and wait for what it
+/// causes instead of for a fixed beat: the timer is REAL (the harness pumps
+/// inside `runAsync`), so a wall-clock sleep both under-waits (registry read
+/// still in flight) and over-waits under load.
 ///
-/// The harness pumps the widget inside `runAsync`, so the tab's Timer is a
-/// REAL 1s timer — real time has to pass before it fires, and the HTTP it
-/// starts needs a beat after that.
-Future<void> activate(WidgetTester tester) async {
-  await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 1400)),
+/// Pass [until] when the test asserts a specific joined result (for example
+/// the diff bytes in the detail pane); the default waits for the registry
+/// read the activation tick fires.
+Future<void> activate(
+  WidgetTester tester,
+  StubDaemon daemon, {
+  bool Function()? until,
+}) async {
+  await waitFor(
+    tester,
+    until ?? () => daemon.pendingChangesRequestCount > 0,
+    reason: 'the activation tick must load the pending-changes registry',
   );
-  await tester.pump();
+  await drainIdle(tester, daemon);
 }
 
-/// Press one of the detail pane's per-file decision buttons.
-Future<void> tapDecision(WidgetTester tester, String key) async {
+/// Press one of the detail pane's per-file decision buttons and wait for the
+/// decision path's follow-up reads (feed re-poll, journal, diff re-read) to
+/// land — the pump that starts them runs INSIDE runAsync so those HTTP
+/// futures are created in the real zone.
+Future<void> tapDecision(
+  WidgetTester tester,
+  StubDaemon daemon,
+  String key,
+) async {
   final button = tester.widget<TextButton>(find.byKey(ValueKey(key)));
   expect(button.onPressed, isNotNull, reason: '$key must be live');
   await tester.runAsync(() async {
     button.onPressed!();
-    // The accept/reject path re-reads pending changes and journals; pump
-    // INSIDE runAsync so those HTTP futures are created in the real zone and
-    // can settle here instead of leaving fake timers pending at teardown.
     await tester.pump();
-    await Future<void>.delayed(const Duration(milliseconds: 250));
+    await tester.pump();
   });
-  await tester.pump();
+  await drainIdle(tester, daemon);
 }
 
 /// Select a file row in the master list.
 Future<void> selectRow(WidgetTester tester, String changeId) async {
   await tester.tap(find.byKey(ValueKey('drawer-change-row-$changeId')));
-  await tester.pump();
+  // Pump inside runAsync: a rebuild can fire the diff-join post-frame read,
+  // and that HTTP must be created in the real zone so it settles here.
+  await tester.runAsync(tester.pump);
 }
 
-/// The detail pane's diff body as rendered.
+/// The detail pane's diff body as rendered ('' while the pane renders no
+/// SelectableText yet — safe to use in condition waits).
 String diffBody(WidgetTester tester) {
-  final text = tester.widget<SelectableText>(
-    find.descendant(
-      of: find.byKey(const ValueKey('drawer-changes-diff')),
-      matching: find.byType(SelectableText),
-    ),
+  final finder = find.descendant(
+    of: find.byKey(const ValueKey('drawer-changes-diff')),
+    matching: find.byType(SelectableText),
   );
-  return text.data ?? '';
+  if (finder.evaluate().isEmpty) return '';
+  return tester.widget<SelectableText>(finder).data ?? '';
 }
 
 String rowText(WidgetTester tester, String key) =>
@@ -275,9 +360,27 @@ void main() {
     testWidgets('TestChangeRowFromAttentionFeed: one changes item renders one '
         'file row with both decisions live', (tester) async {
       daemon.enqueueAttentionItems([changesItem()]);
-      final container = await pumpChangesTab(tester, daemon);
-      await refreshFeed(tester, container);
+      // POL-05: the registry (the diff join) is NOT read at mount — only the
+      // activation timer may start it. Raise the activation delay so wall
+      // clock cannot fire the timer mid-test, and snapshot the count on the
+      // mount frame itself.
+      changesTabActivationDelay = const Duration(minutes: 10);
+      addTearDown(() {
+        changesTabActivationDelay = const Duration(seconds: 1);
+      });
+      var registryReadsAtMount = -1;
+      final container = await pumpChangesTab(
+        tester,
+        daemon,
+        onMounted: (n) => registryReadsAtMount = n,
+      );
+      await refreshFeed(tester, container, daemon);
 
+      expect(
+        registryReadsAtMount,
+        0,
+        reason: 'no mount-time registry read; the diff join rides the 1s timer',
+      );
       expect(
         find.byKey(const ValueKey('drawer-change-row-chg-1')),
         findsOneWidget,
@@ -311,13 +414,6 @@ void main() {
         expect(button.onPressed, isNotNull, reason: '$key must be live');
       }
 
-      // POL-05: the registry (the diff join) is NOT read at mount — only the
-      // activation timer may start it.
-      expect(
-        daemon.pendingChangesRequestCount,
-        0,
-        reason: 'no mount-time registry read; the diff join rides the 1s timer',
-      );
       // ... while the feed itself was read.
       expect(container.read(overwatchProvider).attention, hasLength(1));
     });
@@ -326,9 +422,14 @@ void main() {
         'changes.reject exactly once', (tester) async {
       daemon.enqueueAttentionItems([changesItem()]);
       final container = await pumpChangesTab(tester, daemon);
-      await refreshFeed(tester, container);
+      await refreshFeed(tester, container, daemon);
 
-      await tapDecision(tester, 'drawer-change-reject');
+      await tapDecision(tester, daemon, 'drawer-change-reject');
+      await waitFor(
+        tester,
+        () => daemon.busCalls.any((call) => call['method'] == 'changes.reject'),
+        reason: 'the option-level resolve rpc is dispatched',
+      );
 
       final rejectCalls = daemon.busCalls
           .where((call) => call['method'] == 'changes.reject')
@@ -355,9 +456,14 @@ void main() {
         'accept call the changes panel takes', (tester) async {
       daemon.enqueueAttentionItems([changesItem()]);
       final container = await pumpChangesTab(tester, daemon);
-      await refreshFeed(tester, container);
+      await refreshFeed(tester, container, daemon);
 
-      await tapDecision(tester, 'drawer-change-accept');
+      await tapDecision(tester, daemon, 'drawer-change-accept');
+      await waitFor(
+        tester,
+        () => daemon.acceptedChangeIds.isNotEmpty,
+        reason: 'the accept POST lands on the panel path',
+      );
 
       expect(daemon.acceptedChangeIds, ['chg-1']);
       expect(
@@ -373,7 +479,7 @@ void main() {
         changesItem(optionResolve: false, withRecommendation: false),
       ]);
       final container = await pumpChangesTab(tester, daemon);
-      await refreshFeed(tester, container);
+      await refreshFeed(tester, container, daemon);
 
       final acceptButton = tester.widget<TextButton>(
         find.byKey(const ValueKey('drawer-change-accept')),
@@ -402,8 +508,8 @@ void main() {
         're-poll drops the row and empties the chip', (tester) async {
       daemon.enqueueAttentionItems([changesItem()]);
       final container = await pumpChangesTab(tester, daemon);
-      await refreshFeed(tester, container);
-      await activate(tester);
+      await refreshFeed(tester, container, daemon);
+      await activate(tester, daemon);
       expect(
         find.byKey(const ValueKey('drawer-change-row-chg-1')),
         findsOneWidget,
@@ -412,21 +518,22 @@ void main() {
       // The daemon no longer serves the change once it is accepted: the
       // re-poll the resolve triggers is what must clear the row.
       daemon.enqueueAttentionItems(const []);
-      await tapDecision(tester, 'drawer-change-accept');
-      await refreshFeed(tester, container);
+      await tapDecision(tester, daemon, 'drawer-change-accept');
+      await waitFor(
+        tester,
+        () => daemon.acceptedChangeIds.isNotEmpty,
+        reason: 'the accept POST lands',
+      );
+      await refreshFeed(tester, container, daemon);
 
       expect(daemon.acceptedChangeIds, ['chg-1']);
-      // Drain the changes tab's C-06 diff re-read (started from a post-frame
-      // callback during the settle pump); its HTTP completes against the
-      // stub once the fake zone advances.
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 250)),
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(
-        find.byKey(const ValueKey('drawer-change-row-chg-1')),
-        findsNothing,
+      await waitFor(
+        tester,
+        () => find
+            .byKey(const ValueKey('drawer-change-row-chg-1'))
+            .evaluate()
+            .isEmpty,
+        reason: 'the post-resolve re-poll drops the row',
       );
       expect(find.byKey(const ValueKey('changes-empty')), findsOneWidget);
       expect(
@@ -444,8 +551,8 @@ void main() {
     ) async {
       daemon.enqueueAttentionItems([taskApprovalItem()]);
       final container = await pumpChangesTab(tester, daemon);
-      await refreshFeed(tester, container);
-      await activate(tester);
+      await refreshFeed(tester, container, daemon);
+      await activate(tester, daemon);
 
       expect(
         container.read(overwatchProvider).attention,
@@ -476,7 +583,7 @@ void main() {
         taskApprovalItem(),
       ]);
       final container = await pumpChangesTab(tester, daemon);
-      await refreshFeed(tester, container);
+      await refreshFeed(tester, container, daemon);
 
       expect(
         find.byKey(const ValueKey('drawer-change-row-chg-1')),
@@ -509,7 +616,7 @@ void main() {
       // 1s timer (mount-time HTTP is forbidden by the overwatch activation
       // contract), so the test drives the read explicitly like its siblings.
       final container = await pumpChangesTab(tester, daemon);
-      await refreshFeed(tester, container);
+      await refreshFeed(tester, container, daemon);
 
       expect(
         find.byKey(const ValueKey('drawer-change-row-chg-1')),
@@ -553,8 +660,12 @@ void main() {
         ),
       ]);
       final container = await pumpChangesTab(tester, daemon);
-      await refreshFeed(tester, container);
-      await activate(tester);
+      await refreshFeed(tester, container, daemon);
+      await activate(
+        tester,
+        daemon,
+        until: () => diffBody(tester).contains('CyberpunkColors.orangePrimary'),
+      );
 
       expect(
         rowText(tester, 'drawer-changes-detail-path'),
@@ -609,11 +720,16 @@ void main() {
         ),
       ]);
       final container = await pumpChangesTab(tester, daemon);
-      await refreshFeed(tester, container);
-      await activate(tester);
+      await refreshFeed(tester, container, daemon);
+      await activate(tester, daemon);
 
       await selectRow(tester, 'chg-2');
-      await tapDecision(tester, 'drawer-change-accept');
+      await tapDecision(tester, daemon, 'drawer-change-accept');
+      await waitFor(
+        tester,
+        () => daemon.acceptedChangeIds.isNotEmpty,
+        reason: 'the per-file accept POST lands',
+      );
 
       expect(daemon.acceptedChangeIds, [
         'chg-2',
@@ -630,7 +746,7 @@ void main() {
         daemon,
         extra: [changesRejectRpcProvider.overrideWith((ref) => null)],
       );
-      await refreshFeed(tester, container);
+      await refreshFeed(tester, container, daemon);
 
       expect(
         find.text('reject is not available: no changes.reject verb'),
@@ -664,7 +780,7 @@ void main() {
           changesItem(id: 'chg-$i', path: 'src/file_$i.dart'),
       ]);
       final container = await pumpChangesTab(tester, daemon);
-      await refreshFeed(tester, container);
+      await refreshFeed(tester, container, daemon);
 
       expect(
         find.byKey(const ValueKey('drawer-change-row-chg-8')),
