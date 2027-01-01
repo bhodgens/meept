@@ -3,11 +3,15 @@
 // dart:io lives ONLY here (never at a top level of shared code); the web
 // build never imports this file (platform_open_helpers.dart condition).
 //
-// macOS opens via `open <url>`; Linux via `xdg-open <url>`. Windows has no
-// GUI build today; the call degrades to a lowercase log line.
+// macOS opens via `open <url>`; Linux via `xdg-open <url>`. iOS uses
+// url_launcher's launchUrl (there is no Process/shell on iOS). Windows has
+// no GUI build today; the call degrades to a lowercase log line.
 import 'dart:io' show Platform, Process;
 
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:url_launcher/url_launcher.dart' show launchUrl;
+
+import 'platform_target.dart' show isIosPlatform;
 
 /// Open [url] with the platform's default handler. Returns true when a
 /// launcher was spawned. Failures log lowercase and return false — the
@@ -21,6 +25,10 @@ Future<bool> openExternal(String url) async {
     return false;
   }
   try {
+    if (isIosPlatform) {
+      // iOS has no shell: hand the URL to the system opener via url_launcher.
+      return await launchUrl(Uri.parse(url));
+    }
     if (Platform.isMacOS) {
       final result = await Process.run('open', <String>[url]);
       return result.exitCode == 0;

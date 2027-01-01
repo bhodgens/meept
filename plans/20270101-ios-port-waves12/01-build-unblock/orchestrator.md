@@ -91,7 +91,7 @@ The orchestrator verifies each child in-session:
 |-------|--------|------------|-------------|
 | 00T-daemon-pairing-gate | TESTS_VALIDATED | 1 | 4 tests committed; RED only on pinned setters; #610 renamed file |
 | 01-ios-runner | REVIEWED | 1 | analyze clean; build ios --no-codesign exit 0; issues #611 #612 filed |
-| 02-flutter-platform-gates | PENDING | 0 | |
+| 02-flutter-platform-gates | REVIEWED | 1 | analyze clean; core+close-guard tests 73 pass; url_launcher 6.3.3 added |
 | 03-daemon-offhost-pairing | REVIEWED | 1 | gate tests pass; http+config tests pass; daemon vet clean |
 | 04-client-remote-trust | PENDING | 0 | |
 | 05-ci-ios-build | PENDING | 0 | |

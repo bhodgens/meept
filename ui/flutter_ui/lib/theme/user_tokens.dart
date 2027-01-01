@@ -28,6 +28,7 @@ import 'dart:io' show Directory, File, FileSystemException, Platform, Process;
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 
 import '../core/json5_ish.dart' show decodeJson5Object;
+import '../core/platform/platform_target.dart' show isIosPlatform;
 import 'contrast.dart';
 import 'tokens_data.dart';
 
@@ -324,8 +325,9 @@ Map<String, Map<String, String>>? _tryParseValidVariants(String raw) {
 }
 
 /// Best-effort POSIX mode set for a directory we just created (C1: 0700).
+/// Skipped on Windows and iOS: there is no chmod binary to run on iOS.
 void _chmodDirBestEffort(String path, String mode) {
-  if (Platform.isWindows) return;
+  if (Platform.isWindows || isIosPlatform) return;
   try {
     Process.runSync('chmod', <String>[mode, path]);
   } catch (e) {
@@ -385,7 +387,7 @@ Future<PaletteSaveStatus> saveUserThemeVariant({
     final serialized =
         '${const JsonEncoder.withIndent('  ').convert(merged)}\n';
     await tmp.writeAsString(serialized, flush: true);
-    if (!Platform.isWindows) {
+    if (!Platform.isWindows && !isIosPlatform) {
       final chmod = await Process.run('chmod', <String>['600', tmp.path]);
       if (chmod.exitCode != 0) {
         throw FileSystemException(

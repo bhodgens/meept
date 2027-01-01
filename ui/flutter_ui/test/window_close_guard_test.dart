@@ -26,6 +26,8 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -301,6 +303,11 @@ void main() {
   testWidgets('the real actions make the plugin calls the veto depends on', (
     tester,
   ) async {
+    // The real actions drive WindowGeometryService.save, which is a no-op
+    // unless the platform predicate reports a desktop platform. flutter test
+    // forces defaultTargetPlatform to android, so opt into macOS here.
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final calls = _mockWindowManagerChannel(tester);
 
     await WindowCloseActions.real.keepOpen();

@@ -1,12 +1,11 @@
 import 'dart:async';
-// Platform checks removed - using isWeb check instead
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:ui' show Rect, Size;
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:window_manager/window_manager.dart';
 
 import '../core/constants.dart';
+import '../core/platform/platform_target.dart' show isDesktopPlatform;
 import 'storage_service.dart';
 
 /// Persists and restores desktop window geometry (position + size) across
@@ -26,8 +25,8 @@ class WindowGeometryService with WindowListener {
   /// Ensures [windowManager] is initialized and restores saved geometry.
   /// Call once at startup, before [runApp].
   static Future<void> initialize() async {
-    if (kIsWeb) {
-      return; // No-op on web - desktop only
+    if (!isDesktopPlatform) {
+      return; // No-op on web/mobile - desktop only
     }
 
     try {
@@ -51,8 +50,8 @@ class WindowGeometryService with WindowListener {
   /// Saves the current window position, size, and maximized state.
   /// Call on app close or detach window events.
   static Future<void> save() async {
-    if (kIsWeb) {
-      return; // No-op on web - desktop only
+    if (!isDesktopPlatform) {
+      return; // No-op on web/mobile - desktop only
     }
 
     instance._debounce?.cancel();
