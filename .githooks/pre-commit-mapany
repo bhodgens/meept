@@ -1,0 +1,142 @@
+#!/bin/bash
+# Pre-commit hook: mapany ratchet (new map[string]any in seam packages)
+#
+# Blocks the commit when a seam package (internal/rpc, internal/comm/http,
+# internal/config) gains map[string]any / map[string]interface{} occurrences
+# above the committed per-owner baseline, or when a staged baseline edit
+# grows the baseline relative to HEAD.
+#
+# Snapshot=1 in the hook table: the dispatcher pins cwd + GIT_* to the
+# prepared-commit tree when available, so repo_root resolves to that tree and
+# the analyzer sees exactly the bytes this commit will contain.
+#
+# Compatibility: written for /bin/bash 3.2 (macOS default). No mapfile,
+# no associative arrays.
+
+# Color helpers (disabled if output is not a terminal)
+if [ -t 1 ]; then
+    RED='\033[0;31m'
+    YELLOW='\033[1;33m'
+    NC='\033[0m'
+else
+    RED=''
+    YELLOW=''
+    NC=''
+fi
+
+repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+baseline_rel="tools/analyzers/mapany/baseline.txt"
+baseline_abs="$repo_root/$baseline_rel"
+growth_check="scripts/mapany-baseline-growth-check.sh"
+
+# Collect staged Go files (added, copied, modified), excluding files under
+# separate Go modules (nested go.mod, e.g. sdk/go/) and analyzer testdata.
+staged_go_files=$(git -c color.ui=false -c core.quotepath=false diff --cached --name-only --diff-filter=ACM | grep '\.go$' || true)
+
+nested_module_dirs=""
+while IFS= read -r modpath; do
+    moddir=$(dirname "$modpath")
+    if [ "$moddir" != "." ] && [ "$moddir" != "$repo_root" ]; then
+        nested_module_dirs="$nested_module_dirs $moddir"
+    fi
+done < <(git ls-files '*/go.mod')
+
+filtered_files=""
+while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    skip=0
+    for moddir in $nested_module_dirs; do
+        case "$f" in
+            "$moddir"/*) skip=1; break ;;
+        esac
+    done
+    [ "$skip" -eq 1 ] && continue
+    case "$f" in
+        */testdata/*) continue ;;
+    esac
+    if [ -z "$filtered_files" ]; then
+        filtered_files="$f"
+    else
+        filtered_files="$filtered_files
+$f"
+    fi
+done <<< "$staged_go_files"
+staged_go_files="$filtered_files"
+
+# A staged baseline edit is checked first and independently of Go changes:
+# a grown baseline must not slip in even when no seam .go file is staged.
+baseline_staged=0
+if [ -n "$(git -c color.ui=false -c core.quotepath=false diff --cached --name-only --diff-filter=ACM -- "$baseline_rel" 2>/dev/null)" ]; then
+    baseline_staged=1
+fi
+
+if [ "$baseline_staged" = "1" ]; then
+    echo "mapany: staged baseline edit detected -- running baseline growth check against HEAD..."
+    if ! git -C "$repo_root" cat-file -e "HEAD:$baseline_rel" 2>/dev/null; then
+        echo "mapany: bootstrap baseline commit (no $baseline_rel at HEAD) -- growth check skipped for first introduction."
+        baseline_staged=0
+    fi
+fi
+
+if [ "$baseline_staged" = "1" ]; then
+    if [ ! -f "$repo_root/$growth_check" ]; then
+        printf '%b%s%b\n' "$RED" "mapany: $growth_check is missing -- cannot verify staged baseline growth; failing closed." "$NC"
+        exit 1
+    fi
+    growth_rc=0
+    (cd "$repo_root" && bash "$growth_check" --base-ref HEAD) || growth_rc=$?
+    if [ "$growth_rc" -ne 0 ]; then
+        printf '%b%s%b\n' "$RED" "mapany: staged baseline growth REFUSED (growth check exit $growth_rc) -- shrink or keep the baseline equal; commit blocked." "$NC"
+        exit 1
+    fi
+fi
+
+# Fast path: no staged Go file inside a seam package.
+in_seam=0
+while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    case "$f" in
+        internal/rpc/*|internal/comm/http/*|internal/config/*)
+            in_seam=1
+            break
+            ;;
+    esac
+done <<< "$staged_go_files"
+
+if [ "$in_seam" != "1" ]; then
+    echo "mapany: no staged Go files in seam packages (internal/rpc, internal/comm/http, internal/config) -- skipped."
+    exit 0
+fi
+
+echo "mapany: checking staged seam-package Go files for new map[string]any..."
+
+output_file=$(mktemp)
+trap 'rm -f "$output_file"' EXIT
+
+analyzer_rc=0
+(cd "$repo_root" && go run ./tools/analyzers/mapany/ -baseline "$baseline_abs" \
+    ./internal/rpc/... ./internal/comm/http/... ./internal/config/...) > "$output_file" 2>&1 || analyzer_rc=$?
+
+# Real finding lines have the shape:
+#   /path/pkg/file.go:13:9: new map[string]any in seam package <pkg>: <owner> baseline N, now M
+if grep -E '\.go:[0-9]+:[0-9]+: new map\[string\]any in seam package ' "$output_file" | grep -q .; then
+    printf '%b%s%b\n' "$RED" "mapany: new map[string]any found in a seam package -- commit blocked." "$NC"
+    printf '%b%s%b\n' "$RED" "---" "$NC"
+    while IFS= read -r line; do
+        printf '%b%s%b\n' "$RED" "$line" "$NC"
+    done < "$output_file"
+    printf '%b%s%b\n' "$RED" "---" "$NC"
+    printf '%b%s%b\n' "$RED" "Fix by replacing map[string]any with a typed struct/fields so the per-owner count is back within the baseline." "$NC"
+    exit 1
+fi
+
+if [ "$analyzer_rc" -eq 0 ]; then
+    echo "mapany: ok -- no new map[string]any in seam packages (baseline: $baseline_rel)."
+    exit 0
+fi
+
+# Non-zero exit without a violation line: a real analyzer/load error (missing
+# or malformed baseline, package load failure). Print it and fail closed.
+printf '%b%s%b\n' "$RED" "mapany: analyzer exited $analyzer_rc without reporting a violation -- analysis error, NOT a pass. Failing closed." "$NC"
+cat "$output_file"
+exit 1

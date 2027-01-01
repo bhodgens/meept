@@ -7,7 +7,7 @@ name: CI
 #   - golangci-lint (with all linters from .golangci.yml; pinned v2.16.0)
 #   - gosec security scan (G201 SQL injection, G202 string concatenation in
 #     SQL; pinned v2.31.0)
-#   - Project analyzers (mutexio, predid)
+#   - Project analyzers (mutexio, predid, mapany)
 #   - Misc gates (job `misc-gates`): Python audit scripts (UTF-8 byte
 #     arithmetic, Dart enum shadowing), pkg/id race tests, setter nil-guard
 #     tests, e2e census gate self-test, CI shard + workflow contract self-tests
@@ -143,6 +143,27 @@ jobs:
 
       - name: predid analyzer
         run: go run ./tools/analyzers/predid/ ./...
+
+      - name: mapany analyzer
+        run: go run ./tools/analyzers/mapany/ ./internal/... ./pkg/... ./cmd/...
+
+      - name: mapany baseline growth check
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          case "$base" in
+            ""|0000000000000000000000000000000000000000) base="HEAD~1" ;;
+          esac
+          if ! git rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base" >/dev/null 2>&1 || true
+          fi
+          if git cat-file -e "${base}:tools/analyzers/mapany/baseline.txt" 2>/dev/null; then
+            scripts/mapany-baseline-growth-check.sh --base-ref "$base"
+          elif git rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+            echo "mapany: bootstrap run (no tools/analyzers/mapany/baseline.txt at base ${base}) -- growth check skipped for first introduction"
+          else
+            echo "mapany: could not resolve base ref ${base}; failing closed" >&2
+            exit 2
+          fi
 
   # ─── Misc gates: audits, ids, setters, selftests ──────────────────────
   # Five small gates consolidated into ONE job (#570, GitHub's 20-concurrent-
