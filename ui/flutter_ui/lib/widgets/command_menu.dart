@@ -20,7 +20,7 @@
 //   * no footer bar (owner exception): the menu ends after its last row.
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_palette.dart';

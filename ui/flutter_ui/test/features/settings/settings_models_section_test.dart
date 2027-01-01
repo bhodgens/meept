@@ -1,6 +1,6 @@
 // Tests for the structured models settings section: model slots, model
 // aliases and the read-only provider overview.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/settings/settings_models_section.dart';
