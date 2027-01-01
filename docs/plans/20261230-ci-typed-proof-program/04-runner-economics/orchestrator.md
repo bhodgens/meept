@@ -138,7 +138,7 @@ decision, typed-decode benchmarks).
 |-------|--------|------------|-------------|
 | 00T-timing-report-tests | TESTS_VALIDATED | 1 | commit c850b70f3; RED verified in-session (2 unittest failures, missing script); addendum for 04/01: hardcode CURRENT ci.yml ci-success needs (6 entries incl misc-gates, ci.yml:491-497 after #570), ignore needs names absent from input, jobs[] = all input jobs; frozen test stays green |
 | 01-ci-timing-report | REVIEWED | 1 | commit 1f594cc4a; gate green; addendum honored (6-entry needs set incl misc-gates); docs/ci/ci-timing.md records live run 53192865321 with queue_s/critical_path UNMEASURED (gh run view payload lacks per-job createdAt; display names != needs ids) - issue #607 filed |
-| 02-cache-and-runner-decision | PENDING | 0 | |
+| 02-cache-and-runner-decision | REVIEWED | 1 | commit b4a44238c; docs/ci/runner-decision.md measured table from gh api runs+jobs payloads (runs 53192865321/53191426808/53110672291; wall 759/687/584s; critical_path_s 753/681/578); status-quo GO, larger/self-hosted NO-GO with flip thresholds; ci.yml cache split restore/save (save main-only) for static tools + deadcode cache; post-change cache effect UNMEASURED pending run |
 | 03-typed-decode-benchmarks | REVIEWED | 1 | commit a813fff03; benches internal/strictjson + internal/rpc, docs/ci/typed-decode-cost.md; median-of-5: RPC Strict/clean 1519 vs MapAny 1886 = -19.5% MET; Warn 2627 = +39.3% UNMET; EncodeStruct vs EncodeMap -61.8%; MapAny/EncodeMap baselines moved to strictjson_test (mapany ratchet); all seams stay Warn |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
