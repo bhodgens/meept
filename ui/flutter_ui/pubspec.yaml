@@ -50,10 +50,6 @@ dependencies:
   # Desktop window management (position/size persistence)
   window_manager: ^0.4.3
 
-  # External URL opener on mobile (iOS launchUrl); desktop shells out to the
-  # OS opener and web uses window.open, so this is only called on iOS.
-  url_launcher: ^6.3.0
-
   # Speech-to-text
   speech_to_text: ^7.0.0
   

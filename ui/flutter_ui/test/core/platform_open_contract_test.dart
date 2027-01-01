@@ -10,15 +10,16 @@
 // contract fails here instead of only in the web build.
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
-import 'package:flutter/services.dart' show MethodCall, MethodChannel;
+import 'package:flutter/services.dart'
+    show MethodCall, MethodChannel, PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meept_ui/core/platform/platform_open_helpers.dart'
     as openhelpers;
 
-/// url_launcher's default method channel (url_launcher 6.x).
-const MethodChannel _urlLauncherChannel = MethodChannel(
-  'plugins.flutter.io/url_launcher',
+/// Native iOS opener channel (ios/Runner/AppDelegate.swift).
+const MethodChannel _platformOpenChannel = MethodChannel(
+  'com.meept/platform_open',
 );
 
 void main() {
@@ -45,19 +46,24 @@ void main() {
     });
   });
 
-  group('openExternal on iOS uses url_launcher', () {
+  group('openExternal on iOS uses com.meept/platform_open', () {
     late List<MethodCall> calls;
-    late bool launchResult;
+    late bool openResult;
+    late bool shouldThrow;
 
     setUp(() {
       calls = <MethodCall>[];
-      launchResult = true;
+      openResult = true;
+      shouldThrow = false;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(_urlLauncherChannel, (
+          .setMockMethodCallHandler(_platformOpenChannel, (
             MethodCall call,
           ) async {
             calls.add(call);
-            if (call.method == 'launch') return launchResult;
+            if (shouldThrow) {
+              throw PlatformException(code: 'open-failed');
+            }
+            if (call.method == 'openExternal') return openResult;
             return null;
           });
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -66,27 +72,32 @@ void main() {
     tearDown(() {
       debugDefaultTargetPlatformOverride = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(_urlLauncherChannel, null);
+          .setMockMethodCallHandler(_platformOpenChannel, null);
     });
 
-    test('launchUrl is invoked with the URL and true is returned', () async {
+    test('openExternal is invoked with the URL and true is returned', () async {
       final bool ok = await openhelpers.openExternal('https://example.com/a');
       expect(ok, isTrue);
       expect(calls, hasLength(1));
-      expect(calls.single.method, 'launch');
-      final args = Map<Object?, Object?>.from(calls.single.arguments as Map);
-      expect(args['url'], 'https://example.com/a');
+      expect(calls.single.method, 'openExternal');
+      expect(calls.single.arguments, 'https://example.com/a');
     });
 
-    test('blank URL is refused before launchUrl is called', () async {
+    test('blank URL is refused before the channel is called', () async {
       final bool ok = await openhelpers.openExternal('   ');
       expect(ok, isFalse);
       expect(calls, isEmpty);
     });
 
-    test('launcher returning false degrades to false (never throws)', () async {
-      launchResult = false;
+    test('handler returning false degrades to false (never throws)', () async {
+      openResult = false;
       final bool ok = await openhelpers.openExternal('https://example.com/b');
+      expect(ok, isFalse);
+    });
+
+    test('handler throwing degrades to false (never throws)', () async {
+      shouldThrow = true;
+      final bool ok = await openhelpers.openExternal('https://example.com/c');
       expect(ok, isFalse);
     });
   });

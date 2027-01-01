@@ -3,15 +3,21 @@
 // dart:io lives ONLY here (never at a top level of shared code); the web
 // build never imports this file (platform_open_helpers.dart condition).
 //
-// macOS opens via `open <url>`; Linux via `xdg-open <url>`. iOS uses
-// url_launcher's launchUrl (there is no Process/shell on iOS). Windows has
-// no GUI build today; the call degrades to a lowercase log line.
+// macOS opens via `open <url>`; Linux via `xdg-open <url>`. iOS has no
+// Process/shell, so it hands the URL to the runner's native opener over
+// the com.meept/platform_open method channel (AppDelegate.swift). Windows
+// has no GUI build today; the call degrades to a lowercase log line.
 import 'dart:io' show Platform, Process;
 
 import 'package:flutter/foundation.dart' show debugPrint;
-import 'package:url_launcher/url_launcher.dart' show launchUrl;
+import 'package:flutter/services.dart' show MethodChannel;
 
 import 'platform_target.dart' show isIosPlatform;
+
+/// Channel implemented by the iOS runner (ios/Runner/AppDelegate.swift).
+const MethodChannel _platformOpenChannel = MethodChannel(
+  'com.meept/platform_open',
+);
 
 /// Open [url] with the platform's default handler. Returns true when a
 /// launcher was spawned. Failures log lowercase and return false — the
@@ -26,8 +32,12 @@ Future<bool> openExternal(String url) async {
   }
   try {
     if (isIosPlatform) {
-      // iOS has no shell: hand the URL to the system opener via url_launcher.
-      return await launchUrl(Uri.parse(url));
+      // iOS has no shell: hand the URL to the native opener via MethodChannel.
+      return await _platformOpenChannel.invokeMethod<bool>(
+            'openExternal',
+            url,
+          ) ??
+          false;
     }
     if (Platform.isMacOS) {
       final result = await Process.run('open', <String>[url]);
