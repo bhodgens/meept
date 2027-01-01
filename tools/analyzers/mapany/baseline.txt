@@ -135,7 +135,6 @@ github.com/bhodgens/meept/internal/comm/http TestHandleSessionListOriginFilter 1
 github.com/bhodgens/meept/internal/comm/http TestHandleSessionUpdateDescription 2
 github.com/bhodgens/meept/internal/comm/http TestHandleTaskGetStepListingFailureSetsStepsError 2
 github.com/bhodgens/meept/internal/comm/http TestHandleWSEvent_SessionFiltering 2
-github.com/bhodgens/meept/internal/comm/http TestHandleWSProgress_ValidEvent_SerializesCorrectly 2
 github.com/bhodgens/meept/internal/comm/http TestInstructionsHandlerUpdate 1
 github.com/bhodgens/meept/internal/comm/http TestKanbanPairExchange_NoOracleOnFailure 1
 github.com/bhodgens/meept/internal/comm/http TestLiveMetrics_FallsBackToMetricsDB 1
@@ -311,9 +310,6 @@ github.com/bhodgens/meept/internal/rpc InstructionHandler.handleAdd 1
 github.com/bhodgens/meept/internal/rpc InstructionHandler.handleDelete 1
 github.com/bhodgens/meept/internal/rpc InstructionHandler.handleExecute 2
 github.com/bhodgens/meept/internal/rpc InstructionHandler.handlePreview 1
-github.com/bhodgens/meept/internal/rpc KanbanHandler.handleBoardList 1
-github.com/bhodgens/meept/internal/rpc KanbanHandler.handleCardTimeline 1
-github.com/bhodgens/meept/internal/rpc KanbanHandler.handleColumnList 1
 github.com/bhodgens/meept/internal/rpc MCPHandler.handleList 1
 github.com/bhodgens/meept/internal/rpc NewGoalControlHandler 1
 github.com/bhodgens/meept/internal/rpc NewGoalReopenHandler 1
@@ -343,7 +339,6 @@ github.com/bhodgens/meept/internal/rpc QueueHandler.handleStatus 2
 github.com/bhodgens/meept/internal/rpc QueueHandler.handleSteer 1
 github.com/bhodgens/meept/internal/rpc RegisterDispatchHandlers 1
 github.com/bhodgens/meept/internal/rpc RegisterRoutingHandlers 2
-github.com/bhodgens/meept/internal/rpc RegisterSkillsHandlers 12
 github.com/bhodgens/meept/internal/rpc RegisterTemplateHandlers 7
 github.com/bhodgens/meept/internal/rpc RegisterToolsetHandlers 1
 github.com/bhodgens/meept/internal/rpc RosterHandler.handleRoster 2
@@ -402,7 +397,7 @@ github.com/bhodgens/meept/internal/rpc TestHandleRename 1
 github.com/bhodgens/meept/internal/rpc TestHandleSet_ShorthandName_CreatesProject 1
 github.com/bhodgens/meept/internal/rpc TestInstructionResponseShapeMatchesCLI 2
 github.com/bhodgens/meept/internal/rpc TestJoinResponse_OmitsJoinKey 1
-github.com/bhodgens/meept/internal/rpc TestKanbanActorResolution 2
+github.com/bhodgens/meept/internal/rpc TestKanbanActorResolution 1
 github.com/bhodgens/meept/internal/rpc TestKanban_CrossLaneParamPins 28
 github.com/bhodgens/meept/internal/rpc TestKanban_EnvelopeKeys_BoardsColumnsCards 6
 github.com/bhodgens/meept/internal/rpc TestKanban_EnvelopeKeys_CardGetCommentTimeline 6
@@ -499,17 +494,12 @@ github.com/bhodgens/meept/internal/rpc TestVoiceLocalTranscriptOK 1
 github.com/bhodgens/meept/internal/rpc TestWorktreeCreate_HappyPath 1
 github.com/bhodgens/meept/internal/rpc TestWorktreeRemove_HappyPath 1
 github.com/bhodgens/meept/internal/rpc attention290 1
-github.com/bhodgens/meept/internal/rpc boardDTO 2
 github.com/bhodgens/meept/internal/rpc budgetAttentionItem 2
 github.com/bhodgens/meept/internal/rpc budgetCapItem 3
 github.com/bhodgens/meept/internal/rpc busStreamFixture.poll 1
 github.com/bhodgens/meept/internal/rpc busStreamFixture.subscribe 2
 github.com/bhodgens/meept/internal/rpc call 1
 github.com/bhodgens/meept/internal/rpc callRaw 2
-github.com/bhodgens/meept/internal/rpc cardDTO 3
-github.com/bhodgens/meept/internal/rpc cardDTOs 2
-github.com/bhodgens/meept/internal/rpc cardEventDTO 2
-github.com/bhodgens/meept/internal/rpc columnDTO 2
 github.com/bhodgens/meept/internal/rpc dialPing 1
 github.com/bhodgens/meept/internal/rpc dialPingRaw 1
 github.com/bhodgens/meept/internal/rpc dispatchTaskApproval 1
@@ -519,7 +509,6 @@ github.com/bhodgens/meept/internal/rpc gateJSONHas 1
 github.com/bhodgens/meept/internal/rpc gateQueueStatus 3
 github.com/bhodgens/meept/internal/rpc gateSubmitAck 2
 github.com/bhodgens/meept/internal/rpc groupsAssignPolicyParams 1
-github.com/bhodgens/meept/internal/rpc kanbanOK 2
 github.com/bhodgens/meept/internal/rpc linkParams 1
 github.com/bhodgens/meept/internal/rpc listBind 1
 github.com/bhodgens/meept/internal/rpc listPol 1
