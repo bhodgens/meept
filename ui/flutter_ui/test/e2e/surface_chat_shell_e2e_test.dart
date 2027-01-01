@@ -1654,9 +1654,8 @@ void main() {
       await _tapDrawerTab(tester, ContextTab.plans);
       expect(find.byType(ErrorBanner), findsNothing);
       expect(
-        _visibleTexts(
-          tester,
-        ).any((t) => t.toLowerCase().contains('unavailable')),
+        _visibleTexts(tester)
+            .any((t) => t.toLowerCase().contains('unavailable')),
         isFalse,
         reason: 'the drawer tabs must not show generic failure copy either',
       );

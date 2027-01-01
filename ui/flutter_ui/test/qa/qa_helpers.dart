@@ -16,6 +16,7 @@ import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../support/hermetic_sdk_client.dart';
 
 /// Locate and parse tool/mock_daemon/mock_dataset.json from the test CWD.
@@ -345,9 +346,8 @@ bool railEntrySelected(WidgetTester tester, String keyName) {
 }
 
 /// Shared test harness for the settings modal flows: real router + StubDaemon.
-typedef RealPump =
-    Future<GoRouter> Function(
-      WidgetTester tester,
-      String location, {
-      Size size,
-    });
+typedef RealPump = Future<GoRouter> Function(
+  WidgetTester tester,
+  String location, {
+  Size size,
+});

@@ -8,6 +8,7 @@ import 'package:meept_ui/features/chat/chat_message_bubble.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../mocks/fake_tts_notifier.dart';
 import '../../support/hermetic_sdk_client.dart';
 

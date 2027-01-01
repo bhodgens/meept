@@ -22,6 +22,7 @@ import 'package:meept_ui/features/home/widgets/session_detail_dialog.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/models/task_step_detail.dart';
 import 'package:meept_ui/providers/providers.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 class _LineageStubClient extends HermeticSdkClient {

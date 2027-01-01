@@ -906,11 +906,9 @@ void main() {
         findsNothing,
         reason: 'no revert control on an entry this drawer already reverted',
       );
-      expect(
-        daemon.revertedJournalIds,
-        ['j-1'],
-        reason: 'exactly one revert was dispatched in total',
-      );
+      expect(daemon.revertedJournalIds, [
+        'j-1',
+      ], reason: 'exactly one revert was dispatched in total');
       expect(
         _present('drawer-journal-result'),
         isFalse,

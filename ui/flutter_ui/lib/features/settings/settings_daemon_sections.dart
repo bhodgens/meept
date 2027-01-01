@@ -9,19 +9,25 @@ import '../../widgets/loading.dart';
 import 'discard_edits_dialog.dart';
 import 'json5_ish.dart';
 import 'session_aging_card.dart';
+import 'settings_mcp_section.dart';
 import 'settings_model.dart';
+import 'settings_models_section.dart';
 import 'settings_row.dart';
 import 'settings_surface_state.dart';
 import 'setup_section.dart';
+import '../../widgets/command_menu.dart';
 
 /// Daemon-side settings sections (C1/C3): orchestrator, session aging,
 /// config files, users.
 ///
 /// Every row key here is a plain id without dots, so the hub treats the rows
 /// as display only and the section bodies own their own load/save behaviour:
-///   * `orchestrator` groups the ten daemon orchestrator fields under the
-///     planner limits, handoff and thresholds topics and saves the whole
-///     typed block through `PUT /api/v1/config/orchestrator`.
+///   * `orchestrator` groups every daemon orchestrator field (all 24 top-level
+///     fields of OrchestratorConfig, nested blocks included) under its topic
+///     cards and saves the whole typed block through
+///     `PUT /api/v1/config/orchestrator`.
+///   * `mcp` lists the configured mcp client servers and owns add, edit,
+///     toggle and delete through the `/api/v1/mcp/servers` routes.
 ///   * `config files` shows four file cards whose raw JSON5 editor stays
 ///     collapsed behind an `edit raw` control; nothing raw renders until the
 ///     disclosure is tapped.
@@ -43,6 +49,22 @@ List<SettingsSection> daemonSettingsSections() {
       label: 'session aging',
       help: 'global retention policy for archived sessions and members',
       bodyBuilder: (context) => const SessionAgingCard(),
+    ),
+    SettingsSection(
+      id: 'models',
+      icon: Icons.memory_outlined,
+      label: 'models',
+      help:
+          'default model slots, model aliases and provider overview from '
+          'models.json5',
+      bodyBuilder: (context) => const ModelsSection(),
+    ),
+    SettingsSection(
+      id: 'mcp',
+      icon: Icons.hub_outlined,
+      label: 'mcp servers',
+      help: 'connected mcp client servers: enable, add, edit and remove them',
+      bodyBuilder: (context) => const McpServersSection(),
     ),
     SettingsSection(
       id: 'files',
@@ -173,8 +195,61 @@ String _friendlyError(Object error) {
   return error.toString().replaceFirst('SdkApiException: ', '');
 }
 
+/// Reads a dot-separated field path out of the orchestrator block.
+dynamic _orchGetPath(Map<String, dynamic> block, String path) {
+  dynamic current = block;
+  for (final part in path.split('.')) {
+    if (current is! Map) return null;
+    current = current[part];
+  }
+  return current;
+}
+
+Map<String, dynamic> _orchDeepCopy(Map<dynamic, dynamic> map) {
+  final out = <String, dynamic>{};
+  map.forEach((key, value) {
+    out['$key'] = _orchDeepCopyValue(value);
+  });
+  return out;
+}
+
+dynamic _orchDeepCopyValue(dynamic value) {
+  if (value is Map) return _orchDeepCopy(value);
+  if (value is List) return value.map(_orchDeepCopyValue).toList();
+  return value;
+}
+
+/// Writes a dot-separated field path into the orchestrator block, creating
+/// nested maps on the way so nested daemon blocks round-trip as maps.
+void _orchSetPath(Map<String, dynamic> block, String path, dynamic value) {
+  final parts = path.split('.');
+  Map<String, dynamic> current = block;
+  for (var i = 0; i < parts.length - 1; i++) {
+    final key = parts[i];
+    final next = current[key];
+    if (next is Map) {
+      final copy = next is Map<String, dynamic> ? next : _orchDeepCopy(next);
+      current[key] = copy;
+      current = copy;
+    } else {
+      final copy = <String, dynamic>{};
+      current[key] = copy;
+      current = copy;
+    }
+  }
+  current[parts.last] = value;
+}
+
+/// Formats Go time.Duration nanoseconds as seconds for editing: whole
+/// seconds without a decimal point, fractional seconds otherwise.
+String _orchFormatSeconds(int nanoseconds) {
+  if (nanoseconds % 1000000000 == 0) return '${nanoseconds ~/ 1000000000}';
+  return (nanoseconds / 1000000000).toString();
+}
+
 /// One orchestrator field: the row key is a plain id, [configKey] is the
-/// daemon's field name inside the orchestrator block (never rendered).
+/// daemon's field path inside the orchestrator block (dot separated for
+/// nested blocks; never rendered).
 class _OrchField {
   const _OrchField({
     required this.rowKey,
@@ -184,6 +259,8 @@ class _OrchField {
     required this.hint,
     required this.kind,
     this.isDouble = false,
+    this.isDuration = false,
+    this.options = const <String>[],
     required this.defaultValue,
   });
 
@@ -194,6 +271,14 @@ class _OrchField {
   final String hint;
   final SettingKind kind;
   final bool isDouble;
+
+  /// Go `time.Duration` field: the daemon serialises it as integer
+  /// nanoseconds over JSON, so the field renders and edits seconds and
+  /// converts back to integer nanoseconds exactly.
+  final bool isDuration;
+
+  /// Choice options for [SettingKind.choice] rows.
+  final List<String> options;
 
   /// Daemon default mirrored from `internal/config/schema_defaults.go`
   /// (`Orchestrator: OrchestratorConfig{...}`). Hydrated when a partial GET
@@ -345,6 +430,430 @@ const List<_OrchTopicSpec> _orchTopics = <_OrchTopicSpec>[
       ),
     ],
   ),
+  _OrchTopicSpec(
+    title: 'replan and approval',
+    help: 'replan budget, retry sweep and the step approval gate',
+    fields: <_OrchField>[
+      _OrchField(
+        rowKey: 'orch-max_replan_extensions',
+        configKey: 'max_replan_extensions',
+        label: 'max replan extensions',
+        hint: 'extra replan budget per task',
+        help:
+            'caps how many extra replans the progress loop may grant for one '
+            'task. total replans stay within the iteration cap plus this '
+            'number. zero turns extensions off',
+        kind: SettingKind.number,
+        defaultValue: 2,
+      ),
+      _OrchField(
+        rowKey: 'orch-step_retry_interval',
+        configKey: 'step_retry_interval',
+        label: 'step retry interval',
+        hint: 'seconds between retry sweeps for blocked steps',
+        help:
+            'how often ready steps blocked on a full semaphore are retried, '
+            'in seconds. zero turns the retry sweep off',
+        kind: SettingKind.number,
+        defaultValue: 15,
+      ),
+      _OrchField(
+        rowKey: 'orch-task_approval_step_threshold',
+        configKey: 'task_approval_step_threshold',
+        label: 'task approval step threshold',
+        hint: 'planned steps that trigger approval',
+        help:
+            'plans with at least this many steps ask for approval before they '
+            'start. zero turns the approval gate off',
+        kind: SettingKind.number,
+        defaultValue: 5,
+      ),
+    ],
+  ),
+  _OrchTopicSpec(
+    title: 'classifier',
+    help: 'intent classifier failure and routing shortcuts',
+    fields: <_OrchField>[
+      _OrchField(
+        rowKey: 'orch-classifier_fail_fast',
+        configKey: 'classifier_fail_fast',
+        label: 'classifier fail fast',
+        hint: 'fail the turn instead of rotating aliases',
+        help:
+            'when on, a classifier error fails the turn right away instead of '
+            'rotating to weaker alias models. use it to make classifier '
+            'failures visible while testing',
+        kind: SettingKind.toggle,
+        defaultValue: false,
+      ),
+      _OrchField(
+        rowKey: 'orch-classifier_boot_fail_fast',
+        configKey: 'classifier_boot_fail_fast',
+        label: 'classifier boot fail fast',
+        hint: 'stop startup when a local classifier is unhealthy',
+        help:
+            'when on, a local classifier model that is not healthy at daemon '
+            'start stops the daemon. turn off when the classifier endpoint is '
+            'started outside the daemon',
+        kind: SettingKind.toggle,
+        defaultValue: true,
+      ),
+      _OrchField(
+        rowKey: 'orch-trivial_fast_lane',
+        configKey: 'trivial_fast_lane',
+        label: 'trivial fast lane',
+        hint: 'answer simple questions without the task machinery',
+        help:
+            'when on, simple questions and arithmetic go straight to a brief '
+            'chat reply without creating a task',
+        kind: SettingKind.toggle,
+        defaultValue: true,
+      ),
+      _OrchField(
+        rowKey: 'orch-session_state_upgrade',
+        configKey: 'classifier.session_state_upgrade',
+        label: 'session state upgrade',
+        hint: 'upgrade a boundary verdict when the session has active work',
+        help:
+            'when on, a boundary verdict upgrades to quickplan if the session '
+            'already holds an approved or running plan or active tracked '
+            'tasks. session evidence never downgrades a verdict',
+        kind: SettingKind.toggle,
+        defaultValue: false,
+      ),
+    ],
+  ),
+  _OrchTopicSpec(
+    title: 'prefilter',
+    help: 'stage 0 embedding prefilter that can route before the model call',
+    fields: <_OrchField>[
+      _OrchField(
+        rowKey: 'orch-prefilter-enabled',
+        configKey: 'classifier_prefilter.enabled',
+        label: 'prefilter enabled',
+        hint: 'route confident inputs without the classifier model call',
+        help:
+            'turns on the embedding prefilter. when the centroids file is '
+            'missing the prefilter stays inert and every input goes through '
+            'the model chain',
+        kind: SettingKind.toggle,
+        defaultValue: false,
+      ),
+      _OrchField(
+        rowKey: 'orch-prefilter-base_url',
+        configKey: 'classifier_prefilter.base_url',
+        label: 'embeddings base url',
+        hint: 'openai compatible embeddings endpoint',
+        help:
+            'root url of an openai compatible embeddings endpoint, for example '
+            'http://127.0.0.1:8090/v1. required when the prefilter is on',
+        kind: SettingKind.text,
+        defaultValue: '',
+      ),
+      _OrchField(
+        rowKey: 'orch-prefilter-model',
+        configKey: 'classifier_prefilter.model',
+        label: 'embeddings model',
+        hint: 'model id sent to the embeddings endpoint',
+        help: 'model name the embeddings endpoint serves',
+        kind: SettingKind.text,
+        defaultValue: '',
+      ),
+      _OrchField(
+        rowKey: 'orch-prefilter-dimension',
+        configKey: 'classifier_prefilter.dimension',
+        label: 'embedding dimension',
+        hint: 'expected embedding size; zero skips the check',
+        help:
+            'expected size of one embedding vector. zero disables the '
+            'dimension check',
+        kind: SettingKind.number,
+        defaultValue: 0,
+      ),
+      _OrchField(
+        rowKey: 'orch-prefilter-threshold',
+        configKey: 'classifier_prefilter.threshold',
+        label: 'route threshold',
+        hint: 'minimum cosine similarity for a direct route',
+        help:
+            'minimum cosine similarity to route without the model chain. zero '
+            'uses the built-in default of 0.70. the centroid head ignores '
+            'this value',
+        kind: SettingKind.number,
+        isDouble: true,
+        defaultValue: 0.7,
+      ),
+      _OrchField(
+        rowKey: 'orch-prefilter-head',
+        configKey: 'classifier_prefilter.head',
+        label: 'decision head',
+        hint: 'knn vote or centroid gate',
+        help:
+            'knn uses the five nearest neighbours unanimity vote. centroid '
+            'uses per-intent centroid scores with the floor and margin below',
+        kind: SettingKind.choice,
+        options: <String>['knn', 'centroid'],
+        defaultValue: 'knn',
+      ),
+      _OrchField(
+        rowKey: 'orch-prefilter-centroid_floor',
+        configKey: 'classifier_prefilter.centroid_floor',
+        label: 'centroid floor',
+        hint: 'minimum centroid score to route',
+        help:
+            'minimum centroid score to route in centroid mode. zero uses the '
+            'built-in default of 0.60',
+        kind: SettingKind.number,
+        isDouble: true,
+        defaultValue: 0.6,
+      ),
+      _OrchField(
+        rowKey: 'orch-prefilter-centroid_margin',
+        configKey: 'classifier_prefilter.centroid_margin',
+        label: 'centroid margin',
+        hint: 'minimum gap between the top two centroid scores',
+        help:
+            'minimum gap between the top two centroid scores to route in '
+            'centroid mode. zero uses the built-in default of 0.030',
+        kind: SettingKind.number,
+        isDouble: true,
+        defaultValue: 0.03,
+      ),
+      _OrchField(
+        rowKey: 'orch-prefilter-assert_only',
+        configKey: 'classifier_prefilter.assert_only',
+        label: 'assert only',
+        hint: 'log the verdict but always fall through to the model chain',
+        help:
+            'turns the prefilter into a silent observer. it still runs and '
+            'logs its verdict but every input goes through the normal chain',
+        kind: SettingKind.toggle,
+        defaultValue: false,
+      ),
+      _OrchField(
+        rowKey: 'orch-prefilter-centroids_path',
+        configKey: 'classifier_prefilter.centroids_path',
+        label: 'centroids file',
+        hint: 'empty uses the default centroids path',
+        help:
+            'path to the centroid store file. leave empty to use the default '
+            'centroids file in the daemon home directory',
+        kind: SettingKind.text,
+        defaultValue: '',
+      ),
+      _OrchField(
+        rowKey: 'orch-prefilter-timeout_seconds',
+        configKey: 'classifier_prefilter.timeout_seconds',
+        label: 'embeddings timeout',
+        hint: 'seconds before the embeddings call is abandoned',
+        help:
+            'limits each embeddings call in seconds. zero uses the built-in '
+            'default of 2 seconds. a timeout falls through to the model chain',
+        kind: SettingKind.number,
+        defaultValue: 2,
+      ),
+      _OrchField(
+        rowKey: 'orch-prefilter-veto_path',
+        configKey: 'classifier_prefilter.veto_path',
+        label: 'veto model file',
+        hint: 'empty disables the veto check',
+        help:
+            'path to the tfidf veto model. when set and loadable, a direct '
+            'route needs the veto model to agree with the winning intent',
+        kind: SettingKind.text,
+        defaultValue: '',
+      ),
+    ],
+  ),
+  _OrchTopicSpec(
+    title: 'session drift',
+    help: 'temporal anomaly check on the per-session embedding stream',
+    fields: <_OrchField>[
+      _OrchField(
+        rowKey: 'orch-drift-enabled',
+        configKey: 'session_drift.enabled',
+        label: 'drift detection enabled',
+        hint: 'watch sessions for sudden topic drift',
+        help:
+            'turns on the session drift detector. it watches the embedding '
+            'stream of a session and raises a signal when the current window '
+            'deviates from the earlier trajectory',
+        kind: SettingKind.toggle,
+        defaultValue: false,
+      ),
+      _OrchField(
+        rowKey: 'orch-drift-window_size',
+        configKey: 'session_drift.window_size',
+        label: 'drift window size',
+        hint: 'turns in the rolling embedding window; zero uses the default',
+        help:
+            'length of the rolling embedding window in turns. zero uses the '
+            'built-in default',
+        kind: SettingKind.number,
+        defaultValue: 0,
+      ),
+      _OrchField(
+        rowKey: 'orch-drift-threshold',
+        configKey: 'session_drift.threshold',
+        label: 'drift threshold',
+        hint: 'anomaly score above which drift is signaled',
+        help:
+            'anomaly score above which drift is signaled. zero uses the '
+            'built-in default',
+        kind: SettingKind.number,
+        isDouble: true,
+        defaultValue: 0.0,
+      ),
+      _OrchField(
+        rowKey: 'orch-drift-log_only',
+        configKey: 'session_drift.log_only',
+        label: 'drift log only',
+        hint: 'log the signal without changing routing',
+        help:
+            'when on, drift is only logged and never changes routing. turn '
+            'off to let the dispatcher act on drift signals',
+        kind: SettingKind.toggle,
+        defaultValue: true,
+      ),
+    ],
+  ),
+  _OrchTopicSpec(
+    title: 'burst detection',
+    help: 'temporal anomaly check on the per-session tool outcome stream',
+    fields: <_OrchField>[
+      _OrchField(
+        rowKey: 'orch-burst-enabled',
+        configKey: 'burst_detection.enabled',
+        label: 'burst detection enabled',
+        hint: 'watch sessions for sudden failure bursts',
+        help:
+            'turns on the tool failure burst detector. it watches resolved '
+            'outcomes and raises a signal when the failure pattern shifts',
+        kind: SettingKind.toggle,
+        defaultValue: false,
+      ),
+      _OrchField(
+        rowKey: 'orch-burst-window_size',
+        configKey: 'burst_detection.window_size',
+        label: 'burst window size',
+        hint: 'turns in the rolling outcome window; zero uses the default',
+        help:
+            'length of the rolling outcome window in turns. zero uses the '
+            'built-in default',
+        kind: SettingKind.number,
+        defaultValue: 0,
+      ),
+      _OrchField(
+        rowKey: 'orch-burst-threshold',
+        configKey: 'burst_detection.threshold',
+        label: 'burst threshold',
+        hint: 'anomaly score above which a burst is signaled',
+        help:
+            'anomaly score above which a burst is signaled. zero uses the '
+            'built-in default',
+        kind: SettingKind.number,
+        isDouble: true,
+        defaultValue: 0.0,
+      ),
+      _OrchField(
+        rowKey: 'orch-burst-log_only',
+        configKey: 'burst_detection.log_only',
+        label: 'burst log only',
+        hint: 'log the signal without triggering replans',
+        help:
+            'when on, bursts are only logged and never trigger replans. turn '
+            'off to let the dispatcher act on bursts',
+        kind: SettingKind.toggle,
+        defaultValue: true,
+      ),
+    ],
+  ),
+  _OrchTopicSpec(
+    title: 'turn watchdog',
+    help: 'liveness reaper for submitted turns that stop making progress',
+    fields: <_OrchField>[
+      _OrchField(
+        rowKey: 'orch-watchdog-enabled',
+        configKey: 'turn_watchdog.enabled',
+        label: 'watchdog enabled',
+        hint: 'reap turns that stopped making progress',
+        help:
+            'when on, a periodic pass marks submitted turns that stopped '
+            'making progress as failed so no turn waits forever',
+        kind: SettingKind.toggle,
+        defaultValue: true,
+      ),
+      _OrchField(
+        rowKey: 'orch-watchdog-interval_seconds',
+        configKey: 'turn_watchdog.interval_seconds',
+        label: 'watchdog interval',
+        hint: 'seconds between reap passes',
+        help:
+            'how often the reaper runs, in seconds. zero uses the built-in '
+            'default of 30 seconds',
+        kind: SettingKind.number,
+        defaultValue: 30,
+      ),
+      _OrchField(
+        rowKey: 'orch-watchdog-stale_after_seconds',
+        configKey: 'turn_watchdog.stale_after_seconds',
+        label: 'stale after',
+        hint: 'seconds without progress before a turn is reaped',
+        help:
+            'how long a turn may go without progress before it is reaped as '
+            'failed. zero uses the built-in default of 600 seconds',
+        kind: SettingKind.number,
+        defaultValue: 600,
+      ),
+    ],
+  ),
+  _OrchTopicSpec(
+    title: 'sync chat',
+    help: 'legacy blocking chat opt-in and its wait limits',
+    fields: <_OrchField>[
+      _OrchField(
+        rowKey: 'orch-sync_chat_enabled',
+        configKey: 'sync_chat_enabled',
+        label: 'sync chat enabled',
+        hint: 'block chat submits until the turn finishes',
+        help:
+            'when on, task turns block the chat call until they finish or hit '
+            'the wait limit. off is the normal async mode where results '
+            'arrive when the turn terminates',
+        kind: SettingKind.toggle,
+        defaultValue: false,
+      ),
+      _OrchField(
+        rowKey: 'orch-sync_wait_stall',
+        configKey: 'sync_wait_stall',
+        label: 'sync wait stall',
+        hint: 'inactivity window in seconds; zero keeps stall detection on',
+        help:
+            'bounds the legacy sync wait by inactivity, in seconds. zero '
+            'keeps stall detection on with the max wait as the hard cap. a '
+            'negative value selects the fixed 110 second wait instead. the '
+            'daemon stores this value as nanoseconds',
+        kind: SettingKind.number,
+        isDouble: true,
+        isDuration: true,
+        defaultValue: 0,
+      ),
+      _OrchField(
+        rowKey: 'orch-sync_wait_max',
+        configKey: 'sync_wait_max',
+        label: 'sync wait max',
+        hint: 'hard cap for the sync wait in seconds',
+        help:
+            'hard elapsed cap for the legacy sync wait, in seconds. the wait '
+            'returns the degraded reply at this cap even if the task keeps '
+            'making progress. the daemon stores this value as nanoseconds',
+        kind: SettingKind.number,
+        isDouble: true,
+        isDuration: true,
+        defaultValue: 1800000000000,
+      ),
+    ],
+  ),
 ];
 
 List<_OrchField> get _allOrchFields => <_OrchField>[
@@ -391,6 +900,7 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
   final Map<String, TextEditingController> _controllers =
       <String, TextEditingController>{};
   final Map<String, bool> _bools = <String, bool>{};
+  final Map<String, String> _choices = <String, String>{};
 
   Map<String, dynamic> _original = <String, dynamic>{};
   bool _loading = true;
@@ -422,23 +932,40 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
     _dirtyTracker.setDirty(_dirtySource, _isDirty());
   }
 
+  String _formatFieldValue(_OrchField field, dynamic value) {
+    if (field.isDuration) {
+      if (value is num) return _orchFormatSeconds(value.toInt());
+      final parsed = value == null ? null : num.tryParse('$value');
+      if (parsed != null) return _orchFormatSeconds(parsed.toInt());
+      return '';
+    }
+    if (value == null) return '';
+    return '$value';
+  }
+
   void _applyBlock(Map<String, dynamic> block) {
     // A partial payload (a key omitted or null) hydrates the field's daemon
     // default instead of rendering an empty field that is both invalid and
-    // immediately dirty (issue #346).
-    final hydrated = Map<String, dynamic>.from(block);
+    // immediately dirty (issue #346). Nested daemon blocks are hydrated leaf
+    // by leaf and unknown block keys are preserved.
+    final hydrated = _orchDeepCopy(block);
     for (final field in _allOrchFields) {
-      if (hydrated[field.configKey] == null) {
-        hydrated[field.configKey] = field.defaultValue;
+      if (_orchGetPath(hydrated, field.configKey) == null) {
+        _orchSetPath(hydrated, field.configKey, field.defaultValue);
       }
     }
     _original = hydrated;
     for (final field in _allOrchFields) {
-      final value = hydrated[field.configKey];
+      final value = _orchGetPath(hydrated, field.configKey);
       if (field.kind == SettingKind.toggle) {
         _bools[field.configKey] = value == true;
-      } else {
+      } else if (field.kind == SettingKind.choice) {
         final text = value == null ? '' : '$value';
+        _choices[field.configKey] = text.isEmpty
+            ? '${field.defaultValue}'
+            : text;
+      } else {
+        final text = _formatFieldValue(field, value);
         final existing = _controllers[field.configKey];
         if (existing != null) {
           existing.text = text;
@@ -475,36 +1002,69 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
   }
 
   String? _fieldError(_OrchField field) {
-    if (field.kind == SettingKind.toggle) return null;
+    if (field.kind == SettingKind.toggle ||
+        field.kind == SettingKind.choice ||
+        field.kind == SettingKind.text) {
+      return null;
+    }
     final text = _controllers[field.configKey]?.text.trim() ?? '';
     if (text.isEmpty) return 'enter a number';
-    if (field.isDouble) {
+    if (field.isDouble || field.isDuration) {
       return double.tryParse(text) == null ? 'enter a number' : null;
     }
     return int.tryParse(text) == null ? 'enter a whole number' : null;
   }
 
+  /// The value a field currently edits, in the daemon's JSON type (nested
+  /// blocks' durations convert seconds back to integer nanoseconds).
+  dynamic _editedValue(_OrchField field) {
+    if (field.kind == SettingKind.toggle) {
+      return _bools[field.configKey] ?? false;
+    }
+    if (field.kind == SettingKind.choice) {
+      return _choices[field.configKey] ?? '${field.defaultValue}';
+    }
+    if (field.kind == SettingKind.text) {
+      return _controllers[field.configKey]?.text ?? '';
+    }
+    final text = _controllers[field.configKey]?.text.trim() ?? '';
+    if (field.isDuration) {
+      final seconds = double.tryParse(text);
+      if (seconds == null) return null;
+      return (seconds * 1000000000).round();
+    }
+    if (field.isDouble) return double.tryParse(text);
+    return int.tryParse(text);
+  }
+
+  bool _fieldDirty(_OrchField field) {
+    final original = _orchGetPath(_original, field.configKey);
+    final edited = _editedValue(field);
+    if (field.kind == SettingKind.toggle) {
+      return (edited == true) != (original == true);
+    }
+    if (field.kind == SettingKind.choice) {
+      // The daemon zero value for head is empty and normalizes to knn; show
+      // the default as clean instead of dirty.
+      final originalText = '${original ?? ''}';
+      final normalized = originalText.isEmpty
+          ? '${field.defaultValue}'
+          : originalText;
+      return '$edited' != normalized;
+    }
+    if (field.kind == SettingKind.text) {
+      return '$edited' != '${original ?? ''}';
+    }
+    if (edited == null || original is! num) return true;
+    if (field.isDouble || field.isDuration) {
+      return (edited as num).toDouble() != original.toDouble();
+    }
+    return (edited as num).toInt() != original.toInt();
+  }
+
   bool _isDirty() {
     for (final field in _allOrchFields) {
-      final original = _original[field.configKey];
-      if (field.kind == SettingKind.toggle) {
-        if ((_bools[field.configKey] ?? false) != (original == true)) {
-          return true;
-        }
-        continue;
-      }
-      final text = _controllers[field.configKey]?.text.trim() ?? '';
-      if (field.isDouble) {
-        final value = double.tryParse(text);
-        if (value == null || original is! num || value != original.toDouble()) {
-          return true;
-        }
-      } else {
-        final value = int.tryParse(text);
-        if (value == null || original is! num || value != original.toInt()) {
-          return true;
-        }
-      }
+      if (_fieldDirty(field)) return true;
     }
     return false;
   }
@@ -518,22 +1078,11 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
   }
 
   Map<String, dynamic>? _buildPayload() {
-    final payload = Map<String, dynamic>.from(_original);
+    final payload = _orchDeepCopy(_original);
     for (final field in _allOrchFields) {
-      if (field.kind == SettingKind.toggle) {
-        payload[field.configKey] = _bools[field.configKey] ?? false;
-        continue;
-      }
-      final text = _controllers[field.configKey]?.text.trim() ?? '';
-      if (field.isDouble) {
-        final value = double.tryParse(text);
-        if (value == null) return null;
-        payload[field.configKey] = value;
-      } else {
-        final value = int.tryParse(text);
-        if (value == null) return null;
-        payload[field.configKey] = value;
-      }
+      final value = _editedValue(field);
+      if (value == null) return null;
+      _orchSetPath(payload, field.configKey, value);
     }
     return payload;
   }
@@ -692,36 +1241,36 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
   }
 
   Widget _buildRow(_OrchField field) {
-    final dirty = _rowDirty(field);
+    final dirty = _fieldDirty(field);
+    final Widget trailing;
+    switch (field.kind) {
+      case SettingKind.toggle:
+        trailing = _buildSwitch(field);
+      case SettingKind.choice:
+        trailing = _buildChoiceField(field);
+      case SettingKind.text:
+        trailing = _buildTextField(field);
+      case SettingKind.number:
+      case SettingKind.secret:
+      case SettingKind.status:
+      case SettingKind.action:
+      case SettingKind.file:
+        trailing = _buildNumberField(field);
+    }
     return SettingsRow(
       key: ValueKey('settings-row-${field.rowKey}'),
       label: field.label,
       help: field.help,
       hint: field.hint,
       dirty: dirty,
-      trailing: field.kind == SettingKind.toggle
-          ? _buildSwitch(field)
-          : _buildNumberField(field),
+      trailing: trailing,
     );
-  }
-
-  bool _rowDirty(_OrchField field) {
-    final original = _original[field.configKey];
-    if (field.kind == SettingKind.toggle) {
-      return (_bools[field.configKey] ?? false) != (original == true);
-    }
-    final text = _controllers[field.configKey]?.text.trim() ?? '';
-    if (field.isDouble) {
-      final value = double.tryParse(text);
-      return value == null || original is! num || value != original.toDouble();
-    }
-    final value = int.tryParse(text);
-    return value == null || original is! num || value != original.toInt();
   }
 
   Widget _buildSwitch(_OrchField field) {
     final palette = CyberpunkColors.active;
     return Switch(
+      key: ValueKey('orch-field-${field.rowKey}'),
       value: _bools[field.configKey] ?? false,
       onChanged: (value) {
         setState(() => _bools[field.configKey] = value);
@@ -734,6 +1283,59 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
     );
   }
 
+  Widget _buildChoiceField(_OrchField field) {
+    final current = _choices[field.configKey] ?? '${field.defaultValue}';
+    final options = <String>[
+      if (!field.options.contains(current)) current,
+      ...field.options,
+    ];
+    return MeeptSelect<String>(
+      key: ValueKey('orch-field-${field.rowKey}'),
+      value: current,
+      options: [
+        for (final option in options)
+          MeeptMenuOption<String>(value: option, label: option),
+      ],
+      onSelected: (value) {
+        setState(() => _choices[field.configKey] = value);
+        _onEdited();
+      },
+    );
+  }
+
+  Widget _buildTextField(_OrchField field) {
+    final palette = CyberpunkColors.active;
+    return SizedBox(
+      width: 210,
+      child: TextField(
+        key: ValueKey('orch-field-${field.rowKey}'),
+        controller: _controllers[field.configKey],
+        style: CyberpunkTypography.bodySmall.copyWith(
+          color: palette.textPrimary,
+          fontSize: 11,
+        ),
+        decoration: InputDecoration(
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 9,
+            vertical: 8,
+          ),
+          filled: true,
+          fillColor: palette.background,
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: BorderSide(color: palette.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: BorderSide(color: palette.primary),
+          ),
+        ),
+        onChanged: (_) => _onEdited(),
+      ),
+    );
+  }
+
   Widget _buildNumberField(_OrchField field) {
     final palette = CyberpunkColors.active;
     final error = _fieldError(field);
@@ -743,7 +1345,9 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
         key: ValueKey('orch-field-${field.rowKey}'),
         controller: _controllers[field.configKey],
         textAlign: TextAlign.right,
-        keyboardType: TextInputType.numberWithOptions(decimal: field.isDouble),
+        keyboardType: TextInputType.numberWithOptions(
+          decimal: field.isDouble || field.isDuration,
+        ),
         style: CyberpunkTypography.bodySmall.copyWith(
           color: palette.textPrimary,
           fontSize: 11,

@@ -1,18 +1,29 @@
 package tui
 
-// Session column (plan 20261231-rail-shell-theme-parity, master C6).
+// Session column (plan 20261231-rail-shell-theme-parity, master C6; lane
+// parity audit 2026-12-31-tui-ux-A A-06).
 //
-// The shell's left-hand column renders the session list in place of the old
-// sidebar: one header row ("sessions" plus the right-aligned count), then a
-// lowercase project group label per project and one row per session carrying
-// a status dot, the session name (ellipsis-clipped) and the compact age
-// (42m, 1h, 1d). The selected row carries the surfaceAlt background and a
-// primary left marker; a click on a session row selects it.
+// The shell's left-hand column renders two lanes selected by the header lane
+// tabs `sessions  collections`: the session list (one header row plus a
+// right-aligned count, lowercase project group labels, one row per session
+// with a status dot, name and compact age) and the collections lane (one
+// three-line row per collection: name with selection/active markers, the
+// `N sessions · M automations` member split, and the derived hot/aging
+// state). Left/Right (and h/l) cycle the lanes with wrap and the configured
+// lane key (`c` by default) toggles too; entering the collections lane
+// triggers one lazy fetch through the sessions model.
 //
-// Colours are read from the active palette (Current()) at render time, so a
-// live theme swap (ApplyTheme) repaints the column with no extra wiring and
-// no literal hex lives in this file. The column owns no RPC: rows arrive via
-// SessionListMsg, which App feeds from the sessions model's Rows() accessor.
+// Enter on a collection makes it the active filter and returns to the
+// sessions lane filtered to its member session ids; the sessions lane header
+// then carries a `col: <name> · ←/→ lanes` row. Enter on the active
+// collection again (after moving back to the collections lane) clears the
+// filter, and `col:` disappears.
+//
+// Colours come from the active palette (Current()) and the shared Styles
+// panel roles at render time, so a live theme swap repaints the column with
+// no extra wiring and no literal hex lives in this file. The column owns no
+// RPC: rows arrive via SessionListMsg / SessionColumnCollectionsMsg, which
+// App feeds from the sessions model's accessors.
 
 import (
 	"fmt"
@@ -29,85 +40,327 @@ import (
 	"github.com/bhodgens/meept/internal/tui/types"
 )
 
+// defaultColumnLaneKey is the default lane-toggle accelerator, matching
+// keybindings.sessions.lane's `c` default.
+const defaultColumnLaneKey = "c"
+
+// sessionColumnLane is the lane shown in the column's sessions|collections
+// tab pair. The numeric values are the toggle order.
+type sessionColumnLane int
+
+const (
+	columnLaneSessions sessionColumnLane = iota
+	columnLaneCollections
+	columnLaneCount
+)
+
+// String returns the lowercase lane name used by the header tabs.
+func (l sessionColumnLane) String() string {
+	if l == columnLaneCollections {
+		return "collections"
+	}
+	return "sessions"
+}
+
+// SessionColumnCollection is one row of the column's collections lane,
+// assembled by App from the sessions model's cached collections (member split
+// and derived hot/aging state included) so the column owns no RPC and never
+// duplicates the state logic.
+type SessionColumnCollection struct {
+	ID        string
+	Name      string
+	Members   string   // "N sessions · M automations"
+	State     string   // derived hot/aging state
+	MemberIDs []string // member session ids for the sessions-lane filter
+}
+
+// SessionColumnCollectionsMsg replaces the column's collections-lane state.
+// App pushes it after the sessions model consumes a collections update.
+type SessionColumnCollectionsMsg struct {
+	Collections []SessionColumnCollection
+	ActiveID    string
+	Loading     bool
+	Loaded      bool
+	Err         error
+}
+
+// SessionColumnFetchCollectionsMsg asks App to fetch the collections list
+// through the sessions model (lazy, once on entering the collections lane).
+type SessionColumnFetchCollectionsMsg struct{}
+
 // SessionColumnModel renders the shell's session column (master C6).
 type SessionColumnModel struct {
 	styles *Styles
 
 	sessions []types.Session
 	selected int  // index into sessions; -1 = nothing selected
-	focused  bool // keyboard focus (Tab cycle); paints the header in primary
+	focused  bool // keyboard focus (Tab cycle); keeps the active lane tab primary
+
+	lane    sessionColumnLane
+	laneKey string
+
+	collections         []SessionColumnCollection
+	collectionsActiveID string
+	collectionsSelected int // index into collections; -1 = none
+	collectionsLoading  bool
+	collectionsLoaded   bool
+	collectionsErr      error
 }
 
 // NewSessionColumnModel builds the session column. cfg is accepted for the
-// shell's uniform sub-model constructor signature; the column's content is
-// identical for every client config today.
-func NewSessionColumnModel(styles *Styles, _ *ClientConfig) *SessionColumnModel {
+// shell's uniform sub-model constructor signature; the lane key comes from
+// keybindings.sessions.lane (default `c`).
+func NewSessionColumnModel(styles *Styles, cfg *ClientConfig) *SessionColumnModel {
 	if styles == nil {
 		styles = DefaultStyles()
 	}
-	return &SessionColumnModel{styles: styles, selected: -1}
+	laneKey := defaultColumnLaneKey
+	if cfg != nil && cfg.Keybindings.Sessions.Lane != "" {
+		laneKey = cfg.Keybindings.Sessions.Lane
+	}
+	// A lane key reserved by the shell (Tab/Shift+Tab/Esc) or by the
+	// column's own navigation (arrows/h/j/k/l, enter) would be pre-empted
+	// or would shadow navigation (A-06/D-12); fall back to the default.
+	switch laneKey {
+	case KeyTab, "shift+tab", KeyEsc, KeyEnter, KeyUp, KeyDown, KeyLeft, KeyRight,
+		"h", "j", "k", "l":
+		laneKey = defaultColumnLaneKey
+	}
+	return &SessionColumnModel{
+		styles:              styles,
+		selected:            -1,
+		collectionsSelected: -1,
+		lane:                columnLaneSessions,
+		laneKey:             laneKey,
+	}
 }
 
-// sessionColumnRowKind distinguishes the three row shapes the column emits.
+// sessionColumnRowKind distinguishes the row shapes the column emits.
 type sessionColumnRowKind int8
 
 const (
 	sessionColumnHeaderRow sessionColumnRowKind = iota
+	sessionColumnFilterRow
 	sessionColumnRuleRow
 	sessionColumnGroupRow
 	sessionColumnSessionRow
+	sessionColumnCollectionRow
+	sessionColumnCollectionMetaRow
 )
 
 // sessionColumnRow is one laid-out line of the column. Layout is derived
-// from the session list alone (never from width/height), so View and
-// HandleClick map row offsets to sessions through the same computation.
+// from the active lane's data alone (never from width/height), so View and
+// HandleClick map row offsets to sessions/collections through the same
+// computation.
 type sessionColumnRow struct {
-	kind    sessionColumnRowKind
-	session int    // index into sessions (session rows only)
-	label   string // group label (group rows only)
+	kind       sessionColumnRowKind
+	session    int    // index into sessions (session rows only)
+	collection int    // index into collections (collection rows only)
+	label      string // group / filter label
 }
 
-// Update consumes the session list broadcast (SessionListMsg). Errors leave
-// the previous rows in place; a clean list replaces them and preserves the
+// Update consumes the session list broadcast (SessionListMsg) and the
+// collections state push (SessionColumnCollectionsMsg). Errors leave the
+// previous rows in place; a clean list replaces them and preserves the
 // selection by session id, falling back to the first session.
 func (m *SessionColumnModel) Update(msg tea.Msg) tea.Cmd {
-	list, ok := msg.(SessionListMsg)
-	if !ok || list.Err != nil {
-		return nil
-	}
-	prevID := m.selectedID()
-	m.sessions = append(m.sessions[:0], list.Sessions...)
-	m.selected = -1
-	if prevID != "" {
-		for i := range m.sessions {
-			if m.sessions[i].ID == prevID {
-				m.selected = i
-				break
+	switch msg := msg.(type) {
+	case SessionListMsg:
+		if msg.Err != nil {
+			return nil
+		}
+		prevID := m.selectedID()
+		m.sessions = append(m.sessions[:0], msg.Sessions...)
+		m.selected = -1
+		if prevID != "" {
+			for i := range m.sessions {
+				if m.sessions[i].ID == prevID {
+					m.selected = i
+					break
+				}
 			}
 		}
-	}
-	if m.selected < 0 && len(m.sessions) > 0 {
-		m.selected = 0
+		if m.selected < 0 && len(m.sessions) > 0 {
+			m.selected = 0
+		}
+	case SessionColumnCollectionsMsg:
+		m.applyCollections(msg)
 	}
 	return nil
 }
 
-// HandleClick selects the session row at column-relative cell (x, y). Clicks
-// on the header, a group label or below the list are ignored.
+// applyCollections replaces the collections-lane state, preserving the
+// collection selection by id and clamping it into range.
+func (m *SessionColumnModel) applyCollections(msg SessionColumnCollectionsMsg) {
+	prevID := ""
+	if m.collectionsSelected >= 0 && m.collectionsSelected < len(m.collections) {
+		prevID = m.collections[m.collectionsSelected].ID
+	}
+	m.collections = append(m.collections[:0], msg.Collections...)
+	m.collectionsActiveID = msg.ActiveID
+	m.collectionsLoading = msg.Loading
+	m.collectionsLoaded = msg.Loaded
+	m.collectionsErr = msg.Err
+	m.collectionsSelected = -1
+	if prevID != "" {
+		for i := range m.collections {
+			if m.collections[i].ID == prevID {
+				m.collectionsSelected = i
+				break
+			}
+		}
+	}
+	if len(m.collections) == 0 {
+		m.collectionsSelected = -1
+	} else if m.collectionsSelected < 0 {
+		m.collectionsSelected = 0
+	}
+}
+
+// Lane returns the active lane name: "sessions" or "collections".
+func (m *SessionColumnModel) Lane() string { return m.lane.String() }
+
+// LaneKey returns the configured lane-toggle key (default `c`).
+func (m *SessionColumnModel) LaneKey() string {
+	if m.laneKey == "" {
+		return defaultColumnLaneKey
+	}
+	return m.laneKey
+}
+
+// CycleLane moves the lane by delta with wrap (two lanes, so ±1 toggles
+// either way). Entering the collections lane returns the lazy fetch command
+// once — until a collections fetch has landed or one is in flight.
+func (m *SessionColumnModel) CycleLane(delta int) tea.Cmd {
+	n := int(columnLaneCount)
+	next := ((int(m.lane)+delta)%n + n) % n
+	return m.setLane(sessionColumnLane(next))
+}
+
+// ToggleLane flips sessions <-> collections (the `c` lane key).
+func (m *SessionColumnModel) ToggleLane() tea.Cmd {
+	if m.lane == columnLaneSessions {
+		return m.setLane(columnLaneCollections)
+	}
+	return m.setLane(columnLaneSessions)
+}
+
+// ShowSessions makes the sessions lane active (idempotent; ctrl+x s).
+func (m *SessionColumnModel) ShowSessions() tea.Cmd {
+	return m.setLane(columnLaneSessions)
+}
+
+// ShowCollections makes the collections lane active (idempotent; ctrl+x c).
+// Entering the lane arms the lazy fetch command the first time.
+func (m *SessionColumnModel) ShowCollections() tea.Cmd {
+	return m.setLane(columnLaneCollections)
+}
+
+// setLane switches lanes and arms the collections fetch the first time the
+// collections lane is entered.
+func (m *SessionColumnModel) setLane(l sessionColumnLane) tea.Cmd {
+	if l == m.lane {
+		return nil
+	}
+	m.lane = l
+	if l == columnLaneCollections {
+		if len(m.collections) > 0 && (m.collectionsSelected < 0 || m.collectionsSelected >= len(m.collections)) {
+			m.collectionsSelected = 0
+		}
+		if !m.collectionsLoaded && !m.collectionsLoading {
+			m.collectionsLoading = true
+			return func() tea.Msg { return SessionColumnFetchCollectionsMsg{} }
+		}
+	}
+	return nil
+}
+
+// MoveCollectionSelection moves the collections-lane cursor by delta and
+// reports whether it moved.
+func (m *SessionColumnModel) MoveCollectionSelection(delta int) bool {
+	if len(m.collections) == 0 {
+		return false
+	}
+	cur := m.collectionsSelected
+	if cur < 0 {
+		cur = 0
+		next := cur + delta
+		if next < 0 || next >= len(m.collections) {
+			return false
+		}
+		m.collectionsSelected = next
+		return true
+	}
+	next := cur + delta
+	if next < 0 || next >= len(m.collections) {
+		return false
+	}
+	m.collectionsSelected = next
+	return true
+}
+
+// SelectedCollection returns the collection under the collections-lane
+// cursor.
+func (m *SessionColumnModel) SelectedCollection() (SessionColumnCollection, bool) {
+	if m.collectionsSelected < 0 || m.collectionsSelected >= len(m.collections) {
+		return SessionColumnCollection{}, false
+	}
+	return m.collections[m.collectionsSelected], true
+}
+
+// ActiveCollectionID returns the collection id filtering the sessions lane,
+// or "" when unfiltered.
+func (m *SessionColumnModel) ActiveCollectionID() string { return m.collectionsActiveID }
+
+// PickCollection applies id as the active filter (empty clears it) and
+// returns to the sessions lane. The sessions lane renders only sessions whose
+// id is a member of the active collection.
+func (m *SessionColumnModel) PickCollection(id string) {
+	m.collectionsActiveID = id
+	m.lane = columnLaneSessions
+}
+
+// HandleClick selects the row at column-relative cell (x, y). A click on the
+// header lane tabs (sessions / collections) switches lanes (D-03); clicks on
+// a group label, a collection meta line or below the list are ignored. A
+// session row returns the switch command; a collection row only moves the
+// collections cursor (Enter applies the pick).
 func (m *SessionColumnModel) HandleClick(x, y int) tea.Cmd {
 	if x < 0 || y < 0 {
 		return nil
 	}
 	rows := m.buildRows()
-	if y >= len(rows) || rows[y].kind != sessionColumnSessionRow {
+	if y >= len(rows) {
 		return nil
 	}
-	m.selected = rows[y].session
-	return sessionSwitchCmd(m.sessions[m.selected])
+	// Header row (row 0): the lane tabs sit at fixed label spans, matching
+	// headerLine ("sessions" at 0-7, two-space gap, "collections" at 10-20).
+	if rows[y].kind == sessionColumnHeaderRow {
+		switch {
+		case x < len("sessions"):
+			return m.ShowSessions()
+		case x >= len("sessions")+2 && x < len("sessions")+2+len("collections"):
+			return m.ShowCollections()
+		}
+		return nil
+	}
+	switch rows[y].kind {
+	case sessionColumnSessionRow:
+		if m.lane != columnLaneSessions {
+			return nil
+		}
+		m.selected = rows[y].session
+		return sessionSwitchCmd(m.sessions[m.selected])
+	case sessionColumnCollectionRow:
+		if m.lane != columnLaneCollections {
+			return nil
+		}
+		m.collectionsSelected = rows[y].collection
+	}
+	return nil
 }
 
-// SetFocused records whether the column holds keyboard focus; the header
-// paints its title in primary while focused.
+// SetFocused records whether the column holds keyboard focus.
 func (m *SessionColumnModel) SetFocused(focused bool) { m.focused = focused }
 
 // SelectedSession returns the session under the selection marker.
@@ -118,9 +371,10 @@ func (m *SessionColumnModel) SelectedSession() (types.Session, bool) {
 	return m.sessions[m.selected], true
 }
 
-// MoveSelection moves the selection by delta session rows (group labels and
-// rules are skipped) and returns the newly selected session. ok is false when
-// there is no session to move to (empty list, or already at an edge).
+// MoveSelection moves the session selection by delta session rows (group
+// labels and rules are skipped) and returns the newly selected session. ok
+// is false when there is no session to move to (empty list, or already at an
+// edge).
 func (m *SessionColumnModel) MoveSelection(delta int) (types.Session, bool) {
 	idx := make([]int, 0, len(m.sessions))
 	for _, row := range m.buildRows() {
@@ -181,16 +435,89 @@ func (m *SessionColumnModel) selectedID() string {
 	return m.sessions[m.selected].ID
 }
 
-// buildRows lays the column out top to bottom: header, its full-width bottom
-// rule, then each project group in first-appearance order with its sessions
-// underneath.
-func (m *SessionColumnModel) buildRows() []sessionColumnRow {
-	rows := make([]sessionColumnRow, 0, 2+len(m.sessions)*2)
-	rows = append(rows,
-		sessionColumnRow{kind: sessionColumnHeaderRow, session: -1},
-		sessionColumnRow{kind: sessionColumnRuleRow, session: -1},
-	)
+// activeMembers returns the member-id set of the active collection filter,
+// or nil when no filter is active (or the active id is unknown).
+func (m *SessionColumnModel) activeMembers() map[string]bool {
+	if m.collectionsActiveID == "" {
+		return nil
+	}
+	for _, c := range m.collections {
+		if c.ID != m.collectionsActiveID {
+			continue
+		}
+		members := make(map[string]bool, len(c.MemberIDs))
+		for _, id := range c.MemberIDs {
+			members[id] = true
+		}
+		return members
+	}
+	return nil
+}
 
+// activeCollectionName returns the active collection's lowercase name, or ""
+// when no filter is active.
+func (m *SessionColumnModel) activeCollectionName() string {
+	if m.collectionsActiveID == "" {
+		return ""
+	}
+	for _, c := range m.collections {
+		if c.ID == m.collectionsActiveID {
+			return strings.ToLower(c.Name)
+		}
+	}
+	return ""
+}
+
+// visibleSessions returns the sessions the sessions lane renders: all of
+// them, or only the members of the active collection.
+func (m *SessionColumnModel) visibleSessions() []types.Session {
+	members := m.activeMembers()
+	if members == nil {
+		return m.sessions
+	}
+	out := make([]types.Session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		if members[s.ID] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// laneCount is the right-aligned header count: visible sessions in the
+// sessions lane, collections in the collections lane.
+func (m *SessionColumnModel) laneCount() int {
+	if m.lane == columnLaneCollections {
+		return len(m.collections)
+	}
+	return len(m.visibleSessions())
+}
+
+// buildRows lays the column out top to bottom: header, the optional active
+// collection filter row, the full-width bottom rule, then the active lane's
+// rows.
+func (m *SessionColumnModel) buildRows() []sessionColumnRow {
+	rows := make([]sessionColumnRow, 0, 4+len(m.sessions)*2)
+	rows = append(rows, sessionColumnRow{kind: sessionColumnHeaderRow, session: -1, collection: -1})
+	if m.lane == columnLaneSessions {
+		if name := m.activeCollectionName(); name != "" {
+			rows = append(rows, sessionColumnRow{kind: sessionColumnFilterRow, session: -1, collection: -1, label: name})
+		}
+	}
+	rows = append(rows, sessionColumnRow{kind: sessionColumnRuleRow, session: -1, collection: -1})
+
+	if m.lane == columnLaneCollections {
+		for i := range m.collections {
+			rows = append(rows, sessionColumnRow{kind: sessionColumnCollectionRow, session: -1, collection: i})
+			rows = append(rows,
+				sessionColumnRow{kind: sessionColumnCollectionMetaRow, session: -1, collection: i},
+				sessionColumnRow{kind: sessionColumnCollectionMetaRow, session: -1, collection: i},
+			)
+		}
+		return rows
+	}
+
+	members := m.activeMembers()
 	type sessionGroup struct {
 		label    string
 		sessions []int
@@ -198,6 +525,9 @@ func (m *SessionColumnModel) buildRows() []sessionColumnRow {
 	var order []string
 	groups := make(map[string]*sessionGroup)
 	for i := range m.sessions {
+		if members != nil && !members[m.sessions[i].ID] {
+			continue
+		}
 		label := sessionProjectLabel(m.sessions[i])
 		g, ok := groups[label]
 		if !ok {
@@ -209,9 +539,9 @@ func (m *SessionColumnModel) buildRows() []sessionColumnRow {
 	}
 	for _, label := range order {
 		g := groups[label]
-		rows = append(rows, sessionColumnRow{kind: sessionColumnGroupRow, session: -1, label: g.label})
+		rows = append(rows, sessionColumnRow{kind: sessionColumnGroupRow, session: -1, collection: -1, label: g.label})
 		for _, idx := range g.sessions {
-			rows = append(rows, sessionColumnRow{kind: sessionColumnSessionRow, session: idx})
+			rows = append(rows, sessionColumnRow{kind: sessionColumnSessionRow, session: idx, collection: -1})
 		}
 	}
 	return rows
@@ -223,29 +553,36 @@ func (m *SessionColumnModel) View(width, height int) string {
 	if width <= 0 || height <= 0 {
 		return ""
 	}
+	rows := m.buildRows()
 	lines := make([]string, 0, height)
-	lines = append(lines, m.headerLine(width))
-	if len(m.sessions) == 0 {
-		if len(lines) < height {
+	contentRows := 0
+	for _, row := range rows {
+		if len(lines) >= height {
+			break
+		}
+		switch row.kind {
+		case sessionColumnHeaderRow:
+			lines = append(lines, m.headerLine(width))
+		case sessionColumnFilterRow:
+			lines = append(lines, m.filterLine(row.label, width))
+		case sessionColumnRuleRow:
 			lines = append(lines, m.ruleLine(width))
+		case sessionColumnGroupRow:
+			contentRows++
+			lines = append(lines, sessionColumnGroupLine(row.label, width))
+		case sessionColumnSessionRow:
+			contentRows++
+			lines = append(lines, m.sessionLine(row.session, width))
+		case sessionColumnCollectionRow:
+			contentRows++
+			lines = append(lines, m.collectionLines(row.collection, width)...)
+		case sessionColumnCollectionMetaRow:
+			// Emitted together with its collection row above.
 		}
-		if height > len(lines) {
-			lines = append(lines, lipgloss.NewStyle().Foreground(Current().TextMuted).Render(fitCells("no sessions", width)))
-		}
-	} else {
-		rows := m.buildRows()
-		for _, row := range rows[1:] {
-			if len(lines) >= height {
-				break
-			}
-			switch row.kind {
-			case sessionColumnRuleRow:
-				lines = append(lines, m.ruleLine(width))
-			case sessionColumnGroupRow:
-				lines = append(lines, sessionColumnGroupLine(row.label, width))
-			case sessionColumnSessionRow:
-				lines = append(lines, m.sessionLine(row.session, width))
-			}
+	}
+	if contentRows == 0 && len(lines) < height {
+		if text := m.emptyStateText(); text != "" {
+			lines = append(lines, m.styles.PanelHeader.Render(fitCells(text, width)))
 		}
 	}
 	for len(lines) < height {
@@ -257,33 +594,93 @@ func (m *SessionColumnModel) View(width, height int) string {
 	return strings.Join(lines, "\n")
 }
 
-// headerLine renders the header row: "sessions" on the left, the session
-// count right-aligned, padded to width on the surface fill.
-func (m *SessionColumnModel) headerLine(width int) string {
-	count := strconv.Itoa(len(m.sessions))
-	countW := ansi.StringWidth(count)
-	gap := max(width-countW-1, 0)
-	label := ansi.Truncate("sessions", gap, "")
-	pad := max(width-ansi.StringWidth(label)-countW, 0)
-	labelColor := color.Color(Current().TextMuted)
-	if m.focused {
-		labelColor = Current().Primary
+// emptyStateText is the lowercase placeholder for an empty lane. The
+// collections lane never paints "no collections" before the fetch has landed
+// (audit E-04): loading and error states say what they are.
+func (m *SessionColumnModel) emptyStateText() string {
+	if m.lane == columnLaneCollections {
+		switch {
+		case m.collectionsErr != nil:
+			return "collections: " + strings.ToLower(m.collectionsErr.Error())
+		case m.collectionsLoading || !m.collectionsLoaded:
+			return "loading collections"
+		default:
+			return "no collections"
+		}
 	}
-	labelStyle := lipgloss.NewStyle().Bold(true).Foreground(labelColor).Background(Current().Surface)
-	countStyle := lipgloss.NewStyle().Foreground(Current().TextPrimary).Background(Current().Surface)
-	line := labelStyle.Render(label+strings.Repeat(" ", pad)) + countStyle.Render(count)
+	if name := m.activeCollectionName(); name != "" {
+		return "no sessions in " + name
+	}
+	return "no sessions"
+}
+
+// headerLine renders the header row: the two lane tabs (active styled like
+// the panel's active tab, inactive muted) on the left, the lane count
+// right-aligned, padded to width on the surface fill.
+func (m *SessionColumnModel) headerLine(width int) string {
+	count := strconv.Itoa(m.laneCount())
+	countW := ansi.StringWidth(count)
+	tabs := []struct {
+		name string
+		lane sessionColumnLane
+	}{
+		{"sessions", columnLaneSessions},
+		{"collections", columnLaneCollections},
+	}
+	var b strings.Builder
+	leftW := 0
+	for i, t := range tabs {
+		if i > 0 {
+			b.WriteString(m.styles.PanelTab.Render("  "))
+			leftW += 2
+		}
+		st := m.styles.PanelTab
+		if m.lane == t.lane {
+			st = m.styles.PanelTabActive
+			if m.focused {
+				// Focused column (D-04): the active lane tab is underlined
+				// so the pane that owns the keys is visible.
+				st = st.Underline(true)
+			}
+		}
+		b.WriteString(st.Render(t.name))
+		leftW += ansi.StringWidth(t.name)
+	}
+	left := b.String()
+	gap := width - leftW - countW - 1
+	if gap < 0 {
+		// Absurdly narrow: keep the tabs, drop the count.
+		if ansi.StringWidth(left) > width {
+			return ansi.Truncate(left, width, "")
+		}
+		return fitCells(left, width)
+	}
+	line := left + m.styles.PanelTab.Render(strings.Repeat(" ", gap+1)) + m.styles.PanelBody.Render(count)
 	if ansi.StringWidth(line) > width {
 		line = ansi.Truncate(line, width, "")
 	}
-	return line
+	return fitCells(line, width)
 }
 
-// ruleLine renders the full-width header bottom rule in the border role.
+// filterLine renders the active-collection filter row shown in the sessions
+// lane header while a collections filter is active: the collection name and
+// the way back (left/right cycle lanes).
+func (m *SessionColumnModel) filterLine(name string, width int) string {
+	text := "col: " + strings.ToLower(name) + " · ←/→ lanes"
+	return m.styles.PanelHeader.Render(fitCells(ellipsisCells(text, width), width))
+}
+
+// ruleLine renders the full-width header bottom rule in the border role, or
+// in the primary role while the column holds focus (D-04 focus indicator).
 func (m *SessionColumnModel) ruleLine(width int) string {
 	if width <= 0 {
 		return ""
 	}
-	return lipgloss.NewStyle().Foreground(Current().Border).Background(Current().Surface).Render(strings.Repeat("─", width))
+	rule := Current().Border
+	if m.focused {
+		rule = Current().Primary
+	}
+	return lipgloss.NewStyle().Foreground(rule).Background(Current().Surface).Render(strings.Repeat("─", width))
 }
 
 // sessionColumnGroupLine renders a lowercase project group label padded to
@@ -291,6 +688,53 @@ func (m *SessionColumnModel) ruleLine(width int) string {
 func sessionColumnGroupLine(label string, width int) string {
 	plain := fitCells(label, width)
 	return lipgloss.NewStyle().Bold(true).Foreground(Current().TextMuted).Render(plain)
+}
+
+// collectionLines renders one collections-lane row: the name line with the
+// selection marker and the active-collection dot, then the member split and
+// the derived hot/aging state.
+func (m *SessionColumnModel) collectionLines(idx, width int) []string {
+	if idx < 0 || idx >= len(m.collections) {
+		return nil
+	}
+	c := m.collections[idx]
+	selected := idx == m.collectionsSelected
+	active := c.ID != "" && c.ID == m.collectionsActiveID
+
+	// Unselected rows sit on the column's default background (no Surface
+	// fill), matching sessionLine (D-08). A selected row paints the
+	// SurfaceAlt background across ALL THREE lines so the selection reads
+	// as one bar.
+	marker := " "
+	activeCell := " "
+	nameStyle := lipgloss.NewStyle().Foreground(Current().TextPrimary)
+	markerStyle := lipgloss.NewStyle().Foreground(Current().TextPrimary)
+	activeStyle := nameStyle
+	metaStyle := lipgloss.NewStyle().Foreground(Current().TextMuted)
+	if active {
+		activeCell = "●"
+		activeStyle = lipgloss.NewStyle().Foreground(Current().Primary)
+	}
+	if selected {
+		bg := Current().SurfaceAlt
+		marker = railActiveMarker
+		markerStyle = lipgloss.NewStyle().Background(bg).Foreground(Current().Primary).Bold(true)
+		nameStyle = lipgloss.NewStyle().Background(bg).Foreground(Current().TextPrimary)
+		activeStyle = lipgloss.NewStyle().Background(bg).Foreground(Current().Primary)
+		metaStyle = lipgloss.NewStyle().Background(bg).Foreground(Current().TextMuted)
+	}
+
+	nameW := max(width-3, 1)
+	nameCell := fitCells(ellipsisCells(strings.ToLower(c.Name), nameW), nameW)
+	line1 := markerStyle.Render(marker) + activeStyle.Render(activeCell) + nameStyle.Render(" "+nameCell)
+	if ansi.StringWidth(line1) > width {
+		line1 = ansi.Truncate(line1, width, "")
+	}
+
+	metaW := max(width-2, 1)
+	line2 := metaStyle.Render("  " + fitCells(ellipsisCells(c.Members, metaW), metaW))
+	line3 := metaStyle.Render("  " + fitCells(ellipsisCells(c.State, metaW), metaW))
+	return []string{line1, line2, line3}
 }
 
 // sessionLine renders one session row: [marker][space][dot][space][name][space][age].

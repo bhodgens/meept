@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -306,6 +305,11 @@ func stageS02LLM(c *Components, cfg *config.Config, logger *slog.Logger, msgBus 
 	// interface type holds *llm.DecisionClient (satisfies both seams); nil
 	// when neither consumer needs it (zero overhead, no slot resolved).
 	var decisionClient acp.Decisioner
+	// providersCfg loaded for the resolver is hoisted so the context-discovery
+	// endpoint gating below (issue #604) resolves endpoints from the SAME
+	// effective models config shape. Nil when the load failed (discovery then
+	// wires no provider endpoint at all — Sync skips them).
+	var discoveryProvidersCfg *llm.ProvidersConfig
 	if llmCfg != nil {
 		// Create budget tracker from config. llmBudgetConfigFromConfig applies the
 		// single global switch (llm.budget.enabled) and is the only place budget
@@ -499,6 +503,7 @@ func stageS02LLM(c *Components, cfg *config.Config, logger *slog.Logger, msgBus 
 		if err != nil {
 			logger.Warn("Failed to load providers config for resolver", "error", err)
 		} else {
+			discoveryProvidersCfg = providersCfg
 			c.LLMResolver = llm.NewResolver(providersCfg, logger.With("component", "resolver"))
 			// Quota-aware rotation (quota-reset-resilience): gate candidate
 			// skipping on llm.quota_retry.
@@ -725,37 +730,33 @@ func stageS02LLM(c *Components, cfg *config.Config, logger *slog.Logger, msgBus 
 				AllowContextOverride: cfg.LLM.ContextDiscovery.AllowContextOverride,
 			}, nil)
 			discovery.SetLogger(logger.With("component", "context-discovery"))
+			// D13: NO fetcher is ever registered for OpenAI or Anthropic
+			// (their endpoints expose no context length).
+			//
 			// Ollama: local, no auth.
-			discovery.SetEndpoint(llm.ProviderIDOllama, "http://localhost:11434", "")
 			discovery.RegisterFetcher(llm.ProviderIDOllama, func(ctx context.Context, baseURL, apiKey string) (map[string]int, error) {
 				return llm.FetchOllamaContexts(ctx, discovery.Client(), logger, baseURL, apiKey)
 			})
 			// OpenRouter: same fetch the pricing sync uses; single fetch
 			// per tick keeps it inside the pricing-sync politeness budget.
-			if orDef, ok := llm.GetProviderByID("openrouter"); ok {
-				discovery.SetEndpoint("openrouter", orDef.BaseURL, os.Getenv(orDef.APIKeyEnvVar))
+			if _, ok := llm.GetProviderByID("openrouter"); ok {
 				discovery.RegisterFetcher("openrouter", func(ctx context.Context, baseURL, apiKey string) (map[string]int, error) {
 					return llm.FetchOpenRouterContexts(ctx, discovery.Client(), logger, baseURL, apiKey)
 				})
 			}
-			// LM Studio (tree 05 leaf 03): local, no auth (AuthEnvVar with
-			// unset APIKeyEnvVar). Base URL from the registry entry
-			// (http://localhost:1234/v1 default); the fetcher reads
+			// LM Studio (tree 05 leaf 03): local, no auth. The fetcher reads
 			// /v1/models for ids and /api/v0/models for context metadata.
-			if lmsDef, ok := llm.GetProviderByID(llm.ProviderIDLMStudio); ok {
-				discovery.SetEndpoint(llm.ProviderIDLMStudio, lmsDef.BaseURL, "")
+			if _, ok := llm.GetProviderByID(llm.ProviderIDLMStudio); ok {
 				discovery.RegisterFetcher(llm.ProviderIDLMStudio, llm.NewLMStudioFetcher(discovery.Client(), logger))
 			}
 			// vllm + llama-server first-class discovery (review-hardening
 			// leaf 10, finding J): same canonical-provider registration
-			// shape as lmstudio — static default endpoints, tolerant
-			// fetchers (unreachable server -> empty map, no merge).
-			if vllmDef, ok := llm.GetProviderByID(llm.ProviderIDVLLM); ok {
-				discovery.SetEndpoint(llm.ProviderIDVLLM, vllmDef.BaseURL, "")
+			// shape as lmstudio — tolerant fetchers (unreachable server ->
+			// empty map, no merge).
+			if _, ok := llm.GetProviderByID(llm.ProviderIDVLLM); ok {
 				discovery.RegisterFetcher(llm.ProviderIDVLLM, llm.NewVLLMFetcher(discovery.Client(), logger))
 			}
-			if lsDef, ok := llm.GetProviderByID(llm.ProviderIDLlamaServer); ok {
-				discovery.SetEndpoint(llm.ProviderIDLlamaServer, lsDef.BaseURL, "")
+			if _, ok := llm.GetProviderByID(llm.ProviderIDLlamaServer); ok {
 				discovery.RegisterFetcher(llm.ProviderIDLlamaServer, llm.NewLlamaServerFetcher(discovery.Client(), logger))
 			}
 			// llama.cpp local-models: the /props fetch uses the base URL
@@ -764,7 +765,6 @@ func stageS02LLM(c *Components, cfg *config.Config, logger *slog.Logger, msgBus 
 			// consulted per sync tick; when the endpoint is not yet up the
 			// fetcher returns an empty map, which is the correct tolerant
 			// behavior (nothing discovered, nothing merged).
-			discovery.SetEndpoint(llm.LocalModelsProviderID, "pending", "")
 			discovery.RegisterFetcher(llm.LocalModelsProviderID, func(ctx context.Context, baseURL, apiKey string) (map[string]int, error) {
 				if baseURL == "pending" || c.ContainerManager == nil {
 					return map[string]int{}, nil
@@ -776,6 +776,13 @@ func stageS02LLM(c *Components, cfg *config.Config, logger *slog.Logger, msgBus 
 				modelKeys := c.ContainerManager.ModelKeys(llm.LocalModelsProviderID)
 				return llm.FetchLocalModelsContexts(ctx, discovery.Client(), logger, base, modelKeys), nil
 			})
+			// Endpoint wiring (issues #603/#604): resolved from the
+			// effective models config — a provider gets an endpoint ONLY
+			// when it is configured there (or is the synthetic local-models
+			// runtime endpoint), so the default-on syncer never hammers an
+			// unconfigured provider. The SAME helper re-resolves endpoints on
+			// a models hot reload (ReloadModelsConfig).
+			wireContextDiscoveryEndpoints(discovery, discoveryProvidersCfg, logger.With("component", "context-discovery"))
 			if c.LLMResolver != nil {
 				discovery.SetResolver(c.LLMResolver)
 			}
@@ -783,6 +790,33 @@ func stageS02LLM(c *Components, cfg *config.Config, logger *slog.Logger, msgBus 
 			logger.Info("Context discovery enabled",
 				"interval", cfg.LLM.ContextDiscovery.Interval,
 				"allow_context_override", cfg.LLM.ContextDiscovery.AllowContextOverride)
+		}
+
+		// Discovered model metadata persistence (issue #599): the store is
+		// opened and read at boot EVEN WHEN network discovery is disabled,
+		// so persisted rows backfill blank config values before the first
+		// sync (and survive restarts). Failure degrades to memory-only.
+		metadataPath := config.MeeptPath("model_metadata.db")
+		metadataStore, metaErr := llm.OpenModelMetadataStore(metadataPath, logger.With("component", "model-metadata"))
+		if metaErr != nil {
+			logger.Warn("Discovered model metadata store unavailable; using in-memory only",
+				"path", metadataPath, "error", metaErr)
+		} else {
+			c.ModelMetadataStore = metadataStore
+			if c.ContextDiscovery != nil {
+				c.ContextDiscovery.SetMetadataStore(metadataStore)
+			}
+			if c.LLMResolver != nil {
+				stored, loadErr := metadataStore.LoadAll()
+				if loadErr != nil {
+					logger.Warn("Discovered model metadata load failed; using config defaults", "error", loadErr)
+				} else if len(stored) > 0 {
+					c.LLMResolver.ApplyModelMetadata(stored,
+						cfg.LLM.ContextDiscovery.AllowContextOverride,
+						logger.With("component", "model-metadata"))
+					logger.Info("Discovered model metadata loaded", "rows", len(stored), "path", metadataPath)
+				}
+			}
 		}
 
 		// Construct routing decision logger and wire it into the resolver.

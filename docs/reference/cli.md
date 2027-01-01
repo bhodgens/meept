@@ -260,7 +260,7 @@ Running `meept chat` with no message argument opens the interactive TUI. In addi
 
 **Slash Commands** (type `/` in the input for autocomplete; full list via `/help`):
 
-Core built-ins include: `/help`, `/new` (create a new session; old history is kept under its session), `/clear` (wipe the current conversation in place), `/retry`, `/undo`, `/usage`, `/stop`, `/status`, `/vim`, `/session`, `/task` (alias of `/tasks`), `/tasks`, `/cancel`, `/amend`, `/interrupt`, `/diff`, `/model`, `/compact`, `/edit`, `/plan`, `/review`, `/project`, `/skill`. Skills are also invocable as slash commands by name. `/new` and `/clear` behave identically in the TUI and the GUI.
+Core built-ins include: `/help`, `/new` (create a new session; old history is kept under its session), `/clear` (wipe the current conversation in place), `/retry`, `/undo`, `/usage`, `/stop`, `/status`, `/vim`, `/session`, `/task` (alias of `/tasks`), `/tasks`, `/cancel`, `/amend`, `/interrupt`, `/diff`, `/model`, `/compact`, `/edit`, `/plan`, `/review`, `/project`, `/skill`, `/steer` (toggle steer mode for the next message), `/verbose` (cycle or set progress verbosity), `/tts` (toggle text-to-speech). Skills are also invocable as slash commands by name. `/new` and `/clear` behave identically in the TUI and the GUI.
 
 Note: MCP server enable/disable is managed through the interactive config editor (`meept config`, section "mcp servers") or HTTP — not a TUI menu.
 

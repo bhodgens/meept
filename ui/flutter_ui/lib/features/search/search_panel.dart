@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/command_menu.dart';
 import '../../models/api_models.dart';
 import '../../services/sdk_client.dart';
 import '../../providers/providers.dart';
@@ -211,35 +213,22 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                 Semantics(
                   label: 'search scope, currently ${_scope.displayName}',
                   child: Tooltip(
-                    message:
-                        'limit results to one area, or keep all to search every area at once',
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<SearchScope>(
-                        value: _scope,
-                        isDense: true,
-                        dropdownColor: CyberpunkColors.darkGray,
-                        style: CyberpunkTypography.bodySmall.copyWith(
-                          color: CyberpunkColors.orangePrimary,
-                        ),
-                        items: SearchScope.values.map((scope) {
-                          return DropdownMenuItem<SearchScope>(
+                    message: 'limit results to one area, or keep all to search every area at once',
+                    child: MeeptSelect<SearchScope>(
+                      value: _scope,
+                      options: [
+                        for (final scope in SearchScope.values)
+                          MeeptMenuOption<SearchScope>(
                             value: scope,
-                            child: Text(
-                              scope.displayName,
-                              style: CyberpunkTypography.bodySmall.copyWith(
-                                color: CyberpunkColors.orangePrimary,
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (scope) {
-                          if (scope == null) return;
-                          setState(() => _scope = scope);
-                          if (_lastQuery.isNotEmpty) {
-                            _search(_lastQuery);
-                          }
-                        },
-                      ),
+                            label: scope.displayName,
+                          ),
+                      ],
+                      onSelected: (scope) {
+                        setState(() => _scope = scope);
+                        if (_lastQuery.isNotEmpty) {
+                          _search(_lastQuery);
+                        }
+                      },
                     ),
                   ),
                 ),
@@ -257,8 +246,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                 ),
                 const SizedBox(width: 8),
                 Tooltip(
-                  message:
-                      'turn on to search by meaning with embeddings; turn off to match exact words only',
+                  message: 'turn on to search by meaning with embeddings; turn off to match exact words only',
                   child: Semantics(
                     label: 'semantic search',
                     toggled: _semanticEnabled,

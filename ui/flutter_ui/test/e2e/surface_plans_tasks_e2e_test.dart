@@ -158,9 +158,8 @@ class _Daemon {
           'count': projects.length,
         });
       }
-      final projectStatusMatch = RegExp(
-        r'^/api/v1/projects/([^/]+)/status$',
-      ).firstMatch(path);
+      final projectStatusMatch = RegExp(r'^/api/v1/projects/([^/]+)/status$')
+          .firstMatch(path);
       if (req.method == 'GET' && projectStatusMatch != null) {
         final id = projectStatusMatch.group(1)!;
         final status = projectStatus[id];
@@ -222,9 +221,8 @@ class _Daemon {
       }
 
       // --- tasks ---
-      final toolCallsMatch = RegExp(
-        r'^/api/v1/tasks/steps/([^/]+)/tool-calls$',
-      ).firstMatch(path);
+      final toolCallsMatch = RegExp(r'^/api/v1/tasks/steps/([^/]+)/tool-calls$')
+          .firstMatch(path);
       if (req.method == 'GET' && toolCallsMatch != null) {
         final sid = toolCallsMatch.group(1)!;
         toolCallSteps.add(sid);
@@ -242,9 +240,8 @@ class _Daemon {
               },
         );
       }
-      final taskStepsMatch = RegExp(
-        r'^/api/v1/tasks/([^/]+)/steps$',
-      ).firstMatch(path);
+      final taskStepsMatch = RegExp(r'^/api/v1/tasks/([^/]+)/steps$')
+          .firstMatch(path);
       if (req.method == 'GET' && taskStepsMatch != null) {
         final id = taskStepsMatch.group(1)!;
         stepsForTask.add(id);
@@ -285,9 +282,8 @@ class _Daemon {
       }
 
       // --- pending changes / journal (the review surface) ---
-      final pendingMatch = RegExp(
-        r'^/api/v1/sessions/([^/]+)/pending-changes$',
-      ).firstMatch(path);
+      final pendingMatch = RegExp(r'^/api/v1/sessions/([^/]+)/pending-changes$')
+          .firstMatch(path);
       if (req.method == 'GET' && pendingMatch != null) {
         return await _json(
           req,
@@ -302,9 +298,8 @@ class _Daemon {
         });
       }
       if (req.method == 'POST' &&
-          RegExp(
-            r'^/api/v1/pending-changes/[^/]+/(accept|reject)$',
-          ).hasMatch(path)) {
+          RegExp(r'^/api/v1/pending-changes/[^/]+/(accept|reject)$')
+              .hasMatch(path)) {
         return await _json(req, 200, {'status': 'applied'});
       }
 
@@ -1752,8 +1747,7 @@ void main() {
           {
             'id': 'chg-1',
             'file_path': 'ui/flutter_ui/lib/theme/a.dart',
-            'diff':
-                '@@ -1,3 +1,4 @@\n+final accent = CyberpunkColors.orangePrimary;',
+            'diff': '@@ -1,3 +1,4 @@\n+final accent = CyberpunkColors.orangePrimary;',
             'created_at': '2026-12-20T00:00:00Z',
             'expires_at': '2026-12-20T00:30:00Z',
           },

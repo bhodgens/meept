@@ -134,7 +134,24 @@ type SessionsKeys struct {
 
 // CommandPaletteKeys defines keys for command palette actions.
 type CommandPaletteKeys struct {
-	ViewChat      string `json:"view_chat"`      // Switch to chat view (default: "c")
+	// ViewChat opens the sessions home (ViewChat). Default "s" — the
+	// 2026-12-31 owner directive (ctrl+x s = sessions). The Go field name
+	// stays ViewChat so no identifier reads as the removed sessions
+	// section (removed_surfaces_test).
+	ViewChat string `json:"view_chat"`
+	// ViewCollections opens the sessions home with the left column in
+	// its collections lane (2026-12-31 owner directive: ctrl+x c =
+	// collections). Default "c".
+	ViewCollections string `json:"view_collections"`
+	// ViewUsers opens the read-only users awareness modal (default "u").
+	// Was a hardcoded palette literal before C-05.
+	ViewUsers string `json:"view_users"`
+	// ViewIntake runs the /intake status slash command (default "i").
+	// Was a hardcoded palette literal before C-05.
+	ViewIntake string `json:"view_intake"`
+	// ViewFind opens the fuzzy finder over sessions and tasks (default
+	// "f"). Was a hardcoded palette literal before C-05.
+	ViewFind      string `json:"view_find"`
 	ViewTasks     string `json:"view_tasks"`     // Switch to tasks view (default: "t")
 	ViewQueue     string `json:"view_queue"`     // Switch to queue view (default: "q")
 	ViewMemory    string `json:"view_memory"`    // Switch to memory view (default: "m")
@@ -208,24 +225,28 @@ func DefaultClientConfig() *ClientConfig {
 			CommandPalette: CommandPaletteKeys{
 				// TUI-C2 section order + owner remap: plans moved from
 				// "p" to "l" so projects could take "p", and overwatch
-				// takes the "o" projects vacated. The six rail actions
-				// hold six distinct letters that collide with none of
-				// memory "m", search "/", activity "a", kanban "b",
-				// new "n", rename "r" or memory review "v".
-				ViewChat:      "c",
-				ViewTasks:     "t",
-				ViewQueue:     "q",
-				ViewMemory:    "m",
-				ViewPlans:     "l",
-				ViewAgents:    "e",
-				ViewOverwatch: "o",
-				ViewSearch:    "/",
-				NewSession:    "n",
-				RenameSession: "r",
-				Projects:      "p",
-				MemoryReview:  "v",
-				ViewActivity:  "a",
-				ViewKanban:    "b",
+				// takes the "o" projects vacated. The 2026-12-31 owner
+				// directive assigns "s" to the sessions home and "c" to
+				// the collections lane; every letter in the palette is
+				// distinct (TestPaletteKeysUnique).
+				ViewChat:        "s",
+				ViewCollections: "c",
+				ViewUsers:       "u",
+				ViewIntake:      "i",
+				ViewFind:        "f",
+				ViewTasks:       "t",
+				ViewQueue:       "q",
+				ViewMemory:      "m",
+				ViewPlans:       "l",
+				ViewAgents:      "e",
+				ViewOverwatch:   "o",
+				ViewSearch:      "/",
+				NewSession:      "n",
+				RenameSession:   "r",
+				Projects:        "p",
+				MemoryReview:    "v",
+				ViewActivity:    "a",
+				ViewKanban:      "b",
 			},
 			Sessions: SessionsKeys{
 				// session-origin-views C4: cycles inside the sessions
@@ -410,6 +431,11 @@ func checkClientConfigDefaults(path string, cfg *ClientConfig) {
 		slog.Warn("client config: using default for missing field", "field", "keybindings.escape_behavior", "default", "once", "path", path)
 		cfg.Keybindings.EscapeBehavior = "once"
 	}
+	// 2026-12-31 owner directive: ctrl+x s = sessions, ctrl+x c =
+	// collections. loadClientConfig unmarshals ON TOP of DefaultClientConfig,
+	// so a missing key already keeps the directive defaults; an explicit ""
+	// stays "" and disables the binding (the template documents that), so
+	// it must NOT be rewritten here (C-03).
 }
 
 // persistVerbosity writes chat.verbosity=<level> into the client.json5

@@ -80,10 +80,10 @@ func TestGoldenChatEmpty(t *testing.T) {
 		settleAsync()
 		// chat.Init adds the welcome bubble only when the transcript
 		// is empty; the startup loadSession's SetSession clears it, so
-		// fire the view init again (the real Ctrl+X-c path) after the
-		// load settled.
+		// fire the view init again (the real Ctrl+X-s sessions path) after
+		// the load settled. `c` now opens collections.
 		hp.send(keyPress('x', tea.ModCtrl))
-		hp.send(keyPress('c', 0))
+		hp.send(keyPress('s', 0))
 		settleAsync()
 		return hp.finish(goldenWidth, goldenHeight)
 	})

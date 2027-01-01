@@ -2,10 +2,11 @@ package tui
 
 // TUI rail gate — plans/20261231-rail-shell-theme-parity/02-tui-shell/00T-tui-gate.md (T1).
 //
-// Pins master C5: the TUI rail carries six rows in GUI section order without
-// the GUI-only automations row: chat (labelled sessions, key c), plans,
-// tasks, agents, overwatch, queue. The separate sessions row is retired and
-// no rail row binds "s".
+// Pins master C5 + the 2026-12-31 owner directive: the TUI rail carries six
+// rows in GUI section order without the GUI-only automations row: chat
+// (labelled sessions, key s), plans, tasks, agents, overwatch, queue. The
+// separate sessions row is retired; collections is a lane inside the
+// sessions view, not a rail row.
 
 import "testing"
 
@@ -23,7 +24,7 @@ func TestRailSections(t *testing.T) {
 			key    string
 			view   ViewType
 		}{
-			{"view_chat", "sessions", "c", ViewChat},
+			{"view_chat", "sessions", "s", ViewChat},
 			{"view_plans", "plans", "l", ViewPlans},
 			{"view_tasks", "tasks", "t", ViewTasks},
 			{"view_agents", "agents", "e", ViewAgents},
@@ -63,8 +64,8 @@ func TestRailSections(t *testing.T) {
 			if s.Action == "view_sessions" {
 				t.Errorf("rail[%d] still carries the retired view_sessions action (C5)", i)
 			}
-			if s.Key == "s" {
-				t.Errorf("rail[%d] (%s) binds s; the sessions section key is retired and s is unbound (C5)", i, s.Action)
+			if s.Action == "view_chat" && s.Key != "s" {
+				t.Errorf("rail[%d] (%s) key = %q, want \"s\" (2026-12-31 owner directive: ctrl+x s opens sessions)", i, s.Action, s.Key)
 			}
 		}
 		if labelCount != 1 {

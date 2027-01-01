@@ -3,7 +3,9 @@
 // out of the way but keeps its extra header widget (search field, tabs, ...).
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../../support/material_finders.dart';
+
 import 'package:meept_ui/widgets/tool_panel_shell.dart';
 
 Widget _host({required bool embedded, Widget? header}) => MaterialApp(

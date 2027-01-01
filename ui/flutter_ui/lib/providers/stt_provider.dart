@@ -2,6 +2,7 @@
 // Manages recording lifecycle and exposes state to the UI.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../services/stt_service.dart';
 import 'client_config_provider.dart';
 

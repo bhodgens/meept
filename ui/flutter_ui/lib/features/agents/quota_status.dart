@@ -2,6 +2,7 @@ import '../../providers/agent_provider.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../utils/format_duration.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 /// Quota status badge widgets shared by the agents tab (leaf 09,

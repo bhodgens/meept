@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/settings/settings_hub.dart';
 import 'package:meept_ui/features/settings/settings_model.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 
 /// The nine high-level section labels from the mockup
 /// (sketches/settings-tools/04-variation-c2-sections.html).
@@ -531,13 +532,26 @@ void main() {
         );
       }
       // No other section's topic titles leak into this pane.
+      // 2026-12-31 (V2 command menu): a MeeptSelect trigger shows its current
+      // value as real text (the old DropdownButton hid it behind RichText), so
+      // a stored value that happens to equal another section's topic word
+      // (rendering.time_display = 'daemon') is data, not a leaked topic card.
       for (final other in _sectionLabels) {
         if (other == label) continue;
         for (final topic in _topicsBySection[other]!) {
           if (_topicsBySection[label]!.contains(topic)) continue;
+          final leaks = find
+              .text(topic)
+              .evaluate()
+              .where(
+                (e) =>
+                    e.findAncestorWidgetOfExactType<MeeptSelect<String>>() ==
+                    null,
+              )
+              .toList();
           expect(
-            find.text(topic),
-            findsNothing,
+            leaks,
+            isEmpty,
             reason: '"$topic" from "$other" must not render under "$label"',
           );
         }

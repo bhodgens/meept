@@ -43225,15 +43225,15 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
 ## Behavior
 
 - **Views** (`internal/tui/app.go`): `ViewChat`, `ViewTasks`, `ViewPlans`, `ViewAgents`, `ViewOverwatch`, `ViewSearch`, `ViewActivity`, `ViewKanban`. The shell rail opens the six primary sections; the session column is the session list.
-- **Shell layout (gui-rail-shell TUI-C1)** (`internal/tui/layout.go`, `rail.go`, `panel.go`, `status.go`, `shell_mouse.go`): the screen is four horizontal regions that tile the width exactly — section rail | session column | main | context panel. `shellColumns(width)` returns the three fixed widths and main takes the remainder (floor 40 cells). Breakpoints: the rail (4 cells) and the session column (25 standard, `min(30%,35)` wide) appear at 90 columns; the context panel (34 cells) appears at 120. The rail carries one row per section in the shared order (sessions, plans, tasks, agents, overwatch, queue), each `<key> <glyph>` with the key READ FROM `keybindings.command_palette` (never a literal); the active section gets a left marker, and clicking a row switches view. The panel has one header row of three tabs (plan, tools, changes) and a scrolling body; `ctrl+\` toggles it (under 120 columns the toggle says so on the status line instead of resizing), clicking a tab selects it, and clicking the body takes scroll focus so `j`/`k` move the body and `esc` releases it. The status line is three zones — state (`● idle|working · turn N`) | contextual key hint | chips — where ONLY the hint truncates, at `<key> <label>` boundaries; the chips (branch, change count, claims, acp, voice, project, verbosity) never do. **Session column** (`internal/tui/sessioncolumn.go`): the header row is `sessions` + count; each project group is labelled by the project directory name (the project id is a UUID and is never a label; a UUID-only row groups under `unbound`), and a session row is status dot + title (name, else description, else `untitled`; a UUID-looking name is treated as unset) + age. A click on a row loads that session into the chat. **Focus cycle** (`internal/tui/shell_focus.go`): `tab` / `shift+tab` cycle the three chat-view stops input -> viewport -> session column -> input; with the column focused, `up`/`down` (or `k`/`j`) move the selection and load the session, `enter` and `esc` return focus to the input. The column header title paints in `primary` while focused.
+The panel has one header row of section tabs — per section: chat `session tools changes`, plans `plans`, tasks `tasks`, agents `agents tools`, overwatch `missions`, queue `queue`, memory `memory`, activity `activity`, kanban `board`; search has no panel and hides the column — and a scrolling body; `ctrl+\\` toggles it (under 120 columns or on a panel-less section the toggle says so on the status line instead of resizing), clicking a tab selects it, `left`/`right` (or `h`/`l`) on the focused panel cycle the section's tabs, and clicking the body takes scroll focus so `j`/`k` move the body and `esc` releases it. The panel's left rule and active tab carry the primary focus cue while it holds the keys. The status line is three zones — state (`● idle|working · turn N`) | contextual key hint | chips — where ONLY the hint truncates, at `<key> <label>` boundaries; the chips (branch, change count, claims, acp, voice, project, verbosity) never do. **Session column** (`internal/tui/sessioncolumn.go`): the header row carries the two lane tabs `sessions` / `collections` plus the right-aligned count; `left`/`right` (or `h`/`l`) and the configured lane key (`c`) switch lanes, the header tabs are clickable, and the header rule plus the active lane tab carry the focus cue while the column holds the keys. Each project group is labelled by the project directory name (the project id is a UUID and is never a label; a UUID-only row groups under `unbound`), and a session row is status dot + title (name, else description, else `untitled`; a UUID-looking name is treated as unset) + age. A click on a row loads that session into the chat. **Focus cycle** (`internal/tui/shell_focus.go`, `esc_context.go`): `tab` / `shift+tab` cycle the four shell stops input -> viewport -> session column -> context panel -> input from any view (non-chat views have no input stop: viewport -> column -> panel -> viewport). A stop the shell does not render is skipped, so 132x43 walks all four, 96x30 has input <-> viewport <-> column, and 80x24 has input <-> viewport. The focused pane is the one key owner: plain keys never leak into the view or the composer, while `ctrl+` / `alt+` chords still reach the global handlers. With the column focused, `up`/`down` (or `k`/`j`) move the selection and load the session and `enter` returns to the parent context; with the panel focused, `j`/`k` scroll the body and the changes tab keeps its card keys. `esc` only closes the current context and never reverts to the chat input unless that is the explicit parent: a focused pane releases to its parent (panel -> viewport, column -> viewport in every view); otherwise the active view's own Esc cascade runs once (tasks detail -> selection, plans reject input -> detail -> selection, memory selection -> search focus, queue selected job, activity findings panel, kanban prompt -> detail -> board, agents sub-view -> list, chat find bar -> slash popup -> the rest). The only parent jump is search -> chat; every other section stays where it is when nothing is left to close. On the viewport, `left`/`right` cycle the rail sections unless a view sub-input, an open detail/help overlay, the chat find bar, or a card prompt owns the keys.
 - **Session column (plan 20261231-rail-shell-theme-parity C6)** (`internal/tui/sessioncolumn.go`): the shell's column region IS the session list (the retired full-screen sessions view's model backs it) — one header row (`sessions` + right-aligned count), a lowercase project group label per project, then per session a status dot, the ellipsis-clipped name and the compact age (`42m`, `1h`, `1d`). The selected row carries the `surfaceAlt` background and a `primary` left marker; clicking a session row selects it (`handleShellMouse`). Rows come from the sessions model's `Rows()` accessor and are refreshed on connect and on every `SessionsUpdateMsg`, so the column is never empty after connecting. Colours come from `Current()` at render time (no literal hex); the column owns no RPC. The model's `Update` still fetches `session.list` and applies the origin filter and group mode; the old full-screen sessions view and the `s` sessions key are retired.
 
-- **Overwatch view (gui-rail-shell TUI-C2)** (`internal/tui/overwatch_view.go`): the seventh rail section (default key `o`). The header names the project and the mission count; one row per mission from `project.missions` (OW-C1) shows the current phase, step progress `done/total`, an `asks N` badge when the project-scoped attention feed (OW-C2) has open items, and a state colour; the empty state is the literal lowercase text `no missions for this project`, never a blank pane. `r` re-fetches. Keys come from `keybindings.command_palette`: the TUI-C2 owner remap put plans on `l`, projects on `p` and overwatch on `o`, while memory/search/activity/kanban stay palette-only (`m`/`/`/`a`/`b`). The command palette (`ctrl+x`) lists every rail key read from config plus those palette-only entries.
+- **Overwatch view (gui-rail-shell TUI-C2)** (`internal/tui/overwatch_view.go`): the seventh rail section (default key `o`). The header names the project and the mission count; one row per mission from `project.missions` (OW-C1) shows the current phase, step progress `done/total`, an `asks N` badge when the project-scoped attention feed (OW-C2) has open items, and a state colour; the empty state is the literal lowercase text `no missions for this project`, never a blank pane. `r` re-fetches. Keys come from `keybindings.command_palette`: the TUI-C2 owner remap put plans on `l`, projects on `p` and overwatch on `o`, while memory/search/activity/kanban stay palette-only (`m`/`/`/`a`/`b`). The command palette (`ctrl+x`) lists every rail key read from config plus the palette-only entries; `s` opens the sessions home (sessions lane) and `c` opens the collections lane in the session column.
 - **Changes panel (gui-rail-shell TUI-C3 / leaf 05-03)** (`internal/tui/change_card.go`, `changes.go`, `panel.go`): `ctrl+d` opens the context panel on its changes tab (unhiding the panel first, and saying `context panel needs 120 columns` under the 120-column breakpoint), listing the session's staged changes as GUI-C4 decision cards — one card per directory, each a bordered box with 1-cell padding: dim `file change` tag and age row, the question at `textPrimary` (wrapped, never truncated), a `why:` line behind a 2-cell border-coloured left rule, the recommendation in `secondary` when the data supports one (small, additive-only group), and option rows `A approve all` / `B review one by one` with the recommendation marked `apply`. A destructive accept takes two keystrokes — `a` arms the option, `enter` activates it — so `enter` alone never accepts anything. Option `A` accepts every change the card owns through the same `changes.accept` path the HTTP/Flutter surfaces use; option `B` opens a per-file list (`j`/`k` move, `a` accept, `r` reject, `esc` back). `j`/`k` move between cards and `esc` releases focus. After a resolve the card disappears and the status chip count drops, because one `changes.list` fetch feeds both. The older pending-changes modal is gone. Zero changes renders the literal `nothing pending.` See [change review](change-review.md).
 - **ACP permission relay modal** (`internal/tui/acp_permission.go`, acp-human-permission-relay leaf 04): when the daemon's human relay publishes `acp.permission.requested` (permission_mode "human" or decision-lane escalation), the TUI opens a modal showing agent id, session id, bounded summary, created time, and request id. Keys reuse the destructive-confirm precedent's vocabulary — `y` allow, `a` always (acp-always-allow leaf 02: resolves decision `always`, echoing the agent's own `allow_always` option; the modal footer advertises `[a] always` ONLY when the pending head carries an `allow_always`-kind option in the frame's additive `options` key, otherwise the 3-key footer stays), `n` deny, `esc` dismiss without answering (the request stays pending and the daemon's `relay_timeout` fails it closed). No new global keybinding, so the palette manifest (`gui_inventory.json`) and parity test are untouched. `y`/`a`/`n` answer via RPC `acp.permissions.resolve`; the modal auto-dismisses (or walks to the next queued head, FIFO) when the `acp.permission.resolved` frame lands — including when another client (GUI/CLI) or the timeout answered it — and toasts the decision. A failed resolve keeps the modal open and allows retry (press `y`/`n` again). Pending count line "acp perms: N pending" shows in the modal footer while open and in the status bar after an esc-dismiss.
-- **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting. `/fork [message-id] [name]` forks the current session into a new session (no arguments: fork at the leaf message; a positive message id forks at that message with the remaining words as the new name; a non-numeric first word is the new name and the fork lands at the leaf) and switches to the fork, refreshing the sessions list; `/help fork` shows the usage.
-- **Search view** (`internal/tui/models/search.go`): debounced semantic search (250ms) across all scopes. Scope cycling via `tab`, navigate via `up`/`down`/`j`/`k`, open via `enter`, close via `esc`.
-- **Tasks view** (`internal/tui/models/tasks.go`): three modes cycled with `tab` — tasks, scheduled jobs, lineage (`t` toggles lineage). Each mode has its own column set; switching modes reinstalls the columns and re-renders the cached rows together. Rows are only ever written for the mode that is displayed, so a fetch that lands after a mode switch is ignored.
+- **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting. The composer renders a four-cell state gutter to the left of the input box — `s` (steer mode), `v:<n>` (progress verbosity 0/1/2) and `t` (text-to-speech) — dim when off, coloured when on. `/steer [on|off]`, `/verbose [quiet|normal|verbose|0|1|2]` and `/tts [on|off]` are slash commands (ctrl+s / ctrl+v / ctrl+t remain the key equivalents and share the same helpers), and the GUI chat input exposes the same three commands. `/fork [message-id] [name]` forks the current session into a new session (no arguments: fork at the leaf message; a positive message id forks at that message with the remaining words as the new name; a non-numeric first word is the new name and the fork lands at the leaf) and switches to the fork, refreshing the sessions list; `/help fork` shows the usage.
+- **Search view** (`internal/tui/models/search.go`): debounced semantic search (250ms) across all scopes. Scope cycling via `[`/`]`, navigate via `up`/`down`/`j`/`k`, open via `enter`, close via `esc` (back to chat, the one allowed parent jump).
+- **Tasks view** (`internal/tui/models/tasks.go`): three modes cycled with `[`/`]` — tasks, scheduled jobs, lineage (`t` toggles lineage). Each mode has its own column set; switching modes reinstalls the columns and re-renders the cached rows together. Rows are only ever written for the mode that is displayed, so a fetch that lands after a mode switch is ignored.
 - **Table rendering** (`internal/tui/models/*.go`, `internal/tui/agents_panel.go`): every table is sized on both axes through `internal/tui/tableutil.Size` and its rows written through `tableutil.SetRows`. Two failures come from skipping that: a table given only a height keeps a zero-width viewport and renders a header over an empty body, and a row with more cells than the column list panics (`index out of range`) inside `bubbles/table`. Changing columns must clear the rows first (`SetColumns` re-renders them) and repopulate from cache afterwards, or every terminal resize blanks the table.
 - **Mode badge** (`internal/tui/models/chat_nav.go`): a classified assistant reply renders a `[direct]` / `[plan]` / `[quickplan]` / `[recall]` badge under the bubble (F13c). Live turns take the classification from the `turn.terminal` event (`attachTurnCorrelation`); a transcript restored from the server has no terminal events, so the async hydration cmd (`dispatchTraceHydrateCmd`, armed off the Update loop by `loadServerMessages`) fetches the persisted `session.dispatch_trace` rows and `applyRestoredClassifications` joins each bubble to its turn EXACTLY by `turn_id` (issue #187: the chat handler stamps the chat.submit turn id onto the user row's metadata side channel; the TUI reads it into `ChatMessage.TurnID`). Transcripts without turn ids fall back to the M12 arrival-order positional join with text as disqualifier. A stale-generation guard (`badgeHydrationGen`) drops hydration results superseded by a session switch (fail-soft: an unjoinable or legacy row renders NO badge, never a wrong one). The fetch passes an explicit limit (`dispatchTraceRowLimit`, 200) instead of silently eating the RPC's default of 50.
 - **Terminal outcome relay (issue #172)** (`internal/agent/handler.go`): chat turns are async - the `chat.submit` ack returns the turn id and the real result arrives later as a `turn.terminal` event. When a turn's execution runs under a different conversation (task/step scope) instead of the user's chat turn, the outcome is still relayed under the ORIGINAL turn id so the awaiting client's turn-scoped filter matches:
@@ -47739,7 +47739,7 @@ Running `meept chat` with no message argument opens the interactive TUI. In addi
 
 **Slash Commands** (type `/` in the input for autocomplete; full list via `/help`):
 
-Core built-ins include: `/help`, `/new` (create a new session; old history is kept under its session), `/clear` (wipe the current conversation in place), `/retry`, `/undo`, `/usage`, `/stop`, `/status`, `/vim`, `/session`, `/task` (alias of `/tasks`), `/tasks`, `/cancel`, `/amend`, `/interrupt`, `/diff`, `/model`, `/compact`, `/edit`, `/plan`, `/review`, `/project`, `/skill`. Skills are also invocable as slash commands by name. `/new` and `/clear` behave identically in the TUI and the GUI.
+Core built-ins include: `/help`, `/new` (create a new session; old history is kept under its session), `/clear` (wipe the current conversation in place), `/retry`, `/undo`, `/usage`, `/stop`, `/status`, `/vim`, `/session`, `/task` (alias of `/tasks`), `/tasks`, `/cancel`, `/amend`, `/interrupt`, `/diff`, `/model`, `/compact`, `/edit`, `/plan`, `/review`, `/project`, `/skill`, `/steer` (toggle steer mode for the next message), `/verbose` (cycle or set progress verbosity), `/tts` (toggle text-to-speech). Skills are also invocable as slash commands by name. `/new` and `/clear` behave identically in the TUI and the GUI.
 
 Note: MCP server enable/disable is managed through the interactive config editor (`meept config`, section "mcp servers") or HTTP — not a TUI menu.
 
@@ -48873,6 +48873,8 @@ Package agent provides the agent loop and related components.
   - [func \(l \*AgentLoop\) GetUnattendedPosture\(\) tools.UnattendedPosture](<#AgentLoop.GetUnattendedPosture>)
   - [func \(l \*AgentLoop\) GetWorkerID\(\) int](<#AgentLoop.GetWorkerID>)
   - [func \(l \*AgentLoop\) GetWorkingDir\(\) string](<#AgentLoop.GetWorkingDir>)
+  - [func \(l \*AgentLoop\) GlobalRefusalModelSlot\(\) string](<#AgentLoop.GlobalRefusalModelSlot>)
+  - [func \(l \*AgentLoop\) GlobalSupervisorModelSlot\(\) string](<#AgentLoop.GlobalSupervisorModelSlot>)
   - [func \(l \*AgentLoop\) GroupResolution\(\) \*groups.Resolved](<#AgentLoop.GroupResolution>)
   - [func \(l \*AgentLoop\) HandleMessage\(ctx context.Context, message string\) \(string, error\)](<#AgentLoop.HandleMessage>)
   - [func \(l \*AgentLoop\) HookRegistry\(\) \*HookRegistry](<#AgentLoop.HookRegistry>)
@@ -49026,6 +49028,7 @@ Package agent provides the agent loop and related components.
   - [func \(r \*AgentRegistry\) SetCapabilityIndex\(ci \*skills.CapabilityIndex\)](<#AgentRegistry.SetCapabilityIndex>)
   - [func \(r \*AgentRegistry\) SetGlobalRules\(rules string\)](<#AgentRegistry.SetGlobalRules>)
   - [func \(r \*AgentRegistry\) SetLearningPipeline\(lp LearningPipeline\)](<#AgentRegistry.SetLearningPipeline>)
+  - [func \(r \*AgentRegistry\) SetModelSlots\(refusalModel, supervisorModel string\)](<#AgentRegistry.SetModelSlots>)
   - [func \(r \*AgentRegistry\) SetPiiRestoreHook\(hook \*PiiRestoreHook\)](<#AgentRegistry.SetPiiRestoreHook>)
   - [func \(r \*AgentRegistry\) SetReviewVerdictEmitter\(pub ReviewVerdictPublisher\)](<#AgentRegistry.SetReviewVerdictEmitter>)
   - [func \(r \*AgentRegistry\) SetSchemaModeConfig\(cfg config.AgentToolsConfig\)](<#AgentRegistry.SetSchemaModeConfig>)
@@ -49229,6 +49232,7 @@ Package agent provides the agent loop and related components.
   - [func \(h \*ChatHandler\) SetEffectsResumeHook\(fn EffectsResumeHook\)](<#ChatHandler.SetEffectsResumeHook>)
   - [func \(h \*ChatHandler\) SetMessageSaver\(s SessionMessageSaver\)](<#ChatHandler.SetMessageSaver>)
   - [func \(h \*ChatHandler\) SetMetricsStore\(store \*metrics.Store\)](<#ChatHandler.SetMetricsStore>)
+  - [func \(h \*ChatHandler\) SetModelSlots\(refusalModel, supervisorModel string\)](<#ChatHandler.SetModelSlots>)
   - [func \(h \*ChatHandler\) SetNotificationPublisher\(p NotificationPublisher\)](<#ChatHandler.SetNotificationPublisher>)
   - [func \(h \*ChatHandler\) SetPlannerInterview\(sp \*StrategicPlanner\)](<#ChatHandler.SetPlannerInterview>)
   - [func \(h \*ChatHandler\) SetQuotaResumeConfig\(maxWait time.Duration\)](<#ChatHandler.SetQuotaResumeConfig>)
@@ -49456,6 +49460,8 @@ Package agent provides the agent loop and related components.
   - [func \(d \*Dispatcher\) BuildPlanSessionContext\(ctx context.Context, sessionID, excludeTaskID string\) string](<#Dispatcher.BuildPlanSessionContext>)
   - [func \(d \*Dispatcher\) BuildSessionDigestForConversation\(sessionID string\) \*SessionContextDigest](<#Dispatcher.BuildSessionDigestForConversation>)
   - [func \(d \*Dispatcher\) BuildSessionExecutionContext\(ctx context.Context, sessionID string\) string](<#Dispatcher.BuildSessionExecutionContext>)
+  - [func \(d \*Dispatcher\) ClassifierAliases\(\) \(classifier, analyzer string\)](<#Dispatcher.ClassifierAliases>)
+  - [func \(d \*Dispatcher\) ClassifierTokenCaps\(\) \(classifier, analyzer int\)](<#Dispatcher.ClassifierTokenCaps>)
   - [func \(d \*Dispatcher\) ClassifyAndRoute\(ctx context.Context, input, sessionID string, parts \[\]llm.ContentPart, agentOverride, requestModel string\) \(\*DispatchResult, error\)](<#Dispatcher.ClassifyAndRoute>)
   - [func \(d \*Dispatcher\) FollowUpActiveAgent\(ctx context.Context, conversationID, content, source string\) error](<#Dispatcher.FollowUpActiveAgent>)
   - [func \(d \*Dispatcher\) GetActiveTasks\(ctx context.Context\) \(\[\]\*task.Task, error\)](<#Dispatcher.GetActiveTasks>)
@@ -49478,7 +49484,9 @@ Package agent provides the agent loop and related components.
   - [func \(d \*Dispatcher\) SetAgentLoopManager\(m \*Manager\)](<#Dispatcher.SetAgentLoopManager>)
   - [func \(d \*Dispatcher\) SetBurstDetector\(det \*metrics.BurstDetector\)](<#Dispatcher.SetBurstDetector>)
   - [func \(d \*Dispatcher\) SetCapabilityMatcher\(matcher \*CapabilityMatcher\)](<#Dispatcher.SetCapabilityMatcher>)
+  - [func \(d \*Dispatcher\) SetClassifierAlias\(alias string\)](<#Dispatcher.SetClassifierAlias>)
   - [func \(d \*Dispatcher\) SetClassifierBootReadiness\(b \*ClassifierBootReadiness\)](<#Dispatcher.SetClassifierBootReadiness>)
+  - [func \(d \*Dispatcher\) SetClassifierModelConfig\(cfg \*llm.ModelConfig\)](<#Dispatcher.SetClassifierModelConfig>)
   - [func \(d \*Dispatcher\) SetConversationResolver\(r conversationResolver\)](<#Dispatcher.SetConversationResolver>)
   - [func \(d \*Dispatcher\) SetDefaultWorkingDir\(dir string\)](<#Dispatcher.SetDefaultWorkingDir>)
   - [func \(d \*Dispatcher\) SetDriftDetector\(det \*SessionDriftDetector\)](<#Dispatcher.SetDriftDetector>)
@@ -49487,6 +49495,7 @@ Package agent provides the agent loop and related components.
   - [func \(d \*Dispatcher\) SetInstructionParser\(parser \*InstructionParser\)](<#Dispatcher.SetInstructionParser>)
   - [func \(d \*Dispatcher\) SetInstructionStore\(store \*preferences.Store\)](<#Dispatcher.SetInstructionStore>)
   - [func \(d \*Dispatcher\) SetMetricsStore\(store \*metrics.Store\)](<#Dispatcher.SetMetricsStore>)
+  - [func \(d \*Dispatcher\) SetModelSlots\(refusalModel, supervisorModel string\)](<#Dispatcher.SetModelSlots>)
   - [func \(d \*Dispatcher\) SetMultiUserScopeEnabled\(enabled bool\)](<#Dispatcher.SetMultiUserScopeEnabled>)
   - [func \(d \*Dispatcher\) SetPlanManager\(pm \*plan.PlanManager\)](<#Dispatcher.SetPlanManager>)
   - [func \(d \*Dispatcher\) SetPlanModeController\(ctrl PlanModeController\)](<#Dispatcher.SetPlanModeController>)
@@ -49735,8 +49744,11 @@ Package agent provides the agent loop and related components.
   - [func \(i \*Intent\) MarshalJSON\(\) \(\[\]byte, error\)](<#Intent.MarshalJSON>)
 - [type IntentAnalyzer](<#IntentAnalyzer>)
   - [func \(ia \*IntentAnalyzer\) AnalyzeTrueIntent\(ctx context.Context, input string, sessionContext \*SessionContextDigest\) \(\*TrueIntentAnalysis, error\)](<#IntentAnalyzer.AnalyzeTrueIntent>)
+  - [func \(ia \*IntentAnalyzer\) ClassifierAlias\(\) string](<#IntentAnalyzer.ClassifierAlias>)
   - [func \(ia \*IntentAnalyzer\) ResolvedModel\(\) string](<#IntentAnalyzer.ResolvedModel>)
   - [func \(ia \*IntentAnalyzer\) SetBootReadiness\(b \*ClassifierBootReadiness\)](<#IntentAnalyzer.SetBootReadiness>)
+  - [func \(ia \*IntentAnalyzer\) SetClassifierAlias\(alias string\)](<#IntentAnalyzer.SetClassifierAlias>)
+  - [func \(ia \*IntentAnalyzer\) SetModelConfig\(cfg \*llm.ModelConfig\)](<#IntentAnalyzer.SetModelConfig>)
   - [func \(ia \*IntentAnalyzer\) SetPiiMaskHook\(hook \*PiiRestoreHook\)](<#IntentAnalyzer.SetPiiMaskHook>)
   - [func \(ia \*IntentAnalyzer\) WithAmbiguityThreshold\(threshold float64\) \*IntentAnalyzer](<#IntentAnalyzer.WithAmbiguityThreshold>)
 - [type IntentAnalyzerConfig](<#IntentAnalyzerConfig>)
@@ -49760,11 +49772,14 @@ Package agent provides the agent loop and related components.
   - [func \(c \*KeywordClassifier\) ClassifyAll\(ctx context.Context, input string, memCtx \*MemoryContext\) \[\]\*Intent](<#KeywordClassifier.ClassifyAll>)
 - [type LLMClassifier](<#LLMClassifier>)
   - [func NewLLMClassifier\(cfg LLMClassifierConfig, logger \*slog.Logger\) \*LLMClassifier](<#NewLLMClassifier>)
+  - [func \(c \*LLMClassifier\) ClassifierAlias\(\) string](<#LLMClassifier.ClassifierAlias>)
   - [func \(c \*LLMClassifier\) Classify\(ctx context.Context, input string, memCtx \*MemoryContext\) \(\*Intent, error\)](<#LLMClassifier.Classify>)
   - [func \(c \*LLMClassifier\) ClassifyMulti\(ctx context.Context, input string, ctxMemory \[\]memory.MemoryResult\) \[\]\*Intent](<#LLMClassifier.ClassifyMulti>)
   - [func \(c \*LLMClassifier\) MarkUnavailable\(\)](<#LLMClassifier.MarkUnavailable>)
   - [func \(c \*LLMClassifier\) ResolvedModel\(\) string](<#LLMClassifier.ResolvedModel>)
   - [func \(c \*LLMClassifier\) SetBootReadiness\(b \*ClassifierBootReadiness\)](<#LLMClassifier.SetBootReadiness>)
+  - [func \(c \*LLMClassifier\) SetClassifierAlias\(alias string\)](<#LLMClassifier.SetClassifierAlias>)
+  - [func \(c \*LLMClassifier\) SetModelConfig\(cfg \*llm.ModelConfig\)](<#LLMClassifier.SetModelConfig>)
   - [func \(c \*LLMClassifier\) SetPiiMaskHook\(hook \*PiiRestoreHook\)](<#LLMClassifier.SetPiiMaskHook>)
   - [func \(c \*LLMClassifier\) SetTrivialFastLane\(enabled bool\)](<#LLMClassifier.SetTrivialFastLane>)
   - [func \(c \*LLMClassifier\) UnmarkUnavailable\(\)](<#LLMClassifier.UnmarkUnavailable>)
@@ -49863,6 +49878,7 @@ Package agent provides the agent loop and related components.
   - [func \(m \*Manager\) Remove\(sessionID string\)](<#Manager.Remove>)
   - [func \(m \*Manager\) ResolveProjectPath\(ctx context.Context, projectID string\) string](<#Manager.ResolveProjectPath>)
   - [func \(m \*Manager\) SetConfirmSink\(reg \*ConfirmPendingRegistry\)](<#Manager.SetConfirmSink>)
+  - [func \(m \*Manager\) SetModelSlots\(refusalModel, supervisorModel string\)](<#Manager.SetModelSlots>)
   - [func \(m \*Manager\) SetSessionFenceFactory\(factory sessionFenceFactory\)](<#Manager.SetSessionFenceFactory>)
 - [type ManagerConfig](<#ManagerConfig>)
 - [type MatchResult](<#MatchResult>)
@@ -53511,6 +53527,20 @@ GetWorkerID returns the worker slot identifier \(zero if unset\). Safe to call c
 
 GetWorkingDir returns the current working directory. Safe to call concurrently. Returns "" for a nil receiver.
 
+<a name="AgentLoop.GlobalRefusalModelSlot"></a>
+### func \(\*AgentLoop\) GlobalRefusalModelSlot
+
+	func (l *AgentLoop) GlobalRefusalModelSlot() string
+
+GlobalRefusalModelSlot returns the mirrored global models.json5 refusal\_model slot \(empty = refusal fallback off\). Read view for the models\-reload wiring tests \(mirror of AgentRegistry.GlobalRefusalModelSlot\).
+
+<a name="AgentLoop.GlobalSupervisorModelSlot"></a>
+### func \(\*AgentLoop\) GlobalSupervisorModelSlot
+
+	func (l *AgentLoop) GlobalSupervisorModelSlot() string
+
+GlobalSupervisorModelSlot returns the mirrored global models.json5 supervisor\_model slot \(empty = classifier lane serves\). Read view for the models\-reload wiring tests \(mirror of GlobalRefusalModelSlot\).
+
 <a name="AgentLoop.GroupResolution"></a>
 ### func \(\*AgentLoop\) GroupResolution
 
@@ -53876,14 +53906,14 @@ SetFileWatcher wire a file watcher for filesystem\-level hooks. Nil is safely ig
 
 	func (l *AgentLoop) SetGlobalRefusalModel(ref string)
 
-SetGlobalRefusalModel mirrors the global models.json5 refusal\_model slot onto this loop. Precedence lives in refusalFallbackRef: a non\-empty spec.RefusalModel wins; the global value fills an empty spec field. Wire once at loop construction \(alongside the resolver wiring\); not thread\-safe by design because construction\-time wiring is.
+SetGlobalRefusalModel mirrors the global models.json5 refusal\_model slot onto this loop. Precedence lives in refusalFallbackRef: a non\-empty spec.RefusalModel wins; the global value fills an empty spec field. Wired at loop construction AND re\-stamped on live loops by the daemon's models\-config hot reload \(issue \#603\), so the write takes the loop mutex the readers \(refusalFallbackRef\) already hold. Nil receiver is a no\-op.
 
 <a name="AgentLoop.SetGlobalSupervisorModel"></a>
 ### func \(\*AgentLoop\) SetGlobalSupervisorModel
 
 	func (l *AgentLoop) SetGlobalSupervisorModel(ref string)
 
-SetGlobalSupervisorModel mirrors the global models.json5 supervisor\_model slot onto this loop \(branch 03 leaf 01, A1/D2\). Precedence lives in supervisorRefForSpec: a non\-empty spec.SupervisorModel wins; the global value fills an empty spec field. Wire once at loop construction \(alongside SetGlobalRefusalModel\); not thread\-safe by design because construction\-time wiring is.
+SetGlobalSupervisorModel mirrors the global models.json5 supervisor\_model slot onto this loop \(branch 03 leaf 01, A1/D2\). Precedence lives in supervisorRefForSpec: a non\-empty spec.SupervisorModel wins; the global value fills an empty spec field. Wired at loop construction AND re\-stamped on live loops by the daemon's models\-config hot reload \(issue \#603\), so the write takes the loop mutex the readers \(supervisorJudgeModelRef\) already hold. Nil receiver is a no\-op.
 
 <a name="AgentLoop.SetGroupResolution"></a>
 ### func \(\*AgentLoop\) SetGroupResolution
@@ -54636,6 +54666,13 @@ SetGlobalRules sets the global rules content.
 	func (r *AgentRegistry) SetLearningPipeline(lp LearningPipeline)
 
 SetLearningPipeline wires the learning pipeline \(Judge/Distill\) into every loop this registry creates. Nil is a no\-op.
+
+<a name="AgentRegistry.SetModelSlots"></a>
+### func \(\*AgentRegistry\) SetModelSlots
+
+	func (r *AgentRegistry) SetModelSlots(refusalModel, supervisorModel string)
+
+SetModelSlots re\-stamps the global models.json5 refusal\_model / supervisor\_model slots on the registry and on every cached agent loop, so a models hot reload \(issue \#603\) reaches already\-built specialist loops as well as loops built later \(createLoop reads the refreshed registry tier\). Nil\-safe; empty values apply as given.
 
 <a name="AgentRegistry.SetPiiRestoreHook"></a>
 ### func \(\*AgentRegistry\) SetPiiRestoreHook
@@ -56559,6 +56596,13 @@ SetMessageSaver wires the session message persistence callback. When set, ChatHa
 	func (h *ChatHandler) SetMetricsStore(store *metrics.Store)
 
 SetMetricsStore sets the metrics store for duration estimates.
+
+<a name="ChatHandler.SetModelSlots"></a>
+### func \(\*ChatHandler\) SetModelSlots
+
+	func (h *ChatHandler) SetModelSlots(refusalModel, supervisorModel string)
+
+SetModelSlots re\-stamps the global models.json5 model slots \(refusal\_model / supervisor\_model\) on the handler's template loop and on every cached scoped loop, and forwards to the loop manager and dispatcher so their session clones are re\-stamped too. Called by the daemon's ReloadModelsConfig \(issue \#603\). Nil\-safe; empty values apply as given.
 
 <a name="ChatHandler.SetNotificationPublisher"></a>
 ### func \(\*ChatHandler\) SetNotificationPublisher
@@ -58743,6 +58787,20 @@ BuildSessionDigestForConversation exposes the session work digest to the chat ha
 
 BuildSessionExecutionContext is the exported wrapper used by the chat handler to attach the Session execution context block to quick\_plan plan requests \(quickplan\-mode leaf 02\).
 
+<a name="Dispatcher.ClassifierAliases"></a>
+### func \(\*Dispatcher\) ClassifierAliases
+
+	func (d *Dispatcher) ClassifierAliases() (classifier, analyzer string)
+
+ClassifierAliases returns the resolver alias names the dispatcher's LLM classifier and intent analyzer currently fail over on \("" when that component is absent\). Read view for the models\-reload wiring tests \(issue \#605\).
+
+<a name="Dispatcher.ClassifierTokenCaps"></a>
+### func \(\*Dispatcher\) ClassifierTokenCaps
+
+	func (d *Dispatcher) ClassifierTokenCaps() (classifier, analyzer int)
+
+ClassifierTokenCaps returns the per\-call classification token caps the dispatcher's LLM classifier and intent analyzer currently derive from their resolved classifier model config \(0 when that component is absent\). Read view for the models\-reload wiring tests \(issue \#603\).
+
 <a name="Dispatcher.ClassifyAndRoute"></a>
 ### func \(\*Dispatcher\) ClassifyAndRoute
 
@@ -58907,12 +58965,26 @@ SetBurstDetector wires the tool\-failure burst detector \(issue \#43\). Nil guar
 
 SetCapabilityMatcher sets the capability matcher for fast routing.
 
+<a name="Dispatcher.SetClassifierAlias"></a>
+### func \(\*Dispatcher\) SetClassifierAlias
+
+	func (d *Dispatcher) SetClassifierAlias(alias string)
+
+SetClassifierAlias re\-stamps the classifier failover alias name on the dispatcher's LLMClassifier and IntentAnalyzer after a models\-config hot reload \(issue \#605\). The dispatcher captured the alias from ModelsConfig.ClassifierModel at boot; an empty value keeps the documented "classifier" default exactly as NewDispatcher derives it. Nil\-safe.
+
 <a name="Dispatcher.SetClassifierBootReadiness"></a>
 ### func \(\*Dispatcher\) SetClassifierBootReadiness
 
 	func (d *Dispatcher) SetClassifierBootReadiness(b *ClassifierBootReadiness)
 
 SetClassifierBootReadiness wires the daemon's F\-D8 classifier boot\-gate signal onto the dispatcher's LLM classifiers \(LLMClassifier and IntentAnalyzer\), so classification calls arriving inside the boot window wait — bounded, never failing — for the gate instead of silently degrading to keyword routing. Nil is a no\-op \(setter nil\-guard rule\).
+
+<a name="Dispatcher.SetClassifierModelConfig"></a>
+### func \(\*Dispatcher\) SetClassifierModelConfig
+
+	func (d *Dispatcher) SetClassifierModelConfig(cfg *llm.ModelConfig)
+
+SetClassifierModelConfig re\-stamps the classifier slot's resolved model config on the dispatcher's LLMClassifier and IntentAnalyzer after a models\-config hot reload \(issue \#603\): the per\-classification\-call token cap and provenance model recompute from cfg.MaxTokens. Nil\-safe.
 
 <a name="Dispatcher.SetConversationResolver"></a>
 ### func \(\*Dispatcher\) SetConversationResolver
@@ -58971,6 +59043,13 @@ SetInstructionStore wires the instruction store for intent\-based action attachm
 	func (d *Dispatcher) SetMetricsStore(store *metrics.Store)
 
 SetMetricsStore wires the metrics store for persistent dispatch logging.
+
+<a name="Dispatcher.SetModelSlots"></a>
+### func \(\*Dispatcher\) SetModelSlots
+
+	func (d *Dispatcher) SetModelSlots(refusalModel, supervisorModel string)
+
+SetModelSlots forwards the global models.json5 slot re\-stamp to the dispatcher's registry, cached scoped session loops, and loop manager \(issue \#603 models hot reload\). Nil\-safe.
 
 <a name="Dispatcher.SetMultiUserScopeEnabled"></a>
 ### func \(\*Dispatcher\) SetMultiUserScopeEnabled
@@ -61279,6 +61358,13 @@ IntentAnalyzer wraps an LLM client to perform deep intent analysis.
 
 AnalyzeTrueIntent performs a lightweight LLM\-based analysis of the user's true intent. sessionContext, when non\-nil and non\-empty, appends a compact \[Recent session activity\] block to the user message so pronouns and references \("the change", "it"\) can be resolved against recent work; a nil or empty digest keeps the prompt byte\-identical to the contextless form.
 
+<a name="IntentAnalyzer.ClassifierAlias"></a>
+### func \(\*IntentAnalyzer\) ClassifierAlias
+
+	func (ia *IntentAnalyzer) ClassifierAlias() string
+
+ClassifierAlias returns the guarded resolver alias name failover uses.
+
 <a name="IntentAnalyzer.ResolvedModel"></a>
 ### func \(\*IntentAnalyzer\) ResolvedModel
 
@@ -61292,6 +61378,20 @@ ResolvedModel returns the resolved "provider/model" of the LLM that served the a
 	func (ia *IntentAnalyzer) SetBootReadiness(b *ClassifierBootReadiness)
 
 SetBootReadiness wires the daemon's F\-D8 classifier boot\-gate signal onto an already\-constructed analyzer. Nil is a no\-op \(setter nil\-guard rule\).
+
+<a name="IntentAnalyzer.SetClassifierAlias"></a>
+### func \(\*IntentAnalyzer\) SetClassifierAlias
+
+	func (ia *IntentAnalyzer) SetClassifierAlias(alias string)
+
+SetClassifierAlias re\-stamps the resolver alias name failover rotates on after a models\-config hot reload \(issue \#605\). Missing/empty values keep the boot\-time default \("classifier"\). Nil receiver is a no\-op \(setter nil\-guard rule\).
+
+<a name="IntentAnalyzer.SetModelConfig"></a>
+### func \(\*IntentAnalyzer\) SetModelConfig
+
+	func (ia *IntentAnalyzer) SetModelConfig(cfg *llm.ModelConfig)
+
+SetModelConfig re\-stamps the resolved analyzer model config after a models\-config hot reload \(issue \#603\): the per\-call token cap \(effectiveClassificationCap\) and the provenance model both derive from it. Nil receiver or nil config is a no\-op \(setter nil\-guard rule\).
 
 <a name="IntentAnalyzer.SetPiiMaskHook"></a>
 ### func \(\*IntentAnalyzer\) SetPiiMaskHook
@@ -61573,6 +61673,13 @@ ClassifyAll returns ALL keyword matches \(not just best match\).
 
 
 
+<a name="LLMClassifier.ClassifierAlias"></a>
+### func \(\*LLMClassifier\) ClassifierAlias
+
+	func (c *LLMClassifier) ClassifierAlias() string
+
+ClassifierAlias returns the guarded resolver alias name failover uses.
+
 <a name="LLMClassifier.Classify"></a>
 ### func \(\*LLMClassifier\) Classify
 
@@ -61607,6 +61714,20 @@ ResolvedModel returns the resolved "provider/model" of the LLM that served this 
 	func (c *LLMClassifier) SetBootReadiness(b *ClassifierBootReadiness)
 
 SetBootReadiness wires the daemon's F\-D8 classifier boot\-gate signal onto an already\-constructed classifier \(the daemon creates the dispatcher in NewComponents, before Run\(\) knows the gate outcome\). Nil is a no\-op per the repo's setter nil\-guard rule; the wait bound falls back to defaultClassifierBootWait when unset.
+
+<a name="LLMClassifier.SetClassifierAlias"></a>
+### func \(\*LLMClassifier\) SetClassifierAlias
+
+	func (c *LLMClassifier) SetClassifierAlias(alias string)
+
+SetClassifierAlias re\-stamps the resolver alias name failover rotates on after a models\-config hot reload \(issue \#605\). Missing/empty values keep the boot\-time default \("classifier"\). Nil receiver is a no\-op \(setter nil\-guard rule\).
+
+<a name="LLMClassifier.SetModelConfig"></a>
+### func \(\*LLMClassifier\) SetModelConfig
+
+	func (c *LLMClassifier) SetModelConfig(cfg *llm.ModelConfig)
+
+SetModelConfig re\-stamps the resolved classifier model config after a models\-config hot reload \(issue \#603\): the per\-classification\-call token cap \(effectiveClassificationCap\) and the provenance model both derive from it. Nil receiver or nil config is a no\-op \(setter nil\-guard rule; an unresolvable reload keeps the boot\-time config\).
 
 <a name="LLMClassifier.SetPiiMaskHook"></a>
 ### func \(\*LLMClassifier\) SetPiiMaskHook
@@ -62385,6 +62506,13 @@ ResolveProjectPath looks up a project's LocalPath by its ID using the project ma
 	func (m *Manager) SetConfirmSink(reg *ConfirmPendingRegistry)
 
 SetConfirmSink arms the \#304 confirm sink on the template loop AND on every cached loop, and — critically — on every loop this manager BUILDS from now on \(GetOrCreateWired mirrors it from the template at creation, but clones built before this call would otherwise keep the legacy hard\-deny\). Nil\-safe per setter convention.
+
+<a name="Manager.SetModelSlots"></a>
+### func \(\*Manager\) SetModelSlots
+
+	func (m *Manager) SetModelSlots(refusalModel, supervisorModel string)
+
+SetModelSlots re\-stamps the global models.json5 refusal/supervisor model slots on every loop this manager has cached, so a models hot reload \(issue \#603\) reaches session clones that captured the earlier values via ConfigSnapshot. Nil\-safe; empty values apply as given.
 
 <a name="Manager.SetSessionFenceFactory"></a>
 ### func \(\*Manager\) SetSessionFenceFactory
@@ -72752,7 +72880,7 @@ NormalizeClusterSecurityDefaults enforces the leaf\-08 / C9 conditional flip: a 
 
 	func NormalizeContextDiscoveryDefaults(c *ContextDiscoveryConfig)
 
-NormalizeContextDiscoveryDefaults clamps invalid context\_discovery values to defaults: negative durations become the field default; zero means unset and takes the default. Idempotent on valid values.
+NormalizeContextDiscoveryDefaults clamps invalid context\_discovery values to defaults: negative durations become the field default; zero means unset and takes the default. Enabled and AllowContextOverride are left as\-is: their default\-true values are applied by DefaultConfig\(\) \(which every Load path unmarshals user config onto\), so a missing key resolves true and an explicit false survives every load. Idempotent on valid values.
 
 <a name="NormalizeDecisionLogDefaults"></a>
 ## func NormalizeDecisionLogDefaults
@@ -74590,16 +74718,28 @@ so the config key agent.context\_assembler.enabled resolves through the generic 
 ContextDiscoveryConfig configures provider context\-length discovery \(DECISIONS.md D13\): a background syncer fills model context lengths from the provider endpoints that expose them \(Ollama /api/show, OpenRouter models, llama.cpp /props\). OpenAI and Anthropic expose no context length, so they are never queried.
 
 	type ContextDiscoveryConfig struct {
-	    // Enabled turns discovery on. Default false — zero behavior change
-	    // when off (no syncer constructed, no network traffic).
+	    // Enabled turns discovery on. Default TRUE since issue #604
+	    // (2027-01-01). Load/LoadJSON5Config unmarshal user config ONTO
+	    // DefaultConfig(), so an absent key means on and an explicit
+	    // enabled=false still wins (opt-out; no syncer constructed, no
+	    // network traffic). A zero-value ContextDiscoveryConfig constructed
+	    // directly in code stays off — zero-value semantics are unchanged.
 	    Enabled bool `json:"enabled" toml:"enabled"`
 	    // Interval is the re-sync cadence. Zero/negative means the 6h default
 	    // (deliberately slow: the OpenRouter fetch shares the pricing sync's
 	    // politeness budget).
 	    Interval time.Duration `json:"interval" toml:"interval"`
-	    // AllowContextOverride lets a discovered value replace a non-zero
-	    // CATALOG context value. Explicit models.json5 context_limit values
-	    // always win regardless of this flag (master Contract 3 precedence).
+	    // AllowContextOverride controls whether discovered metadata may replace
+	    // a NON-BLANK, NON-EXPLICIT built-in/bundled default context value
+	    // (bundled config/models.json5 defaults). Default TRUE since issue
+	    // #604 (2027-01-01) so detected values beat built-in defaults out of
+	    // the box. An EXPLICIT models.json5 context_limit ALWAYS wins
+	    // regardless of this flag (master Contract 3 precedence), so the
+	    // effective precedence is: explicit user value > discovered metadata >
+	    // bundled/built-in/catalog defaults. Set false to pin bundled
+	    // defaults over discovered values while still letting discovery fill
+	    // blanks. Like Enabled, an absent key resolves true via DefaultConfig()
+	    // while a zero-value struct constructed directly stays false.
 	    AllowContextOverride bool `json:"allow_context_override" toml:"allow_context_override"`
 	}
 
@@ -75875,7 +76015,9 @@ LLMConfig holds LLM configuration including budget, broker, and metrics.
 	    // provider failures (llm-resilience-forest tree 02 leaf 02, D8).
 	    FailurePolicy FailurePolicyConfig `json:"failure_policy"    toml:"failure_policy"`
 	    // ContextDiscovery configures provider context-length discovery
-	    // (llm-resilience-forest tree 05 leaf 01). Default OFF.
+	    // (llm-resilience-forest tree 05 leaf 01). Default ON since issue
+	    // #604 (2027-01-01): detected metadata works out of the box; network
+	    // failures remain tolerated and logged per the Sync contract.
 	    ContextDiscovery ContextDiscoveryConfig `json:"context_discovery" toml:"context_discovery"`
 	    // SessionAffinity configures session affinity headers sent to
 	    // inference providers (session-affinity tree, Contract 1). Default
@@ -80324,6 +80466,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func BackoffWithJitter\(delay time.Duration, maxDelay time.Duration, useJitter bool\) time.Duration](<#BackoffWithJitter>)
 - [func BridgeGrammar\(\) string](<#BridgeGrammar>)
 - [func BridgeVerdictGrammar\(\) string](<#BridgeVerdictGrammar>)
+- [func BuildModelMeta\(cfg \*ProvidersConfig, stored map\[string\]ModelMetadata, allowOverride bool\) map\[string\]EffectiveModelMeta](<#BuildModelMeta>)
 - [func BuildModelsInUse\(agents \[\]AgentModelRef, slots ModelSlots, aliases map\[string\]ModelAliasEntry, disabled \[\]string\) map\[string\]struct\{\}](<#BuildModelsInUse>)
 - [func CatalogSnapshot\(\) map\[string\]\[\]ModelCatalogEntry](<#CatalogSnapshot>)
 - [func ChatTransportFor\(cfg \*ModelConfig\) string](<#ChatTransportFor>)
@@ -80369,7 +80512,9 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func JSONSchemaForTools\(defs \[\]ToolDefinition\) string](<#JSONSchemaForTools>)
 - [func LessonGrammar\(\) string](<#LessonGrammar>)
 - [func ListScratchRigRunDirs\(\) \[\]string](<#ListScratchRigRunDirs>)
+- [func LoadStoredModelMetadata\(path string, logger \*slog.Logger\) map\[string\]ModelMetadata](<#LoadStoredModelMetadata>)
 - [func LogAliasAudit\(logger \*slog.Logger, findings \[\]AliasFinding\)](<#LogAliasAudit>)
+- [func ModelMetadataDBPath\(\) string](<#ModelMetadataDBPath>)
 - [func NewMetricsStoreForPacing\(dbPath string\) \(\*metrics.Store, error\)](<#NewMetricsStoreForPacing>)
 - [func NoCacheOf\(opts \[\]ChatOption\) bool](<#NoCacheOf>)
 - [func OfferedToolNames\(tools \[\]ToolDefinition\) \[\]string](<#OfferedToolNames>)
@@ -80666,6 +80811,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(d \*ContextDiscovery\) RegisterFetcher\(providerID string, f Fetcher\)](<#ContextDiscovery.RegisterFetcher>)
   - [func \(d \*ContextDiscovery\) SetEndpoint\(providerID, baseURL, apiKey string\)](<#ContextDiscovery.SetEndpoint>)
   - [func \(d \*ContextDiscovery\) SetLogger\(l \*slog.Logger\)](<#ContextDiscovery.SetLogger>)
+  - [func \(d \*ContextDiscovery\) SetMetadataStore\(s ModelMetadataStore\)](<#ContextDiscovery.SetMetadataStore>)
   - [func \(d \*ContextDiscovery\) SetResolver\(r \*Resolver\)](<#ContextDiscovery.SetResolver>)
   - [func \(d \*ContextDiscovery\) Start\(ctx context.Context\)](<#ContextDiscovery.Start>)
   - [func \(d \*ContextDiscovery\) Sync\(ctx context.Context\) error](<#ContextDiscovery.Sync>)
@@ -80732,6 +80878,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type DecisionResult](<#DecisionResult>)
 - [type DeltaCallback](<#DeltaCallback>)
 - [type DeltaCallbackWithAttempt](<#DeltaCallbackWithAttempt>)
+- [type EffectiveModelMeta](<#EffectiveModelMeta>)
 - [type Embedder](<#Embedder>)
 - [type FailureCategory](<#FailureCategory>)
 - [type FailureClass](<#FailureClass>)
@@ -80837,10 +80984,14 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(m \*ModelConfig\) HasCapability\(capability string\) bool](<#ModelConfig.HasCapability>)
   - [func \(m \*ModelConfig\) TotalCost\(\) float64](<#ModelConfig.TotalCost>)
 - [type ModelDef](<#ModelDef>)
+- [type ModelExplicit](<#ModelExplicit>)
 - [type ModelLogger](<#ModelLogger>)
   - [func OpenModelLogger\(providerID, modelKey string\) \(\*ModelLogger, error\)](<#OpenModelLogger>)
   - [func \(m \*ModelLogger\) Close\(\) error](<#ModelLogger.Close>)
   - [func \(m \*ModelLogger\) Log\(event string, kv ...any\)](<#ModelLogger.Log>)
+- [type ModelMetadata](<#ModelMetadata>)
+  - [func \(m ModelMetadata\) Key\(\) string](<#ModelMetadata.Key>)
+- [type ModelMetadataStore](<#ModelMetadataStore>)
 - [type ModelRecord](<#ModelRecord>)
 - [type ModelSlots](<#ModelSlots>)
 - [type ModelStore](<#ModelStore>)
@@ -80940,6 +81091,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(pm \*ProviderManager\) GetProviderStatus\(\) map\[string\]any](<#ProviderManager.GetProviderStatus>)
   - [func \(pm \*ProviderManager\) HealthyProviderCount\(\) int](<#ProviderManager.HealthyProviderCount>)
   - [func \(pm \*ProviderManager\) ProviderCount\(\) int](<#ProviderManager.ProviderCount>)
+  - [func \(pm \*ProviderManager\) Reload\(providerConfigs \[\]\*ModelConfig\) error](<#ProviderManager.Reload>)
   - [func \(pm \*ProviderManager\) RemoveProvider\(providerID string\) error](<#ProviderManager.RemoveProvider>)
   - [func \(pm \*ProviderManager\) ResetProviderHealth\(providerID string\) error](<#ProviderManager.ResetProviderHealth>)
   - [func \(pm \*ProviderManager\) SetAKVConfig\(cfg AKVConfig\)](<#ProviderManager.SetAKVConfig>)
@@ -81016,6 +81168,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(r \*Resolver\) ActiveQuotaBlocks\(\) \[\]QuotaBlockStatus](<#Resolver.ActiveQuotaBlocks>)
   - [func \(r \*Resolver\) AliasesByPriceGroup\(g PriceGroup\) \[\]string](<#Resolver.AliasesByPriceGroup>)
   - [func \(r \*Resolver\) AllModels\(\) \[\]\*ModelConfig](<#Resolver.AllModels>)
+  - [func \(r \*Resolver\) ApplyModelMetadata\(metas map\[string\]ModelMetadata, override bool, logger \*slog.Logger\)](<#Resolver.ApplyModelMetadata>)
   - [func \(r \*Resolver\) BlockQuotaCredential\(aliasName, credentialKey string, unblockAt time.Time\)](<#Resolver.BlockQuotaCredential>)
   - [func \(r \*Resolver\) BlockQuotaEntry\(aliasName, providerID, modelID string, unblockAt time.Time\)](<#Resolver.BlockQuotaEntry>)
   - [func \(r \*Resolver\) ClearQuotaBlocks\(aliasName string\)](<#Resolver.ClearQuotaBlocks>)
@@ -81041,6 +81194,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(r \*Resolver\) RecordAliasFailure\(aliasName string, err error, failedModel \*ModelConfig\)](<#Resolver.RecordAliasFailure>)
   - [func \(r \*Resolver\) RecordAliasSuccess\(aliasName string\)](<#Resolver.RecordAliasSuccess>)
   - [func \(r \*Resolver\) RecordAliasSuccessModel\(aliasName string, model \*ModelConfig\)](<#Resolver.RecordAliasSuccessModel>)
+  - [func \(r \*Resolver\) Reload\(cfg \*ProvidersConfig\) error](<#Resolver.Reload>)
   - [func \(r \*Resolver\) RememberSessionEndpoint\(sessionID, endpointKey string\)](<#Resolver.RememberSessionEndpoint>)
   - [func \(r \*Resolver\) ResolveEscalationRef\(ref string\) \(string, error\)](<#Resolver.ResolveEscalationRef>)
   - [func \(r \*Resolver\) ResolveForAlias\(aliasName string, sessionID string\) \(\*ModelConfig, error\)](<#Resolver.ResolveForAlias>)
@@ -81146,6 +81300,11 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func ParseRuntimeType\(s string\) \(RuntimeType, error\)](<#ParseRuntimeType>)
   - [func \(rt RuntimeType\) IsValid\(\) bool](<#RuntimeType.IsValid>)
   - [func \(rt RuntimeType\) String\(\) string](<#RuntimeType.String>)
+- [type SQLiteModelMetadataStore](<#SQLiteModelMetadataStore>)
+  - [func OpenModelMetadataStore\(path string, logger \*slog.Logger\) \(\*SQLiteModelMetadataStore, error\)](<#OpenModelMetadataStore>)
+  - [func \(s \*SQLiteModelMetadataStore\) Close\(\) error](<#SQLiteModelMetadataStore.Close>)
+  - [func \(s \*SQLiteModelMetadataStore\) LoadAll\(\) \(map\[string\]ModelMetadata, error\)](<#SQLiteModelMetadataStore.LoadAll>)
+  - [func \(s \*SQLiteModelMetadataStore\) Upsert\(meta ModelMetadata\) error](<#SQLiteModelMetadataStore.Upsert>)
 - [type SecretScanner](<#SecretScanner>)
 - [type SegmentMessage](<#SegmentMessage>)
 - [type SegmentSnapshot](<#SegmentSnapshot>)
@@ -81319,6 +81478,22 @@ Empty means the endpoint accepts no grammar constraint; nothing is attached.
 	    ToolConstraintLlamaCPP   = "llamacpp"
 	    ToolConstraintVLLM       = "vllm"
 	    ToolConstraintJSONSchema = "json_schema"
+	)
+
+<a name="ContextSourceConfig"></a>Effective model metadata view for the structured config surface \(issue \#599\): the effective context\_limit and where it came from, plus the effective max\_output. Precedence is the frozen rule:
+
+1. explicit models.json5 per\-model value ALWAYS wins \-\> "config"
+2. discovered metadata beats built\-in defaults \-\> "discovered"
+3. static built\-in catalog default is last resort \-\> "catalog"
+4. nothing known \-\> "unknown"
+
+Rule 2 covers both a blank config value and a NON\-BLANK non\-explicit \(bundled\-default\) config value when allow\_context\_override is true — the shipped default since issue \#604 \(2027\-01\-01\). AllowContextOverride false keeps bundled/built\-in defaults over discovered values; explicit user values are never replaced in either mode.
+
+	const (
+	    ContextSourceConfig     = "config"
+	    ContextSourceDiscovered = "discovered"
+	    ContextSourceCatalog    = "catalog"
+	    ContextSourceUnknown    = "unknown"
 	)
 
 <a name="ReasonStickyRequest"></a>
@@ -82081,6 +82256,13 @@ BridgeVerdictGrammar returns the GBNF grammar forcing the bridge entailment\-ver
 
 \`supported\` is forced to the literal true/false tokens \(a JSON bool is not a GBNF builtin\) and \`reason\` accepts any string. Pair with WithRawGrammar \(llama.cpp wire format, local endpoints only; the attach is endpoint\-gated inside the client, so cloud chatters never see the field\). Never returns an empty string.
 
+<a name="BuildModelMeta"></a>
+## func BuildModelMeta
+
+	func BuildModelMeta(cfg *ProvidersConfig, stored map[string]ModelMetadata, allowOverride bool) map[string]EffectiveModelMeta
+
+BuildModelMeta computes the effective metadata for every provider model in cfg, keyed by "provider/modelKey" \(the map key under providers.\<p\>.models\). stored is the persisted discovered\-metadata map \(keyed "provider/model"\); nil is fine. allowOverride mirrors llm.context\_discovery.allow\_context\_override \(shipped default true since issue \#604; explicit config values still win\).
+
 <a name="BuildModelsInUse"></a>
 ## func BuildModelsInUse
 
@@ -82439,12 +82621,26 @@ The system prompt caps principle at 280 chars; GBNF cannot count characters, so 
 
 ListScratchRigRunDirs exposes the scratch\-rig run\-dir discovery for callers outside this package \(the daemon's boot sweep\).
 
+<a name="LoadStoredModelMetadata"></a>
+## func LoadStoredModelMetadata
+
+	func LoadStoredModelMetadata(path string, logger *slog.Logger) map[string]ModelMetadata
+
+LoadStoredModelMetadata opens path read\-only\-ish \(opening an absent store would create it, so an absent file yields an empty map without creating anything\) and returns all rows keyed by "provider/model". Best\-effort: any failure logs and returns an empty map — callers treat persistence as an enhancement, never a boot\-fail.
+
 <a name="LogAliasAudit"></a>
 ## func LogAliasAudit
 
 	func LogAliasAudit(logger *slog.Logger, findings []AliasFinding)
 
 LogAliasAudit reports audit findings: ONE Info line per alias summarizing \(alias, members, reachable\), ONE Warn per unreachable member naming the alias, member, provider, reason, and the concrete fix, and an extra Warn for any alias with zero reachable members \("alias X has no reachable members; turns resolving it will fail"\). The zero\-member sentinel finding is not counted as a member. A nil logger falls back to slog.Default.
+
+<a name="ModelMetadataDBPath"></a>
+## func ModelMetadataDBPath
+
+	func ModelMetadataDBPath() string
+
+ModelMetadataDBPath returns the default store path: $MEEPT\_HOME/model\_metadata.db \(honoring MEEPT\_HOME and \~ expansion\).
 
 <a name="NewMetricsStoreForPacing"></a>
 ## func NewMetricsStoreForPacing
@@ -85143,6 +85339,13 @@ SetEndpoint records the base URL \(and optional API key\) a provider's fetcher s
 
 SetLogger overrides the default logger. Call before Start.
 
+<a name="ContextDiscovery.SetMetadataStore"></a>
+### func \(\*ContextDiscovery\) SetMetadataStore
+
+	func (d *ContextDiscovery) SetMetadataStore(s ModelMetadataStore)
+
+SetMetadataStore attaches the persistence seam \(issue \#599\). Fetched context lengths are additively upserted into it on every Sync. Nil\-safe \(nil receiver, nil store, or a typed\-nil concrete \*SQLiteModelMetadataStore all leave the syncer memory\-only\).
+
 <a name="ContextDiscovery.SetResolver"></a>
 ### func \(\*ContextDiscovery\) SetResolver
 
@@ -85164,20 +85367,27 @@ Start runs the ticker loop at the configured interval. The initial sync happens 
 
 Sync fetches from every registered fetcher and merges the results per the precedence rule. A single provider's failure is logged and skipped \(PricingSyncer error tolerance\), never a hard error.
 
+Disabled config is a hard no\-op: zero network traffic, zero store writes.
+
 <a name="ContextDiscoveryConfig"></a>
 ## type ContextDiscoveryConfig
 
 ContextDiscoveryConfig configures the context\-length discovery syncer.
 
 	type ContextDiscoveryConfig struct {
-	    // Enabled turns discovery on. Default false (zero-value OFF; no
-	    // network traffic when off).
+	    // Enabled turns discovery on. Default false on the zero value (unit
+	    // callers constructing this struct directly stay off); the shipped
+	    // config defaults (internal/config.DefaultConfig) set Enabled true
+	    // since issue #604 (2027-01-01), and an explicit enabled=false still
+	    // wins as the opt-out. When off: no network traffic, no store writes.
 	    Enabled bool
 	    // Interval is the re-sync cadence. Zero means the 6h default.
 	    Interval time.Duration
 	    // AllowContextOverride lets a discovered value replace a NON-ZERO
-	    // catalog/config value. Explicit models.json5 context_limit values
-	    // always win regardless of this flag.
+	    // NON-EXPLICIT (bundled/built-in) config value. Default true in the
+	    // shipped config defaults since issue #604 (2027-01-01); explicit
+	    // models.json5 context_limit values always win regardless of this
+	    // flag.
 	    AllowContextOverride bool
 	}
 
@@ -85736,6 +85946,17 @@ DeltaCallback is invoked for each content chunk during a streaming response.
 DeltaCallbackWithAttempt is the attempt\-aware delta callback used by ProviderManager rotation \(streaming failover, attempt\-tagged deltas\). attempt is a zero\-based index of the provider attempt: 0 = the primary's first try, 1\+ = each rotation to the next provider. When attempt increments, the deltas that follow belong to a FRESH stream from a different provider — consumers that accumulate text must RESET \(replace, not append\) their buffer at that point or the final text duplicates the abandoned attempt's partial content \(option B "accumulate with attempt tagging" — task 01 leaf 01\). deltaType identifies the chunk channel \("text" for output text; the plain DeltaCallback path only carries text today, but reasoning channels may piggyback here later without another signature break\). Returning a non\-nil error aborts the stream, mirroring DeltaCallback.
 
 	type DeltaCallbackWithAttempt func(delta string, deltaType string, attempt int) error
+
+<a name="EffectiveModelMeta"></a>
+## type EffectiveModelMeta
+
+EffectiveModelMeta is one model's effective metadata as surfaced on GET /api/v1/config/models/structured \(\`model\_meta.\<model\>\`\).
+
+	type EffectiveModelMeta struct {
+	    ContextLimit  int    `json:"context_limit"`
+	    ContextSource string `json:"context_source"`
+	    MaxOutput     int    `json:"max_output"`
+	}
 
 <a name="Embedder"></a>
 ## type Embedder
@@ -86720,6 +86941,20 @@ ModelConfig holds configuration for a specific LLM model endpoint.
 	    PresencePenalty      float64
 	    StopSequences        []string
 	    ContextLimit         int
+	    // ContextLimitExplicit / MaxOutputExplicit / PricingExplicit /
+	    // CapabilitiesExplicit record that the corresponding field was set
+	    // EXPLICITLY by the user's models.json5 (not inherited from a bundled
+	    // default) — issue #599. Stamped by the Resolver from
+	    // ProvidersConfig.ExplicitModels. Explicit context_limit ALWAYS wins
+	    // over discovered metadata; non-explicit built-in defaults yield to
+	    // discovered metadata under allow_context_override, which ships true
+	    // since issue #604 (2027-01-01). A nil
+	    // ExplicitModels map (directly constructed config) marks every
+	    // non-zero field explicit.
+	    ContextLimitExplicit bool
+	    MaxOutputExplicit    bool
+	    PricingExplicit      bool
+	    CapabilitiesExplicit bool
 	    Capabilities         map[string]bool
 	    ProviderID           string
 	    // ToolConstraint declares the grammar-constraint wire mode this
@@ -87028,6 +87263,19 @@ ModelDef represents a model definition in the config.
 	    ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 	}
 
+<a name="ModelExplicit"></a>
+## type ModelExplicit
+
+ModelExplicit marks which per\-model fields the user's models.json5 explicitly set \(issue \#599\). Used to distinguish EXPLICIT config from built\-in defaults when applying discovered metadata.
+
+	type ModelExplicit struct {
+	    ContextLimit bool
+	    MaxOutput    bool
+	    InputCost    bool
+	    OutputCost   bool
+	    Capabilities bool
+	}
+
 <a name="ModelLogger"></a>
 ## type ModelLogger
 
@@ -87057,6 +87305,49 @@ Close closes the underlying file if owned. Best\-effort.
 	func (m *ModelLogger) Log(event string, kv ...any)
 
 Log writes an event with arbitrary key/value pairs.
+
+<a name="ModelMetadata"></a>
+## type ModelMetadata
+
+ModelMetadata is one provider/model row of discovered \(or externally supplied\) model metadata persisted in model\_metadata.db \(issue \#599\). It is the "discovered" tier of the effective\-model precedence:
+
+1. explicit models.json5 per\-model values ALWAYS win
+2. discovered metadata fills blank/absent config values
+3. static built\-in catalog defaults are the last resort
+
+The store is additive: an upsert only overwrites fields a later fetch actually supplied \(zero value = "not reported by this fetch"\).
+
+	type ModelMetadata struct {
+	    Provider     string    `json:"provider"`
+	    Model        string    `json:"model"`
+	    ContextLimit int       `json:"context_limit"`
+	    MaxOutput    int       `json:"max_output"`
+	    Capabilities []string  `json:"capabilities,omitempty"`
+	    InputCost    float64   `json:"input_cost,omitempty"`
+	    OutputCost   float64   `json:"output_cost,omitempty"`
+	    Source       string    `json:"source,omitempty"`
+	    FetchedAt    time.Time `json:"fetched_at,omitempty"`
+	    UpdatedAt    time.Time `json:"updated_at,omitempty"`
+	}
+
+<a name="ModelMetadata.Key"></a>
+### func \(ModelMetadata\) Key
+
+	func (m ModelMetadata) Key() string
+
+Key returns the registry key form "provider/model".
+
+<a name="ModelMetadataStore"></a>
+## type ModelMetadataStore
+
+ModelMetadataStore is the persistence seam ContextDiscovery writes through. Both methods are nil\-safe on the concrete store so a nil store degrades to "memory only" without panics.
+
+	type ModelMetadataStore interface {
+	    // LoadAll returns every persisted row keyed by "provider/model".
+	    LoadAll() (map[string]ModelMetadata, error)
+	    // Upsert adds or additively updates one provider/model row.
+	    Upsert(meta ModelMetadata) error
+	}
 
 <a name="ModelRecord"></a>
 ## type ModelRecord
@@ -87958,6 +88249,15 @@ HealthyProviderCount returns the number of healthy providers.
 
 ProviderCount returns the number of configured providers.
 
+<a name="ProviderManager.Reload"></a>
+### func \(\*ProviderManager\) Reload
+
+	func (pm *ProviderManager) Reload(providerConfigs []*ModelConfig) error
+
+Reload rebuilds the provider pool from a freshly loaded set of provider configs while keeping the ProviderManager object identity stable \(issue \#598 models.json5 hot reload\). Every consumer that captured the \*PM at boot keeps working; chatters are rebuilt with the new model/baseURL/api key values and re\-attached to the manager's retained settings \(failure policy, session affinity, AKV, llm\-call observer, llama\-swap feeds, tier policy\). Health status is preserved for provider IDs that survive; quota blocks are credential\-keyed and remain valid. Old chatters are not closed here: an in\-flight request may still be streaming on one.
+
+Never call while holding pm.mu.
+
 <a name="ProviderManager.RemoveProvider"></a>
 ### func \(\*ProviderManager\) RemoveProvider
 
@@ -88252,6 +88552,17 @@ ProvidersConfig represents the full models.json5 configuration.
 	    DisabledProviders []string                   `json:"disabled_providers"`
 	    ModelAliases      map[string]ModelAliasEntry `json:"model_aliases"`
 	    Providers         map[string]ProviderConfig  `json:"providers"`
+	
+	    // ExplicitModels records, per "provider/model" key, which per-model
+	    // fields came from an EXPLICIT user models.json5 value (not inherited
+	    // from the bundled config/models.json5 defaults). Populated by
+	    // LoadProvidersConfigDefault (issue #599). A nil map means "every
+	    // non-zero value is explicit config" — directly constructed
+	    // ProvidersConfig values (tests, callers) keep the pre-#599 reading.
+	    // This distinction is what lets the effective-model precedence obey
+	    // the frozen rule: explicit models.json5 values ALWAYS win, discovered
+	    // metadata fills blank values, static/bundled defaults are last resort.
+	    ExplicitModels map[string]ModelExplicit `json:"-"`
 	}
 
 <a name="LoadProvidersConfig"></a>
@@ -88725,6 +89036,23 @@ AliasesByPriceGroup returns the names of aliases whose PriceGroup == g, sorted f
 
 AllModels returns all available model configurations.
 
+<a name="Resolver.ApplyModelMetadata"></a>
+### func \(\*Resolver\) ApplyModelMetadata
+
+	func (r *Resolver) ApplyModelMetadata(metas map[string]ModelMetadata, override bool, logger *slog.Logger)
+
+ApplyModelMetadata merges discovered\-model metadata \(issue \#599\) into the resolver's model pointer sets under r.mu. Context follows the frozen precedence documented on SetContextLimits. The other fields are backfilled only when the config value is blank and never when explicitly set:
+
+	max_output:    blank/absent (0) -> metadata MaxOutput; non-explicit
+	               non-zero yields under override.
+	pricing:       both costs zero -> metadata costs; non-explicit non-zero
+	               yields under override.
+	capabilities:  empty map -> metadata capabilities; non-explicit non-empty
+	               yields under override.
+	
+
+A metadata row with a zero field never overwrites anything.
+
 <a name="Resolver.BlockQuotaCredential"></a>
 ### func \(\*Resolver\) BlockQuotaCredential
 
@@ -88923,6 +89251,15 @@ The consecutive\-failure streak, alias cooldown, and armed alias\-level timeout 
 
 The expired quota/endpoint block sweeps are run unconditionally regardless of identity: they only ever delete EXPIRED entries, so they never release an active block early — they exist to bound map growth and must not depend on which model happened to succeed.
 
+<a name="Resolver.Reload"></a>
+### func \(\*Resolver\) Reload
+
+	func (r *Resolver) Reload(cfg *ProvidersConfig) error
+
+Reload rebuilds the resolver's model tables \(allModels, aliases, default/ small/decision slots\) from a freshly loaded ProvidersConfig while keeping the resolver OBJECT identity stable — every consumer that captured the \*Resolver at boot \(auxiliary clients, decision client, context discovery, providers manager sticky hooks\) observes the new model/alias set with no restart \(issue \#598 models.json5 hot reload\).
+
+Preserved across reload: health/block state for alias names that still exist \(removed aliases drop their health\), endpoint cooldowns \(keyed by host\+credential, still meaningful\), session\-endpoint preferences, routing logger, pricing syncer, quota config, unrated policy, posture scanner, and the selection filter chain. Never call while holding r.mu.
+
 <a name="Resolver.RememberSessionEndpoint"></a>
 ### func \(\*Resolver\) RememberSessionEndpoint
 
@@ -89051,11 +89388,13 @@ SessionEndpoints returns a mutex\-safe SNAPSHOT of the session → endpoint map 
 
 	func (r *Resolver) SetContextLimits(discovered map[string]int, override bool, logger *slog.Logger)
 
-SetContextLimits applies discovered context lengths to the resolver's model pointer sets under r.mu \(audit R3 — there is no separate mutable registry: r.allModels, alias members, defaultModel and smallModel are the pointers per\-call modelConfigFrom copies and ResolveForAlias hand out, so mutating them is what makes the runtime ContextLimit consumer — context\_firewall.go's budget math on ModelConfig.ContextLimit — observe fresh values\). Precedence per master Contract 3:
+SetContextLimits applies discovered context lengths to the resolver's model pointer sets under r.mu \(audit R3 — there is no separate mutable registry: r.allModels, alias members, defaultModel and smallModel are the pointers per\-call modelConfigFrom copies and ResolveForAlias hand out, so mutating them is what makes the runtime ContextLimit consumer — context\_firewall.go's budget math on ModelConfig.ContextLimit — observe fresh values\).
 
-1. an explicit models.json5 context\_limit wins ALWAYS — on ModelConfig a non\-zero ContextLimit can only come from json5 \(modelConfigFrom never consults the static catalog\), so \`\!= 0\` marks explicit;
-2. a 0/absent value accepts the discovered value; when the model's own value is 0 but the display catalog carries one \(catalog\-only cell\), the catalog value is treated as current;
-3. \`override\` \(allow\_context\_override\) additionally lets a discovered value replace that non\-zero value.
+Precedence \(issue \#599 frozen rule; allow\_context\_override default\-on since issue \#604\):
+
+1. an EXPLICIT models.json5 context\_limit ALWAYS wins — never replaced, in either override mode. On ModelConfig, ContextLimitExplicit is stamped from ProvidersConfig.ExplicitModels \(the user overlay\);
+2. a discovered value fills a blank \(0\) config value, and beats any static built\-in catalog default \(catalog is last resort\);
+3. a NON\-BLANK non\-explicit value \(a bundled config/models.json5 default\) yields to discovered metadata when override is true — the shipped config defaults set allow\_context\_override=true \(issue \#604\), so discovered beats built\-in defaults out of the box; explicit false pins bundled defaults while still letting discovery fill blanks.
 
 <a name="Resolver.SetPostureScanner"></a>
 ### func \(\*Resolver\) SetPostureScanner
@@ -89916,6 +90255,43 @@ IsValid checks if the runtime type string is valid.
 	func (rt RuntimeType) String() string
 
 String returns a human\-readable representation of the runtime type.
+
+<a name="SQLiteModelMetadataStore"></a>
+## type SQLiteModelMetadataStore
+
+SQLiteModelMetadataStore persists ModelMetadata rows in a SQLite database \(default $MEEPT\_HOME/model\_metadata.db\). Survives restarts; the daemon loads it read\-only at boot so blank config values are backfilled before the first discovery sync \(even when network discovery is disabled\).
+
+	type SQLiteModelMetadataStore struct {
+	    // contains filtered or unexported fields
+	}
+
+<a name="OpenModelMetadataStore"></a>
+### func OpenModelMetadataStore
+
+	func OpenModelMetadataStore(path string, logger *slog.Logger) (*SQLiteModelMetadataStore, error)
+
+OpenModelMetadataStore opens \(creating if needed\) the metadata store at path. The parent directory is created \(0700\). Mirrors RoutingLogger's SQLite conventions: WAL journal, busy timeout, MaxOpenConns\(1\).
+
+<a name="SQLiteModelMetadataStore.Close"></a>
+### func \(\*SQLiteModelMetadataStore\) Close
+
+	func (s *SQLiteModelMetadataStore) Close() error
+
+Close closes the underlying database handle. Nil\-safe.
+
+<a name="SQLiteModelMetadataStore.LoadAll"></a>
+### func \(\*SQLiteModelMetadataStore\) LoadAll
+
+	func (s *SQLiteModelMetadataStore) LoadAll() (map[string]ModelMetadata, error)
+
+LoadAll returns every persisted row keyed by "provider/model". Nil\-safe: a nil store returns an empty map.
+
+<a name="SQLiteModelMetadataStore.Upsert"></a>
+### func \(\*SQLiteModelMetadataStore\) Upsert
+
+	func (s *SQLiteModelMetadataStore) Upsert(meta ModelMetadata) error
+
+Upsert adds or ADDITIVELY updates one provider/model row: a field the new record leaves at its zero value keeps the previously stored value \(a context\-only discovery sync never erases max\_output/pricing/capabilities from another source\). Nil\-safe.
 
 <a name="SecretScanner"></a>
 ## type SecretScanner

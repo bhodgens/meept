@@ -23,6 +23,8 @@ import 'package:meept_ui/features/settings/settings_model.dart';
 import 'package:meept_ui/features/settings/settings_row.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 const String _rawMarker = 'raw-config-marker';
@@ -30,7 +32,23 @@ const String _rawMarker = 'raw-config-marker';
 /// Stub client for the daemon sections: answers the orchestrator block, the
 /// four raw config files (all carrying [_rawMarker]) and the client config.
 class _StubDaemonClient extends HermeticSdkClient {
-  _StubDaemonClient() : super(host: 'localhost', port: 8081);
+  _StubDaemonClient() : super(host: 'localhost', port: 8081) {
+    mcpServers.add(<String, dynamic>{
+      'config': <String, dynamic>{
+        'name': 'alpha',
+        'enabled': true,
+        'type': 'stdio',
+        'command': <String>['npx', '-y', 'alpha-mcp'],
+        'description': 'alpha tools',
+      },
+      'stats': <String, dynamic>{
+        'state': 'active',
+        'requests': 4,
+        'errors': 0,
+        'last_error': '',
+      },
+    });
+  }
 
   Map<String, dynamic> orchestrator = <String, dynamic>{
     'max_plan_steps': 20,
@@ -127,6 +145,24 @@ Finder _sectionEntry(String label) {
 
 Future<void> _selectSection(WidgetTester tester, String label) async {
   await tester.tap(_sectionEntry(label));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _enterVisible(
+  WidgetTester tester,
+  Finder finder,
+  String text,
+) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.enterText(finder, text);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
   await tester.pumpAndSettle();
 }
 
@@ -270,5 +306,321 @@ void main() {
       isTrue,
       reason: 'disabled multi-user status must read "off"',
     );
+  });
+
+  testWidgets('orchestrator section renders the remaining fields with daemon '
+      'defaults and round-trips nested blocks and durations', (tester) async {
+    final client = _StubDaemonClient();
+    // The stub returns only the original ten top-level fields; every other
+    // field hydrates its daemon default.
+    await _pumpHub(tester, client, daemonSettingsSections());
+    await _selectSection(tester, 'orchestrator');
+
+    for (final topic in <String>[
+      'replan and approval',
+      'classifier',
+      'prefilter',
+      'session drift',
+      'burst detection',
+      'turn watchdog',
+      'sync chat',
+    ]) {
+      expect(
+        find.text(topic),
+        findsOneWidget,
+        reason: 'orchestrator topic "$topic" must render',
+      );
+    }
+
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('orch-field-orch-max_replan_extensions')),
+          )
+          .controller!
+          .text,
+      '2',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('orch-field-orch-step_retry_interval')),
+          )
+          .controller!
+          .text,
+      '15',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(
+              const ValueKey('orch-field-orch-task_approval_step_threshold'),
+            ),
+          )
+          .controller!
+          .text,
+      '5',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('orch-field-orch-prefilter-threshold')),
+          )
+          .controller!
+          .text,
+      '0.7',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(
+              const ValueKey('orch-field-orch-prefilter-centroid_floor'),
+            ),
+          )
+          .controller!
+          .text,
+      '0.6',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(
+              const ValueKey('orch-field-orch-prefilter-centroid_margin'),
+            ),
+          )
+          .controller!
+          .text,
+      '0.03',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(
+              const ValueKey('orch-field-orch-prefilter-timeout_seconds'),
+            ),
+          )
+          .controller!
+          .text,
+      '2',
+    );
+    expect(
+      tester
+          .widget<MeeptSelect<String>>(
+            find.byKey(const ValueKey('orch-field-orch-prefilter-head')),
+          )
+          .value,
+      'knn',
+    );
+    expect(
+      tester
+          .widget<Switch>(
+            find.byKey(
+              const ValueKey('orch-field-orch-classifier_boot_fail_fast'),
+            ),
+          )
+          .value,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<Switch>(
+            find.byKey(const ValueKey('orch-field-orch-trivial_fast_lane')),
+          )
+          .value,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<Switch>(
+            find.byKey(const ValueKey('orch-field-orch-watchdog-enabled')),
+          )
+          .value,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(
+              const ValueKey('orch-field-orch-watchdog-interval_seconds'),
+            ),
+          )
+          .controller!
+          .text,
+      '30',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(
+              const ValueKey('orch-field-orch-watchdog-stale_after_seconds'),
+            ),
+          )
+          .controller!
+          .text,
+      '600',
+    );
+    // Durations are edited as seconds; the daemon default of 30 minutes
+    // renders as 1800 seconds.
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('orch-field-orch-sync_wait_stall')),
+          )
+          .controller!
+          .text,
+      '0',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('orch-field-orch-sync_wait_max')),
+          )
+          .controller!
+          .text,
+      '1800',
+    );
+    // Everything renders clean with no save bar until edited.
+    expect(find.byKey(const ValueKey('orch-save')), findsNothing);
+
+    // Edit one scalar, one nested text field, one nested toggle and one
+    // duration (seconds -> integer nanoseconds on save).
+    await _enterVisible(
+      tester,
+      find.byKey(const ValueKey('orch-field-orch-max_replan_extensions')),
+      '4',
+    );
+    await _enterVisible(
+      tester,
+      find.byKey(const ValueKey('orch-field-orch-prefilter-base_url')),
+      'http://127.0.0.1:8090/v1',
+    );
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('orch-field-orch-session_state_upgrade')),
+    );
+    await _enterVisible(
+      tester,
+      find.byKey(const ValueKey('orch-field-orch-sync_wait_max')),
+      '45',
+    );
+    await _tapVisible(tester, find.byKey(const ValueKey('orch-save')));
+
+    final saved = client.lastSavedOrchestrator;
+    expect(saved, isNotNull);
+    expect(saved!['max_replan_extensions'], 4);
+    expect(saved['step_retry_interval'], 15);
+    expect(saved['task_approval_step_threshold'], 5);
+    expect(saved['classifier_fail_fast'], false);
+    expect(saved['classifier_boot_fail_fast'], true);
+    expect(saved['trivial_fast_lane'], true);
+    expect(saved['sync_chat_enabled'], false);
+    expect(saved['sync_wait_stall'], 0);
+    expect(saved['sync_wait_max'], 45 * 1000000000);
+    // Original ten fields are preserved and still typed.
+    expect(saved['max_plan_steps'], 20);
+    expect(saved['ambiguity_threshold'], 0.35);
+
+    expect(saved['classifier'], <String, dynamic>{
+      'session_state_upgrade': true,
+    });
+    final prefilter = Map<String, dynamic>.from(
+      saved['classifier_prefilter'] as Map,
+    );
+    expect(prefilter['enabled'], false);
+    expect(prefilter['base_url'], 'http://127.0.0.1:8090/v1');
+    expect(prefilter['model'], '');
+    expect(prefilter['dimension'], 0);
+    expect(prefilter['threshold'], 0.7);
+    expect(prefilter['head'], 'knn');
+    expect(prefilter['centroid_floor'], 0.6);
+    expect(prefilter['centroid_margin'], 0.03);
+    expect(prefilter['assert_only'], false);
+    expect(prefilter['centroids_path'], '');
+    expect(prefilter['timeout_seconds'], 2);
+    expect(prefilter['veto_path'], '');
+    expect(
+      Map<String, dynamic>.from(saved['session_drift'] as Map),
+      <String, dynamic>{
+        'enabled': false,
+        'window_size': 0,
+        'threshold': 0.0,
+        'log_only': true,
+      },
+    );
+    expect(
+      Map<String, dynamic>.from(saved['burst_detection'] as Map),
+      <String, dynamic>{
+        'enabled': false,
+        'window_size': 0,
+        'threshold': 0.0,
+        'log_only': true,
+      },
+    );
+    expect(
+      Map<String, dynamic>.from(saved['turn_watchdog'] as Map),
+      <String, dynamic>{
+        'enabled': true,
+        'interval_seconds': 30,
+        'stale_after_seconds': 600,
+      },
+    );
+  });
+
+  testWidgets('models section sits between session aging and mcp and renders '
+      'model slots', (tester) async {
+    final sections = daemonSettingsSections();
+    final ids = sections.map((section) => section.id).toList();
+    expect(ids.indexOf('models'), greaterThan(ids.indexOf('session-aging')));
+    expect(ids.indexOf('models'), ids.indexOf('mcp') - 1);
+    final models = sections.firstWhere((section) => section.id == 'models');
+    expect(models.label, 'models');
+    expect(models.icon, Icons.memory_outlined);
+    expect(models.bodyBuilder, isNotNull);
+    expect(models.help, contains('models.json5'));
+
+    final client = _StubDaemonClient();
+    await _pumpHub(tester, client, sections);
+    await _selectSection(tester, 'models');
+
+    expect(find.byKey(const ValueKey('models-section')), findsOneWidget);
+    expect(find.byKey(const ValueKey('models-save-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('models-slot-model')), findsOneWidget);
+  });
+
+  testWidgets('mcp servers section sits before config files and renders '
+      'server rows', (tester) async {
+    final sections = daemonSettingsSections();
+    final ids = sections.map((section) => section.id).toList();
+    expect(ids.indexOf('mcp'), greaterThan(ids.indexOf('session-aging')));
+    expect(ids.indexOf('mcp'), ids.indexOf('files') - 1);
+    final mcp = sections.firstWhere((section) => section.id == 'mcp');
+    expect(mcp.label, 'mcp servers');
+    expect(mcp.icon, Icons.hub_outlined);
+    expect(mcp.bodyBuilder, isNotNull);
+    expect(mcp.help, contains('mcp'));
+
+    final client = _StubDaemonClient();
+    await _pumpHub(tester, client, sections);
+    await _selectSection(tester, 'mcp servers');
+
+    expect(find.byKey(const ValueKey('mcp-servers-section')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mcp-add-server')), findsOneWidget);
+    final row = find.byKey(const ValueKey('mcp-server-row-alpha'));
+    expect(row, findsOneWidget);
+    expect(
+      find.descendant(of: row, matching: find.text('active')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.text('alpha tools')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.text('4 requests, 0 errors')),
+      findsOneWidget,
+    );
+    // Dispose the section so its 5 second poll timer is cancelled.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 }

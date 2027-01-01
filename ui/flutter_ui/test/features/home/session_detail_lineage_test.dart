@@ -12,6 +12,7 @@ import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/session_notifier.dart' show SessionNotifier;
+
 import '../../mocks/mock_websocket_service.dart';
 import '../../support/hermetic_sdk_client.dart';
 

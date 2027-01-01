@@ -125,25 +125,22 @@ void main() {
       }
     });
 
-    test(
-      'AppPalette.forName resolves sociopath with a backgroundTint field',
-      () {
-        // forName silently falls back to cyberpunk for unknown names, so pin
-        // the resolution first (RED today), then the new field. `backgroundTint`
-        // is read via `dynamic` so the missing getter fails at RUNTIME (this
-        // test) instead of breaking analyze before 04 adds the field.
-        final palette = AppPalette.forName('sociopath');
-        expect(
-          palette.name,
-          'sociopath',
-          reason: 'forName fell back to cyberpunk: sociopath not in registry',
-        );
-        final dynamic p = palette;
-        final dynamic tint = p.backgroundTint;
-        expect(tint, isNotNull);
-        expect(tint, isA<Color>());
-      },
-    );
+    test('AppPalette.forName resolves sociopath with a backgroundTint field', () {
+      // forName silently falls back to cyberpunk for unknown names, so pin
+      // the resolution first (RED today), then the new field. `backgroundTint`
+      // is read via `dynamic` so the missing getter fails at RUNTIME (this
+      // test) instead of breaking analyze before 04 adds the field.
+      final palette = AppPalette.forName('sociopath');
+      expect(
+        palette.name,
+        'sociopath',
+        reason: 'forName fell back to cyberpunk: sociopath not in registry',
+      );
+      final dynamic p = palette;
+      final dynamic tint = p.backgroundTint;
+      expect(tint, isNotNull);
+      expect(tint, isA<Color>());
+    });
 
     test(
       'AppPalette.palettes registry is mirror-sized and name-consistent',
@@ -321,44 +318,40 @@ void main() {
     // Scope guard from the leaf: the dropdown is not extractable to a pure
     // function today, so assert via source-text grep (same relative-path
     // discovery as tokens_data_parity_test.dart).
-    test(
-      'settings_client_sections.dart no longer hard-codes the three variant items',
-      () {
-        const candidates = [
-          '../../lib/features/settings/settings_client_sections.dart',
-          '../lib/features/settings/settings_client_sections.dart',
-          'lib/features/settings/settings_client_sections.dart',
-        ];
-        String? src;
-        for (final path in candidates) {
-          final f = File(path);
-          if (f.existsSync()) {
-            src = f.readAsStringSync();
-            break;
-          }
+    test('settings_client_sections.dart no longer hard-codes the three variant items', () {
+      const candidates = [
+        '../../lib/features/settings/settings_client_sections.dart',
+        '../lib/features/settings/settings_client_sections.dart',
+        'lib/features/settings/settings_client_sections.dart',
+      ];
+      String? src;
+      for (final path in candidates) {
+        final f = File(path);
+        if (f.existsSync()) {
+          src = f.readAsStringSync();
+          break;
         }
-        expect(
-          src,
-          isNotNull,
-          reason:
-              'settings_client_sections.dart not found relative to test cwd',
-        );
-        expect(
-          src!.contains("value: 'midnight'"),
-          isFalse,
-          reason: 'dropdown items must come from the registry, not literals',
-        );
-        expect(
-          src.contains("value: 'solarized'"),
-          isFalse,
-          reason: 'dropdown items must come from the registry, not literals',
-        );
-        expect(
-          src.contains('paletteVariantNames'),
-          isTrue,
-          reason: 'dropdown must build items from C4 paletteVariantNames',
-        );
-      },
-    );
+      }
+      expect(
+        src,
+        isNotNull,
+        reason: 'settings_client_sections.dart not found relative to test cwd',
+      );
+      expect(
+        src!.contains("value: 'midnight'"),
+        isFalse,
+        reason: 'dropdown items must come from the registry, not literals',
+      );
+      expect(
+        src.contains("value: 'solarized'"),
+        isFalse,
+        reason: 'dropdown items must come from the registry, not literals',
+      );
+      expect(
+        src.contains('paletteVariantNames'),
+        isTrue,
+        reason: 'dropdown must build items from C4 paletteVariantNames',
+      );
+    });
   });
 }

@@ -18,7 +18,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../support/material_finders.dart';
+
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/features/home/gui_shell.dart';
@@ -29,6 +31,7 @@ import 'package:meept_ui/features/home/widgets/gui_topbar.dart'
 import 'package:meept_ui/providers/providers.dart'
     show sdkClientProvider, websocketProvider;
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../support/hermetic_sdk_client.dart';
 
 class _OfflineSdkClient extends HermeticSdkClient {

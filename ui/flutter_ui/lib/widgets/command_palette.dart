@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+
 import '../core/gui_section.dart';
 import '../features/settings/users_panel.dart';
 import '../theme/colors.dart';
@@ -92,6 +93,16 @@ class CommandPalette extends StatefulWidget {
         label: kSectionLabels[section]!,
         description: _sectionDescriptions[section]!,
       ),
+    // Collections lane (2026-12-31 owner directive: sessions = s, collections
+    // = c on both surfaces). Palette-only row, no route: the shell's
+    // _handlePalettePick('collections') opens the sessions home with the
+    // session column switched to its collections lane. 'c' is free because the
+    // chat section moved to 's' — one letter, one action.
+    const CommandPaletteItem(
+      keybinding: 'c',
+      label: 'collections',
+      description: 'session collections lane',
+    ),
     // Activity view (gui_inventory.json: "activity view" entry).
     // Routed at core/router.dart (/activity), same shape as intake
     // (issue #114).

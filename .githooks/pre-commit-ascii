@@ -62,6 +62,14 @@ ALLOWLIST=(
   "e2e/suites/output-filters/output_filters_language_test.go"
   "internal/llm/context_firewall_test.go"
   "internal/tools/builtin/transcript_fetch_test.go"
+  # Vendored upstream bubbles module copy (pinned via go.mod replace): its
+  # README and unicode fixtures are byte-identical upstream content, not our
+  # text; rewriting them would break parity with the upstream patch.
+  "third_party/bubbles-v2/README.md"
+  "third_party/bubbles-v2/list/list_test.go"
+  "third_party/bubbles-v2/textarea/textarea_test.go"
+  "third_party/bubbles-v2/textinput/textinput_test.go"
+  "third_party/bubbles-v2/viewport/viewport_test.go"
 )
 
 is_allowlisted() {

@@ -12,7 +12,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../support/material_finders.dart';
+
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/core/router.dart' show buildRouter;
@@ -386,16 +388,33 @@ void main() {
       });
       expect(find.byKey(kContextDrawerKey), findsOneWidget);
 
-      // Connection chip opens the details dialog.
+      // Connection chip opens the connection status window.
       await runReal(tester, () async {
         await tester.tap(findByTooltip('connection details'));
         await tester.pump();
       });
-      expect(find.text('connection details'), findsOneWidget);
+      // 2026-12-31 contract delta: the chip now opens the state-aware
+      // connection status window (title `connection` + one of the
+      // disconnected / connecting / connected views) instead of the old
+      // read-only `connection details` dialog.
+      expect(
+        find.byKey(const ValueKey('connection-status-dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('connection'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('connection-close-button')),
+        findsOneWidget,
+      );
       await runReal(tester, () async {
-        await tester.tap(find.text('close'));
+        await tester.tap(find.byKey(const ValueKey('connection-close-button')));
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
       });
+      expect(
+        find.byKey(const ValueKey('connection-status-dialog')),
+        findsNothing,
+      );
     });
 
     testWidgets('footer shows per-section hint, verbosity chip, changes chip '
@@ -1152,18 +1171,18 @@ void main() {
       expect(find.byKey(kContextDrawerKey).evaluate().isNotEmpty, drawerBefore);
     });
 
-    testWidgets('bare section keys c l t e o q a work; s stays unbound', (
+    testWidgets('bare section keys s l t e o q a work; c opens collections', (
       tester,
     ) async {
       final router = await pumpReal(tester, '/');
       final cases = <LogicalKeyboardKey, String>{
+        LogicalKeyboardKey.keyS: '/',
         LogicalKeyboardKey.keyL: '/plans',
         LogicalKeyboardKey.keyT: '/tasks',
         LogicalKeyboardKey.keyE: '/agents',
         LogicalKeyboardKey.keyO: '/overwatch',
         LogicalKeyboardKey.keyQ: '/queue',
         LogicalKeyboardKey.keyA: '/automations',
-        LogicalKeyboardKey.keyC: '/',
       };
       for (final entry in cases.entries) {
         await runReal(tester, () async {
@@ -1171,10 +1190,9 @@ void main() {
         });
         expect(router.state.uri.path, entry.value);
       }
-      router.go('/');
-      await tester.pump();
+      // c (palette-only collections lane) lands back on the sessions home.
       await runReal(tester, () async {
-        await pressKey(tester, LogicalKeyboardKey.keyS);
+        await pressKey(tester, LogicalKeyboardKey.keyC);
       });
       expect(router.state.uri.path, '/');
     });
@@ -1270,10 +1288,10 @@ void main() {
       expect(find.text('ctrl+1..7'), findsOneWidget);
       expect(find.text('ctrl+\\'), findsOneWidget);
       expect(find.text('ctrl+s'), findsOneWidget);
-      // UX-10 (2026-12-28): the section row lists only live section keys;
-      // the retired 's' key is gone.
-      expect(find.text('c l t e o q'), findsOneWidget);
-      expect(find.text('c s l t e o q'), findsNothing);
+      // 2026-12-31 owner directive: sessions = 's' again (chat section) and
+      // 'c' is the palette-only collections lane row.
+      expect(find.text('s l t e o q'), findsOneWidget);
+      expect(find.text('c'), findsWidgets);
       expect(find.text('?'), findsWidgets);
       expect(find.textContaining('cmd+x'), findsNothing);
       await tester.tap(find.text('close'));
@@ -1746,18 +1764,21 @@ void main() {
     }
 
     // The section row lists exactly the rail section keys minus the
-    // GUI-only automations 'a' (which has its own row), and never 's'.
+    // GUI-only automations 'a' (which has its own row): s l t e o q.
     final sectionRow = kHelpRows.firstWhere(
       (row) => row.description == 'switch section' && row.keys.contains('l'),
     );
     final sectionKeys = sectionRow.keys.split(' ').toSet();
     final expectedSectionKeys = kSectionKeys.values.toSet()..remove('a');
     expect(sectionKeys, equals(expectedSectionKeys));
-    expect(sectionKeys, isNot(contains('s')));
-    expect(advertisedSingleKeys, isNot(contains('s')));
-    // The retired letter is not bound anywhere: no palette row, no section.
-    expect(CommandPalette.keyIndex.containsKey('s'), isFalse);
-    expect(kSectionKeys.values, isNot(contains('s')));
+    expect(sectionKeys, contains('s'));
+    // 2026-12-31 owner directive: sessions = s (chat section + palette row),
+    // collections = c (palette-only row), each letter bound exactly once.
+    expect(advertisedSingleKeys, contains('s'));
+    expect(advertisedSingleKeys, contains('c'));
+    expect(kSectionKeys[GuiSection.chat], 's');
+    expect(CommandPalette.keyIndex['s']!.label, 'sessions');
+    expect(CommandPalette.keyIndex['c']!.label, 'collections');
   });
 
   // -------------------------------------------------------------------------

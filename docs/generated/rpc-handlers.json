@@ -219,7 +219,7 @@
     "topic": "chat.submit",
     "handler": "chatSubmitHandler.Submit",
     "file": "internal/daemon/daemon.go",
-    "line": 404
+    "line": 409
   },
   {
     "topic": "chat.submit",
@@ -630,16 +630,34 @@
     "line": 89
   },
   {
+    "topic": "mcp.create",
+    "handler": "h.handleCreate",
+    "file": "internal/rpc/mcp.go",
+    "line": 77
+  },
+  {
+    "topic": "mcp.delete",
+    "handler": "h.handleDelete",
+    "file": "internal/rpc/mcp.go",
+    "line": 79
+  },
+  {
     "topic": "mcp.list",
     "handler": "h.handleList",
     "file": "internal/rpc/mcp.go",
-    "line": 56
+    "line": 75
   },
   {
     "topic": "mcp.set_enabled",
     "handler": "h.handleSetEnabled",
     "file": "internal/rpc/mcp.go",
-    "line": 57
+    "line": 76
+  },
+  {
+    "topic": "mcp.update",
+    "handler": "h.handleUpdate",
+    "file": "internal/rpc/mcp.go",
+    "line": 78
   },
   {
     "topic": "memory.bridges",
@@ -1113,61 +1131,61 @@
     "topic": "reasoning.get",
     "handler": "h.handleGet",
     "file": "internal/rpc/reasoning.go",
-    "line": 96
+    "line": 125
   },
   {
     "topic": "reasoning.get_budgets",
     "handler": "h.handleGetBudgets",
     "file": "internal/rpc/reasoning.go",
-    "line": 98
+    "line": 127
   },
   {
     "topic": "reasoning.get_model_default",
     "handler": "h.handleGetModelDefault",
     "file": "internal/rpc/reasoning.go",
-    "line": 100
+    "line": 129
   },
   {
     "topic": "reasoning.list_agents",
     "handler": "h.handleListAgents",
     "file": "internal/rpc/reasoning.go",
-    "line": 104
+    "line": 133
   },
   {
     "topic": "reasoning.list_tiers",
     "handler": "h.handleListTiers",
     "file": "internal/rpc/reasoning.go",
-    "line": 95
+    "line": 124
   },
   {
     "topic": "reasoning.session_clear",
     "handler": "h.handleSessionClear",
     "file": "internal/rpc/reasoning.go",
-    "line": 103
+    "line": 132
   },
   {
     "topic": "reasoning.session_set",
     "handler": "h.handleSessionSet",
     "file": "internal/rpc/reasoning.go",
-    "line": 102
+    "line": 131
   },
   {
     "topic": "reasoning.set",
     "handler": "h.handleSet",
     "file": "internal/rpc/reasoning.go",
-    "line": 97
+    "line": 126
   },
   {
     "topic": "reasoning.set_budgets",
     "handler": "h.handleSetBudgets",
     "file": "internal/rpc/reasoning.go",
-    "line": 99
+    "line": 128
   },
   {
     "topic": "reasoning.set_model_default",
     "handler": "h.handleSetModelDefault",
     "file": "internal/rpc/reasoning.go",
-    "line": 101
+    "line": 130
   },
   {
     "topic": "routing.by_model",

@@ -46,8 +46,24 @@ echo -e "${BLUE}  Checking error handling patterns (added lines only)${NC}"
 echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo ""
 
-# Get staged Go files (excluding test files)
+# Get staged Go files (excluding test files). Nested Go modules (a pinned
+# vendored copy with its own go.mod, e.g. third_party/bubbles-v2) keep the
+# upstream lint posture and are not part of this module's added-code review.
 STAGED_GO_FILES=$(git diff --cached --name-only --diff-filter=d 2>/dev/null | grep '\.go$' | grep -v '_test\.go$' || true)
+FILTERED_GO_FILES=""
+while IFS= read -r f; do
+  [ -z "$f" ] && continue
+  dir=$(dirname "$f")
+  nested=0
+  while [ "$dir" != "." ] && [ -n "$dir" ]; do
+    if [ -f "$dir/go.mod" ]; then nested=1; break; fi
+    dir=$(dirname "$dir")
+  done
+  if [ "$nested" != "1" ]; then
+    FILTERED_GO_FILES="${FILTERED_GO_FILES}${f}"$'\n'
+  fi
+done <<< "$STAGED_GO_FILES"
+STAGED_GO_FILES="$(printf '%s' "$FILTERED_GO_FILES" | sed '/^$/d')"
 
 if [ -z "$STAGED_GO_FILES" ]; then
   echo -e "${GREEN}✅ No Go source files staged${NC}"

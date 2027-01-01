@@ -605,3 +605,30 @@ func kanbanDirectionName(delta int) string {
 	}
 	return "right"
 }
+
+// KanbanPanelSummary is a read-only snapshot of the kanban board for the
+// context panel: board/column/card counts plus the selected board and card.
+type KanbanPanelSummary struct {
+	Boards     int
+	Columns    int
+	Cards      int
+	BoardName  string
+	SelectedID string
+}
+
+// PanelSummary returns the board view's cached counts and selection (no RPC).
+func (p *KanbanPanel) PanelSummary() KanbanPanelSummary {
+	if p == nil {
+		return KanbanPanelSummary{}
+	}
+	s := KanbanPanelSummary{
+		Boards:     len(p.boards),
+		Columns:    len(p.columns),
+		Cards:      len(p.cards),
+		SelectedID: p.selectedID,
+	}
+	if p.boardIdx >= 0 && p.boardIdx < len(p.boards) {
+		s.BoardName = p.boards[p.boardIdx].Name
+	}
+	return s
+}

@@ -201,11 +201,10 @@ void main() {
   testWidgets(
     'tapping session-row-selected twice cycles surfaceAlt then primary',
     (tester) async {
-      expect(
-        kPreviewElementRoles['session-row-selected'],
-        ['surfaceAlt', 'primary'],
-        reason: 'session-row-selected must map [surfaceAlt, primary]',
-      );
+      expect(kPreviewElementRoles['session-row-selected'], [
+        'surfaceAlt',
+        'primary',
+      ], reason: 'session-row-selected must map [surfaceAlt, primary]');
       await _openPaletteEditor(tester);
 
       final target = find.byKey(

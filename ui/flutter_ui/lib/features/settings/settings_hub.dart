@@ -5,6 +5,7 @@ import '../../providers/client_config_provider.dart';
 import '../../providers/tool_exit_guard.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/command_menu.dart';
 import '../../widgets/loading.dart';
 import 'discard_edits_dialog.dart';
 import 'settings_model.dart';
@@ -1068,48 +1069,22 @@ class _SettingsHubState extends ConsumerState<SettingsHub> {
           ...row.options,
         ];
         final value = options.contains(current) ? current : null;
-        final optionStyle = CyberpunkTypography.bodySmall.copyWith(
-          color: palette.textPrimary,
-          fontSize: 11,
-        );
         return LayoutBuilder(
           builder: (context, constraints) {
-            // Expanded only when the bounded trailing slot is narrower than
-            // the dropdown's natural width; wide rows keep intrinsic sizing.
+            // 2026-12-31 (V2 command menu): the choice row is the same pill +
+            // command menu every other picker uses. Expanded only when the
+            // bounded trailing slot is narrower than the pill's natural width;
+            // wide rows keep intrinsic sizing.
             final expanded = constraints.maxWidth < 320;
-            return DropdownButton<String>(
+            return MeeptSelect<String>(
               value: value,
               isExpanded: expanded,
-              dropdownColor: palette.surfaceAlt,
-              // Selected item renders as RichText so the closed dropdown does not
-              // put every option label (or the current one) into the Text finder
-              // tree; the open menu items stay plain Text.
-              selectedItemBuilder: (context) => [
+              enabled: editable,
+              options: [
                 for (final option in options)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: RichText(
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
-                      text: TextSpan(text: option, style: optionStyle),
-                    ),
-                  ),
+                  MeeptMenuOption<String>(value: option, label: option),
               ],
-              style: CyberpunkTypography.bodySmall.copyWith(
-                color: palette.textPrimary,
-                fontSize: 11,
-              ),
-              underline: Container(height: 1, color: palette.border),
-              iconEnabledColor: palette.textMuted,
-              items: [
-                for (final option in options)
-                  DropdownMenuItem<String>(value: option, child: Text(option)),
-              ],
-              onChanged: editable
-                  ? (selected) {
-                      if (selected != null) _setValue(row, selected);
-                    }
-                  : null,
+              onSelected: (selected) => _setValue(row, selected),
             );
           },
         );

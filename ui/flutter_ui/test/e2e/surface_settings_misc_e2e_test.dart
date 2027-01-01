@@ -52,6 +52,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../support/material_finders.dart';
 
 import 'package:meept_ui/features/calendar/calendar_panel.dart';
@@ -72,6 +73,7 @@ import 'package:meept_ui/services/websocket_service.dart';
 import 'package:meept_ui/services/voice_service.dart';
 import 'package:meept_ui/theme/app_palette.dart';
 import 'package:meept_ui/widgets/error_banner.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/pairing/pairing_harness.dart';
@@ -494,7 +496,7 @@ void main() {
 
       final dropdown = find.descendant(
         of: find.byKey(const ValueKey('settings-row-rendering.ui_theme')),
-        matching: find.byType(DropdownButton<String>),
+        matching: find.byType(MeeptSelect<String>),
       );
       expect(dropdown, findsOneWidget);
       await tester.tap(dropdown);

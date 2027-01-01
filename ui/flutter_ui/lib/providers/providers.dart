@@ -22,6 +22,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../services/sdk_client.dart';
 import '../services/retry_interceptor.dart' show ReconnectState;
 import '../services/websocket_service.dart';

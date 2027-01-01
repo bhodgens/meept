@@ -76,6 +76,7 @@ import '../../automations/automations_tab.dart'
         automationFilterProvider,
         automationSearchProvider;
 import '../surface_kit.dart' show surfaceErrorLine;
+import '../../../widgets/command_menu.dart';
 import '../../../widgets/error_banner.dart' show ErrorText;
 // TransientStatusLine renders the create-failure feedback the `+ new` menu
 // raises through [statusMessageProvider] (the chat pane mounts no StatusBar).
@@ -1281,53 +1282,28 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
     );
   }
 
-  /// Anchor a popup menu directly beneath the widget whose context is
-  /// [anchorContext] (the shared geometry the filter popover and the `+`
-  /// collection context menu share).
-  RelativeRect _menuPositionBelow(BuildContext anchorContext) {
-    var position = const RelativeRect.fromLTRB(0, 0, 0, 0);
+  /// Global rect of the widget whose context is [anchorContext] — the
+  /// anchor the V2 command menu / panel positions itself against.
+  Rect _anchorRectOf(BuildContext anchorContext) {
     final box = anchorContext.findRenderObject();
-    final overlayBox = Overlay.maybeOf(
-      anchorContext,
-    )?.context.findRenderObject();
-    if (box is RenderBox &&
-        box.hasSize &&
-        overlayBox is RenderBox &&
-        overlayBox.hasSize) {
-      final topLeft = overlayBox.globalToLocal(box.localToGlobal(Offset.zero));
-      final bottom = topLeft.dy + box.size.height;
-      position = RelativeRect.fromLTRB(
-        topLeft.dx.clamp(0.0, overlayBox.size.width),
-        bottom.clamp(0.0, overlayBox.size.height),
-        (overlayBox.size.width - topLeft.dx - box.size.width).clamp(
-          0.0,
-          overlayBox.size.width,
-        ),
-        (overlayBox.size.height - bottom).clamp(0.0, overlayBox.size.height),
-      );
+    if (box is RenderBox && box.hasSize) {
+      return box.localToGlobal(Offset.zero) & box.size;
     }
-    return position;
+    return const Rect.fromLTWH(8, 8, 120, 28);
   }
 
-  /// Compact-header filter popover (C4): one anchored popup holding status,
-  /// origin and grouping. Outside tap and escape dismiss it (menu route).
+  /// Compact-header filter popover (C4): one anchored V2 panel holding status,
+  /// origin and grouping. Outside tap and escape dismiss it (panel route).
   Future<void> _showFilterPopover(
     BuildContext anchorContext,
     WidgetRef ref,
   ) async {
     final palette = ref.read(paletteProvider);
-    await showMenu<void>(
+    await showMeeptPanel(
       context: anchorContext,
-      position: _menuPositionBelow(anchorContext),
-      color: palette.surfaceAlt,
-      items: [
-        PopupMenuItem<void>(
-          enabled: false,
-          padding: EdgeInsets.zero,
-          height: 44,
-          child: _SessionFilterPopover(palette: palette),
-        ),
-      ],
+      anchorRect: _anchorRectOf(anchorContext),
+      panelKey: const ValueKey('session-filter-panel'),
+      builder: (_) => _SessionFilterPopover(palette: palette),
     );
   }
 
@@ -1361,23 +1337,19 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
       unawaited(showNewCollectionDialog(anchorContext));
       return;
     }
-    final palette = ref.read(paletteProvider);
-    final choice = await showMenu<String>(
+    final choice = await showMeeptMenu<String>(
       context: anchorContext,
-      position: _menuPositionBelow(anchorContext),
-      color: palette.surfaceAlt,
-      items: const [
-        PopupMenuItem<String>(
+      anchorRect: _anchorRectOf(anchorContext),
+      options: const [
+        MeeptMenuOption<String>(
           value: 'modify',
+          label: 'modify collection',
           key: ValueKey('session-collection-menu-modify'),
-          height: 32,
-          child: Text('modify collection'),
         ),
-        PopupMenuItem<String>(
+        MeeptMenuOption<String>(
           value: 'new',
+          label: 'new collection',
           key: ValueKey('session-collection-menu-new'),
-          height: 32,
-          child: Text('new collection'),
         ),
       ],
     );
@@ -1560,95 +1532,64 @@ class _SessionColumnState extends ConsumerState<SessionColumn> {
   /// [position] pins the popup near the invoking pointer (AX-1: right-click /
   /// long-press open it there); when null (keyboard invocation on the cursor
   /// row) the menu opens at the column origin, as the tab does.
-  void _showContextMenu(
+  Future<void> _showContextMenu(
     BuildContext context,
     WidgetRef ref,
     AppPalette palette,
     Session session, {
     Offset? position,
-  }) {
-    // #339: RelativeRect is a set of INSETS from the overlay's four edges,
-    // not a rect whose left/top/right/bottom all mirror the pointer. Passing
-    // `(dx, dy, dx, dy)` made the right/bottom insets grow with the pointer
-    // position, squeezing the menu (or mis-anchoring it) near the edges of a
-    // narrow column. Derive left/top from the pointer and right/bottom from
-    // the overlay size minus the pointer.
-    RelativeRect menuPosition = const RelativeRect.fromLTRB(0, 0, 0, 0);
-    if (position != null) {
-      final overlay = Overlay.maybeOf(context)?.context.findRenderObject();
-      if (overlay is RenderBox && overlay.hasSize) {
-        final local = overlay.globalToLocal(position);
-        final size = overlay.size;
-        menuPosition = RelativeRect.fromLTRB(
-          local.dx,
-          local.dy,
-          (size.width - local.dx).clamp(0.0, size.width),
-          (size.height - local.dy).clamp(0.0, size.height),
-        );
-      } else {
-        menuPosition = RelativeRect.fromLTRB(
-          position.dx,
-          position.dy,
-          position.dx,
-          position.dy,
-        );
-      }
-    }
-    showMenu<String>(
+  }) async {
+    // 2026-12-31 (V2 command menu): the row menu is a [showMeeptMenu] at the
+    // pointer (or near the column origin for keyboard invocation). Destructive
+    // `delete permanently` paints error-red and the surface's own confirmation
+    // dialog remains the confirm step (confirmDestructive stays false).
+    final value = await showMeeptMenu<String>(
       context: context,
-      position: menuPosition,
-      color: palette.surfaceAlt,
-      items: [
-        const PopupMenuItem(value: 'rename', height: 32, child: Text('rename')),
-        PopupMenuItem(
+      pointerPosition: position ?? const Offset(8, 48),
+      options: [
+        const MeeptMenuOption<String>(value: 'rename', label: 'rename'),
+        MeeptMenuOption<String>(
           value: session.archived ? 'unarchive' : 'archive',
-          height: 32,
-          child: Text(session.archived ? 'unarchive' : 'archive'),
+          label: session.archived ? 'unarchive' : 'archive',
         ),
-        const PopupMenuItem(
-          value: 'copy-id',
-          height: 32,
-          child: Text('copy id'),
-        ),
-        PopupMenuItem(
+        const MeeptMenuOption<String>(value: 'copy-id', label: 'copy id'),
+        MeeptMenuOption<String>(
           value: 'fork-session',
-          height: 32,
+          label: 'fork session',
           enabled: session.leafMessageId != null,
-          child: const Text('fork session'),
         ),
-        const PopupMenuItem(
+        const MeeptMenuOption<String>(
           value: 'delete',
-          height: 32,
-          child: Text('delete permanently'),
+          label: 'delete permanently',
+          destructive: true,
         ),
       ],
-    ).then((value) {
-      if (!mounted || value == null || !context.mounted) return;
-      switch (value) {
-        case 'rename':
-          unawaited(_showRenameDialog(context, ref, session.id, session.title));
-          break;
-        case 'archive':
-          unawaited(
-            _showArchiveConfirmation(context, ref, session.id, session.title),
-          );
-          break;
-        case 'unarchive':
-          unawaited(_unarchiveSession(ref, session.id, session.title));
-          break;
-        case 'copy-id':
-          unawaited(_copySessionId(session.id));
-          break;
-        case 'fork-session':
-          unawaited(_showForkDialog(context, ref, session));
-          break;
-        case 'delete':
-          unawaited(
-            _showDeleteConfirmation(context, ref, session.id, session.title),
-          );
-          break;
-      }
-    });
+    );
+    if (!mounted || value == null || !context.mounted) return;
+    switch (value) {
+      case 'rename':
+        unawaited(_showRenameDialog(context, ref, session.id, session.title));
+        break;
+      case 'archive':
+        unawaited(
+          _showArchiveConfirmation(context, ref, session.id, session.title),
+        );
+        break;
+      case 'unarchive':
+        unawaited(_unarchiveSession(ref, session.id, session.title));
+        break;
+      case 'copy-id':
+        unawaited(_copySessionId(session.id));
+        break;
+      case 'fork-session':
+        unawaited(_showForkDialog(context, ref, session));
+        break;
+      case 'delete':
+        unawaited(
+          _showDeleteConfirmation(context, ref, session.id, session.title),
+        );
+        break;
+    }
   }
 
   /// Fork the session at its leaf message (ruling 3a/4a): prompt for a name
@@ -2892,69 +2833,16 @@ class _SessionFilterPopover extends ConsumerWidget {
               ),
               Align(
                 alignment: Alignment.centerLeft,
-                child: PopupMenuButton<String>(
+                child: MeeptSelect<String>(
                   key: const ValueKey('session-origin-filter'),
                   tooltip: 'origin filter',
-                  color: palette.surfaceAlt,
-                  padding: EdgeInsets.zero,
-                  initialValue: originFilter,
+                  value: originFilter,
+                  options: [
+                    for (final m in originFilterModes)
+                      MeeptMenuOption<String>(value: m, label: 'origin: $m'),
+                  ],
                   onSelected: (m) => unawaited(
                     ref.read(sessionProvider.notifier).setOriginFilter(m),
-                  ),
-                  itemBuilder: (context) => [
-                    for (final m in originFilterModes)
-                      PopupMenuItem<String>(
-                        value: m,
-                        height: 44,
-                        child: Text(
-                          'origin: $m',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: m == originFilter
-                                ? palette.primary
-                                : palette.textPrimary,
-                          ),
-                        ),
-                      ),
-                  ],
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: originFilter == 'all'
-                              ? palette.primary
-                              : palette.border,
-                        ),
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'origin: $originFilter',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: originFilter == 'all'
-                                  ? palette.primary
-                                  : palette.textMuted,
-                            ),
-                          ),
-                          Icon(
-                            Icons.arrow_drop_down,
-                            size: 14,
-                            color: palette.textMuted,
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
                 ),
               ),
@@ -2970,12 +2858,17 @@ class _SessionFilterPopover extends ConsumerWidget {
               ),
               Align(
                 alignment: Alignment.centerLeft,
-                child: PopupMenuButton<SessionColumnMode>(
+                child: MeeptSelect<SessionColumnMode>(
                   key: const ValueKey('session-grouping'),
                   tooltip: 'session grouping',
-                  color: palette.surfaceAlt,
-                  padding: EdgeInsets.zero,
-                  initialValue: mode,
+                  value: mode,
+                  options: [
+                    for (final m in SessionColumnMode.values)
+                      MeeptMenuOption<SessionColumnMode>(
+                        value: m,
+                        label: sessionColumnModeLabel(m),
+                      ),
+                  ],
                   onSelected: (m) {
                     ref.read(sessionColumnModeProvider.notifier).state = m;
                     unawaited(
@@ -2987,55 +2880,6 @@ class _SessionFilterPopover extends ConsumerWidget {
                           ),
                     );
                   },
-                  itemBuilder: (_) => [
-                    for (final m in SessionColumnMode.values)
-                      PopupMenuItem<SessionColumnMode>(
-                        value: m,
-                        height: 44,
-                        child: Text(
-                          sessionColumnModeLabel(m),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: m == mode
-                                ? palette.primary
-                                : palette.textPrimary,
-                          ),
-                        ),
-                      ),
-                  ],
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: palette.border),
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            sessionColumnModeLabel(mode),
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: palette.textMuted,
-                            ),
-                          ),
-                          Icon(
-                            Icons.arrow_drop_down,
-                            size: 14,
-                            color: palette.textMuted,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
                 ),
               ),
               const SizedBox(height: 4),

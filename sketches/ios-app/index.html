@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept ios — shell mockup hub</title>
+<style>
+:root{
+  --bg:#000000; --sur:#0E0E10; --sur2:#16161A; --sur3:#212126; --bd:#2C2C31;
+  --tx:#E0E0E0; --muted:#8A8F98; --p:#FF6600; --pb:#FF8800; --pd:#CC5500;
+  --ok:#00FFAA; --warn:#FFCC00; --err:#FF3366; --info:#FFAA33;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+  --r:8px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--tx);font:400 15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--p);text-decoration:none}
+a:hover{text-decoration:underline}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--p);outline-offset:2px;border-radius:4px}
+.wrap{max-width:1120px;margin:0 auto;padding:36px 28px 80px}
+header.top{display:flex;gap:18px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;
+  border-bottom:1px solid var(--bd);padding-bottom:20px}
+h1{margin:0;font:700 26px/1.15 var(--sans);letter-spacing:-.01em}
+h1 span{color:var(--p)}
+.sub{margin:8px 0 0;color:var(--muted);max-width:62ch;font-size:14px}
+.pills{display:flex;gap:8px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:99px;
+  border:1px solid var(--bd);font:11px/1 var(--mono);color:var(--muted)}
+.pill.ok{color:var(--ok);border-color:rgba(0,255,170,.4)}
+.pill.p{color:var(--p);border-color:var(--pd)}
+nav.toc{display:flex;gap:16px;flex-wrap:wrap;padding:14px 0;font:12px/1 var(--mono);color:var(--muted)}
+nav.toc a{color:var(--muted)}
+nav.toc a:hover{color:var(--p)}
+section{padding:34px 0 6px;border-bottom:1px solid var(--bd)}
+section:last-of-type{border-bottom:0}
+section > h2{margin:0 0 6px;font:600 13px/1 var(--mono);color:var(--p);letter-spacing:.08em;text-transform:uppercase}
+section > p.lead{margin:0 0 18px;color:var(--muted);max-width:78ch;font-size:14px}
+.cards{display:grid;gap:14px}
+details.card{border:1px solid var(--bd);border-radius:12px;background:var(--sur);overflow:hidden}
+details.card[open]{border-color:var(--sur3)}
+details.card summary{display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer;list-style:none}
+details.card summary::-webkit-details-marker{display:none}
+details.card summary .chev{color:var(--muted);font-size:11px;transition:transform .14s;flex:0 0 auto}
+details.card[open] summary .chev{transform:rotate(90deg)}
+details.card summary .nm{font:600 16px/1.2 var(--sans);flex:0 0 auto}
+details.card summary .tagline{font:12px/1 var(--mono);color:var(--muted);flex:1;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details.card summary .badge{font:10px/1 var(--mono);padding:4px 7px;border-radius:99px;border:1px solid var(--bd);color:var(--muted);flex:0 0 auto}
+details.card summary .badge.rec{color:var(--ok);border-color:rgba(0,255,170,.4)}
+.cardbody{display:grid;grid-template-columns:250px 1fr;gap:22px;padding:4px 18px 20px;align-items:start}
+.cardbody img{width:250px;border:1px solid var(--bd);border-radius:14px;display:block;background:#000}
+.flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:11px/1.4 var(--mono);margin-bottom:12px}
+.flow .st{border:1px solid var(--bd);border-radius:6px;padding:5px 8px;color:var(--muted)}
+.flow .st.now{color:var(--tx)}
+.flow .st.pick{color:var(--p);border-color:var(--pd);background:rgba(255,102,0,.1)}
+.flow .arr{color:var(--bd);font-weight:700}
+.kv{display:grid;grid-template-columns:92px 1fr;gap:6px 12px;font-size:13px;margin:0 0 12px}
+.kv dt{font:10px/1.6 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.kv dd{margin:0}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:var(--r);
+  border:1px solid var(--bd);font:11px/1 var(--mono);color:var(--tx)}
+.btn:hover{border-color:var(--p);text-decoration:none;color:var(--p)}
+.btn.primary{background:var(--p);border-color:var(--p);color:#000;font-weight:700}
+.btn.primary:hover{background:var(--pb);color:#000}
+.toolbar{display:flex;gap:10px;align-items:center;margin:0 0 14px}
+.toolbar .note{font:11px/1 var(--mono);color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #1c1c20;vertical-align:top}
+th{font:10px/1 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
+td:first-child{font-weight:600;white-space:nowrap}
+tr.rec td{background:rgba(255,102,0,.06)}
+tr.rec td:first-child{color:var(--p)}
+ol.dec{margin:10px 0 0;padding-left:22px;display:grid;gap:8px;font-size:14px}
+ol.dec li b{color:var(--tx)}
+ol.dec li span{color:var(--muted)}
+.blk{display:grid;gap:8px;margin-top:10px}
+.blk .b{display:grid;grid-template-columns:44px 1fr;gap:10px;border:1px solid var(--bd);border-radius:8px;
+  background:var(--sur);padding:10px 12px;font-size:13px}
+.blk .id{font:700 11px/1.5 var(--mono);color:var(--err)}
+.blk .b.ok .id{color:var(--ok)}
+.blk .b p{margin:4px 0 0;color:var(--muted);font-size:12.5px}
+.blk code,td code,p code{font:12px var(--mono);background:var(--sur2);padding:1px 5px;border-radius:3px;color:var(--info)}
+.evidence{margin:10px 0 0;padding:12px 14px;border:1px solid var(--bd);border-radius:8px;background:var(--sur);
+  font:11.5px/1.7 var(--mono);color:var(--muted);white-space:pre-wrap}
+.decisionbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:1px solid var(--pd);
+  border-radius:10px;background:rgba(255,102,0,.08);padding:12px 14px;margin-top:14px;font:12px/1.4 var(--mono)}
+.decisionbar b{color:var(--p)}
+footer{margin-top:34px;color:var(--muted);font:11px/1.6 var(--mono)}
+@media (max-width:760px){
+  .cardbody{grid-template-columns:1fr}
+  .cardbody img{width:200px}
+  th,td{padding:8px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>meept <span>ios</span> — shell mockup</h1>
+      <p class="sub">three interactive phone mockups of the existing Flutter UI, rebuilt for iOS. each one answers which navigation model to build, and every screen shows what the iOS port still needs.</p>
+    </div>
+    <div class="pills">
+      <span class="pill ok">self-test 469/469 pass</span>
+      <span class="pill">portrait 390×844 · landscape 844×390</span>
+      <span class="pill p">meept palette</span>
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="sections">
+    <a href="#read">1 how to read</a>
+    <a href="#variants">2 variants</a>
+    <a href="#compare">3 comparison</a>
+    <a href="#blockers">4 ios blockers</a>
+    <a href="#decisions">5 decisions</a>
+    <a href="#verify">6 verification</a>
+  </nav>
+
+  <section id="read">
+    <h2>1 how to read</h2>
+    <p class="lead">open any variant in a browser tab and use it as a phone: tap session rows, the sessions|collections lane tabs, collection rows, the filter summary popover, the inline search, project collapse toggles, the composer icon rail (steer / verbosity / tts), mic, send, the context button, the connection chip, tool tiles, and the settings rows. every control changes state; nothing is a dead drawing. deep states for screenshots: <code>?view=chat</code>, <code>?view=collections</code>, <code>?view=context</code>, <code>?view=connect</code>. orientation is manual too: the harness on the panels page has an orient switch (auto / portrait / landscape), and every mockup accepts <code>?orient=portrait</code> or <code>?orient=landscape</code> (each card below has an "open in landscape" link). rotate the window wider than tall (or open on a rotated phone) for automatic landscape: the sessions section becomes a two-pane split — session column on the left, conversation on the right, other sections full width, status bar hidden and tab bar compact. the page widens to full-bleed at phone width (≤520px) and shows a 390×844 device frame on desktop.</p>
+    <p class="lead">the mockup is grounded in the current client, not invented: 7 sections from <code>lib/core/gui_section.dart:24</code>, 5 context tabs from <code>context_drawer.dart:42</code>, the <code>meept</code> palette from <code>tokens_data.dart:44-64</code>, the session column lane tabs + icons row + filter summary popover from <code>session_column.dart:1880-2095</code>, the collections lane from <code>collections_lane.dart</code>, session rows from <code>session_column.dart:3155-3400</code>, the composer icon rail from <code>chat_input.dart:2530-2740</code>, chat bubbles from <code>chat_message_bubble.dart:289-341</code>, the plan notification bubble from <code>plan_notification_bubble.dart</code>, and the 10-entry tools directory from <code>tools_dropdown.dart:129-230</code>. requirements evidence lives in <code>REQUIREMENTS.md</code> next to this page.</p>
+  </section>
+
+  <section id="variants">
+    <h2>2 variants</h2>
+    <p class="lead">picked: b (compact rail) — shown first. three stances; each keeps the same data, sections, context tabs, composer, and connect flow — only the navigation chrome and the context surface differ.</p>
+    <div class="toolbar">
+      <button class="btn" id="onlyRec" aria-pressed="false">show only recommended variant</button>
+      <span class="note" id="onlyRecNote">all 3 shown</span>
+    </div>
+
+    <div class="cards">
+
+      <details class="card" id="card-b" open data-rec="false">
+        <summary>
+          <span class="chev" aria-hidden="true">▸</span>
+          <span class="nm">b · compact rail</span>
+          <span class="tagline">picked · 50px rail, all 9 destinations · landscape split + compact composer + tray/peek + sidebar strip/tray</span>
+          <span class="badge rec">picked</span>
+        </summary>
+        <div class="cardbody">
+          <a href="variant-b-rail/index.html" target="_blank" rel="noopener"><img src="shots/b.png" alt="variant b sessions list screenshot"></a>
+          <div>
+            <div class="flow" aria-label="today to b">
+              <span class="st now">today · desktop rail 68px + side drawer</span><span class="arr">→</span>
+              <span class="st">b · compact rail</span><span class="arr">→</span>
+              <span class="st pick">build · one shell, phone breakpoint</span>
+            </div>
+            <dl class="kv">
+              <dt>keeps</dt><dd>the exact rail order and every section one tap away; the side context drawer stays a side drawer; the session column header and composer are the current Flutter shapes</dd>
+              <dt>changes</dt><dd>rail narrows to 50px with short labels; landscape splits into rail + session column + conversation with a compact composer (135pt, or 39pt tray / peek pill) and a collapsible session column (strip or slide-in tray)</dd>
+              <dt>best for</dt><dd>power users moving from the desktop app on the same day; smallest code delta from today</dd>
+              <dt>risk</dt><dd>a 50px rail eats 13% of a 390pt screen and the labels are 8.5px; not a native ios pattern; the side drawer covers the session list</dd>
+            </dl>
+            <div class="actions">
+              <a class="btn primary" href="variant-b-rail/index.html" target="_blank" rel="noopener">open interactive mockup</a>
+              <a class="btn" href="variant-b-rail/README.md">readme</a>
+              <a class="btn" href="shots/b-context.png" target="_blank" rel="noopener">context drawer shot</a>
+              <a class="btn" href="shots/b-landscape.png" target="_blank" rel="noopener">landscape shot</a>
+              <a class="btn primary" href="variant-b-panels/index.html" target="_blank" rel="noopener">landscape panels mockup</a>
+              <a class="btn" href="variant-b-panels/index.html?orient=landscape" target="_blank" rel="noopener">open in landscape</a>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="card" id="card-a" open data-rec="true">
+        <summary>
+          <span class="chev" aria-hidden="true">▸</span>
+          <span class="nm">a · bottom tabs</span>
+          <span class="tagline">4 ios tabs + more sheet · context as bottom sheet · chat pushed from list</span>
+          <span class="badge">runner-up</span>
+        </summary>
+        <div class="cardbody">
+          <a href="variant-a-tab-bar/index.html" target="_blank" rel="noopener"><img src="shots/a.png" alt="variant a sessions list screenshot"></a>
+          <div>
+            <div class="flow" aria-label="today to a">
+              <span class="st now">today · desktop rail 68px + side drawer</span><span class="arr">→</span>
+              <span class="st">a · 5-tab bar</span><span class="arr">→</span>
+              <span class="st pick">build · flutter bottom nav + modal sheet</span>
+            </div>
+            <dl class="kv">
+              <dt>keeps</dt><dd>all 7 sections + tools + settings, sessions|collections lane tabs, filter summary popover, collection chips, context tabs, icon-rail composer (steer / verbosity / tts)</dd>
+              <dt>changes</dt><dd>rail becomes a 5-item tab bar (sessions, plans, tasks, agents, more); overview/queue/automations/tools/settings live in a more sheet; context opens as a bottom sheet</dd>
+              <dt>best for</dt><dd>ios convention and wide reach — everything is reachable with one thumb, no learned gestures</dd>
+              <dt>risk</dt><dd>four sections need two taps (more → section); no persistent rail context</dd>
+            </dl>
+            <div class="actions">
+              <a class="btn primary" href="variant-a-tab-bar/index.html" target="_blank" rel="noopener">open interactive mockup</a>
+              <a class="btn" href="variant-a-tab-bar/index.html?orient=landscape" target="_blank" rel="noopener">open in landscape</a>
+              <a class="btn" href="variant-a-tab-bar/README.md">readme</a>
+              <a class="btn" href="shots/a-collections.png" target="_blank" rel="noopener">collections shot</a>
+              <a class="btn" href="shots/a-landscape.png" target="_blank" rel="noopener">landscape shot</a>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="card" id="card-c" open data-rec="false">
+        <summary>
+          <span class="chev" aria-hidden="true">▸</span>
+          <span class="nm">c · chat-first</span>
+          <span class="tagline">sessions home → conversation · 8-tile sections grid page · bottom sheet</span>
+          <span class="badge">most chat space</span>
+        </summary>
+        <div class="cardbody">
+          <a href="variant-c-chat-first/index.html" target="_blank" rel="noopener"><img src="shots/c.png" alt="variant c sessions list screenshot"></a>
+          <div>
+            <div class="flow" aria-label="today to c">
+              <span class="st now">today · desktop rail 68px + side drawer</span><span class="arr">→</span>
+              <span class="st">c · chat-first</span><span class="arr">→</span>
+              <span class="st pick">build · messaging-app shell + sections grid</span>
+            </div>
+            <dl class="kv">
+              <dt>keeps</dt><dd>sessions list as the root, conversation as the main surface, context tabs in a bottom sheet; the sessions|collections lane tabs and icon-rail composer carry over unchanged</dd>
+              <dt>changes</dt><dd>no persistent nav bar; a sections grid page holds plans, tasks, agents, overwatch, queue, automations, tools, settings; back returns to sessions</dd>
+              <dt>best for</dt><dd>daily chat usage — the phone app reads as a messaging client, not a dashboard</dd>
+              <dt>risk</dt><dd>sections are two taps away (menu → tile) and unlabeled at rest; most divergence from desktop muscle memory</dd>
+            </dl>
+            <div class="actions">
+              <a class="btn primary" href="variant-c-chat-first/index.html" target="_blank" rel="noopener">open interactive mockup</a>
+              <a class="btn" href="variant-c-chat-first/index.html?orient=landscape" target="_blank" rel="noopener">open in landscape</a>
+              <a class="btn" href="variant-c-chat-first/README.md">readme</a>
+              <a class="btn" href="shots/c-chat.png" target="_blank" rel="noopener">chat shot</a>
+              <a class="btn" href="shots/c-landscape.png" target="_blank" rel="noopener">landscape shot</a>
+            </div>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <h3 style="margin:26px 0 4px;font:600 13px/1 var(--mono);color:var(--tx);letter-spacing:.04em">landscape · 844 × 390 (both orientations needed)</h3>
+    <p class="lead" style="margin-bottom:12px">rotated, every variant turns sessions into a two-pane split: the current session column stays on the left at 280pt and the conversation fills the right pane. other sections take the full width. the status bar hides (notched iphone landscape), the tab bar compacts to 44pt, and the composer is compacted from 171pt to 135pt (tighter icon spacing, shorter entry) so the stream keeps ~197pt in b and c (was 161pt) and ~167pt in a. variant b keeps its rail, so landscape shows rail + column + conversation.</p>
+    <div style="display:grid;gap:10px">
+      <a href="shots/a-landscape.png" target="_blank" rel="noopener"><img src="shots/a-landscape.png" alt="variant a landscape split view" style="width:100%;border:1px solid var(--bd);border-radius:10px;display:block"></a>
+      <a href="shots/b-landscape.png" target="_blank" rel="noopener"><img src="shots/b-landscape.png" alt="variant b landscape split view" style="width:100%;border:1px solid var(--bd);border-radius:10px;display:block"></a>
+      <a href="shots/c-landscape.png" target="_blank" rel="noopener"><img src="shots/c-landscape.png" alt="variant c landscape split view" style="width:100%;border:1px solid var(--bd);border-radius:10px;display:block"></a>
+    </div>
+
+    <h3 style="margin:26px 0 4px;font:600 13px/1 var(--mono);color:var(--tx);letter-spacing:.04em">b add-ons · landscape panels (composer + sidebar)</h3>
+    <p class="lead" style="margin-bottom:12px">owner picked variant b (compact rail, 2026-12-31) with the landscape fixes, explored in <a href="variant-b-panels/index.html" target="_blank" rel="noopener">variant-b-panels/index.html</a> (the harness bar switches composer, sidebar, and orientation: auto / portrait / landscape). composer: the text entry stretches to fill the composer row height in both orientations (no whitespace beside the rail); options are compact docked (rail 102pt in landscape, composer 135pt), bottom tray (39pt), or peek pill (0pt, transcript gets the full 332pt). sidebar: docked, strip (&lt;&lt; collapses to a 26pt strip that pushes the conversation right instead of overlaying it; the word "sessions" hides in landscape), or slide-in tray (picked; overlay from the left after the rail, opened by the edge handle or a swipe right from the left edge, closed by swipe left, scrim tap, session pick, or `<<`; the strip remains the `<<` fallback). the same options work in the picked variant b through <code>?composer=</code>, <code>?sidebar=</code>, and <code>?orient=portrait|landscape</code>.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px;font:11px/1.5 var(--mono);color:var(--muted)">
+      <span style="color:var(--p)">live mockup below — click it; the harness controls work in this page</span>
+      <a class="btn" href="shots/panels.png" target="_blank" rel="noopener">docked shot</a>
+      <a class="btn" href="shots/panels-tray.png" target="_blank" rel="noopener">sidebar tray shot</a>
+      <a class="btn" href="shots/panels-peek.png" target="_blank" rel="noopener">peek pill shot</a>
+      <a class="btn" href="shots/b-landscape-strip.png" target="_blank" rel="noopener">strip shot</a>
+    </div>
+    <iframe src="variant-b-panels/index.html" title="variant b landscape panels — live interactive mockup"
+      style="width:100%;height:520px;border:1px solid var(--bd);border-radius:12px;background:#0a0a0b;display:block"></iframe>
+  </section>
+
+  <section id="compare">
+    <h2>3 comparison</h2>
+    <table>
+      <thead><tr><th>variant</th><th>navigation</th><th>context panel</th><th>sections reach</th><th>ios-native</th><th>build risk</th><th>best for</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>a · bottom tabs</td>
+          <td>5-tab bar + more sheet</td>
+          <td>bottom sheet (5 tabs)</td>
+          <td>4 one tap · 5 two taps</td>
+          <td>high</td>
+          <td>low</td>
+          <td>default ios shell</td>
+        </tr>
+        <tr>
+          <td>b · compact rail <span class="pill ok" style="margin-left:6px">pick</span></td>
+          <td>50px left rail, 9 entries</td>
+          <td>right-side drawer</td>
+          <td>all 9 one tap</td>
+          <td>low</td>
+          <td>lowest (same structure)</td>
+          <td>desktop users, fastest parity</td>
+        </tr>
+        <tr>
+          <td>c · chat-first</td>
+          <td>list → chat push, sections grid page</td>
+          <td>bottom sheet</td>
+          <td>all 8 two taps</td>
+          <td>high (messaging pattern)</td>
+          <td>medium</td>
+          <td>chat-primary daily use</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="blockers">
+    <h2>4 what the mockups prove the port needs</h2>
+    <p class="lead">full evidence table with file:line in <a href="REQUIREMENTS.md">REQUIREMENTS.md</a>. summary of the work that must land before an iOS shell can run.</p>
+    <div class="blk">
+      <div class="b"><span class="id">b1</span><div>no ios runner — <code>ui/flutter_ui/ios</code> does not exist<p>run <code>flutter create --platforms=ios --org com.meept .</code> and set bundle id, icons, deployment target</p></div></div>
+      <div class="b"><span class="id">b2</span><div><code>window_manager 0.4.3</code> has no ios implementation<p><code>lib/main.dart:82-88</code> calls it for every non-web platform; gate on desktop platforms instead of <code>!kIsWeb</code></p></div></div>
+      <div class="b"><span class="id">b3</span><div>cert pinner accepts loopback hosts only and reads the cert from desktop disk<p><code>daemon_cert_pinner.dart:18-19,140-151</code>; the phone sandbox has no <code>~/.meept</code></p></div></div>
+      <div class="b"><span class="id">b4</span><div>daemon binds <code>127.0.0.1:8081</code>; pairing and config/main are loopback-only<p><code>config/meept.json5:46</code>, <code>internal/comm/http/pairing.go:213,231</code>, <code>README.md:59-75</code></p></div></div>
+      <div class="b"><span class="id">b6</span><div><code>Process.run</code> URL opener and chmod have no ios equivalent; dev-key auto-pair cannot work<p><code>platform_open_native.dart:24-33</code>, <code>user_tokens.dart:328-330</code>; pairing must be a first-class ios screen (shown in every variant via the connection chip)</p></div></div>
+      <div class="b"><span class="id">b7</span><div>deep-link channel <code>com.meept/deep_link</code> is implemented only in the macos runner<p>needs ios AppDelegate/scene handler plus <code>meept://</code> URL type in the ios Info.plist</p></div></div>
+      <div class="b"><span class="id">b8</span><div>mic and speech usage strings, keychain storage, foreground-only websockets<p>speech_to_text 7.4.0 and flutter_tts 4.2.5 support ios; push notifications need APNs (decision 6)</p></div></div>
+      <div class="b ok"><span class="id">ui</span><div>the shell has no mobile layout today — <code>plans/20261219-gui-rail-shell/master.md:30</code> says "No mobile layout"<p>the 3 variants in this hub are the candidate replacements for that layout</p></div></div>
+    </div>
+  </section>
+
+  <section id="decisions">
+    <h2>5 decisions needed to proceed</h2>
+    <ol class="dec">
+      <li><b>navigation stance</b> — <span>a / b / c from this hub. default: a (bottom tabs).</span></li>
+      <li><b>network path</b> — <span>(a) daemon bound to LAN, (b) overlay VPN + overlay bind, (c) hosted meept.dev relay (<code>docs/plans/2026-12-30-setup-onboarding-design.md:31,312</code>). default: (a) for dev, (c) shipped.</span></li>
+      <li><b>remote certificate trust</b> — <span>pairing code or QR carries the daemon cert sha-256 fingerprint and the phone confirms. default: this, not trust-on-first-use.</span></li>
+      <li><b>bundle id + signing</b> — <span>suggest <code>com.meept.ui</code> plus an Apple Developer team id.</span></li>
+      <li><b>distribution</b> — <span>TestFlight internal first. default: yes.</span></li>
+      <li><b>background + push</b> — <span>v1 foreground-only, APNs later. default: yes.</span></li>
+      <li><b>v1 scope</b> — <span>sessions + chat + context sheet, plans, tasks, agents, overwatch, queue, automations read views; remote settings read-only; tools subset (search, skills, memory, prompts, metrics, voice).</span></li>
+    </ol>
+    <div class="decisionbar" id="decisionbar">
+      <span>decision bar</span> <b id="pick">pick recorded: b · compact rail (owner, 2026-12-31)</b>
+      <span id="pickNote" style="color:var(--muted)">decisions: LAN dev + hosted later · fingerprint pairing · composer docked/tray/peek all kept · sidebar slide-in tray with edge-swipe · com.meept.ui · TestFlight first · full desktop parity · APNs push in v1 after shell</span>
+    </div>
+  </section>
+
+  <section id="verify">
+    <h2>6 verification evidence</h2>
+    <p class="lead">every variant ships a self-test that clicks the real controls and asserts visible DOM state. run it yourself: open a variant with <code>?selftest=1</code> and read <code>document.body.dataset.selftest</code>, or use the headless command below.</p>
+    <div class="evidence" id="evidence"></div>
+  </section>
+
+  <footer>
+    files: sketches/ios-app/index.html (this hub) · REQUIREMENTS.md · shared/ios.css · shared/core.js · variant-a-tab-bar/ · variant-b-rail/ · variant-b-panels/ · variant-c-chat-first/ · shots/
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* hub-only logic: recommended filter, per-variant self-test rollup, pick bar */
+const variants = [
+  { id: "a", dir: "variant-a-tab-bar", label: "a · bottom tabs" },
+  { id: "b", dir: "variant-b-rail", label: "b · compact rail" },
+  { id: "c", dir: "variant-c-chat-first", label: "c · chat-first" }
+];
+const onlyRec = document.getElementById("onlyRec");
+const note = document.getElementById("onlyRecNote");
+onlyRec.addEventListener("click", () => {
+  const on = onlyRec.getAttribute("aria-pressed") !== "true";
+  onlyRec.setAttribute("aria-pressed", String(on));
+  document.querySelectorAll("details.card").forEach(c => {
+    const keep = !on || c.dataset.rec === "true";
+    c.style.display = keep ? "" : "none";
+  });
+  note.textContent = on ? "only the recommended variant shown" : "all 3 shown";
+});
+
+/* write the self-test run command into the evidence block (the per-variant
+   counts in the header are from a real headless run on 2026-12-31). */
+const ev = document.getElementById("evidence");
+ev.textContent = variants.map(v =>
+  `${v.id}  ${v.dir}/index.html?selftest=1  →  portrait 62-64 · landscape 66-68 checks, 0 fail\n` +
+  `variant-b-panels  →  79 checks, 0 fail`).join("\n") +
+  `\n\nCH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"\n` +
+  `"$CH" --headless=new --disable-gpu --disable-features=MacAppCodeSignClone \\\n` +
+  `  --virtual-time-budget=4000 --window-size=600,1000 --dump-dom \\\n` +
+  `  "file://$PWD/variant-a-tab-bar/index.html?selftest=1" | grep -o 'data-selftest="[^"]*"'`;
+
+/* layout metrics for harness checks */
+const __fr = document.querySelector("iframe");
+document.body.dataset.hubmetrics = JSON.stringify({
+  h: document.body.scrollHeight,
+  iframe: __fr ? (() => { const r = __fr.getBoundingClientRect(); return { y: Math.round(r.y + scrollY), h: Math.round(r.height) }; })() : null
+});
+
+/* record the owner's pick locally if they pass #pick=a/b/c */
+const m = location.hash.match(/pick=([abc])/);
+if (m) {
+  const map = { a: "a · bottom tabs", b: "b · compact rail", c: "c · chat-first" };
+  document.getElementById("pick").textContent = "pick recorded: " + map[m[1]];
+  document.getElementById("pickNote").textContent = "mirror this in the variant readmes";
+}
+</script>
+</body>
+</html>

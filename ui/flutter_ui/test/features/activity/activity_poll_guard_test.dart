@@ -30,6 +30,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/core/poll_guard.dart';
 import 'package:meept_ui/features/activity/activity_recent_panel.dart';
 import 'package:meept_ui/providers/providers.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Upper bound of one jittered 2s window. Pumping it guarantees AT LEAST one

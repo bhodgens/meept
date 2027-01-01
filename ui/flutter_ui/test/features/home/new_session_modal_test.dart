@@ -28,6 +28,7 @@ import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/providers/status_message_provider.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/session_notifier.dart';
+
 import '../../mocks/mock_websocket_service.dart';
 import '../../support/hermetic_sdk_client.dart';
 

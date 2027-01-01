@@ -17,7 +17,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../support/material_finders.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:meept_ui/features/chat/find_bar.dart';
 import 'package:meept_ui/features/chat/find_state.dart';

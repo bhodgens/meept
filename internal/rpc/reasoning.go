@@ -34,10 +34,14 @@ var orderedTiers = []string{"none", "low", "medium", "high", "xhigh", "max"}
 // the agent registry for per-agent reasoning settings. Persistence uses the
 // atomic-write pattern (write .tmp then rename).
 type ReasoningHandler struct {
-	registry   *agent.AgentRegistry
-	cfg        *config.Config
-	cfgPath    string // path to meept.json5 (for budgets persistence)
+	registry *agent.AgentRegistry
+	cfg      *config.Config
+	cfgPath  string // path to meept.json5 (for budgets persistence)
+	// modelsCfg is the live *config.ModelsConfig pointer. It is captured at
+	// boot and swapped by SetModelsConfig after a models-config hot reload
+	// (issue #605), so reads must go through ModelsConfig() under modelsMu.
 	modelsCfg  *config.ModelsConfig
+	modelsMu   sync.RWMutex
 	modelsPath string // path to models.json5 (for model default persistence)
 	// groups is the daemon-wired GroupsHandler twin sharing this
 	// handler's *config.Config and meept.json5 path (RG-8/R2-2): the
@@ -75,6 +79,31 @@ func NewReasoningHandler(
 		modelsCfg:  modelsCfg,
 		modelsPath: modelsPath,
 	}
+}
+
+// SetModelsConfig swaps the models config pointer the handler reads after a
+// models-config hot reload (issue #605): ReloadModelsConfig replaces
+// components.ModelsConfig with a freshly loaded object, so the handler must
+// follow the new pointer instead of reading the boot-time copy. Nil receiver
+// or nil config is a no-op (setter nil-guard rule).
+func (h *ReasoningHandler) SetModelsConfig(cfg *config.ModelsConfig) {
+	if h == nil || cfg == nil {
+		return
+	}
+	h.modelsMu.Lock()
+	h.modelsCfg = cfg
+	h.modelsMu.Unlock()
+}
+
+// ModelsConfig returns the models config pointer the handler currently reads
+// (nil when never wired). Guarded read view; nil receiver yields nil.
+func (h *ReasoningHandler) ModelsConfig() *config.ModelsConfig {
+	if h == nil {
+		return nil
+	}
+	h.modelsMu.RLock()
+	defer h.modelsMu.RUnlock()
+	return h.modelsCfg
 }
 
 // SetGroupsHandler wires the daemon's GroupsHandler twin (RG-8/R2-2):
@@ -463,7 +492,8 @@ type reasoningSessionResult struct {
 // in models.json5.
 // Result: {"model_id": string, "default_reasoning": {effort, budget_tokens}|null}.
 func (h *ReasoningHandler) handleGetModelDefault(_ context.Context, params json.RawMessage) (any, error) {
-	if h.modelsCfg == nil {
+	modelsCfg := h.ModelsConfig()
+	if modelsCfg == nil {
 		return nil, fmt.Errorf("models config not available")
 	}
 	var req struct {
@@ -478,7 +508,7 @@ func (h *ReasoningHandler) handleGetModelDefault(_ context.Context, params json.
 
 	// Split "provider/model-id" and look up the model entry.
 	providerID, modelID := splitModelRef(req.ModelID)
-	provider, ok := h.modelsCfg.Providers[providerID]
+	provider, ok := modelsCfg.Providers[providerID]
 	if !ok {
 		return nil, fmt.Errorf("provider not found: %s", providerID)
 	}
@@ -508,7 +538,8 @@ func (h *ReasoningHandler) handleGetModelDefault(_ context.Context, params json.
 // Callers should use the agent-level reasoning.set RPC to configure
 // per-agent defaults today.
 func (h *ReasoningHandler) handleSetModelDefault(_ context.Context, params json.RawMessage) (any, error) {
-	if h.modelsCfg == nil {
+	modelsCfg := h.ModelsConfig()
+	if modelsCfg == nil {
 		return nil, fmt.Errorf("models config not available")
 	}
 	var req struct {
@@ -528,7 +559,7 @@ func (h *ReasoningHandler) handleSetModelDefault(_ context.Context, params json.
 
 	// Look up the model entry so we can return a clear error for typos.
 	providerID, modelID := splitModelRef(req.ModelID)
-	provider, ok := h.modelsCfg.Providers[providerID]
+	provider, ok := modelsCfg.Providers[providerID]
 	if !ok {
 		return nil, fmt.Errorf("provider not found: %s", providerID)
 	}

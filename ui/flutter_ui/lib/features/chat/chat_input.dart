@@ -1,10 +1,13 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'dart:io' show File, FileSystemException; // ignore: web_unsafe_import
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/path_utils.dart' show expandTilde;
 import '../../core/router.dart' show router;
 import '../../core/session_steer.dart' show isReadOnlySession;
@@ -1112,6 +1115,148 @@ class _ChatInputState extends ConsumerState<ChatInput>
     }
   }
 
+  /// Parse an on|off argument the way the TUI's executeSteer/executeTTS do
+  /// (internal/tui/command_handler.go): on/true/1/yes and off/false/0/no.
+  /// Returns null for any other spelling so callers can reject it.
+  bool? _parseOnOffArg(String arg) {
+    switch (arg.toLowerCase()) {
+      case 'on':
+      case 'true':
+      case '1':
+      case 'yes':
+        return true;
+      case 'off':
+      case 'false':
+      case '0':
+      case 'no':
+        return false;
+      default:
+        return null;
+    }
+  }
+
+  /// Surface a local slash-command rejection in the same red SnackBar style
+  /// the other command handlers use (/dnd, /implement-improvements).
+  void _showCommandError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: CyberpunkColors.redAlert,
+      ),
+    );
+  }
+
+  /// Handle `/steer [on|off]` (TUI parity: executeSteer).
+  ///
+  /// Drives the exact state the composer rail steer chip uses:
+  /// [ChatNotifier.steerModeArmed] via [ChatNotifier.toggleSteerMode].
+  /// Mirrors the TUI guard — steer mode only makes sense while an agent is
+  /// processing, so it is refused when no turn is active (the GUI's
+  /// agent-active predicate is the same isAgentProcessing || isLoading check
+  /// gui_shell's ctrl+s path uses). Bare form toggles; on/off sets.
+  void _handleSteerCommand(String arg) {
+    final chatNotifier = ref.read(chatProvider(widget.sessionId).notifier);
+    final chatState = ref.read(chatProvider(widget.sessionId));
+    if (!chatState.isAgentProcessing && !chatState.isLoading) {
+      _showCommandError('steer mode requires an active agent');
+      return;
+    }
+    final current = chatNotifier.steerModeArmed;
+    var want = !current;
+    if (arg.isNotEmpty) {
+      final parsed = _parseOnOffArg(arg);
+      if (parsed == null) {
+        _showCommandError('invalid argument: $arg (expected on|off)');
+        return;
+      }
+      want = parsed;
+    }
+    if (want != current) {
+      chatNotifier.toggleSteerMode();
+    }
+    showStatusMessage(ref, 'steer mode: ${want ? 'on' : 'off'}');
+    // The rail chip paints from steerModeArmed read in build; repaint it.
+    if (mounted) setState(() {});
+  }
+
+  /// Handle `/verbose [quiet|normal|verbose|0|1|2]` (TUI parity:
+  /// executeVerbose). Drives the same verbosityProvider the composer rail
+  /// verbose chip and ctrl+v use: bare form cycles 0..2, an explicit level
+  /// sets it (persisting through the provider's client-config callback).
+  void _handleVerboseCommand(String arg) {
+    final notifier = ref.read(verbosityProvider.notifier);
+    if (arg.isEmpty) {
+      notifier.cycle();
+    } else {
+      final int level;
+      switch (arg.toLowerCase()) {
+        case 'quiet':
+        case '0':
+          level = VerbosityLevel.quiet;
+        case 'normal':
+        case '1':
+          level = VerbosityLevel.normal;
+        case 'verbose':
+        case '2':
+          level = VerbosityLevel.verbose;
+        default:
+          _showCommandError(
+            'invalid verbosity: $arg '
+            '(expected quiet|normal|verbose|0|1|2)',
+          );
+          return;
+      }
+      notifier.setLevel(level);
+    }
+    showStatusMessage(
+      ref,
+      'verbosity: ${VerbosityLevel.name(ref.read(verbosityProvider))}',
+    );
+  }
+
+  /// Handle `/tts [on|off]` (TUI parity: executeTTS).
+  ///
+  /// Drives the same store as the composer rail tts chip and ctrl+t:
+  /// client.json5 `tts.enabled` through [ClientConfigNotifier.setValue],
+  /// which optimistically kicks [TtsNotifier.setEnabled] and PATCHes the
+  /// daemon (a failed PATCH rolls back).
+  ///
+  /// The TUI's "tts unavailable" refusal has no GUI twin: TtsNotifier
+  /// .isAvailable is only true after TtsNotifier.initialize(), which the GUI
+  /// never calls — gating on it would make /tts refuse forever. The rail
+  /// button does not gate on it either.
+  Future<void> _handleTtsCommand(String arg) async {
+    final ttsNotifier = ref.read(ttsProvider.notifier);
+    final current = ttsNotifier.enabled;
+    var want = !current;
+    if (arg.isNotEmpty) {
+      final parsed = _parseOnOffArg(arg);
+      if (parsed == null) {
+        _showCommandError('invalid argument: $arg (expected on|off)');
+        return;
+      }
+      want = parsed;
+    }
+    if (want == current) {
+      showStatusMessage(ref, 'tts: ${want ? 'on' : 'off'}');
+      return;
+    }
+    try {
+      await ref
+          .read(clientConfigProvider.notifier)
+          .setValue('tts.enabled', want);
+      if (!mounted) return;
+      showStatusMessage(ref, 'tts: ${want ? 'on' : 'off'}');
+    } catch (_) {
+      if (!mounted) return;
+      showStatusMessage(ref, 'tts: change failed');
+    }
+    if (!mounted) return;
+    // The rail chip reads ttsNotifier.enabled in build; repaint it.
+    setState(() {});
+  }
+
   /// Handle `/implement-improvements [list|apply <id>|skip <id>]` (TUI
   /// parity: executeImplementImprovements). The TUI reads the proposal
   /// queue from .meept/improvements.md directly; the GUI goes through the
@@ -1898,6 +2043,21 @@ class _ChatInputState extends ConsumerState<ChatInput>
         final arg = spaceIdx == -1 ? '' : text.substring(spaceIdx).trim();
         unawaited(_handleImplementImprovementsCommand(arg));
         return true;
+      case '/steer':
+        _history.add(widget.sessionId, text);
+        final arg = spaceIdx == -1 ? '' : text.substring(spaceIdx).trim();
+        _handleSteerCommand(arg);
+        return true;
+      case '/verbose':
+        _history.add(widget.sessionId, text);
+        final arg = spaceIdx == -1 ? '' : text.substring(spaceIdx).trim();
+        _handleVerboseCommand(arg);
+        return true;
+      case '/tts':
+        _history.add(widget.sessionId, text);
+        final arg = spaceIdx == -1 ? '' : text.substring(spaceIdx).trim();
+        unawaited(_handleTtsCommand(arg));
+        return true;
       default:
         return false;
     }
@@ -2189,6 +2349,22 @@ class _ChatInputState extends ConsumerState<ChatInput>
             // Path was empty (e.g. user typed "/project " then Enter) —
             // just dismiss the popup, don't fire setProject.
             return KeyEventResult.handled;
+          }
+          // A slash line with arguments already typed (e.g. '/steer on',
+          // '/verbose 2') submits the typed line on Enter — TUI parity —
+          // instead of replacing it with the highlighted suggestion. Only a
+          // bare '/cmd' prefix accepts the highlighted item; otherwise the
+          // typed args would be silently dropped. `_sendNormal` routes local
+          // commands through `_tryHandleSlashCommand` and sends the rest to
+          // the daemon as chat messages.
+          final typedText = _controller.text;
+          if (typedText.startsWith('/')) {
+            final argSpaceIdx = typedText.indexOf(' ');
+            if (argSpaceIdx != -1 &&
+                typedText.substring(argSpaceIdx).trim().isNotEmpty) {
+              _sendNormal(typedText);
+              return KeyEventResult.handled;
+            }
           }
           final matches = _slashRegistry.match(_slashQuery);
           if (matches.isNotEmpty) {

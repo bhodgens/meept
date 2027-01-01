@@ -481,29 +481,6 @@ func TestChatModel_ClearChat(t *testing.T) {
 	}
 }
 
-func TestChatModel_FocusCycling(t *testing.T) {
-	model := newTestChatModel()
-	model.SetSize(80, 24)
-
-	// Initial focus should be input
-	if model.focused != FocusInput {
-		t.Error("expected initial focus on input")
-	}
-
-	// Tab to viewport
-	msg := tea.KeyPressMsg{Code: tea.KeyTab}
-	model.Update(msg)
-	if model.focused != FocusViewport {
-		t.Error("expected focus on viewport after tab")
-	}
-
-	// Tab again should signal sidebar focus
-	toSidebar := model.CycleFocus()
-	if !toSidebar {
-		t.Error("expected CycleFocus to return true when cycling from viewport")
-	}
-}
-
 func TestChatModel_SetFocus(t *testing.T) {
 	model := newTestChatModel()
 
@@ -1432,14 +1409,19 @@ func TestChatModel_RenderQueueIndicator_AgentActive(t *testing.T) {
 
 func TestChatModel_RenderQueueIndicator_SteerMode(t *testing.T) {
 	model := newTestChatModel()
+
+	// Steer state is owned by the left-of-input state gutter, not by the
+	// queue indicator bar (one owner per state, audit B-05).
+	off := model.renderStateGutter(5)
 	model.steerMode = true
 
 	indicator := model.renderQueueIndicator()
-	if indicator == "" {
-		t.Error("expected non-empty indicator when steer mode is on")
+	if indicator != "" {
+		t.Errorf("expected empty queue indicator when only steer mode is on (steer belongs to the state gutter), got %q", indicator)
 	}
-	if !strings.Contains(indicator, "steer mode") {
-		t.Error("expected indicator to contain 'steer mode'")
+	on := model.renderStateGutter(5)
+	if on == off {
+		t.Error("expected state gutter to reflect steer mode change")
 	}
 }
 

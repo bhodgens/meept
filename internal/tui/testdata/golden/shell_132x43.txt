@@ -1,8 +1,8 @@
  meept / sessions                                                                                     ● connected  0 changes  acp 0
-▎c ●sessions                          0 sessions                                     thread: main │plan  tools  changes
+▎s ●sessions  collections             0 sessions                                     thread: main │session  tools  changes
  l ◇──────────────────────────────────────────────────────────────────────────────────────────────│project: none
  t ✓no sessions                        ╭───────────────────────────────────────────────────────╮  │session: none
- e ✦                                   │  welcome to meept! type a message to begin.           │  │plans view: l
+ e ✦                                   │  welcome to meept! type a message to begin.           │  │plans key: l
  o ◈                                   │                                                       │  │
  q ≡                                   │                                                       │  │
                                        │                                                       │  │
@@ -33,11 +33,11 @@
                                        │                                                       │  │
                                        │                                                       │  │
                                        │                                                       │  │
+                                       │                                                       │  │
+                                       │                                                       │  │
                                        ╰───────────────────────────────────────────────────────╯  │
-                                       ╭───────────────────────────────────────────────────────╮  │
-                                       │┃ type a message...                                    │  │
-                                       │┃                                                      │  │
-                                       │┃                                                      │  │
-                                       ╰───────────────────────────────────────────────────────╯  │
-                                                                                                  │
- ● idle · turn 0 │ ^X menu  ^S sessions  ^P find  ^C quit  esc normal  enter send                │ /test/project │ verbosity: quiet
+                                         s ╭───────────────────────────────────────────────────╮  │
+                                       v:1 │┃ type a message...                                │  │
+                                         t │┃                                                  │  │
+                                           ╰───────────────────────────────────────────────────╯  │
+ ● idle · turn 0 │ ctrl+x menu  ctrl+s steer  ^P find  ^C quit  esc normal  enter send          │ /test/project │ verbosity: normal

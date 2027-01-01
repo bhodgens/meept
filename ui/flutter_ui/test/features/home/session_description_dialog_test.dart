@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/home/widgets/session_description_dialog.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 class _StubClient extends HermeticSdkClient {

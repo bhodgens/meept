@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'colors.dart';
 
 /// Cyberpunk visual effects - glows, glitches, scanlines
@@ -14,6 +15,18 @@ abstract class CyberpunkEffects {
       color: CyberpunkColors.orangeGlow.withValues(alpha: 0.3 * intensity),
       blurRadius: 20 * intensity,
       spreadRadius: 5 * intensity,
+    ),
+  ];
+
+  /// Soft drop shadow for floating panels (V2 command menu chrome).
+  ///
+  /// Lives here, not in the widget, because the theme law forbids raw
+  /// `Colors.*` / `Color(0x` literals outside `lib/theme/`.
+  static List<BoxShadow> menuShadow() => [
+    BoxShadow(
+      color: Colors.black.withValues(alpha: 0.55),
+      blurRadius: 28,
+      offset: const Offset(0, 10),
     ),
   ];
 

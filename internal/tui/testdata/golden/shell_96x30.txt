@@ -1,5 +1,5 @@
  meept / sessions                                                 ● connected  0 changes  acp 0
-▎c ●sessions                0 sessions                                             thread: main
+▎s ●sessions  collections   0 sessions                                             thread: main
  l ◇────────────────────────────────────────────────────────────────────────────────────────────
  t ✓no sessions              ╭───────────────────────────────────────────────────────────────╮
  e ✦                         │  welcome to meept! type a message to begin.                   │
@@ -20,11 +20,11 @@
                              │                                                               │
                              │                                                               │
                              │                                                               │
+                             │                                                               │
+                             │                                                               │
                              ╰───────────────────────────────────────────────────────────────╯
-                             ╭───────────────────────────────────────────────────────────────╮
-                             │┃ type a message...                                            │
-                             │┃                                                              │
-                             │┃                                                              │
-                             ╰───────────────────────────────────────────────────────────────╯
-
- ● idle · turn 0 │ ^X menu  ^S sessions  ^P find  ^C quit… │ /test/project │ verbosity: quiet
+                               s ╭───────────────────────────────────────────────────────────╮
+                             v:1 │┃ type a message...                                        │
+                               t │┃                                                          │
+                                 ╰───────────────────────────────────────────────────────────╯
+ ● idle · turn 0 │ ctrl+x menu  ctrl+s steer  ^P find… │ /test/project │ verbosity: normal

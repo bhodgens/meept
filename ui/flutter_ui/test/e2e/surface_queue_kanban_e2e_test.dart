@@ -30,7 +30,9 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../support/material_finders.dart';
+
 import 'package:go_router/go_router.dart';
 
 import 'package:meept_ui/features/automations/automations_tab.dart';
@@ -50,6 +52,7 @@ import 'package:meept_ui/providers/providers.dart'
         websocketProvider;
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
 
 import '../mocks/fake_tts_notifier.dart';
 import 'stub_daemon.dart' show useRealHttp;
@@ -228,9 +231,8 @@ class _SurfaceStub {
         'count': schedulerJobs.length,
       });
     }
-    final historyMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)/history$',
-    ).firstMatch(path);
+    final historyMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)/history$')
+        .firstMatch(path);
     if (req.method == 'GET' && historyMatch != null) {
       return _json(req, 200, {
         'success': true,
@@ -258,9 +260,8 @@ class _SurfaceStub {
       ];
       return _json(req, 200, {'success': true});
     }
-    final jobIdMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)$',
-    ).firstMatch(path);
+    final jobIdMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)$')
+        .firstMatch(path);
     if (req.method == 'DELETE' && jobIdMatch != null) {
       return _json(req, 200, {'success': true});
     }
@@ -1960,7 +1961,7 @@ void main() {
     /// One row of the OPEN move menu. The strip's column pills carry the same
     /// column words, so a target is addressed inside the menu.
     Finder menuWord(String word) => find.descendant(
-      of: find.byType(PopupMenuItem<String>),
+      of: find.byType(MeeptMenuRow<String>),
       matching: find.text(word),
     );
 

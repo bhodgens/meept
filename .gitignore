@@ -172,3 +172,8 @@ docs/plans/sealed-plan*.md
 /meept-classifier-test
 /animation
 .claude/.mind.mv2.*
+
+# Local session audit notes (owner decision 2026-12-31): bughunt/audit reports
+# written during a session stay out of git. The historical reports already
+# tracked in this directory remain tracked; only new files are ignored.
+/.hermes/audits/

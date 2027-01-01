@@ -104,8 +104,7 @@ class _RationaleAdapter implements HttpClientAdapter {
                 {
                   'key': 'A',
                   'label': 'approve',
-                  'rationale':
-                      'plan matches the goal scope; executing now keeps the mission on schedule',
+                  'rationale': 'plan matches the goal scope; executing now keeps the mission on schedule',
                 },
                 {'key': 'B', 'label': 'reject'},
               ],

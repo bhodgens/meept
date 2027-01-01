@@ -231,6 +231,12 @@ type Server struct {
 	// {"method": "...", "params": {...}} requests through this callback.
 	rpcCall func(ctx context.Context, method string, params json.RawMessage) (any, error)
 
+	// modelsReload re-applies a freshly written models.json5 to the live
+	// daemon's LLM consumers (issue #598 models.json5 hot reload). Wired by
+	// the daemon through WithModelsReload; nil in standalone/test servers =
+	// no-op (write succeeds, reload skipped).
+	modelsReload func(ctx context.Context) error
+
 	// slackInteractions serves POST /api/v1/slack/interactions (hitl
 	// notifications leaf 01). Registered only when the daemon wires it
 	// (slack channel enabled); exempt from bearer auth (Slack cannot send
@@ -1339,12 +1345,27 @@ func WithMCP(services *services.ServiceRegistry, mcpPath string) ServerOption {
 }
 
 // WithRPCCall enables the POST /api/v1/bus/call route that dispatches RPC-style
-// method calls. The callback receives the method name and raw JSON params and
-// should return the handler result or an error.
+// method calls through the given callback.
+//
+// WithModelsReload injects the daemon's models.json5 reload seam (issue #598):
+// the POST /api/v1/config/models and PUT /api/v1/config/models/structured
+// handlers invoke it after a successful write so live LLM consumers pick up
+// the new config without a daemon restart. A reload error fails the request
+// with 500 — a write never reports success when the reload failed.
 func WithRPCCall(fn func(ctx context.Context, method string, params json.RawMessage) (any, error)) ServerOption {
 	return func(s *Server) {
 		if fn != nil {
 			s.rpcCall = fn
+		}
+	}
+}
+
+// WithModelsReload wires the daemon's models-config reload seam into the
+// models config write handlers (issue #598). Nil fn is ignored (no-op).
+func WithModelsReload(fn func(ctx context.Context) error) ServerOption {
+	return func(s *Server) {
+		if fn != nil {
+			s.modelsReload = fn
 		}
 	}
 }
@@ -1787,6 +1808,8 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/config/ui-state", s.handleSaveUIState)
 	mux.HandleFunc("GET /api/v1/config/models", s.handleGetModelsConfig)
 	mux.HandleFunc("POST /api/v1/config/models", s.handleSaveModelsConfig)
+	mux.HandleFunc("GET /api/v1/config/models/structured", s.handleGetModelsStructured)
+	mux.HandleFunc("PUT /api/v1/config/models/structured", s.handlePutModelsStructured)
 	mux.HandleFunc("GET /api/v1/config/menubar", s.handleGetMenubarConfig)
 	mux.HandleFunc("POST /api/v1/config/menubar", s.handleSaveMenubarConfig)
 	mux.HandleFunc("POST /api/v1/config/normalize", s.handleNormalizeConfig)
@@ -2142,10 +2165,13 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 		s.evalHandler.RegisterRoutes(mux)
 	}
 
-	// MCP server management endpoints (mcp.list + mcp.set_enabled).
+	// MCP server management endpoints (mcp.list + mcp.set_enabled + CRUD).
 	// Dispatched via rpcCall so the MCPManager has a single owner.
 	if s.rpcCall != nil {
 		mux.HandleFunc("GET /api/v1/mcp/servers", s.handleMCPServersList)
+		mux.HandleFunc("POST /api/v1/mcp/servers", s.handleMCPServersCreate)
+		mux.HandleFunc("PUT /api/v1/mcp/servers/{name}", s.handleMCPServerUpdate)
+		mux.HandleFunc("DELETE /api/v1/mcp/servers/{name}", s.handleMCPServerDelete)
 		mux.HandleFunc("PUT /api/v1/mcp/servers/{name}/enabled", s.handleMCPServerSetEnabled)
 		mux.HandleFunc("GET /api/v1/acp/agents", s.handleACPAgentsList)
 		mux.HandleFunc("GET /api/v1/acp/permissions", s.handleACPPermissionsList)
@@ -2653,6 +2679,17 @@ func (s *Server) handleSaveModelsConfig(w http.ResponseWriter, r *http.Request) 
 	if err := s.configService.SaveModelsConfig(body.Content); err != nil {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	// models.json5 hot reload (issue #598): apply the freshly saved config to
+	// the live daemon. Reload failure makes the request fail (never claim
+	// success on a failed reload).
+	if s.modelsReload != nil {
+		if err := s.modelsReload(r.Context()); err != nil {
+			s.writeError(w, http.StatusInternalServerError,
+				fmt.Sprintf("models config saved but reload failed: %v", err))
+			return
+		}
 	}
 
 	s.writeJSON(w, http.StatusOK, map[string]string{KeyStatus: KeySaved})

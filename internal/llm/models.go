@@ -260,6 +260,20 @@ type ModelConfig struct {
 	PresencePenalty      float64
 	StopSequences        []string
 	ContextLimit         int
+	// ContextLimitExplicit / MaxOutputExplicit / PricingExplicit /
+	// CapabilitiesExplicit record that the corresponding field was set
+	// EXPLICITLY by the user's models.json5 (not inherited from a bundled
+	// default) — issue #599. Stamped by the Resolver from
+	// ProvidersConfig.ExplicitModels. Explicit context_limit ALWAYS wins
+	// over discovered metadata; non-explicit built-in defaults yield to
+	// discovered metadata under allow_context_override, which ships true
+	// since issue #604 (2027-01-01). A nil
+	// ExplicitModels map (directly constructed config) marks every
+	// non-zero field explicit.
+	ContextLimitExplicit bool
+	MaxOutputExplicit    bool
+	PricingExplicit      bool
+	CapabilitiesExplicit bool
 	Capabilities         map[string]bool
 	ProviderID           string
 	// ToolConstraint declares the grammar-constraint wire mode this

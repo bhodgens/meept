@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>meept — dropdown menu mockups</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#000;--surface:#0E0E10;--alt:#16161A;--border:#2C2C31;--text:#E0E0E0;--muted:#8A8F98;
+  --p:#FF6600;--pd:#CC5500;--pglow:#FFAA33;--ok:#00FFAA;--warn:#FFCC00;--err:#FF3366;
+  --mono:ui-monospace,"SF Code Pro","SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{background:#000;color:var(--text);font:12px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--p);text-decoration:none}
+a:hover{text-decoration:underline}
+header{position:sticky;top:0;z-index:5;background:rgba(0,0,0,.92);backdrop-filter:blur(6px);
+  border-bottom:1px solid var(--border);padding:10px 18px;display:flex;align-items:center;gap:14px}
+header .brand{color:var(--p);font-weight:600;font-size:14px;letter-spacing:.5px}
+header h1{font-size:13px;font-weight:600;color:var(--text)}
+header .meta{color:var(--muted);font-size:11px}
+header nav{margin-left:auto;display:flex;gap:6px}
+header nav a{border:1px solid var(--border);border-radius:4px;padding:3px 8px;font:11px var(--mono);color:var(--muted)}
+header nav a:hover{border-color:var(--p);color:var(--p);text-decoration:none}
+.decision{margin:14px 18px 0;border:1px solid var(--border);background:var(--surface);border-radius:6px;
+  padding:10px 12px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:11px}
+.decision b{color:var(--p)}
+.chip{font:10px var(--mono);border-radius:4px;padding:1px 6px;background:rgba(255,255,255,.06);color:var(--muted)}
+.chip.on{color:var(--p);background:rgba(255,102,0,.14)}
+main{padding:8px 18px 40px}
+section{margin-top:22px}
+.shead{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.shead .letter{color:var(--p);font:600 14px var(--mono)}
+.shead h2{font-size:14px;font-weight:600;white-space:nowrap}
+.shead p{color:var(--muted);font-size:11px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:1100px){.cards{grid-template-columns:1fr}}
+.card{border:1px solid var(--border);background:var(--surface);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
+.card .shot{position:relative;display:block;border-bottom:1px solid var(--border);background:#050403}
+.card .shot img{display:block;width:100%;height:auto}
+.card .shot .open{position:absolute;right:8px;bottom:8px;background:var(--p);color:#000;font-weight:600;
+  font-size:10px;padding:3px 7px;border-radius:4px;opacity:.95}
+.card .shot:hover .open{background:var(--pglow)}
+.card .body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:5px}
+.card .vname{display:flex;gap:8px;align-items:baseline}
+.card .vname .l{color:var(--p);font:600 12px var(--mono)}
+.card .vname .n{font-weight:600;font-size:12px}
+.card .stance{color:var(--text);font-size:11px}
+.card .row{display:flex;gap:6px;font-size:10.5px;color:var(--muted)}
+.card .row b{color:var(--muted);font-weight:600;min-width:52px}
+.card .links{display:flex;gap:8px;margin-top:4px;font:10px var(--mono)}
+table{border-collapse:collapse;width:100%;margin-top:10px;font-size:11px}
+th,td{border:1px solid var(--border);padding:4px 8px;text-align:left;vertical-align:top}
+th{background:var(--alt);color:var(--muted);font-weight:600}
+td:first-child{color:var(--muted)}
+.facts{margin-top:10px;padding-left:18px;font-size:11px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
+.facts code{font:10.5px var(--mono);color:var(--text)}
+footer{margin-top:28px;color:var(--muted);font-size:10.5px}
+</style></head>
+<body>
+<header>
+  <span class="brand">meept</span>
+  <h1>dropdown menu mockups</h1>
+  <span class="meta">4 variants · same shell, same data · click a screenshot to open the live mockup</span>
+  <nav><a href="#chosen">chosen</a><a href="#01-current">V0 current</a><a href="#02-terminal-menu">V1 terminal</a><a href="#03-command-menu">V2 command</a><a href="#04-inline-controls">V3 inline</a><a href="#compare">compare</a><a href="#facts">facts</a></nav>
+</header>
+
+<div class="decision">
+  <span><b>same in every variant</b></span>
+  <span class="chip on">shell: rail 68 | column 288 | main</span>
+  <span class="chip on">top bar 48</span>
+  <span class="chip on">meept palette tokens</span>
+  <span class="chip on">8 sessions · 4 projects · 10 tools · 12 palettes</span>
+  <span class="chip">one dimension changes per variant: the picker mechanism</span>
+  <span class="chip on">chosen: V2 command menu, footer bar removed</span>
+</div>
+
+<main>
+
+  <section id="05-chosen-command-menu">
+    <div class="shead"><span class="letter">CHOSEN</span><h2>chosen — command menu (no footer)</h2><p>V2 picked 2026-12-31: command menu on every picker, minus the bottom footer bar (no 'x of y' counter, no key hint row)</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="05-chosen-command-menu/index.html"><img src="shots/05-chosen-command-menu.png" alt="chosen — command menu (no footer)"><span class="open">open live →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">CHOSEN</span><span class="n">chosen — command menu (no footer)</span></div>
+          <div class="stance">the picked design: V2 command menu with the footer bar removed</div>
+          <div class="row"><b>settings</b><span><a href="05-chosen-command-menu/index.html#pane=settings">settings picker</a> · <a href="05-chosen-command-menu/index.html#pane=settings&amp;open=palette">palette open</a></span></div>
+          <div class="row"><b>row menu</b><span><a href="05-chosen-command-menu/index.html#open=row">row actions open</a> · <a href="05-chosen-command-menu/index.html#open=tools">tools</a></span></div>
+          <div class="links"><a href="05-chosen-command-menu/index.html">live mockup</a><a href="05-chosen-command-menu/README.md">readme</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <a class="shot" href="05-chosen-command-menu/index.html#pane=settings&amp;open=palette"><img src="shots/05-chosen-command-menu-settings.png" alt="chosen — command menu (no footer) settings"><span class="open">settings →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">CHOSENb</span><span class="n">settings picker</span></div>
+          <div class="stance">settings picks use the same filterable popup. The app surfaces keep their own confirm dialog for destructive actions, so the menu paints them red without a second click.</div>
+          <div class="links"><a href="05-chosen-command-menu/index.html#pane=settings&amp;open=palette">live mockup</a><a href="shots/05-chosen-command-menu-tools.png">tools shot</a><a href="shots/05-chosen-command-menu-row.png">row shot</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="01-current">
+    <div class="shead"><span class="letter">V0</span><h2>current (reconstruction)</h2><p>what ships today: Material popup defaults — 4px radius, drop shadow, no border, colour-only selection, row heights drift 32/34/44/48, no filter, no footer</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="01-current/index.html"><img src="shots/01-current.png" alt="current (reconstruction)"><span class="open">open live →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">V0</span><span class="n">current (reconstruction)</span></div>
+          <div class="stance">the baseline: what the real Flutter app renders today</div>
+          <div class="row"><b>settings</b><span><a href="01-current/index.html#pane=settings">settings picker</a> · <a href="01-current/index.html#pane=settings&amp;open=palette">palette open</a></span></div>
+          <div class="row"><b>row menu</b><span><a href="01-current/index.html#open=row">row actions open</a> · <a href="01-current/index.html#open=tools">tools</a></span></div>
+          <div class="links"><a href="01-current/index.html">live mockup</a><a href="01-current/README.md">readme</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <a class="shot" href="01-current/index.html#pane=settings&amp;open=palette"><img src="shots/01-current-settings.png" alt="current (reconstruction) settings"><span class="open">settings →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">V0b</span><span class="n">settings picker</span></div>
+          <div class="stance">settings picks are Flutter DropdownButton widgets with an underline (settings_hub.dart:1080). A different visual family from the PopupMenuButton pills above.</div>
+          <div class="links"><a href="01-current/index.html#pane=settings&amp;open=palette">live mockup</a><a href="shots/01-current-tools.png">tools shot</a><a href="shots/01-current-row.png">row shot</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="02-terminal-menu">
+    <div class="shead"><span class="letter">V1</span><h2>terminal menu</h2><p>one menu component for every picker: square 1px border, no shadow, monospace 11px, 34px rows, hover left rule, selected dot, destructive below a rule, keyboard footer</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="02-terminal-menu/index.html"><img src="shots/02-terminal-menu.png" alt="terminal menu"><span class="open">open live →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">V1</span><span class="n">terminal menu</span></div>
+          <div class="stance">does one consistent terminal-style menu family fix the look without changing how menus open?</div>
+          <div class="row"><b>settings</b><span><a href="02-terminal-menu/index.html#pane=settings">settings picker</a> · <a href="02-terminal-menu/index.html#pane=settings&amp;open=palette">palette open</a></span></div>
+          <div class="row"><b>row menu</b><span><a href="02-terminal-menu/index.html#open=row">row actions open</a> · <a href="02-terminal-menu/index.html#open=tools">tools</a></span></div>
+          <div class="links"><a href="02-terminal-menu/index.html">live mockup</a><a href="02-terminal-menu/README.md">readme</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <a class="shot" href="02-terminal-menu/index.html#pane=settings&amp;open=palette"><img src="shots/02-terminal-menu-settings.png" alt="terminal menu settings"><span class="open">settings →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">V1b</span><span class="n">settings picker</span></div>
+          <div class="stance">settings picks use the same bordered pill and the same menu as the column filters (one control family, three call sites).</div>
+          <div class="links"><a href="02-terminal-menu/index.html#pane=settings&amp;open=palette">live mockup</a><a href="shots/02-terminal-menu-tools.png">tools shot</a><a href="shots/02-terminal-menu-row.png">row shot</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="03-command-menu">
+    <div class="shead"><span class="letter">V2</span><h2>filterable command menu</h2><p>mini command palette popup: type to filter when a list has >5 options, ↑↓ / enter / esc, check mark on the picked option, tool descriptions, destructive pick needs a second click</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="03-command-menu/index.html"><img src="shots/03-command-menu.png" alt="filterable command menu"><span class="open">open live →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">V2</span><span class="n">filterable command menu</span></div>
+          <div class="stance">do type-to-filter, keyboard navigation and a confirm step fix long lists and accidental deletes?</div>
+          <div class="row"><b>settings</b><span><a href="03-command-menu/index.html#pane=settings">settings picker</a> · <a href="03-command-menu/index.html#pane=settings&amp;open=palette">palette open</a></span></div>
+          <div class="row"><b>row menu</b><span><a href="03-command-menu/index.html#open=row">row actions open</a> · <a href="03-command-menu/index.html#open=tools">tools</a></span></div>
+          <div class="links"><a href="03-command-menu/index.html">live mockup</a><a href="03-command-menu/README.md">readme</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <a class="shot" href="03-command-menu/index.html#pane=settings&amp;open=palette"><img src="shots/03-command-menu-settings.png" alt="filterable command menu settings"><span class="open">settings →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">V2b</span><span class="n">settings picker</span></div>
+          <div class="stance">settings picks use the same filterable popup. The palette menu (12 variants) and the tools menu (10 entries with descriptions) get a filter field.</div>
+          <div class="links"><a href="03-command-menu/index.html#pane=settings&amp;open=palette">live mockup</a><a href="shots/03-command-menu-tools.png">tools shot</a><a href="shots/03-command-menu-row.png">row shot</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="04-inline-controls">
+    <div class="shead"><span class="letter">V3</span><h2>inline controls, no overlays</h2><p>choices with ≤6 options become chip rows or segmented controls; row actions expand in place; palette becomes a swatch grid; tools open a directory pane; zero popups</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="04-inline-controls/index.html"><img src="shots/04-inline-controls.png" alt="inline controls, no overlays"><span class="open">open live →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">V3</span><span class="n">inline controls, no overlays</span></div>
+          <div class="stance">can the popups go away entirely for small choice sets?</div>
+          <div class="row"><b>settings</b><span><a href="04-inline-controls/index.html#pane=settings">settings picker</a> · <a href="04-inline-controls/index.html#pane=settings&amp;open=palette">palette open</a></span></div>
+          <div class="row"><b>row menu</b><span><a href="04-inline-controls/index.html#open=row">row actions open</a> · <a href="04-inline-controls/index.html#open=tools">tools</a></span></div>
+          <div class="links"><a href="04-inline-controls/index.html">live mockup</a><a href="04-inline-controls/README.md">readme</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <a class="shot" href="04-inline-controls/index.html#pane=settings&amp;open=palette"><img src="shots/04-inline-controls-settings.png" alt="inline controls, no overlays settings"><span class="open">settings →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">V3b</span><span class="n">settings picker</span></div>
+          <div class="stance">small choice sets (palette 12 → swatch grid, background 4 → radio list) live inside the settings rows. Nothing overlays the page.</div>
+          <div class="links"><a href="04-inline-controls/index.html#pane=settings&amp;open=palette">live mockup</a><a href="shots/04-inline-controls-tools.png">tools shot</a><a href="shots/04-inline-controls-row.png">row shot</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="chosen">
+    <div class="shead"><span class="letter">PICK</span><h2>chosen design — V2 command menu, no footer bar</h2><p>2026-12-31 owner ruling: every dropdown becomes the V2 command menu; the bottom bar with the "x of y" counter is removed</p></div>
+    <div class="cards">
+      <div class="card">
+        <a class="shot" href="05-chosen-command-menu/index.html"><img src="shots/05-chosen-command-menu.png" alt="chosen command menu"><span class="open">open live →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">CHOSEN</span><span class="n">command menu, no footer</span></div>
+          <div class="stance">same panel, rows, filter field and keyboard as V2 — the footer bar is gone</div>
+          <div class="links"><a href="05-chosen-command-menu/index.html">live mockup</a><a href="05-chosen-command-menu/index.html#open=row">row menu</a><a href="05-chosen-command-menu/index.html#pane=settings&amp;open=palette">settings</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <a class="shot" href="05-chosen-command-menu/index.html#open=tools"><img src="shots/05-chosen-command-menu-tools.png" alt="chosen tools menu"><span class="open">tools menu →</span></a>
+        <div class="body">
+          <div class="vname"><span class="l">CHOSEN</span><span class="n">tools menu, filter + groups, no footer</span></div>
+          <div class="stance">filter field appears above 5 options; the list ends after the last row</div>
+          <div class="links"><a href="05-chosen-command-menu/index.html#open=tools">live mockup</a><a href="05-chosen-command-menu/README.md">readme</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="compare">
+    <div class="shead"><span class="letter">Δ</span><h2>comparison</h2><p>one dimension per variant · all values measured from the generated pages</p></div>
+    
+<table>
+  <tr><th>dimension</th><th>V0 current</th><th>V1 terminal menu</th><th>V2 command menu</th><th>V3 inline controls</th></tr>
+  <tr><td>panel</td><td>4px radius, shadow, no border</td><td>2px radius, 1px border, no shadow</td><td>6px radius, 1px border, soft shadow</td><td>no overlay</td></tr>
+  <tr><td>row height</td><td>32 / 34 / 44 / 48 per call site</td><td>34 everywhere</td><td>30 min (two-line rows grow)</td><td>26 (segments) / 28 (strips)</td></tr>
+  <tr><td>selected state</td><td>orange text only</td><td>● dot + accent text</td><td>✓ check + accent text</td><td>filled segment / swatch border</td></tr>
+  <tr><td>destructive</td><td>plain row</td><td>red, below a rule</td><td>red, second click confirms</td><td>right-aligned red button in the strip</td></tr>
+  <tr><td>long lists (tools, palette)</td><td>scroll, no filter</td><td>scroll, category headers</td><td>type-to-filter + keyboard</td><td>directory pane / swatch grid</td></tr>
+  <tr><td>keyboard</td><td>↑↓ enter esc (no hint)</td><td>↑↓ enter esc + footer hint</td><td>↑↓ enter esc + filter field</td><td>tab / click only</td></tr>
+  <tr><td>settings picker</td><td>underline DropdownButton</td><td>same pill + same menu</td><td>same pill + filterable menu</td><td>swatch grid + radio list</td></tr>
+</table>
+  </section>
+
+  <section id="facts">
+    <div class="shead"><span class="letter">!</span><h2>what the real app does today</h2><p>sources in the Flutter tree</p></div>
+    
+<ul class="facts">
+  <li>no <code>popupMenuTheme</code> or <code>dropdownMenuTheme</code> in <code>ui/flutter_ui/lib</code> — every menu falls back to Material defaults for shape, shadow, padding and ink.</li>
+  <li><code>surface_kit.dart:522</code> scope selector: <code>color: surfaceAlt</code>, item height 34, selected option = accent text only.</li>
+  <li><code>session_column.dart:1595</code> row menu (showMenu): item height 32, <code>delete permanently</code> is a plain item, no separator, no red.</li>
+  <li><code>session_column.dart:2895</code> and <code>:2973</code> origin / grouping menus: item height 44 — different from 34 above.</li>
+  <li><code>connection_status.dart:206</code> connection menu: default PopupMenuItem height (48).</li>
+  <li><code>settings_hub.dart:1080</code>, <code>settings_client_sections.dart:636</code>, <code>:830</code>: DropdownButton with underline — a third control family.</li>
+  <li><code>tools_dropdown.dart</code>: ten tool entries in one flat menu, no filter and no category grouping.</li>
+</ul>
+  </section>
+
+  <footer>generated by build.py · shots/ holds one screenshot per state · every page is a self-contained HTML file with no dependencies</footer>
+</main>
+</body></html>

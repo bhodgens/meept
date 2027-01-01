@@ -5,6 +5,7 @@ import 'package:meept_ui/features/queue/queue_detail.dart';
 import 'package:meept_ui/features/queue/queue_tab.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/websocket_service.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Detail-pane contract: the pane retargets off the row click, the attempts

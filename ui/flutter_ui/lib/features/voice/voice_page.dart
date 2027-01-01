@@ -22,6 +22,7 @@ import '../../services/voice_audio.dart';
 import '../../services/voice_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../../widgets/command_menu.dart';
 import '../../widgets/tool_panel_shell.dart';
 import '../home/surface_kit.dart' show surfaceErrorLine;
 
@@ -608,23 +609,20 @@ class _VoiceBody extends ConsumerWidget {
         // ignore: prefer_const_constructors
         _VoiceZoneCard(
           title: 'capture',
-          help:
-              'record microphone audio in the browser for this call; unavailable on desktop builds',
+          help: 'record microphone audio in the browser for this call; unavailable on desktop builds',
           child: const _VoiceAudioRow(),
         ),
         // ignore: prefer_const_constructors
         _VoiceZoneCard(
           title: 'start a local call',
-          help:
-              'pick the employee that answers this call, then start a local voice leg on the sidecar',
+          help: 'pick the employee that answers this call, then start a local voice leg on the sidecar',
           child: const _VoiceStartRow(),
         ),
         const SizedBox(height: 8),
         Expanded(
           child: _VoiceZoneCard(
             title: 'live calls (both legs, 2s poll)',
-            help:
-                'every active call across local and phone legs, refreshed from the daemon every two seconds',
+            help: 'every active call across local and phone legs, refreshed from the daemon every two seconds',
             expand: true,
             child: _VoiceSessionList(
               sessions: state.sessions,
@@ -849,55 +847,36 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
               Semantics(
                 label: 'employee, choose who answers the call',
                 child: Tooltip(
-                  message:
-                      'pick the employee that answers this call, or choose manual id... to type one',
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      hint: Text(
-                        'employee...',
-                        style: CyberpunkTypography.bodySmall.copyWith(
-                          color: CyberpunkColors.active.textMuted,
-                        ),
-                      ),
-                      value: dropdownValue,
-                      dropdownColor: CyberpunkColors.darkGray,
-                      items: [
-                        for (final e in employees)
-                          if (((e['id'] ?? '').toString()).isNotEmpty)
-                            DropdownMenuItem<String>(
-                              value: (e['id'] ?? '').toString(),
-                              child: Text(
+                  message: 'pick the employee that answers this call, or choose manual id... to type one',
+                  child: MeeptSelect<String>(
+                    hint: 'employee...',
+                    value: dropdownValue,
+                    options: [
+                      for (final e in employees)
+                        if (((e['id'] ?? '').toString()).isNotEmpty)
+                          MeeptMenuOption<String>(
+                            value: (e['id'] ?? '').toString(),
+                            label:
                                 (e['name'] ?? e['id']).toString() ==
-                                        (e['id'] ?? '').toString()
-                                    ? (e['id'] ?? '').toString()
-                                    : '${e['name']} (${e['id']})',
-                                style: CyberpunkTypography.bodySmall.copyWith(
-                                  color: CyberpunkColors.active.textPrimary,
-                                ),
-                              ),
-                            ),
-                        DropdownMenuItem<String>(
-                          value: _manualIdOption,
-                          child: Text(
-                            'manual id...',
-                            style: CyberpunkTypography.bodySmall.copyWith(
-                              color: CyberpunkColors.active.textPrimary,
-                            ),
+                                    (e['id'] ?? '').toString()
+                                ? (e['id'] ?? '').toString()
+                                : '${e['name']} (${e['id']})',
                           ),
-                        ),
-                      ],
-                      onChanged: (id) {
-                        if (id == null) return;
-                        setState(() {
-                          if (id == _manualIdOption) {
-                            _manualSelected = true;
-                          } else {
-                            _manualSelected = false;
-                            _pickedEmployeeId = id;
-                          }
-                        });
-                      },
-                    ),
+                      const MeeptMenuOption<String>(
+                        value: _manualIdOption,
+                        label: 'manual id...',
+                      ),
+                    ],
+                    onSelected: (id) {
+                      setState(() {
+                        if (id == _manualIdOption) {
+                          _manualSelected = true;
+                        } else {
+                          _manualSelected = false;
+                          _pickedEmployeeId = id;
+                        }
+                      });
+                    },
                   ),
                 ),
               ),
@@ -907,8 +886,7 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
                 SizedBox(
                   width: 140,
                   child: Tooltip(
-                    message:
-                        'type the employee id to call when the roster has no match',
+                    message: 'type the employee id to call when the roster has no match',
                     child: TextField(
                       focusNode: _manualIdFocus,
                       controller: _manualIdController,
@@ -928,8 +906,7 @@ class _VoiceStartRowState extends ConsumerState<_VoiceStartRow> {
               SizedBox(
                 width: 140,
                 child: Tooltip(
-                  message:
-                      'optional short label shown on the call row; leave empty for none',
+                  message: 'optional short label shown on the call row; leave empty for none',
                   child: TextField(
                     controller: _labelController,
                     style: CyberpunkTypography.bodySmall.copyWith(

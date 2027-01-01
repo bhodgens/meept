@@ -26,6 +26,7 @@ import 'package:meept_ui/features/tasks/tasks_selection.dart'
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/models/task_step_detail.dart';
 import 'package:meept_ui/providers/providers.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 const String _projectPath = '/tmp/meept';
@@ -1346,12 +1347,12 @@ void main() {
   });
 
   test('section source keeps >=11px text, clean copy and no hex', () {
-    final source = File(
-      'lib/features/tasks/tasks_section.dart',
-    ).readAsStringSync();
-    final sizes = RegExp(
-      r'fontSize:\s*([0-9.]+)',
-    ).allMatches(source).map((m) => double.parse(m.group(1)!)).toList();
+    final source = File('lib/features/tasks/tasks_section.dart')
+        .readAsStringSync();
+    final sizes = RegExp(r'fontSize:\s*([0-9.]+)')
+        .allMatches(source)
+        .map((m) => double.parse(m.group(1)!))
+        .toList();
     expect(sizes, isNotEmpty);
     expect(
       sizes.where((s) => s < 10),

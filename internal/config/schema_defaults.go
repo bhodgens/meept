@@ -149,10 +149,19 @@ func DefaultConfig() *Config {
 				},
 			},
 			ContextDiscovery: ContextDiscoveryConfig{
-				// Default OFF (D13 leaf): discovery is opt-in; zero
-				// behavior change and zero network traffic when off.
-				Enabled:  false,
-				Interval: DefaultContextDiscoveryInterval,
+				// Default ON since issue #604 (2027-01-01): detected
+				// metadata works out of the box. Load unmarshals user
+				// config onto DefaultConfig, so an absent key resolves
+				// true and an explicit enabled=false still wins
+				// (opt-out; no syncer, no network traffic). Network
+				// failures stay tolerated/logged per the Sync contract.
+				Enabled: true,
+				// Default ON since issue #604 (2027-01-01): discovered
+				// values beat bundled/built-in (non-explicit) defaults
+				// without requiring a flag. Explicit models.json5 values
+				// always win regardless.
+				AllowContextOverride: true,
+				Interval:             DefaultContextDiscoveryInterval,
 			},
 			SessionAffinity: SessionAffinityConfig{
 				// Default ON (session-affinity tree): unknown headers

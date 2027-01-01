@@ -150,6 +150,9 @@ type ProviderManager struct {
 	// propagated onto OpenAI-compatible Client chatters at registration
 	// time (SetAKVConfig, mirroring SetSessionAffinityConfig).
 	akvConfig AKVConfig
+	// swapCompletion is the completion-side llama-swap feed retained for
+	// post-reload chatter re-attachment (SetSwapCompletionFeed). Nil = off.
+	swapCompletion func(providerID, sessionID, taskID, modelID, baseURL string)
 
 	// llmCallObserverFn is the llm-hop-tracing observer attached across
 	// the boot by the daemon (SetLLMCallObserver fan-out), so Anthropic/
@@ -307,14 +310,118 @@ func (pm *ProviderManager) SetSwapCompletionFeed(callback func(providerID, sessi
 	if pm == nil || callback == nil {
 		return
 	}
-	// The callback is NOT stored on the PM: completion fires inside each
-	// *Client at its chat entry points, so the only wiring needed is the
-	// fan-out below (mirrors how the dispatch feed's PM-level snapshot is
-	// consumed; the completion feed has no PM-level consumer).
-	for _, entry := range pm.providers {
+	// The callback is retained on the PM only so Reload can re-attach it to
+	// freshly built chatters; completion fires inside each *Client at its
+	// chat entry points (mirrors how the dispatch feed's PM-level snapshot
+	// is consumed).
+	pm.mu.Lock()
+	pm.swapCompletion = callback
+	providers := append([]*ProviderEntry(nil), pm.providers...)
+	pm.mu.Unlock()
+	for _, entry := range providers {
 		if c, ok := entry.Chatter.(*Client); ok {
 			c.SetSwapCompletionFeed(callback)
 		}
+	}
+}
+
+// Reload rebuilds the provider pool from a freshly loaded set of provider
+// configs while keeping the ProviderManager object identity stable (issue
+// #598 models.json5 hot reload). Every consumer that captured the *PM at
+// boot keeps working; chatters are rebuilt with the new model/baseURL/api
+// key values and re-attached to the manager's retained settings (failure
+// policy, session affinity, AKV, llm-call observer, llama-swap feeds,
+// tier policy). Health status is preserved for provider IDs that survive;
+// quota blocks are credential-keyed and remain valid. Old chatters are not
+// closed here: an in-flight request may still be streaming on one.
+//
+// Never call while holding pm.mu.
+func (pm *ProviderManager) Reload(providerConfigs []*ModelConfig) error {
+	if pm == nil {
+		return fmt.Errorf("provider manager: reload on nil manager")
+	}
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	oldHealth := make(map[string]*ProviderHealth, len(pm.providers))
+	for _, e := range pm.providers {
+		if e != nil && e.Health != nil && e.Config != nil {
+			oldHealth[e.Config.ProviderID+"\x00"+e.Config.ModelID] = e.Health
+			if _, ok := oldHealth[e.Config.ProviderID]; !ok {
+				oldHealth[e.Config.ProviderID] = e.Health
+			}
+		}
+	}
+
+	entries := make([]*ProviderEntry, 0, len(providerConfigs))
+	for i, cfg := range providerConfigs {
+		if cfg == nil {
+			continue
+		}
+		health := &ProviderHealth{ProviderID: cfg.ProviderID, Status: ProviderStatusHealthy}
+		if h, ok := oldHealth[cfg.ProviderID+"\x00"+cfg.ModelID]; ok && h != nil {
+			health = h
+			health.ProviderID = cfg.ProviderID
+		} else if h, ok := oldHealth[cfg.ProviderID]; ok && h != nil {
+			health = h
+			health.ProviderID = cfg.ProviderID
+		}
+		entry := &ProviderEntry{
+			Config:   cfg,
+			Chatter:  createChatterFor(cfg, pm.config.Budget, pm.logger, pm.tokenResolver),
+			Priority: i,
+			Health:   health,
+		}
+		pm.attachRetainedSettingsLocked(entry)
+		entries = append(entries, entry)
+	}
+	pm.providers = entries
+	pm.config.Providers = providerConfigs
+	pm.logger.Info("Provider pool reloaded", "providers", len(entries))
+	return nil
+}
+
+// attachRetainedSettingsLocked applies the settings the manager retained
+// across reloads onto a freshly built chatter. Callers must hold pm.mu.
+func (pm *ProviderManager) attachRetainedSettingsLocked(entry *ProviderEntry) {
+	if entry == nil {
+		return
+	}
+	if pm.failurePolicy != nil {
+		if c, ok := entry.Chatter.(*Client); ok {
+			c.SetFailurePolicyConfig(pm.failurePolicy)
+		}
+	}
+	if pm.sessionAffinity != nil {
+		if c, ok := entry.Chatter.(*Client); ok {
+			c.SetSessionAffinityConfig(pm.sessionAffinity)
+		}
+		if c, ok := entry.Chatter.(*AnthropicClient); ok {
+			c.SetSessionAffinityConfig(pm.sessionAffinity)
+		}
+	}
+	if pm.akvConfig.Enabled {
+		if c, ok := entry.Chatter.(*Client); ok {
+			c.SetAKVConfig(pm.akvConfig)
+		}
+	}
+	if pm.llmCallObserverFn != nil {
+		if s, ok := entry.Chatter.(llmCallObserverSetter); ok {
+			s.SetLLMCallObserver(pm.llmCallObserverFn)
+		}
+	}
+	if pm.swapDispatch != nil {
+		if c, ok := entry.Chatter.(*Client); ok {
+			c.SetSwapDispatchFeed(pm.swapDispatch)
+		}
+	}
+	if pm.swapCompletion != nil {
+		if c, ok := entry.Chatter.(*Client); ok {
+			c.SetSwapCompletionFeed(pm.swapCompletion)
+		}
+	}
+	if pm.usageStore != nil {
+		AttachUsageStore(entry.Chatter, pm.usageStore)
 	}
 }
 

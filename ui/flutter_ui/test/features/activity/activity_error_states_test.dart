@@ -9,6 +9,7 @@ import 'package:meept_ui/features/activity/activity_list.dart';
 import 'package:meept_ui/features/activity/activity_recent_panel.dart';
 import 'package:meept_ui/services/sdk_client.dart';
 import 'package:meept_ui/providers/providers.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// ERR-01/02/03 + POL-04 + WDG-02 regression pins.

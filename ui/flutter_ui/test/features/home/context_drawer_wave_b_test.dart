@@ -6,6 +6,7 @@ import 'package:meept_ui/features/home/gui_shell.dart'
 import 'package:meept_ui/features/home/widgets/context_drawer.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 /// Wave B (2026-12-26): the context drawer is the 5-tab consolidation

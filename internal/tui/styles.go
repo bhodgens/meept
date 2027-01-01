@@ -19,7 +19,9 @@ var (
 	ColorForeground = Current().TextPrimary // light gray
 	ColorBackground = Current().Background  // dark gray
 	ColorSurface    = Current().Surface     // rail/panel fill
+	ColorSurfaceAlt = Current().SurfaceAlt  // nested surface/modal body fill
 	ColorBorder     = Current().Border      // medium gray
+	ColorInfo       = Current().Info        // informational accents (blue family)
 )
 
 // Styles provides a collection of reusable lipgloss styles.
@@ -61,6 +63,9 @@ type Styles struct {
 	PanelTab       lipgloss.Style
 	PanelTabActive lipgloss.Style
 	PanelEmpty     lipgloss.Style
+	// PanelBody is the panel's body text style (D-08): textPrimary on the
+	// panel surface fill.
+	PanelBody lipgloss.Style
 
 	// Shell header chrome (leaf 05, C4): the surface-coloured header line,
 	// its bottom rule, and the session column header.
@@ -86,12 +91,32 @@ type Styles struct {
 	ProgressBar  lipgloss.Style
 	ProgressFull lipgloss.Style
 
-	// Modal styles
-	ModalOverlay      lipgloss.Style
-	ModalBox          lipgloss.Style
-	ModalTitle        lipgloss.Style
+	// Modal styles. Every modal shares these roles: the box sits on the
+	// surfaceAlt fill inside a theme-border frame, the title is primary,
+	// rows are textPrimary, and the selected row label, key and
+	// description all paint the SAME surfaceAlt background (C-06/C-07).
+	ModalBox   lipgloss.Style
+	ModalTitle lipgloss.Style
+	ModalRule  lipgloss.Style
+	// ModalItem/ModalItemSelected keep the 2-cell row padding the shared
+	// list renderers (slash autocomplete, pickers) rely on.
 	ModalItem         lipgloss.Style
 	ModalItemSelected lipgloss.Style
+	ModalItemDisabled lipgloss.Style
+	// ModalRow* are the padded-free row segment styles the modal row
+	// renderer composes by hand (indent + badge + label + desc + fill),
+	// so a row paints one continuous surfaceAlt fill (C-07).
+	ModalRow          lipgloss.Style
+	ModalRowSelected  lipgloss.Style
+	ModalRowDisabled  lipgloss.Style
+	ModalKey          lipgloss.Style
+	ModalKeySelected  lipgloss.Style
+	ModalKeyDisabled  lipgloss.Style
+	ModalDesc         lipgloss.Style
+	ModalDescSelected lipgloss.Style
+	ModalDescDisabled lipgloss.Style
+	ModalEmpty        lipgloss.Style
+	ModalScroll       lipgloss.Style
 
 	// Text selection
 	TextSelection lipgloss.Style
@@ -261,6 +286,13 @@ func deriveStyles() *Styles {
 		Background(ColorSurface).
 		Italic(true)
 
+	// Panel body text (D-08): the panel's body lines paint textPrimary on
+	// the surface fill so the column reads as one surface instead of
+	// terminal-default cells between the styled rules and padding.
+	s.PanelBody = lipgloss.NewStyle().
+		Foreground(ColorForeground).
+		Background(ColorSurface)
+
 	// Shell header chrome (leaf 05): the header line and main header sit on
 	// the surface fill with primary-coloured brand segments; the column
 	// header sits on surface too, with its bottom rule in border colour.
@@ -285,7 +317,7 @@ func deriveStyles() *Styles {
 
 	s.TableSelected = lipgloss.NewStyle().
 		Background(ColorPrimary).
-		Foreground(lipgloss.Color("#FFFFFF")).
+		Foreground(ColorForeground).
 		Bold(true)
 
 	// Tab styles
@@ -303,10 +335,10 @@ func deriveStyles() *Styles {
 		Padding(0, 2).
 		Foreground(ColorAccent).
 		Bold(true).
-		Background(lipgloss.Color("#374151"))
+		Background(ColorSurfaceAlt)
 
 	s.CommandModeIndicator = lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#FFFFFF")).
+		Foreground(ColorForeground).
 		Background(ColorAccent).
 		Bold(true).
 		Padding(0, 1)
@@ -326,30 +358,90 @@ func deriveStyles() *Styles {
 	s.ProgressFull = lipgloss.NewStyle().
 		Background(ColorPrimary)
 
-	// Modal styles
-	s.ModalOverlay = lipgloss.NewStyle().
-		Background(lipgloss.Color("#000000"))
-
+	// Modal styles. Repointed off the old literal hexes onto theme roles
+	// (C-06/C-07/C-08/C-11): the box body is the surfaceAlt fill inside the
+	// border role, the title is primary (PanelTitle's role), and the
+	// selected row's label + key + description all share the surfaceAlt
+	// background so one row never paints two fills.
 	s.ModalBox = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(ColorAccent).
+		BorderForeground(ColorBorder).
 		Padding(1, 2).
-		Background(lipgloss.Color("#1F2937"))
+		Background(ColorSurfaceAlt)
 
 	s.ModalTitle = lipgloss.NewStyle().
 		Bold(true).
-		Foreground(ColorAccent).
+		Foreground(ColorPrimary).
+		Background(ColorSurfaceAlt).
 		MarginBottom(1)
+
+	s.ModalRule = lipgloss.NewStyle().
+		Foreground(ColorBorder).
+		Background(ColorSurfaceAlt)
 
 	s.ModalItem = lipgloss.NewStyle().
 		PaddingLeft(2).
-		Foreground(ColorForeground)
+		Foreground(ColorForeground).
+		Background(ColorSurfaceAlt)
 
 	s.ModalItemSelected = lipgloss.NewStyle().
 		PaddingLeft(2).
-		Background(lipgloss.Color("#374151")).
-		Foreground(ColorAccent).
+		Background(ColorSurfaceAlt).
+		Foreground(ColorPrimary).
 		Bold(true)
+
+	s.ModalItemDisabled = lipgloss.NewStyle().
+		PaddingLeft(2).
+		Foreground(ColorMuted).
+		Background(ColorSurfaceAlt)
+
+	s.ModalRow = lipgloss.NewStyle().
+		Background(ColorSurfaceAlt)
+
+	s.ModalRowSelected = lipgloss.NewStyle().
+		Background(ColorSurfaceAlt).
+		Foreground(ColorPrimary).
+		Bold(true)
+
+	s.ModalRowDisabled = lipgloss.NewStyle().
+		Background(ColorSurfaceAlt).
+		Foreground(ColorMuted)
+
+	s.ModalKey = lipgloss.NewStyle().
+		Foreground(ColorMuted).
+		Background(ColorSurfaceAlt)
+
+	s.ModalKeySelected = lipgloss.NewStyle().
+		Foreground(ColorPrimary).
+		Background(ColorSurfaceAlt).
+		Bold(true)
+
+	s.ModalKeyDisabled = lipgloss.NewStyle().
+		Foreground(ColorMuted).
+		Background(ColorSurfaceAlt)
+
+	s.ModalDesc = lipgloss.NewStyle().
+		Foreground(ColorMuted).
+		Background(ColorSurfaceAlt)
+
+	s.ModalDescSelected = lipgloss.NewStyle().
+		Foreground(ColorForeground).
+		Background(ColorSurfaceAlt)
+
+	s.ModalDescDisabled = lipgloss.NewStyle().
+		Foreground(ColorMuted).
+		Background(ColorSurfaceAlt)
+
+	s.ModalEmpty = lipgloss.NewStyle().
+		PaddingLeft(2).
+		Foreground(ColorMuted).
+		Background(ColorSurfaceAlt).
+		Italic(true)
+
+	s.ModalScroll = lipgloss.NewStyle().
+		PaddingLeft(2).
+		Foreground(ColorMuted).
+		Background(ColorSurfaceAlt)
 
 	// Text selection - reverse colors for visibility
 	s.TextSelection = lipgloss.NewStyle().
@@ -358,14 +450,14 @@ func deriveStyles() *Styles {
 
 	// Queue indicators
 	s.SteerBadge = lipgloss.NewStyle().
-		Background(lipgloss.Color("#EF4444")).
-		Foreground(lipgloss.Color("#FFFFFF")).
+		Background(ColorError).
+		Foreground(ColorForeground).
 		Padding(0, 1).
 		Bold(true)
 
 	s.FollowUpBadge = lipgloss.NewStyle().
-		Background(lipgloss.Color("#10B981")).
-		Foreground(lipgloss.Color("#FFFFFF")).
+		Background(ColorSuccess).
+		Foreground(ColorForeground).
 		Padding(0, 1)
 
 	s.QueueIndicator = lipgloss.NewStyle().
@@ -373,20 +465,20 @@ func deriveStyles() *Styles {
 		Italic(true)
 
 	s.AgentActiveBadge = lipgloss.NewStyle().
-		Background(lipgloss.Color("#6B7280")).
-		Foreground(lipgloss.Color("#FFFFFF")).
+		Background(ColorMuted).
+		Foreground(ColorForeground).
 		Padding(0, 1).
 		Bold(true)
 
 	// Plan state styles
 	s.PlanStatePlanning = lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#3B82F6")) // Blue
+		Foreground(ColorInfo) // Blue
 
 	s.PlanStateDraft = lipgloss.NewStyle().
 		Foreground(ColorMuted) // Gray
 
 	s.PlanStatePending = lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#3B82F6")) // Blue
+		Foreground(ColorInfo) // Blue
 
 	s.PlanStateApproved = lipgloss.NewStyle().
 		Foreground(ColorSuccess) // Green

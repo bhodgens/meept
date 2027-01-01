@@ -16,6 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meept_ui/features/search/search_panel.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
+import 'package:meept_ui/widgets/command_menu.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 class _StubSearchClient extends HermeticSdkClient {
@@ -68,14 +70,14 @@ void main() {
     final client = _StubSearchClient();
     await _pumpSearch(tester, client);
 
-    final dropdown = find.byType(DropdownButton<SearchScope>);
+    final dropdown = find.byType(MeeptSelect<SearchScope>);
     expect(
       dropdown,
       findsOneWidget,
       reason: 'the search scope must be a DropdownButton<SearchScope>',
     );
-    final widget = tester.widget<DropdownButton<SearchScope>>(dropdown);
-    expect(widget.items, hasLength(SearchScope.values.length));
+    final widget = tester.widget<MeeptSelect<SearchScope>>(dropdown);
+    expect(widget.options, hasLength(SearchScope.values.length));
     expect(SearchScope.values, hasLength(6));
 
     // The old chips are gone.
@@ -108,7 +110,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(client.semanticCalls, isNotEmpty);
 
-    await tester.tap(find.byType(DropdownButton<SearchScope>));
+    await tester.tap(find.byType(MeeptSelect<SearchScope>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('sessions').last);
     await tester.pumpAndSettle();
@@ -119,8 +121,8 @@ void main() {
       reason: 'picking sessions must search with scope sessions',
     );
     expect(client.semanticCalls.last.query, 'hello');
-    final dropdown = tester.widget<DropdownButton<SearchScope>>(
-      find.byType(DropdownButton<SearchScope>),
+    final dropdown = tester.widget<MeeptSelect<SearchScope>>(
+      find.byType(MeeptSelect<SearchScope>),
     );
     expect(dropdown.value, SearchScope.sessions);
   });

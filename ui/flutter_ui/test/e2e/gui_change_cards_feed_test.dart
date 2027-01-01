@@ -615,11 +615,9 @@ void main() {
       await selectRow(tester, 'chg-2');
       await tapDecision(tester, 'drawer-change-accept');
 
-      expect(
-        daemon.acceptedChangeIds,
-        ['chg-2'],
-        reason: 'exactly one accept, binding the selected file payload',
-      );
+      expect(daemon.acceptedChangeIds, [
+        'chg-2',
+      ], reason: 'exactly one accept, binding the selected file payload');
     });
 
     testWidgets('TestNoRejectVerbRendersTheNote: without a reject verb the '

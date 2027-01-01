@@ -46,6 +46,13 @@ func TestAllSetters_NilSafe(t *testing.T) {
 		{"ChatHandler.SetTaskStore", func() { chatHandler.SetTaskStore((*task.Store)(nil)) }},
 		{"ChatHandler.SetBudget", func() { chatHandler.SetBudget((*llm.Budget)(nil)) }},
 		{"ChatHandler.SetCollaborationEngine", func() { chatHandler.SetCollaborationEngine((*CollaborationEngine)(nil)) }},
+		{"ChatHandler.SetModelSlots", func() { chatHandler.SetModelSlots("", "") }},
+
+		// Classification model-config reload setters (issue #603)
+		{"LLMClassifier.SetModelConfig", func() { (&LLMClassifier{}).SetModelConfig(nil) }},
+		{"IntentAnalyzer.SetModelConfig", func() { (&IntentAnalyzer{}).SetModelConfig(nil) }},
+		{"Dispatcher.SetClassifierModelConfig", func() { dispatcher.SetClassifierModelConfig(nil) }},
+		{"Dispatcher.SetModelSlots", func() { dispatcher.SetModelSlots("", "") }},
 
 		// Dispatcher setters (internal/agent/dispatcher.go)
 		{"Dispatcher.SetCapabilityMatcher", func() { dispatcher.SetCapabilityMatcher((*CapabilityMatcher)(nil)) }},

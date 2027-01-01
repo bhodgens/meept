@@ -171,9 +171,8 @@ class _DetailAdapter implements HttpClientAdapter {
     if (method == 'GET' && path == '/api/v1/scheduler/jobs') {
       return _json(200, {'jobs': jobs, 'count': jobs.length});
     }
-    final historyMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)/history$',
-    ).firstMatch(path);
+    final historyMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)/history$')
+        .firstMatch(path);
     if (method == 'GET' && historyMatch != null) {
       final before = uri.queryParameters['before'] ?? '';
       final deliveries = historyPages[before] ?? const [];
@@ -189,9 +188,8 @@ class _DetailAdapter implements HttpClientAdapter {
         'error': '',
       });
     }
-    final jobMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)$',
-    ).firstMatch(path);
+    final jobMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)$')
+        .firstMatch(path);
     if (method == 'GET' && jobMatch != null) {
       final id = jobMatch.group(1)!;
       final match = jobs.where((j) => j['id'] == id).firstOrNull;
@@ -199,9 +197,8 @@ class _DetailAdapter implements HttpClientAdapter {
       // C5 single-GET envelope: {job, config}.
       return _json(200, {'job': match, 'config': match['config']});
     }
-    final runMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)/run$',
-    ).firstMatch(path);
+    final runMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)/run$')
+        .firstMatch(path);
     if (method == 'POST' && runMatch != null) {
       if (runRefusal != null) {
         return _json(409, {
@@ -212,24 +209,21 @@ class _DetailAdapter implements HttpClientAdapter {
       }
       return _json(200, {'success': true, 'job_id': runMatch.group(1)});
     }
-    final pauseMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)/pause$',
-    ).firstMatch(path);
+    final pauseMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)/pause$')
+        .firstMatch(path);
     if (method == 'POST' && pauseMatch != null) {
       _setEnabled(pauseMatch.group(1)!, false);
       return _json(200, {'status': 'paused'});
     }
-    final resumeMatch = RegExp(
-      r'^/api/v1/scheduler/jobs/([^/]+)/resume$',
-    ).firstMatch(path);
+    final resumeMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)/resume$')
+        .firstMatch(path);
     if (method == 'POST' && resumeMatch != null) {
       _setEnabled(resumeMatch.group(1)!, true);
       return _json(200, {'status': 'resumed'});
     }
     if (method == 'DELETE') {
-      final deleteMatch = RegExp(
-        r'^/api/v1/scheduler/jobs/([^/]+)$',
-      ).firstMatch(path);
+      final deleteMatch = RegExp(r'^/api/v1/scheduler/jobs/([^/]+)$')
+          .firstMatch(path);
       if (deleteMatch != null) {
         jobs.removeWhere((j) => j['id'] == deleteMatch.group(1));
         return _json(200, {'status': 'removed'});

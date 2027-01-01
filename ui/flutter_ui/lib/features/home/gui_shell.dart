@@ -890,6 +890,8 @@ class _GuiShellState extends ConsumerState<GuiShell> {
       return;
     }
     switch (label) {
+      case 'collections':
+        unawaited(_openCollectionsLane());
       case 'find…':
         unawaited(_goGuarded(context.goToolSearch));
       case 'new session':
@@ -918,6 +920,23 @@ class _GuiShellState extends ConsumerState<GuiShell> {
       if (kSectionLabels[entry.key] == label) return entry.key;
     }
     return null;
+  }
+
+  /// Palette 'collections' (2026-12-31 owner directive: ctrl+x c = collections,
+  /// matching the TUI): open the sessions home with the session column
+  /// switched to its collections lane and load the collections list.
+  Future<void> _openCollectionsLane() async {
+    if (!await _requestSection(GuiSection.chat)) return;
+    if (!mounted) return;
+    ref.read(sessionColumnViewLaneProvider.notifier).state =
+        SessionColumnViewLane.collections;
+    unawaited(
+      ref
+          .read(storageProvider)
+          .setString(kSessionColumnViewLanePref, 'collections'),
+    );
+    ref.read(sessionProvider.notifier).setActiveCollection(null);
+    unawaited(ref.read(sessionProvider.notifier).loadCollections());
   }
 
   /// Palette 'new session': the chat section IS the sessions home now

@@ -23,17 +23,17 @@ void main() {
       ),
     );
     await tester.pump();
-    // 17 = five section rows (sessions[chat section — the ONLY 'sessions'
-    // row since consolidation stages 6-8, 2026-12-27 retired the old
-    // sessions section], plans, tasks, agents, overwatch)
+    // 18 = five section rows (sessions, plans, tasks, agents, overwatch)
+    // + the collections lane row (c, 2026-12-31 owner directive)
     // + twelve actions. Leaf 01-04 of the 20261219-gui-rail-shell tree added
     // overwatch and search and moved voice p -> w, taking it from 16.
-    expect(CommandPalette.defaultItems.length, 17);
+    expect(CommandPalette.defaultItems.length, 18);
     // Wave B (2026-12-26) renamed the chat section's display label to
     // 'sessions'; stages 6-8 (2026-12-27) retired the duplicate sessions
     // section — exactly ONE 'sessions' row remains and no 'chat' row.
     expect(find.text('chat'), findsNothing);
     expect(find.text('sessions'), findsOneWidget);
+    expect(find.text('collections'), findsOneWidget);
     expect(find.text('agents'), findsOneWidget);
     expect(find.text('new session'), findsOneWidget);
     expect(find.text('find…'), findsOneWidget);
@@ -82,6 +82,9 @@ void main() {
         if (i.keybinding.isNotEmpty) i.keybinding: i,
     };
     // TUI-C2 owner remap: plans l, projects p, overwatch o.
+    // 2026-12-31 owner directive: sessions s, collections c on both surfaces.
+    expect(items['s']!.label, 'sessions');
+    expect(items['c']!.label, 'collections');
     expect(items['l']!.label, 'plans');
     expect(items['p']!.label, 'projects');
     expect(items['o']!.label, 'overwatch');
@@ -135,6 +138,7 @@ void main() {
     // set carries 'sessions' once and no 'chat'.
     const dispatched = {
       'sessions',
+      'collections',
       'plans',
       'tasks',
       'agents',

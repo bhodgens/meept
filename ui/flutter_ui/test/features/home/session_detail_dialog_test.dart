@@ -18,6 +18,7 @@ import 'package:meept_ui/features/home/widgets/session_detail_dialog.dart';
 import 'package:meept_ui/models/api_models.dart';
 import 'package:meept_ui/providers/providers.dart';
 import 'package:meept_ui/services/sdk_client.dart';
+
 import '../../support/hermetic_sdk_client.dart';
 
 class _DialogStubClient extends HermeticSdkClient {

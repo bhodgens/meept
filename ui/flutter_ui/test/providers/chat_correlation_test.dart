@@ -156,38 +156,40 @@ void main() {
       _expectC1Keys(replies.single, 'ChatMessage (early-buffer path)');
     });
 
-    test('copyWith discipline: terminal keeps concurrent pending turn', () async {
-      final notifier = _notifier();
-      addTearDown(notifier.dispose);
-      await notifier.submitTurn(sessionId: 'test-session', text: 'hello');
+    test(
+      'copyWith discipline: terminal keeps concurrent pending turn',
+      () async {
+        final notifier = _notifier();
+        addTearDown(notifier.dispose);
+        await notifier.submitTurn(sessionId: 'test-session', text: 'hello');
 
-      // A second tracked turn (direct state injection mirrors the
-      // concurrent-submit arm of the Go gate).
-      final second = PendingTurn(
-        turnId: 'turn-2',
-        conversationId: 'test-session',
-        sessionId: 'test-session',
-        startedAt: DateTime.now(),
-        lastProgressAt: DateTime.now(),
-      );
-      notifier.state = notifier.state.copyWith(
-        pendingTurns: {...notifier.state.pendingTurns, 'turn-2': second},
-      );
+        // A second tracked turn (direct state injection mirrors the
+        // concurrent-submit arm of the Go gate).
+        final second = PendingTurn(
+          turnId: 'turn-2',
+          conversationId: 'test-session',
+          sessionId: 'test-session',
+          startedAt: DateTime.now(),
+          lastProgressAt: DateTime.now(),
+        );
+        notifier.state = notifier.state.copyWith(
+          pendingTurns: {...notifier.state.pendingTurns, 'turn-2': second},
+        );
 
-      notifier.debugHandleTurnTerminal(_c1Terminal());
+        notifier.debugHandleTurnTerminal(_c1Terminal());
 
-      expect(
-        notifier.state.pendingTurns.containsKey('turn-2'),
-        isTrue,
-        reason:
-            'resolving turn-1 orphaned turn-2 (fresh ChatState mid-turn; F20 class)',
-      );
-      expect(notifier.state.isAgentProcessing, isTrue);
-      final replies = notifier.state.messages
-          .where((m) => m.role == 'assistant')
-          .toList();
-      _expectC1Keys(replies.single, 'ChatMessage (concurrent resolution)');
-    });
+        expect(
+          notifier.state.pendingTurns.containsKey('turn-2'),
+          isTrue,
+          reason: 'resolving turn-1 orphaned turn-2 (fresh ChatState mid-turn; F20 class)',
+        );
+        expect(notifier.state.isAgentProcessing, isTrue);
+        final replies = notifier.state.messages
+            .where((m) => m.role == 'assistant')
+            .toList();
+        _expectC1Keys(replies.single, 'ChatMessage (concurrent resolution)');
+      },
+    );
 
     test('history roundtrip: fromBackendMessage keeps C1 keys', () {
       // C1 fields persisted on the backend message must survive the

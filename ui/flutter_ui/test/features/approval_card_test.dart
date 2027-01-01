@@ -187,9 +187,9 @@ void main() {
       final client = _gateClient(adapter);
 
       // dynamic: the method does not exist yet (NoSuchMethodError = RED).
-      final result =
-          await (client as dynamic).approveTask('task-gate-gui-01')
-              as Map<String, dynamic>;
+      final result = await (client as dynamic).approveTask(
+        'task-gate-gui-01',
+      ) as Map<String, dynamic>;
 
       expect(result['status'], 'approved');
       final posts = adapter.captured.where((r) => r.method == 'POST').toList();
@@ -206,12 +206,10 @@ void main() {
         ..on('/reject', {'task_id': 'task-gate-gui-01', 'status': 'rejected'});
       final client = _gateClient(adapter);
 
-      final result =
-          await (client as dynamic).rejectTask(
-                'task-gate-gui-01',
-                reason: 'too risky to run unattended',
-              )
-              as Map<String, dynamic>;
+      final result = await (client as dynamic).rejectTask(
+        'task-gate-gui-01',
+        reason: 'too risky to run unattended',
+      ) as Map<String, dynamic>;
 
       expect(result['status'], 'rejected');
       final posts = adapter.captured.where((r) => r.method == 'POST').toList();

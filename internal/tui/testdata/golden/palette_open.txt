@@ -3,31 +3,22 @@
                │  command palette                               │
                │                                                │
                │  ────────────────────────────────────────────  │
-               │  ──                                            │
-               │    [c]  chat - switch to chat view             │
+               │    [s]  sessions - switch to the sessions ho…  │
+               │    [c]  collections - session collections la…  │
+               │    [l]  plans - switch to plans view           │
                │    [t]  tasks - switch to tasks view           │
+               │    [e]  agents - switch to employees view      │
+               │    [o]  overwatch - project mission board      │
                │    [q]  queue - switch to queue view           │
                │    [m]  memory - switch to memory view         │
                │    [/]  search - search sessions and tasks     │
-               │    [l]  plans - switch to plans view           │
-               │    [e]  agents - switch to employees view      │
-               │    [o]  overwatch - project mission board      │
-               │    [a]  activity view - agent activity,        │
-               │  findings + drift                              │
-               │    [b]  kanban board - work-item board:        │
-               │  move/takeover/assign cards                    │
+               │    [a]  activity view - agent activity, find…  │
+               │    [b]  kanban board - work-item board: move…  │
                │    [p]  projects - manage projects             │
-               │    [v]  memory review - review pending auto-   │
-               │  claims (promote/reject)                       │
-               │    [u]  users - multi-user awareness (manage   │
-               │  via cli)                                      │
-               │    [i]  intake status - github ticket intake:  │
-               │  config + poller state                         │
-               │    [n]  new session - create a new session     │
-               │    [r]  edit description - edit session        │
-               │  description                                   │
-               │    [f]  find... - search sessions and tasks    │
+               │    [v]  memory review - review pending auto-…  │
+               │    [u]  users - multi-user awareness (manage…  │
+               │    (4 more below)                              │
                │                                                │
-               │            press key or esc to cancel          │
+               │    [enter] select  [j/k] move  [esc] cancel    │
                │                                                │
                ╰────────────────────────────────────────────────╯

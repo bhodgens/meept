@@ -1300,9 +1300,8 @@ class _SetupSectionState extends ConsumerState<SetupSection> {
       padding: const EdgeInsets.only(top: 4),
       child: Text(
         parts.join(' · '),
-        style: _muted(
-          palette,
-        ).copyWith(color: ok ? palette.success : palette.error),
+        style: _muted(palette)
+            .copyWith(color: ok ? palette.success : palette.error),
       ),
     );
   }

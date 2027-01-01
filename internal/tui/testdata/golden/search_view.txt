@@ -2,4 +2,4 @@
  search                                                             keys: j k ⏎
 ────────────────────────────────────────────────────────────────────────────────
 search unavailable
- ● idle · turn 0 │ ^X menu  ^S sessions… │ /test/project │ verbosity: quiet
+ ● idle · turn 0 │ ctrl+x menu… │ /test/project │ verbosity: normal
