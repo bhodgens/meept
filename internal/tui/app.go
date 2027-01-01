@@ -1513,6 +1513,17 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			slog.Debug("dropping stale startup session load", "stale", msg.Session.ID, "bound", a.currentSession.ID)
 			return a, nil
 		}
+		// Replayed startup load: App.Init and ConnectSuccessMsg both
+		// dispatch loadSession and the once-guard hands the SECOND caller
+		// the first load's message. Re-running the bind for the same
+		// already-settled session is not harmless: chat.SetSession wipes
+		// chat.Init's welcome bubble and the transcript rebuilds empty
+		// (TestGoldenShell failed on CI: duplicate landed after Ctrl+X-c).
+		if msg.AutoResume && msg.Session != nil && a.currentSession != nil &&
+			msg.Session.ID == a.currentSession.ID && a.sessionLoadSettled.Load() {
+			slog.Debug("dropping replayed startup session load", "session", msg.Session.ID)
+			return a, nil
+		}
 		// Release the create-in-flight latch (a SessionLoadedMsg with
 		// Session:nil is a failed create; either way this create is done).
 		a.createInFlight = false
