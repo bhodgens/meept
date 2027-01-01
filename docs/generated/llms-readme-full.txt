@@ -23586,7 +23586,7 @@ tests go. Enforcement: the new-package census lives in the pre-commit hook
 
 | Tier | Command | What it is |
 |------|---------|------------|
-| **Fast (hermetic)** | `make e2e-fast` | Go tests under `e2e/suites/` with the `e2e` build tag. Fresh binaries, sandboxed `HOME`/`MEEPT_HOME`, fake LLM. Never touches `~/.meept` or a live daemon. Seconds per suite; the full tier is ~13 min wall (`-p 2`, 63 suites, measured 2026-10-25). Runs in CI (ci.yml, job `e2e-fast`, a member of the `ci-success` aggregate gate; code-quality.yml runs the same tier as `e2e-fast` too) and at the push boundary via `pre-push-e2e` (the affected-suite sweep). Since the gates-speedup change the sweep is NO LONGER part of pre-commit — see "Where the sweep runs" below. |
+| **Fast (hermetic)** | `make e2e-fast` | Go tests under `e2e/suites/` with the `e2e` build tag. Fresh binaries, sandboxed `HOME`/`MEEPT_HOME`, fake LLM. Never touches `~/.meept` or a live daemon. Seconds per suite; the full tier is ~13 min wall (`-p 2`, 63 suites, measured 2026-10-25). Runs in CI (ci.yml, job `e2e-fast`, a 6-shard matrix and a member of the `ci-success` aggregate gate; code-quality.yml no longer duplicates this tier) and at the push boundary via `pre-push-e2e` (the affected-suite sweep). Since the gates-speedup change the sweep is NO LONGER part of pre-commit — see "Where the sweep runs" below. |
 | **Fast, Dart tier** | `make e2e-affected-area AREA=gui-flows` | The `gui-flows` suite: Flutter widget/provider tests under `ui/flutter_ui/test/e2e`, driven by `flutter test test/e2e` (NOT `go test`). Runs in CI (code-quality.yml, job `e2e-gui`) and via the affected-suite gate when a `ui/**` path changes. |
 | **Live-model** | `make e2e-chat` | `scripts/e2e-naive-user-chat.sh` drives a real daemon with a real model through a naive-user chat comparison. Slow, costs tokens, needs a configured local daemon. Local-only by design — never in CI. Its scenario also ships as the hermetic twin `e2e/suites/naive-user-chat/` (manifest-registered; CI + pre-commit coverage for the A0-A6 contract). |
 
@@ -23819,12 +23819,12 @@ degrades to a no-op.
 MEEPT_E2E_SKIP=1 git push   # loud skip of this gate only (emergencies)
 ```
 
-CI's `make e2e-fast` (ci.yml, job `e2e-fast`; also run by code-quality.yml's
-`e2e-fast` job) is the third, remote-enforced line; the push gate is what
-makes the local bypass non-shippable before CI even starts. The ci.yml job
-is a member of that workflow's `ci-success` aggregate gate, so a red
-hermetic suite fails the required status check - the code-quality.yml copy
-is advisory from that gate's point of view.
+CI's sharded `make e2e-fast-shard` (ci.yml, job `e2e-fast`, 6-shard matrix) is
+the third, remote-enforced line; the push gate is what makes the local bypass
+non-shippable before CI even starts. The ci.yml job is a member of that
+workflow's `ci-success` aggregate gate, so a red hermetic suite fails the
+required status check. code-quality.yml no longer runs this tier (its duplicate
+job was removed).
 
 ## CI coverage details
 
@@ -25252,9 +25252,9 @@ The commands below assume existing Python/NumPy and Go installations.
 | `tools/memory-eval` | Ambient extraction and distillation measurement against a JSON corpus and chat endpoint. `--validate-corpus` is offline. Four local HTTP tests cover transport and parse failure accounting in both grading paths. | `GOPROXY=off GOSUMDB=off go run ./tools/memory-eval --validate-corpus` |
 | `tools/mutation` | Mutation helpers used by bus and AST rule tests. `RunMutationTest` verifies an original pass followed by a mutated failure. Three package tests cover isolated changed-source execution, missed mutations, and zero applicable mutations. | `GOPROXY=off GOSUMDB=off go test -short -count=1 -p 2 ./tools/mutation` |
 
-The full Go suite is invoked in `.github/workflows/ci.yml`. The separate
-`code-quality.yml` full-suite job still lacks the canonical `-p 2` bound;
-this review did not change workflow or Makefile ownership.
+The full Go suite is invoked in `.github/workflows/ci.yml` (sharded, `-p 2`
+per shard). The separate `code-quality.yml` full-suite job was removed when
+the duplicates were folded into ci.yml.
 
 ## Classifier OOD scoring contract
 
@@ -25964,9 +25964,9 @@ The sessions view (`ui/flutter_ui/lib/features/home/widgets/session_column.dart`
 TUI-parity lane switch + collections list layered on the same session column (`ui/flutter_ui/lib/features/home/widgets/session_column.dart`, lane widgets in `collections_lane.dart`, dialog in `new_collection_dialog.dart`, model in `lib/models/collection.dart`). Backend: HTTP `/api/v1/session-collections` CRUD + member routes (RPC `session.collection.*`). All text lowercase.
 
 - Lane switch: `sessions` | `collections` in the column header (keys `session-lane-sessions`, `session-lane-collections`); the active lane is marked. Switching lane clears any collection filter.
-- Collections lane (key `collections-lane`): one row per collection (`collection-row-<id>`) showing the name, member count, and the derived retention state read live from the main config: `hot · never archived` when `session.aging.never_archive_hot` is effective (the default), else `hot until <last_activity + keep_hot_days>`. Empty state invites creating one.
+- Collections lane (key `collections-lane`): one row per collection (`collection-row-<id>`) showing the name, member count (`N sessions`, or `N sessions · M automations` when the collection has automation members), and the derived retention state read live from the main config: `hot · never archived` when `session.aging.never_archive_hot` is effective (the default), else `hot until <last_activity + keep_hot_days>`. Empty state invites creating one.
 - Read-only policy row (key `collection-policy-row`) above the rows: `keep hot 90d`, `never archive`, `rolls together` reflecting the effective `[session.aging]` config, plus a `settings` link that routes to `/settings` (where the `session aging` card edits these knobs).
-- `+` control in the lane opens the `new-collection-dialog` (key): `collection-name-field`, `collection-description-field`, a searchable multi-select picker over sessions (`collection-picker-search` filtering `collection-picker-session-<id>` rows) with a footer count (`collection-picker-count`, `<N> selected`), and `collection-create-submit` which POSTs `{name, description, session_ids}` to `/api/v1/session-collections`. No automations tab; membership is session ids only.
+- `+` control in the lane opens the `new-collection-dialog` (key): `collection-name-field`, `collection-description-field`, a source tab toggle (`collection-picker-tab-sessions` | `collection-picker-tab-automations`) above a searchable multi-select picker (`collection-picker-search`) with a footer count (`collection-picker-count`, `<N> selected`, counting both sources). The sessions source filters `collection-picker-session-<id>` rows by session title/id; the automations source lists scheduler jobs from `GET /api/v1/scheduler/jobs` as `collection-picker-automation-<id>` rows filtered by job name/id (case-insensitive). `collection-create-submit` POSTs `{name, description, session_ids, automation_ids}` to `/api/v1/session-collections` (`automation_ids` is always sent, possibly empty).
 - On create the new collection appears in the lane and its member session rows carry a chip (`session-collection-chip-<id>`).
 - Picking a collection row filters the session feed to its members; picking the active collection again (or switching lane) clears the filter. No per-collection retention controls render.
 
@@ -39527,12 +39527,19 @@ collection members are kept hot / roll together by the aging knobs documented in
 ### Data model
 
 - Collection JSON keys: `id` (`coll-` prefix), `owner_id`, `name`, `description`,
-  `created_at`, `updated_at`, `member_ids` (ordered by position).
+  `created_at`, `updated_at`, `member_ids`, `automation_ids` (both ordered by
+  position; always non-nil).
 - CollectionMember JSON keys: `collection_id`, `session_id`, `position`, `note`,
   `added_at`, `added_by`.
+- CollectionAutomation JSON keys: `collection_id`, `automation_id`, `position`,
+  `added_at`, `added_by` (issue #541; `session_collection_automations` table,
+  ordering `position ASC, added_at ASC, automation_id ASC`).
 - Names are trimmed; empty/whitespace names are rejected. Duplicate
   `(owner_id, name)` is an error. Deleting a session removes its membership rows
-  but never deletes collections; deleting a collection never touches sessions.
+  but never deletes collections; deleting a collection never touches sessions
+  and cascades its session and automation membership rows. Automation member
+  adds/removes are idempotent; a new automation gets `position = max+1`; an
+  empty automation id is an error.
 
 ### RPC (`session.collection.*`)
 
@@ -39543,12 +39550,12 @@ and proxied over `session.result` in `internal/rpc/proxy.go`:
 | topic | params | result |
 |-------|--------|--------|
 | `session.collection.list` | `{owner_id?}` | `{collections: [Collection]}` (`owner_id` `""` = all owners) |
-| `session.collection.get` | `{collection_id}` | `{collection: Collection, members: [CollectionMember]}` |
-| `session.collection.create` | `{name, description?, owner_id?, session_ids?}` | `{collection: Collection}` (members added in order, `added_by` = `owner_id` or `""`, `note` `""`) |
+| `session.collection.get` | `{collection_id}` | `{collection: Collection, members: [CollectionMember], automations: [CollectionAutomation]}` |
+| `session.collection.create` | `{name, description?, owner_id?, session_ids?, automation_ids?}` | `{collection: Collection}` (session members and automation members added in order, `added_by` = `owner_id` or `""`, `note` `""`) |
 | `session.collection.update` | `{collection_id, name?, description?}` | `{collection: Collection}` (absent field left unchanged) |
 | `session.collection.delete` | `{collection_id}` | `{}` |
-| `session.collection.add_member` | `{collection_id, session_id, note?}` | `{collection: Collection}` |
-| `session.collection.remove_member` | `{collection_id, session_id}` | `{collection: Collection}` |
+| `session.collection.add_member` | `{collection_id, session_id, note?}` OR `{collection_id, automation_id}` | `{collection: Collection}` (exactly one of `session_id`/`automation_id`; both or neither is an error) |
+| `session.collection.remove_member` | `{collection_id, session_id}` OR `{collection_id, automation_id}` | `{collection: Collection}` (exactly one of `session_id`/`automation_id`; both or neither is an error) |
 
 Owner scoping rule: the bus `BusMessage` carries no identity, so RPC `owner_id`
 is EXPLICIT only — `list` with `owner_id: ""` returns every owner's collections
@@ -39566,12 +39573,12 @@ through `ServiceRegistry.SessionStore`:
 | route | body | response |
 |-------|------|----------|
 | `GET /api/v1/session-collections` | — | `200 {collections: [Collection]}` |
-| `POST /api/v1/session-collections` | `{name, description?, session_ids?, owner_id?}` | `201 Collection` |
-| `GET /api/v1/session-collections/{id}` | — | `200 {collection: Collection, members: [CollectionMember]}` |
+| `POST /api/v1/session-collections` | `{name, description?, session_ids?, automation_ids?, owner_id?}` | `201 Collection` |
+| `GET /api/v1/session-collections/{id}` | — | `200 {collection: Collection, members: [CollectionMember], automations: [CollectionAutomation]}` |
 | `PATCH /api/v1/session-collections/{id}` | `{name?, description?}` | `200 Collection` |
 | `DELETE /api/v1/session-collections/{id}` | — | `200 {}` |
-| `POST /api/v1/session-collections/{id}/members` | `{session_id, note?}` | `200 Collection` |
-| `DELETE /api/v1/session-collections/{id}/members/{session_id}` | — | `200 Collection` |
+| `POST /api/v1/session-collections/{id}/members` | `{session_id, note?}` OR `{automation_id}` | `200 Collection` (both or neither id → `400`) |
+| `DELETE /api/v1/session-collections/{id}/members/{member_id}` | `—` (`?kind=automation` removes an automation member; default `session`) | `200 Collection` |
 
 Owner scoping: `IdentityFromContext` stamps/strips ownership when a principal is
 present (list is scoped to the caller's user id; create ignores the body
@@ -42503,7 +42510,7 @@ The platform exposes RPC + HTTP; the TUI is the primary interactive client for t
 - **ACP permission relay modal** (`internal/tui/acp_permission.go`, acp-human-permission-relay leaf 04): when the daemon's human relay publishes `acp.permission.requested` (permission_mode "human" or decision-lane escalation), the TUI opens a modal showing agent id, session id, bounded summary, created time, and request id. Keys reuse the destructive-confirm precedent's vocabulary — `y` allow, `a` always (acp-always-allow leaf 02: resolves decision `always`, echoing the agent's own `allow_always` option; the modal footer advertises `[a] always` ONLY when the pending head carries an `allow_always`-kind option in the frame's additive `options` key, otherwise the 3-key footer stays), `n` deny, `esc` dismiss without answering (the request stays pending and the daemon's `relay_timeout` fails it closed). No new global keybinding, so the palette manifest (`gui_inventory.json`) and parity test are untouched. `y`/`a`/`n` answer via RPC `acp.permissions.resolve`; the modal auto-dismisses (or walks to the next queued head, FIFO) when the `acp.permission.resolved` frame lands — including when another client (GUI/CLI) or the timeout answered it — and toasts the decision. A failed resolve keeps the modal open and allows retry (press `y`/`n` again). Pending count line "acp perms: N pending" shows in the modal footer while open and in the status bar after an esc-dismiss.
 - **Chat view** (`internal/tui/models/chat.go`): message rendering, input textarea, in-session find via `ctrl+f` (Spec A). Find bar supports case-sensitive (`alt+c`), regex (`alt+r`), prev/next (`shift+enter`/`enter`), and ANSI highlighting.
 - **Sessions view** (`internal/tui/models/sessions.go`): list sessions, switch, delete. Press `i` to open the session detail modal (plans + lineage auto-fetched; `esc`/`q` closes); `enter` switches to chat. Press `f` to open global search. Press `t` fetches the dispatch trace and the session lineage summary (`session.lineage`); the detail pane shows a `parent:` row (parent id + link kind) when `parent_session_id` is set and a `children:` summary after a lineage fetch. Origin filter + grouping (session-origin-views C4): `o` cycles the origin filter `all -> human -> voice -> employee -> agent -> other` (default `human` = origins `tui`/`cli`/`gui`; `other` is the client-side complement — an unfiltered fetch with the known origins dropped, so legacy `''` rows and any future origin value land there instead of vanishing). `g` cycles the tree group mode `project -> employee -> agent` (project buckets from `project_id`/`project_path`/`unbound`; employee from `employee_id` with an `unassigned` catch-all; agent fans a session out under every id in its `agents` array). Each bucket shows the newest 20 sessions; the remainder collapses into a `show more (N)` row that `Enter`/`Right` extends by another 20 per press (per-bucket caps, reset on refresh, no refetch — the full filtered list is cached). The header carries a lowercase `filter: <mode>  group: <mode>` readout. The explicit human/voice/employee/agent modes are server-side: the fetch sends `session.list` `origin_any` (`ListSessionsFiltered`); `all`/`other` fetch unfiltered. Keys are overridable via `keybindings.sessions.origin_filter` / `keybindings.sessions.group_mode` in `~/.meept/client.json5` (defaults `o`/`g`).
-- **Sessions view - collections lane (session-collections C5)** (`internal/tui/models/sessions.go`, `internal/tui/models/collections.go`): the sessions view has two lanes, `sessions | collections`; `c` toggles the lane (overridable via `keybindings.sessions.lane` in `~/.meept/client.json5`, default `c`) and switching lane clears the picked-collection filter. The collections lane reloads `session.collection.list` and lists each collection with its name, member count and derived hot state, read through the live config: `hot · never archived` when `session.aging.never_archive_hot` is effectively true (the default), else `hot until <YYYY-MM-DD>` computed from the most recently active member's `last_activity` + `keep_hot_days` (UTC date). Above the table sits the read-only aging policy row `keep hot <N>d  never archive  rolls together` (the last two chips render only when their effective knobs are on) plus the settings hint `settings: meept gui settings` - the TUI has no retention toggle; the settings live in the Flutter GUI session aging card. `enter` on a collection row picks it and filters the session feed to its members (picking the active collection again or switching lane clears the filter); rows in the feed carry a lowercase `[<collection name>]` chip for every collection containing that session (no extra RPC per row). `+` in the collections lane opens the `new collection` dialog: name (required), description, a searchable multi-select picker over sessions (`tab`/`shift+tab` move focus, typing in the picker searches, `space` toggles a session, `up`/`down` move), an `<N> selected` footer, and `enter` submits `session.collection.create {name, description, session_ids}` (from the picker or the submit row); `esc` cancels. On create the collection appears in the lane and member session rows get the chip. There is no per-collection retention control and no automations tab (deferred).
+- **Sessions view - collections lane (session-collections C5)** (`internal/tui/models/sessions.go`, `internal/tui/models/collections.go`): the sessions view has two lanes, `sessions | collections`; `c` toggles the lane (overridable via `keybindings.sessions.lane` in `~/.meept/client.json5`, default `c`) and switching lane clears the picked-collection filter. The collections lane reloads `session.collection.list` and lists each collection with its name, member count and derived hot state, read through the live config: `hot · never archived` when `session.aging.never_archive_hot` is effectively true (the default), else `hot until <YYYY-MM-DD>` computed from the most recently active member's `last_activity` + `keep_hot_days` (UTC date). Above the table sits the read-only aging policy row `keep hot <N>d  never archive  rolls together` (the last two chips render only when their effective knobs are on) plus the settings hint `settings: meept gui settings` - the TUI has no retention toggle; the settings live in the Flutter GUI session aging card. `enter` on a collection row picks it and filters the session feed to its members (picking the active collection again or switching lane clears the filter); rows in the feed carry a lowercase `[<collection name>]` chip for every collection containing that session (no extra RPC per row). `+` in the collections lane opens the `new collection` dialog: name (required), description, a searchable multi-select picker with a `tabs: [sessions] | automations` row between the search field and the picker list (`tab`/`shift+tab` move focus through name -> description -> search -> tabs -> picker, typing in the picker searches the active source case-insensitively over session title/name/id or job name/id, `space` or `enter` on the tabs row toggles `sessions` <-> `automations`, `space` on a picker row toggles that session/job, `up`/`down` move), an `<N> selected` footer counting selected sessions plus selected automations, and `enter` submits `session.collection.create {name, description, session_ids, automation_ids}` (from the picker or the submit row); `esc` cancels. Opening the dialog fetches the automations source through `scheduler.list_jobs`; an RPC error renders lowercase inside the dialog and leaves it usable. On create the collection appears in the lane, its member count is the total of session and automation members (`N sessions` when session-only, `N items` once automations are attached), and member session rows get the chip. There is no per-collection retention control.
 - **Search view** (`internal/tui/models/search.go`): debounced semantic search (250ms) across all scopes. Scope cycling via `tab`, navigate via `up`/`down`/`j`/`k`, open via `enter`, close via `esc`.
 - **Tasks view** (`internal/tui/models/tasks.go`): three modes cycled with `tab` — tasks, scheduled jobs, lineage (`t` toggles lineage). Each mode has its own column set; switching modes reinstalls the columns and re-renders the cached rows together. Rows are only ever written for the mode that is displayed, so a fetch that lands after a mode switch is ignored.
 - **Table rendering** (`internal/tui/models/*.go`, `internal/tui/agents_panel.go`): every table is sized on both axes through `internal/tui/tableutil.Size` and its rows written through `tableutil.SetRows`. Two failures come from skipping that: a table given only a height keeps a zero-width viewport and renders a header over an empty body, and a row with more cells than the column list panics (`index out of range`) inside `bubbles/table`. Changing columns must clear the rows first (`SetColumns` re-renders them) and repopulate from cache afterwards, or every terminal resize blanks the table.
@@ -42624,6 +42631,21 @@ sequence after `kill -9` mid-turn:
 3. Execution continues at the first step with no journal record.
 4. On completion the run closes (`run_closed`); a boot-time retention sweep
    (`PruneClosedRuns`, 7-day window) prunes closed runs.
+
+**Live-claim guard (issue #569):** the worker pool starts inside
+`Components.Start`, before the boot recovery block, so after the claim reset
+re-pends a pre-boot claim a worker of THIS boot can claim the turn's job
+before `rehydrateTurnJournal` reaches its requeue closure. The closure
+therefore resets a claimed/processing job to pending ONLY when its
+`updated_at` predates the daemon start time (the same pre-boot predicate
+`ResetStaleClaimsAtStartup` applies); a claim stamped at/after start is live
+work of this boot and is left alone. Resetting it re-pended a running job,
+a second worker claimed the same job, and the step executed twice
+concurrently — the duplicate's completion carried none of the first
+attempt's tool evidence, which drove the ralph replanner into a re-plan
+storm and wrote a `run_closed` row per re-terminalized round. Pinned by
+`TestBootRehydrateLeavesThisBootsClaimAlone` /
+`TestBootRehydrateResetsStalePreBootClaim` (internal/daemon).
 
 Quota errors during a replayed turn PARK via the existing TurnParker
 (`agent.quota_wait` surface) — never short-retry (internal/llm/AGENTS.md).

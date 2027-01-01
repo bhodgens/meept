@@ -12,9 +12,9 @@ The commands below assume existing Python/NumPy and Go installations.
 | `tools/memory-eval` | Ambient extraction and distillation measurement against a JSON corpus and chat endpoint. `--validate-corpus` is offline. Four local HTTP tests cover transport and parse failure accounting in both grading paths. | `GOPROXY=off GOSUMDB=off go run ./tools/memory-eval --validate-corpus` |
 | `tools/mutation` | Mutation helpers used by bus and AST rule tests. `RunMutationTest` verifies an original pass followed by a mutated failure. Three package tests cover isolated changed-source execution, missed mutations, and zero applicable mutations. | `GOPROXY=off GOSUMDB=off go test -short -count=1 -p 2 ./tools/mutation` |
 
-The full Go suite is invoked in `.github/workflows/ci.yml`. The separate
-`code-quality.yml` full-suite job still lacks the canonical `-p 2` bound;
-this review did not change workflow or Makefile ownership.
+The full Go suite is invoked in `.github/workflows/ci.yml` (sharded, `-p 2`
+per shard). The separate `code-quality.yml` full-suite job was removed when
+the duplicates were folded into ci.yml.
 
 ## Classifier OOD scoring contract
 

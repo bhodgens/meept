@@ -54,6 +54,16 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # Cache the two static-analysis tool binaries installed below with
+      # `go install`. Building golangci-lint and gosec from source takes
+      # ~4 min on a cold runner and put this job on the critical path;
+      # the version check in each install step re-installs on a stale cache.
+      - name: Cache Go static-analysis tools (golangci-lint, gosec)
+        uses: actions/cache@v4
+        with:
+          path: ~/go/bin
+          key: go-static-tools-${{ runner.os }}-golangci-v2.16.0-gosec-v2.31.0-v1
+
       - name: Download deps
         run: go mod download
 
@@ -85,14 +95,19 @@ jobs:
         # real tool/config error. Do not re-add `|| true`; if you need to
         # re-baseline after a deliberate bulk edit, fix forward instead.
         run: |
-          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+          gobin="$(go env GOPATH)/bin"
+          # Reuse the cached binary only when its version matches the pin;
+          # `--version` prints "has version 2.16.0" (no leading "v").
+          if ! "$gobin/golangci-lint" --version 2>/dev/null | grep -qE 'v?2\.16\.0'; then
+            go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+          fi
           base=$(git merge-base origin/main HEAD)
           if [ -z "$base" ]; then
             echo "ERROR: could not resolve merge-base with origin/main (shallow clone?)." >&2
             exit 1
           fi
           echo "Gating new findings against ${base}"
-          $(go env GOPATH)/bin/golangci-lint run --timeout=10m --new-from-rev="$base"
+          "$gobin/golangci-lint" run --timeout=10m --new-from-rev="$base"
 
       # gofmt gate. Runs the SAME checker as `make fmt-check`
       # (scripts/fmt-check.sh), so the CI gate and the local target cannot
@@ -104,8 +119,15 @@ jobs:
 
       - name: gosec (G201, G202)
         run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
-          gosec -include=G201,G202 ./...
+          gobin="$(go env GOPATH)/bin"
+          # Reuse the cached binary only when it matches the pin. `gosec -version`
+          # reports "Version: dev" for `go install`-built binaries (the version is
+          # only stamped by goreleaser ldflags), so read the module version from
+          # the binary's embedded build info instead.
+          if ! go version -m "$gobin/gosec" 2>/dev/null | grep -qE 'github\.com/securego/gosec/v2[[:space:]]+v2\.31\.0'; then
+            go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+          fi
+          "$gobin/gosec" -include=G201,G202 ./...
 
       # Project analyzers — these enforce CLAUDE.md project rules.
       #   - mutexio: no I/O under mutex (CLAUDE.md "Mutex scope" rule)

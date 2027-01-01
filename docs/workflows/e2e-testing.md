@@ -9,7 +9,7 @@ tests go. Enforcement: the new-package census lives in the pre-commit hook
 
 | Tier | Command | What it is |
 |------|---------|------------|
-| **Fast (hermetic)** | `make e2e-fast` | Go tests under `e2e/suites/` with the `e2e` build tag. Fresh binaries, sandboxed `HOME`/`MEEPT_HOME`, fake LLM. Never touches `~/.meept` or a live daemon. Seconds per suite; the full tier is ~13 min wall (`-p 2`, 63 suites, measured 2026-10-25). Runs in CI (ci.yml, job `e2e-fast`, a member of the `ci-success` aggregate gate; code-quality.yml runs the same tier as `e2e-fast` too) and at the push boundary via `pre-push-e2e` (the affected-suite sweep). Since the gates-speedup change the sweep is NO LONGER part of pre-commit — see "Where the sweep runs" below. |
+| **Fast (hermetic)** | `make e2e-fast` | Go tests under `e2e/suites/` with the `e2e` build tag. Fresh binaries, sandboxed `HOME`/`MEEPT_HOME`, fake LLM. Never touches `~/.meept` or a live daemon. Seconds per suite; the full tier is ~13 min wall (`-p 2`, 63 suites, measured 2026-10-25). Runs in CI (ci.yml, job `e2e-fast`, a 6-shard matrix and a member of the `ci-success` aggregate gate; code-quality.yml no longer duplicates this tier) and at the push boundary via `pre-push-e2e` (the affected-suite sweep). Since the gates-speedup change the sweep is NO LONGER part of pre-commit — see "Where the sweep runs" below. |
 | **Fast, Dart tier** | `make e2e-affected-area AREA=gui-flows` | The `gui-flows` suite: Flutter widget/provider tests under `ui/flutter_ui/test/e2e`, driven by `flutter test test/e2e` (NOT `go test`). Runs in CI (code-quality.yml, job `e2e-gui`) and via the affected-suite gate when a `ui/**` path changes. |
 | **Live-model** | `make e2e-chat` | `scripts/e2e-naive-user-chat.sh` drives a real daemon with a real model through a naive-user chat comparison. Slow, costs tokens, needs a configured local daemon. Local-only by design — never in CI. Its scenario also ships as the hermetic twin `e2e/suites/naive-user-chat/` (manifest-registered; CI + pre-commit coverage for the A0-A6 contract). |
 
@@ -242,12 +242,12 @@ degrades to a no-op.
 MEEPT_E2E_SKIP=1 git push   # loud skip of this gate only (emergencies)
 ```
 
-CI's `make e2e-fast` (ci.yml, job `e2e-fast`; also run by code-quality.yml's
-`e2e-fast` job) is the third, remote-enforced line; the push gate is what
-makes the local bypass non-shippable before CI even starts. The ci.yml job
-is a member of that workflow's `ci-success` aggregate gate, so a red
-hermetic suite fails the required status check - the code-quality.yml copy
-is advisory from that gate's point of view.
+CI's sharded `make e2e-fast-shard` (ci.yml, job `e2e-fast`, 6-shard matrix) is
+the third, remote-enforced line; the push gate is what makes the local bypass
+non-shippable before CI even starts. The ci.yml job is a member of that
+workflow's `ci-success` aggregate gate, so a red hermetic suite fails the
+required status check. code-quality.yml no longer runs this tier (its duplicate
+job was removed).
 
 ## CI coverage details
 
