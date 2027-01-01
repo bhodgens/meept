@@ -254,17 +254,20 @@ func TestContextDiscoverySync_SixPrecedenceCells(t *testing.T) {
 		wantZero       int
 	}{
 		{
+			// Frozen precedence (issue #599): explicit config always wins;
+			// discovered fills a blank config value and beats the static
+			// catalog default (catalog is last resort) in BOTH override modes.
 			name:           "override off",
 			override:       false,
 			wantExplicit:   111, // explicit config wins ALWAYS
-			wantCatalogony: 0,   // non-zero catalog value: discovered skipped
+			wantCatalogony: 222, // blank config -> discovered fills (catalog last)
 			wantZero:       222, // absent value accepts discovery
 		},
 		{
 			name:           "override on",
 			override:       true,
 			wantExplicit:   111, // explicit config STILL wins
-			wantCatalogony: 222, // non-zero catalog yields under override
+			wantCatalogony: 222, // blank config -> discovered fills
 			wantZero:       222,
 		},
 	}
@@ -289,17 +292,13 @@ func TestContextDiscoverySync_SixPrecedenceCells(t *testing.T) {
 			}
 
 			// Display catalog refresh follows the same rule so the TUI
-			// picker agrees with runtime.
+			// picker agrees with runtime: discovered beats the catalog default.
 			entry, ok := GetModel(ctxDiscTestProvider, "catalogonly")
 			if !ok {
 				t.Fatal("catalog entry vanished")
 			}
-			wantCatalogDisplay := 4096
-			if tc.override {
-				wantCatalogDisplay = 222
-			}
-			if entry.ContextWindow != wantCatalogDisplay {
-				t.Errorf("display catalog: want %d, got %d", wantCatalogDisplay, entry.ContextWindow)
+			if entry.ContextWindow != 222 {
+				t.Errorf("display catalog: want 222, got %d", entry.ContextWindow)
 			}
 		})
 	}

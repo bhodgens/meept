@@ -248,7 +248,108 @@ func NewResolver(cfg *ProvidersConfig, logger *slog.Logger) *Resolver {
 		}
 	}
 
+	r.stampExplicit(cfg)
+
 	return r
+}
+
+// stampExplicit stamps the explicit-config markers (issue #599) onto every
+// ModelConfig the resolver owns, using the ProvidersConfig.ExplicitModels
+// map (populated from the user models.json5 overlay). A nil map means the
+// config was constructed directly — every non-zero value counts as explicit,
+// preserving the pre-#599 reading for callers/tests that build configs in
+// code.
+//
+// Callers must hold r.mu or be inside single-threaded construction
+// (NewResolver / Reload).
+func (r *Resolver) stampExplicit(cfg *ProvidersConfig) {
+	if cfg == nil {
+		return
+	}
+	marks := cfg.ExplicitModels
+	apply := func(m *ModelConfig) {
+		if m == nil {
+			return
+		}
+		var ex ModelExplicit
+		if marks == nil {
+			ex = ModelExplicit{
+				ContextLimit: m.ContextLimit != 0,
+				MaxOutput:    m.MaxTokens != 0,
+				InputCost:    m.CostPerMillionInput != 0,
+				OutputCost:   m.CostPerMillionOutput != 0,
+				Capabilities: len(m.Capabilities) > 0,
+			}
+		} else if e, ok := marks[m.CatalogRef]; ok {
+			ex = e
+		}
+		if m.ContextLimit == 0 {
+			ex.ContextLimit = false
+		}
+		if m.MaxTokens == 0 {
+			ex.MaxOutput = false
+		}
+		if m.CostPerMillionInput == 0 && m.CostPerMillionOutput == 0 {
+			ex.InputCost, ex.OutputCost = false, false
+		}
+		if len(m.Capabilities) == 0 {
+			ex.Capabilities = false
+		}
+		m.ContextLimitExplicit = ex.ContextLimit
+		m.MaxOutputExplicit = ex.MaxOutput
+		m.PricingExplicit = ex.InputCost || ex.OutputCost
+		m.CapabilitiesExplicit = ex.Capabilities
+	}
+	for _, m := range r.allModels {
+		apply(m)
+	}
+	for _, alias := range r.aliases {
+		for _, m := range alias.Models {
+			apply(m)
+		}
+	}
+	apply(r.defaultModel)
+	apply(r.smallModel)
+	apply(r.decisionModel)
+}
+
+// Reload rebuilds the resolver's model tables (allModels, aliases, default/
+// small/decision slots) from a freshly loaded ProvidersConfig while keeping
+// the resolver OBJECT identity stable — every consumer that captured the
+// *Resolver at boot (auxiliary clients, decision client, context discovery,
+// providers manager sticky hooks) observes the new model/alias set with no
+// restart (issue #598 models.json5 hot reload).
+//
+// Preserved across reload: health/block state for alias names that still
+// exist (removed aliases drop their health), endpoint cooldowns (keyed by
+// host+credential, still meaningful), session-endpoint preferences, routing
+// logger, pricing syncer, quota config, unrated policy, posture scanner, and
+// the selection filter chain. Never call while holding r.mu.
+func (r *Resolver) Reload(cfg *ProvidersConfig) error {
+	if r == nil {
+		return fmt.Errorf("resolver: reload on nil resolver")
+	}
+	if cfg == nil {
+		return fmt.Errorf("resolver: reload with nil config")
+	}
+	fresh := NewResolver(cfg, r.logger)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.config = fresh.config
+	r.defaultModel = fresh.defaultModel
+	r.smallModel = fresh.smallModel
+	r.decisionModel = fresh.decisionModel
+	r.allModels = fresh.allModels
+	r.aliases = fresh.aliases
+	// Drop health for aliases that disappeared; keep the rest (rotation
+	// position / failures remain meaningful across a models.json5 edit).
+	for name := range r.health {
+		if _, ok := r.aliases[name]; !ok {
+			delete(r.health, name)
+		}
+	}
+	return nil
 }
 
 // SetRoutingLogger attaches a routing decision logger. Pass nil to disable
@@ -2499,17 +2600,61 @@ func (r *Resolver) SetPricingSyncer(ps *PricingSyncer) {
 // the pointers per-call modelConfigFrom copies and ResolveForAlias hand
 // out, so mutating them is what makes the runtime ContextLimit consumer —
 // context_firewall.go's budget math on ModelConfig.ContextLimit — observe
-// fresh values). Precedence per master Contract 3:
-//  1. an explicit models.json5 context_limit wins ALWAYS — on ModelConfig
-//     a non-zero ContextLimit can only come from json5 (modelConfigFrom
-//     never consults the static catalog), so `!= 0` marks explicit;
-//  2. a 0/absent value accepts the discovered value; when the model's own
-//     value is 0 but the display catalog carries one (catalog-only cell),
-//     the catalog value is treated as current;
-//  3. `override` (allow_context_override) additionally lets a discovered
-//     value replace that non-zero value.
+// fresh values).
+//
+// Precedence (issue #599 frozen rule + allow_context_override):
+//  1. an EXPLICIT models.json5 context_limit ALWAYS wins — never replaced,
+//     in either override mode. On ModelConfig, ContextLimitExplicit is
+//     stamped from ProvidersConfig.ExplicitModels (the user overlay);
+//  2. a discovered value fills a blank (0) config value, and beats any
+//     static built-in catalog default (catalog is last resort);
+//  3. a NON-BLANK non-explicit value (a bundled config/models.json5 default)
+//     yields to discovered metadata ONLY when override is true — this is
+//     what keeps allow_context_override meaningful for non-blank config
+//     values.
 func (r *Resolver) SetContextLimits(discovered map[string]int, override bool, logger *slog.Logger) {
 	if len(discovered) == 0 {
+		return
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	metas := make(map[string]ModelMetadata, len(discovered))
+	for k, v := range discovered {
+		provider, model, ok := splitModelKey(k)
+		if !ok {
+			continue
+		}
+		metas[k] = ModelMetadata{Provider: provider, Model: model, ContextLimit: v, Source: "discovered"}
+	}
+	r.ApplyModelMetadata(metas, override, logger)
+}
+
+// splitModelKey splits a "provider/model" registry key at the FIRST slash
+// (model ids may themselves contain "/" — e.g. openrouter vendor ids).
+func splitModelKey(key string) (provider, model string, ok bool) {
+	parts := strings.SplitN(key, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
+}
+
+// ApplyModelMetadata merges discovered-model metadata (issue #599) into the
+// resolver's model pointer sets under r.mu. Context follows the frozen
+// precedence documented on SetContextLimits. The other fields are backfilled
+// only when the config value is blank and never when explicitly set:
+//
+//	max_output:    blank/absent (0) -> metadata MaxOutput; non-explicit
+//	               non-zero yields under override.
+//	pricing:       both costs zero -> metadata costs; non-explicit non-zero
+//	               yields under override.
+//	capabilities:  empty map -> metadata capabilities; non-explicit non-empty
+//	               yields under override.
+//
+// A metadata row with a zero field never overwrites anything.
+func (r *Resolver) ApplyModelMetadata(metas map[string]ModelMetadata, override bool, logger *slog.Logger) {
+	if len(metas) == 0 {
 		return
 	}
 	if logger == nil {
@@ -2519,50 +2664,65 @@ func (r *Resolver) SetContextLimits(discovered map[string]int, override bool, lo
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	// catalogContexts snapshots the display catalog's current values for
-	// this pass, so the "catalog-only" precedence cell can be evaluated
-	// even when the model's own ContextLimit is 0: modelConfigFrom never
-	// consults the catalog, so a zero on ModelConfig with a non-zero
-	// catalog entry means the effective current value is the catalog's.
-	catalogContexts := make(map[string]int, len(discovered))
-	for key := range discovered {
-		parts := strings.SplitN(key, "/", 2)
-		if len(parts) != 2 {
-			continue
-		}
-		if entry, ok := GetModel(parts[0], parts[1]); ok {
-			catalogContexts[key] = entry.ContextWindow
-		}
-	}
-
 	apply := func(m *ModelConfig) {
 		if m == nil {
 			return
 		}
 		key := m.ProviderID + "/" + m.ModelID
-		discoveredVal, ok := discovered[key]
+		meta, ok := metas[key]
 		if !ok {
-			return
+			// Fall back to the CatalogRef ("provider/mapKey") — ModelID may
+			// be the display Name while metadata keys use the model id.
+			meta, ok = metas[m.CatalogRef]
+			if !ok {
+				return
+			}
 		}
-		if m.ContextLimit != 0 {
-			// Rule 1: an explicit models.json5 context_limit is
-			// authoritative in EVERY override mode. modelConfigFrom never
-			// consults the static catalog, so a non-zero ContextLimit on
-			// ModelConfig can only be json5-explicit — override never
-			// lifts this.
-			return
+		// Context (frozen precedence, see SetContextLimits).
+		if meta.ContextLimit > 0 && meta.ContextLimit != m.ContextLimit {
+			switch {
+			case m.ContextLimit == 0:
+				// Blank config: discovered fills it (beats catalog default).
+				logger.Info("context window updated", "provider", m.ProviderID, "model", m.ModelID,
+					"from", m.ContextLimit, "to", meta.ContextLimit, "source", meta.Source)
+				m.ContextLimit = meta.ContextLimit
+			case m.ContextLimitExplicit:
+				// Explicit models.json5 value ALWAYS wins.
+			case override:
+				logger.Info("context window updated", "provider", m.ProviderID, "model", m.ModelID,
+					"from", m.ContextLimit, "to", meta.ContextLimit, "source", meta.Source, "override", true)
+				m.ContextLimit = meta.ContextLimit
+			}
 		}
-		// The model's own value is 0/absent: evaluate the rule against
-		// the catalog-only cell (catalog value as current, 0 when the
-		// catalog has none) so override governs exactly the non-zero
-		// CATALOG case per Contract 3.
-		newVal, changed := resolvedContext(catalogContexts[key], discoveredVal, override)
-		if !changed {
-			return
+		// max_output backfill.
+		if meta.MaxOutput > 0 && meta.MaxOutput != m.MaxTokens {
+			switch {
+			case m.MaxTokens == 0 || (!m.MaxOutputExplicit && override):
+				m.MaxTokens = meta.MaxOutput
+			}
 		}
-		logger.Info("context window updated", "provider", m.ProviderID, "model", m.ModelID,
-			"from", m.ContextLimit, "to", newVal)
-		m.ContextLimit = newVal
+		// pricing backfill.
+		if (meta.InputCost > 0 || meta.OutputCost > 0) && !m.PricingExplicit {
+			if m.CostPerMillionInput == 0 && m.CostPerMillionOutput == 0 || override {
+				if meta.InputCost > 0 {
+					m.CostPerMillionInput = meta.InputCost
+				}
+				if meta.OutputCost > 0 {
+					m.CostPerMillionOutput = meta.OutputCost
+				}
+			}
+		}
+		// capabilities backfill.
+		if len(meta.Capabilities) > 0 && !m.CapabilitiesExplicit {
+			if len(m.Capabilities) == 0 || override {
+				if m.Capabilities == nil {
+					m.Capabilities = make(map[string]bool, len(meta.Capabilities))
+				}
+				for _, c := range meta.Capabilities {
+					m.Capabilities[c] = true
+				}
+			}
+		}
 	}
 
 	for _, m := range r.allModels {

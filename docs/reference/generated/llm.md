@@ -89,6 +89,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func BackoffWithJitter\(delay time.Duration, maxDelay time.Duration, useJitter bool\) time.Duration](<#BackoffWithJitter>)
 - [func BridgeGrammar\(\) string](<#BridgeGrammar>)
 - [func BridgeVerdictGrammar\(\) string](<#BridgeVerdictGrammar>)
+- [func BuildModelMeta\(cfg \*ProvidersConfig, stored map\[string\]ModelMetadata, allowOverride bool\) map\[string\]EffectiveModelMeta](<#BuildModelMeta>)
 - [func BuildModelsInUse\(agents \[\]AgentModelRef, slots ModelSlots, aliases map\[string\]ModelAliasEntry, disabled \[\]string\) map\[string\]struct\{\}](<#BuildModelsInUse>)
 - [func CatalogSnapshot\(\) map\[string\]\[\]ModelCatalogEntry](<#CatalogSnapshot>)
 - [func ChatTransportFor\(cfg \*ModelConfig\) string](<#ChatTransportFor>)
@@ -134,7 +135,9 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [func JSONSchemaForTools\(defs \[\]ToolDefinition\) string](<#JSONSchemaForTools>)
 - [func LessonGrammar\(\) string](<#LessonGrammar>)
 - [func ListScratchRigRunDirs\(\) \[\]string](<#ListScratchRigRunDirs>)
+- [func LoadStoredModelMetadata\(path string, logger \*slog.Logger\) map\[string\]ModelMetadata](<#LoadStoredModelMetadata>)
 - [func LogAliasAudit\(logger \*slog.Logger, findings \[\]AliasFinding\)](<#LogAliasAudit>)
+- [func ModelMetadataDBPath\(\) string](<#ModelMetadataDBPath>)
 - [func NewMetricsStoreForPacing\(dbPath string\) \(\*metrics.Store, error\)](<#NewMetricsStoreForPacing>)
 - [func NoCacheOf\(opts \[\]ChatOption\) bool](<#NoCacheOf>)
 - [func OfferedToolNames\(tools \[\]ToolDefinition\) \[\]string](<#OfferedToolNames>)
@@ -431,6 +434,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(d \*ContextDiscovery\) RegisterFetcher\(providerID string, f Fetcher\)](<#ContextDiscovery.RegisterFetcher>)
   - [func \(d \*ContextDiscovery\) SetEndpoint\(providerID, baseURL, apiKey string\)](<#ContextDiscovery.SetEndpoint>)
   - [func \(d \*ContextDiscovery\) SetLogger\(l \*slog.Logger\)](<#ContextDiscovery.SetLogger>)
+  - [func \(d \*ContextDiscovery\) SetMetadataStore\(s ModelMetadataStore\)](<#ContextDiscovery.SetMetadataStore>)
   - [func \(d \*ContextDiscovery\) SetResolver\(r \*Resolver\)](<#ContextDiscovery.SetResolver>)
   - [func \(d \*ContextDiscovery\) Start\(ctx context.Context\)](<#ContextDiscovery.Start>)
   - [func \(d \*ContextDiscovery\) Sync\(ctx context.Context\) error](<#ContextDiscovery.Sync>)
@@ -497,6 +501,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
 - [type DecisionResult](<#DecisionResult>)
 - [type DeltaCallback](<#DeltaCallback>)
 - [type DeltaCallbackWithAttempt](<#DeltaCallbackWithAttempt>)
+- [type EffectiveModelMeta](<#EffectiveModelMeta>)
 - [type Embedder](<#Embedder>)
 - [type FailureCategory](<#FailureCategory>)
 - [type FailureClass](<#FailureClass>)
@@ -602,10 +607,14 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(m \*ModelConfig\) HasCapability\(capability string\) bool](<#ModelConfig.HasCapability>)
   - [func \(m \*ModelConfig\) TotalCost\(\) float64](<#ModelConfig.TotalCost>)
 - [type ModelDef](<#ModelDef>)
+- [type ModelExplicit](<#ModelExplicit>)
 - [type ModelLogger](<#ModelLogger>)
   - [func OpenModelLogger\(providerID, modelKey string\) \(\*ModelLogger, error\)](<#OpenModelLogger>)
   - [func \(m \*ModelLogger\) Close\(\) error](<#ModelLogger.Close>)
   - [func \(m \*ModelLogger\) Log\(event string, kv ...any\)](<#ModelLogger.Log>)
+- [type ModelMetadata](<#ModelMetadata>)
+  - [func \(m ModelMetadata\) Key\(\) string](<#ModelMetadata.Key>)
+- [type ModelMetadataStore](<#ModelMetadataStore>)
 - [type ModelRecord](<#ModelRecord>)
 - [type ModelSlots](<#ModelSlots>)
 - [type ModelStore](<#ModelStore>)
@@ -705,6 +714,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(pm \*ProviderManager\) GetProviderStatus\(\) map\[string\]any](<#ProviderManager.GetProviderStatus>)
   - [func \(pm \*ProviderManager\) HealthyProviderCount\(\) int](<#ProviderManager.HealthyProviderCount>)
   - [func \(pm \*ProviderManager\) ProviderCount\(\) int](<#ProviderManager.ProviderCount>)
+  - [func \(pm \*ProviderManager\) Reload\(providerConfigs \[\]\*ModelConfig\) error](<#ProviderManager.Reload>)
   - [func \(pm \*ProviderManager\) RemoveProvider\(providerID string\) error](<#ProviderManager.RemoveProvider>)
   - [func \(pm \*ProviderManager\) ResetProviderHealth\(providerID string\) error](<#ProviderManager.ResetProviderHealth>)
   - [func \(pm \*ProviderManager\) SetAKVConfig\(cfg AKVConfig\)](<#ProviderManager.SetAKVConfig>)
@@ -781,6 +791,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(r \*Resolver\) ActiveQuotaBlocks\(\) \[\]QuotaBlockStatus](<#Resolver.ActiveQuotaBlocks>)
   - [func \(r \*Resolver\) AliasesByPriceGroup\(g PriceGroup\) \[\]string](<#Resolver.AliasesByPriceGroup>)
   - [func \(r \*Resolver\) AllModels\(\) \[\]\*ModelConfig](<#Resolver.AllModels>)
+  - [func \(r \*Resolver\) ApplyModelMetadata\(metas map\[string\]ModelMetadata, override bool, logger \*slog.Logger\)](<#Resolver.ApplyModelMetadata>)
   - [func \(r \*Resolver\) BlockQuotaCredential\(aliasName, credentialKey string, unblockAt time.Time\)](<#Resolver.BlockQuotaCredential>)
   - [func \(r \*Resolver\) BlockQuotaEntry\(aliasName, providerID, modelID string, unblockAt time.Time\)](<#Resolver.BlockQuotaEntry>)
   - [func \(r \*Resolver\) ClearQuotaBlocks\(aliasName string\)](<#Resolver.ClearQuotaBlocks>)
@@ -806,6 +817,7 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func \(r \*Resolver\) RecordAliasFailure\(aliasName string, err error, failedModel \*ModelConfig\)](<#Resolver.RecordAliasFailure>)
   - [func \(r \*Resolver\) RecordAliasSuccess\(aliasName string\)](<#Resolver.RecordAliasSuccess>)
   - [func \(r \*Resolver\) RecordAliasSuccessModel\(aliasName string, model \*ModelConfig\)](<#Resolver.RecordAliasSuccessModel>)
+  - [func \(r \*Resolver\) Reload\(cfg \*ProvidersConfig\) error](<#Resolver.Reload>)
   - [func \(r \*Resolver\) RememberSessionEndpoint\(sessionID, endpointKey string\)](<#Resolver.RememberSessionEndpoint>)
   - [func \(r \*Resolver\) ResolveEscalationRef\(ref string\) \(string, error\)](<#Resolver.ResolveEscalationRef>)
   - [func \(r \*Resolver\) ResolveForAlias\(aliasName string, sessionID string\) \(\*ModelConfig, error\)](<#Resolver.ResolveForAlias>)
@@ -911,6 +923,11 @@ Everything here stays best\-effort exactly like the direct path: no error from t
   - [func ParseRuntimeType\(s string\) \(RuntimeType, error\)](<#ParseRuntimeType>)
   - [func \(rt RuntimeType\) IsValid\(\) bool](<#RuntimeType.IsValid>)
   - [func \(rt RuntimeType\) String\(\) string](<#RuntimeType.String>)
+- [type SQLiteModelMetadataStore](<#SQLiteModelMetadataStore>)
+  - [func OpenModelMetadataStore\(path string, logger \*slog.Logger\) \(\*SQLiteModelMetadataStore, error\)](<#OpenModelMetadataStore>)
+  - [func \(s \*SQLiteModelMetadataStore\) Close\(\) error](<#SQLiteModelMetadataStore.Close>)
+  - [func \(s \*SQLiteModelMetadataStore\) LoadAll\(\) \(map\[string\]ModelMetadata, error\)](<#SQLiteModelMetadataStore.LoadAll>)
+  - [func \(s \*SQLiteModelMetadataStore\) Upsert\(meta ModelMetadata\) error](<#SQLiteModelMetadataStore.Upsert>)
 - [type SecretScanner](<#SecretScanner>)
 - [type SegmentMessage](<#SegmentMessage>)
 - [type SegmentSnapshot](<#SegmentSnapshot>)
@@ -1084,6 +1101,22 @@ Empty means the endpoint accepts no grammar constraint; nothing is attached.
 	    ToolConstraintLlamaCPP   = "llamacpp"
 	    ToolConstraintVLLM       = "vllm"
 	    ToolConstraintJSONSchema = "json_schema"
+	)
+
+<a name="ContextSourceConfig"></a>Effective model metadata view for the structured config surface \(issue \#599\): the effective context\_limit and where it came from, plus the effective max\_output. Precedence is the frozen rule:
+
+1. explicit models.json5 per\-model value ALWAYS wins \-\> "config"
+2. discovered metadata fills blank config values \-\> "discovered"
+3. static built\-in catalog default is last resort \-\> "catalog"
+4. nothing known \-\> "unknown"
+
+allow\_context\_override additionally lets discovered metadata replace a NON\-BLANK non\-explicit \(bundled\-default\) config value — the flag's meaningful lane; explicit user values are never replaced.
+
+	const (
+	    ContextSourceConfig     = "config"
+	    ContextSourceDiscovered = "discovered"
+	    ContextSourceCatalog    = "catalog"
+	    ContextSourceUnknown    = "unknown"
 	)
 
 <a name="ReasonStickyRequest"></a>
@@ -1846,6 +1879,13 @@ BridgeVerdictGrammar returns the GBNF grammar forcing the bridge entailment\-ver
 
 \`supported\` is forced to the literal true/false tokens \(a JSON bool is not a GBNF builtin\) and \`reason\` accepts any string. Pair with WithRawGrammar \(llama.cpp wire format, local endpoints only; the attach is endpoint\-gated inside the client, so cloud chatters never see the field\). Never returns an empty string.
 
+<a name="BuildModelMeta"></a>
+## func BuildModelMeta
+
+	func BuildModelMeta(cfg *ProvidersConfig, stored map[string]ModelMetadata, allowOverride bool) map[string]EffectiveModelMeta
+
+BuildModelMeta computes the effective metadata for every provider model in cfg, keyed by "provider/modelKey" \(the map key under providers.\<p\>.models\). stored is the persisted discovered\-metadata map \(keyed "provider/model"\); nil is fine. allowOverride mirrors llm.context\_discovery.allow\_context\_override.
+
 <a name="BuildModelsInUse"></a>
 ## func BuildModelsInUse
 
@@ -2204,12 +2244,26 @@ The system prompt caps principle at 280 chars; GBNF cannot count characters, so 
 
 ListScratchRigRunDirs exposes the scratch\-rig run\-dir discovery for callers outside this package \(the daemon's boot sweep\).
 
+<a name="LoadStoredModelMetadata"></a>
+## func LoadStoredModelMetadata
+
+	func LoadStoredModelMetadata(path string, logger *slog.Logger) map[string]ModelMetadata
+
+LoadStoredModelMetadata opens path read\-only\-ish \(opening an absent store would create it, so an absent file yields an empty map without creating anything\) and returns all rows keyed by "provider/model". Best\-effort: any failure logs and returns an empty map — callers treat persistence as an enhancement, never a boot\-fail.
+
 <a name="LogAliasAudit"></a>
 ## func LogAliasAudit
 
 	func LogAliasAudit(logger *slog.Logger, findings []AliasFinding)
 
 LogAliasAudit reports audit findings: ONE Info line per alias summarizing \(alias, members, reachable\), ONE Warn per unreachable member naming the alias, member, provider, reason, and the concrete fix, and an extra Warn for any alias with zero reachable members \("alias X has no reachable members; turns resolving it will fail"\). The zero\-member sentinel finding is not counted as a member. A nil logger falls back to slog.Default.
+
+<a name="ModelMetadataDBPath"></a>
+## func ModelMetadataDBPath
+
+	func ModelMetadataDBPath() string
+
+ModelMetadataDBPath returns the default store path: $MEEPT\_HOME/model\_metadata.db \(honoring MEEPT\_HOME and \~ expansion\).
 
 <a name="NewMetricsStoreForPacing"></a>
 ## func NewMetricsStoreForPacing
@@ -4908,6 +4962,13 @@ SetEndpoint records the base URL \(and optional API key\) a provider's fetcher s
 
 SetLogger overrides the default logger. Call before Start.
 
+<a name="ContextDiscovery.SetMetadataStore"></a>
+### func \(\*ContextDiscovery\) SetMetadataStore
+
+	func (d *ContextDiscovery) SetMetadataStore(s ModelMetadataStore)
+
+SetMetadataStore attaches the persistence seam \(issue \#599\). Fetched context lengths are additively upserted into it on every Sync. Nil\-safe \(nil receiver, nil store, or a typed\-nil concrete \*SQLiteModelMetadataStore all leave the syncer memory\-only\).
+
 <a name="ContextDiscovery.SetResolver"></a>
 ### func \(\*ContextDiscovery\) SetResolver
 
@@ -4928,6 +4989,8 @@ Start runs the ticker loop at the configured interval. The initial sync happens 
 	func (d *ContextDiscovery) Sync(ctx context.Context) error
 
 Sync fetches from every registered fetcher and merges the results per the precedence rule. A single provider's failure is logged and skipped \(PricingSyncer error tolerance\), never a hard error.
+
+Disabled config is a hard no\-op: zero network traffic, zero store writes.
 
 <a name="ContextDiscoveryConfig"></a>
 ## type ContextDiscoveryConfig
@@ -5501,6 +5564,17 @@ DeltaCallback is invoked for each content chunk during a streaming response.
 DeltaCallbackWithAttempt is the attempt\-aware delta callback used by ProviderManager rotation \(streaming failover, attempt\-tagged deltas\). attempt is a zero\-based index of the provider attempt: 0 = the primary's first try, 1\+ = each rotation to the next provider. When attempt increments, the deltas that follow belong to a FRESH stream from a different provider — consumers that accumulate text must RESET \(replace, not append\) their buffer at that point or the final text duplicates the abandoned attempt's partial content \(option B "accumulate with attempt tagging" — task 01 leaf 01\). deltaType identifies the chunk channel \("text" for output text; the plain DeltaCallback path only carries text today, but reasoning channels may piggyback here later without another signature break\). Returning a non\-nil error aborts the stream, mirroring DeltaCallback.
 
 	type DeltaCallbackWithAttempt func(delta string, deltaType string, attempt int) error
+
+<a name="EffectiveModelMeta"></a>
+## type EffectiveModelMeta
+
+EffectiveModelMeta is one model's effective metadata as surfaced on GET /api/v1/config/models/structured \(\`model\_meta.\<model\>\`\).
+
+	type EffectiveModelMeta struct {
+	    ContextLimit  int    `json:"context_limit"`
+	    ContextSource string `json:"context_source"`
+	    MaxOutput     int    `json:"max_output"`
+	}
 
 <a name="Embedder"></a>
 ## type Embedder
@@ -6485,6 +6559,19 @@ ModelConfig holds configuration for a specific LLM model endpoint.
 	    PresencePenalty      float64
 	    StopSequences        []string
 	    ContextLimit         int
+	    // ContextLimitExplicit / MaxOutputExplicit / PricingExplicit /
+	    // CapabilitiesExplicit record that the corresponding field was set
+	    // EXPLICITLY by the user's models.json5 (not inherited from a bundled
+	    // default) — issue #599. Stamped by the Resolver from
+	    // ProvidersConfig.ExplicitModels. Explicit context_limit ALWAYS wins
+	    // over discovered metadata; non-explicit built-in defaults yield to
+	    // discovered metadata under allow_context_override. A nil
+	    // ExplicitModels map (directly constructed config) marks every
+	    // non-zero field explicit.
+	    ContextLimitExplicit bool
+	    MaxOutputExplicit    bool
+	    PricingExplicit      bool
+	    CapabilitiesExplicit bool
 	    Capabilities         map[string]bool
 	    ProviderID           string
 	    // ToolConstraint declares the grammar-constraint wire mode this
@@ -6793,6 +6880,19 @@ ModelDef represents a model definition in the config.
 	    ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 	}
 
+<a name="ModelExplicit"></a>
+## type ModelExplicit
+
+ModelExplicit marks which per\-model fields the user's models.json5 explicitly set \(issue \#599\). Used to distinguish EXPLICIT config from built\-in defaults when applying discovered metadata.
+
+	type ModelExplicit struct {
+	    ContextLimit bool
+	    MaxOutput    bool
+	    InputCost    bool
+	    OutputCost   bool
+	    Capabilities bool
+	}
+
 <a name="ModelLogger"></a>
 ## type ModelLogger
 
@@ -6822,6 +6922,49 @@ Close closes the underlying file if owned. Best\-effort.
 	func (m *ModelLogger) Log(event string, kv ...any)
 
 Log writes an event with arbitrary key/value pairs.
+
+<a name="ModelMetadata"></a>
+## type ModelMetadata
+
+ModelMetadata is one provider/model row of discovered \(or externally supplied\) model metadata persisted in model\_metadata.db \(issue \#599\). It is the "discovered" tier of the effective\-model precedence:
+
+1. explicit models.json5 per\-model values ALWAYS win
+2. discovered metadata fills blank/absent config values
+3. static built\-in catalog defaults are the last resort
+
+The store is additive: an upsert only overwrites fields a later fetch actually supplied \(zero value = "not reported by this fetch"\).
+
+	type ModelMetadata struct {
+	    Provider     string    `json:"provider"`
+	    Model        string    `json:"model"`
+	    ContextLimit int       `json:"context_limit"`
+	    MaxOutput    int       `json:"max_output"`
+	    Capabilities []string  `json:"capabilities,omitempty"`
+	    InputCost    float64   `json:"input_cost,omitempty"`
+	    OutputCost   float64   `json:"output_cost,omitempty"`
+	    Source       string    `json:"source,omitempty"`
+	    FetchedAt    time.Time `json:"fetched_at,omitempty"`
+	    UpdatedAt    time.Time `json:"updated_at,omitempty"`
+	}
+
+<a name="ModelMetadata.Key"></a>
+### func \(ModelMetadata\) Key
+
+	func (m ModelMetadata) Key() string
+
+Key returns the registry key form "provider/model".
+
+<a name="ModelMetadataStore"></a>
+## type ModelMetadataStore
+
+ModelMetadataStore is the persistence seam ContextDiscovery writes through. Both methods are nil\-safe on the concrete store so a nil store degrades to "memory only" without panics.
+
+	type ModelMetadataStore interface {
+	    // LoadAll returns every persisted row keyed by "provider/model".
+	    LoadAll() (map[string]ModelMetadata, error)
+	    // Upsert adds or additively updates one provider/model row.
+	    Upsert(meta ModelMetadata) error
+	}
 
 <a name="ModelRecord"></a>
 ## type ModelRecord
@@ -7723,6 +7866,15 @@ HealthyProviderCount returns the number of healthy providers.
 
 ProviderCount returns the number of configured providers.
 
+<a name="ProviderManager.Reload"></a>
+### func \(\*ProviderManager\) Reload
+
+	func (pm *ProviderManager) Reload(providerConfigs []*ModelConfig) error
+
+Reload rebuilds the provider pool from a freshly loaded set of provider configs while keeping the ProviderManager object identity stable \(issue \#598 models.json5 hot reload\). Every consumer that captured the \*PM at boot keeps working; chatters are rebuilt with the new model/baseURL/api key values and re\-attached to the manager's retained settings \(failure policy, session affinity, AKV, llm\-call observer, llama\-swap feeds, tier policy\). Health status is preserved for provider IDs that survive; quota blocks are credential\-keyed and remain valid. Old chatters are not closed here: an in\-flight request may still be streaming on one.
+
+Never call while holding pm.mu.
+
 <a name="ProviderManager.RemoveProvider"></a>
 ### func \(\*ProviderManager\) RemoveProvider
 
@@ -8017,6 +8169,17 @@ ProvidersConfig represents the full models.json5 configuration.
 	    DisabledProviders []string                   `json:"disabled_providers"`
 	    ModelAliases      map[string]ModelAliasEntry `json:"model_aliases"`
 	    Providers         map[string]ProviderConfig  `json:"providers"`
+	
+	    // ExplicitModels records, per "provider/model" key, which per-model
+	    // fields came from an EXPLICIT user models.json5 value (not inherited
+	    // from the bundled config/models.json5 defaults). Populated by
+	    // LoadProvidersConfigDefault (issue #599). A nil map means "every
+	    // non-zero value is explicit config" — directly constructed
+	    // ProvidersConfig values (tests, callers) keep the pre-#599 reading.
+	    // This distinction is what lets the effective-model precedence obey
+	    // the frozen rule: explicit models.json5 values ALWAYS win, discovered
+	    // metadata fills blank values, static/bundled defaults are last resort.
+	    ExplicitModels map[string]ModelExplicit `json:"-"`
 	}
 
 <a name="LoadProvidersConfig"></a>
@@ -8490,6 +8653,23 @@ AliasesByPriceGroup returns the names of aliases whose PriceGroup == g, sorted f
 
 AllModels returns all available model configurations.
 
+<a name="Resolver.ApplyModelMetadata"></a>
+### func \(\*Resolver\) ApplyModelMetadata
+
+	func (r *Resolver) ApplyModelMetadata(metas map[string]ModelMetadata, override bool, logger *slog.Logger)
+
+ApplyModelMetadata merges discovered\-model metadata \(issue \#599\) into the resolver's model pointer sets under r.mu. Context follows the frozen precedence documented on SetContextLimits. The other fields are backfilled only when the config value is blank and never when explicitly set:
+
+	max_output:    blank/absent (0) -> metadata MaxOutput; non-explicit
+	               non-zero yields under override.
+	pricing:       both costs zero -> metadata costs; non-explicit non-zero
+	               yields under override.
+	capabilities:  empty map -> metadata capabilities; non-explicit non-empty
+	               yields under override.
+	
+
+A metadata row with a zero field never overwrites anything.
+
 <a name="Resolver.BlockQuotaCredential"></a>
 ### func \(\*Resolver\) BlockQuotaCredential
 
@@ -8688,6 +8868,15 @@ The consecutive\-failure streak, alias cooldown, and armed alias\-level timeout 
 
 The expired quota/endpoint block sweeps are run unconditionally regardless of identity: they only ever delete EXPIRED entries, so they never release an active block early — they exist to bound map growth and must not depend on which model happened to succeed.
 
+<a name="Resolver.Reload"></a>
+### func \(\*Resolver\) Reload
+
+	func (r *Resolver) Reload(cfg *ProvidersConfig) error
+
+Reload rebuilds the resolver's model tables \(allModels, aliases, default/ small/decision slots\) from a freshly loaded ProvidersConfig while keeping the resolver OBJECT identity stable — every consumer that captured the \*Resolver at boot \(auxiliary clients, decision client, context discovery, providers manager sticky hooks\) observes the new model/alias set with no restart \(issue \#598 models.json5 hot reload\).
+
+Preserved across reload: health/block state for alias names that still exist \(removed aliases drop their health\), endpoint cooldowns \(keyed by host\+credential, still meaningful\), session\-endpoint preferences, routing logger, pricing syncer, quota config, unrated policy, posture scanner, and the selection filter chain. Never call while holding r.mu.
+
 <a name="Resolver.RememberSessionEndpoint"></a>
 ### func \(\*Resolver\) RememberSessionEndpoint
 
@@ -8816,11 +9005,13 @@ SessionEndpoints returns a mutex\-safe SNAPSHOT of the session → endpoint map 
 
 	func (r *Resolver) SetContextLimits(discovered map[string]int, override bool, logger *slog.Logger)
 
-SetContextLimits applies discovered context lengths to the resolver's model pointer sets under r.mu \(audit R3 — there is no separate mutable registry: r.allModels, alias members, defaultModel and smallModel are the pointers per\-call modelConfigFrom copies and ResolveForAlias hand out, so mutating them is what makes the runtime ContextLimit consumer — context\_firewall.go's budget math on ModelConfig.ContextLimit — observe fresh values\). Precedence per master Contract 3:
+SetContextLimits applies discovered context lengths to the resolver's model pointer sets under r.mu \(audit R3 — there is no separate mutable registry: r.allModels, alias members, defaultModel and smallModel are the pointers per\-call modelConfigFrom copies and ResolveForAlias hand out, so mutating them is what makes the runtime ContextLimit consumer — context\_firewall.go's budget math on ModelConfig.ContextLimit — observe fresh values\).
 
-1. an explicit models.json5 context\_limit wins ALWAYS — on ModelConfig a non\-zero ContextLimit can only come from json5 \(modelConfigFrom never consults the static catalog\), so \`\!= 0\` marks explicit;
-2. a 0/absent value accepts the discovered value; when the model's own value is 0 but the display catalog carries one \(catalog\-only cell\), the catalog value is treated as current;
-3. \`override\` \(allow\_context\_override\) additionally lets a discovered value replace that non\-zero value.
+Precedence \(issue \#599 frozen rule \+ allow\_context\_override\):
+
+1. an EXPLICIT models.json5 context\_limit ALWAYS wins — never replaced, in either override mode. On ModelConfig, ContextLimitExplicit is stamped from ProvidersConfig.ExplicitModels \(the user overlay\);
+2. a discovered value fills a blank \(0\) config value, and beats any static built\-in catalog default \(catalog is last resort\);
+3. a NON\-BLANK non\-explicit value \(a bundled config/models.json5 default\) yields to discovered metadata ONLY when override is true — this is what keeps allow\_context\_override meaningful for non\-blank config values.
 
 <a name="Resolver.SetPostureScanner"></a>
 ### func \(\*Resolver\) SetPostureScanner
@@ -9681,6 +9872,43 @@ IsValid checks if the runtime type string is valid.
 	func (rt RuntimeType) String() string
 
 String returns a human\-readable representation of the runtime type.
+
+<a name="SQLiteModelMetadataStore"></a>
+## type SQLiteModelMetadataStore
+
+SQLiteModelMetadataStore persists ModelMetadata rows in a SQLite database \(default $MEEPT\_HOME/model\_metadata.db\). Survives restarts; the daemon loads it read\-only at boot so blank config values are backfilled before the first discovery sync \(even when network discovery is disabled\).
+
+	type SQLiteModelMetadataStore struct {
+	    // contains filtered or unexported fields
+	}
+
+<a name="OpenModelMetadataStore"></a>
+### func OpenModelMetadataStore
+
+	func OpenModelMetadataStore(path string, logger *slog.Logger) (*SQLiteModelMetadataStore, error)
+
+OpenModelMetadataStore opens \(creating if needed\) the metadata store at path. The parent directory is created \(0700\). Mirrors RoutingLogger's SQLite conventions: WAL journal, busy timeout, MaxOpenConns\(1\).
+
+<a name="SQLiteModelMetadataStore.Close"></a>
+### func \(\*SQLiteModelMetadataStore\) Close
+
+	func (s *SQLiteModelMetadataStore) Close() error
+
+Close closes the underlying database handle. Nil\-safe.
+
+<a name="SQLiteModelMetadataStore.LoadAll"></a>
+### func \(\*SQLiteModelMetadataStore\) LoadAll
+
+	func (s *SQLiteModelMetadataStore) LoadAll() (map[string]ModelMetadata, error)
+
+LoadAll returns every persisted row keyed by "provider/model". Nil\-safe: a nil store returns an empty map.
+
+<a name="SQLiteModelMetadataStore.Upsert"></a>
+### func \(\*SQLiteModelMetadataStore\) Upsert
+
+	func (s *SQLiteModelMetadataStore) Upsert(meta ModelMetadata) error
+
+Upsert adds or ADDITIVELY updates one provider/model row: a field the new record leaves at its zero value keeps the previously stored value \(a context\-only discovery sync never erases max\_output/pricing/capabilities from another source\). Nil\-safe.
 
 <a name="SecretScanner"></a>
 ## type SecretScanner

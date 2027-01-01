@@ -2,7 +2,9 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +12,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/bhodgens/meept/internal/llm"
 )
 
 // modelsStructuredFixture exercises comments, trailing commas, providers with
@@ -261,6 +265,51 @@ func TestModelsStructuredGetShapeAndMasking(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gw.Models, []string{"alpha-model", "zeta-model"}) {
 		t.Errorf("gateway models = %v, want [alpha-model zeta-model]", gw.Models)
+	}
+	// model_meta (issue #599): additive per-model effective metadata object
+	// keyed by model id. With no tool-use config and no stored metadata these
+	// gateway models have no context source.
+	if gw.ModelMeta == nil {
+		t.Fatal("gateway model_meta is nil, want object")
+	}
+	for _, id := range []string{"alpha-model", "zeta-model"} {
+		mm, ok := gw.ModelMeta[id]
+		if !ok {
+			t.Errorf("gateway model_meta missing %q: %+v", id, gw.ModelMeta)
+			continue
+		}
+		if mm.ContextSource != "unknown" {
+			t.Errorf("gateway/%s context_source = %q, want unknown", id, mm.ContextSource)
+		}
+	}
+	// The JSON shape carries model_meta with the three documented keys.
+	var rawProviders []any
+	if ps, ok := raw["providers"].([]any); ok {
+		rawProviders = ps
+	}
+	foundGateway := false
+	for _, rp := range rawProviders {
+		pm, ok := rp.(map[string]any)
+		if !ok || pm["name"] != "gateway" {
+			continue
+		}
+		foundGateway = true
+		metaRaw, ok := pm["model_meta"].(map[string]any)
+		if !ok {
+			t.Fatalf("gateway model_meta is %T, want object", pm["model_meta"])
+		}
+		entry, ok := metaRaw["alpha-model"].(map[string]any)
+		if !ok {
+			t.Fatalf("gateway model_meta.alpha-model missing: %v", metaRaw)
+		}
+		for _, key := range []string{"context_limit", "context_source", "max_output"} {
+			if _, ok := entry[key]; !ok {
+				t.Errorf("model_meta entry missing key %q: %v", key, entry)
+			}
+		}
+	}
+	if !foundGateway {
+		t.Error("gateway provider missing from raw providers array")
 	}
 
 	envP := findModelsStructuredProvider(t, resp, "envprov")
@@ -587,4 +636,163 @@ func TestModelsStructuredPutValidationErrorsLeaveFileUnchanged(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestModelsStructuredModelMeta pins issue #599 on the structured surface:
+// model_meta reports the effective context (config > discovered > catalog >
+// unknown) and max_output per model.
+func TestModelsStructuredModelMeta(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MEEPT_HOME", home)
+	fixture := `{
+  "providers": {
+    "gateway": {
+      "api": "openai",
+      "options": { "baseURL": "https://gateway.example.invalid/v1", "noAuth": true },
+      "models": {
+        "explicit-model": { "name": "explicit-model", "context_limit": 500000000, "max_output": 1234 },
+        "blank-model": { "name": "blank-model" }
+      }
+    },
+    "anthropic": {
+      "api": "anthropic",
+      "options": { "baseURL": "https://api.anthropic.com/v1", "noAuth": true },
+      "models": {
+        "claude-sonnet-4-6": { "name": "claude-sonnet-4-6" }
+      }
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(home, "models.json5"), []byte(fixture), 0o600); err != nil {
+		t.Fatalf("seed models.json5: %v", err)
+	}
+	store, err := llm.OpenModelMetadataStore(llm.ModelMetadataDBPath(), nil)
+	if err != nil {
+		t.Fatalf("open metadata store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	if err := store.Upsert(llm.ModelMetadata{
+		Provider: "gateway", Model: "explicit-model", ContextLimit: 1_000_000, Source: "discovery",
+	}); err != nil {
+		t.Fatalf("upsert explicit row: %v", err)
+	}
+	if err := store.Upsert(llm.ModelMetadata{
+		Provider: "gateway", Model: "blank-model", ContextLimit: 1_000_000, MaxOutput: 8192, Source: "discovery",
+	}); err != nil {
+		t.Fatalf("upsert blank row: %v", err)
+	}
+
+	_, mux := newModelsStructuredTestServer()
+	rec := modelsStructuredGET(t, mux)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	resp := decodeModelsStructuredBody(t, rec)
+	gw := findModelsStructuredProvider(t, resp, "gateway")
+
+	// Explicit config ALWAYS wins over the discovered row (500M case).
+	ex := gw.ModelMeta["explicit-model"]
+	if ex.ContextLimit != 500000000 || ex.ContextSource != "config" || ex.MaxOutput != 1234 {
+		t.Errorf("explicit-model meta = %+v, want {500000000 config 1234}", ex)
+	}
+	// Blank config fills from the stored discovered row.
+	blank := gw.ModelMeta["blank-model"]
+	if blank.ContextLimit != 1_000_000 || blank.ContextSource != "discovered" || blank.MaxOutput != 8192 {
+		t.Errorf("blank-model meta = %+v, want {1000000 discovered 8192}", blank)
+	}
+	// Static catalog default is the last resort.
+	an := findModelsStructuredProvider(t, resp, "anthropic")
+	cat := an.ModelMeta["claude-sonnet-4-6"]
+	if cat.ContextLimit != 200000 || cat.ContextSource != "catalog" {
+		t.Errorf("claude-sonnet-4-6 meta = %+v, want {200000 catalog}", cat)
+	}
+}
+
+func newModelsStructuredReloadTestServer(reload func(ctx context.Context) error) (*Server, *http.ServeMux) {
+	s := NewServer(ServerConfig{}, nil, nil, nil, nil, nil, WithModelsReload(reload))
+	mux := http.NewServeMux()
+	s.setupRESTRoutes(mux)
+	return s, mux
+}
+
+// TestModelsStructuredPutReloads pins issue #598 on the structured write
+// handler: a successful PUT invokes the daemon reload seam; a reload error
+// fails the request (never claims success).
+func TestModelsStructuredPutReloads(t *testing.T) {
+	t.Run("success calls reload", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("MEEPT_HOME", home)
+		modelsStructuredSeed(t, home)
+		calls := 0
+		_, mux := newModelsStructuredReloadTestServer(func(ctx context.Context) error {
+			calls++
+			return nil
+		})
+		rec := modelsStructuredPUT(t, mux, `{"slots":{"model":"gateway/alpha-model"}}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PUT status = %d, want 200; body: %s", rec.Code, rec.Body.String())
+		}
+		if calls != 1 {
+			t.Errorf("reload seam called %d times, want 1", calls)
+		}
+	})
+	t.Run("reload failure returns 500", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("MEEPT_HOME", home)
+		modelsStructuredSeed(t, home)
+		_, mux := newModelsStructuredReloadTestServer(func(ctx context.Context) error {
+			return errors.New("boom reload")
+		})
+		rec := modelsStructuredPUT(t, mux, `{"slots":{"model":"gateway/alpha-model"}}`)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("PUT status = %d, want 500; body: %s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "reload failed") {
+			t.Errorf("error body does not mention reload failure: %s", rec.Body.String())
+		}
+	})
+}
+
+// TestModelsConfigSaveReloads pins issue #598 on POST /api/v1/config/models:
+// the save handler invokes the daemon reload seam and fails on a reload error.
+func TestModelsConfigSaveReloads(t *testing.T) {
+	post := func(t *testing.T, s *Server, mux *http.ServeMux, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/config/models", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	t.Run("success calls reload", func(t *testing.T) {
+		cs := &ConfigService{meeptDir: t.TempDir()}
+		calls := 0
+		s := NewServer(ServerConfig{}, cs, nil, nil, nil, nil, WithModelsReload(func(ctx context.Context) error {
+			calls++
+			return nil
+		}))
+		mux := http.NewServeMux()
+		s.setupRESTRoutes(mux)
+		rec := post(t, s, mux, `{"content":"{\"model\":\"gateway/alpha-model\"}"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST status = %d, want 200; body: %s", rec.Code, rec.Body.String())
+		}
+		if calls != 1 {
+			t.Errorf("reload seam called %d times, want 1", calls)
+		}
+	})
+	t.Run("reload failure returns 500", func(t *testing.T) {
+		cs := &ConfigService{meeptDir: t.TempDir()}
+		s := NewServer(ServerConfig{}, cs, nil, nil, nil, nil, WithModelsReload(func(ctx context.Context) error {
+			return errors.New("boom reload")
+		}))
+		mux := http.NewServeMux()
+		s.setupRESTRoutes(mux)
+		rec := post(t, s, mux, `{"content":"{\"model\":\"gateway/alpha-model\"}"}`)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("POST status = %d, want 500; body: %s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "reload failed") {
+			t.Errorf("error body does not mention reload failure: %s", rec.Body.String())
+		}
+	})
 }

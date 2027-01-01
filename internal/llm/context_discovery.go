@@ -50,6 +50,7 @@ type ContextDiscovery struct {
 	fetchers  map[string]Fetcher // providerID -> fetcher
 	endpoints map[string]epCreds // providerID -> base URL + api key
 	resolver  *Resolver          // write target for the merge (may be nil)
+	store     ModelMetadataStore // persistence seam (nil = memory only)
 	logger    *slog.Logger
 }
 
@@ -136,10 +137,40 @@ func (d *ContextDiscovery) SetResolver(r *Resolver) {
 	d.resolver = r
 }
 
+// SetMetadataStore attaches the persistence seam (issue #599). Fetched
+// context lengths are additively upserted into it on every Sync. Nil-safe
+// (nil receiver, nil store, or a typed-nil concrete *SQLiteModelMetadataStore
+// all leave the syncer memory-only).
+func (d *ContextDiscovery) SetMetadataStore(s ModelMetadataStore) {
+	if d == nil {
+		return
+	}
+	if s == nil {
+		return
+	}
+	// Typed-nil guard: a nil concrete *SQLiteModelMetadataStore boxed in
+	// the interface would pass != nil and panic on first use.
+	if v, ok := s.(*SQLiteModelMetadataStore); ok && v == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.store = s
+}
+
 // Sync fetches from every registered fetcher and merges the results per
 // the precedence rule. A single provider's failure is logged and skipped
 // (PricingSyncer error tolerance), never a hard error.
+//
+// Disabled config is a hard no-op: zero network traffic, zero store writes.
 func (d *ContextDiscovery) Sync(ctx context.Context) error {
+	d.mu.RLock()
+	enabled := d.cfg.Enabled
+	d.mu.RUnlock()
+	if !enabled {
+		return nil
+	}
+
 	d.mu.RLock()
 	type job struct {
 		providerID string
@@ -172,8 +203,44 @@ func (d *ContextDiscovery) Sync(ctx context.Context) error {
 		maps.Copy(all, ctxs)
 	}
 
+	d.persistDiscovered(all)
 	d.applyDiscovered(all)
 	return nil
+}
+
+// persistDiscovered additively upserts fetched context lengths into the
+// metadata store (issue #599). Failure logs and never fails Sync: the
+// in-memory apply still runs. Previous rows are never deleted, so a failed
+// or partial discovery leaves the last-known metadata intact.
+func (d *ContextDiscovery) persistDiscovered(discovered map[string]int) {
+	if len(discovered) == 0 {
+		return
+	}
+	d.mu.RLock()
+	store := d.store
+	logger := d.logger
+	d.mu.RUnlock()
+	if store == nil {
+		return
+	}
+	now := time.Now().UTC()
+	for key, ctxLimit := range discovered {
+		provider, model, ok := splitModelKey(key)
+		if !ok || ctxLimit <= 0 {
+			continue
+		}
+		if err := store.Upsert(ModelMetadata{
+			Provider:     provider,
+			Model:        model,
+			ContextLimit: ctxLimit,
+			Source:       "discovery",
+			FetchedAt:    now,
+			UpdatedAt:    now,
+		}); err != nil {
+			logger.Warn("context discovery: metadata persist failed",
+				"provider", provider, "model", model, "error", err)
+		}
+	}
 }
 
 // Start runs the ticker loop at the configured interval. The initial sync
@@ -230,27 +297,17 @@ func (d *ContextDiscovery) applyDiscovered(discovered map[string]int) {
 	refreshCatalogContexts(discovered, override, logger)
 }
 
-// resolvedContext applies the precedence rule for one model. Returns the
-// effective value and whether a delta actually occurred.
-func resolvedContext(current int, discovered int, override bool) (int, bool) {
-	// Rule 1: an explicit non-zero config/catalog value wins ALWAYS...
-	if current != 0 && !override {
+// resolvedContext applies the frozen precedence for the DISPLAY catalog
+// (issue #599): the static catalog is the LAST RESORT, so a discovered value
+// (when the provider actually exposed one, > 0) always replaces a non-zero
+// catalog value. override is retained for signature compatibility — catalog
+// defaults never outrank discovered metadata. Returns the effective value
+// and whether a delta actually occurred.
+func resolvedContext(current int, discovered int, _ bool) (int, bool) {
+	if discovered <= 0 || discovered == current {
 		return current, false
 	}
-	// ...except under allow_context_override (rule 3), where the
-	// discovered value replaces even a non-zero catalog value.
-	if current != 0 && override {
-		if discovered == 0 || discovered == current {
-			return current, false
-		}
-		return discovered, true
-	}
-	// Rule 2: current is 0/absent — discovered fills the gap (when the
-	// provider actually exposed one).
-	if discovered != 0 {
-		return discovered, true
-	}
-	return current, false
+	return discovered, true
 }
 
 // refreshCatalogContexts updates the static display catalog

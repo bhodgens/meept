@@ -2149,6 +2149,14 @@ func (c *Components) stopComponents(ctx context.Context) error {
 		}
 	}
 
+	// Close discovered-model metadata store (issue #599).
+	if c.ModelMetadataStore != nil {
+		if err := c.ModelMetadataStore.Close(); err != nil {
+			c.Logger.Error("Failed to close model metadata store", "error", err)
+			lastErr = err
+		}
+	}
+
 	if c.AgentRegistry != nil {
 		c.AgentRegistry.Close()
 	}

@@ -785,6 +785,33 @@ func stageS02LLM(c *Components, cfg *config.Config, logger *slog.Logger, msgBus 
 				"allow_context_override", cfg.LLM.ContextDiscovery.AllowContextOverride)
 		}
 
+		// Discovered model metadata persistence (issue #599): the store is
+		// opened and read at boot EVEN WHEN network discovery is disabled,
+		// so persisted rows backfill blank config values before the first
+		// sync (and survive restarts). Failure degrades to memory-only.
+		metadataPath := config.MeeptPath("model_metadata.db")
+		metadataStore, metaErr := llm.OpenModelMetadataStore(metadataPath, logger.With("component", "model-metadata"))
+		if metaErr != nil {
+			logger.Warn("Discovered model metadata store unavailable; using in-memory only",
+				"path", metadataPath, "error", metaErr)
+		} else {
+			c.ModelMetadataStore = metadataStore
+			if c.ContextDiscovery != nil {
+				c.ContextDiscovery.SetMetadataStore(metadataStore)
+			}
+			if c.LLMResolver != nil {
+				stored, loadErr := metadataStore.LoadAll()
+				if loadErr != nil {
+					logger.Warn("Discovered model metadata load failed; using config defaults", "error", loadErr)
+				} else if len(stored) > 0 {
+					c.LLMResolver.ApplyModelMetadata(stored,
+						cfg.LLM.ContextDiscovery.AllowContextOverride,
+						logger.With("component", "model-metadata"))
+					logger.Info("Discovered model metadata loaded", "rows", len(stored), "path", metadataPath)
+				}
+			}
+		}
+
 		// Construct routing decision logger and wire it into the resolver.
 		// Decisions are persisted to SQLite for later mining (Phase 4
 		// student-learns-routing). Best-effort: if the logger fails to

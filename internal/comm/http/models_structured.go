@@ -14,6 +14,7 @@ import (
 
 	"github.com/tailscale/hujson"
 
+	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/configwrite"
 	"github.com/bhodgens/meept/internal/llm"
 )
@@ -64,6 +65,11 @@ type modelsStructuredProvider struct {
 	HasAPIKey    bool     `json:"has_api_key"`
 	Disabled     bool     `json:"disabled"`
 	Models       []string `json:"models"`
+	// ModelMeta carries the effective per-model metadata keyed by model id
+	// (issue #599, additive shape):
+	//   {"<model>": {"context_limit": int, "context_source":
+	//     "config"|"discovered"|"catalog"|"unknown", "max_output": int}}
+	ModelMeta map[string]llm.EffectiveModelMeta `json:"model_meta"`
 }
 
 type modelsStructuredResponse struct {
@@ -285,6 +291,15 @@ func buildModelsStructuredResponse() (*modelsStructuredResponse, error) {
 			names = append(names, name)
 		}
 		sort.Strings(names)
+		// Effective per-model metadata (issue #599): stored discovered rows
+		// fill blank config values, explicit config always wins, static
+		// catalog defaults are last resort.
+		stored := llm.LoadStoredModelMetadata(llm.ModelMetadataDBPath(), nil)
+		allowOverride := false
+		if fullCfg, cerr := config.LoadDefault(); cerr == nil && fullCfg != nil {
+			allowOverride = fullCfg.LLM.ContextDiscovery.AllowContextOverride
+		}
+		effectiveMeta := llm.BuildModelMeta(cfg, stored, allowOverride)
 		for _, name := range names {
 			p := cfg.Providers[name]
 			modelIDs := make([]string, 0, len(p.Models))
@@ -292,6 +307,14 @@ func buildModelsStructuredResponse() (*modelsStructuredResponse, error) {
 				modelIDs = append(modelIDs, id)
 			}
 			sort.Strings(modelIDs)
+			modelMeta := make(map[string]llm.EffectiveModelMeta, len(modelIDs))
+			for _, id := range modelIDs {
+				if em, ok := effectiveMeta[name+"/"+id]; ok {
+					modelMeta[id] = em
+				} else {
+					modelMeta[id] = llm.EffectiveModelMeta{ContextSource: llm.ContextSourceUnknown}
+				}
+			}
 			resp.Providers = append(resp.Providers, modelsStructuredProvider{
 				Name:         name,
 				API:          p.API,
@@ -301,6 +324,7 @@ func buildModelsStructuredResponse() (*modelsStructuredResponse, error) {
 				HasAPIKey:    p.Options.APIKey != "",
 				Disabled:     slices.Contains(cfg.DisabledProviders, name),
 				Models:       modelIDs,
+				ModelMeta:    modelMeta,
 			})
 		}
 	}
@@ -633,6 +657,16 @@ func (s *Server) handlePutModelsStructured(w http.ResponseWriter, r *http.Reques
 	if err := writeModelsStructured(slotOps, aliasUpdates); err != nil {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	// models.json5 hot reload (issue #598): after a successful write, apply
+	// the new config to the live daemon. A reload failure is a request
+	// failure — never claim success on a failed reload.
+	if s.modelsReload != nil {
+		if err := s.modelsReload(r.Context()); err != nil {
+			s.writeError(w, http.StatusInternalServerError,
+				fmt.Sprintf("models config written but reload failed: %v", err))
+			return
+		}
 	}
 	resp, err := buildModelsStructuredResponse()
 	if err != nil {

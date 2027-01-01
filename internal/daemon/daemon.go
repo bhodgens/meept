@@ -1926,6 +1926,12 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 				logger.Info("RPC call bridge enabled", "endpoint", "/api/v1/bus/call")
 			}
 
+			// models.json5 hot reload (issue #598): config-write HTTP handlers
+			// (PUT /api/v1/config/models/structured, POST /api/v1/config/models)
+			// call this after a successful write so live LLM consumers pick up
+			// the change without a daemon restart. Same daemon seam SIGHUP uses.
+			httpOpts = append(httpOpts, http.WithModelsReload(daemon.ReloadModelsConfig))
+
 			// Async chat submit HTTP endpoint (leaf 04): POST
 			// /api/v1/chat/submit shares the SAME handler (and the same
 			// turn registry) as the chat.submit RPC method, so validation
@@ -3747,6 +3753,15 @@ func (d *Daemon) reloadConfig(ctx context.Context) error {
 
 		// Register new MCP tools
 		registerMCPTools(d.components.ToolRegistry, d.components.MCPManager, newMCPSanitizer(d.components.SecurityOrchestrator), d.logger)
+	}
+
+	// models.json5 hot reload (issue #598): re-apply the effective models
+	// config to every live LLM runtime consumer (resolver alias/model
+	// tables, ProviderManager pool, auxiliary clients, llama-swap routing).
+	// Best-effort: a failure logs and leaves the load-order reload path
+	// intact (the caller's reload still publishes daemon.reloaded).
+	if err := d.ReloadModelsConfig(ctx); err != nil {
+		d.logger.Warn("daemon: models config reload failed; LLM consumers keep previous config", "error", err)
 	}
 
 	// llama-swap regen (C6): re-run Generate + Write from the current

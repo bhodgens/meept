@@ -257,7 +257,8 @@ class ConnectionStatusButton extends ConsumerWidget {
 ///   action that resets the backoff.
 /// * connected - daemon address, live connection duration, basic daemon
 ///   service info (state, pid, uptime, version, tls), every configured MCP
-///   server with its runtime state, and a disconnect action.
+///   server with its runtime state, a pairing section that mints a
+///   single-use code for another client, and a disconnect action.
 class ConnectionStatusDialog extends ConsumerStatefulWidget {
   const ConnectionStatusDialog({super.key});
 
@@ -274,6 +275,15 @@ class _ConnectionStatusDialogState
   bool _mcpFetched = false;
   String? _mcpError;
   List<Map<String, dynamic>> _mcpServers = const <Map<String, dynamic>>[];
+
+  // Pairing code state. Local to the dialog: reopening starts fresh.
+  bool _pairBusy = false;
+  String? _pairCode;
+  String _pairExpiry = '';
+  String _pairUrl = '';
+  String _pairFingerprint = '';
+  String? _pairError;
+  bool _pairCopied = false;
 
   @override
   void initState() {
@@ -322,6 +332,44 @@ class _ConnectionStatusDialogState
     } finally {
       _mcpLoading = false;
     }
+  }
+
+  Future<void> _generatePairCode() async {
+    if (_pairBusy) return;
+    setState(() {
+      _pairBusy = true;
+      _pairError = null;
+      _pairCopied = false;
+    });
+    try {
+      final result = await ref.read(sdkClientProvider).setupPairCode();
+      if (!mounted) return;
+      setState(() {
+        _pairBusy = false;
+        _pairCode = (result['code'] ?? '').toString();
+        _pairExpiry = (result['expires_at'] ?? '').toString();
+        _pairUrl = (result['url'] ?? '').toString();
+        _pairFingerprint = (result['tls_fingerprint'] ?? '').toString();
+        _pairError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _pairBusy = false;
+        _pairCode = null;
+        _pairExpiry = '';
+        _pairUrl = '';
+        _pairFingerprint = '';
+        _pairError = _friendlyConnectionError(e);
+      });
+    }
+  }
+
+  void _copyPairCode() {
+    final code = _pairCode;
+    if (code == null || code.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: code));
+    setState(() => _pairCopied = true);
   }
 
   @override
@@ -588,8 +636,135 @@ class _ConnectionStatusDialogState
           ],
         ),
         _mcpSection(palette),
+        const SizedBox(height: 12),
+        _sectionTitle(palette, 'pair another client'),
+        _pairSection(palette),
       ],
     );
+  }
+
+  // ===== Pairing section =====
+
+  Widget _pairSection(AppPalette palette) {
+    final code = _pairCode ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'another client enters this code during pairing. codes are '
+          'single-use and short-lived.',
+          key: const ValueKey('connection-pair-help'),
+          style: CyberpunkTypography.bodySmall.copyWith(
+            color: palette.textMuted,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Tooltip(
+          message: 'generate a single-use pairing code for another client',
+          child: TextButton(
+            key: const ValueKey('connection-pair-generate'),
+            onPressed: _pairBusy ? null : _generatePairCode,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_pairBusy)
+                  Padding(
+                    key: const ValueKey('connection-pair-busy'),
+                    padding: const EdgeInsets.only(right: 6),
+                    child: SizedBox(
+                      width: 10,
+                      height: 10,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.4,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          palette.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                Text(
+                  'generate pairing code',
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: _pairBusy ? palette.textMuted : palette.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (code.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  code,
+                  key: const ValueKey('connection-pair-code'),
+                  style: CyberpunkTypography.bodySmall.copyWith(
+                    color: palette.textPrimary,
+                    fontFamily: 'SourceCodePro',
+                    fontSize: 16,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                if (_pairExpiry.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      'expires at ${_formatPairExpiry(_pairExpiry)}',
+                      key: const ValueKey('connection-pair-expiry'),
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: palette.textMuted,
+                        fontFamily: 'SourceCodePro',
+                      ),
+                    ),
+                  ),
+                if (_pairUrl.isNotEmpty) _kv(palette, 'url', _pairUrl),
+                if (_pairFingerprint.isNotEmpty)
+                  _kv(palette, 'tls fingerprint', _pairFingerprint),
+                Tooltip(
+                  message: 'copy the pairing code to the clipboard',
+                  child: TextButton(
+                    key: const ValueKey('connection-pair-copy'),
+                    onPressed: _copyPairCode,
+                    child: Text(
+                      _pairCopied ? 'copied' : 'copy code',
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: palette.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_pairError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'pairing code failed: $_pairError',
+              key: const ValueKey('connection-pair-error'),
+              style: CyberpunkTypography.bodySmall.copyWith(
+                color: palette.error,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Format an RFC3339 expiry as local HH:MM; unparsable values fall back to
+  /// the raw string so the user still sees what the daemon sent.
+  static String _formatPairExpiry(String raw) {
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return raw;
+    final local = parsed.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
   }
 
   // ===== MCP servers section =====
