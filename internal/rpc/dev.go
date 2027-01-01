@@ -10,6 +10,7 @@ import (
 
 	"github.com/bhodgens/meept/internal/config"
 	"github.com/bhodgens/meept/internal/llm"
+	"github.com/bhodgens/meept/internal/strictjson"
 )
 
 // DevHandler provides developer/debugging RPC methods.
@@ -144,13 +145,124 @@ func (h *DevHandler) RegisterDevMethods(server *Server) {
 	server.RegisterHandler("dev.reload", h.handleReload)
 }
 
+// ---- param + response DTOs (rpc.dev strictjson seam) -----------------------
+
+// devModelItem is one dev.list_models row. "capabilities" is emitted verbatim
+// (null when the model config carries none), matching the pre-change map.
+type devModelItem struct {
+	Index        int      `json:"index"`
+	Provider     string   `json:"provider"`
+	Model        string   `json:"model"`
+	FullName     string   `json:"full_name"`
+	BaseURL      string   `json:"base_url"`
+	ContextLimit int      `json:"context_limit"`
+	MaxOutput    int      `json:"max_output"`
+	Capabilities []string `json:"capabilities"`
+	Current      bool     `json:"current"`
+}
+
+type devListModelsResult struct {
+	Models       []devModelItem `json:"models"`
+	CurrentModel string         `json:"current_model"`
+	Count        int            `json:"count"`
+}
+
+type devCurrentModelResult struct {
+	Index        int      `json:"index"`
+	Provider     string   `json:"provider"`
+	Model        string   `json:"model"`
+	FullName     string   `json:"full_name"`
+	BaseURL      string   `json:"base_url"`
+	ContextLimit int      `json:"context_limit"`
+	MaxOutput    int      `json:"max_output"`
+	Capabilities []string `json:"capabilities"`
+}
+
+// devSwitchModelParams is the dev.switch_model request (either index or name).
+type devSwitchModelParams struct {
+	Index *int   `json:"index"`
+	Name  string `json:"name"`
+}
+
+// devTestLLMParams is the dev.test_llm request.
+type devTestLLMParams struct {
+	Message string `json:"message"`
+}
+
+// devSwitchModelRejectedResult is the refusal shape (success + message only).
+type devSwitchModelRejectedResult struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+}
+
+type devSwitchModelResult struct {
+	Success  bool   `json:"success"`
+	Model    string `json:"model"`
+	Provider string `json:"provider"`
+	Message  string `json:"message"`
+}
+
+type devTokenUsage struct {
+	Prompt     int `json:"prompt"`
+	Completion int `json:"completion"`
+	Total      int `json:"total"`
+}
+
+type devTestLLMResult struct {
+	Response   string        `json:"response"`
+	Model      string        `json:"model"`
+	Tokens     devTokenUsage `json:"tokens"`
+	DurationMS int64         `json:"duration_ms"`
+}
+
+// devConfigModel is one model row inside dev.config's providers map.
+type devConfigModel struct {
+	Name         string   `json:"name"`
+	Capabilities []string `json:"capabilities"`
+	ContextLimit int      `json:"context_limit"`
+	MaxOutput    int      `json:"max_output"`
+}
+
+// devConfigProvider is one provider row inside dev.config's providers map.
+// The map keys are config-authored provider/model names (dynamic user keys);
+// the row shape is typed.
+type devConfigProvider struct {
+	API     string                    `json:"api"`
+	BaseURL string                    `json:"base_url"`
+	Models  map[string]devConfigModel `json:"models"`
+}
+
+type devConfigResult struct {
+	DefaultModel string                       `json:"default_model"`
+	SmallModel   string                       `json:"small_model"`
+	Providers    map[string]devConfigProvider `json:"providers"`
+}
+
+// devConfigEmptyResult is dev.config's answer when no config is loaded: the
+// pre-change handler returned an empty JSON object, so no key is emitted.
+type devConfigEmptyResult struct{}
+
+type devReloadResult struct {
+	Success     bool `json:"success"`
+	ModelsCount int  `json:"models_count"`
+}
+
+// decodeDevParams decodes params under the rpc.dev strictjson policy (Warn by
+// default: unknown keys ignored and logged; Strict rejects them).
+func decodeDevParams(params json.RawMessage, dst any) error {
+	if _, err := strictjson.Decode(params, dst, strictjson.Policy("rpc.dev")); err != nil {
+		return fmt.Errorf("invalid params: %w", err)
+	}
+	return nil
+}
+
 // handleListModels returns all available models.
 func (h *DevHandler) handleListModels(ctx context.Context, params json.RawMessage) (any, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
 	// Build response with current marker
-	models := make([]map[string]any, len(h.modelsList))
+	models := make([]devModelItem, len(h.modelsList))
 	var currentModel string
 
 	for i, m := range h.modelsList {
@@ -159,23 +271,23 @@ func (h *DevHandler) handleListModels(ctx context.Context, params json.RawMessag
 			currentModel = m.FullName
 		}
 
-		models[i] = map[string]any{
-			"index":         m.Index,
-			"provider":      m.Provider,
-			RPCKeyModel:     m.Model,
-			"full_name":     m.FullName,
-			"base_url":      m.BaseURL,
-			"context_limit": m.ContextLimit,
-			"max_output":    m.MaxOutput,
-			"capabilities":  m.Capabilities,
-			"current":       isCurrent,
+		models[i] = devModelItem{
+			Index:        m.Index,
+			Provider:     m.Provider,
+			Model:        m.Model,
+			FullName:     m.FullName,
+			BaseURL:      m.BaseURL,
+			ContextLimit: m.ContextLimit,
+			MaxOutput:    m.MaxOutput,
+			Capabilities: m.Capabilities,
+			Current:      isCurrent,
 		}
 	}
 
-	return map[string]any{
-		"models":        models,
-		"current_model": currentModel,
-		RPCKeyCount:     len(models),
+	return devListModelsResult{
+		Models:       models,
+		CurrentModel: currentModel,
+		Count:        len(models),
 	}, nil
 }
 
@@ -193,26 +305,23 @@ func (h *DevHandler) handleCurrentModel(ctx context.Context, params json.RawMess
 	}
 
 	m := h.modelsList[h.currentIdx]
-	return map[string]any{
-		"index":         m.Index,
-		"provider":      m.Provider,
-		RPCKeyModel:     m.Model,
-		"full_name":     m.FullName,
-		"base_url":      m.BaseURL,
-		"context_limit": m.ContextLimit,
-		"max_output":    m.MaxOutput,
-		"capabilities":  m.Capabilities,
+	return devCurrentModelResult{
+		Index:        m.Index,
+		Provider:     m.Provider,
+		Model:        m.Model,
+		FullName:     m.FullName,
+		BaseURL:      m.BaseURL,
+		ContextLimit: m.ContextLimit,
+		MaxOutput:    m.MaxOutput,
+		Capabilities: m.Capabilities,
 	}, nil
 }
 
 // handleSwitchModel switches to a different model.
 func (h *DevHandler) handleSwitchModel(ctx context.Context, params json.RawMessage) (any, error) {
-	var req struct {
-		Index *int   `json:"index"`
-		Name  string `json:"name"`
-	}
-	if err := json.Unmarshal(params, &req); err != nil {
-		return nil, fmt.Errorf("invalid params: %w", err)
+	var req devSwitchModelParams
+	if err := decodeDevParams(params, &req); err != nil {
+		return nil, err
 	}
 
 	h.mu.Lock()
@@ -224,15 +333,15 @@ func (h *DevHandler) handleSwitchModel(ctx context.Context, params json.RawMessa
 	switch {
 	case req.Index != nil:
 		if len(h.modelsList) == 0 {
-			return map[string]any{
-				RPCKeySuccess: false,
-				RPCKeyMessage: "no models configured",
+			return devSwitchModelRejectedResult{
+				Success: false,
+				Message: "no models configured",
 			}, nil
 		}
 		if *req.Index < 0 || *req.Index >= len(h.modelsList) {
-			return map[string]any{
-				RPCKeySuccess: false,
-				RPCKeyMessage: fmt.Sprintf("invalid index %d, valid range is 0-%d", *req.Index, len(h.modelsList)-1),
+			return devSwitchModelRejectedResult{
+				Success: false,
+				Message: fmt.Sprintf("invalid index %d, valid range is 0-%d", *req.Index, len(h.modelsList)-1),
 			}, nil
 		}
 		targetIdx = *req.Index
@@ -245,15 +354,15 @@ func (h *DevHandler) handleSwitchModel(ctx context.Context, params json.RawMessa
 			}
 		}
 		if targetIdx == -1 {
-			return map[string]any{
-				RPCKeySuccess: false,
-				RPCKeyMessage: fmt.Sprintf("model not found: %s", req.Name),
+			return devSwitchModelRejectedResult{
+				Success: false,
+				Message: fmt.Sprintf("model not found: %s", req.Name),
 			}, nil
 		}
 	default:
-		return map[string]any{
-			RPCKeySuccess: false,
-			RPCKeyMessage: "must specify either 'index' or 'name'",
+		return devSwitchModelRejectedResult{
+			Success: false,
+			Message: "must specify either 'index' or 'name'",
 		}, nil
 	}
 
@@ -261,21 +370,19 @@ func (h *DevHandler) handleSwitchModel(ctx context.Context, params json.RawMessa
 	h.initLLMClient()
 
 	m := h.modelsList[targetIdx]
-	return map[string]any{
-		RPCKeySuccess: true,
-		RPCKeyModel:   m.Model,
-		"provider":    m.Provider,
-		RPCKeyMessage: fmt.Sprintf("switched to %s", m.FullName),
+	return devSwitchModelResult{
+		Success:  true,
+		Model:    m.Model,
+		Provider: m.Provider,
+		Message:  fmt.Sprintf("switched to %s", m.FullName),
 	}, nil
 }
 
 // handleTestLLM sends a test message to the current LLM.
 func (h *DevHandler) handleTestLLM(ctx context.Context, params json.RawMessage) (any, error) {
-	var req struct {
-		Message string `json:"message"`
-	}
-	if err := json.Unmarshal(params, &req); err != nil {
-		return nil, fmt.Errorf("invalid params: %w", err)
+	var req devTestLLMParams
+	if err := decodeDevParams(params, &req); err != nil {
+		return nil, err
 	}
 
 	if req.Message == "" {
@@ -307,15 +414,15 @@ func (h *DevHandler) handleTestLLM(ctx context.Context, params json.RawMessage) 
 
 	duration := time.Since(start)
 
-	return map[string]any{
-		"response":  resp.Content,
-		RPCKeyModel: currentModel,
-		"tokens": map[string]int{
-			"prompt":     resp.Usage.PromptTokens,
-			"completion": resp.Usage.CompletionTokens,
-			"total":      resp.Usage.TotalTokens,
+	return devTestLLMResult{
+		Response: resp.Content,
+		Model:    currentModel,
+		Tokens: devTokenUsage{
+			Prompt:     resp.Usage.PromptTokens,
+			Completion: resp.Usage.CompletionTokens,
+			Total:      resp.Usage.TotalTokens,
 		},
-		"duration_ms": duration.Milliseconds(),
+		DurationMS: duration.Milliseconds(),
 	}, nil
 }
 
@@ -325,32 +432,32 @@ func (h *DevHandler) handleConfig(ctx context.Context, params json.RawMessage) (
 	defer h.mu.RUnlock()
 
 	if h.modelsConfig == nil {
-		return map[string]any{}, nil
+		return devConfigEmptyResult{}, nil
 	}
 
 	// Return sanitized config (no API keys)
-	providers := make(map[string]any)
+	providers := make(map[string]devConfigProvider, len(h.modelsConfig.Providers))
 	for name, p := range h.modelsConfig.Providers {
-		models := make(map[string]any)
+		models := make(map[string]devConfigModel, len(p.Models))
 		for mName, m := range p.Models {
-			models[mName] = map[string]any{
-				RPCKeyName:      m.Name,
-				"capabilities":  m.Capabilities,
-				"context_limit": m.ContextLimit,
-				"max_output":    m.MaxOutput,
+			models[mName] = devConfigModel{
+				Name:         m.Name,
+				Capabilities: m.Capabilities,
+				ContextLimit: m.ContextLimit,
+				MaxOutput:    m.MaxOutput,
 			}
 		}
-		providers[name] = map[string]any{
-			"api":      p.API,
-			"base_url": p.Options.BaseURL,
-			"models":   models,
+		providers[name] = devConfigProvider{
+			API:     p.API,
+			BaseURL: p.Options.BaseURL,
+			Models:  models,
 		}
 	}
 
-	return map[string]any{
-		"default_model": h.modelsConfig.Model,
-		"small_model":   h.modelsConfig.SmallModel,
-		"providers":     providers,
+	return devConfigResult{
+		DefaultModel: h.modelsConfig.Model,
+		SmallModel:   h.modelsConfig.SmallModel,
+		Providers:    providers,
 	}, nil
 }
 
@@ -360,8 +467,8 @@ func (h *DevHandler) handleReload(ctx context.Context, params json.RawMessage) (
 		return nil, fmt.Errorf("load models: %w", err)
 	}
 
-	return map[string]any{
-		RPCKeySuccess:  true,
-		"models_count": len(h.modelsList),
+	return devReloadResult{
+		Success:     true,
+		ModelsCount: len(h.modelsList),
 	}, nil
 }

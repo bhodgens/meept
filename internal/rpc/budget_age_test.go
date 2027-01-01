@@ -52,7 +52,7 @@ func pollKinds(t *testing.T, h *AttentionHandler, kind string) []AttentionItem {
 	if err != nil {
 		t.Fatalf("attention.list: %v", err)
 	}
-	items := res.(map[string]any)["items"].([]AttentionItem)
+	items := res.(attentionListResult).Items
 	out := []AttentionItem{}
 	for _, it := range items {
 		if it.Kind == kind {

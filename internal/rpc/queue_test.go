@@ -48,15 +48,15 @@ func TestQueueHandler_Steer_Success(t *testing.T) {
 		t.Fatalf("handleSteer() error = %v", err)
 	}
 
-	resp, ok := result.(map[string]any)
+	resp, ok := result.(queueEnqueueResult)
 	if !ok {
-		t.Fatal("expected map[string]any result")
+		t.Fatalf("expected queueEnqueueResult result, got %T", result)
 	}
-	if resp["status"] != "queued" {
-		t.Errorf("status = %v, want %q", resp["status"], "queued")
+	if resp.Status != "queued" {
+		t.Errorf("status = %v, want %q", resp.Status, "queued")
 	}
-	if resp["queue"] != "steer" {
-		t.Errorf("queue = %v, want %q", resp["queue"], "steer")
+	if resp.Queue != "steer" {
+		t.Errorf("queue = %v, want %q", resp.Queue, "steer")
 	}
 
 	// Verify the message was actually steered.
@@ -167,15 +167,15 @@ func TestQueueHandler_FollowUp_Success(t *testing.T) {
 		t.Fatalf("handleFollowUp() error = %v", err)
 	}
 
-	resp, ok := result.(map[string]any)
+	resp, ok := result.(queueEnqueueResult)
 	if !ok {
-		t.Fatal("expected map[string]any result")
+		t.Fatalf("expected queueEnqueueResult result, got %T", result)
 	}
-	if resp["status"] != "queued" {
-		t.Errorf("status = %v, want %q", resp["status"], "queued")
+	if resp.Status != "queued" {
+		t.Errorf("status = %v, want %q", resp.Status, "queued")
 	}
-	if resp["queue"] != "followup" {
-		t.Errorf("queue = %v, want %q", resp["queue"], "followup")
+	if resp.Queue != "followup" {
+		t.Errorf("queue = %v, want %q", resp.Queue, "followup")
 	}
 
 	q, _ := reg.GetActiveQueue(convID)
@@ -297,20 +297,20 @@ func TestQueueHandler_Status_Active(t *testing.T) {
 		t.Fatalf("handleStatus() error = %v", err)
 	}
 
-	resp, ok := result.(map[string]any)
+	resp, ok := result.(queueStatusResult)
 	if !ok {
-		t.Fatal("expected map[string]any result")
+		t.Fatalf("expected queueStatusResult result, got %T", result)
 	}
-	if resp["steering_depth"] != 1 {
-		t.Errorf("steering_depth = %v, want 1", resp["steering_depth"])
+	if resp.SteeringDepth != 1 {
+		t.Errorf("steering_depth = %v, want 1", resp.SteeringDepth)
 	}
-	if resp["followup_depth"] != 1 {
-		t.Errorf("followup_depth = %v, want 1", resp["followup_depth"])
+	if resp.FollowUpDepth != 1 {
+		t.Errorf("followup_depth = %v, want 1", resp.FollowUpDepth)
 	}
-	if resp["is_active"] != true {
-		t.Errorf("is_active = %v, want true", resp["is_active"])
+	if !resp.IsActive {
+		t.Errorf("is_active = %v, want true", resp.IsActive)
 	}
-	if resp["generation"] == uint64(0) {
+	if resp.Generation == uint64(0) {
 		t.Error("generation should be non-zero after modifications")
 	}
 }
@@ -329,18 +329,18 @@ func TestQueueHandler_Status_NoQueue(t *testing.T) {
 		t.Fatalf("handleStatus() error = %v", err)
 	}
 
-	resp, ok := result.(map[string]any)
+	resp, ok := result.(queueStatusResult)
 	if !ok {
-		t.Fatal("expected map[string]any result")
+		t.Fatalf("expected queueStatusResult result, got %T", result)
 	}
-	if resp["steering_depth"] != 0 {
-		t.Errorf("steering_depth = %v, want 0", resp["steering_depth"])
+	if resp.SteeringDepth != 0 {
+		t.Errorf("steering_depth = %v, want 0", resp.SteeringDepth)
 	}
-	if resp["followup_depth"] != 0 {
-		t.Errorf("followup_depth = %v, want 0", resp["followup_depth"])
+	if resp.FollowUpDepth != 0 {
+		t.Errorf("followup_depth = %v, want 0", resp.FollowUpDepth)
 	}
-	if resp["is_active"] != false {
-		t.Errorf("is_active = %v, want false", resp["is_active"])
+	if resp.IsActive {
+		t.Errorf("is_active = %v, want false", resp.IsActive)
 	}
 }
 
@@ -375,15 +375,15 @@ func TestQueueHandler_Restore_Active(t *testing.T) {
 		t.Fatalf("handleRestore() error = %v", err)
 	}
 
-	resp, ok := result.(map[string]any)
+	resp, ok := result.(queueRestoreResult)
 	if !ok {
-		t.Fatal("expected map[string]any result")
+		t.Fatalf("expected queueRestoreResult result, got %T", result)
 	}
-	if resp["restored"] != 2 {
-		t.Errorf("restored = %v, want 2", resp["restored"])
+	if resp.Restored != 2 {
+		t.Errorf("restored = %v, want 2", resp.Restored)
 	}
-	if resp["active"] != true {
-		t.Errorf("active = %v, want true", resp["active"])
+	if !resp.Active {
+		t.Errorf("active = %v, want true", resp.Active)
 	}
 }
 
@@ -401,15 +401,15 @@ func TestQueueHandler_Restore_NoQueue(t *testing.T) {
 		t.Fatalf("handleRestore() error = %v", err)
 	}
 
-	resp, ok := result.(map[string]any)
+	resp, ok := result.(queueRestoreResult)
 	if !ok {
-		t.Fatal("expected map[string]any result")
+		t.Fatalf("expected queueRestoreResult result, got %T", result)
 	}
-	if resp["restored"] != 0 {
-		t.Errorf("restored = %v, want 0", resp["restored"])
+	if resp.Restored != 0 {
+		t.Errorf("restored = %v, want 0", resp.Restored)
 	}
-	if resp["active"] != false {
-		t.Errorf("active = %v, want false", resp["active"])
+	if resp.Active {
+		t.Errorf("active = %v, want false", resp.Active)
 	}
 }
 

@@ -131,7 +131,7 @@ func attention290(t *testing.T, h *AttentionHandler) []AttentionItem {
 	if err != nil {
 		t.Fatalf("attention.list: %v", err)
 	}
-	items := res.(map[string]any)["items"].([]AttentionItem)
+	items := res.(attentionListResult).Items
 	out := []AttentionItem{}
 	for _, it := range items {
 		if it.Kind == AttentionKindBudgetCap {

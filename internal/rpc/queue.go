@@ -9,6 +9,7 @@ import (
 	"github.com/bhodgens/meept/internal/agent"
 	"github.com/bhodgens/meept/internal/errcls"
 	"github.com/bhodgens/meept/internal/session"
+	"github.com/bhodgens/meept/internal/strictjson"
 )
 
 // errAmbiguousQueueParam marks an ErrAmbiguousQueue resolution failure as a
@@ -100,6 +101,56 @@ func (h *QueueHandler) reg() (*agent.AgentRegistry, error) {
 	return h.registry, nil
 }
 
+// ---- param + response DTOs (rpc.queue strictjson seam) ---------------------
+
+// queueEnqueueParams is the request for chat.steer and chat.followup.
+type queueEnqueueParams struct {
+	Message        string `json:"message"`
+	ConversationID string `json:"conversation_id"`
+	Source         string `json:"source,omitempty"`
+}
+
+// queueConversationParams is the request for chat.queue_status and
+// chat.queue.restore.
+type queueConversationParams struct {
+	ConversationID string `json:"conversation_id"`
+}
+
+// decodeQueueParams decodes params under the rpc.queue strictjson policy (Warn
+// by default: unknown keys ignored and logged; Strict rejects them).
+func decodeQueueParams(params json.RawMessage, dst any) error {
+	if _, err := strictjson.Decode(params, dst, strictjson.Policy("rpc.queue")); err != nil {
+		return fmt.Errorf("invalid params: %w", err)
+	}
+	return nil
+}
+
+type queueEnqueueResult struct {
+	Status string `json:"status"`
+	Queue  string `json:"queue"`
+}
+
+// queueTaskState is one parked/planning task row of queue_status's
+// task_states array ({task_id,state,name}).
+type queueTaskState struct {
+	TaskID string `json:"task_id"`
+	State  string `json:"state"`
+	Name   string `json:"name"`
+}
+
+type queueStatusResult struct {
+	SteeringDepth int              `json:"steering_depth"`
+	FollowUpDepth int              `json:"followup_depth"`
+	IsActive      bool             `json:"is_active"`
+	Generation    uint64           `json:"generation"`
+	TaskStates    []queueTaskState `json:"task_states"`
+}
+
+type queueRestoreResult struct {
+	Restored int  `json:"restored"`
+	Active   bool `json:"active"`
+}
+
 // handleSteer handles chat.steer RPC calls.
 func (h *QueueHandler) handleSteer(ctx context.Context, params json.RawMessage) (any, error) {
 	reg, err := h.reg()
@@ -107,13 +158,9 @@ func (h *QueueHandler) handleSteer(ctx context.Context, params json.RawMessage) 
 		return nil, err
 	}
 
-	var req struct {
-		Message        string `json:"message"`
-		ConversationID string `json:"conversation_id"`
-		Source         string `json:"source,omitempty"`
-	}
-	if err := json.Unmarshal(params, &req); err != nil {
-		return nil, fmt.Errorf("invalid params: %w", err)
+	var req queueEnqueueParams
+	if err := decodeQueueParams(params, &req); err != nil {
+		return nil, err
 	}
 	if req.Message == "" {
 		return nil, fmt.Errorf("message is required")
@@ -131,9 +178,9 @@ func (h *QueueHandler) handleSteer(ctx context.Context, params json.RawMessage) 
 		return nil, fmt.Errorf("steer failed: %w", err)
 	}
 
-	return map[string]any{
-		RPCKeyStatus: "queued",
-		"queue":      "steer",
+	return queueEnqueueResult{
+		Status: "queued",
+		Queue:  "steer",
 	}, nil
 }
 
@@ -144,13 +191,9 @@ func (h *QueueHandler) handleFollowUp(ctx context.Context, params json.RawMessag
 		return nil, err
 	}
 
-	var req struct {
-		Message        string `json:"message"`
-		ConversationID string `json:"conversation_id"`
-		Source         string `json:"source,omitempty"`
-	}
-	if err := json.Unmarshal(params, &req); err != nil {
-		return nil, fmt.Errorf("invalid params: %w", err)
+	var req queueEnqueueParams
+	if err := decodeQueueParams(params, &req); err != nil {
+		return nil, err
 	}
 	if req.Message == "" {
 		return nil, fmt.Errorf("message is required")
@@ -168,9 +211,9 @@ func (h *QueueHandler) handleFollowUp(ctx context.Context, params json.RawMessag
 		return nil, fmt.Errorf("follow-up failed: %w", err)
 	}
 
-	return map[string]any{
-		RPCKeyStatus: "queued",
-		"queue":      "followup",
+	return queueEnqueueResult{
+		Status: "queued",
+		Queue:  "followup",
 	}, nil
 }
 
@@ -181,11 +224,9 @@ func (h *QueueHandler) handleStatus(ctx context.Context, params json.RawMessage)
 		return nil, err
 	}
 
-	var req struct {
-		ConversationID string `json:"conversation_id"`
-	}
-	if err := json.Unmarshal(params, &req); err != nil {
-		return nil, fmt.Errorf("invalid params: %w", err)
+	var req queueConversationParams
+	if err := decodeQueueParams(params, &req); err != nil {
+		return nil, err
 	}
 	if req.ConversationID == "" {
 		return nil, fmt.Errorf("conversation_id is required")
@@ -210,22 +251,22 @@ func (h *QueueHandler) handleStatus(ctx context.Context, params json.RawMessage)
 	taskStates := sessionParkedTaskStates(reg, req.ConversationID)
 
 	if q == nil {
-		return map[string]any{
-			"steering_depth": 0,
-			"followup_depth": 0,
-			"is_active":      false,
-			"generation":     uint64(0),
-			"task_states":    taskStates,
+		return queueStatusResult{
+			SteeringDepth: 0,
+			FollowUpDepth: 0,
+			IsActive:      false,
+			Generation:    uint64(0),
+			TaskStates:    taskStates,
 		}, nil
 	}
 
 	status := q.Status()
-	return map[string]any{
-		"steering_depth": status.SteeringDepth,
-		"followup_depth": status.FollowUpDepth,
-		"is_active":      status.IsActive,
-		"generation":     status.Generation,
-		"task_states":    taskStates,
+	return queueStatusResult{
+		SteeringDepth: status.SteeringDepth,
+		FollowUpDepth: status.FollowUpDepth,
+		IsActive:      status.IsActive,
+		Generation:    status.Generation,
+		TaskStates:    taskStates,
 	}, nil
 }
 
@@ -235,8 +276,8 @@ func (h *QueueHandler) handleStatus(ctx context.Context, params json.RawMessage)
 // no task store is wired, the session has no linked tasks, or the
 // lookup fails - parked visibility is additive and must never turn a
 // queue_status poll into an error.
-func sessionParkedTaskStates(reg *agent.AgentRegistry, conversationID string) []map[string]any {
-	states := []map[string]any{}
+func sessionParkedTaskStates(reg *agent.AgentRegistry, conversationID string) []queueTaskState {
+	states := []queueTaskState{}
 	store := reg.TaskStore()
 	if store == nil {
 		return states
@@ -250,10 +291,10 @@ func sessionParkedTaskStates(reg *agent.AgentRegistry, conversationID string) []
 		if t == nil || t.State.IsTerminal() {
 			continue
 		}
-		states = append(states, map[string]any{
-			"task_id": t.ID,
-			"state":   string(t.State),
-			"name":    t.Name,
+		states = append(states, queueTaskState{
+			TaskID: t.ID,
+			State:  string(t.State),
+			Name:   t.Name,
 		})
 	}
 	return states
@@ -269,11 +310,9 @@ func (h *QueueHandler) handleRestore(ctx context.Context, params json.RawMessage
 		return nil, err
 	}
 
-	var req struct {
-		ConversationID string `json:"conversation_id"`
-	}
-	if err := json.Unmarshal(params, &req); err != nil {
-		return nil, fmt.Errorf("invalid params: %w", err)
+	var req queueConversationParams
+	if err := decodeQueueParams(params, &req); err != nil {
+		return nil, err
 	}
 	if req.ConversationID == "" {
 		return nil, fmt.Errorf("conversation_id is required")
@@ -281,15 +320,15 @@ func (h *QueueHandler) handleRestore(ctx context.Context, params json.RawMessage
 
 	q, err := h.resolveQueue(reg, req.ConversationID)
 	if err != nil || q == nil {
-		return map[string]any{
-			"restored": 0,
-			"active":   false,
+		return queueRestoreResult{
+			Restored: 0,
+			Active:   false,
 		}, nil
 	}
 
 	status := q.Status()
-	return map[string]any{
-		"restored": status.FollowUpDepth,
-		"active":   status.IsActive,
+	return queueRestoreResult{
+		Restored: status.FollowUpDepth,
+		Active:   status.IsActive,
 	}, nil
 }
