@@ -90,9 +90,9 @@ The orchestrator verifies each child in-session:
 | Child | Status | Iterations | Review Notes |
 |-------|--------|------------|-------------|
 | 00T-daemon-pairing-gate | TESTS_VALIDATED | 1 | 4 tests committed; RED only on pinned setters; #610 renamed file |
-| 01-ios-runner | PENDING | 0 | |
+| 01-ios-runner | REVIEWED | 1 | analyze clean; build ios --no-codesign exit 0; issues #611 #612 filed |
 | 02-flutter-platform-gates | PENDING | 0 | |
-| 03-daemon-offhost-pairing | PENDING | 0 | |
+| 03-daemon-offhost-pairing | REVIEWED | 1 | gate tests pass; http+config tests pass; daemon vet clean |
 | 04-client-remote-trust | PENDING | 0 | |
 | 05-ci-ios-build | PENDING | 0 | |
 
@@ -136,6 +136,7 @@ None.
 
 ## Notes
 
+- Issues filed from this branch: #610 (fixed, Go `_ios_test.go` name), #611 (Xcode iOS platform component precondition, documented in docs/workflows/flutter_gui.md), #612 (SPM plugin gap, documented, revisit at next Flutter major).
 - Issue #610 (fixed in this tree): Go test filenames must not end in `_test.go` preceded by a GOOS name (`_ios_test.go`, `_linux_test.go`); the gate test is `internal/comm/http/pairing_gate_remote_test.go`. Leaf 03 must implement `SetAllowRemotePairing(bool)` and `SetCertFingerprintFn(func() string)` and make the committed gate tests pass without editing them.
 - Server config wiring: grep `FingerprintFile` and `WithPairing` to find where ServerConfig is assembled from `HTTPTransportConfig`; add `AllowRemotePairing` there.
 - `setupTLSFingerprint` (internal/comm/http/setup_pairing.go:256) already computes the lowercase hex SHA-256 of the cert DER; reuse `LoadCertFingerprint`.

@@ -58,6 +58,14 @@
       "ws_path": "/ws",
       "mcp": false,       // MCP over HTTP+SSE at /mcp (for AI agents)
       "mcp_path": "/mcp",
+      // Off-host (e.g. LAN phone) pairing is opt-in and default false.
+      // false = /api/v1/pair/* only answers loopback clients (today's
+      // behaviour). true = non-loopback clients may pair with the one-time
+      // code printed on the daemon console (the daemon logs a startup
+      // warning); pairing responses carry cert_sha256 so the client pins
+      // this daemon's TLS certificate. Only enable while pairing a remote
+      // device over a trusted network, and bind `addr` accordingly.
+      "allow_remote_pairing": false,
     },
   },
 

@@ -2075,13 +2075,36 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 			// api_keys (or multi-user mode, or auth off) leaves pairing
 			// unwired: those clients already have a distribution path.
 			if httpCfg.RequireAuth && len(httpCfg.APIKeys) == 0 && httpCfg.AuthStore == nil {
-				httpOpts = append(httpOpts, http.WithPairing(http.NewPairingService(
-					constants.DevAPIKey,
-					logger,
-				)))
+				pairingSvc := http.NewPairingService(constants.DevAPIKey, logger)
+				// Off-host pairing is opt-in (transport.http.allow_remote_pairing).
+				// Default false keeps the loopback-only gate byte-identical.
+				pairingSvc.SetAllowRemotePairing(fullCfg.Transport.HTTP.AllowRemotePairing)
+				// cert_sha256 comes from the same server certificate the HTTPS
+				// listener serves; read it lazily so a cert generated during
+				// Server.Start is picked up.
+				certPath := strings.TrimSpace(httpCfg.TLSCertFile)
+				if certPath == "" {
+					certPath = filepath.Join(config.MeeptHome(), "tls", "cert.pem")
+				}
+				pairingSvc.SetCertFingerprintFn(func() string {
+					fp, _, err := http.LoadCertFingerprint(certPath)
+					if err != nil {
+						return ""
+					}
+					return fp
+				})
+				httpOpts = append(httpOpts, http.WithPairing(pairingSvc))
 				logger.Info("first-run pairing enabled",
 					"path", "/api/v1/pair/*",
+					"allow_remote_pairing", fullCfg.Transport.HTTP.AllowRemotePairing,
 					"hint", "the one-time pairing code is printed to this console")
+				if fullCfg.Transport.HTTP.AllowRemotePairing {
+					// One startup warning naming the exposure; never logs the key or code.
+					logger.Warn("remote pairing enabled: /api/v1/pair/* accepts non-loopback clients and hands out the dev key to any host that presents the one-time pairing code; set transport.http.allow_remote_pairing=false to restore loopback-only pairing",
+						"path", "/api/v1/pair/*",
+						"addr", httpCfg.Addr,
+						"allow_remote_pairing", true)
+				}
 			}
 
 			var metricsService interface {

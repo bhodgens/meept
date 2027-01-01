@@ -12,7 +12,12 @@
 // client-side storage.
 //
 // Threat model / scope:
-//   - Routes answer LOOPBACK-ONLY (RemoteAddr must be a loopback IP).
+//   - Routes answer LOOPBACK-ONLY by default (RemoteAddr must be a loopback
+//     IP). transport.http.allow_remote_pairing (default false) opts
+//     non-loopback callers in for LAN/off-host pairing when the operator
+//     sets it deliberately; pairing responses also carry cert_sha256
+//     (lowercase hex SHA-256 of the server cert DER) so the client can pin
+//     the TLS certificate it is about to trust.
 //   - The exchange requires a single-use pairing code generated from
 //     crypto/rand, printed once to the daemon console at server Start, and
 //     consumed atomically on success (or expired after the TTL).
@@ -259,9 +264,10 @@ func writePairingError(w http.ResponseWriter, status int, msg string) {
 	})
 }
 
-// handleStatus serves GET /api/v1/pair/status: loopback-only, no auth. It
-// tells a fresh GUI whether pairing is armed and whether a code is
-// outstanding — never the code itself.
+// handleStatus serves GET /api/v1/pair/status: no auth, loopback-only unless
+// allow_remote_pairing is set. It tells a fresh GUI whether pairing is armed
+// and whether a code is outstanding — never the code itself — and hands out
+// cert_sha256 so the client can pin the server certificate.
 func (p *PairingService) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if !p.allowPairingRequest(r) {
 		writePairingError(w, http.StatusForbidden, "pairing is restricted to loopback clients")
@@ -277,10 +283,10 @@ func (p *PairingService) handleStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleExchange serves POST /api/v1/pair/exchange: loopback-only, no
-// (bearer) auth — the one-time pairing code IS the credential. Body:
-// {"code": "XXXX-XXXX-XXXX"}. Success consumes the code and returns
-// {"api_key": "..."} exactly once.
+// handleExchange serves POST /api/v1/pair/exchange: no (bearer) auth, and
+// loopback-only unless allow_remote_pairing is set — the one-time pairing
+// code IS the credential. Body: {"code": "XXXX-XXXX-XXXX"}. Success consumes
+// the code and returns {"api_key": "...", "cert_sha256": "..."} exactly once.
 func (p *PairingService) handleExchange(w http.ResponseWriter, r *http.Request) {
 	if !p.allowPairingRequest(r) {
 		writePairingError(w, http.StatusForbidden, "pairing is restricted to loopback clients")
@@ -313,7 +319,12 @@ func (p *PairingService) handleExchange(w http.ResponseWriter, r *http.Request) 
 	// Lifecycle log WITHOUT the key: name the fact, not the secret.
 	p.logger.Info("pairing: code exchanged; client provisioned")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"api_key": key})
+	if encErr := json.NewEncoder(w).Encode(map[string]string{
+		"api_key":     key,
+		"cert_sha256": p.certFingerprint(),
+	}); encErr != nil {
+		p.logger.Warn("pairing: failed to write exchange response", "error", encErr)
+	}
 }
 
 // ServeHTTPForPath dispatches a request whose path is under
