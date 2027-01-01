@@ -22,8 +22,11 @@ var _ MappedNullable = &ChatRequest{}
 // ChatRequest struct for ChatRequest
 type ChatRequest struct {
 	Message string `json:"message"`
+	Parts []string `json:"parts,omitempty"`
 	ConversationId string `json:"conversation_id"`
 	AgentId *string `json:"agent_id,omitempty"`
+	// Model optionally names the model that serves THIS turn: a
+	Model *string `json:"model,omitempty"`
 }
 
 type _ChatRequest ChatRequest
@@ -69,6 +72,39 @@ func (o *ChatRequest) GetMessageOk() (*string, bool) {
 // SetMessage sets field value
 func (o *ChatRequest) SetMessage(v string) {
 	o.Message = v
+}
+
+// GetParts returns the Parts field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ChatRequest) GetParts() []string {
+	if o == nil {
+		var ret []string
+		return ret
+	}
+	return o.Parts
+}
+
+// GetPartsOk returns a tuple with the Parts field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ChatRequest) GetPartsOk() ([]string, bool) {
+	if o == nil || IsNil(o.Parts) {
+		return nil, false
+	}
+	return o.Parts, true
+}
+
+// HasParts returns a boolean if a field has been set.
+func (o *ChatRequest) HasParts() bool {
+	if o != nil && !IsNil(o.Parts) {
+		return true
+	}
+
+	return false
+}
+
+// SetParts gets a reference to the given []string and assigns it to the Parts field.
+func (o *ChatRequest) SetParts(v []string) {
+	o.Parts = v
 }
 
 // GetConversationId returns the ConversationId field value
@@ -127,6 +163,38 @@ func (o *ChatRequest) SetAgentId(v string) {
 	o.AgentId = &v
 }
 
+// GetModel returns the Model field value if set, zero value otherwise.
+func (o *ChatRequest) GetModel() string {
+	if o == nil || IsNil(o.Model) {
+		var ret string
+		return ret
+	}
+	return *o.Model
+}
+
+// GetModelOk returns a tuple with the Model field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ChatRequest) GetModelOk() (*string, bool) {
+	if o == nil || IsNil(o.Model) {
+		return nil, false
+	}
+	return o.Model, true
+}
+
+// HasModel returns a boolean if a field has been set.
+func (o *ChatRequest) HasModel() bool {
+	if o != nil && !IsNil(o.Model) {
+		return true
+	}
+
+	return false
+}
+
+// SetModel gets a reference to the given string and assigns it to the Model field.
+func (o *ChatRequest) SetModel(v string) {
+	o.Model = &v
+}
+
 func (o ChatRequest) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -138,9 +206,15 @@ func (o ChatRequest) MarshalJSON() ([]byte, error) {
 func (o ChatRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["message"] = o.Message
+	if o.Parts != nil {
+		toSerialize["parts"] = o.Parts
+	}
 	toSerialize["conversation_id"] = o.ConversationId
 	if !IsNil(o.AgentId) {
 		toSerialize["agent_id"] = o.AgentId
+	}
+	if !IsNil(o.Model) {
+		toSerialize["model"] = o.Model
 	}
 	return toSerialize, nil
 }

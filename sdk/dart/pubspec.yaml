@@ -1,7 +1,7 @@
 name: meept_client
-version: 0.3.0
-description: Meept HTTP API SDK - Generated OpenAPI client (dart-dio)
-homepage: https://github.com/bhodgens/meept
+version: 1.0.0
+description: OpenAPI API client
+homepage: homepage
 
 
 environment:

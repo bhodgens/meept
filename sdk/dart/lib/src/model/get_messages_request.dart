@@ -14,6 +14,7 @@ part 'get_messages_request.g.dart';
 /// * [id] 
 /// * [offset] 
 /// * [limit] 
+/// * [includeArchives] - IncludeArchives is accepted for surface parity with the archive-aware
 @BuiltValue()
 abstract class GetMessagesRequest implements Built<GetMessagesRequest, GetMessagesRequestBuilder> {
   @BuiltValueField(wireName: r'id')
@@ -24,6 +25,10 @@ abstract class GetMessagesRequest implements Built<GetMessagesRequest, GetMessag
 
   @BuiltValueField(wireName: r'limit')
   int? get limit;
+
+  /// IncludeArchives is accepted for surface parity with the archive-aware
+  @BuiltValueField(wireName: r'include_archives')
+  bool? get includeArchives;
 
   GetMessagesRequest._();
 
@@ -65,6 +70,13 @@ class _$GetMessagesRequestSerializer implements PrimitiveSerializer<GetMessagesR
       yield serializers.serialize(
         object.limit,
         specifiedType: const FullType(int),
+      );
+    }
+    if (object.includeArchives != null) {
+      yield r'include_archives';
+      yield serializers.serialize(
+        object.includeArchives,
+        specifiedType: const FullType.nullable(bool),
       );
     }
   }
@@ -110,6 +122,14 @@ class _$GetMessagesRequestSerializer implements PrimitiveSerializer<GetMessagesR
             specifiedType: const FullType(int),
           ) as int;
           result.limit = valueDes;
+          break;
+        case r'include_archives':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(bool),
+          ) as bool?;
+          if (valueDes == null) continue;
+          result.includeArchives = valueDes;
           break;
         default:
           unhandled.add(key);

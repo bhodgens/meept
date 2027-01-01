@@ -40,8 +40,6 @@ class _$Config extends Config {
   @override
   final JsonObject? daemonController;
   @override
-  final JsonObject? runtimeManager;
-  @override
   final String? workingDir;
   @override
   final String? pidFile;
@@ -55,6 +53,28 @@ class _$Config extends Config {
   final JsonObject? planManager;
   @override
   final JsonObject? planStore;
+  @override
+  final JsonObject? fallbackPlanManager;
+  @override
+  final JsonObject? fallbackPlanStore;
+  @override
+  final JsonObject? runtimeManager;
+  @override
+  final JsonObject? chatTimeout;
+  @override
+  final String? uploadsDir;
+  @override
+  final int? uploadsMaxMB;
+  @override
+  final String? uploadsTypes;
+  @override
+  final JsonObject? employeeManager;
+  @override
+  final String? reflectionQueuePath;
+  @override
+  final JsonObject? promptDirs;
+  @override
+  final bool? searchArchives;
 
   factory _$Config([void Function(ConfigBuilder)? updates]) =>
       (ConfigBuilder()..update(updates))._build();
@@ -76,14 +96,24 @@ class _$Config extends Config {
       this.scheduler,
       this.calendarClient,
       this.daemonController,
-      this.runtimeManager,
       this.workingDir,
       this.pidFile,
       this.stateDir,
       this.binPath,
       this.projectManager,
       this.planManager,
-      this.planStore})
+      this.planStore,
+      this.fallbackPlanManager,
+      this.fallbackPlanStore,
+      this.runtimeManager,
+      this.chatTimeout,
+      this.uploadsDir,
+      this.uploadsMaxMB,
+      this.uploadsTypes,
+      this.employeeManager,
+      this.reflectionQueuePath,
+      this.promptDirs,
+      this.searchArchives})
       : super._();
   @override
   Config rebuild(void Function(ConfigBuilder) updates) =>
@@ -112,14 +142,24 @@ class _$Config extends Config {
         scheduler == other.scheduler &&
         calendarClient == other.calendarClient &&
         daemonController == other.daemonController &&
-        runtimeManager == other.runtimeManager &&
         workingDir == other.workingDir &&
         pidFile == other.pidFile &&
         stateDir == other.stateDir &&
         binPath == other.binPath &&
         projectManager == other.projectManager &&
         planManager == other.planManager &&
-        planStore == other.planStore;
+        planStore == other.planStore &&
+        fallbackPlanManager == other.fallbackPlanManager &&
+        fallbackPlanStore == other.fallbackPlanStore &&
+        runtimeManager == other.runtimeManager &&
+        chatTimeout == other.chatTimeout &&
+        uploadsDir == other.uploadsDir &&
+        uploadsMaxMB == other.uploadsMaxMB &&
+        uploadsTypes == other.uploadsTypes &&
+        employeeManager == other.employeeManager &&
+        reflectionQueuePath == other.reflectionQueuePath &&
+        promptDirs == other.promptDirs &&
+        searchArchives == other.searchArchives;
   }
 
   @override
@@ -141,7 +181,6 @@ class _$Config extends Config {
     _$hash = $jc(_$hash, scheduler.hashCode);
     _$hash = $jc(_$hash, calendarClient.hashCode);
     _$hash = $jc(_$hash, daemonController.hashCode);
-    _$hash = $jc(_$hash, runtimeManager.hashCode);
     _$hash = $jc(_$hash, workingDir.hashCode);
     _$hash = $jc(_$hash, pidFile.hashCode);
     _$hash = $jc(_$hash, stateDir.hashCode);
@@ -149,6 +188,17 @@ class _$Config extends Config {
     _$hash = $jc(_$hash, projectManager.hashCode);
     _$hash = $jc(_$hash, planManager.hashCode);
     _$hash = $jc(_$hash, planStore.hashCode);
+    _$hash = $jc(_$hash, fallbackPlanManager.hashCode);
+    _$hash = $jc(_$hash, fallbackPlanStore.hashCode);
+    _$hash = $jc(_$hash, runtimeManager.hashCode);
+    _$hash = $jc(_$hash, chatTimeout.hashCode);
+    _$hash = $jc(_$hash, uploadsDir.hashCode);
+    _$hash = $jc(_$hash, uploadsMaxMB.hashCode);
+    _$hash = $jc(_$hash, uploadsTypes.hashCode);
+    _$hash = $jc(_$hash, employeeManager.hashCode);
+    _$hash = $jc(_$hash, reflectionQueuePath.hashCode);
+    _$hash = $jc(_$hash, promptDirs.hashCode);
+    _$hash = $jc(_$hash, searchArchives.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -172,14 +222,24 @@ class _$Config extends Config {
           ..add('scheduler', scheduler)
           ..add('calendarClient', calendarClient)
           ..add('daemonController', daemonController)
-          ..add('runtimeManager', runtimeManager)
           ..add('workingDir', workingDir)
           ..add('pidFile', pidFile)
           ..add('stateDir', stateDir)
           ..add('binPath', binPath)
           ..add('projectManager', projectManager)
           ..add('planManager', planManager)
-          ..add('planStore', planStore))
+          ..add('planStore', planStore)
+          ..add('fallbackPlanManager', fallbackPlanManager)
+          ..add('fallbackPlanStore', fallbackPlanStore)
+          ..add('runtimeManager', runtimeManager)
+          ..add('chatTimeout', chatTimeout)
+          ..add('uploadsDir', uploadsDir)
+          ..add('uploadsMaxMB', uploadsMaxMB)
+          ..add('uploadsTypes', uploadsTypes)
+          ..add('employeeManager', employeeManager)
+          ..add('reflectionQueuePath', reflectionQueuePath)
+          ..add('promptDirs', promptDirs)
+          ..add('searchArchives', searchArchives))
         .toString();
   }
 }
@@ -261,11 +321,6 @@ class ConfigBuilder implements Builder<Config, ConfigBuilder> {
   set daemonController(JsonObject? daemonController) =>
       _$this._daemonController = daemonController;
 
-  JsonObject? _runtimeManager;
-  JsonObject? get runtimeManager => _$this._runtimeManager;
-  set runtimeManager(JsonObject? runtimeManager) =>
-      _$this._runtimeManager = runtimeManager;
-
   String? _workingDir;
   String? get workingDir => _$this._workingDir;
   set workingDir(String? workingDir) => _$this._workingDir = workingDir;
@@ -295,6 +350,56 @@ class ConfigBuilder implements Builder<Config, ConfigBuilder> {
   JsonObject? get planStore => _$this._planStore;
   set planStore(JsonObject? planStore) => _$this._planStore = planStore;
 
+  JsonObject? _fallbackPlanManager;
+  JsonObject? get fallbackPlanManager => _$this._fallbackPlanManager;
+  set fallbackPlanManager(JsonObject? fallbackPlanManager) =>
+      _$this._fallbackPlanManager = fallbackPlanManager;
+
+  JsonObject? _fallbackPlanStore;
+  JsonObject? get fallbackPlanStore => _$this._fallbackPlanStore;
+  set fallbackPlanStore(JsonObject? fallbackPlanStore) =>
+      _$this._fallbackPlanStore = fallbackPlanStore;
+
+  JsonObject? _runtimeManager;
+  JsonObject? get runtimeManager => _$this._runtimeManager;
+  set runtimeManager(JsonObject? runtimeManager) =>
+      _$this._runtimeManager = runtimeManager;
+
+  JsonObject? _chatTimeout;
+  JsonObject? get chatTimeout => _$this._chatTimeout;
+  set chatTimeout(JsonObject? chatTimeout) => _$this._chatTimeout = chatTimeout;
+
+  String? _uploadsDir;
+  String? get uploadsDir => _$this._uploadsDir;
+  set uploadsDir(String? uploadsDir) => _$this._uploadsDir = uploadsDir;
+
+  int? _uploadsMaxMB;
+  int? get uploadsMaxMB => _$this._uploadsMaxMB;
+  set uploadsMaxMB(int? uploadsMaxMB) => _$this._uploadsMaxMB = uploadsMaxMB;
+
+  String? _uploadsTypes;
+  String? get uploadsTypes => _$this._uploadsTypes;
+  set uploadsTypes(String? uploadsTypes) => _$this._uploadsTypes = uploadsTypes;
+
+  JsonObject? _employeeManager;
+  JsonObject? get employeeManager => _$this._employeeManager;
+  set employeeManager(JsonObject? employeeManager) =>
+      _$this._employeeManager = employeeManager;
+
+  String? _reflectionQueuePath;
+  String? get reflectionQueuePath => _$this._reflectionQueuePath;
+  set reflectionQueuePath(String? reflectionQueuePath) =>
+      _$this._reflectionQueuePath = reflectionQueuePath;
+
+  JsonObject? _promptDirs;
+  JsonObject? get promptDirs => _$this._promptDirs;
+  set promptDirs(JsonObject? promptDirs) => _$this._promptDirs = promptDirs;
+
+  bool? _searchArchives;
+  bool? get searchArchives => _$this._searchArchives;
+  set searchArchives(bool? searchArchives) =>
+      _$this._searchArchives = searchArchives;
+
   ConfigBuilder() {
     Config._defaults(this);
   }
@@ -318,7 +423,6 @@ class ConfigBuilder implements Builder<Config, ConfigBuilder> {
       _scheduler = $v.scheduler;
       _calendarClient = $v.calendarClient;
       _daemonController = $v.daemonController;
-      _runtimeManager = $v.runtimeManager;
       _workingDir = $v.workingDir;
       _pidFile = $v.pidFile;
       _stateDir = $v.stateDir;
@@ -326,6 +430,17 @@ class ConfigBuilder implements Builder<Config, ConfigBuilder> {
       _projectManager = $v.projectManager;
       _planManager = $v.planManager;
       _planStore = $v.planStore;
+      _fallbackPlanManager = $v.fallbackPlanManager;
+      _fallbackPlanStore = $v.fallbackPlanStore;
+      _runtimeManager = $v.runtimeManager;
+      _chatTimeout = $v.chatTimeout;
+      _uploadsDir = $v.uploadsDir;
+      _uploadsMaxMB = $v.uploadsMaxMB;
+      _uploadsTypes = $v.uploadsTypes;
+      _employeeManager = $v.employeeManager;
+      _reflectionQueuePath = $v.reflectionQueuePath;
+      _promptDirs = $v.promptDirs;
+      _searchArchives = $v.searchArchives;
       _$v = null;
     }
     return this;
@@ -363,7 +478,6 @@ class ConfigBuilder implements Builder<Config, ConfigBuilder> {
           scheduler: scheduler,
           calendarClient: calendarClient,
           daemonController: daemonController,
-          runtimeManager: runtimeManager,
           workingDir: workingDir,
           pidFile: pidFile,
           stateDir: stateDir,
@@ -371,6 +485,17 @@ class ConfigBuilder implements Builder<Config, ConfigBuilder> {
           projectManager: projectManager,
           planManager: planManager,
           planStore: planStore,
+          fallbackPlanManager: fallbackPlanManager,
+          fallbackPlanStore: fallbackPlanStore,
+          runtimeManager: runtimeManager,
+          chatTimeout: chatTimeout,
+          uploadsDir: uploadsDir,
+          uploadsMaxMB: uploadsMaxMB,
+          uploadsTypes: uploadsTypes,
+          employeeManager: employeeManager,
+          reflectionQueuePath: reflectionQueuePath,
+          promptDirs: promptDirs,
+          searchArchives: searchArchives,
         );
     replace(_$result);
     return _$result;

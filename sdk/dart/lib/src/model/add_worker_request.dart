@@ -13,6 +13,7 @@ part 'add_worker_request.g.dart';
 /// Properties:
 /// * [id] 
 /// * [capabilities] 
+/// * [agentId] 
 @BuiltValue()
 abstract class AddWorkerRequest implements Built<AddWorkerRequest, AddWorkerRequestBuilder> {
   @BuiltValueField(wireName: r'id')
@@ -20,6 +21,9 @@ abstract class AddWorkerRequest implements Built<AddWorkerRequest, AddWorkerRequ
 
   @BuiltValueField(wireName: r'capabilities')
   String? get capabilities;
+
+  @BuiltValueField(wireName: r'agent_id')
+  String? get agentId;
 
   AddWorkerRequest._();
 
@@ -54,6 +58,13 @@ class _$AddWorkerRequestSerializer implements PrimitiveSerializer<AddWorkerReque
       object.capabilities,
       specifiedType: const FullType.nullable(String),
     );
+    if (object.agentId != null) {
+      yield r'agent_id';
+      yield serializers.serialize(
+        object.agentId,
+        specifiedType: const FullType(String),
+      );
+    }
   }
 
   @override
@@ -91,6 +102,13 @@ class _$AddWorkerRequestSerializer implements PrimitiveSerializer<AddWorkerReque
           ) as String?;
           if (valueDes == null) continue;
           result.capabilities = valueDes;
+          break;
+        case r'agent_id':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.agentId = valueDes;
           break;
         default:
           unhandled.add(key);

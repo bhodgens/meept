@@ -20,6 +20,13 @@ var _ MappedNullable = &ListSessionsRequest{}
 // ListSessionsRequest struct for ListSessionsRequest
 type ListSessionsRequest struct {
 	Limit *int32 `json:"limit,omitempty"`
+	Designation NullableString `json:"designation,omitempty"`
+	// OriginAny restricts results to sessions whose origin is in this
+	OriginAny NullableString `json:"origin_any,omitempty"`
+	// EndReason restricts results to sessions whose durable end_reason
+	EndReason *string `json:"end_reason,omitempty"`
+	// IncludeArchives opts the listing into the archive-resident session
+	IncludeArchives NullableBool `json:"include_archives,omitempty"`
 }
 
 // NewListSessionsRequest instantiates a new ListSessionsRequest object
@@ -71,6 +78,164 @@ func (o *ListSessionsRequest) SetLimit(v int32) {
 	o.Limit = &v
 }
 
+// GetDesignation returns the Designation field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ListSessionsRequest) GetDesignation() string {
+	if o == nil || IsNil(o.Designation.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.Designation.Get()
+}
+
+// GetDesignationOk returns a tuple with the Designation field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ListSessionsRequest) GetDesignationOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Designation.Get(), o.Designation.IsSet()
+}
+
+// HasDesignation returns a boolean if a field has been set.
+func (o *ListSessionsRequest) HasDesignation() bool {
+	if o != nil && o.Designation.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetDesignation gets a reference to the given NullableString and assigns it to the Designation field.
+func (o *ListSessionsRequest) SetDesignation(v string) {
+	o.Designation.Set(&v)
+}
+// SetDesignationNil sets the value for Designation to be an explicit nil
+func (o *ListSessionsRequest) SetDesignationNil() {
+	o.Designation.Set(nil)
+}
+
+// UnsetDesignation ensures that no value is present for Designation, not even an explicit nil
+func (o *ListSessionsRequest) UnsetDesignation() {
+	o.Designation.Unset()
+}
+
+// GetOriginAny returns the OriginAny field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ListSessionsRequest) GetOriginAny() string {
+	if o == nil || IsNil(o.OriginAny.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.OriginAny.Get()
+}
+
+// GetOriginAnyOk returns a tuple with the OriginAny field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ListSessionsRequest) GetOriginAnyOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.OriginAny.Get(), o.OriginAny.IsSet()
+}
+
+// HasOriginAny returns a boolean if a field has been set.
+func (o *ListSessionsRequest) HasOriginAny() bool {
+	if o != nil && o.OriginAny.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetOriginAny gets a reference to the given NullableString and assigns it to the OriginAny field.
+func (o *ListSessionsRequest) SetOriginAny(v string) {
+	o.OriginAny.Set(&v)
+}
+// SetOriginAnyNil sets the value for OriginAny to be an explicit nil
+func (o *ListSessionsRequest) SetOriginAnyNil() {
+	o.OriginAny.Set(nil)
+}
+
+// UnsetOriginAny ensures that no value is present for OriginAny, not even an explicit nil
+func (o *ListSessionsRequest) UnsetOriginAny() {
+	o.OriginAny.Unset()
+}
+
+// GetEndReason returns the EndReason field value if set, zero value otherwise.
+func (o *ListSessionsRequest) GetEndReason() string {
+	if o == nil || IsNil(o.EndReason) {
+		var ret string
+		return ret
+	}
+	return *o.EndReason
+}
+
+// GetEndReasonOk returns a tuple with the EndReason field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ListSessionsRequest) GetEndReasonOk() (*string, bool) {
+	if o == nil || IsNil(o.EndReason) {
+		return nil, false
+	}
+	return o.EndReason, true
+}
+
+// HasEndReason returns a boolean if a field has been set.
+func (o *ListSessionsRequest) HasEndReason() bool {
+	if o != nil && !IsNil(o.EndReason) {
+		return true
+	}
+
+	return false
+}
+
+// SetEndReason gets a reference to the given string and assigns it to the EndReason field.
+func (o *ListSessionsRequest) SetEndReason(v string) {
+	o.EndReason = &v
+}
+
+// GetIncludeArchives returns the IncludeArchives field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ListSessionsRequest) GetIncludeArchives() bool {
+	if o == nil || IsNil(o.IncludeArchives.Get()) {
+		var ret bool
+		return ret
+	}
+	return *o.IncludeArchives.Get()
+}
+
+// GetIncludeArchivesOk returns a tuple with the IncludeArchives field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ListSessionsRequest) GetIncludeArchivesOk() (*bool, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.IncludeArchives.Get(), o.IncludeArchives.IsSet()
+}
+
+// HasIncludeArchives returns a boolean if a field has been set.
+func (o *ListSessionsRequest) HasIncludeArchives() bool {
+	if o != nil && o.IncludeArchives.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetIncludeArchives gets a reference to the given NullableBool and assigns it to the IncludeArchives field.
+func (o *ListSessionsRequest) SetIncludeArchives(v bool) {
+	o.IncludeArchives.Set(&v)
+}
+// SetIncludeArchivesNil sets the value for IncludeArchives to be an explicit nil
+func (o *ListSessionsRequest) SetIncludeArchivesNil() {
+	o.IncludeArchives.Set(nil)
+}
+
+// UnsetIncludeArchives ensures that no value is present for IncludeArchives, not even an explicit nil
+func (o *ListSessionsRequest) UnsetIncludeArchives() {
+	o.IncludeArchives.Unset()
+}
+
 func (o ListSessionsRequest) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -83,6 +248,18 @@ func (o ListSessionsRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Limit) {
 		toSerialize["limit"] = o.Limit
+	}
+	if o.Designation.IsSet() {
+		toSerialize["designation"] = o.Designation.Get()
+	}
+	if o.OriginAny.IsSet() {
+		toSerialize["origin_any"] = o.OriginAny.Get()
+	}
+	if !IsNil(o.EndReason) {
+		toSerialize["end_reason"] = o.EndReason
+	}
+	if o.IncludeArchives.IsSet() {
+		toSerialize["include_archives"] = o.IncludeArchives.Get()
 	}
 	return toSerialize, nil
 }

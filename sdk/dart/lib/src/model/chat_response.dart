@@ -14,6 +14,7 @@ part 'chat_response.g.dart';
 /// * [reply] 
 /// * [model] 
 /// * [tokensUsed] 
+/// * [error] 
 @BuiltValue()
 abstract class ChatResponse implements Built<ChatResponse, ChatResponseBuilder> {
   @BuiltValueField(wireName: r'reply')
@@ -24,6 +25,9 @@ abstract class ChatResponse implements Built<ChatResponse, ChatResponseBuilder> 
 
   @BuiltValueField(wireName: r'tokens_used')
   int? get tokensUsed;
+
+  @BuiltValueField(wireName: r'error')
+  String? get error;
 
   ChatResponse._();
 
@@ -65,6 +69,13 @@ class _$ChatResponseSerializer implements PrimitiveSerializer<ChatResponse> {
       yield serializers.serialize(
         object.tokensUsed,
         specifiedType: const FullType(int),
+      );
+    }
+    if (object.error != null) {
+      yield r'error';
+      yield serializers.serialize(
+        object.error,
+        specifiedType: const FullType(String),
       );
     }
   }
@@ -110,6 +121,13 @@ class _$ChatResponseSerializer implements PrimitiveSerializer<ChatResponse> {
             specifiedType: const FullType(int),
           ) as int;
           result.tokensUsed = valueDes;
+          break;
+        case r'error':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.error = valueDes;
           break;
         default:
           unhandled.add(key);

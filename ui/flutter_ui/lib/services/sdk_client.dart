@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:io'
     show HttpClient, X509Certificate; // ignore: web_unsafe_import - native only
+
 import 'package:built_value/serializer.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -119,9 +120,11 @@ class SdkApiClient {
       _dio.httpClientAdapter = IOHttpClientAdapter(
         createHttpClient: () {
           final client = HttpClient();
-          client.badCertificateCallback =
-              (X509Certificate cert, String host, int port) =>
-                  DaemonCertPinner.validateCert(cert, host);
+          client.badCertificateCallback = (
+            X509Certificate cert,
+            String host,
+            int port,
+          ) => DaemonCertPinner.validateCert(cert, host);
           return client;
         },
       );
@@ -755,7 +758,7 @@ class SdkApiClient {
       (b) => b
         ..message = message
         ..conversationId = conversationId
-        ..source = source,
+        ..source_ = source,
     );
 
     return _post('/api/v1/chat/steer', body: _toJson(req));
@@ -771,7 +774,7 @@ class SdkApiClient {
       (b) => b
         ..message = message
         ..conversationId = conversationId
-        ..source = source,
+        ..source_ = source,
     );
 
     return _post('/api/v1/chat/followup', body: _toJson(req));

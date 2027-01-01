@@ -12,6 +12,8 @@ package meeptclient
 
 import (
 	"encoding/json"
+	"bytes"
+	"fmt"
 )
 
 // checks if the ListEventsRequest type satisfies the MappedNullable interface at compile time
@@ -19,17 +21,21 @@ var _ MappedNullable = &ListEventsRequest{}
 
 // ListEventsRequest struct for ListEventsRequest
 type ListEventsRequest struct {
-	TimeMin *string `json:"time_min,omitempty"`
-	TimeMax *string `json:"time_max,omitempty"`
+	TimeMin string `json:"time_min"`
+	TimeMax string `json:"time_max"`
 	MaxResults *int32 `json:"max_results,omitempty"`
 }
+
+type _ListEventsRequest ListEventsRequest
 
 // NewListEventsRequest instantiates a new ListEventsRequest object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewListEventsRequest() *ListEventsRequest {
+func NewListEventsRequest(timeMin string, timeMax string) *ListEventsRequest {
 	this := ListEventsRequest{}
+	this.TimeMin = timeMin
+	this.TimeMax = timeMax
 	return &this
 }
 
@@ -41,68 +47,52 @@ func NewListEventsRequestWithDefaults() *ListEventsRequest {
 	return &this
 }
 
-// GetTimeMin returns the TimeMin field value if set, zero value otherwise.
+// GetTimeMin returns the TimeMin field value
 func (o *ListEventsRequest) GetTimeMin() string {
-	if o == nil || IsNil(o.TimeMin) {
+	if o == nil {
 		var ret string
 		return ret
 	}
-	return *o.TimeMin
+
+	return o.TimeMin
 }
 
-// GetTimeMinOk returns a tuple with the TimeMin field value if set, nil otherwise
+// GetTimeMinOk returns a tuple with the TimeMin field value
 // and a boolean to check if the value has been set.
 func (o *ListEventsRequest) GetTimeMinOk() (*string, bool) {
-	if o == nil || IsNil(o.TimeMin) {
+	if o == nil {
 		return nil, false
 	}
-	return o.TimeMin, true
+	return &o.TimeMin, true
 }
 
-// HasTimeMin returns a boolean if a field has been set.
-func (o *ListEventsRequest) HasTimeMin() bool {
-	if o != nil && !IsNil(o.TimeMin) {
-		return true
-	}
-
-	return false
-}
-
-// SetTimeMin gets a reference to the given string and assigns it to the TimeMin field.
+// SetTimeMin sets field value
 func (o *ListEventsRequest) SetTimeMin(v string) {
-	o.TimeMin = &v
+	o.TimeMin = v
 }
 
-// GetTimeMax returns the TimeMax field value if set, zero value otherwise.
+// GetTimeMax returns the TimeMax field value
 func (o *ListEventsRequest) GetTimeMax() string {
-	if o == nil || IsNil(o.TimeMax) {
+	if o == nil {
 		var ret string
 		return ret
 	}
-	return *o.TimeMax
+
+	return o.TimeMax
 }
 
-// GetTimeMaxOk returns a tuple with the TimeMax field value if set, nil otherwise
+// GetTimeMaxOk returns a tuple with the TimeMax field value
 // and a boolean to check if the value has been set.
 func (o *ListEventsRequest) GetTimeMaxOk() (*string, bool) {
-	if o == nil || IsNil(o.TimeMax) {
+	if o == nil {
 		return nil, false
 	}
-	return o.TimeMax, true
+	return &o.TimeMax, true
 }
 
-// HasTimeMax returns a boolean if a field has been set.
-func (o *ListEventsRequest) HasTimeMax() bool {
-	if o != nil && !IsNil(o.TimeMax) {
-		return true
-	}
-
-	return false
-}
-
-// SetTimeMax gets a reference to the given string and assigns it to the TimeMax field.
+// SetTimeMax sets field value
 func (o *ListEventsRequest) SetTimeMax(v string) {
-	o.TimeMax = &v
+	o.TimeMax = v
 }
 
 // GetMaxResults returns the MaxResults field value if set, zero value otherwise.
@@ -147,16 +137,50 @@ func (o ListEventsRequest) MarshalJSON() ([]byte, error) {
 
 func (o ListEventsRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.TimeMin) {
-		toSerialize["time_min"] = o.TimeMin
-	}
-	if !IsNil(o.TimeMax) {
-		toSerialize["time_max"] = o.TimeMax
-	}
+	toSerialize["time_min"] = o.TimeMin
+	toSerialize["time_max"] = o.TimeMax
 	if !IsNil(o.MaxResults) {
 		toSerialize["max_results"] = o.MaxResults
 	}
 	return toSerialize, nil
+}
+
+func (o *ListEventsRequest) UnmarshalJSON(data []byte) (err error) {
+	// This validates that all required properties are included in the JSON object
+	// by unmarshalling the object into a generic map with string keys and checking
+	// that every required field exists as a key in the generic map.
+	requiredProperties := []string{
+		"time_min",
+		"time_max",
+	}
+
+	allProperties := make(map[string]interface{})
+
+	err = json.Unmarshal(data, &allProperties)
+
+	if err != nil {
+		return err;
+	}
+
+	for _, requiredProperty := range(requiredProperties) {
+		if _, exists := allProperties[requiredProperty]; !exists {
+			return fmt.Errorf("no value given for required property %v", requiredProperty)
+		}
+	}
+
+	varListEventsRequest := _ListEventsRequest{}
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	err = decoder.Decode(&varListEventsRequest)
+
+	if err != nil {
+		return err
+	}
+
+	*o = ListEventsRequest(varListEventsRequest)
+
+	return err
 }
 
 type NullableListEventsRequest struct {

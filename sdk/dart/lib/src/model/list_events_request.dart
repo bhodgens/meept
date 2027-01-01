@@ -17,10 +17,10 @@ part 'list_events_request.g.dart';
 @BuiltValue()
 abstract class ListEventsRequest implements Built<ListEventsRequest, ListEventsRequestBuilder> {
   @BuiltValueField(wireName: r'time_min')
-  String? get timeMin;
+  String get timeMin;
 
   @BuiltValueField(wireName: r'time_max')
-  String? get timeMax;
+  String get timeMax;
 
   @BuiltValueField(wireName: r'max_results')
   int? get maxResults;
@@ -48,20 +48,16 @@ class _$ListEventsRequestSerializer implements PrimitiveSerializer<ListEventsReq
     ListEventsRequest object, {
     FullType specifiedType = FullType.unspecified,
   }) sync* {
-    if (object.timeMin != null) {
-      yield r'time_min';
-      yield serializers.serialize(
-        object.timeMin,
-        specifiedType: const FullType(String),
-      );
-    }
-    if (object.timeMax != null) {
-      yield r'time_max';
-      yield serializers.serialize(
-        object.timeMax,
-        specifiedType: const FullType(String),
-      );
-    }
+    yield r'time_min';
+    yield serializers.serialize(
+      object.timeMin,
+      specifiedType: const FullType(String),
+    );
+    yield r'time_max';
+    yield serializers.serialize(
+      object.timeMax,
+      specifiedType: const FullType(String),
+    );
     if (object.maxResults != null) {
       yield r'max_results';
       yield serializers.serialize(

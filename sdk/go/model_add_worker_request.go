@@ -23,6 +23,7 @@ var _ MappedNullable = &AddWorkerRequest{}
 type AddWorkerRequest struct {
 	Id string `json:"id"`
 	Capabilities NullableString `json:"capabilities"`
+	AgentId *string `json:"agent_id,omitempty"`
 }
 
 type _AddWorkerRequest AddWorkerRequest
@@ -96,6 +97,38 @@ func (o *AddWorkerRequest) SetCapabilities(v string) {
 	o.Capabilities.Set(&v)
 }
 
+// GetAgentId returns the AgentId field value if set, zero value otherwise.
+func (o *AddWorkerRequest) GetAgentId() string {
+	if o == nil || IsNil(o.AgentId) {
+		var ret string
+		return ret
+	}
+	return *o.AgentId
+}
+
+// GetAgentIdOk returns a tuple with the AgentId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AddWorkerRequest) GetAgentIdOk() (*string, bool) {
+	if o == nil || IsNil(o.AgentId) {
+		return nil, false
+	}
+	return o.AgentId, true
+}
+
+// HasAgentId returns a boolean if a field has been set.
+func (o *AddWorkerRequest) HasAgentId() bool {
+	if o != nil && !IsNil(o.AgentId) {
+		return true
+	}
+
+	return false
+}
+
+// SetAgentId gets a reference to the given string and assigns it to the AgentId field.
+func (o *AddWorkerRequest) SetAgentId(v string) {
+	o.AgentId = &v
+}
+
 func (o AddWorkerRequest) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -108,6 +141,9 @@ func (o AddWorkerRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["id"] = o.Id
 	toSerialize["capabilities"] = o.Capabilities.Get()
+	if !IsNil(o.AgentId) {
+		toSerialize["agent_id"] = o.AgentId
+	}
 	return toSerialize, nil
 }
 

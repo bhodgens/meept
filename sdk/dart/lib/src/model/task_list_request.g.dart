@@ -11,11 +11,13 @@ class _$TaskListRequest extends TaskListRequest {
   final int? limit;
   @override
   final String? sessionId;
+  @override
+  final bool? includeLineage;
 
   factory _$TaskListRequest([void Function(TaskListRequestBuilder)? updates]) =>
       (TaskListRequestBuilder()..update(updates))._build();
 
-  _$TaskListRequest._({this.limit, this.sessionId})
+  _$TaskListRequest._({this.limit, this.sessionId, this.includeLineage})
       : super._();
   @override
   TaskListRequest rebuild(void Function(TaskListRequestBuilder) updates) =>
@@ -29,7 +31,8 @@ class _$TaskListRequest extends TaskListRequest {
     if (identical(other, this)) return true;
     return other is TaskListRequest &&
         limit == other.limit &&
-        sessionId == other.sessionId;
+        sessionId == other.sessionId &&
+        includeLineage == other.includeLineage;
   }
 
   @override
@@ -37,6 +40,7 @@ class _$TaskListRequest extends TaskListRequest {
     var _$hash = 0;
     _$hash = $jc(_$hash, limit.hashCode);
     _$hash = $jc(_$hash, sessionId.hashCode);
+    _$hash = $jc(_$hash, includeLineage.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -45,7 +49,8 @@ class _$TaskListRequest extends TaskListRequest {
   String toString() {
     return (newBuiltValueToStringHelper(r'TaskListRequest')
           ..add('limit', limit)
-          ..add('sessionId', sessionId))
+          ..add('sessionId', sessionId)
+          ..add('includeLineage', includeLineage))
         .toString();
   }
 }
@@ -56,13 +61,16 @@ class TaskListRequestBuilder
 
   int? _limit;
   int? get limit => _$this._limit;
-  set limit(int? limit) =>
-      _$this._limit = limit;
+  set limit(int? limit) => _$this._limit = limit;
 
   String? _sessionId;
   String? get sessionId => _$this._sessionId;
-  set sessionId(String? sessionId) =>
-      _$this._sessionId = sessionId;
+  set sessionId(String? sessionId) => _$this._sessionId = sessionId;
+
+  bool? _includeLineage;
+  bool? get includeLineage => _$this._includeLineage;
+  set includeLineage(bool? includeLineage) =>
+      _$this._includeLineage = includeLineage;
 
   TaskListRequestBuilder() {
     TaskListRequest._defaults(this);
@@ -73,6 +81,7 @@ class TaskListRequestBuilder
     if ($v != null) {
       _limit = $v.limit;
       _sessionId = $v.sessionId;
+      _includeLineage = $v.includeLineage;
       _$v = null;
     }
     return this;
@@ -96,6 +105,7 @@ class TaskListRequestBuilder
         _$TaskListRequest._(
           limit: limit,
           sessionId: sessionId,
+          includeLineage: includeLineage,
         );
     replace(_$result);
     return _$result;

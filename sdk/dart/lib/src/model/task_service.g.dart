@@ -9,11 +9,19 @@ part of 'task_service.dart';
 class _$TaskService extends TaskService {
   @override
   final JsonObject? registry;
+  @override
+  final JsonObject? planLister;
+  @override
+  final JsonObject? sessionStore;
+  @override
+  final JsonObject? logger;
 
   factory _$TaskService([void Function(TaskServiceBuilder)? updates]) =>
       (TaskServiceBuilder()..update(updates))._build();
 
-  _$TaskService._({this.registry}) : super._();
+  _$TaskService._(
+      {this.registry, this.planLister, this.sessionStore, this.logger})
+      : super._();
   @override
   TaskService rebuild(void Function(TaskServiceBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -24,13 +32,20 @@ class _$TaskService extends TaskService {
   @override
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
-    return other is TaskService && registry == other.registry;
+    return other is TaskService &&
+        registry == other.registry &&
+        planLister == other.planLister &&
+        sessionStore == other.sessionStore &&
+        logger == other.logger;
   }
 
   @override
   int get hashCode {
     var _$hash = 0;
     _$hash = $jc(_$hash, registry.hashCode);
+    _$hash = $jc(_$hash, planLister.hashCode);
+    _$hash = $jc(_$hash, sessionStore.hashCode);
+    _$hash = $jc(_$hash, logger.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -38,7 +53,10 @@ class _$TaskService extends TaskService {
   @override
   String toString() {
     return (newBuiltValueToStringHelper(r'TaskService')
-          ..add('registry', registry))
+          ..add('registry', registry)
+          ..add('planLister', planLister)
+          ..add('sessionStore', sessionStore)
+          ..add('logger', logger))
         .toString();
   }
 }
@@ -50,6 +68,19 @@ class TaskServiceBuilder implements Builder<TaskService, TaskServiceBuilder> {
   JsonObject? get registry => _$this._registry;
   set registry(JsonObject? registry) => _$this._registry = registry;
 
+  JsonObject? _planLister;
+  JsonObject? get planLister => _$this._planLister;
+  set planLister(JsonObject? planLister) => _$this._planLister = planLister;
+
+  JsonObject? _sessionStore;
+  JsonObject? get sessionStore => _$this._sessionStore;
+  set sessionStore(JsonObject? sessionStore) =>
+      _$this._sessionStore = sessionStore;
+
+  JsonObject? _logger;
+  JsonObject? get logger => _$this._logger;
+  set logger(JsonObject? logger) => _$this._logger = logger;
+
   TaskServiceBuilder() {
     TaskService._defaults(this);
   }
@@ -58,6 +89,9 @@ class TaskServiceBuilder implements Builder<TaskService, TaskServiceBuilder> {
     final $v = _$v;
     if ($v != null) {
       _registry = $v.registry;
+      _planLister = $v.planLister;
+      _sessionStore = $v.sessionStore;
+      _logger = $v.logger;
       _$v = null;
     }
     return this;
@@ -80,6 +114,9 @@ class TaskServiceBuilder implements Builder<TaskService, TaskServiceBuilder> {
     final _$result = _$v ??
         _$TaskService._(
           registry: registry,
+          planLister: planLister,
+          sessionStore: sessionStore,
+          logger: logger,
         );
     replace(_$result);
     return _$result;

@@ -27,24 +27,14 @@ type DaemonStatus struct {
 	Model *string `json:"model,omitempty"`
 	TokensUsed int32 `json:"tokens_used"`
 	TokensRemaining int32 `json:"tokens_remaining"`
+	// HourlyTokenLimit and DailyTokenLimit are the configured token caps; 0
+	HourlyTokenLimit int32 `json:"hourly_token_limit"`
+	DailyTokenLimit int32 `json:"daily_token_limit"`
 	BudgetUsed float32 `json:"budget_used"`
 	BudgetRemaining float32 `json:"budget_remaining"`
-	HourlyUsed *int32 `json:"hourly_used,omitempty"`
-	HourlyRemaining *int32 `json:"hourly_remaining,omitempty"`
-	DailyUsed *int32 `json:"daily_used,omitempty"`
-	DailyRemaining *int32 `json:"daily_remaining,omitempty"`
-	RpmCurrent *int32 `json:"rpm_current,omitempty"`
-	RpmLimit *int32 `json:"rpm_limit,omitempty"`
-	DailyCostUsed *float32 `json:"daily_cost_used,omitempty"`
-	DailyCostLimit *float32 `json:"daily_cost_limit,omitempty"`
-	HourlyCostUsed *float32 `json:"hourly_cost_used,omitempty"`
-	HourlyCostLimit *float32 `json:"hourly_cost_limit,omitempty"`
-	PerTaskCost *float32 `json:"per_task_cost,omitempty"`
-	PerTaskBudget *int32 `json:"per_task_budget,omitempty"`
-	PerSessionCost *float32 `json:"per_session_cost,omitempty"`
-	PerSessionBudget *int32 `json:"per_session_budget,omitempty"`
 	RegisteredMethods int32 `json:"registered_methods"`
 	BusSubscribers int32 `json:"bus_subscribers"`
+	Runtimes NullableString `json:"runtimes,omitempty"`
 }
 
 type _DaemonStatus DaemonStatus
@@ -53,11 +43,13 @@ type _DaemonStatus DaemonStatus
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewDaemonStatus(status string, tokensUsed int32, tokensRemaining int32, budgetUsed float32, budgetRemaining float32, registeredMethods int32, busSubscribers int32) *DaemonStatus {
+func NewDaemonStatus(status string, tokensUsed int32, tokensRemaining int32, hourlyTokenLimit int32, dailyTokenLimit int32, budgetUsed float32, budgetRemaining float32, registeredMethods int32, busSubscribers int32) *DaemonStatus {
 	this := DaemonStatus{}
 	this.Status = status
 	this.TokensUsed = tokensUsed
 	this.TokensRemaining = tokensRemaining
+	this.HourlyTokenLimit = hourlyTokenLimit
+	this.DailyTokenLimit = dailyTokenLimit
 	this.BudgetUsed = budgetUsed
 	this.BudgetRemaining = budgetRemaining
 	this.RegisteredMethods = registeredMethods
@@ -241,6 +233,54 @@ func (o *DaemonStatus) SetTokensRemaining(v int32) {
 	o.TokensRemaining = v
 }
 
+// GetHourlyTokenLimit returns the HourlyTokenLimit field value
+func (o *DaemonStatus) GetHourlyTokenLimit() int32 {
+	if o == nil {
+		var ret int32
+		return ret
+	}
+
+	return o.HourlyTokenLimit
+}
+
+// GetHourlyTokenLimitOk returns a tuple with the HourlyTokenLimit field value
+// and a boolean to check if the value has been set.
+func (o *DaemonStatus) GetHourlyTokenLimitOk() (*int32, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.HourlyTokenLimit, true
+}
+
+// SetHourlyTokenLimit sets field value
+func (o *DaemonStatus) SetHourlyTokenLimit(v int32) {
+	o.HourlyTokenLimit = v
+}
+
+// GetDailyTokenLimit returns the DailyTokenLimit field value
+func (o *DaemonStatus) GetDailyTokenLimit() int32 {
+	if o == nil {
+		var ret int32
+		return ret
+	}
+
+	return o.DailyTokenLimit
+}
+
+// GetDailyTokenLimitOk returns a tuple with the DailyTokenLimit field value
+// and a boolean to check if the value has been set.
+func (o *DaemonStatus) GetDailyTokenLimitOk() (*int32, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.DailyTokenLimit, true
+}
+
+// SetDailyTokenLimit sets field value
+func (o *DaemonStatus) SetDailyTokenLimit(v int32) {
+	o.DailyTokenLimit = v
+}
+
 // GetBudgetUsed returns the BudgetUsed field value
 func (o *DaemonStatus) GetBudgetUsed() float32 {
 	if o == nil {
@@ -287,454 +327,6 @@ func (o *DaemonStatus) GetBudgetRemainingOk() (*float32, bool) {
 // SetBudgetRemaining sets field value
 func (o *DaemonStatus) SetBudgetRemaining(v float32) {
 	o.BudgetRemaining = v
-}
-
-// GetHourlyUsed returns the HourlyUsed field value if set, zero value otherwise.
-func (o *DaemonStatus) GetHourlyUsed() int32 {
-	if o == nil || IsNil(o.HourlyUsed) {
-		var ret int32
-		return ret
-	}
-	return *o.HourlyUsed
-}
-
-// GetHourlyUsedOk returns a tuple with the HourlyUsed field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetHourlyUsedOk() (*int32, bool) {
-	if o == nil || IsNil(o.HourlyUsed) {
-		return nil, false
-	}
-	return o.HourlyUsed, true
-}
-
-// HasHourlyUsed returns a boolean if a field has been set.
-func (o *DaemonStatus) HasHourlyUsed() bool {
-	if o != nil && !IsNil(o.HourlyUsed) {
-		return true
-	}
-
-	return false
-}
-
-// SetHourlyUsed gets a reference to the given int32 and assigns it to the HourlyUsed field.
-func (o *DaemonStatus) SetHourlyUsed(v int32) {
-	o.HourlyUsed = &v
-}
-
-// GetHourlyRemaining returns the HourlyRemaining field value if set, zero value otherwise.
-func (o *DaemonStatus) GetHourlyRemaining() int32 {
-	if o == nil || IsNil(o.HourlyRemaining) {
-		var ret int32
-		return ret
-	}
-	return *o.HourlyRemaining
-}
-
-// GetHourlyRemainingOk returns a tuple with the HourlyRemaining field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetHourlyRemainingOk() (*int32, bool) {
-	if o == nil || IsNil(o.HourlyRemaining) {
-		return nil, false
-	}
-	return o.HourlyRemaining, true
-}
-
-// HasHourlyRemaining returns a boolean if a field has been set.
-func (o *DaemonStatus) HasHourlyRemaining() bool {
-	if o != nil && !IsNil(o.HourlyRemaining) {
-		return true
-	}
-
-	return false
-}
-
-// SetHourlyRemaining gets a reference to the given int32 and assigns it to the HourlyRemaining field.
-func (o *DaemonStatus) SetHourlyRemaining(v int32) {
-	o.HourlyRemaining = &v
-}
-
-// GetDailyUsed returns the DailyUsed field value if set, zero value otherwise.
-func (o *DaemonStatus) GetDailyUsed() int32 {
-	if o == nil || IsNil(o.DailyUsed) {
-		var ret int32
-		return ret
-	}
-	return *o.DailyUsed
-}
-
-// GetDailyUsedOk returns a tuple with the DailyUsed field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetDailyUsedOk() (*int32, bool) {
-	if o == nil || IsNil(o.DailyUsed) {
-		return nil, false
-	}
-	return o.DailyUsed, true
-}
-
-// HasDailyUsed returns a boolean if a field has been set.
-func (o *DaemonStatus) HasDailyUsed() bool {
-	if o != nil && !IsNil(o.DailyUsed) {
-		return true
-	}
-
-	return false
-}
-
-// SetDailyUsed gets a reference to the given int32 and assigns it to the DailyUsed field.
-func (o *DaemonStatus) SetDailyUsed(v int32) {
-	o.DailyUsed = &v
-}
-
-// GetDailyRemaining returns the DailyRemaining field value if set, zero value otherwise.
-func (o *DaemonStatus) GetDailyRemaining() int32 {
-	if o == nil || IsNil(o.DailyRemaining) {
-		var ret int32
-		return ret
-	}
-	return *o.DailyRemaining
-}
-
-// GetDailyRemainingOk returns a tuple with the DailyRemaining field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetDailyRemainingOk() (*int32, bool) {
-	if o == nil || IsNil(o.DailyRemaining) {
-		return nil, false
-	}
-	return o.DailyRemaining, true
-}
-
-// HasDailyRemaining returns a boolean if a field has been set.
-func (o *DaemonStatus) HasDailyRemaining() bool {
-	if o != nil && !IsNil(o.DailyRemaining) {
-		return true
-	}
-
-	return false
-}
-
-// SetDailyRemaining gets a reference to the given int32 and assigns it to the DailyRemaining field.
-func (o *DaemonStatus) SetDailyRemaining(v int32) {
-	o.DailyRemaining = &v
-}
-
-// GetRpmCurrent returns the RpmCurrent field value if set, zero value otherwise.
-func (o *DaemonStatus) GetRpmCurrent() int32 {
-	if o == nil || IsNil(o.RpmCurrent) {
-		var ret int32
-		return ret
-	}
-	return *o.RpmCurrent
-}
-
-// GetRpmCurrentOk returns a tuple with the RpmCurrent field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetRpmCurrentOk() (*int32, bool) {
-	if o == nil || IsNil(o.RpmCurrent) {
-		return nil, false
-	}
-	return o.RpmCurrent, true
-}
-
-// HasRpmCurrent returns a boolean if a field has been set.
-func (o *DaemonStatus) HasRpmCurrent() bool {
-	if o != nil && !IsNil(o.RpmCurrent) {
-		return true
-	}
-
-	return false
-}
-
-// SetRpmCurrent gets a reference to the given int32 and assigns it to the RpmCurrent field.
-func (o *DaemonStatus) SetRpmCurrent(v int32) {
-	o.RpmCurrent = &v
-}
-
-// GetRpmLimit returns the RpmLimit field value if set, zero value otherwise.
-func (o *DaemonStatus) GetRpmLimit() int32 {
-	if o == nil || IsNil(o.RpmLimit) {
-		var ret int32
-		return ret
-	}
-	return *o.RpmLimit
-}
-
-// GetRpmLimitOk returns a tuple with the RpmLimit field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetRpmLimitOk() (*int32, bool) {
-	if o == nil || IsNil(o.RpmLimit) {
-		return nil, false
-	}
-	return o.RpmLimit, true
-}
-
-// HasRpmLimit returns a boolean if a field has been set.
-func (o *DaemonStatus) HasRpmLimit() bool {
-	if o != nil && !IsNil(o.RpmLimit) {
-		return true
-	}
-
-	return false
-}
-
-// SetRpmLimit gets a reference to the given int32 and assigns it to the RpmLimit field.
-func (o *DaemonStatus) SetRpmLimit(v int32) {
-	o.RpmLimit = &v
-}
-
-// GetDailyCostUsed returns the DailyCostUsed field value if set, zero value otherwise.
-func (o *DaemonStatus) GetDailyCostUsed() float32 {
-	if o == nil || IsNil(o.DailyCostUsed) {
-		var ret float32
-		return ret
-	}
-	return *o.DailyCostUsed
-}
-
-// GetDailyCostUsedOk returns a tuple with the DailyCostUsed field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetDailyCostUsedOk() (*float32, bool) {
-	if o == nil || IsNil(o.DailyCostUsed) {
-		return nil, false
-	}
-	return o.DailyCostUsed, true
-}
-
-// HasDailyCostUsed returns a boolean if a field has been set.
-func (o *DaemonStatus) HasDailyCostUsed() bool {
-	if o != nil && !IsNil(o.DailyCostUsed) {
-		return true
-	}
-
-	return false
-}
-
-// SetDailyCostUsed gets a reference to the given float32 and assigns it to the DailyCostUsed field.
-func (o *DaemonStatus) SetDailyCostUsed(v float32) {
-	o.DailyCostUsed = &v
-}
-
-// GetDailyCostLimit returns the DailyCostLimit field value if set, zero value otherwise.
-func (o *DaemonStatus) GetDailyCostLimit() float32 {
-	if o == nil || IsNil(o.DailyCostLimit) {
-		var ret float32
-		return ret
-	}
-	return *o.DailyCostLimit
-}
-
-// GetDailyCostLimitOk returns a tuple with the DailyCostLimit field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetDailyCostLimitOk() (*float32, bool) {
-	if o == nil || IsNil(o.DailyCostLimit) {
-		return nil, false
-	}
-	return o.DailyCostLimit, true
-}
-
-// HasDailyCostLimit returns a boolean if a field has been set.
-func (o *DaemonStatus) HasDailyCostLimit() bool {
-	if o != nil && !IsNil(o.DailyCostLimit) {
-		return true
-	}
-
-	return false
-}
-
-// SetDailyCostLimit gets a reference to the given float32 and assigns it to the DailyCostLimit field.
-func (o *DaemonStatus) SetDailyCostLimit(v float32) {
-	o.DailyCostLimit = &v
-}
-
-// GetHourlyCostUsed returns the HourlyCostUsed field value if set, zero value otherwise.
-func (o *DaemonStatus) GetHourlyCostUsed() float32 {
-	if o == nil || IsNil(o.HourlyCostUsed) {
-		var ret float32
-		return ret
-	}
-	return *o.HourlyCostUsed
-}
-
-// GetHourlyCostUsedOk returns a tuple with the HourlyCostUsed field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetHourlyCostUsedOk() (*float32, bool) {
-	if o == nil || IsNil(o.HourlyCostUsed) {
-		return nil, false
-	}
-	return o.HourlyCostUsed, true
-}
-
-// HasHourlyCostUsed returns a boolean if a field has been set.
-func (o *DaemonStatus) HasHourlyCostUsed() bool {
-	if o != nil && !IsNil(o.HourlyCostUsed) {
-		return true
-	}
-
-	return false
-}
-
-// SetHourlyCostUsed gets a reference to the given float32 and assigns it to the HourlyCostUsed field.
-func (o *DaemonStatus) SetHourlyCostUsed(v float32) {
-	o.HourlyCostUsed = &v
-}
-
-// GetHourlyCostLimit returns the HourlyCostLimit field value if set, zero value otherwise.
-func (o *DaemonStatus) GetHourlyCostLimit() float32 {
-	if o == nil || IsNil(o.HourlyCostLimit) {
-		var ret float32
-		return ret
-	}
-	return *o.HourlyCostLimit
-}
-
-// GetHourlyCostLimitOk returns a tuple with the HourlyCostLimit field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetHourlyCostLimitOk() (*float32, bool) {
-	if o == nil || IsNil(o.HourlyCostLimit) {
-		return nil, false
-	}
-	return o.HourlyCostLimit, true
-}
-
-// HasHourlyCostLimit returns a boolean if a field has been set.
-func (o *DaemonStatus) HasHourlyCostLimit() bool {
-	if o != nil && !IsNil(o.HourlyCostLimit) {
-		return true
-	}
-
-	return false
-}
-
-// SetHourlyCostLimit gets a reference to the given float32 and assigns it to the HourlyCostLimit field.
-func (o *DaemonStatus) SetHourlyCostLimit(v float32) {
-	o.HourlyCostLimit = &v
-}
-
-// GetPerTaskCost returns the PerTaskCost field value if set, zero value otherwise.
-func (o *DaemonStatus) GetPerTaskCost() float32 {
-	if o == nil || IsNil(o.PerTaskCost) {
-		var ret float32
-		return ret
-	}
-	return *o.PerTaskCost
-}
-
-// GetPerTaskCostOk returns a tuple with the PerTaskCost field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetPerTaskCostOk() (*float32, bool) {
-	if o == nil || IsNil(o.PerTaskCost) {
-		return nil, false
-	}
-	return o.PerTaskCost, true
-}
-
-// HasPerTaskCost returns a boolean if a field has been set.
-func (o *DaemonStatus) HasPerTaskCost() bool {
-	if o != nil && !IsNil(o.PerTaskCost) {
-		return true
-	}
-
-	return false
-}
-
-// SetPerTaskCost gets a reference to the given float32 and assigns it to the PerTaskCost field.
-func (o *DaemonStatus) SetPerTaskCost(v float32) {
-	o.PerTaskCost = &v
-}
-
-// GetPerTaskBudget returns the PerTaskBudget field value if set, zero value otherwise.
-func (o *DaemonStatus) GetPerTaskBudget() int32 {
-	if o == nil || IsNil(o.PerTaskBudget) {
-		var ret int32
-		return ret
-	}
-	return *o.PerTaskBudget
-}
-
-// GetPerTaskBudgetOk returns a tuple with the PerTaskBudget field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetPerTaskBudgetOk() (*int32, bool) {
-	if o == nil || IsNil(o.PerTaskBudget) {
-		return nil, false
-	}
-	return o.PerTaskBudget, true
-}
-
-// HasPerTaskBudget returns a boolean if a field has been set.
-func (o *DaemonStatus) HasPerTaskBudget() bool {
-	if o != nil && !IsNil(o.PerTaskBudget) {
-		return true
-	}
-
-	return false
-}
-
-// SetPerTaskBudget gets a reference to the given int32 and assigns it to the PerTaskBudget field.
-func (o *DaemonStatus) SetPerTaskBudget(v int32) {
-	o.PerTaskBudget = &v
-}
-
-// GetPerSessionCost returns the PerSessionCost field value if set, zero value otherwise.
-func (o *DaemonStatus) GetPerSessionCost() float32 {
-	if o == nil || IsNil(o.PerSessionCost) {
-		var ret float32
-		return ret
-	}
-	return *o.PerSessionCost
-}
-
-// GetPerSessionCostOk returns a tuple with the PerSessionCost field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetPerSessionCostOk() (*float32, bool) {
-	if o == nil || IsNil(o.PerSessionCost) {
-		return nil, false
-	}
-	return o.PerSessionCost, true
-}
-
-// HasPerSessionCost returns a boolean if a field has been set.
-func (o *DaemonStatus) HasPerSessionCost() bool {
-	if o != nil && !IsNil(o.PerSessionCost) {
-		return true
-	}
-
-	return false
-}
-
-// SetPerSessionCost gets a reference to the given float32 and assigns it to the PerSessionCost field.
-func (o *DaemonStatus) SetPerSessionCost(v float32) {
-	o.PerSessionCost = &v
-}
-
-// GetPerSessionBudget returns the PerSessionBudget field value if set, zero value otherwise.
-func (o *DaemonStatus) GetPerSessionBudget() int32 {
-	if o == nil || IsNil(o.PerSessionBudget) {
-		var ret int32
-		return ret
-	}
-	return *o.PerSessionBudget
-}
-
-// GetPerSessionBudgetOk returns a tuple with the PerSessionBudget field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DaemonStatus) GetPerSessionBudgetOk() (*int32, bool) {
-	if o == nil || IsNil(o.PerSessionBudget) {
-		return nil, false
-	}
-	return o.PerSessionBudget, true
-}
-
-// HasPerSessionBudget returns a boolean if a field has been set.
-func (o *DaemonStatus) HasPerSessionBudget() bool {
-	if o != nil && !IsNil(o.PerSessionBudget) {
-		return true
-	}
-
-	return false
-}
-
-// SetPerSessionBudget gets a reference to the given int32 and assigns it to the PerSessionBudget field.
-func (o *DaemonStatus) SetPerSessionBudget(v int32) {
-	o.PerSessionBudget = &v
 }
 
 // GetRegisteredMethods returns the RegisteredMethods field value
@@ -785,6 +377,48 @@ func (o *DaemonStatus) SetBusSubscribers(v int32) {
 	o.BusSubscribers = v
 }
 
+// GetRuntimes returns the Runtimes field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *DaemonStatus) GetRuntimes() string {
+	if o == nil || IsNil(o.Runtimes.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.Runtimes.Get()
+}
+
+// GetRuntimesOk returns a tuple with the Runtimes field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *DaemonStatus) GetRuntimesOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Runtimes.Get(), o.Runtimes.IsSet()
+}
+
+// HasRuntimes returns a boolean if a field has been set.
+func (o *DaemonStatus) HasRuntimes() bool {
+	if o != nil && o.Runtimes.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetRuntimes gets a reference to the given NullableString and assigns it to the Runtimes field.
+func (o *DaemonStatus) SetRuntimes(v string) {
+	o.Runtimes.Set(&v)
+}
+// SetRuntimesNil sets the value for Runtimes to be an explicit nil
+func (o *DaemonStatus) SetRuntimesNil() {
+	o.Runtimes.Set(nil)
+}
+
+// UnsetRuntimes ensures that no value is present for Runtimes, not even an explicit nil
+func (o *DaemonStatus) UnsetRuntimes() {
+	o.Runtimes.Unset()
+}
+
 func (o DaemonStatus) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -807,52 +441,15 @@ func (o DaemonStatus) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["tokens_used"] = o.TokensUsed
 	toSerialize["tokens_remaining"] = o.TokensRemaining
+	toSerialize["hourly_token_limit"] = o.HourlyTokenLimit
+	toSerialize["daily_token_limit"] = o.DailyTokenLimit
 	toSerialize["budget_used"] = o.BudgetUsed
 	toSerialize["budget_remaining"] = o.BudgetRemaining
-	if !IsNil(o.HourlyUsed) {
-		toSerialize["hourly_used"] = o.HourlyUsed
-	}
-	if !IsNil(o.HourlyRemaining) {
-		toSerialize["hourly_remaining"] = o.HourlyRemaining
-	}
-	if !IsNil(o.DailyUsed) {
-		toSerialize["daily_used"] = o.DailyUsed
-	}
-	if !IsNil(o.DailyRemaining) {
-		toSerialize["daily_remaining"] = o.DailyRemaining
-	}
-	if !IsNil(o.RpmCurrent) {
-		toSerialize["rpm_current"] = o.RpmCurrent
-	}
-	if !IsNil(o.RpmLimit) {
-		toSerialize["rpm_limit"] = o.RpmLimit
-	}
-	if !IsNil(o.DailyCostUsed) {
-		toSerialize["daily_cost_used"] = o.DailyCostUsed
-	}
-	if !IsNil(o.DailyCostLimit) {
-		toSerialize["daily_cost_limit"] = o.DailyCostLimit
-	}
-	if !IsNil(o.HourlyCostUsed) {
-		toSerialize["hourly_cost_used"] = o.HourlyCostUsed
-	}
-	if !IsNil(o.HourlyCostLimit) {
-		toSerialize["hourly_cost_limit"] = o.HourlyCostLimit
-	}
-	if !IsNil(o.PerTaskCost) {
-		toSerialize["per_task_cost"] = o.PerTaskCost
-	}
-	if !IsNil(o.PerTaskBudget) {
-		toSerialize["per_task_budget"] = o.PerTaskBudget
-	}
-	if !IsNil(o.PerSessionCost) {
-		toSerialize["per_session_cost"] = o.PerSessionCost
-	}
-	if !IsNil(o.PerSessionBudget) {
-		toSerialize["per_session_budget"] = o.PerSessionBudget
-	}
 	toSerialize["registered_methods"] = o.RegisteredMethods
 	toSerialize["bus_subscribers"] = o.BusSubscribers
+	if o.Runtimes.IsSet() {
+		toSerialize["runtimes"] = o.Runtimes.Get()
+	}
 	return toSerialize, nil
 }
 
@@ -864,6 +461,8 @@ func (o *DaemonStatus) UnmarshalJSON(data []byte) (err error) {
 		"status",
 		"tokens_used",
 		"tokens_remaining",
+		"hourly_token_limit",
+		"daily_token_limit",
 		"budget_used",
 		"budget_remaining",
 		"registered_methods",

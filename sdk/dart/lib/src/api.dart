@@ -10,8 +10,8 @@ import 'package:meept_client/src/auth/basic_auth.dart';
 import 'package:meept_client/src/auth/bearer_auth.dart';
 import 'package:meept_client/src/auth/oauth.dart';
 import 'package:meept_client/src/api/health_api.dart';
+import 'package:meept_client/src/api/kanban_api.dart';
 import 'package:meept_client/src/api/v1_api.dart';
-import 'package:meept_client/src/api/web_socket_api.dart';
 
 class MeeptClient {
   static const String basePath = r'http://localhost:8081';
@@ -113,15 +113,15 @@ class MeeptClient {
     return HealthApi(dio, serializers);
   }
 
+  /// Get KanbanApi instance, base route and serializer can be overridden by a given but be careful,
+  /// by doing that all interceptors will not be executed
+  KanbanApi getKanbanApi() {
+    return KanbanApi(dio, serializers);
+  }
+
   /// Get V1Api instance, base route and serializer can be overridden by a given but be careful,
   /// by doing that all interceptors will not be executed
   V1Api getV1Api() {
     return V1Api(dio, serializers);
-  }
-
-  /// Get WebSocketApi instance, base route and serializer can be overridden by a given but be careful,
-  /// by doing that all interceptors will not be executed
-  WebSocketApi getWebSocketApi() {
-    return WebSocketApi(dio, serializers);
   }
 }

@@ -13,10 +13,24 @@ part 'task_service.g.dart';
 ///
 /// Properties:
 /// * [registry] 
+/// * [planLister] - planLister is the optional IC2 goal_id -> plan join seam (same shape
+/// * [sessionStore] - sessionStore backs include_lineage ancestor expansion (session-
+/// * [logger] 
 @BuiltValue()
 abstract class TaskService implements Built<TaskService, TaskServiceBuilder> {
   @BuiltValueField(wireName: r'registry')
   JsonObject? get registry;
+
+  /// planLister is the optional IC2 goal_id -> plan join seam (same shape
+  @BuiltValueField(wireName: r'planLister')
+  JsonObject? get planLister;
+
+  /// sessionStore backs include_lineage ancestor expansion (session-
+  @BuiltValueField(wireName: r'sessionStore')
+  JsonObject? get sessionStore;
+
+  @BuiltValueField(wireName: r'logger')
+  JsonObject? get logger;
 
   TaskService._();
 
@@ -45,6 +59,27 @@ class _$TaskServiceSerializer implements PrimitiveSerializer<TaskService> {
       yield r'registry';
       yield serializers.serialize(
         object.registry,
+        specifiedType: const FullType.nullable(JsonObject),
+      );
+    }
+    if (object.planLister != null) {
+      yield r'planLister';
+      yield serializers.serialize(
+        object.planLister,
+        specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.sessionStore != null) {
+      yield r'sessionStore';
+      yield serializers.serialize(
+        object.sessionStore,
+        specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.logger != null) {
+      yield r'logger';
+      yield serializers.serialize(
+        object.logger,
         specifiedType: const FullType.nullable(JsonObject),
       );
     }
@@ -78,6 +113,28 @@ class _$TaskServiceSerializer implements PrimitiveSerializer<TaskService> {
           ) as JsonObject?;
           if (valueDes == null) continue;
           result.registry = valueDes;
+          break;
+        case r'planLister':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(JsonObject),
+          ) as JsonObject;
+          result.planLister = valueDes;
+          break;
+        case r'sessionStore':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(JsonObject),
+          ) as JsonObject;
+          result.sessionStore = valueDes;
+          break;
+        case r'logger':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.logger = valueDes;
           break;
         default:
           unhandled.add(key);

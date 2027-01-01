@@ -17,11 +17,7 @@ class _$ListOptions extends ListOptions {
   factory _$ListOptions([void Function(ListOptionsBuilder)? updates]) =>
       (ListOptionsBuilder()..update(updates))._build();
 
-  _$ListOptions._(
-      {this.limit,
-      this.offset,
-      this.filter})
-      : super._();
+  _$ListOptions._({this.limit, this.offset, this.filter}) : super._();
   @override
   ListOptions rebuild(void Function(ListOptionsBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -63,18 +59,15 @@ class ListOptionsBuilder implements Builder<ListOptions, ListOptionsBuilder> {
 
   int? _limit;
   int? get limit => _$this._limit;
-  set limit(int? limit) =>
-      _$this._limit = limit;
+  set limit(int? limit) => _$this._limit = limit;
 
   int? _offset;
   int? get offset => _$this._offset;
-  set offset(int? offset) =>
-      _$this._offset = offset;
+  set offset(int? offset) => _$this._offset = offset;
 
   String? _filter;
   String? get filter => _$this._filter;
-  set filter(String? filter) =>
-      _$this._filter = filter;
+  set filter(String? filter) => _$this._filter = filter;
 
   ListOptionsBuilder() {
     ListOptions._defaults(this);

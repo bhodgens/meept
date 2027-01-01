@@ -24,6 +24,8 @@ type GetMessagesRequest struct {
 	Id string `json:"id"`
 	Offset *int32 `json:"offset,omitempty"`
 	Limit *int32 `json:"limit,omitempty"`
+	// IncludeArchives is accepted for surface parity with the archive-aware
+	IncludeArchives NullableBool `json:"include_archives,omitempty"`
 }
 
 type _GetMessagesRequest GetMessagesRequest
@@ -134,6 +136,48 @@ func (o *GetMessagesRequest) SetLimit(v int32) {
 	o.Limit = &v
 }
 
+// GetIncludeArchives returns the IncludeArchives field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *GetMessagesRequest) GetIncludeArchives() bool {
+	if o == nil || IsNil(o.IncludeArchives.Get()) {
+		var ret bool
+		return ret
+	}
+	return *o.IncludeArchives.Get()
+}
+
+// GetIncludeArchivesOk returns a tuple with the IncludeArchives field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *GetMessagesRequest) GetIncludeArchivesOk() (*bool, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.IncludeArchives.Get(), o.IncludeArchives.IsSet()
+}
+
+// HasIncludeArchives returns a boolean if a field has been set.
+func (o *GetMessagesRequest) HasIncludeArchives() bool {
+	if o != nil && o.IncludeArchives.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetIncludeArchives gets a reference to the given NullableBool and assigns it to the IncludeArchives field.
+func (o *GetMessagesRequest) SetIncludeArchives(v bool) {
+	o.IncludeArchives.Set(&v)
+}
+// SetIncludeArchivesNil sets the value for IncludeArchives to be an explicit nil
+func (o *GetMessagesRequest) SetIncludeArchivesNil() {
+	o.IncludeArchives.Set(nil)
+}
+
+// UnsetIncludeArchives ensures that no value is present for IncludeArchives, not even an explicit nil
+func (o *GetMessagesRequest) UnsetIncludeArchives() {
+	o.IncludeArchives.Unset()
+}
+
 func (o GetMessagesRequest) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -150,6 +194,9 @@ func (o GetMessagesRequest) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Limit) {
 		toSerialize["limit"] = o.Limit
+	}
+	if o.IncludeArchives.IsSet() {
+		toSerialize["include_archives"] = o.IncludeArchives.Get()
 	}
 	return toSerialize, nil
 }

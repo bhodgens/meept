@@ -18,10 +18,7 @@ class _$MemoryQueryRequest extends MemoryQueryRequest {
           [void Function(MemoryQueryRequestBuilder)? updates]) =>
       (MemoryQueryRequestBuilder()..update(updates))._build();
 
-  _$MemoryQueryRequest._(
-      {required this.query,
-      this.limit,
-      this.category})
+  _$MemoryQueryRequest._({required this.query, this.limit, this.category})
       : super._();
   @override
   MemoryQueryRequest rebuild(
@@ -71,13 +68,11 @@ class MemoryQueryRequestBuilder
 
   int? _limit;
   int? get limit => _$this._limit;
-  set limit(int? limit) =>
-      _$this._limit = limit;
+  set limit(int? limit) => _$this._limit = limit;
 
   String? _category;
   String? get category => _$this._category;
-  set category(String? category) =>
-      _$this._category = category;
+  set category(String? category) => _$this._category = category;
 
   MemoryQueryRequestBuilder() {
     MemoryQueryRequest._defaults(this);

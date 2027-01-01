@@ -15,8 +15,7 @@ class _$ListRequest extends ListRequest {
   factory _$ListRequest([void Function(ListRequestBuilder)? updates]) =>
       (ListRequestBuilder()..update(updates))._build();
 
-  _$ListRequest._({this.state, this.limit})
-      : super._();
+  _$ListRequest._({this.state, this.limit}) : super._();
   @override
   ListRequest rebuild(void Function(ListRequestBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -27,9 +26,7 @@ class _$ListRequest extends ListRequest {
   @override
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
-    return other is ListRequest &&
-        state == other.state &&
-        limit == other.limit;
+    return other is ListRequest && state == other.state && limit == other.limit;
   }
 
   @override
@@ -55,13 +52,11 @@ class ListRequestBuilder implements Builder<ListRequest, ListRequestBuilder> {
 
   String? _state;
   String? get state => _$this._state;
-  set state(String? state) =>
-      _$this._state = state;
+  set state(String? state) => _$this._state = state;
 
   int? _limit;
   int? get limit => _$this._limit;
-  set limit(int? limit) =>
-      _$this._limit = limit;
+  set limit(int? limit) => _$this._limit = limit;
 
   ListRequestBuilder() {
     ListRequest._defaults(this);

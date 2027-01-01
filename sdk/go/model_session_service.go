@@ -20,6 +20,8 @@ var _ MappedNullable = &SessionService{}
 // SessionService struct for SessionService
 type SessionService struct {
 	Store map[string]interface{} `json:"store,omitempty"`
+	Pm map[string]interface{} `json:"pm,omitempty"`
+	Logger map[string]interface{} `json:"logger,omitempty"`
 }
 
 // NewSessionService instantiates a new SessionService object
@@ -71,6 +73,71 @@ func (o *SessionService) SetStore(v map[string]interface{}) {
 	o.Store = v
 }
 
+// GetPm returns the Pm field value if set, zero value otherwise.
+func (o *SessionService) GetPm() map[string]interface{} {
+	if o == nil || IsNil(o.Pm) {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Pm
+}
+
+// GetPmOk returns a tuple with the Pm field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *SessionService) GetPmOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Pm) {
+		return map[string]interface{}{}, false
+	}
+	return o.Pm, true
+}
+
+// HasPm returns a boolean if a field has been set.
+func (o *SessionService) HasPm() bool {
+	if o != nil && !IsNil(o.Pm) {
+		return true
+	}
+
+	return false
+}
+
+// SetPm gets a reference to the given map[string]interface{} and assigns it to the Pm field.
+func (o *SessionService) SetPm(v map[string]interface{}) {
+	o.Pm = v
+}
+
+// GetLogger returns the Logger field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *SessionService) GetLogger() map[string]interface{} {
+	if o == nil {
+		var ret map[string]interface{}
+		return ret
+	}
+	return o.Logger
+}
+
+// GetLoggerOk returns a tuple with the Logger field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *SessionService) GetLoggerOk() (map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Logger) {
+		return map[string]interface{}{}, false
+	}
+	return o.Logger, true
+}
+
+// HasLogger returns a boolean if a field has been set.
+func (o *SessionService) HasLogger() bool {
+	if o != nil && !IsNil(o.Logger) {
+		return true
+	}
+
+	return false
+}
+
+// SetLogger gets a reference to the given map[string]interface{} and assigns it to the Logger field.
+func (o *SessionService) SetLogger(v map[string]interface{}) {
+	o.Logger = v
+}
+
 func (o SessionService) MarshalJSON() ([]byte, error) {
 	toSerialize,err := o.ToMap()
 	if err != nil {
@@ -83,6 +150,12 @@ func (o SessionService) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Store) {
 		toSerialize["store"] = o.Store
+	}
+	if !IsNil(o.Pm) {
+		toSerialize["pm"] = o.Pm
+	}
+	if o.Logger != nil {
+		toSerialize["logger"] = o.Logger
 	}
 	return toSerialize, nil
 }

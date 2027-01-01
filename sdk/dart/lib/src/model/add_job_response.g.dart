@@ -116,18 +116,15 @@ class AddJobResponseBuilder
 
   String? _lastRun;
   String? get lastRun => _$this._lastRun;
-  set lastRun(String? lastRun) =>
-      _$this._lastRun = lastRun;
+  set lastRun(String? lastRun) => _$this._lastRun = lastRun;
 
   String? _nextRun;
   String? get nextRun => _$this._nextRun;
-  set nextRun(String? nextRun) =>
-      _$this._nextRun = nextRun;
+  set nextRun(String? nextRun) => _$this._nextRun = nextRun;
 
   String? _lastError;
   String? get lastError => _$this._lastError;
-  set lastError(String? lastError) =>
-      _$this._lastError = lastError;
+  set lastError(String? lastError) => _$this._lastError = lastError;
 
   int? _runCount;
   int? get runCount => _$this._runCount;

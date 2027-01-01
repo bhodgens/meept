@@ -26,8 +26,7 @@ class _$ClearCacheRequest extends ClearCacheRequest {
   @override
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
-    return other is ClearCacheRequest &&
-        prefix == other.prefix;
+    return other is ClearCacheRequest && prefix == other.prefix;
   }
 
   @override
@@ -52,8 +51,7 @@ class ClearCacheRequestBuilder
 
   String? _prefix;
   String? get prefix => _$this._prefix;
-  set prefix(String? prefix) =>
-      _$this._prefix = prefix;
+  set prefix(String? prefix) => _$this._prefix = prefix;
 
   ClearCacheRequestBuilder() {
     ClearCacheRequest._defaults(this);

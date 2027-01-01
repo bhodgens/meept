@@ -16,8 +16,7 @@ class _$TemplatesClearRequest extends TemplatesClearRequest {
           [void Function(TemplatesClearRequestBuilder)? updates]) =>
       (TemplatesClearRequestBuilder()..update(updates))._build();
 
-  _$TemplatesClearRequest._(
-      {required this.conversationId, this.name})
+  _$TemplatesClearRequest._({required this.conversationId, this.name})
       : super._();
   @override
   TemplatesClearRequest rebuild(
@@ -65,8 +64,7 @@ class TemplatesClearRequestBuilder
 
   String? _name;
   String? get name => _$this._name;
-  set name(String? name) =>
-      _$this._name = name;
+  set name(String? name) => _$this._name = name;
 
   TemplatesClearRequestBuilder() {
     TemplatesClearRequest._defaults(this);
