@@ -161,8 +161,8 @@ full main).
 |-------|--------|------------|-------------|
 | 00T-census-tool-tests | TESTS_VALIDATED | 1 | commit 452be420a; RED verified in-session (3 unittest failures, missing script) |
 | 01-shape-test-census | REVIEWED | 1 | commit 1f594cc4a; python3 scripts/test_shape_test_census.py -v green; real snapshot docs/ci/shape-test-census.json (4.0MB): 16825 tests / 2835 files, classes roundtrip 192 defaults 551 enum-names 20 behavioral 1341 other 14721, retirable 22 (20 roundtrip + 1 defaults mapany-ratchet + 1 enum-names exhaustive-linter); strictjson proof 0 until seam conversions + TestTypedPin tests land |
-| 02-retire-covered-shape-tests | PENDING | 0 | |
-| 03-affected-e2e-ci-policy | PENDING | 0 | |
+| 02-retire-covered-shape-tests | REVIEWED | 1 | commit 91a2d6cf0; retired 1 row (TestHandleWSProgress_ValidEvent_SerializesCorrectly, roundtrip/mapany-ratchet, tautological); 20 remaining retirable kept (proof=weak / gate tests; recorded); census re-run 16841 tests/2845 files, retirable 21; orchestrator delta: TestTypedPin_* non-retirable guard, strictjson proof stays 0 (issue #608) |
+| 03-affected-e2e-ci-policy | REVIEWED | 1 | commit 5fce8e47d; scripts/e2e-pr-scope.sh (+ --paths seam for E2E_PACKAGES_FILE) + selftest 7/7; ci.yml e2e-fast PR step selects changed paths via merge-base, rc2 falls back to full 6-shard tier; no literal make e2e-fast (contract selftest S10) |
 
 Status values: PENDING | TESTS_IN_PROGRESS | TESTS_VALIDATED | IN_PROGRESS |
 IMPLEMENTED | REVIEWED | COMPLETE | BLOCKED
