@@ -91,12 +91,14 @@ Concrete deltas the iOS shell must handle:
      (entry = rail height: 140pt portrait, 102pt landscape) — no whitespace beside
      the rail; landscape compacts the rail (gap 4→0pt, buttons 44→34pt, visuals
      30→26pt, send/mic 44→38pt; composer box 171→135pt, chat stream 161→197pt).
-   - hideable composer: tray bar (composer collapses to 39pt; tap to restore) or
-     peek pill (floating 38pt button; stream gets the full 332pt).
-   - hideable session column (not the rail): `<<` collapses to a 26pt strip that is
-     a layout column pushing the conversation right (never an overlay) and drops the
-     "sessions" label in landscape; or a slide-in tray overlays from the left after
-     the rail with a scrim, and a session pick closes it.
+   - hideable composer: all three kept — compact docked (default, collapse chevron
+     to the tray bar), bottom tray (39pt bar; tap to restore), peek pill (floating
+     38pt button; stream gets the full 332pt).
+   - hideable session column (not the rail): picked = slide-in tray overlaying from
+     the left after the rail with a scrim; opened by the 22pt edge handle or a swipe
+     right from the left edge (≥34pt drag), closed by swipe left, scrim tap, session
+     pick, or `<<`. The 26pt strip (`<<`) remains a layout column pushing content
+     right (never an overlay) with no "sessions" label in landscape.
 6. Keyboard avoidance: the composer must rise above the software keyboard.
 7. Hover-only affordances (rail labels in compact mode, tooltips) need tap equivalents.
 8. Safe areas: status bar and home indicator in portrait; left/right notch insets plus
@@ -107,7 +109,22 @@ Concrete deltas the iOS shell must handle:
    keyboard shortcut hints and command palette chords, multi-user panel (loopback-only
    route, `README.md:67-75`), TUI letter keys on the rail.
 
-## 5. Decisions needed before build
+## 5. Decisions (recorded 2026-12-31)
+
+Recorded answers: network path = LAN direct for dev, hosted meept.dev relay for
+shipped builds; cert trust = pairing code/QR fingerprint + phone confirm; composer =
+all three kept (compact docked default, bottom tray, peek pill); sidebar = slide-in
+tray with edge-swipe gesture now (strip kept as `<<` fallback); bundle id =
+`com.meept.ui` + Apple Developer team; distribution = TestFlight internal first;
+v1 scope = full desktop feature parity. Push/background: explanation sent to owner,
+answer pending.
+
+Full parity notes: desktop-only or loopback-only surfaces need explicit work, not
+omission — `users` panel and raw `/api/v1/config/main` are loopback-only today (must
+work off-host), the directory browser becomes a document picker, keyboard shortcuts
+map to hardware-keyboard keys and long-press menus, window geometry does not apply.
+
+Original decision list (kept for reference):
 
 1. Navigation stance: (a) bottom tab bar, (b) compact rail port, (c) chat-first with a
    sections grid. Mockup: `sketches/ios-app/`. Default: (a) for iOS convention, (c) if

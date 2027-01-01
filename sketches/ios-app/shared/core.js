@@ -368,7 +368,7 @@ const M = (() => {
     const body = $(".body");
     if (body && !$("#sidebar-strip")) {
       body.insertAdjacentHTML("beforeend",
-        `<button id="sidebar-tray-handle" data-sidebar-tray-open aria-label="show sessions" title="show sessions">›</button>` +
+        `<button id="sidebar-tray-handle" data-sidebar-tray-open aria-label="show sessions — swipe from left edge" title="show sessions (swipe from left edge)">›</button>` +
         `<div id="sidebar-scrim" data-sidebar-tray-close></div>` +
         `<button id="sidebar-strip" data-sidebar-open aria-label="show sessions" title="show sessions">` +
         `<span class="strip-chev" aria-hidden="true">››</span><span>sessions</span></button>`);
@@ -707,6 +707,23 @@ turn.terminal   1</pre></details>`;
       renderCollections();
     }
   });
+  /* slide-in tray edge-swipe gesture (pointer drag; touch and mouse) */
+  let __swipe = null;
+  document.addEventListener("pointerdown", (ev) => {
+    if (state.sidebarMode !== "tray") return;
+    const body = $(".body"); if (!body) return;
+    const r = body.getBoundingClientRect();
+    if (!state.trayOpen && ev.clientX - r.left <= 28) __swipe = { x: ev.clientX, dir: 1 };
+    else if (state.trayOpen) __swipe = { x: ev.clientX, dir: -1 };
+  });
+  document.addEventListener("pointermove", (ev) => {
+    if (!__swipe) return;
+    const dx = ev.clientX - __swipe.x;
+    if (__swipe.dir === 1 && dx > 34) { setTrayOpen(true); __swipe = null; }
+    else if (__swipe.dir === -1 && dx < -40) { setTrayOpen(false); __swipe = null; }
+  });
+  document.addEventListener("pointerup", () => { __swipe = null; });
+  document.addEventListener("pointercancel", () => { __swipe = null; });
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
       if (state.filterOpen) { state.filterOpen = false; renderSessionChrome(); }

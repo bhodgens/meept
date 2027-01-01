@@ -191,6 +191,22 @@ window.variantChecks = (chk) => {
   chk("picking a session closes the tray and opens the conversation",
     document.querySelector("#phone").dataset.tray === "closed" &&
     document.querySelector("#chat-view").classList.contains("open"));
+  // edge-swipe gesture on the slide-in tray
+  document.querySelector('[data-h-sidebar="tray"]').click();
+  const bodyRect = document.querySelector(".body").getBoundingClientRect();
+  const pe = (type, x) => document.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: bodyRect.top + 40, bubbles: true }));
+  pe("pointerdown", bodyRect.left + 6);
+  pe("pointermove", bodyRect.left + 12);
+  pe("pointermove", bodyRect.left + 70);
+  pe("pointerup", bodyRect.left + 70);
+  chk("swipe from the left edge opens the slide-in tray",
+    document.querySelector("#phone").dataset.tray === "open");
+  pe("pointerdown", bodyRect.left + 220);
+  pe("pointermove", bodyRect.left + 140);
+  pe("pointermove", bodyRect.left + 80);
+  pe("pointerup", bodyRect.left + 80);
+  chk("swipe left on the tray closes it",
+    document.querySelector("#phone").dataset.tray === "closed");
   document.querySelector('[data-h-sidebar="strip"]').click();
   chk("strip option hides the column behind the strip handle",
     getComputedStyle(document.querySelector("#sidebar-strip")).display === "flex" &&

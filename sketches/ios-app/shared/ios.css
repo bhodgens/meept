@@ -201,6 +201,10 @@ details.trace pre{font:11px/1.55 var(--mono);margin:0;padding:0 11px 11px;white-
   border:1px solid var(--bd);border-left:0;border-radius:0 8px 8px 0;background:var(--sur);
   color:var(--p);align-items:center;justify-content:center;font:13px/1 var(--mono)}
 #phone[data-sidebar="tray"][data-tray="closed"] #sidebar-tray-handle{display:flex}
+#phone[data-sidebar="tray"] .body{touch-action:pan-y}
+#sidebar-tray-handle{touch-action:none}
+#phone[data-sidebar="tray"][data-tray="closed"] .body::before{content:"";position:absolute;left:0;top:0;bottom:0;
+  width:3px;background:rgba(255,102,0,.35);z-index:33}
 #phone[data-sidebar="tray"] .appbar [data-sidebar-toggle],
 #phone[data-sidebar="strip"] .appbar [data-sidebar-toggle]{color:var(--p)}
 

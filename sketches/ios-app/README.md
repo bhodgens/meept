@@ -42,14 +42,20 @@ CH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ```
 
 Last run (2026-12-31): portrait a 62/62, b 63/63, c 64/64; landscape a 66/66, b 67/67,
-c 68/68; variant-b-panels 77/77. 0 fail. No horizontal overflow at 390pt design width,
+c 68/68; variant-b-panels 79/79. 0 fail. No horizontal overflow at 390pt design width,
 at the 500px headless viewport, or at 844×390 landscape.
 
 Manual orientation: every mockup accepts `?orient=portrait|landscape` (and `auto` is
 the default viewport rule). The panels harness has an orient switch (auto / portrait /
 landscape) so landscape can be viewed in a normal desktop window.
 
-Decision: variant b (compact rail) picked. Composer: the text entry stretches to the
+Decisions (2026-12-31): variant b (compact rail); network path LAN for dev + hosted
+meept.dev relay for shipped builds; pairing code/QR carries the cert fingerprint;
+composer keeps all three options (compact docked, bottom tray, peek pill); sidebar
+uses the slide-in tray with an edge-swipe gesture (swipe right from the left edge to
+open, swipe left to close) plus `<<`; bundle id com.meept.ui; TestFlight internal
+first; v1 scope is full desktop feature parity. Push/background is pending an owner
+explanation answer. Composer: the text entry stretches to the
 full composer row height in both orientations (entry = rail = 140pt portrait, 102pt
 landscape) so there is no dead whitespace; landscape compacts the rail (gap 0, 34pt
 buttons, 38pt mic/send; composer 135pt) and can collapse to a 39pt tray bar or a
