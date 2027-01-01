@@ -525,35 +525,46 @@ validation rules, and S1-S9 e2e scenarios:
 ## Context Discovery Configuration
 
 Providers expose true model context lengths on their own endpoints (the
-built-in catalog only carries defaults). When enabled, meept runs a
-background discovery syncer — modeled on the pricing syncer — that
-fetches those values and fills context windows in memory. Discovery is
-**off by default**: when off, no syncer is constructed and no network
-traffic happens.
+built-in catalog and bundled `config/models.json5` only carry defaults).
+Meept runs a background discovery syncer — modeled on the pricing syncer —
+that fetches those values, persists them to a local SQLite database, and
+fills blank config values from it. Discovery is **on by default**; set
+`enabled: false` to opt out (no syncer is constructed, no network traffic,
+no database writes).
 
 ```json5
 llm: {
   context_discovery: {
-    enabled: false,                // master switch (default false)
+    enabled: true,                 // master switch (default true)
     interval: "6h",                // re-sync cadence (default 6h)
-    allow_context_override: false  // discovered values may replace non-zero catalog values
+    allow_context_override: true   // discovered values may replace built-in/bundled defaults
   }
 }
 ```
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `enabled` | bool | `false` | Turn discovery on. Off = zero behavior change. |
+| `enabled` | bool | `true` | Turn discovery on. Off = zero network traffic and zero database writes. |
 | `interval` | duration | `6h` | Re-sync cadence. Zero or negative reverts to the default (deliberately slow — the OpenRouter fetch shares the pricing sync's politeness budget). |
-| `allow_context_override` | bool | `false` | Let a discovered value replace a non-zero catalog context value. Explicit `context_limit` in models.json5 always wins regardless of this flag. |
+| `allow_context_override` | bool | `true` | Let a discovered value replace a non-explicit built-in/bundled default context limit. An explicit `context_limit` in the user's `models.json5` always wins regardless of this flag. |
 
 **Precedence** (highest wins):
 
 ```
-1. models.json5 explicit context_limit (authoritative when set)
-2. discovered value (when allow_context_override OR catalog value is 0)
-3. catalog default
+1. explicit user models.json5 value (always wins)
+2. discovered metadata stored in the database
+3. bundled/built-in default (config/models.json5 default or static catalog)
 ```
+
+**Persistence and backfill:** discovered values are stored in
+`$MEEPT_HOME/model_metadata.db` (SQLite table `model_metadata`, keyed by
+`provider/model`). The daemon loads stored rows at boot even when `enabled`
+is false, so values detected earlier survive restarts and provider outages.
+A blank config value is backfilled at runtime from the database; the user's
+`models.json5` file is never rewritten. The models settings surface
+(`GET /api/v1/config/models/structured`) reports the effective
+`context_limit` and its source (`config`, `discovered`, `catalog`,
+`unknown`) per model, and the settings hub shows it in the provider rows.
 
 **Provider exposure:**
 
@@ -562,12 +573,16 @@ llm: {
 | Ollama | yes | `/api/show` (per model) |
 | LM Studio | yes | `/api/v0/models` (`max_context_length`) |
 | llama.cpp (`local-models`) | yes | `/props` (one `n_ctx` per server, applied to all its models) |
+| vLLM | yes | `/v1/models` (`max_model_len`) |
+| llama-server | yes | `/v1/models` ids + `/props` (`n_ctx` per server) |
 | OpenRouter | yes | `/api/v1/models` (`context_length`) |
-| OpenAI | never | — (catalog stays the source) |
-| Anthropic | never | — (catalog stays the source) |
+| OpenAI | never | — (config/catalog stays the source) |
+| Anthropic | never | — (config/catalog stays the source) |
 
-Discovery updates the resolver's model set and the display catalog (the
-TUI model picker) in memory only — your models.json5 is never rewritten.
+Only providers configured in the effective `models.json5` are queried; an
+unconfigured provider is skipped (no failed-request noise). Discovery
+updates the resolver's model set, the display catalog (the TUI model
+picker) and the database.
 
 **Verifying it works:** watch the platform log for `Context discovery
 enabled` (startup, includes `interval` and `allow_context_override`),
@@ -681,10 +696,10 @@ Studio's REST v0 layer (`/api/v0/models`). A loaded model's
 `context_length` wins over the entry's `max_context_length`; models that
 expose neither are registered with context `0`.
 
-**Context length:** an explicit `context_limit` in models.json5 always
-wins; a discovered value otherwise fills models with context `0` (and can
-replace catalog values when `allow_context_override` is enabled — see
-[tree 05 leaf 01's precedence](../../internal/llm/context_discovery.go)).
+**Context length:** an explicit user `context_limit` in models.json5 always
+wins; a discovered value (persisted in `$MEEPT_HOME/model_metadata.db`)
+otherwise fills a blank config value and replaces built-in/catalog defaults —
+see [Context Discovery Configuration](#context-discovery-configuration).
 
 **Tools:** the endpoint advertises `tools` support (it accepts the
 OpenAI wire format), but whether a specific loaded model can actually
