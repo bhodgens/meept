@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>001 - current plans tab (faithful)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:#000; --panel:#101014; --panel2:#16161c; --border:#2a2a32;
+    --border-hover:#3d3d46; --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --orange:#ff6600; --green:#00ffaa; --red:#ff4d4d; --bright:#ffcc00;
+  }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background:#000;
+    background-image:
+      radial-gradient(ellipse 80% 60% at 70% 10%, rgba(255,255,255,0.03), transparent),
+      repeating-linear-gradient(0deg, rgba(255,255,255,0.015) 0 1px, transparent 1px 90px);
+    color:var(--text); height:100vh; display:flex; overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+  /* rail */
+  .rail { width:68px; background:#0a0a0d; border-right:1px solid var(--border);
+    display:flex; flex-direction:column; align-items:center; padding:10px 0; gap:2px; }
+  .rail .item { width:100%; padding:8px 0 7px; text-align:center; cursor:pointer;
+    color:var(--muted); position:relative; }
+  .rail .item .ic { font-size:16px; line-height:1; }
+  .rail .item .lb { font-size:9px; margin-top:3px; letter-spacing:0.3px; }
+  .rail .item.active { color:var(--orange); }
+  .rail .item.active::before { content:''; position:absolute; left:0; top:6px; bottom:6px;
+    width:3px; background:var(--orange); }
+  .rail .item:hover { color:var(--text); }
+  .rail .key { font-size:8px; color:var(--faint); margin-top:1px; }
+
+  /* plan list (300px, faithful) */
+  .planlist { width:300px; min-width:300px; border-right:1px solid rgba(255,102,0,0.3);
+    display:flex; flex-direction:column; }
+  .planlist header { display:flex; align-items:center; padding:16px; }
+  .planlist h1 { font-size:20px; font-weight:600; color:var(--orange); text-transform:lowercase; }
+  .planlist header .refresh { margin-left:auto; color:var(--orange); cursor:pointer;
+    font-size:14px; opacity:0.85; }
+  .planlist header .refresh:hover { opacity:1; }
+  .plist { flex:1; overflow-y:auto; }
+  .ptile { padding:8px 16px; cursor:pointer; display:flex; align-items:center; gap:8px; }
+  .ptile:hover { background:rgba(255,255,255,0.03); }
+  .ptile.selected { background:rgba(255,102,0,0.1); }
+  .ptile .tt { flex:1; min-width:0; }
+  .ptile .name { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ptile .st { font-size:11px; color:var(--muted); margin-top:1px; }
+  .dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+
+  .st-complete, .st-confirmed, .st-merged { color:var(--green); }
+  .st-pending_approval, .st-awaiting_gate { color:var(--orange); }
+  .st-approved, .st-executing { color:var(--bright); }
+  .st-failed, .st-cancelled { color:var(--red); }
+  .st-draft, .st-paused { color:var(--muted); }
+
+  /* detail pane */
+  .detail { flex:1; display:flex; flex-direction:column; overflow:hidden;
+    background:rgba(255,255,255,0.01); }
+  .gates { display:flex; gap:12px; padding:16px 16px 0; overflow-x:auto; }
+  .gate { width:460px; min-width:460px; background:var(--panel); border:1px solid;
+    border-radius:6px; padding:14px; }
+  .gate.approval { border-color:var(--orange); }
+  .gate.draft { border-color:var(--bright); }
+  .gate .gt { display:flex; align-items:center; gap:8px; font-size:13px; }
+  .gate .gt .t { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .gate.approval .gt { color:var(--orange); }
+  .gate.draft .gt { color:var(--bright); }
+  .gate .gd { font-size:11px; color:var(--muted); margin-top:6px; }
+  .gate .steps { font-size:11px; color:var(--bright); margin-top:6px; }
+  .gate .md { font-size:11px; color:var(--muted); max-height:110px; overflow:hidden;
+    margin-top:6px; white-space:pre-wrap; font-family:ui-monospace, monospace; }
+  .gate .warn { font-size:11px; color:var(--red); margin-top:6px; }
+  .gate .btns { display:flex; gap:8px; margin-top:10px; }
+  .btn { border:none; border-radius:4px; padding:6px 12px; font-size:12px; font-weight:600;
+    color:#000; cursor:pointer; }
+  .btn.green { background:var(--green); } .btn.red { background:var(--red); }
+  .btn.orange { background:var(--orange); } .btn.bright { background:var(--bright); }
+  .btn:hover { filter:brightness(1.15); }
+  .gate .sealed { font-size:11px; color:var(--green); margin-top:8px; }
+
+  .dscroll { flex:1; overflow-y:auto; padding:24px; }
+  .dhead { display:flex; align-items:center; gap:12px; }
+  .dhead h2 { font-size:20px; font-weight:600; color:var(--orange); }
+  .badge { padding:4px 10px; border:1px solid; border-radius:10px; font-size:11px;
+    font-family:ui-monospace, monospace; }
+  .badge.pill-complete { color:var(--green); border-color:var(--green); background:rgba(0,255,170,0.15); }
+  .badge.pill-executing { color:var(--bright); border-color:var(--bright); background:rgba(255,204,0,0.15); }
+  .desc { font-size:13px; color:var(--text); margin-top:12px; line-height:1.5; }
+  .lbl { font-size:11px; letter-spacing:1.5px; text-transform:lowercase;
+    color:var(--orange); margin:24px 0 8px; }
+  .phase { background:var(--panel); border:1px solid var(--faint); border-radius:4px;
+    padding:12px; margin-bottom:8px; display:flex; gap:12px; }
+  .phase .seq { width:24px; color:var(--orange); font-size:12px; font-weight:700; }
+  .phase .body { flex:1; }
+  .phase .pname { font-size:13px; }
+  .phase .psteps { font-size:11px; color:var(--muted); margin-top:4px; }
+  .arts { font-size:11px; margin-top:6px; }
+  .arts .al { font-weight:700; }
+  .arts.produces .al, .arts.produces .an { color:var(--green); }
+  .arts.consumes .al, .arts.consumes .an { color:var(--bright); }
+  .arts .an { font-family:ui-monospace, monospace; }
+  .arts .ak { color:var(--faint); }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .execpill { display:flex; align-items:center; gap:8px; padding:8px 12px;
+    background:rgba(255,204,0,0.1); border-radius:4px; font-size:12px; color:var(--bright); }
+  .spinner { width:14px; height:14px; border:2px solid rgba(255,204,0,0.25);
+    border-top-color:var(--bright); border-radius:50%; animation:spin 0.9s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .footer { height:26px; border-top:1px solid var(--border); display:flex; align-items:center;
+    padding:0 12px; font-size:10px; color:var(--faint); background:#0a0a0d; }
+</style>
+</head>
+<body>
+
+<nav class="rail" id="rail"></nav>
+
+<aside class="planlist">
+  <header>
+    <h1>plans</h1>
+    <span class="refresh" title="refresh plans">&#x21bb;</span>
+  </header>
+  <div class="plist" id="plist"></div>
+</aside>
+
+<main class="detail">
+  <div class="gates" id="gates"></div>
+  <div class="dscroll" id="dscroll"></div>
+  <div class="footer">j/k navigate &middot; enter select</div>
+</main>
+
+<script>
+'use strict';
+
+// ---- fake data (meept session scope, as the live tab shows one session's plans) ----
+const PLANS = [
+  { id:'pl_01', name:'voice latency audit', state:'executing',
+    desc:'cut cascade first-audio latency. audit found the wait-state plumbing dominates: endpoint wait, whisper cold start, turn confirm, supervisor gate.',
+    phases:[
+      { seq:1, name:'instrument first-audio', done:6, total:6, state:'complete',
+        produces:[{name:'latency-trace', kind:'report', required:true}], consumes:[] },
+      { seq:2, name:'probe resident whisper server', done:4, total:5, state:'executing',
+        produces:[{name:'stt-bench', kind:'report', required:false}], consumes:[{name:'latency-trace', kind:'report', required:true}] },
+      { seq:3, name:'scratch flips one at a time', done:0, total:4, state:'draft',
+        produces:[], consumes:[{name:'stt-bench', kind:'report', required:true}] },
+    ]},
+  { id:'pl_02', name:'gui sessions consolidation', state:'approved',
+    desc:'one session surface. the old sessions tab dies; the chat pane becomes the session home with drill-down detail and per-session tasks.',
+    phases:[
+      { seq:1, name:'mockup-first design gate', done:5, total:5, state:'complete',
+        produces:[{name:'session-consolidation-sketches', kind:'html', required:true}], consumes:[] },
+      { seq:2, name:'rail rename + route pin updates', done:2, total:7, state:'executing',
+        produces:[], consumes:[{name:'session-consolidation-sketches', kind:'html', required:true}] },
+      { seq:3, name:'session detail drill-down', done:0, total:6, state:'draft', produces:[], consumes:[] },
+    ]},
+  { id:'pl_03', name:'n8n promotion tree', state:'merged',
+    desc:'internal/integrations/n8n engine, promote_workflow evolver type, mcp allowed/denied tools, dark by default. merged 8c8029566.',
+    phases:[
+      { seq:1, name:'engine + evolver type', done:4, total:4, state:'complete',
+        produces:[{name:'n8n-engine', kind:'package', required:true}], consumes:[] },
+      { seq:2, name:'mcp tool gating', done:3, total:3, state:'complete', produces:[], consumes:[] },
+      { seq:3, name:'live leaf + instance setup', done:2, total:2, state:'complete',
+        produces:[{name:'promoter-runbook', kind:'doc', required:false}], consumes:[] },
+    ]},
+  { id:'pl_04', name:'async turn architecture', state:'pending_approval',
+    desc:'move turn execution off the request path. submitted for approval; awaits owner gate.',
+    phases:[
+      { seq:1, name:'turn lifecycle survey', done:3, total:3, state:'complete',
+        produces:[{name:'turn-lifecycle-map', kind:'report', required:true}], consumes:[] },
+      { seq:2, name:'gate design', done:0, total:5, state:'draft', produces:[], consumes:[] },
+    ]},
+];
+
+const GATES = [
+  { kind:'approval', task:'strategic approval: fleet gpu lease arbitration', 
+    desc:'claim two shared 3090s for the bench campaign window; lease policy fit.',
+    steps:['inventory idle slots via broker','submit lease request tag bench-12','verify lease grant before dispatch'] },
+  { kind:'draft', task:'compiler draft: omni talk-loop fix',
+    md:'## Decisions\n- unset the loop flag on omni_leg_closed\n- reuse the existing cascade reply path\n\n## Phases\n1. wire the consumer\n2. add e2e fake for leg close\n3. pin with regression test\n',
+    warn:'warning: raw scaffold - Decisions and Phases are empty; sealing this draft will fail to compile' },
+  { kind:'draft', task:'compiler draft: omni talk-loop fix (real)',
+    md:'## Decisions\n- post-degrade talk loop keeps boot-time OmniLeg/auto, so cascade turns get no loop reply\n- fix: omni_leg_closed consumer unsets the flag\n\n## Phases\n1. unset flag in the leg-closed consumer\n2. e2e fake: close a leg mid-loop, assert reply lands\n3. regression pin + agents doc touch\n',
+    warn:null },
+  { kind:'waiting', task:'waiting: shared-gpu lease arbitration', copy:'awaiting your seal - review the compiled draft and seal it to start execution' },
+];
+
+// ---- render rail ----
+const RAIL = [
+  { k:'c', lb:'chat', ic:'&#x1F4AC;' }, { k:'s', lb:'sessions', ic:'&#x1F4C1;' },
+  { k:'l', lb:'plans', ic:'&#x1F4CB;', active:true }, { k:'t', lb:'tasks', ic:'&#x2705;' },
+  { k:'e', lb:'agents', ic:'&#x1F916;' }, { k:'o', lb:'overwatch', ic:'&#x1F441;' },
+  { k:'q', lb:'queue', ic:'&#x23F3;' },
+];
+document.getElementById('rail').innerHTML = RAIL.map(r =>
+  '<div class="item'+(r.active?' active':'')+'"><div class="ic">'+r.ic+'</div>'+
+  '<div class="lb">'+r.lb+'</div><div class="key">'+r.k+'</div></div>').join('');
+
+// ---- plan list ----
+let selected = 1;
+function renderList() {
+  document.getElementById('plist').innerHTML = PLANS.map((p,i) =>
+    '<div class="ptile'+(i===selected?' selected':'')+'" data-i="'+i+'">'+
+    '<div class="tt"><div class="name st-'+p.state+'">'+p.name+'</div>'+
+    '<div class="st">'+p.state.replace(/_/g,' ')+'</div></div>'+
+    '<span class="dot" style="background:var(--'+dotColor(p.state)+')"></span></div>').join('');
+  document.querySelectorAll('.ptile').forEach(el =>
+    el.addEventListener('click', () => { selected = +el.dataset.i; renderList(); renderDetail(); }));
+}
+function dotColor(s) {
+  return (s==='merged'||s==='complete') ? 'green'
+    : (s==='executing'||s==='approved') ? 'bright'
+    : (s==='pending_approval') ? 'orange' : 'muted';
+}
+
+// ---- gates strip ----
+function renderGates() {
+  document.getElementById('gates').innerHTML = GATES.map(g => {
+    if (g.kind==='approval') return '<div class="gate approval"><div class="gt">&#9878; <span class="t">'+g.task+'</span></div>'+
+      '<div class="gd">'+g.desc+'</div><div class="steps">planned steps ('+g.steps.length+'):</div>'+
+      g.steps.map(s=>'<div class="steps" style="margin-top:2px">- '+s+'</div>').join('')+
+      '<div class="btns"><button class="btn green">approve</button><button class="btn red">reject</button></div></div>';
+    if (g.kind==='draft') return '<div class="gate draft"><div class="gt">&#x2714; <span class="t">'+g.task+'</span></div>'+
+      (g.warn?'<div class="warn">'+g.warn+'</div>':'')+
+      '<div class="md">'+g.md.replace(/</g,'&lt;')+'</div>'+
+      '<div class="btns"><button class="btn bright">seal</button></div></div>';
+    return '<div class="gate approval"><div class="gt">&#x23F3; <span class="t">'+g.task+'</span></div>'+
+      '<div class="gd" style="color:var(--bright)">'+g.copy+'</div></div>';
+  }).join('');
+}
+
+// ---- detail ----
+function renderDetail() {
+  const p = PLANS[selected];
+  let h = '<div class="dhead"><h2>'+p.name+'</h2>'+
+    '<span class="badge pill-'+(p.state==='merged'?'complete':p.state)+'">'+p.state.replace(/_/g,' ')+'</span></div>';
+  h += '<div class="desc">'+p.desc+'</div>';
+  h += '<div class="lbl">phases</div>';
+  h += p.phases.map(ph => {
+    let arts = '';
+    if (ph.produces.length) arts += '<div class="arts produces"><span class="al">produces</span>' +
+      ph.produces.map(a=>'<div style="margin-left:8px"><span class="an">'+a.name+'</span> <span class="ak">('+a.kind+(a.required?', required':'')+')</span></div>').join('') + '</div>';
+    if (ph.consumes.length) arts += '<div class="arts consumes"><span class="al">consumes</span>' +
+      ph.consumes.map(a=>'<div style="margin-left:8px"><span class="an">'+a.name+'</span> <span class="ak">('+a.kind+(a.required?', required':'')+')</span></div>').join('') + '</div>';
+    const bcls = ph.state==='complete' ? 'pill-complete' : ph.state==='executing' ? 'pill-executing' : '';
+    const bcol = ph.state==='complete' ? 'complete' : ph.state==='executing' ? 'executing' : 'muted';
+    return '<div class="phase"><div class="seq">'+ph.seq+'</div><div class="body">'+
+      '<div class="pname">'+ph.name+'</div><div class="psteps">'+ph.done+'/'+ph.total+' steps</div>'+arts+'</div>'+
+      '<span class="badge '+(bcls||'')+'" style="color:var(--'+bcol+');border-color:var(--'+bcol+')">'+ph.state+'</span></div>';
+  }).join('');
+  h += '<div class="lbl">actions</div><div class="actions">';
+  if (p.state==='pending_approval') h += '<button class="btn green">approve</button><button class="btn red">reject</button><button class="btn orange">revise</button>';
+  else if (p.state==='merged') h += '<button class="btn green">confirm</button>';
+  else if (p.state==='approved') h += '<div class="execpill"><span class="spinner"></span>executing...</div>';
+  else if (p.state==='executing') h += '<div class="execpill"><span class="spinner"></span>executing...</div>';
+  h += '</div>';
+  document.getElementById('dscroll').innerHTML = h;
+}
+
+renderList(); renderGates(); renderDetail();
+</script>
+</body>
+</html>

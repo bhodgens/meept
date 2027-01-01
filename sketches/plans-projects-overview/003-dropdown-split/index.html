@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>meept · plans</title>
+<style>
+  :root{
+    --bg:#000000; --panel:#101014; --panel2:#16161c; --border:#2a2a32;
+    --hover-border:#3d3d46; --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --primary:#ff6600; --positive:#00ffaa; --error:#ff4d4d; --running:#ffcc00;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    background:
+      repeating-linear-gradient(180deg, rgba(255,255,255,0.02) 0 1px, transparent 1px 96px),
+      radial-gradient(1100px 500px at 70% -10%, rgba(255,255,255,0.03), transparent),
+      var(--bg);
+    color:var(--text);
+    font:12px/1.45 system-ui, -apple-system, sans-serif;
+    overflow:hidden;
+  }
+  .mono{font-family:ui-monospace, "SF Mono", Menlo, monospace;}
+  button{background:none; border:none; color:inherit; font:inherit; cursor:pointer;}
+  ::-webkit-scrollbar{width:8px; height:8px;}
+  ::-webkit-scrollbar-thumb{background:var(--border); border-radius:4px;}
+
+  #app{display:grid; grid-template-columns:68px 1fr; height:100vh;}
+
+  /* ---- rail ---- */
+  #rail{border-right:1px solid var(--border); display:flex; flex-direction:column; align-items:center; padding:12px 0; gap:14px;}
+  .rail-btn{width:56px; padding:8px 0 6px; border-radius:6px; display:flex; flex-direction:column; align-items:center; gap:3px; color:var(--faint); position:relative;}
+  .rail-btn .ic{font-size:15px;}
+  .rail-btn .lb{font-size:9px; letter-spacing:0.4px;}
+  .rail-btn:hover{color:var(--muted); background:rgba(255,255,255,0.02);}
+  .rail-btn.active{color:var(--text); background:var(--panel);}
+  .rail-btn.active::before{content:""; position:absolute; left:-6px; top:6px; bottom:6px; width:3px; background:var(--primary); border-radius:2px;}
+  .rail-key{margin-top:auto; color:var(--faint); font-size:9px; text-align:center; padding:6px; border:1px solid var(--border); border-radius:6px; width:56px;}
+  .rail-key b{color:var(--muted);}
+
+  /* ---- main column ---- */
+  #main{display:flex; flex-direction:column; min-width:0;}
+
+  /* top bar */
+  #topbar{height:52px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; padding:0 14px; flex:none;}
+  #topbar h1{font-size:12px; color:var(--primary); letter-spacing:0.5px; margin-right:2px;}
+  .sel{background:var(--panel); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:5px 8px; font-size:11px; cursor:pointer;}
+  .sel:hover{border-color:var(--hover-border);}
+  #projwrap{display:flex; align-items:center; gap:6px; position:relative;}
+  #projdrop{min-width:210px; font-weight:600;}
+  #projmeta{color:var(--muted); font-size:11px;}
+  .tbtn{padding:5px 9px; border:1px solid var(--border); border-radius:6px; color:var(--muted); font-size:11px;}
+  .tbtn:hover{border-color:var(--hover-border); color:var(--text);}
+  .tbtn.on{color:var(--primary); border-color:var(--primary); background:rgba(255,102,0,0.08);}
+  .tg{display:flex; gap:0; border:1px solid var(--border); border-radius:6px; overflow:hidden;}
+  .tg .tbtn{border:none; border-radius:0; border-right:1px solid var(--border);}
+  .tg .tbtn:last-child{border-right:none;}
+  #totals{margin-left:auto; display:flex; gap:14px; align-items:center; color:var(--muted); font-size:11px;}
+  #totals b{color:var(--text); font-weight:600;}
+  #chev{padding:5px 8px; color:var(--muted); border:1px solid var(--border); border-radius:6px;}
+  #chev:hover{border-color:var(--hover-border);}
+
+  /* panes */
+  #panes{flex:1; display:flex; min-height:0;}
+  #chartpane{flex:1; min-width:0; display:flex; flex-direction:column; overflow:hidden;}
+  #detail{
+    width:400px; flex:none; border-left:1px solid var(--border); background:var(--panel);
+    overflow-y:auto; padding:14px 16px 20px; transition:width 0.15s ease;
+  }
+  #detail.hidden{width:0; padding:0; overflow:hidden; border-left:none;}
+
+  /* plan table */
+  #planlist{flex:none; max-height:38%; overflow-y:auto;}
+  table{width:100%; border-collapse:collapse;}
+  th{font-size:9px; color:var(--faint); text-align:left; letter-spacing:0.6px; padding:8px 10px 5px; border-bottom:1px solid var(--border); position:sticky; top:0; background:var(--bg); z-index:2;}
+  td{padding:6px 10px; border-bottom:1px solid rgba(42,42,50,0.5); white-space:nowrap;}
+  tr.prow{cursor:pointer;}
+  tr.prow:hover td{background:rgba(255,255,255,0.03);}
+  tr.prow.sel td{background:rgba(255,102,0,0.09);}
+  tr.prow.sel td:first-child{box-shadow:inset 3px 0 0 var(--primary);}
+  .dot{display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:6px; vertical-align:middle;}
+  .stxt{color:var(--muted); font-size:10px;}
+  .pbar{width:64px; height:4px; background:rgba(255,255,255,0.06); border-radius:3px; overflow:hidden; display:inline-block; vertical-align:middle; margin-right:6px;}
+  .pbar i{display:block; height:100%; border-radius:3px;}
+  .pcell{width:110px;} .tcell{width:78px;} .ccell{width:64px;} .dcell{width:44px;}
+
+  /* gantt */
+  #ganttwrap{flex:1; overflow:auto; border-top:1px solid var(--border); position:relative;}
+  #gantt{position:relative; min-width:900px;}
+  .ghead{position:sticky; top:0; background:var(--bg); border-bottom:1px solid var(--border); z-index:3; display:flex;}
+  .ghead .tick{border-left:1px solid rgba(42,42,50,0.5); font-size:9px; color:var(--faint); padding:5px 0 4px 4px; flex:none;}
+  .grow{position:relative; border-bottom:1px solid rgba(42,42,50,0.45);}
+  .grow:hover{background:rgba(255,255,255,0.02);}
+  .gridv{position:absolute; top:0; bottom:0; width:1px; background:rgba(42,42,50,0.4); pointer-events:none;}
+  .bar{position:absolute; top:50%; transform:translateY(-50%); height:14px; border-radius:4px; cursor:pointer; background:rgba(255,255,255,0.10); border:1px solid var(--hover-border); overflow:hidden;}
+  .bar .fill{position:absolute; left:0; top:0; bottom:0; opacity:0.28; border-radius:3px 0 0 3px;}
+  .bar.sel{outline:1px solid var(--primary); z-index:2;}
+  .barlbl{position:absolute; font-size:9px; color:var(--muted); white-space:nowrap; pointer-events:none; top:50%; transform:translateY(-50%); padding-left:5px;}
+  .phbar{height:8px; border-radius:3px;}
+  .prow2{cursor:pointer;}
+  .dep{position:absolute; pointer-events:none; z-index:1;}
+  .chevcol{width:18px; text-align:center; color:var(--faint); cursor:pointer;}
+  .chevcol:hover{color:var(--text);}
+
+  /* burn (heatmap + burndown) */
+  .hname{position:absolute; left:6px; top:50%; transform:translateY(-50%); font-size:10px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:138px; z-index:2;}
+  .hname .dot{margin-right:4px;}
+  .harea{position:absolute; left:150px; right:6px; top:0; bottom:0;}
+  .hcell{position:absolute; top:50%; transform:translateY(-50%); height:16px; border-radius:2px; cursor:pointer;}
+  .hhead-spacer{width:150px; flex:none;}
+  .burnrow{position:relative; border-top:1px solid var(--border); height:96px;}
+  .burnrow .harea{top:8px;}
+  .burnbar{position:absolute; bottom:0; border-radius:2px 2px 0 0; background:var(--primary); opacity:0.75; cursor:pointer;}
+  .burnline{position:absolute; inset:0; overflow:visible; pointer-events:none;}
+  .burnleg{position:absolute; right:8px; top:8px; font-size:9px; color:var(--faint); z-index:2;}
+  .burnleg i{display:inline-block; width:8px; height:8px; border-radius:2px; background:var(--primary); margin-right:4px; vertical-align:middle;}
+  .burnleg b{color:var(--running); font-weight:600;}
+
+  /* tooltip */
+  #tip{position:fixed; z-index:99; background:var(--panel2); border:1px solid var(--hover-border); border-radius:6px; padding:8px 10px; font-size:10px; color:var(--muted); display:none; pointer-events:none; max-width:240px; box-shadow:0 4px 16px rgba(0,0,0,0.6);}
+  #tip b{color:var(--text); display:block; margin-bottom:3px; font-size:11px;}
+  #tip .r{display:flex; justify-content:space-between; gap:14px;}
+
+  /* detail pane */
+  .dlab{font-size:9px; color:var(--faint); letter-spacing:0.8px; margin:14px 0 6px;}
+  .dlab:first-child{margin-top:0;}
+  #dt-title{font-size:14px; color:var(--primary); margin-bottom:2px;}
+  .badge{display:inline-block; border:1px solid; border-radius:10px; padding:1px 8px; font-size:9px; letter-spacing:0.5px;}
+  .desc{color:var(--muted); margin:8px 0 2px;}
+  .kv{display:flex; justify-content:space-between; padding:3px 0; font-size:11px;}
+  .kv span{color:var(--muted);} .kv b{color:var(--text); font-weight:600;}
+  .kv .mono{font-weight:600;}
+  .splitbar{height:6px; border-radius:3px; overflow:hidden; background:rgba(255,255,255,0.06); display:flex; margin:4px 0 2px;}
+  .splitbar i{height:100%;}
+  .phase{border:1px solid var(--border); border-radius:6px; padding:8px 10px; margin-bottom:6px; background:var(--panel2);}
+  .phase .hd{display:flex; align-items:center; gap:7px; cursor:pointer;}
+  .phase .num{color:var(--primary); font-size:10px;}
+  .phase .nm{font-size:11px; flex:1;}
+  .phase .sub{color:var(--faint); font-size:10px;}
+  .phase .body{display:none; margin-top:7px; padding-top:7px; border-top:1px solid var(--border);}
+  .phase.open .body{display:block;}
+  .phase.open .chev2{transform:rotate(90deg);}
+  .chev2{display:inline-block; transition:transform 0.12s; color:var(--faint); font-size:9px;}
+  .art{font-size:10px; padding:2px 0;}
+  .art.p{color:var(--positive);} .art.c{color:var(--primary);}
+  .gate{border:1px solid var(--primary); border-radius:6px; background:var(--panel2); padding:9px 11px; margin-top:12px;}
+  .gate .gt{color:var(--primary); font-size:10px; letter-spacing:0.6px; margin-bottom:3px;}
+  .gate .gb{color:var(--muted); font-size:11px; margin-bottom:7px;}
+  .gbtn{border:1px solid var(--border); border-radius:6px; padding:4px 10px; font-size:10px; margin-right:6px; color:var(--text);}
+  .gbtn.pri{border-color:var(--primary); color:var(--primary);}
+  .gbtn:hover{border-color:var(--hover-border);}
+  .empty{color:var(--faint); font-size:11px; padding:20px 0; text-align:center;}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- rail -->
+  <nav id="rail">
+    <div class="rail-btn" title="chat"><span class="ic">▮▮</span><span class="lb">chat</span></div>
+    <div class="rail-btn" title="sessions"><span class="ic">⧉</span><span class="lb">sessions</span></div>
+    <div class="rail-btn" title="jobs"><span class="ic">⚙</span><span class="lb">jobs</span></div>
+    <div class="rail-btn active" title="plans"><span class="ic">≡</span><span class="lb">plans</span></div>
+    <div class="rail-btn" title="memory"><span class="ic">◍</span><span class="lb">memory</span></div>
+    <div class="rail-btn" title="settings"><span class="ic">✳</span><span class="lb">settings</span></div>
+    <div class="rail-key mono">plans<br><b>l</b></div>
+  </nav>
+
+  <!-- main -->
+  <section id="main">
+    <header id="topbar">
+      <h1>plans</h1>
+      <div id="projwrap">
+        <select id="projdrop" class="sel" aria-label="project"></select>
+      </div>
+      <span id="projmeta" class="mono"></span>
+      <div class="tg" role="group" aria-label="gantt mode">
+        <button class="tbtn on" data-mode="hierarchical">hierarchical</button>
+        <button class="tbtn" data-mode="dependency">dependency</button>
+        <button class="tbtn" data-mode="flat">flat</button>
+        <button class="tbtn" data-mode="burn">burn</button>
+      </div>
+      <select id="statefilter" class="sel" aria-label="state filter">
+        <option value="all">all states</option>
+        <option value="active">hide completed</option>
+        <option value="inflight">in flight only</option>
+        <option value="blocked">needs gate</option>
+      </select>
+      <div id="totals" class="mono"></div>
+      <button id="chev" title="toggle detail pane">»</button>
+    </header>
+
+    <div id="panes">
+      <div id="chartpane">
+        <div id="planlist">
+          <table>
+            <thead><tr>
+              <th>plan</th><th class="pcell">progress</th><th class="tcell">tokens</th><th class="ccell">cost</th><th class="dcell">span</th><th>state</th>
+            </tr></thead>
+            <tbody id="planrows"></tbody>
+          </table>
+        </div>
+        <div id="ganttwrap">
+          <div id="gantt"></div>
+        </div>
+      </div>
+      <aside id="detail" aria-label="plan detail"></aside>
+    </div>
+  </section>
+</div>
+
+<div id="tip"></div>
+
+<script>
+"use strict";
+/* ============ shared fake dataset (per brief) ============ */
+var DAY = 86400000;
+var NOW = new Date(); NOW.setHours(12,0,0,0);
+var AXIS_START = -28;   // days ago the axis begins
+var AXIS_DAYS  = 32;    // +2 days forward for projected plans
+
+var PROJECTS = [
+  { id:"meept", name:"meept", blurb:"go daemon + flutter gui", active:true },
+  { id:"strategist", name:"strategist-usa", blurb:"job-search stack", active:true },
+  { id:"longmemeval", name:"longmemeval", blurb:"eval harness · paused", active:false }
+];
+
+var STATE_COLOR = {
+  merged:"#00ffaa", complete:"#00ffaa", confirmed:"#00ffaa",
+  pending_approval:"#ff6600", awaiting_gate:"#ff6600",
+  approved:"#ffcc00", executing:"#ffcc00",
+  cancelled:"#ff4d4d", failed:"#ff4d4d",
+  draft:"#8a8a94", paused:"#8a8a94"
+};
+
+function plan(o){ return o; }
+
+var PLANS = [
+  /* ---- meept (7) ---- */
+  plan({ id:"m1", proj:"meept", title:"n8n promotion tree", state:"merged", pct:100,
+    tok:2100000, cost:6.40, a:-26, b:-12, gate:null,
+    desc:"promotion tree for n8n workflow definitions: draft → review → sealed merge across environments.",
+    deps:[], produces:[{n:"promotion-tree.yaml",k:"config",req:true},{n:"merge report",k:"doc",req:false}],
+    consumes:[{n:"n8n export bundle",k:"artifact",req:true}],
+    phases:[{n:"compile",done:9,steps:9,pct:100},{n:"review",done:6,steps:6,pct:100},{n:"integrate",done:4,steps:4,pct:100}]}),
+  plan({ id:"m2", proj:"meept", title:"voice latency audit", state:"executing", pct:72,
+    tok:890000, cost:2.80, a:-8, b:-2, gate:null,
+    desc:"instrument the local voice stack end to end and cut turn latency against the 400ms budget.",
+    deps:[],
+    produces:[{n:"latency-traces.jsonl",k:"data",req:true},{n:"audit memo",k:"doc",req:false}],
+    consumes:[{n:"voice-turn-events",k:"stream",req:true}],
+    phases:[{n:"instrument",done:5,steps:5,pct:100},{n:"measure",done:6,steps:9,pct:66},{n:"report",done:1,steps:4,pct:25}]}),
+  plan({ id:"m3", proj:"meept", title:"gui sessions consolidation", state:"approved", pct:41,
+    tok:412000, cost:1.35, a:-4, b:0, gate:null,
+    desc:"merge duplicated session views in the flutter gui behind one sessions controller.",
+    deps:["m4"],
+    produces:[{n:"sessions_controller.dart",k:"code",req:true}],
+    consumes:[{n:"classifier wave output",k:"plan",req:true}],
+    phases:[{n:"survey",done:4,steps:4,pct:100},{n:"refactor",done:2,steps:7,pct:28}]}),
+  plan({ id:"m4", proj:"meept", title:"classifier calibration wave", state:"executing", pct:83,
+    tok:1600000, cost:5.10, a:-14, b:-5, gate:null,
+    desc:"re-run calibration sweeps across the intent classifier fleet and gate the result into main.",
+    deps:[],
+    produces:[{n:"calibration-report.md",k:"doc",req:true},{n:"threshold matrix",k:"data",req:false}],
+    consumes:[{n:"golden set v4",k:"dataset",req:true}],
+    phases:[{n:"sweep",done:7,steps:7,pct:100},{n:"gate",done:2,steps:3,pct:66},{n:"integrate",done:1,steps:2,pct:50}]}),
+  plan({ id:"m5", proj:"meept", title:"tx-1 palette migration", state:"complete", pct:100,
+    tok:260000, cost:0.90, a:-20, b:-17, gate:null,
+    desc:"migrate hardcoded gui colors onto the shared palette tokens.",
+    deps:[],
+    produces:[{n:"palette tokens",k:"code",req:true}],
+    consumes:[],
+    phases:[{n:"compile",done:3,steps:3,pct:100},{n:"integrate",done:2,steps:2,pct:100}]}),
+  plan({ id:"m6", proj:"meept", title:"worktree scratch enforcement", state:"complete", pct:100,
+    tok:1900000, cost:5.90, a:-29, b:-18, gate:null,
+    desc:"enforce scratch-tree isolation for agent sessions sharing a repo worktree.",
+    deps:[],
+    produces:[{n:"isolation policy",k:"config",req:true}],
+    consumes:[{n:"worktree registry",k:"dataset",req:false}],
+    phases:[{n:"survey",done:5,steps:5,pct:100},{n:"compile",done:8,steps:8,pct:100},{n:"review",done:4,steps:4,pct:100}]}),
+  plan({ id:"m7", proj:"meept", title:"async turn architecture", state:"pending_approval", pct:0,
+    tok:38000, cost:0.12, a:1, b:22, projected:true, gate:{kind:"strategic approval", task:"async turn architecture"},
+    desc:"restructure the turn lifecycle into an async bus so long tool calls stop blocking the ui.",
+    deps:["m2"],
+    produces:[{n:"turn-bus spec",k:"doc",req:true},{n:"migration plan",k:"doc",req:false}],
+    consumes:[{n:"voice latency audit results",k:"plan",req:true}],
+    phases:[{n:"draft",done:0,steps:5,pct:0},{n:"review",done:0,steps:4,pct:0},{n:"integrate",done:0,steps:3,pct:0}]}),
+  /* ---- strategist-usa (4) ---- */
+  plan({ id:"s1", proj:"strategist", title:"capabilities resume v2", state:"complete", pct:100,
+    tok:620000, cost:1.90, a:-18, b:-8, gate:null,
+    desc:"rewrite the capabilities resume around shipped systems with quantified outcomes.",
+    deps:[],
+    produces:[{n:"resume-v2.html",k:"doc",req:true}],
+    consumes:[],
+    phases:[{n:"draft",done:4,steps:4,pct:100},{n:"review",done:3,steps:3,pct:100}]}),
+  plan({ id:"s2", proj:"strategist", title:"self-sales tracker", state:"executing", pct:64,
+    tok:340000, cost:1.05, a:-9, b:-2, gate:null,
+    desc:"daily job-search tracker with sqlite storage, match scoring and streaks.",
+    deps:[],
+    produces:[{n:"tracker.db",k:"data",req:true}],
+    consumes:[{n:"capabilities resume v2",k:"plan",req:false}],
+    phases:[{n:"compile",done:5,steps:7,pct:71},{n:"review",done:2,steps:4,pct:50}]}),
+  plan({ id:"s3", proj:"strategist", title:"resume tailoring pipeline", state:"awaiting_gate", pct:25,
+    tok:96000, cost:0.32, a:-5, b:0, gate:{kind:"compiler draft", task:"resume tailoring pipeline"},
+    desc:"tailored resume + cover letter pipeline gated on the tracker's match scores.",
+    deps:["s2"],
+    produces:[{n:"tailored-resume/",k:"artifact",req:true}],
+    consumes:[{n:"self-sales tracker matches",k:"data",req:true}],
+    phases:[{n:"compile",done:1,steps:6,pct:16},{n:"gate",done:1,steps:1,pct:100}]}),
+  plan({ id:"s4", proj:"strategist", title:"cover letter generator", state:"cancelled", pct:40,
+    tok:88000, cost:0.28, a:-16, b:-12, gate:null,
+    desc:"cancelled: superseded by the tailoring pipeline.",
+    deps:[],
+    produces:[],
+    consumes:[],
+    phases:[{n:"draft",done:3,steps:6,pct:50}]}),
+  /* ---- longmemeval (2) ---- */
+  plan({ id:"l1", proj:"longmemeval", title:"harness port", state:"executing", pct:55,
+    tok:1200000, cost:3.90, a:-13, b:-1, gate:null,
+    desc:"port the eval harness runner to the new judge interface.",
+    deps:[],
+    produces:[{n:"runner v2",k:"code",req:true}],
+    consumes:[{n:"judge api contract",k:"doc",req:true}],
+    phases:[{n:"compile",done:6,steps:10,pct:60},{n:"review",done:1,steps:5,pct:20}]}),
+  plan({ id:"l2", proj:"longmemeval", title:"judge rubric v3", state:"draft", pct:0,
+    tok:12000, cost:0.04, a:-2, b:0, gate:null,
+    desc:"third revision of the judge scoring rubric; drafting only while the project is paused.",
+    deps:[],
+    produces:[{n:"rubric-v3.md",k:"doc",req:false}],
+    consumes:[],
+    phases:[{n:"draft",done:0,steps:4,pct:0}]})
+];
+
+/* ============ state ============ */
+var state = { proj:"meept", mode:"hierarchical", filter:"all", sel:null, detailHidden:false, collapsed:{} };
+
+/* ============ helpers ============ */
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+function fmtTok(t){ return t >= 1000000 ? (t/1000000).toFixed(1)+"m" : t >= 1000 ? Math.round(t/1000)+"k" : String(t); }
+function fmtCost(c){ return "$"+c.toFixed(2); }
+function dayDate(off){ var d = new Date(NOW.getTime() + off*DAY); return (d.getMonth()+1) + "/" + d.getDate(); }
+function stateColor(s){ return STATE_COLOR[s] || "#8a8a94"; }
+function stateLabel(s){ return s.replace(/_/g," "); }
+function plansFor(pid, filter){
+  var all = PLANS.filter(function(p){ return p.proj === pid; });
+  if (filter === "active") all = all.filter(function(p){ return stateColor(p.state) !== "#00ffaa"; });
+  if (filter === "inflight") all = all.filter(function(p){ return p.state === "executing" || p.state === "approved"; });
+  if (filter === "blocked") all = all.filter(function(p){ return p.gate; });
+  return all;
+}
+function axisX(dayOff){ return (dayOff - AXIS_START) / AXIS_DAYS * 100; } // percent
+function barW(p){ return Math.max(0.8, (p.b - p.a) / AXIS_DAYS * 100); }
+
+/* ============ totals ============ */
+function renderTotals(){
+  var ps = PLANS.filter(function(p){ return p.proj === state.proj; });
+  var tok = 0, cost = 0;
+  ps.forEach(function(p){ tok += p.tok; cost += p.cost; });
+  var byState = {};
+  ps.forEach(function(p){ byState[p.state] = (byState[p.state]||0)+1; });
+  var avg = ps.length ? Math.round(ps.reduce(function(a,p){ return a+p.pct; },0)/ps.length) : 0;
+  $("totals").innerHTML =
+    "<span>plans <b>"+ps.length+"</b></span>" +
+    "<span>tokens <b>"+fmtTok(tok)+"</b></span>" +
+    "<span>cost <b>"+fmtCost(cost)+"</b></span>" +
+    "<span>avg <b style=\"color:var(--positive)\">"+avg+"%</b></span>" +
+    "<span>"+Object.keys(byState).sort().map(function(s){
+      return "<span class=\"dot\" style=\"background:"+stateColor(s)+"\"></span>"+byState[s]+" "+esc(stateLabel(s));
+    }).join(" · ")+"</span>";
+}
+
+/* ============ plan table ============ */
+function renderTable(){
+  var ps = plansFor(state.proj, state.filter);
+  var tb = $("planrows");
+  tb.innerHTML = ps.map(function(p){
+    var sel = p.id === state.sel ? " sel" : "";
+    return "<tr class=\"prow"+sel+"\" data-id=\""+p.id+"\">" +
+      "<td><span class=\"dot\" style=\"background:"+stateColor(p.state)+"\"></span>"+esc(p.title)+"</td>" +
+      "<td class=\"pcell\"><span class=\"pbar\"><i style=\"width:"+p.pct+"%;background:"+stateColor(p.state)+"\"></i></span><span class=\"mono stxt\">"+p.pct+"%</span></td>" +
+      "<td class=\"tcell mono\">"+fmtTok(p.tok)+"</td>" +
+      "<td class=\"ccell mono\">"+fmtCost(p.cost)+"</td>" +
+      "<td class=\"dcell mono\">"+(p.b-p.a)+"d</td>" +
+      "<td class=\"stxt\">"+esc(stateLabel(p.state))+"</td></tr>";
+  }).join("") || "<tr><td colspan=\"6\" class=\"empty\">no plans match the filter</td></tr>";
+}
+
+/* ============ gantt ============ */
+function dayTicks(){
+  var out = "";
+  for (var d = 0; d <= AXIS_DAYS; d += 4){
+    var off = AXIS_START + d;
+    var lbl = off === 0 ? "today" : off < 0 ? Math.abs(off)+"d ago" : "+"+off+"d";
+    out += "<div class=\"tick\" style=\"width:"+((4/AXIS_DAYS)*100)+"%\">"+lbl+"</div>";
+  }
+  return out;
+}
+function gridLines(){
+  var out = "";
+  for (var d = 4; d < AXIS_DAYS; d += 4){
+    out += "<div class=\"gridv\" style=\"left:"+((d/AXIS_DAYS)*100)+"%\"></div>";
+  }
+  return out;
+}
+function barHTML(p, x, w, h, cls, extra){
+  var c = stateColor(p.state);
+  var sel = p.id === state.sel ? " sel" : "";
+  return "<div class=\"bar "+(cls||"")+"\" style=\"left:"+x+"%;width:"+w+"%;height:"+h+"px;background:rgba(255,255,255,0.08);border-color:"+c+";"+(extra||"")+"\" data-id=\""+p.id+"\" data-tip=\"1\">" +
+    "<span class=\"fill\" style=\"width:"+p.pct+"%;background:"+c+"\"></span></div>" +
+    "<div class=\"barlbl\" style=\"left:calc("+x+"% + "+w+"% + 6px)\" data-id=\""+p.id+"\">"+esc(p.title)+"</div>";
+}
+function findPlan(id){ for (var i=0;i<PLANS.length;i++){ if (PLANS[i].id===id) return PLANS[i]; } return null; }
+
+function renderGantt(){
+  var ps = plansFor(state.proj, state.filter);
+  var rows = [];
+
+  if (state.mode === "hierarchical"){
+    ps.forEach(function(p){
+      var open = !state.collapsed[p.id];
+      var label = (p.projected ? " (projected)" : "");
+      var h = open ? 26 + p.phases.length*16 + 8 : 30;
+      var r = "<div class=\"grow\" data-id=\""+p.id+"\" style=\"height:"+h+"px\">" + gridLines() +
+        "<div class=\"chevcol\" style=\"position:absolute;left:2px;top:50%;transform:translateY(-50%)\" data-chev=\""+p.id+"\">"+(open?"▾":"▸")+"</div>" +
+        barHTML(p, axisX(p.a), barW(p), 14, "", (p.projected?"border-style:dashed;":"")) +
+        "<div class=\"barlbl\" style=\"left:calc("+axisX(p.a)+"% + "+barW(p)+"% + 6px);color:var(--muted)\">"+esc(p.title)+label+"</div>";
+      if (open){
+        p.phases.forEach(function(ph,i){
+          var fa = p.a + (p.b - p.a) * i / p.phases.length;
+          var fb = p.a + (p.b - p.a) * (i+1) / p.phases.length;
+          var seg = { id:p.id, state:p.state, pct:ph.pct, a:fa, b:fb, title:p.title+" · "+ph.n, tok:p.tok/p.phases.length|0, cost:p.cost/p.phases.length };
+          r += "<div class=\"bar phbar prow2\" style=\"left:"+axisX(fa)+"%;width:"+barW({a:fa,b:fb})+"%;border-color:var(--hover-border);\" data-ph=\""+p.id+":"+i+"\" data-tip=\"1\">" +
+            "<span class=\"fill\" style=\"width:"+ph.pct+"%;background:"+stateColor(p.state)+";opacity:0.35\"></span></div>";
+        });
+      }
+      r += "</div>";
+      rows.push(r);
+    });
+  } else if (state.mode === "dependency"){
+    ps.forEach(function(p){
+      var r = "<div class=\"grow\" data-id=\""+p.id+"\" style=\"height:38px\">" + gridLines() +
+        barHTML(p, axisX(p.a), barW(p), 16, "", "") + "</div>";
+      rows.push(r);
+    });
+    // arrows between dependent bars (drawn over the chart)
+    var arrows = "";
+    ps.forEach(function(p, idx){
+      p.deps.forEach(function(depId){
+        var dep = findPlan(depId);
+        if (!dep || dep.proj !== p.proj) return;
+        var shown = ps.some(function(q){ return q.id === depId; });
+        if (!shown) return;
+        var x1 = axisX(dep.b), y1 = idx - 0; // dep row index
+        var depIdx = ps.findIndex(function(q){ return q.id === depId; });
+        var x2 = axisX(p.a), y2 = idx;
+        var rh = 38, top = depIdx * rh, bot = idx * rh;
+        var mx = x1 + (x2 - x1) / 2;
+        var col = "var(--primary)";
+        arrows += "<svg class=\"dep\" style=\"left:0;top:0;width:100%;height:"+(ps.length*rh)+"px;overflow:visible\">" +
+          "<path d=\"M "+(x1)+"% "+(top+rh/2)+" H "+(x1+ (x2-x1)/2 )+"% V "+(bot+rh/2)+" H "+(x2-0.6)+"%\" fill=\"none\" stroke=\""+col+"\" stroke-width=\"1\" stroke-dasharray=\"3 3\" opacity=\"0.8\"/>" +
+          "<polygon points=\""+(x2-0.3)+"%,"+(bot+rh/2)+" "+(x2-1.4)+"%,"+(bot+rh/2-4)+" "+(x2-1.4)+"%,"+(bot+rh/2+4)+"\" fill=\""+col+"\" opacity=\"0.9\"/></svg>";
+      });
+    });
+    rows.push(arrows);
+  } else if (state.mode === "burn"){
+    // deterministic daily burn per plan (seeded by plan id + day)
+    function daySeed(pid, d){ // simple hash -> 0..1
+      var h = 2166136261;
+      var s = pid + ":" + d;
+      for (var i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; }
+      return (h % 1000) / 1000;
+    }
+    function dayBurn(p, off){ // tok for one day of the plan's window
+      if (off < p.a || off > Math.min(p.b, 0)) return 0;
+      var span = Math.max(1, p.b - p.a);
+      var t = (off - p.a) / span; // 0..1 position in window
+      var shape = p.projected ? 0.15
+        : (stateColor(p.state) === "#00ffaa" ? (0.25 + 0.55 * (1 - t)) // complete: front-loaded
+        : (p.pct > 0 ? 0.45 + 0.5 * t : 0.2));                        // in flight: ramping
+      var v = 0.45 + 0.55 * daySeed(p.id, off - p.a);
+      return (p.tok / span) * shape * 2 * v;
+    }
+    ps.forEach(function(p){
+      var r = "<div class=\"grow\" data-id=\"" + p.id + "\" style=\"height:26px\">" + gridLines() +
+        "<div class=\"hname\"><span class=\"dot\" style=\"background:" + stateColor(p.state) + "\"></span>" + esc(p.title) + "</div>" +
+        "<div class=\"harea\">";
+      var maxDay = 0, cells = "", tok = 0, cost = 0, days = 0;
+      for (var off = AXIS_START; off <= 0; off++){
+        var v = dayBurn(p, off);
+        if (v > maxDay) maxDay = v;
+      }
+      for (var off = AXIS_START; off <= 0; off++){
+        var v = dayBurn(p, off);
+        if (v <= 0) continue;
+        tok += v; cost += v / p.tok * p.cost; days++;
+        var x = axisX(off), w = (1 / AXIS_DAYS) * 100;
+        var inten = v / Math.max(maxDay, 1);
+        cells += "<div class=\"hcell\" data-tip=\"1\" data-id=\"" + p.id + "\" style=\"left:" + x + "%;width:calc(" + w + "% - 2px);background:" + stateColor(p.state) + ";opacity:" + (0.12 + 0.8 * inten).toFixed(2) + "\"></div>";
+      }
+      r += cells + "</div></div>";
+      rows.push(r);
+      p._burnDays = days; p._burnTok = tok; p._burnCost = cost;
+    });
+    // burn strip: project-wide tok/day bars + cumulative cost line
+    var perDay = [];
+    for (var off = AXIS_START; off <= 0; off++){
+      var sum = 0;
+      ps.forEach(function(p){ sum += dayBurn(p, off); });
+      perDay.push({ off:off, tok:sum });
+    }
+    var maxDayAll = Math.max.apply(null, perDay.map(function(d){ return d.tok; }).concat([1]));
+    var cum = 0, costTotal = ps.reduce(function(a, p){ return a + p.cost; }, 0);
+    var tokTotal = ps.reduce(function(a, p){ return a + p.tok; }, 0);
+    var pts = perDay.map(function(d){
+      cum += tokTotal > 0 ? d.tok / tokTotal : 0;
+      return (axisX(d.off) + (1 / AXIS_DAYS) * 50).toFixed(2) + "," + (86 - 8 - (cum * 70)).toFixed(1);
+    }).join(" ");
+    var peak = perDay.reduce(function(a, d){ return d.tok > a.tok ? d : a; }, perDay[0]);
+    var strip = "<div class=\"burnrow\">" +
+      "<div class=\"hname\" style=\"color:var(--primary)\">burn · 30d</div>" +
+      "<div class=\"harea\">";
+    perDay.forEach(function(d){
+      if (d.tok <= 0) return;
+      var h = Math.max(2, d.tok / maxDayAll * 78);
+      strip += "<div class=\"burnbar\" data-tip=\"1\" data-id=\"" + (ps[0] ? ps[0].id : "") + "\" style=\"left:" + axisX(d.off) + "%;width:calc(" + ((1 / AXIS_DAYS) * 100) + "% - 2px);height:" + h.toFixed(1) + "px\" title=\"" + dayDate(d.off) + "\"></div>";
+    });
+    strip += "<svg class=\"burnline\"><polyline points=\"" + pts + "\" fill=\"none\" stroke=\"var(--running)\" stroke-width=\"1.2\" opacity=\"0.9\"/></svg>" +
+      "<div class=\"burnleg\"><i></i>tok/day · <b>cum $</b> ends " + fmtCost(costTotal) + " · peak " + fmtTok(maxDayAll) + "/day</div>" +
+      "</div></div>";
+    rows.push(strip);
+  } else { // flat
+    ps.forEach(function(p){
+      var r = "<div class=\"grow\" data-id=\""+p.id+"\" style=\"height:34px\">" + gridLines() +
+        barHTML(p, axisX(p.a), barW(p), 12, "", "") +
+        "<div class=\"barlbl\" style=\"left:6px;color:var(--faint)\">"+esc(stateLabel(p.state))+"</div></div>";
+      rows.push(r);
+    });
+  }
+
+  $("gantt").innerHTML =
+    "<div class=\"ghead\">" + dayTicks() + "</div>" +
+    rows.join("");
+}
+
+/* ============ detail pane ============ */
+function renderDetail(){
+  var el = $("detail");
+  if (state.detailHidden){ el.classList.add("hidden"); return; }
+  el.classList.remove("hidden");
+  var p = state.sel ? findPlan(state.sel) : null;
+  if (!p){
+    el.innerHTML = "<div class=\"dlab\">detail</div><div class=\"empty\">select a plan from the table or chart</div>";
+    return;
+  }
+  var c = stateColor(p.state);
+  var html = "<div class=\"dlab\">detail</div>" +
+    "<div id=\"dt-title\">"+esc(p.title)+"</div>" +
+    "<span class=\"badge\" style=\"color:"+c+";border-color:"+c+"\">"+esc(stateLabel(p.state))+"</span>" +
+    "<p class=\"desc\">"+esc(p.desc)+"</p>" +
+    "<div class=\"dlab\">progress</div>" +
+    "<div class=\"pbar\" style=\"width:100%;height:6px\"><i style=\"width:"+p.pct+"%;background:"+c+"\"></i></div>" +
+    "<div class=\"kv\" style=\"margin-top:6px\"><span>completion</span><b class=\"mono\">"+p.pct+"%</b></div>" +
+    "<div class=\"kv\"><span>window</span><b class=\"mono\">"+dayDate(p.a)+" → "+dayDate(p.b)+(p.projected?" (projected)":"")+"</b></div>" +
+    "<div class=\"kv\"><span>duration</span><b class=\"mono\">"+(p.b-p.a)+"d</b></div>" +
+    "<div class=\"dlab\">tokens / cost split</div>" +
+    "<div class=\"splitbar\">" + p.phases.map(function(ph){
+      var w = (ph.steps ? ph.done/ph.steps : 0) * 100 / p.phases.length;
+      return "<i style=\"width:"+Math.max(w,2)+"%;background:"+c+";opacity:0.75\"></i>";
+    }).join("") + "</div>" +
+    "<div class=\"kv\"><span>tokens</span><b class=\"mono\">"+fmtTok(p.tok)+"</b></div>" +
+    "<div class=\"kv\"><span>cost</span><b class=\"mono\">"+fmtCost(p.cost)+"</b></div>" +
+    "<div class=\"kv\"><span>phases</span><b class=\"mono\">"+p.phases.length+"</b></div>";
+  if (p.deps.length){
+    html += "<div class=\"dlab\">depends on</div>" + p.deps.map(function(d){
+      var dp = findPlan(d);
+      return dp ? "<div class=\"art c\">▸ "+esc(dp.title)+"</div>" : "";
+    }).join("");
+  }
+  if (p.produces.length){
+    html += "<div class=\"dlab\">produces</div>" + p.produces.map(function(a){
+      return "<div class=\"art p\">✓ "+esc(a.n)+" <span class=\"sub mono\">("+esc(a.k)+(a.req?", required":"")+")</span></div>";
+    }).join("");
+  }
+  if (p.consumes.length){
+    html += "<div class=\"dlab\">consumes</div>" + p.consumes.map(function(a){
+      return "<div class=\"art c\">▸ "+esc(a.n)+" <span class=\"sub mono\">("+esc(a.k)+(a.req?", required":"")+")</span></div>";
+    }).join("");
+  }
+  html += "<div class=\"dlab\">phases</div>";
+  html += p.phases.map(function(ph,i){
+    return "<div class=\"phase\" data-phase=\""+p.id+":"+i+"\">" +
+      "<div class=\"hd\"><span class=\"chev2\">▶</span><span class=\"num mono\">"+(i+1)+"</span>" +
+      "<span class=\"nm\">"+esc(ph.n)+"</span>" +
+      "<span class=\"sub mono\">"+ph.done+"/"+ph.steps+" steps · "+ph.pct+"%</span></div>" +
+      "<div class=\"body\"><div class=\"pbar\" style=\"width:100%\"><i style=\"width:"+ph.pct+"%;background:"+c+"\"></i></div>" +
+      "<div class=\"kv\" style=\"margin-top:4px\"><span>steps done</span><b class=\"mono\">"+ph.done+" / "+ph.steps+"</b></div></div></div>";
+  }).join("");
+  if (p.gate){
+    html += "<div class=\"gate\"><div class=\"gt\">gate · "+esc(stateLabel(p.gate.kind))+"</div>" +
+      "<div class=\"gb\">"+esc(p.gate.task)+"</div>";
+    if (p.gate.kind === "strategic approval"){
+      html += "<button class=\"gbtn pri\">approve</button><button class=\"gbtn\">reject</button><button class=\"gbtn\">revise</button>";
+    } else if (p.gate.kind === "compiler draft"){
+      html += "<button class=\"gbtn pri\">seal draft</button>";
+    } else {
+      html += "<button class=\"gbtn\">waiting…</button>";
+    }
+    html += "</div>";
+  }
+  el.innerHTML = html;
+}
+
+/* ============ project dropdown ============ */
+function renderProjDrop(){
+  $("projdrop").innerHTML = PROJECTS.map(function(pr){
+    return "<option value=\""+pr.id+"\""+(pr.id===state.proj?" selected":"")+">▾ "+esc(pr.name)+"</option>";
+  }).join("");
+  var pr = PROJECTS.find(function(x){ return x.id === state.proj; });
+  $("projmeta").textContent = pr.blurb;
+}
+
+/* ============ render all ============ */
+function render(){
+  renderProjDrop();
+  renderTotals();
+  renderTable();
+  renderGantt();
+  renderDetail();
+}
+
+/* ============ interactions ============ */
+$("projdrop").addEventListener("change", function(e){
+  state.proj = e.target.value;
+  var ps = plansFor(state.proj, state.filter);
+  state.sel = ps.length ? ps[0].id : null;
+  state.collapsed = {};
+  render();
+});
+document.querySelectorAll(".tg .tbtn").forEach(function(b){
+  b.addEventListener("click", function(){
+    state.mode = b.dataset.mode;
+    document.querySelectorAll(".tg .tbtn").forEach(function(x){ x.classList.toggle("on", x === b); });
+    renderGantt();
+  });
+});
+$("statefilter").addEventListener("change", function(e){
+  state.filter = e.target.value;
+  var ps = plansFor(state.proj, state.filter);
+  if (state.sel && !ps.some(function(p){ return p.id === state.sel; })) state.sel = ps.length ? ps[0].id : null;
+  render();
+});
+$("chev").addEventListener("click", function(){
+  state.detailHidden = !state.detailHidden;
+  this.textContent = state.detailHidden ? "«" : "»";
+  renderDetail();
+});
+$("planrows").addEventListener("click", function(e){
+  var tr = e.target.closest("tr.prow");
+  if (!tr) return;
+  state.sel = tr.dataset.id;
+  renderTable(); renderGantt(); renderDetail();
+});
+$("gantt").addEventListener("click", function(e){
+  var chev = e.target.closest("[data-chev]");
+  if (chev){
+    var pid = chev.dataset.chev;
+    state.collapsed[pid] = !state.collapsed[pid];
+    renderGantt();
+    return;
+  }
+  var bar = e.target.closest(".bar");
+  if (!bar) bar = e.target.closest(".hcell");
+  if (bar && bar.dataset.id){
+    state.sel = bar.dataset.id;
+    renderTable(); renderGantt(); renderDetail();
+  }
+});
+$("detail").addEventListener("click", function(e){
+  var hd = e.target.closest(".phase .hd");
+  if (hd) hd.parentElement.classList.toggle("open");
+});
+
+/* tooltip */
+var tip = $("tip");
+function showTip(target, x, y){
+  var id = target.dataset.id || (target.dataset.ph ? target.dataset.ph.split(":")[0] : null);
+  var p = id ? findPlan(id) : null;
+  if (!p) return;
+  var ph = null;
+  if (target.dataset.ph){
+    ph = p.phases[parseInt(target.dataset.ph.split(":")[1], 10)];
+  }
+  var a = ph ? ph._fa : p.a, b = ph ? ph._fb : p.b;
+  if (target.dataset.ph){
+    var i = parseInt(target.dataset.ph.split(":")[1], 10);
+    a = p.a + (p.b - p.a) * i / p.phases.length;
+    b = p.a + (p.b - p.a) * (i + 1) / p.phases.length;
+  }
+  var title = ph ? p.title + " · " + ph.n : p.title;
+  tip.innerHTML = "<b>"+esc(title)+"</b>" +
+    "<div class=\"r\"><span>dates</span><span class=\"mono\">"+dayDate(a)+" → "+dayDate(b)+"</span></div>" +
+    "<div class=\"r\"><span>duration</span><span class=\"mono\">"+Math.max(1,Math.round((b-a)*10)/10)+"d</span></div>" +
+    "<div class=\"r\"><span>tokens</span><span class=\"mono\">"+fmtTok(ph ? p.tok/p.phases.length|0 : p.tok)+"</span></div>" +
+    "<div class=\"r\"><span>cost</span><span class=\"mono\">"+fmtCost(ph ? p.cost/p.phases.length : p.cost)+"</span></div>" +
+    "<div class=\"r\"><span>progress</span><span class=\"mono\">"+(ph?ph.pct:p.pct)+"%</span></div>";
+  tip.style.display = "block";
+  var tw = tip.offsetWidth, th = tip.offsetHeight;
+  tip.style.left = Math.min(x + 14, window.innerWidth - tw - 10) + "px";
+  tip.style.top = Math.min(y + 12, window.innerHeight - th - 10) + "px";
+}
+document.addEventListener("mousemove", function(e){
+  var t = e.target.closest("[data-tip]");
+  if (t) showTip(t, e.clientX, e.clientY);
+  else tip.style.display = "none";
+});
+
+/* init */
+state.sel = "m4";
+render();
+</script>
+</body>
+</html>

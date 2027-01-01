@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Changes · contextual (A/B)</title>
+<style>
+:root{--bg:#000;--panel:#101014;--panel2:#16161c;--border:#2a2a32;--border-h:#3d3d46;
+--text:#e8e8ec;--muted:#8a8a94;--faint:#55555e;--accent:#ff6600;--pos:#00ffaa;--err:#ff4d4d;--run:#ffcc00;
+--mono:ui-monospace,'SF Mono',Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.45 var(--mono);height:100vh;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:flex-end;gap:12px;padding:10px 14px 9px;border-bottom:1px solid var(--border);background:var(--panel)}
+.eyebrow{color:var(--faint);font-size:10px;letter-spacing:.8px}h1{font-size:15px;font-weight:normal}
+.sp{flex:1}
+.pill{font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:6px;color:var(--muted);background:var(--panel2)}
+.pill b{color:var(--text);margin-left:5px}
+.btn{font:11px var(--mono);padding:4px 10px;border:1px solid var(--border-h);border-radius:6px;background:none;color:var(--text);cursor:pointer;white-space:nowrap}
+.btn.pri{border-color:var(--accent);color:var(--accent)}.btn.ok{border-color:#064a33;color:var(--pos)}.btn.no{border-color:#4a1010;color:var(--err)}
+.switch{display:flex;border:1px solid var(--border-h);border-radius:6px;overflow:hidden}
+.switch button{font:11px var(--mono);padding:4px 12px;background:none;border:0;color:var(--muted);cursor:pointer}
+.switch button.on{background:#1b1207;color:var(--accent)}
+main{flex:1;display:flex;min-height:0}
+.rev{flex:1;display:grid;grid-template-columns:330px minmax(0,1fr);min-height:0;width:100%}
+body.va .slot{display:none}body.vb .rev{display:none}
+.files{overflow:auto;border-right:1px solid var(--border)}
+.files .hd{padding:9px 12px;border-bottom:1px solid var(--border);font-size:10px;letter-spacing:.8px;color:var(--faint)}
+.f{display:grid;grid-template-columns:14px minmax(0,1fr) 54px;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid #1a1a20;cursor:pointer}
+.f:hover{background:var(--panel2)}.f.sel{background:#1b1207;box-shadow:inset 2px 0 0 var(--accent)}
+.f.acc .n{color:var(--muted);text-decoration:line-through}.f.rej .n{color:var(--faint);text-decoration:line-through}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--faint)}
+.dot.add{background:var(--pos)}.dot.mod{background:var(--run)}.dot.del{background:var(--err)}
+.dot.acc{background:var(--pos);box-shadow:0 0 6px var(--pos)}.dot.rej{background:var(--err)}
+.f .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.f .c{color:var(--faint);font-size:11px;text-align:right}
+.diff{overflow:auto;background:var(--panel);display:flex;flex-direction:column}
+.diff .hd{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--border);font-size:12px}
+.diff pre{flex:1;margin:0;padding:12px 14px;font-size:11.5px;line-height:1.5;white-space:pre-wrap;color:var(--muted)}
+.add{color:var(--pos)}.del{color:var(--err)}.ctx{color:var(--faint)}
+.slot{width:min(46%,560px);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--border);background:var(--panel2)}
+.tab{font:11px var(--mono);padding:8px 10px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.tab.on{color:var(--text);border-bottom-color:var(--accent)}
+.slotbody{flex:1;overflow:auto}
+.chatpane{flex:1;padding:16px;color:var(--muted);font-size:12px}
+.crow{display:grid;grid-template-columns:14px minmax(0,1fr) 48px 64px;gap:8px;align-items:center;padding:9px 12px;border-bottom:1px solid #1a1a20;cursor:pointer}
+.crow.sel{background:#1b1207}.crow:hover{background:var(--panel2)}
+.crow .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.toast{position:fixed;bottom:40px;left:50%;transform:translateX(-50%);background:#04160f;border:1px solid #064a33;color:var(--pos);font-size:11px;padding:5px 12px;border-radius:6px;display:none}
+.note{flex:0 0 auto;align-self:center;margin-bottom:6px;background:#1b1207;border:1px solid var(--accent);color:var(--accent);font-size:11px;padding:5px 12px;border-radius:6px}
+</style></head><body class="va">
+<div class="topbar">
+  <div><div class="eyebrow" id="eb">RAIL › SESSION › CHANGES · REVIEW ALL</div><h1 id="title">pending changes</h1></div>
+  <div class="sp"></div>
+  <span class="pill">pending<b id="cPend">4</b></span><span class="pill">+312<b>−48</b></span>
+  <div class="switch" style="margin-left:8px"><button class="on" id="sa" onclick="setV('a')">A · review page</button><button id="sb" onclick="setV('b')">B · right pane</button></div>
+</div>
+<main>
+  <div class="rev">
+    <div class="files"><div class="hd">SESSION 9f2c · <span id="fCount">4</span> FILES</div><div id="fileList"></div></div>
+    <div class="diff">
+      <div class="hd"><b id="dName">tasks_section.dart</b><span style="color:var(--faint)" id="dStat">modified · +184 −12</span><span class="sp"></span>
+        <button class="btn ok" id="accOne" onclick="decide(sel,'acc')">accept file</button>
+        <button class="btn no" id="rejOne" onclick="decide(sel,'rej')">reject file</button></div>
+      <pre id="dBody"></pre>
+      <div class="hd" style="border-top:1px solid var(--border);border-bottom:0;margin-top:auto">
+        <span style="color:var(--faint)" id="dFooter">0 of 4 decided</span><span class="sp"></span>
+        <button class="btn" onclick="acceptAll()">accept all</button>
+        <button class="btn pri" onclick="commitAll()">accept and commit…</button></div>
+    </div>
+  </div>
+  <div class="chatpane">chat transcript stays visible while you review<br><span style="color:var(--faint)">› “did the tasks pane land?”</span></div>
+  <div class="slot">
+    <div class="tabs" id="slotTabs">
+      <div class="tab" onclick="setTab('session')">session</div><div class="tab" onclick="setTab('tasks')">tasks</div>
+      <div class="tab" onclick="setTab('trace')">trace</div><div class="tab on" onclick="setTab('changes')">changes</div></div>
+    <div class="slotbody" id="slotBody"></div>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+<div class="note" id="note">variant A · click a file to load its diff · accept or reject per file · the footer tracks decisions</div>
+<script>
+let FILES=[
+ {n:'tasks_section.dart',kind:'mod',stat:'modified · +184 −12',c:'+184',
+  d:'<span class="ctx">@@ -394,7 +394,9 @@ class _TasksSectionState</span>\n  _FilterStrip(\n    active: _filter,\n    onPick: (chip) =&gt; setState(() =&gt; _filter = chip),\n  ),\n<span class="add">+ SurfaceFilterStrip(</span>\n<span class="add">+   chips: const [all, pending, executing, done],</span>\n<span class="add">+   active: _filter,</span>\n<span class="add">+ );</span>\n  Expanded(\n    child: LayoutBuilder('},
+ {n:'surface_kit.dart',kind:'add',stat:'new · +96',c:'+96',
+  d:'<span class="add">+ class SurfaceTopbar extends StatelessWidget {</span>\n<span class="add">+   const SurfaceTopbar({super.key, this.eyebrow, this.title, this.pills, this.primaryAction});</span>\n<span class="add">+   ...</span>\n<span class="add">+ }</span>\n<span class="add">+</span>\n<span class="add">+ class SurfaceFilterStrip extends StatelessWidget { ... }</span>\n<span class="add">+ class SurfaceEmptyState extends StatelessWidget { ... }</span>'},
+ {n:'queue_tab.dart',kind:'mod',stat:'modified · +22 −6',c:'+22',
+  d:'<span class="ctx">@@ -233,6 +233,10 @@ class _QueueTabState</span>\n  Widget build(BuildContext context) {\n<span class="add">+   return Column(children: [</span>\n<span class="add">+     SurfaceTopbar(eyebrow: \'RAIL › QUEUE\', title: \'job queue\', pills: _pills),</span>\n<span class="add">+     Expanded(child: _body(context)),</span>\n<span class="add">+   ]);</span>\n<span class="del">-   return _body(context);</span>'},
+ {n:'tasks_list.dart',kind:'del',stat:'deleted · −38',c:'−38',
+  d:'<span class="del">- class TasksList extends ConsumerWidget {</span>\n<span class="del">-   // retired: the 302 section owns the tree</span>\n<span class="del">- }</span>'}];
+let variant='a', sel=0, tab='changes', decision={};
+function pend(){return FILES.filter(f=>!decision[f.n]).length}
+function fileHtml(){
+  return FILES.map((f,i)=>`<div class="f ${i===sel?'sel':''} ${decision[f.n]||''}" onclick="pickFile(${i})">
+    <span class="dot ${decision[f.n]==='acc'?'acc':decision[f.n]==='rej'?'rej':f.kind}"></span>
+    <span class="n">${f.n}</span><span class="c">${f.c}</span></div>`).join('');
+}
+function render(){
+  document.body.className=variant==='a'?'va':'vb';
+  document.getElementById('sa').classList.toggle('on',variant==='a');
+  document.getElementById('sb').classList.toggle('on',variant==='b');
+  document.getElementById('eb').textContent=variant==='a'?'RAIL › SESSION › CHANGES · REVIEW ALL':'SESSION 9f2c › RIGHT SLOT';
+  document.getElementById('title').textContent=variant==='a'?'pending changes':'chat';
+  document.getElementById('cPend').textContent=pend();
+  document.getElementById('fileList').innerHTML=fileHtml();
+  const f=FILES[sel];
+  document.getElementById('dName').textContent=f.n;
+  document.getElementById('dStat').textContent=f.stat;
+  document.getElementById('dBody').innerHTML=f.d;
+  document.getElementById('dFooter').textContent=(FILES.length-pend())+' of '+FILES.length+' decided';
+  document.querySelectorAll('#slotTabs .tab').forEach(t=>t.classList.toggle('on',t.textContent===tab));
+  const sb=document.getElementById('slotBody');
+  if(tab==='changes'){
+    sb.innerHTML=FILES.map((x,i)=>`<div class="crow ${i===sel?'sel':''}" onclick="pickFile(${i})">
+      <span class="dot ${decision[x.n]==='acc'?'acc':decision[x.n]==='rej'?'rej':x.kind}"></span>
+      <span class="n">${x.n}</span><span style="color:var(--faint);font-size:11px">${x.c}</span>
+      <span style="display:flex;gap:4px"><button class="btn ok" style="padding:2px 6px" onclick="event.stopPropagation();decide(${i},'acc')">✓</button>
+      <button class="btn no" style="padding:2px 6px" onclick="event.stopPropagation();decide(${i},'rej')">✕</button></span></div>`).join('')
+      +`<pre style="border-top:1px solid var(--border)">${FILES[sel].d}</pre>
+        <div style="padding:10px 12px;display:flex;gap:8px"><button class="btn" onclick="acceptAll()">accept all</button>
+        <button class="btn pri" onclick="commitAll()">commit…</button><span style="color:var(--faint);font-size:11px;margin-left:auto">${pend()} pending</span></div>`;
+  } else sb.innerHTML=`<div class="chatpane">${tab} pane — unchanged by this mockup</div>`;
+  document.getElementById('note').textContent = variant==='a'
+    ? 'variant A · click a file to load its diff · accept or reject per file · the footer tracks decisions'
+    : 'variant B · changes in the right slot · accept per file without leaving the conversation';
+}
+function pickFile(i){sel=i;render();}
+function decide(i,what){decision[FILES[i].n]=what; toast(FILES[i].n+' '+(what==='acc'?'accepted':'rejected')); render();}
+function acceptAll(){FILES.forEach(f=>{if(!decision[f.n])decision[f.n]='acc'}); toast('all accepted'); render();}
+function commitAll(){const p=pend(); if(p>0){toast(p+' file(s) still pending — accept or reject them first');return} toast('committed 4 files (mock)');}
+function setTab(t){tab=t;render();}
+function setV(v){variant=v;render();}
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(window._tt);window._tt=setTimeout(()=>t.style.display='none',1800);}
+render(); if(location.hash==='#b') setV('b');
+if(location.search.includes('selftest')){
+  const out=[];const chk=(n,c)=>out.push((c?'PASS ':'FAIL ')+n);
+  pickFile(1); chk('file click swaps diff',document.getElementById('dName').textContent==='surface_kit.dart'&&document.getElementById('dBody').innerHTML.includes('SurfaceTopbar'));
+  decide(1,'acc'); chk('accept marks file',document.querySelectorAll('#fileList .f')[1].classList.contains('acc')&&document.getElementById('cPend').textContent==='3');
+  chk('footer tracks decisions',document.getElementById('dFooter').textContent.startsWith('1 of 4'));
+  acceptAll(); chk('accept all clears',document.getElementById('cPend').textContent==='0');
+  setV('b'); setTab('tasks'); chk('slot tab switches',document.getElementById('slotBody').textContent.includes('tasks pane'));
+  setTab('changes'); chk('slot changes lists files',document.querySelectorAll('#slotBody .crow').length===4);
+  document.title='SELFTEST '+(out.every(x=>x.startsWith('PASS'))?'PASS':'FAIL')+' :: '+out.join(' | ');
+  document.body.dataset.selftest=out.join(' | ');
+}
+</script></body></html>

@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>meept — 102 master-detail</title>
+<style>
+  :root{
+    --bg:#000; --panel:#101014; --panel2:#16161c;
+    --border:#2a2a32; --border-hover:#3d3d46;
+    --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --primary:#ff6600; --pos:#00ffaa; --err:#ff4d4d; --run:#ffcc00;
+    --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+    color:var(--text);
+    background:
+      radial-gradient(1100px 750px at 72% -8%, rgba(255,102,0,.035), transparent 60%),
+      radial-gradient(900px 700px at 6% 108%, rgba(0,255,170,.028), transparent 62%),
+      radial-gradient(700px 500px at 40% 50%, rgba(255,255,255,.018), transparent 70%),
+      #000;
+    overflow:hidden; user-select:none;
+  }
+  .app{display:flex;height:100vh}
+
+  /* ---------- rail ---------- */
+  .rail{width:68px;flex:none;background:rgba(16,16,20,.9);border-right:1px solid var(--border);
+    display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:2px}
+  .rail .logo{width:30px;height:30px;border:1px solid var(--primary);border-radius:6px;
+    display:flex;align-items:center;justify-content:center;color:var(--primary);
+    font-family:var(--mono);font-weight:700;font-size:14px;margin-bottom:14px}
+  .rail-item{width:56px;padding:8px 0 6px;border-radius:6px;cursor:pointer;text-align:center;
+    color:var(--faint);position:relative}
+  .rail-item svg{display:block;margin:0 auto 3px;width:17px;height:17px}
+  .rail-item .lbl{font-size:9px;letter-spacing:.4px}
+  .rail-item:hover{color:var(--muted);background:rgba(255,255,255,.03)}
+  .rail-item.active{color:var(--primary)}
+  .rail-item.active::before{content:"";position:absolute;left:-6px;top:6px;bottom:6px;width:3px;
+    background:var(--primary);border-radius:2px}
+  .rail-item .dot{position:absolute;top:6px;right:12px;width:6px;height:6px;border-radius:50%;
+    background:var(--primary);display:none}
+  .rail-item.has-badge .dot{display:block}
+
+  /* ---------- session list ---------- */
+  .listcol{width:300px;flex:none;background:rgba(16,16,20,.75);border-right:1px solid var(--border);
+    display:flex;flex-direction:column}
+  .list-head{padding:10px 12px 8px;border-bottom:1px solid var(--border)}
+  .list-head h1{font-size:12px;font-weight:600;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
+  .list-head .sub{font-family:var(--mono);font-size:10px;color:var(--faint);margin-top:2px}
+  .filters{display:flex;gap:4px;padding:8px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .pill{font-size:10px;padding:3px 8px;border-radius:10px;border:1px solid var(--border);
+    color:var(--muted);cursor:pointer;background:transparent}
+  .pill:hover{border-color:var(--border-hover)}
+  .pill.on{color:var(--primary);border-color:var(--primary);background:rgba(255,102,0,.08)}
+  .pill .n{color:var(--faint);font-family:var(--mono)}
+  .list-scroll{flex:1;overflow-y:auto;padding:4px 0 12px}
+  .grp{padding:10px 12px 4px;font-size:10px;letter-spacing:.8px;text-transform:uppercase;
+    color:var(--faint);display:flex;justify-content:space-between}
+  .grp .cnt{font-family:var(--mono)}
+  .row{padding:7px 10px 7px 14px;cursor:pointer;border-left:2px solid transparent;position:relative}
+  .row:hover{background:rgba(255,255,255,.03)}
+  .row.sel{background:rgba(255,102,0,.07);border-left-color:var(--primary)}
+  .row-top{display:flex;align-items:center;gap:7px}
+  .dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .dot.ok{background:var(--pos)} .dot.running{background:var(--run);box-shadow:0 0 5px rgba(255,204,0,.5)}
+  .dot.error{background:var(--err);box-shadow:0 0 5px rgba(255,77,77,.5)}
+  .row-name{flex:1;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .badge-nr{font-size:8.5px;font-weight:700;letter-spacing:.5px;color:var(--primary);
+    border:1px solid rgba(255,102,0,.5);border-radius:3px;padding:1px 4px;flex:none}
+  .row-meta{margin:2px 0 0 14px;font-size:10px;color:var(--faint);font-family:var(--mono);
+    display:flex;gap:8px}
+  .row-i{position:absolute;right:8px;bottom:6px;width:16px;height:16px;border-radius:4px;
+    border:1px solid var(--border);color:var(--faint);font-size:9px;font-style:italic;
+    font-family:Georgia,serif;display:none;align-items:center;justify-content:center;
+    background:var(--panel2);cursor:pointer}
+  .row:hover .row-i{display:flex}
+  .row-i:hover{color:var(--primary);border-color:var(--primary)}
+  .list-empty{padding:24px 14px;color:var(--faint);font-size:11px;text-align:center}
+
+  /* ---------- detail rail ---------- */
+  .detail{width:260px;flex:none;background:rgba(22,22,28,.8);border-right:1px solid var(--border);
+    display:flex;flex-direction:column;transition:none}
+  .detail-head{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:flex-start}
+  .detail-head .dh-name{font-size:12.5px;font-weight:600;flex:1;line-height:1.3}
+  .detail-head .dh-proj{font-size:10px;color:var(--faint);font-family:var(--mono);margin-top:2px}
+  .chev{width:18px;height:18px;flex:none;border:1px solid var(--border);border-radius:4px;
+    background:transparent;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center;
+    font-size:10px}
+  .chev:hover{border-color:var(--primary);color:var(--primary)}
+  .dtabs{display:flex;border-bottom:1px solid var(--border)}
+  .dtab{flex:1;text-align:center;font-size:10px;padding:6px 0;color:var(--faint);cursor:pointer;
+    border-bottom:2px solid transparent;letter-spacing:.3px}
+  .dtab:hover{color:var(--muted)}
+  .dtab.on{color:var(--primary);border-bottom-color:var(--primary)}
+  .dscroll{flex:1;overflow-y:auto;padding:10px 12px}
+  .kv{display:flex;justify-content:space-between;padding:4px 0;font-size:11px;border-bottom:1px solid rgba(255,255,255,.03)}
+  .kv .k{color:var(--faint)} .kv .v{font-family:var(--mono);font-size:10.5px;color:var(--text)}
+  .kv .v.mut{color:var(--muted)}
+  .sec{font-size:9.5px;letter-spacing:.8px;text-transform:uppercase;color:var(--faint);
+    margin:12px 0 5px}
+  .task{padding:6px 8px;border:1px solid var(--border);border-radius:6px;margin-bottom:5px;background:rgba(0,0,0,.25)}
+  .task-top{display:flex;align-items:center;gap:7px}
+  .task .t-name{flex:1;font-size:11px}
+  .chip{font-size:8.5px;font-family:var(--mono);letter-spacing:.5px;padding:1px 5px;border-radius:3px;text-transform:uppercase}
+  .chip.done{color:var(--pos);border:1px solid rgba(0,255,170,.4)}
+  .chip.running{color:var(--run);border:1px solid rgba(255,204,0,.4)}
+  .chip.queued{color:var(--muted);border:1px solid var(--border)}
+  .chip.failed{color:var(--err);border:1px solid rgba(255,77,77,.4)}
+  .task .t-id{font-family:var(--mono);font-size:9px;color:var(--faint);margin-top:2px}
+  .plan{padding:6px 8px;border:1px solid var(--border);border-left:2px solid var(--primary);
+    border-radius:6px;margin-bottom:5px;background:rgba(0,0,0,.25)}
+  .plan .p-name{font-size:11px}
+  .plan .p-meta{font-size:9.5px;color:var(--faint);font-family:var(--mono);margin-top:2px}
+  .trline{font-family:var(--mono);font-size:10px;color:var(--muted);padding:4px 0;
+    border-bottom:1px dashed rgba(255,255,255,.05);display:flex;justify-content:space-between;gap:6px}
+  .trline .rt{color:var(--faint)}
+  .trline .ms{color:var(--pos)} .trline .ms.slow{color:var(--run)} .trline .ms.bad{color:var(--err)}
+
+  .collapsed-strip{width:24px;flex:none;background:rgba(22,22,28,.8);border-right:1px solid var(--border);
+    display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:10px}
+  .collapsed-strip .vert{writing-mode:vertical-rl;font-size:9px;letter-spacing:2px;color:var(--faint);
+    text-transform:uppercase;margin-top:6px}
+  .i-big{width:20px;height:20px;border:1px solid var(--border);border-radius:4px;color:var(--faint);
+    font-family:Georgia,serif;font-style:italic;font-size:11px;cursor:pointer;background:transparent}
+  .i-big:hover{color:var(--primary);border-color:var(--primary)}
+
+  /* ---------- chat ---------- */
+  .chat{flex:1;display:flex;flex-direction:column;background:rgba(0,0,0,.35);min-width:0}
+  .chat-head{padding:10px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;
+    background:rgba(16,16,20,.6)}
+  .chat-head .ch-name{font-size:13.5px;font-weight:600}
+  .chat-head .ch-meta{font-family:var(--mono);font-size:10px;color:var(--faint);display:flex;gap:10px;align-items:center}
+  .chat-scroll{flex:1;overflow-y:auto;padding:16px 20px;display:flex;flex-direction:column;gap:10px}
+  .bub{max-width:70%;padding:8px 12px;border-radius:8px;font-size:12.5px;line-height:1.5;user-select:text}
+  .bub.user{align-self:flex-end;background:rgba(255,102,0,.13);border:1px solid rgba(255,102,0,.35)}
+  .bub.agent{align-self:flex-start;background:var(--panel2);border:1px solid var(--border)}
+  .bub .who{font-size:9px;font-family:var(--mono);letter-spacing:.5px;color:var(--faint);margin-bottom:3px;text-transform:uppercase}
+  .bub.agent .who{color:var(--primary)}
+  .chat-input{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--border);background:rgba(16,16,20,.6)}
+  .chat-input input{flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;
+    color:var(--text);font:12.5px system-ui;padding:8px 10px;outline:none}
+  .chat-input input:focus{border-color:var(--primary)}
+  .chat-input .send{background:rgba(255,102,0,.15);border:1px solid var(--primary);color:var(--primary);
+    border-radius:6px;padding:0 14px;font-size:11px;cursor:pointer}
+  .chat-input .send:hover{background:rgba(255,102,0,.3)}
+
+  /* ---------- tasks board view ---------- */
+  .board{flex:1;overflow-y:auto;padding:16px 24px}
+  .board h2{font-size:13px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
+  .board .bsub{font-family:var(--mono);font-size:10px;color:var(--faint);margin-bottom:14px}
+  .bgrp{margin-bottom:16px}
+  .bgrp .bg-h{font-size:10px;letter-spacing:.8px;text-transform:uppercase;color:var(--faint);
+    padding-bottom:5px;border-bottom:1px solid var(--border);margin-bottom:6px;display:flex;justify-content:space-between}
+  .brow{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:6px;cursor:pointer}
+  .brow:hover{background:rgba(255,255,255,.04)}
+  .brow .b-name{flex:1;font-size:12px}
+  .brow .b-ses{font-family:var(--mono);font-size:10px;color:var(--faint)}
+  .brow:hover .b-ses{color:var(--primary)}
+
+  /* ---------- context menu / dialogs / toast ---------- */
+  .ctx{position:fixed;z-index:50;background:var(--panel2);border:1px solid var(--border-hover);
+    border-radius:6px;padding:4px;min-width:170px;box-shadow:0 8px 24px rgba(0,0,0,.6);display:none}
+  .ctx .ci{padding:6px 10px;font-size:12px;border-radius:4px;cursor:pointer;display:flex;gap:8px;align-items:center}
+  .ctx .ci:hover{background:rgba(255,102,0,.12);color:var(--primary)}
+  .ctx .ci.danger:hover{background:rgba(255,77,77,.12);color:var(--err)}
+  .ctx .ci .k{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--faint)}
+  .ctx hr{border:none;border-top:1px solid var(--border);margin:4px 2px}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:60;display:none;
+    align-items:flex-start;justify-content:center;padding-top:180px}
+  .modal{background:var(--panel2);border:1px solid var(--border-hover);border-radius:8px;
+    padding:16px;width:340px;box-shadow:0 12px 40px rgba(0,0,0,.7)}
+  .modal h3{font-size:12.5px;margin-bottom:10px;color:var(--text)}
+  .modal input{width:100%;background:var(--panel);border:1px solid var(--border);border-radius:6px;
+    color:var(--text);font:12.5px system-ui;padding:7px 10px;outline:none;margin-bottom:12px}
+  .modal input:focus{border-color:var(--primary)}
+  .modal .mrow{display:flex;gap:8px;justify-content:flex-end}
+  .btn{font-size:11px;padding:6px 14px;border-radius:6px;cursor:pointer;border:1px solid var(--border);
+    background:transparent;color:var(--muted)}
+  .btn:hover{border-color:var(--border-hover);color:var(--text)}
+  .btn.primary{border-color:var(--primary);color:var(--primary);background:rgba(255,102,0,.12)}
+  .btn.primary:hover{background:rgba(255,102,0,.28)}
+  .btn.danger{border-color:var(--err);color:var(--err);background:rgba(255,77,77,.1)}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:70;
+    background:var(--panel2);border:1px solid var(--primary);color:var(--text);border-radius:6px;
+    padding:8px 16px;font-size:12px;opacity:0;transition:opacity .18s;pointer-events:none}
+  .toast.show{opacity:1}
+  ::-webkit-scrollbar{width:8px} ::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- rail -->
+  <nav class="rail">
+    <div class="logo">m</div>
+    <div class="rail-item active" data-rail="sessions">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 3h12v8H7l-3.5 3V11H2z"/></svg>
+      <div class="lbl">sessions</div><div class="dot"></div>
+    </div>
+    <div class="rail-item" data-rail="plans">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2l6 3-6 3-6-3zM2 8.5l6 3 6-3M2 11.5l6 3 6-3"/></svg>
+      <div class="lbl">plans</div>
+    </div>
+    <div class="rail-item" data-rail="tasks" id="railTasks">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2" width="12" height="12" rx="2"/><path d="M5 8l2 2 4-4.5"/></svg>
+      <div class="lbl">tasks</div><div class="dot" style="background:var(--run)"></div>
+    </div>
+    <div class="rail-item" data-rail="agents">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="5.5" r="2.5"/><path d="M2.5 14c.8-3 3-4.2 5.5-4.2s4.7 1.2 5.5 4.2"/></svg>
+      <div class="lbl">agents</div>
+    </div>
+    <div class="rail-item" data-rail="overwatch">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+      <div class="lbl">overwatch</div>
+    </div>
+    <div class="rail-item" data-rail="queue">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5 4h9M5 8h9M5 12h9"/><circle cx="2.5" cy="4" r="1"/><circle cx="2.5" cy="8" r="1"/><circle cx="2.5" cy="12" r="1"/></svg>
+      <div class="lbl">queue</div>
+    </div>
+    <div class="rail-item" data-rail="automations">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z"/></svg>
+      <div class="lbl">automations</div>
+    </div>
+  </nav>
+
+  <!-- session list -->
+  <section class="listcol" id="listcol">
+    <div class="list-head">
+      <h1>sessions</h1>
+      <div class="sub" id="listCount"></div>
+    </div>
+    <div class="filters" id="filters"></div>
+    <div class="list-scroll" id="listScroll"></div>
+  </section>
+
+  <!-- detail rail (or collapsed strip) -->
+  <aside class="detail" id="detail"></aside>
+  <div class="collapsed-strip" id="detailStrip" style="display:none">
+    <button class="i-big" id="stripOpen" title="open detail (i)">i</button>
+    <div class="vert">detail</div>
+  </div>
+
+  <!-- chat pane / tasks board -->
+  <main class="chat" id="main">
+    <div class="chat-head" id="chatHead"></div>
+    <div class="chat-scroll" id="chatScroll"></div>
+    <div class="chat-input">
+      <input id="chatInput" placeholder="message this session…  (enter to send)">
+      <button class="send" id="sendBtn">send</button>
+    </div>
+  </main>
+</div>
+
+<!-- context menu -->
+<div class="ctx" id="ctx"></div>
+<!-- modal -->
+<div class="modal-bg" id="modalBg">
+  <div class="modal">
+    <h3 id="modalTitle"></h3>
+    <input id="modalInput" style="display:none">
+    <div id="modalBody" style="font-size:12px;color:var(--muted);margin-bottom:12px"></div>
+    <div class="mrow" id="modalBtns"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+/* ============ data ============ */
+const SESSIONS = [
+ {id:'ses_01JD8kR2', name:'meept daemon refactor', project:'meept', state:'running', msgs:48, last:'2m', nr:false, origin:'human',
+  model:'glm-5.3-flash', cost:'$1.84', created:'2026-12-19', plan:'plan_leaf04_wiring',
+  tasks:[['running','wire default_model reversion through provider sync','t-201'],['done','extract inline gameplay consts from daemon loop','t-202'],['done','grep ModelSlots feeds for unwired slot fields','t-203'],['queued','gate: e2e on alias swap regression','t-204']],
+  plans:[['leaf-04.2 — alias reversion fix','active · 7 leaves · 3 closed'],['leaf-06 — gate hardening','draft · 4 leaves']],
+  trace:[['router','classify+pick lane','glm-4.7-air','118ms'],['employee lane','plan-tree edit','glm-5.3-flash','1,412ms'],['tool','hermes patch','—','96ms']],
+  chat:[['user','the classifier keeps re-arming after a /model swap — look at meept-model-alias-enhancement'],
+        ['agent','Found it: default_model reversion writes back on every provider sync. Patch drafted in leaf 04.2, three files touched.'],
+        ['agent','Local gates green (pre-commit + e2e aliases). Pushing to the merge gate now.']]},
+ {id:'ses_01JD7fX0', name:'bughunt wave 3 fixes', project:'meept', state:'error', msgs:132, last:'18m', nr:true, origin:'agent',
+  model:'glm-5.3-flash', cost:'$6.12', created:'2026-12-21', plan:'plan_wave3_fix',
+  tasks:[['running','fix transposed args in id-join helpers (4 leaves)','t-301'],['failed','leaf 3: shared-worktree deadlock','t-302'],['done','verify pins + counts per bughunt-wave-verification','t-303'],['queued','regression review of wave-3 commits','t-304']],
+  plans:[['wave-3 fix fleet','active · 11 leaves · 6 closed']],
+  trace:[['router','bughunt class','glm-4.7-air','102ms'],['fixer fleet','subagent dispatch ×4','glm-5.3-flash','12,904ms'],['gate','merge-gate status','—','timeout']],
+  chat:[['agent','Wave 3 sweep found 11 findings; 8 are the transposed-args class again.'],
+        ['user','dispatch the fixer fleet on the id-join ones first'],
+        ['agent','Fleet dispatched — 4 leaves, gate is merge-blocking. Two already green.'],
+        ['agent','ERROR: leaf 3 deadlocked on the shared worktree lock — parked for hung-leaf recovery.']]},
+ {id:'ses_01JD6cW9', name:'gui consolidation proposal', project:'meept', state:'ok', msgs:23, last:'3h', nr:false, origin:'human',
+  model:'glm-5.3-flash', cost:'$0.71', created:'2026-12-26', plan:'plan_consolidation',
+  tasks:[['done','inventory sessions tab vs chat column vs overlay','t-401'],['done','capability matrix section 1','t-402'],['queued','mockup variants 101–106','t-403']],
+  plans:[['session-UI consolidation','draft · proposal only']],
+  trace:[['router','inventory lane','glm-4.7-air','88ms'],['read','grep sessions/ features','—','210ms']],
+  chat:[['user','draft the consolidation proposal — sessions tab vs chat column'],
+        ['agent','Inventory done. Capability matrix in §1; six overlap clusters identified, including the two lists grouping differently (C4 vs project-path).'],
+        ['agent','Recommendation: one session surface + per-session detail. Mockup variants next — you are looking at one of them.']]},
+ {id:'ses_01JD5bV7', name:'voice latency audit', project:'meept', state:'running', msgs:61, last:'just now', nr:false, origin:'voice',
+  model:'glm-5.3-flash', cost:'$2.30', created:'2026-12-23', plan:'plan_voice_lat',
+  tasks:[['done','raw turn-event dump from omni leg','t-501'],['running','TTS warmup patch + re-measure','t-502'],['queued','VAD tail trim experiment','t-503']],
+  plans:[['p50 under 1s','active · 3 leaves']],
+  trace:[['voice','asr streaming','whisper-sm','240ms'],['brain','first token','glm-5.3-flash','410ms'],['voice','tts warm','omni-tts','801ms']],
+  chat:[['user','why is first-audio latency 1.9s on the omni leg?'],
+        ['agent','Trace shows 800ms TTS warmup + 600ms VAD tail. Two fixes queued in the plan.'],
+        ['agent','Turn events attached; p50 down to 940ms after the warmup patch. Audit continues.']]},
+ {id:'ses_01JD4aN5', name:'CI greening: github-actions', project:'meept', state:'ok', msgs:87, last:'1h', nr:true, origin:'agent',
+  model:'glm-5.3-flash', cost:'$3.44', created:'2026-12-20', plan:'plan_ci_green',
+  tasks:[['done','rank red workflows by root cause','t-601'],['done','quarantine 2 flaky integration tests','t-602'],['queued','decision: linter-migration swap','t-603']],
+  plans:[['ci-greening playbook','active · 6 leaves · 4 closed']],
+  trace:[['router','ci triage','glm-4.7-air','95ms'],['read','gh run log parse','—','1,203ms']],
+  chat:[['agent','cargo CI is red on 4 workflows; root causes ranked in the run log.'],
+        ['agent','Two are flaky integration tests — quarantined pending seed fix.'],
+        ['agent','NEEDS REVIEW: the remaining two need your call on the golangci-lint swap before I proceed.']]},
+ {id:'ses_01JC9zT4', name:'state polling pipeline', project:'strategist-usa', state:'ok', msgs:204, last:'27m', nr:false, origin:'agent',
+  model:'glm-5.3-flash', cost:'$9.87', created:'2026-11-30', plan:'plan_ingest_v4',
+  tasks:[['done','ingest live-verification: 50 states, 3.1k counties','t-701'],['done','dedupe key = geo_id+date','t-702'],['running','PA re-run with corrected shapefile','t-703']],
+  plans:[['ingest v4','active · 9 leaves · 7 closed']],
+  trace:[['router','ingest lane','glm-4.7-air','110ms'],['tool','ingest worker','—','42,112ms'],['verify','checksums','—','880ms']],
+  chat:[['agent','Ingest verified: 50 states, 3.1k counties, dedupe key = geo_id+date. Zero orphans.'],
+        ['user','re-run PA with the corrected shapefile'],
+        ['agent','PA re-run complete; recounts table updated, checksums attached.']]},
+ {id:'ses_01JC8yS2', name:'PA-07 recount ingest', project:'strategist-usa', state:'error', msgs:41, last:'6h', nr:false, origin:'human',
+  model:'glm-5.3-flash', cost:'$1.12', created:'2026-12-11', plan:null,
+  tasks:[['failed','county shapefile mismatch on precinct split','t-801'],['queued','diff vs certified returns','t-802'],['queued','manual review hand-off','t-803']],
+  plans:[],
+  trace:[['router','ingest lane','glm-4.7-air','108ms'],['tool','county parser','—','failed · 3,004ms']],
+  chat:[['agent','ERROR: county shapefile mismatch on the 7-precinct split — halting ingest.'],
+        ['user','compare against the certified returns before re-ingesting'],
+        ['agent','Diff attached: 3 precincts off by more than 0.5%. Flagging for manual review.']]},
+ {id:'ses_01JC7xR1', name:'fundraising memo draft', project:'strategist-usa', state:'ok', msgs:12, last:'2d', nr:true, origin:'human',
+  model:'glm-5.3-flash', cost:'$0.38', created:'2026-12-18', plan:null,
+  tasks:[['done','revise §2 + §4 of prospectus','t-901'],['queued','owner sign-off on §5 claims','t-902']],
+  plans:[['prospectus v3','draft']],
+  trace:[['router','writing lane','glm-5.3-flash','2,201ms']],
+  chat:[['user','revise the prospectus — lead with the traction slide'],
+        ['agent','Rewrote §2 and §4; burn multiple now explicit. Draft v3 attached.'],
+        ['agent','NEEDS REVIEW: three claims in §5 need your sign-off before this goes out.']]},
+ {id:'ses_01JC6wQ0', name:'eval harness v3', project:'longmemeval', state:'running', msgs:96, last:'just now', nr:false, origin:'agent',
+  model:'glm-5.3-flash', cost:'$4.55', created:'2026-12-22', plan:'plan_harness_v3',
+  tasks:[['running','60-task sweep, deterministic seeds','t-111'],['done','parallel leaf dispatch','t-112'],['queued','score aggregation + report','t-113']],
+  plans:[['harness v3','active · 5 leaves']],
+  trace:[['router','bench lane','glm-4.7-air','92ms'],['bench','task runner ×8','glm-5.3-flash','streaming']],
+  chat:[['agent','Harness v3 running: 60 tasks, deterministic seeds, parallel leaves.'],
+        ['agent','41/60 complete; two timeouts on the wasm chain, retrying once.']]},
+ {id:'ses_01JC5vP9', name:'context compression sweep', project:'longmemeval', state:'ok', msgs:58, last:'4h', nr:false, origin:'agent',
+  model:'glm-5.3-flash', cost:'$2.02', created:'2026-12-15', plan:null,
+  tasks:[['done','scan 12k sessions for stale summaries','t-121'],['done','rebuild affected indexes','t-122'],['done','verification pass','t-123'],['queued','schedule weekly sweep','t-124']],
+  plans:[],
+  trace:[['router','maintenance lane','glm-4.7-air','86ms'],['tool','index rebuild','—','18,442ms']],
+  chat:[['agent','Sweep done: 12k sessions scanned, 4% had stale summaries.'],
+        ['agent','Rebuilt the affected indexes; verification pass already queued and green.']]},
+ {id:'ses_01JC4uO8', name:'printer SDCP debugging', project:null, state:'ok', msgs:9, last:'3d', nr:false, origin:'human',
+  model:'glm-5.3-flash', cost:'$0.09', created:'2026-12-08', plan:null,
+  tasks:[['done','read SDCP log for layer-40 failures','t-131'],['queued','order replacement part-fan duct','t-132']],
+  plans:[],
+  trace:[['router','quick lane','glm-4.7-air','80ms']],
+  chat:[['user','the Centauri keeps failing at layer 40 — check the SDCP log'],
+        ['agent','Extrusion temp dips 8°C right at that height — almost certainly the part-fan duct geometry. Parts list queued.']]},
+ {id:'ses_01JC3tN7', name:'quick question re: zfs', project:null, state:'ok', msgs:4, last:'22h', nr:false, origin:'voice',
+  model:'glm-4.7-air', cost:'$0.02', created:'2026-12-24', plan:null,
+  tasks:[['done','review pool layout proposal','t-141']],
+  plans:[],
+  trace:[['voice','asr','whisper-sm','230ms'],['router','quick lane','glm-4.7-air','74ms']],
+  chat:[['user','does my pool layout make sense — 4×18T plus 2×8T?'],
+        ['agent','Mixed sizes argue for two vdevs, not one striped set. PSU sizing note attached; ask again before ordering rails.']]},
+];
+const ORIGINS = ['human','agent','voice'];
+
+/* ============ state ============ */
+let selectedId = 'ses_01JD8kR2';
+let filter = 'all';
+let detailOpen = true;
+let detailTab = 'overview';
+let view = 'sessions'; // 'sessions' | 'tasks'
+const $ = s => document.querySelector(s);
+
+/* ============ helpers ============ */
+function S(){ return SESSIONS.find(s => s.id === selectedId); }
+function esc(t){ const d=document.createElement('div'); d.textContent=t; return d.innerHTML; }
+function toast(msg){
+  const t=$('#toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2200);
+}
+function passCount(f){
+  return SESSIONS.filter(s =>
+    f==='all' ? true :
+    f==='nr'  ? s.nr :
+    f==='running' ? s.state==='running' :
+    f==='human'||f==='agent'||f==='voice' ? s.origin===f : true).length;
+}
+
+/* ============ filters ============ */
+const FILTERS=[['all','all'],['running','running'],['nr','needs review'],['human','human'],['agent','agent'],['voice','voice']];
+function renderFilters(){
+  $('#filters').innerHTML = FILTERS.map(([k,l])=>
+    `<button class="pill${filter===k?' on':''}" data-f="${k}">${l} <span class="n">${passCount(k)}</span></button>`).join('');
+  $('#filters').querySelectorAll('.pill').forEach(p=>p.onclick=()=>{ filter=p.dataset.f; renderFilters(); renderList(); });
+}
+
+/* ============ session list ============ */
+function renderList(){
+  const visible = SESSIONS.filter(s =>
+    filter==='all' ? true :
+    filter==='nr' ? s.nr :
+    filter==='running' ? s.state==='running' :
+    s.origin===filter);
+  const groups = {};
+  visible.forEach(s=>{ const g=s.project||'ungrouped'; (groups[g]=groups[g]||[]).push(s); });
+  let html='';
+  for(const g of Object.keys(groups).sort((a,b)=>(a==='ungrouped')-(b==='ungrouped')||a.localeCompare(b))){
+    html += `<div class="grp"><span>${esc(g)}</span><span class="cnt">${groups[g].length}</span></div>`;
+    for(const s of groups[g]){
+      html += `<div class="row${s.id===selectedId?' sel':''}" data-id="${s.id}">
+        <div class="row-top">
+          <span class="dot ${s.state}"></span>
+          <span class="row-name">${esc(s.name)}</span>
+          ${s.nr?'<span class="badge-nr">REVIEW</span>':''}
+        </div>
+        <div class="row-meta"><span>${s.origin}</span><span>${s.msgs} msgs</span><span>${esc(s.last)}</span></div>
+        <button class="row-i" data-i="${s.id}" title="session detail (i)">i</button>
+      </div>`;
+    }
+  }
+  if(!visible.length) html = '<div class="list-empty">no sessions match this filter</div>';
+  $('#listScroll').innerHTML = html;
+  $('#listCount').textContent = `${visible.length} / ${SESSIONS.length} sessions`;
+  $('#listScroll').querySelectorAll('.row').forEach(r=>{
+    r.onclick = e => { if(e.target.classList.contains('row-i')) return; selectSession(r.dataset.id); };
+    r.oncontextmenu = e => { e.preventDefault(); selectSession(r.dataset.id); openCtx(e.clientX,e.clientY,r.dataset.id); };
+  });
+  $('#listScroll').querySelectorAll('.row-i').forEach(b=>{
+    b.onclick = e => { e.stopPropagation(); selectSession(b.dataset.i); if(!detailOpen) toggleDetail(true); };
+  });
+}
+
+/* ============ detail rail ============ */
+function renderDetail(){
+  const s = S();
+  if(!detailOpen){ $('#detail').style.display='none'; $('#detailStrip').style.display='flex'; return; }
+  $('#detail').style.display='flex'; $('#detailStrip').style.display='none';
+  if(!s){ $('#detail').innerHTML='<div class="dscroll"><div class="list-empty">no session selected</div></div>'; return; }
+  let body='';
+  if(detailTab==='overview'){
+    body = `<div class="sec">session</div>
+      ${kv('id', s.id)} ${kv('project', s.project||'— ungrouped')} ${kv('origin', s.origin)}
+      ${kv('created', s.created)} ${kv('model', s.model)} ${kv('token cost', s.cost)}
+      ${kv('messages', s.msgs)} ${kv('last active', s.last)}
+      ${kv('run state', s.state)}
+      ${s.nr?`<div style="margin-top:10px"><span class="badge-nr">NEEDS REVIEW</span> <span style="font-size:10px;color:var(--faint)">pending changes / claims</span></div>`:''}
+      <div class="sec">plans</div>
+      ${s.plans.length? s.plans.map(p=>`<div class="plan"><div class="p-name">${esc(p[0])}</div><div class="p-meta">${esc(p[1])}</div></div>`).join('') : '<div style="font-size:10.5px;color:var(--faint)">no plans for this session</div>'}`;
+  } else if(detailTab==='tasks'){
+    body = `<div class="sec">tasks · ${s.name} (${s.tasks.length})</div>` +
+      s.tasks.map(t=>`<div class="task"><div class="task-top"><span class="chip ${t[0]}">${t[0]}</span><span class="t-name">${esc(t[1])}</span></div><div class="t-id">${s.id} / ${t[2]}</div></div>`).join('') +
+      `<div style="font-size:9.5px;color:var(--faint);margin-top:8px">same data as the cross-session tasks board (rail → tasks)</div>`;
+  } else if(detailTab==='plans'){
+    body = s.plans.length ? `<div class="sec">plans · ${s.name}</div>` + s.plans.map(p=>`<div class="plan"><div class="p-name">${esc(p[0])}</div><div class="p-meta">${esc(p[1])}</div></div>`).join('')
+      : '<div class="list-empty">no plans attached to this session</div>';
+  } else {
+    body = `<div class="sec">dispatch trace · ${s.name}</div>` +
+      s.trace.map(t=>`<div class="trline"><span><span class="rt">${esc(t[0])} → ${esc(t[1])}</span><br>${esc(t[2])}</span><span class="ms ${msClass(t[3])}">${esc(t[3])}</span></div>`).join('');
+  }
+  $('#detail').innerHTML = `
+    <div class="detail-head">
+      <div style="flex:1;min-width:0">
+        <div class="dh-name">${esc(s.name)}</div>
+        <div class="dh-proj">${esc(s.project||'ungrouped')} · ${s.state}</div>
+      </div>
+      <button class="chev" id="detailClose" title="collapse detail (i)">»</button>
+    </div>
+    <div class="dtabs">${['overview','tasks','plans','trace'].map(t=>
+      `<div class="dtab${detailTab===t?' on':''}" data-t="${t}">${t}</div>`).join('')}</div>
+    <div class="dscroll">${body}</div>`;
+  $('#detail').querySelectorAll('.dtab').forEach(d=>d.onclick=()=>{ detailTab=d.dataset.t; renderDetail(); });
+  $('#detailClose').onclick = () => toggleDetail(false);
+}
+function kv(k,v,mut){ return `<div class="kv"><span class="k">${k}</span><span class="v${mut?' mut':''}">${esc(String(v))}</span></div>`; }
+function msClass(ms){ if(ms.includes('timeout')||ms.includes('fail'))return'bad'; const n=parseInt(ms.replace(/,/g,'')); return isNaN(n)?'':(n>5000?'slow':''); }
+
+/* ============ chat pane ============ */
+function renderChat(){
+  const s = S();
+  if(view==='tasks'){ $('#chatHead').style.display='none'; $('#chatInput').style.display='none';
+    const rows = [];
+    const groups={};
+    SESSIONS.forEach(x=>x.tasks.forEach(t=>{ const g=x.project||'ungrouped'; (groups[g]=groups[g]||[]).push({s:x,t}); }));
+    for(const g of Object.keys(groups).sort((a,b)=>(a==='ungrouped')-(b==='ungrouped')||a.localeCompare(b))){
+      rows.push(`<div class="bgrp"><div class="bg-h"><span>${esc(g)}</span><span>${groups[g].length} tasks</span></div>` +
+        groups[g].map(({s:x,t})=>`<div class="brow" data-jump="${x.id}"><span class="chip ${t[0]}">${t[0]}</span><span class="b-name">${esc(t[1])}</span><span class="b-ses">${esc(x.name)}</span></div>`).join('') + '</div>');
+    }
+    $('#chatScroll').innerHTML = `<div class="board"><h2>tasks — cross-session</h2>
+      <div class="bsub">rail 'tasks' slot retained as cross-session view · click a task to jump to its session</div>${rows.join('')}</div>`;
+    $('#chatScroll').querySelectorAll('.brow').forEach(b=>b.onclick=()=>{ selectSession(b.dataset.jump); setView('sessions'); });
+    return;
+  }
+  $('#chatHead').style.display='flex'; $('#chatInput').style.display='flex';
+  if(!s){ $('#chatHead').innerHTML=''; $('#chatScroll').innerHTML=''; return; }
+  $('#chatHead').innerHTML = `
+    <span class="dot ${s.state}" style="width:9px;height:9px"></span>
+    <span class="ch-name">${esc(s.name)}</span>
+    <span class="badge-nr" style="display:${s.nr?'inline-block':'none'}">REVIEW</span>
+    <span class="ch-meta"><span>${esc(s.project||'ungrouped')}</span><span>${esc(s.id)}</span><span>${s.msgs} msgs</span><span>${esc(s.last)}</span></span>`;
+  $('#chatScroll').innerHTML = s.chat.map(c=>
+    `<div class="bub ${c[0]==='user'?'user':'agent'}"><div class="who">${c[0]==='user'?'you':esc(s.model)}</div>${esc(c[1])}</div>`).join('');
+  $('#chatScroll').scrollTop = $('#chatScroll').scrollHeight;
+}
+function sendMessage(){
+  const inp=$('#chatInput').querySelector('input'); const txt=inp.value.trim(); if(!txt)return;
+  S().chat.push(['user',txt]); S().msgs++; inp.value=''; renderChat(); renderList();
+}
+
+/* ============ selection / view ============ */
+function selectSession(id){
+  selectedId = id; renderList(); renderDetail(); renderChat();
+}
+function setView(v){
+  view = v;
+  document.querySelectorAll('.rail-item').forEach(r=>r.classList.toggle('active', r.dataset.rail===v || (v==='sessions'&&r.dataset.rail==='sessions')));
+  if(v==='sessions'){ $('#main').querySelectorAll('.board').forEach(b=>b.remove()); }
+  renderChat();
+}
+
+/* ============ context menu ============ */
+let ctxFor=null;
+function openCtx(x,y,id){
+  ctxFor=id;
+  const c=$('#ctx');
+  c.innerHTML = `
+    <div class="ci" data-a="detail">open detail <span class="k">i</span></div>
+    <div class="ci" data-a="rename">rename…</div>
+    <div class="ci" data-a="archive">archive</div>
+    <div class="ci danger" data-a="delete">delete</div>
+    <hr><div class="ci" data-a="copy">copy id</div>`;
+  c.style.display='block';
+  const r=c.getBoundingClientRect();
+  c.style.left = Math.min(x, innerWidth - r.width - 8)+'px';
+  c.style.top  = Math.min(y, innerHeight - r.height - 8)+'px';
+  c.querySelectorAll('.ci').forEach(i=>i.onclick=()=>{ closeCtx(); doAction(i.dataset.a, ctxFor); });
+}
+function closeCtx(){ $('#ctx').style.display='none'; }
+function doAction(a,id){
+  const s=SESSIONS.find(x=>x.id===id); if(!s)return;
+  if(a==='detail'){ selectSession(id); if(!detailOpen) toggleDetail(true); }
+  else if(a==='rename') renameModal(s);
+  else if(a==='archive'){ closeModal(); toast(`archived "${s.name}" (mockup feint — nothing mutated)`); }
+  else if(a==='delete') deleteModal(s);
+  else if(a==='copy'){
+    (navigator.clipboard ? navigator.clipboard.writeText(s.id) : Promise.reject())
+      .then(()=>toast('id copied: '+s.id), ()=>toast('id: '+s.id));
+  }
+}
+function renameModal(s){
+  $('#modalTitle').textContent = 'Rename session';
+  $('#modalInput').style.display='block'; $('#modalInput').value = s.name;
+  $('#modalBody').textContent='';
+  $('#modalBtns').innerHTML = '<button class="btn" id="mCancel">cancel</button><button class="btn primary" id="mOk">rename</button>';
+  $('#modalBg').style.display='flex';
+  const inp=$('#modalInput'); inp.focus(); inp.select();
+  const commit=()=>{
+    const v=inp.value.trim(); if(!v)return;
+    s.name=v; closeModal(); renderList(); renderDetail(); renderChat();
+    toast(`renamed → "${v}"`);
+  };
+  $('#mOk').onclick=commit;
+  $('#mCancel').onclick=closeModal;
+  inp.onkeydown=e=>{ if(e.key==='Enter')commit(); if(e.key==='Escape')closeModal(); };
+}
+function deleteModal(s){
+  $('#modalTitle').textContent='Delete session?';
+  $('#modalInput').style.display='none';
+  $('#modalBody').textContent=`"${s.name}" and its ${s.msgs} messages. (mockup — confirm is a feint, nothing is deleted)`;
+  $('#modalBtns').innerHTML='<button class="btn" id="mCancel">cancel</button><button class="btn danger" id="mOk">delete</button>';
+  $('#modalBg').style.display='flex';
+  $('#mOk').onclick=()=>{ closeModal(); toast(`delete confirmed for "${s.name}" (feint — row kept)`); };
+  $('#mCancel').onclick=closeModal;
+}
+function closeModal(){ $('#modalBg').style.display='none'; }
+
+/* ============ detail collapse ============ */
+function toggleDetail(open){
+  detailOpen = open===undefined ? !detailOpen : open;
+  renderDetail();
+}
+
+/* ============ rail ============ */
+document.querySelectorAll('.rail-item').forEach(r=>{
+  r.onclick = () => {
+    const k=r.dataset.rail;
+    if(k==='sessions') setView('sessions');
+    else if(k==='tasks'){ setView('tasks'); toast('cross-session tasks board (retained rail slot)'); }
+    else toast(`"${k}" is out of scope for this mockup`);
+  };
+});
+
+/* ============ global listeners ============ */
+document.addEventListener('click', e=>{
+  if(!e.target.closest('#ctx')) closeCtx();
+  if(!e.target.closest('.modal') && !e.target.closest('.ctx')) closeModal();
+});
+document.addEventListener('keydown', e=>{
+  if(e.target.tagName==='INPUT') return;
+  if(e.key==='i'||e.key==='I') toggleDetail();
+  if(e.key==='Escape'){ closeCtx(); closeModal(); }
+});
+$('#stripOpen').onclick = () => toggleDetail(true);
+$('#sendBtn').onclick = sendMessage;
+$('#chatInput').querySelector('input').addEventListener('keydown', e=>{ if(e.key==='Enter') sendMessage(); });
+
+/* ============ init ============ */
+renderFilters(); renderList(); renderDetail(); renderChat();
+</script>
+</body>
+</html>

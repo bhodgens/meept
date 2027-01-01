@@ -177,3 +177,7 @@ docs/plans/sealed-plan*.md
 # written during a session stay out of git. The historical reports already
 # tracked in this directory remain tracked; only new files are ignored.
 /.hermes/audits/
+
+# Session scratch (owner decision 2027-01-01): throwaway notes, one-off
+# scripts and log dumps stay local; durable design proofs live in sketches/.
+/.scratch/

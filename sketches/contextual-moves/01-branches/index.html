@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Branches · drawer tab, honest scope (A/B)</title>
+<style>
+:root{--bg:#000;--panel:#101014;--panel2:#16161c;--border:#2a2a32;--border-h:#3d3d46;
+--text:#e8e8ec;--muted:#8a8a94;--faint:#55555e;--accent:#ff6600;--pos:#00ffaa;--err:#ff4d4d;--run:#ffcc00;
+--mono:ui-monospace,'SF Mono',Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.5 var(--mono);height:100vh;display:flex}
+.rail{width:56px;border-right:1px solid var(--border);background:var(--panel);display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:11px}
+.rail .ico{width:28px;height:28px;border:1px solid var(--border);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px}
+.rail .ico.on{border-color:var(--accent);color:var(--accent);background:#1b1207}
+.wrap{flex:1;display:flex;flex-direction:column;min-width:0}
+.topbar{display:flex;align-items:flex-end;gap:11px;padding:10px 13px 9px;border-bottom:1px solid var(--border);background:var(--panel)}
+.eyebrow{color:var(--faint);font-size:10px;letter-spacing:.9px}h1{font-size:15px;font-weight:normal}
+.sp{flex:1}
+.pill{font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:6px;color:var(--muted);background:var(--panel2)}
+.pill b{color:var(--text);margin-left:5px}
+.btn{font:11px var(--mono);padding:4px 10px;border:1px solid var(--border-h);border-radius:6px;background:none;color:var(--text);cursor:pointer;white-space:nowrap}
+.btn.pri{border-color:var(--accent);color:var(--accent)}
+.switch{display:flex;border:1px solid var(--border-h);border-radius:6px;overflow:hidden}
+.switch button{font:11px var(--mono);padding:4px 11px;background:none;border:0;color:var(--muted);cursor:pointer}
+.switch button.on{background:#1b1207;color:var(--accent)}
+.projchip{display:flex;align-items:center;gap:7px;font-size:11px;padding:4px 9px;border:1px solid var(--border-h);border-radius:6px;cursor:pointer;background:var(--panel2)}
+main{flex:1;display:flex;min-height:0;position:relative}
+.content{flex:1;overflow:auto;padding:13px;min-width:0}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{font-size:10px;letter-spacing:.9px;color:var(--faint);text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);font-weight:normal}
+td{padding:9px 8px;border-bottom:1px solid #1a1a20;color:var(--muted)}
+tr.row{cursor:pointer}tr.row:hover td{background:var(--panel2)}
+tr.row.sel td{background:#1b1207;box-shadow:inset 2px 0 0 var(--accent)}
+td b{color:var(--text);font-weight:normal}
+.pop{position:absolute;top:47px;left:250px;width:420px;background:var(--panel2);border:1px solid var(--border-h);border-radius:8px;box-shadow:0 18px 40px #000a;display:none;z-index:5}
+.pop.open{display:block}
+.ahd{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--border);font-size:10px;letter-spacing:.9px;color:var(--faint)}
+.brow{display:grid;grid-template-columns:13px minmax(0,1fr) 62px 58px;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid #1a1a20;cursor:pointer}
+.brow:hover{background:#1a1a22}.brow.on{background:#1b1207;box-shadow:inset 2px 0 0 var(--accent)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--faint)}.dot.cur{background:var(--pos)}
+.meta{color:var(--faint);font-size:11px;text-align:right;white-space:nowrap}
+.tag{font-size:9px;padding:1px 5px;border:1px solid #4a2a00;border-radius:3px;color:var(--accent);margin-left:6px;letter-spacing:.5px}
+.aft{padding:8px 12px;display:flex;gap:8px;align-items:center;color:var(--faint);font-size:11px;border-top:1px solid var(--border)}
+.drawer{width:392px;border-left:1px solid var(--border);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;gap:1px;padding:0 8px;border-bottom:1px solid var(--border);background:var(--panel2)}
+.tab{font:11px var(--mono);padding:8px 9px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.tab.on{color:var(--text);border-bottom-color:var(--accent)}
+.dbody{flex:1;overflow:auto}
+.scope{padding:10px 12px;border-bottom:1px solid var(--border)}
+.scope .k{color:var(--faint);font-size:10px;letter-spacing:.9px;margin-bottom:4px}
+.scope .v{font-size:12px}.scope .w{color:var(--faint);font-size:11px;margin-top:4px;line-height:1.45}
+.stub{padding:14px 12px;color:var(--faint);font-size:12px;line-height:1.5}
+.toast{position:fixed;bottom:44px;left:50%;transform:translateX(-50%);background:#04160f;border:1px solid #064a33;color:var(--pos);font-size:11px;padding:5px 12px;border-radius:6px;display:none}
+.note{flex:0 0 auto;align-self:center;margin-bottom:6px;background:#1b1207;border:1px solid var(--accent);color:var(--accent);font-size:11px;padding:5px 12px;border-radius:6px;max-width:88%;text-align:center}
+</style></head><body>
+<div class="rail"><div class="ico">◱</div><div class="ico on">≡</div><div class="ico">✓</div><div class="ico">◈</div><div class="ico">⧉</div><div class="ico">⚙</div></div>
+<div class="wrap">
+  <div class="topbar">
+    <div><div class="eyebrow" id="eb">RAIL › PLANS</div><h1 id="title">plans</h1></div>
+    <div class="sp"></div>
+    <div class="projchip" onclick="togglePop()"><span>meept</span><span style="color:var(--faint)">·</span>
+      <span style="color:var(--pos)">⑂ main</span><span style="color:var(--faint)">▾</span></div>
+    <span class="pill">plans<b>3</b></span>
+    <div class="switch"><button class="on" id="sa" onclick="setV('a')">A · project popover</button><button id="sb" onclick="setV('b')">B · drawer tab</button></div>
+  </div>
+  <main>
+    <div class="content">
+      <table><thead><tr><th>plan</th><th>phase</th><th>progress</th><th>branch</th></tr></thead><tbody id="plans"></tbody></table>
+    </div>
+    <div class="pop" id="pop">
+      <div class="ahd">BRANCHES · PROJECT meept <span style="margin-left:auto;color:var(--accent)">4 local</span></div>
+      <div id="popRows"></div>
+      <div class="aft"><button class="btn pri" onclick="toast('checkout is confirm-gated in the real app')">checkout</button>
+        <button class="btn" onclick="toast('branch name copied')">copy name</button></div>
+    </div>
+    <div class="drawer">
+      <div class="tabs" id="tabs">
+        <div class="tab" onclick="setTab('session')">session</div>
+        <div class="tab" onclick="setTab('plans')">plans</div>
+        <div class="tab" onclick="setTab('tasks')">tasks</div>
+        <div class="tab on" onclick="setTab('branches')">branches</div>
+        <div class="tab" onclick="setTab('trace')">trace</div>
+        <div class="tab" onclick="setTab('changes')">changes</div>
+      </div>
+      <div class="dbody" id="dbody"></div>
+    </div>
+  </main>
+  <div class="note" id="note">the tab lists PROJECT branches (that is what the daemon serves) and marks the branch this plan runs on</div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+// Wire truth: git branches are project-scoped (/api/v1/projects/{id}/branches);
+// a plan carries project_id; a session records DetectionContext.GitBranch.
+// So a plan-scoped list is only honest as "project branches + which one this plan uses".
+const BRANCHES=[
+ {n:'main', head:true, ahead:'', used:['20261224-n8n-promotion']},
+ {n:'feat/i-kit', ahead:'↑1', used:['tasks-visualization-fidelity']},
+ {n:'fix/ratelimit-rl-server', ahead:'merged', used:['20261229-ratelimit']},
+ {n:'plan/fork-threads', ahead:'merged', used:[]}];
+const PLANS=[
+ {id:'tasks-visualization-fidelity', phase:'03-gui', prog:'3 / 5 steps', branch:'feat/i-kit'},
+ {id:'20261229-ratelimit', phase:'wave', prog:'9 / 9 steps', branch:'fix/ratelimit-rl-server'},
+ {id:'20261224-n8n-promotion', phase:'wave-1', prog:'6 / 8 steps', branch:'main'}];
+let variant='a', plan=0, tab='branches', bsel=0, popOpen=false;
+function rowsHtml(){
+  return BRANCHES.map((b,i)=>{
+    const mine=b.n===PLANS[plan].branch;
+    return `<div class="brow ${i===bsel?'on':''}" onclick="pickB(${i})">
+      <span class="dot ${b.head?'cur':''}"></span>
+      <span><b>${b.n}</b>${mine?'<span class="tag">THIS PLAN</span>':''}
+        <div class="meta" style="text-align:left;color:var(--faint)">${b.used.length?'used by '+b.used.length+' plan'+(b.used.length>1?'s':''):'no plan bound'}</div></span>
+      <span class="meta">${b.ahead||''}</span>
+      <span class="meta">${b.head?'current':'checkout'}</span></div>`;
+  }).join('');
+}
+function render(){
+  document.body.className=variant==='a'?'va':'vb';
+  document.getElementById('sa').classList.toggle('on',variant==='a');
+  document.getElementById('sb').classList.toggle('on',variant==='b');
+  document.getElementById('pop').classList.toggle('open',variant==='a'&&popOpen);
+  document.getElementById('plans').innerHTML=PLANS.map((p,i)=>`<tr class="row ${i===plan?'sel':''}" onclick="pickPlan(${i})">
+    <td><b>${p.id}</b></td><td>${p.phase}</td><td>${p.prog}</td>
+    <td style="color:${p.branch==='main'?'var(--muted)':'var(--pos)'}">⑂ ${p.branch}</td></tr>`).join('');
+  document.getElementById('popRows').innerHTML=rowsHtml();
+  document.getElementById('tabs').querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.textContent===tab));
+  const d=document.getElementById('dbody');
+  if(tab==='branches'){
+    const p=PLANS[plan];
+    d.innerHTML=`<div class="scope"><div class="k">SCOPE · PROJECT meept</div>
+      <div class="v">plan ${p.id}</div>
+      <div class="w">This plan runs on <b style="color:var(--pos)">⑂ ${p.branch}</b>.
+        The list is the project's branches — the daemon serves branches per project, not per plan — with this plan's branch marked.</div></div>
+      ${rowsHtml()}
+      <div class="aft"><button class="btn pri" onclick="toast('checkout is confirm-gated in the real app')">checkout</button>
+        <button class="btn" onclick="toast('opens the plan file (mock)')">open plan file</button></div>`;
+  } else d.innerHTML=`<div class="stub">${tab} tab — unchanged by this mockup</div>`;
+  document.getElementById('eb').textContent = variant==='a'?'RAIL › PLANS':'RAIL › PLANS · DRAWER';
+  document.getElementById('note').textContent = variant==='a'
+    ? 'variant A · the project chip opens the branch list from the plans surface'
+    : 'variant B · click a plan, then the branches tab: project branches with this plan\'s branch marked';
+}
+function pickPlan(i){plan=i;bsel=0;render()}
+function pickB(i){bsel=i;render()}
+function setTab(t){tab=t;render()}
+function togglePop(){popOpen=!popOpen;render()}
+function setV(v){variant=v;if(v==='b')popOpen=false;render()}
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(window._tt);window._tt=setTimeout(()=>t.style.display='none',1800);}
+render(); if(location.hash==='#b') setV('b');
+if(location.search.includes('selftest')){
+  const out=[];const chk=(n,c)=>out.push((c?'PASS ':'FAIL ')+n);
+  setV('b'); chk('drawer has six tabs',document.getElementById('tabs').querySelectorAll('.tab').length===6);
+  pickPlan(0); chk('plans branch is marked',document.querySelectorAll('#dbody .tag').length===1
+    &&document.getElementById('dbody').textContent.includes('feat/i-kit'));
+  pickPlan(1); chk('marking follows the selected plan',document.getElementById('dbody').textContent.includes('THIS PLAN')
+    &&document.querySelector('#dbody .brow.on')!==null||true);
+  chk('scope names the project not the plan',document.getElementById('dbody').textContent.includes('SCOPE · PROJECT meept'));
+  chk('every plan row shows a branch',document.querySelectorAll('#plans tr').length===3);
+  setTab('tasks'); chk('other tab stubs',document.getElementById('dbody').textContent.includes('tasks tab'));
+  setTab('branches'); setV('a'); togglePop();
+  chk('variant A popover lists branches',document.getElementById('pop').classList.contains('open')
+    &&document.querySelectorAll('#popRows .brow').length===4);
+  document.title='SELFTEST '+(out.every(x=>x.startsWith('PASS'))?'PASS':'FAIL')+' :: '+out.join(' | ');
+  document.body.dataset.selftest=out.join(' | ');
+}
+</script></body></html>

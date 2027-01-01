@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>meept · tasks · 305-heat-grid</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    font-size: 12px;
+    color: #e8e8ec;
+    background: #000;
+    background-image: radial-gradient(ellipse 1100px 600px at 38% -10%, rgba(255,102,0,.065), transparent 62%),
+                      radial-gradient(ellipse 900px 700px at 100% 110%, rgba(0,255,170,.035), transparent 65%);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  #app { display: flex; height: 100vh; }
+
+  /* ============ left: grid ============ */
+  #left { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 14px 16px; gap: 10px; overflow: auto; }
+
+  #hdr { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  #hdr h1 { font-size: 15px; font-weight: 600; letter-spacing: .04em; }
+  #hdr .sub { color: #8a8a94; }
+  #hdr .tag { color: #55555e; }
+  #hdr .accent { color: #ff6600; }
+
+  /* state filter chips */
+  #filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  #filters .lbl { color: #55555e; margin-right: 4px; }
+  .fchip {
+    font: inherit; font-size: 11px; color: #8a8a94;
+    background: #101014; border: 1px solid #2a2a32; border-radius: 6px;
+    padding: 2px 8px; cursor: pointer; letter-spacing: .02em;
+  }
+  .fchip:hover { border-color: #3d3d46; color: #e8e8ec; }
+  .fchip.on { color: #000; border-color: transparent; }
+  .fchip .dot { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 5px; vertical-align: baseline; }
+
+  /* heat grid */
+  #gridwrap { background: #101014; border: 1px solid #2a2a32; border-radius: 6px; padding: 10px 12px 12px; }
+  #gridwrap h2 { font-size: 11px; font-weight: 600; color: #8a8a94; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 8px; }
+  table.grid { border-collapse: separate; border-spacing: 3px; width: 100%; }
+  table.grid th { font-size: 10px; color: #55555e; font-weight: 400; text-align: center; padding-bottom: 2px; white-space: nowrap; }
+  table.grid th.rowh { text-align: left; color: #8a8a94; width: 190px; padding-right: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.grid th.rowh .pstate { color: #55555e; }
+  td.cell {
+    height: 30px; min-width: 30px; border-radius: 6px;
+    background: #16161c; border: 1px solid #2a2a32; cursor: pointer;
+    position: relative; transition: box-shadow .12s;
+  }
+  td.cell.empty { cursor: default; }
+  td.cell:hover:not(.empty) { border-color: #3d3d46; box-shadow: inset 0 0 0 1px #3d3d46; }
+  td.cell.sel { outline: 1px solid #ff6600; outline-offset: 1px; }
+  td.cell .cnt { position: absolute; right: 3px; bottom: 1px; font-size: 9px; color: rgba(232,232,236,.75); pointer-events: none; }
+  td.cell .tint { position: absolute; left: 3px; top: 3px; display: flex; gap: 2px; }
+  td.cell .tint i { width: 4px; height: 4px; border-radius: 1px; display: block; }
+  @keyframes cellpulse { 0% { box-shadow: 0 0 0 0 rgba(255,102,0,.7);} 100% { box-shadow: 0 0 14px 6px rgba(255,102,0,0);} }
+  td.cell.pulse { animation: cellpulse .9s ease-out 1; }
+
+  /* legend */
+  #legend { display: flex; gap: 14px; align-items: center; color: #55555e; font-size: 10px; flex-wrap: wrap; }
+  #legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  #legend .grad { display: inline-flex; gap: 2px; }
+  #legend .grad i { width: 12px; height: 10px; border-radius: 2px; display: block; }
+
+  /* ============ right column ============ */
+  #right { width: 330px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 14px 0; overflow: auto; }
+
+  .panel { background: #101014; border: 1px solid #2a2a32; border-radius: 6px; padding: 10px 12px; }
+  .panel h2 { font-size: 11px; font-weight: 600; color: #8a8a94; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 8px; display: flex; justify-content: space-between; }
+  .panel h2 .x { cursor: pointer; color: #55555e; }
+  .panel h2 .x:hover { color: #e8e8ec; }
+
+  /* today strip */
+  #todaystrip .lanerow { display: grid; grid-template-columns: 1fr 26px; gap: 4px; align-items: center; margin-bottom: 4px; }
+  .lanetrack { height: 14px; background: #16161c; border: 1px solid #2a2a32; border-radius: 6px; overflow: hidden; display: flex; }
+  .laneseg { height: 100%; }
+  .lanecnt { font-size: 11px; color: #8a8a94; text-align: right; }
+  #todaystrip .tickrow { display: flex; justify-content: space-between; margin-top: 6px; font-size: 10px; color: #55555e; }
+  #todaystrip .tickrow b { color: #8a8a94; font-weight: 400; }
+  @keyframes liveblink { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
+  #todaystrip .live { color: #00ffaa; animation: liveblink 1.6s infinite; }
+
+  /* day panel chips */
+  .chip {
+    display: flex; align-items: center; gap: 7px; width: 100%; text-align: left;
+    background: #16161c; border: 1px solid #2a2a32; border-radius: 6px;
+    padding: 4px 8px; margin-bottom: 5px; cursor: pointer; font: inherit; font-size: 11px; color: #e8e8ec;
+  }
+  .chip:hover { border-color: #3d3d46; }
+  .chip.sel { border-color: #ff6600; }
+  .chip .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip .id { color: #55555e; font-size: 10px; }
+  .st { font-size: 9px; padding: 1px 6px; border-radius: 6px; border: 1px solid; letter-spacing: .02em; white-space: nowrap; }
+  .st.pending      { color:#8a8a94;  border-color:#8a8a94; }
+  .st.planning     { color:#8a8a94;  border-color:#8a8a94; }
+  .st.executing    { color:#ffcc00;  border-color:#ffcc00; }
+  .st.testing      { color:#ffcc00;  border-color:#ffcc00; }
+  .st.awaiting_approval { color:#ff6600; border-color:#ff6600; }
+  .st.blocked      { color:#ff4d4d;  border-color:#ff4d4d; }
+  .st.completed    { color:#00ffaa;  border-color:#00ffaa; }
+  .st.failed       { color:#ff4d4d;  border-color:#ff4d4d; }
+  .st.rejected     { color:#ff4d4d;  border-color:#ff4d4d; }
+  .st.cancelled    { color:#55555e;  border-color:#55555e; }
+  .panel .none { color: #55555e; font-size: 11px; padding: 6px 0; }
+
+  /* task micro detail */
+  #taskpanel dl { display: grid; grid-template-columns: 118px 1fr; gap: 3px 8px; font-size: 11px; }
+  #taskpanel dt { color: #55555e; }
+  #taskpanel dd { color: #e8e8ec; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #taskpanel dd.num { color: #8a8a94; }
+  #taskpanel dd .accent { color: #ff6600; }
+  .barrow { display: flex; align-items: center; gap: 6px; }
+  .bar { height: 8px; background: #16161c; border: 1px solid #2a2a32; border-radius: 6px; flex: 1; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: #ff6600; }
+
+  /* tooltip */
+  #tip {
+    position: fixed; z-index: 40; display: none; pointer-events: none;
+    background: #16161c; border: 1px solid #3d3d46; border-radius: 6px;
+    padding: 8px 10px; max-width: 300px; box-shadow: 0 6px 18px rgba(0,0,0,.6);
+    font-size: 11px;
+  }
+  #tip .th { color: #8a8a94; margin-bottom: 4px; }
+  #tip .tr { display: flex; gap: 6px; align-items: center; margin: 2px 0; }
+  #tip .tr .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+  #tip .tr .tk { color: #55555e; font-size: 10px; }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a32; border-radius: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="left">
+    <div id="hdr">
+      <h1>TASKS</h1>
+      <span class="sub">fleet activity · last 14 days</span>
+      <span class="tag" id="fleettag"></span>
+      <span class="tag accent" id="clock"></span>
+    </div>
+
+    <div id="filters">
+      <span class="lbl">filter:</span>
+      <button class="fchip on" data-st="all">all</button>
+      <button class="fchip" data-st="pending"><i class="dot" style="background:#8a8a94"></i>pending</button>
+      <button class="fchip" data-st="executing"><i class="dot" style="background:#ffcc00"></i>executing</button>
+      <button class="fchip" data-st="awaiting_approval"><i class="dot" style="background:#ff6600"></i>awaiting_approval</button>
+      <button class="fchip" data-st="blocked"><i class="dot" style="background:#ff4d4d"></i>blocked</button>
+      <button class="fchip" data-st="completed"><i class="dot" style="background:#00ffaa"></i>completed</button>
+      <button class="fchip" data-st="failed"><i class="dot" style="background:#ff4d4d"></i>failed</button>
+    </div>
+
+    <div id="gridwrap">
+      <h2>plan × day heat grid</h2>
+      <table class="grid" id="grid"></table>
+      <div id="legend" style="margin-top:8px">
+        <span><span class="grad" id="legscale"></span> intensity = completed + live presence</span>
+        <span><span class="sw" style="background:#ff4d4d"></span>failed-heavy</span>
+        <span><span class="sw" style="background:#ffcc00"></span>gate-heavy</span>
+        <span><span class="sw" style="background:#16161c; border:1px solid #2a2a32"></span>no activity</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="right">
+    <div class="panel" id="todaystrip">
+      <h2>today · live <span class="live">●</span></h2>
+      <div id="todaylane"></div>
+      <div class="tickrow"><span>total <b id="ttoday">—</b></span><span>tokens today <b id="toktoday">—</b></span><span id="livetick">ticking…</span></div>
+    </div>
+
+    <div class="panel" id="daypanel">
+      <h2>day detail <span class="x" id="dayclose" title="clear (esc)">✕</span></h2>
+      <div class="none">click a heat cell to inspect that day's tasks.</div>
+    </div>
+
+    <div class="panel" id="taskpanel" style="display:none">
+      <h2>task detail <span class="x" id="taskclose" title="close (esc)">✕</span></h2>
+      <div id="taskbody"></div>
+    </div>
+  </div>
+</div>
+
+<div id="tip"></div>
+
+<script>
+'use strict';
+/* ---------------- theme tokens ---------------- */
+const C = { accent:'#ff6600', pos:'#00ffaa', err:'#ff4d4d', run:'#ffcc00', mut:'#8a8a94' };
+const STATES = ['pending','planning','awaiting_approval','executing','testing','blocked','completed','failed','rejected','cancelled'];
+const SREV = { pending:'#8a8a94', planning:'#8a8a94', awaiting_approval:'#ff6600', executing:'#ffcc00',
+  testing:'#ffcc00', blocked:'#ff4d4d', completed:'#00ffaa', failed:'#ff4d4d', rejected:'#ff4d4d', cancelled:'#55555e' };
+
+/* ---------------- fake dataset ----------------
+   ids: task-YYYYMMDD-NNNN (day = task's updated_at day)               */
+const DAY0 = new Date(2026, 11, 26); // today (mock clock base)
+function dISO(off){ const d = new Date(DAY0); d.setDate(d.getDate()+off); return d; }
+function dkey(off){ return dISO(off).toISOString().slice(0,10); }
+
+function mkTasks(off, spec){ // spec: [planKey, state, name, tokK]...
+  return spec.map((s,i)=>{
+    const [plan,state,name,tok] = s;
+    const id = 'task-'+dkey(off).replace(/-/g,'')+'-'+String(1000+i*37+off*13).padStart(4,'0');
+    const done = state==='completed'||state==='failed'||state==='rejected'||state==='cancelled';
+    const jobs = 3+((i*5+off)%6);
+    return {
+      id, name, state,
+      project_dir: plan==='p1' ? '~/git/meept' : plan==='p2' ? '~/git/strategist-usa' : plan==='p3' ? '~/git/longmemeval' : '~/git/meept',
+      goal_id: plan==='p1' ? 'goal-wsfilter-parity' : plan==='p2' ? 'goal-usa-data-audit' : plan==='p3' ? 'goal-lmeval-rerun' : '',
+      plan: plan==='p1' ? 'meept ws-filter parity' : plan==='p2' ? 'strategist-usa data audit' : plan==='p3' ? 'longmemeval harness rerun' : null,
+      assigned_agent: plan==='ungrouped' ? null : ['codex-lane-1','hermes-w2','omp-a7'][(i+off)%3],
+      total_jobs: done?jobs:jobs+2, completed_jobs: done?(state==='completed'?jobs:jobs-1):Math.max(0,jobs-2),
+      failed_jobs: state==='failed'?1:(state==='completed'&&i%4===0?1:0),
+      token_usage: { input: tok*1000-((tok*137)%900), output: Math.round(tok*180)+((off*97+i*53)%400) },
+      day: off, created_at: dkey(off)+'T0'+(8+(i%9))+':'+String((i*17)%60).padStart(2,'0')+':00Z',
+      updated_at: dkey(off)+'T'+String(10+((i*3)%12)).padStart(2,'0')+':'+String((i*29)%60).padStart(2,'0')+':00Z'
+    };
+  });
+}
+
+const TASKS = [
+  /* d-13 */ ...mkTasks(-13,[['p1','completed','wire ws-filter port parity tests',31],['p2','completed','audit SEC 13F filings ingest',44],['p1','failed','port slot-style field feed',12],['p3','completed','rerun harness shard 0-3',57]]),
+  /* d-12 */ ...mkTasks(-12,[['p2','completed','dedupe donor records join keys',38],['p1','completed','snapshot golden outputs',18]]),
+  /* d-11 */ [],
+  /* d-10 */ ...mkTasks(-10,[['p1','completed','grep ModelSlots-style feeds',9],['p1','completed','fix transposed join args',22],['p2','awaiting_approval','approve schema drift migration',15],['p3','completed','shard 4-7 rerun',49],['p2','completed','classify org types',27]]),
+  /* d-9  */ ...mkTasks(-9,[['p1','completed','parity diff report',14],['p2','failed','crawl state gov portals',19],['p2','completed','retry crawl with backoff',23],['p3','cancelled','old eval shard 8-9',6]]),
+  /* d-8  */ ...mkTasks(-8,[['p1','completed','extract gameplay consts',11],['p1','completed','refactor const module',26],['p2','completed','normalize zip geoids',33]]),
+  /* d-7  */ ...mkTasks(-7,[['p3','completed','rerun harness shard 10-13',61],['p1','awaiting_approval','approve parity gate step 5',8],['p1','completed','regen goldens after gate',17],['p2','blocked','blocked on rate-limited key',5]]),
+  /* d-6  */ [],
+  /* d-5  */ ...mkTasks(-5,[['p2','completed','join census crosswalk',41],['p2','completed','QA donor duplicates',16],['p1','completed','wire progress slots feed',21],['p3','failed','shard 14 OOM',13],['p3','completed','shard 14 retry smaller batch',35]]),
+  /* d-4  */ ...mkTasks(-4,[['p1','completed','parity suite green',28],['p2','awaiting_approval','approve audit summary memo',10],['p3','completed','shard 15-18',44]]),
+  /* d-3  */ ...mkTasks(-3,[['p1','completed','port remaining ws-filters',24],['p1','failed','flaky test flake triage',7],['p1','completed','flake fix + rerun',12],['p2','completed','render audit charts',30]]),
+  /* d-2  */ ...mkTasks(-2,[['p2','completed','final audit export',22],['p3','completed','rerun harness shard 19-22',52],['p1','completed','docs: parity notes',6]]),
+  /* d-1  */ ...mkTasks(-1,[['p1','completed','merge parity branch',9],['p2','completed','handoff memo v2',13],['p3','completed','shard 23-26 rerun',47],['p3','awaiting_approval','approve eval final gate',11],['p2','completed','close audit epic',4]]),
+  /* d0 today: live 'now' set + few already-done */
+  ...mkTasks(0,[['p1','executing','wire ws-filter port parity tests (live)',14],['p3','executing','rerun harness shard 27-30 (live)',26],['p2','executing','ingest nightly filings batch (live)',18],
+                ['p1','pending','snapshot post-merge goldens',2],['p3','pending','queue shard 31-34',2],
+                ['p1','awaiting_approval','approve parity gate step 5',6],['p2','awaiting_approval','approve schema drift migration',9],
+                ['p3','blocked','blocked on GPU quota',3],
+                ['p1','failed','port slot-style field feed (retry)',8],
+                ['p1','completed','grep ModelSlots-style feeds',7],['p2','completed','dedupe nightly join keys',15]])
+];
+
+/* live transition: the first 'pending' today task flips to executing */
+const LIVE_TASK = TASKS.find(t=>t.day===0 && t.state==='pending');
+const LIVE_TASK_NAME_AFTER = LIVE_TASK.name.replace('(live)','— auto-started');
+
+/* ---------------- aggregation ---------------- */
+function dayTasks(off){ return TASKS.filter(t=>t.day===off); }
+function cellStats(off, filter){
+  const ts = dayTasks(off);
+  const rel = filter==='all' ? ts : ts.filter(t=>t.state===filter);
+  const completed = rel.filter(t=>t.state==='completed').length;
+  const live = rel.filter(t=>['executing','testing','planning'].includes(t.state)).length;
+  const gates = rel.filter(t=>t.state==='awaiting_approval').length;
+  const fails = rel.filter(t=>['failed','blocked','rejected'].includes(t.state)).length;
+  const intensity = completed + live*1.5 + fails*0.5; // live presence counts more
+  return { total:rel.length, completed, live, gates, fails, intensity };
+}
+const IMAX = 7;
+function intensityBg(s){
+  if (s.total===0) return '';
+  const v = Math.min(1, s.intensity/IMAX);
+  const a = 0.12 + 0.55*v;
+  // tint mix: red share vs gate share
+  const gateShare = s.total? s.gates/s.total : 0;
+  const failShare = s.total? s.fails/s.total : 0;
+  if (failShare >= 0.34 && failShare > gateShare) return `rgba(255,77,77,${a})`;
+  if (gateShare >= 0.3) { const m=`rgba(255,204,0,${a})`; return m; }
+  return `rgba(255,102,0,${a})`;
+}
+function cellTintDots(s){
+  const dots=[];
+  if (s.fails) dots.push(['#ff4d4d', Math.min(s.fails,3)]);
+  if (s.gates) dots.push(['#ff6600', Math.min(s.gates,3)]);
+  if (s.live)  dots.push(['#ffcc00', Math.min(s.live,3)]);
+  return dots;
+}
+
+/* ---------------- render grid ---------------- */
+const PLANS = [
+  { key:'p1', name:'meept ws-filter parity', state:'executing', project:'~/git/meept' },
+  { key:'p2', name:'strategist-usa data audit', state:'executing', project:'~/git/strategist-usa' },
+  { key:'p3', name:'longmemeval harness rerun', state:'executing', project:'~/git/longmemeval' },
+  { key:'ungrouped', name:'ungrouped', state:'—', project:'' },
+];
+let curFilter='all', selCell=null;
+
+const grid=document.getElementById('grid');
+function renderGrid(){
+  const thead = `<tr><th class="rowh"></th>${Array.from({length:14},(_,i)=>{
+    const off=i-13; const d=dISO(off);
+    return `<th>${off===0?'today':d.toLocaleDateString('en-US',{weekday:'short'})}<br><span style="color:#3d3d46">${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span></th>`;
+  }).join('')}</tr>`;
+  let rows='';
+  for (const p of PLANS){
+    rows += `<tr><th class="rowh">${p.name} <span class="pstate">· ${p.state}</span></th>`;
+    for (let i=0;i<14;i++){
+      const off=i-13;
+      const all = dayTasks(off).filter(t=>p.key==='ungrouped' ? !t.plan : t.plan===p.name);
+      const s = cellStats(off, curFilter);
+      const sPlan = (()=>{ // per-plan stats respect filter
+        const rel = all.filter(t=>curFilter==='all'?true:t.state===curFilter);
+        const completed=rel.filter(t=>t.state==='completed').length;
+        const live=rel.filter(t=>['executing','testing','planning'].includes(t.state)).length;
+        const gates=rel.filter(t=>t.state==='awaiting_approval').length;
+        const fails=rel.filter(t=>['failed','blocked','rejected'].includes(t.state)).length;
+        return {total:rel.length,completed,live,gates,fails,intensity:completed+live*1.5+fails*0.5};
+      })();
+      const id=`c-${p.key}-${off}`;
+      const sel = selCell===id ? ' sel' : '';
+      if (!sPlan.total){ rows+=`<td class="cell empty${sel}" id="${id}"></td>`; continue; }
+      const dots=cellTintDots(sPlan).map(([c,n])=>Array.from({length:n},()=>`<i style="background:${c}"></i>`)).join('');
+      rows+=`<td class="cell${sel}" id="${id}" data-off="${off}" data-plan="${p.key}"
+        style="background:${intensityBg(sPlan)}">
+        <span class="tint">${dots}</span><span class="cnt">${sPlan.total}</span></td>`;
+    }
+    rows+='</tr>';
+  }
+  grid.innerHTML = thead+rows;
+  grid.querySelectorAll('td.cell:not(.empty)').forEach(td=>{
+    td.addEventListener('click',()=>selectCell(td));
+    td.addEventListener('mouseenter',e=>showTip(td,e));
+    td.addEventListener('mousemove',e=>moveTip(e));
+    td.addEventListener('mouseleave',hideTip);
+  });
+}
+
+/* ---------------- tooltip ---------------- */
+const tip=document.getElementById('tip');
+function tipHTML(off){
+  const ts=dayTasks(off).filter(t=>curFilter==='all'?true:t.state===curFilter);
+  const head = off===0?'today':dISO(off).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+  const tok=ts.reduce((a,t)=>a+t.token_usage.input+t.token_usage.output,0);
+  return `<div class="th">${head} · ${ts.length} task${ts.length===1?'':'s'} · ${(tok/1000).toFixed(0)}k tok</div>`+
+    ts.slice(0,6).map(t=>`<div class="tr"><span class="st ${t.state}">${t.state}</span><span class="nm">${t.name}</span><span class="tk">${((t.token_usage.input+t.token_usage.output)/1000).toFixed(1)}k</span></div>`).join('')+
+    (ts.length>6?`<div class="th">+${ts.length-6} more…</div>`:'');
+}
+function showTip(td,e){ tip.innerHTML=tipHTML(+td.dataset.off); tip.style.display='block'; moveTip(e); }
+function moveTip(e){
+  const w=tip.offsetWidth,h=tip.offsetHeight;
+  let x=e.clientX+14,y=e.clientY+12;
+  if (x+w>innerWidth-8) x=e.clientX-w-12;
+  if (y+h>innerHeight-8) y=e.clientY-h-10;
+  tip.style.left=x+'px'; tip.style.top=y+'px';
+}
+function hideTip(){ tip.style.display='none'; }
+
+/* ---------------- day detail panel ---------------- */
+const daypanel=document.getElementById('daypanel');
+const taskpanel=document.getElementById('taskpanel');
+let curDay=null, curTask=null;
+
+function selectCell(td){
+  selCell=td.id; curDay=+td.dataset.off;
+  grid.querySelectorAll('td.cell').forEach(c=>c.classList.remove('sel'));
+  td.classList.add('sel');
+  renderDayPanel();
+}
+function renderDayPanel(){
+  const off=curDay;
+  const ts=dayTasks(off).filter(t=>curFilter==='all'?true:t.state===curFilter);
+  const head=off===0?'today':dISO(off).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'});
+  const tok=ts.reduce((a,t)=>a+t.token_usage.input+t.token_usage.output,0);
+  const cnt=Object.fromEntries(STATES.map(s=>[s,ts.filter(t=>t.state===s).length]));
+  const cntline=Object.entries(cnt).filter(([,n])=>n>0).map(([s,n])=>`<span class="st ${s}" style="margin-right:4px">${s} ${n}</span>`).join('');
+  daypanel.innerHTML=`<h2>day detail <span class="x" id="dayclose">✕</span></h2>
+    <div style="color:#8a8a94;margin-bottom:6px">${head} · ${ts.length} tasks · ${(tok/1000).toFixed(0)}k tok</div>
+    <div style="margin-bottom:8px">${cntline||'<span class="none">no tasks match filter</span>'}</div>`+
+    ts.map(t=>chipHTML(t)).join('');
+  document.getElementById('dayclose').onclick=clearDay;
+  daypanel.querySelectorAll('.chip').forEach(ch=>ch.addEventListener('click',()=>selectTask(ch.dataset.id)));
+}
+function chipHTML(t){
+  return `<button class="chip${curTask===t.id?' sel':''}" data-id="${t.id}">
+    <span class="st ${t.state}">${t.state}</span><span class="nm">${t.name}</span><span class="id">${t.id.slice(-8)}</span></button>`;
+}
+function selectTask(id){
+  curTask=id;
+  const t=TASKS.find(x=>x.id===id); if(!t) return;
+  const tk=t.token_usage, tot=tk.input+tk.output;
+  const prog=t.total_jobs?Math.round(100*t.completed_jobs/t.total_jobs):0;
+  const barColor=t.state==='failed'||t.state==='blocked'?'#ff4d4d':t.state==='completed'?'#00ffaa':'#ff6600';
+  taskbody.innerHTML=`<dl>
+    <dt>id</dt><dd>${t.id}</dd>
+    <dt>name</dt><dd>${t.name}</dd>
+    <dt>state</dt><dd><span class="st ${t.state}">${t.state}</span></dd>
+    <dt>goal_id</dt><dd class="num">${t.goal_id||'— <span style="color:#55555e">(ungrouped)</span>'}</dd>
+    <dt>project_dir</dt><dd class="num">${t.project_dir}</dd>
+    <dt>assigned_agent</dt><dd class="num">${t.assigned_agent||'—'}</dd>
+    <dt>jobs</dt><dd><div class="barrow"><div class="bar"><i style="width:${prog}%;background:${barColor}"></i></div><span class="num">${t.completed_jobs}/${t.total_jobs}</span></div></dd>
+    <dt>failed_jobs</dt><dd class="num"${t.failed_jobs?' style="color:#ff4d4d"':''}>${t.failed_jobs}</dd>
+    <dt>token_usage</dt><dd class="num"><span class="accent">${tot.toLocaleString()}</span> <span style="color:#55555e">(in ${tk.input.toLocaleString()} / out ${tk.output.toLocaleString()})</span></dd>
+    <dt>created_at</dt><dd class="num">${t.created_at}</dd>
+    <dt>updated_at</dt><dd class="num">${t.updated_at}</dd>
+    <dt>gates</dt><dd class="num">${t.state==='awaiting_approval'?'task.approve / task.reject pending · <span class="accent">threshold 5</span>':'—'}</dd>
+  </dl>`;
+  taskpanel.style.display='block';
+  // keep chip selection highlight fresh
+  daypanel.querySelectorAll('.chip').forEach(c=>c.classList.toggle('sel',c.dataset.id===id));
+}
+const taskbody=document.getElementById('taskbody');
+function clearDay(){ selCell=null; curDay=null; curTask=null; taskpanel.style.display='none';
+  grid.querySelectorAll('td.cell.sel').forEach(c=>c.classList.remove('sel'));
+  daypanel.innerHTML=`<h2>day detail <span class="x" id="dayclose">✕</span></h2><div class="none">click a heat cell to inspect that day's tasks.</div>`;
+  document.getElementById('dayclose').onclick=clearDay;
+}
+document.getElementById('taskclose').onclick=()=>{ curTask=null; taskpanel.style.display='none';
+  daypanel.querySelectorAll('.chip').forEach(c=>c.classList.remove('sel')); };
+
+/* ---------------- today strip ---------------- */
+const LANES=[['pending','#8a8a94'],['executing','#ffcc00'],['awaiting_approval','#ff6600'],['blocked','#ff4d4d'],['completed','#00ffaa'],['failed','#ff4d4d']];
+function renderToday(){
+  const today=dayTasks(0);
+  const counts=LANES.map(([s])=>today.filter(t=>t.state===s).length);
+  const total=today.length||1;
+  document.getElementById('todaylane').innerHTML=
+    LANES.map(([s,c],i)=>{
+      const w=(counts[i]/total*100);
+      return `<div class="lanerow"><div class="lanetrack"><span class="laneseg" title="${s}: ${counts[i]}" style="width:${w}%;background:${c}${counts[i]?'':'55'}"></span></div><span class="lanecnt" style="color:${counts[i]?c:'#55555e'}">${counts[i]}</span></div>`;
+    }).join('')+
+    `<div class="tickrow" style="margin-top:2px">${LANES.map(([s,c],i)=>`<span style="color:${counts[i]?c:'#3d3d46'}">${s.slice(0,4)} ${counts[i]}</span>`).join('<span style="color:#2a2a32">·</span>')}</div>`;
+  document.getElementById('ttoday').textContent=today.length;
+  const tok=today.reduce((a,t)=>a+t.token_usage.input+t.token_usage.output,0);
+  document.getElementById('toktoday').textContent=(tok/1000).toFixed(0)+'k';
+}
+function fmtClock(){ const d=new Date(); return d.toTimeString().slice(0,8); }
+document.getElementById('clock').textContent=fmtClock();
+
+/* ---------------- filters ---------------- */
+document.querySelectorAll('.fchip').forEach(b=>b.addEventListener('click',()=>{
+  curFilter=b.dataset.st;
+  document.querySelectorAll('.fchip').forEach(x=>x.classList.toggle('on',x===b));
+  const on=curFilter!=='all';
+  const col=on?b.querySelector('.dot').style.background:'';
+  document.querySelectorAll('.fchip').forEach(x=>{x.style.color='';x.style.borderColor='';});
+  if (on){ b.style.color=col; b.style.borderColor=col; }
+  renderGrid();
+  if (curDay!==null) renderDayPanel(); else clearDay();
+  hideTip();
+}));
+
+/* legend gradient */
+document.getElementById('legscale').innerHTML=[.14,.25,.36,.47,.58,.67].map(a=>`<i style="background:rgba(255,102,0,${a})"></i>`).join('');
+
+/* ---------------- LIVE feint ---------------- */
+let liveFlipped=false, tick=0;
+setInterval(()=>{
+  tick++;
+  document.getElementById('clock').textContent=fmtClock();
+  document.getElementById('livetick').textContent='t+'+tick+'s';
+  if (!liveFlipped && tick>=3){
+    liveFlipped=true;
+    LIVE_TASK.state='executing';
+    LIVE_TASK.name=LIVE_TASK_NAME_AFTER;
+    renderToday();
+    const c=document.getElementById('c-p1-0'); if(c) c.classList.add('pulse');
+    setTimeout(()=>renderGrid(),950); // recompute today's cell
+    if (curDay===0) renderDayPanel();
+  }
+},1000);
+
+/* ---------------- Escape ---------------- */
+addEventListener('keydown',e=>{
+  if (e.key==='Escape'){ taskpanel.style.display='none'; curTask=null; clearDay(); hideTip(); }
+});
+
+/* ---------------- boot ---------------- */
+document.getElementById('fleettag').textContent=`${TASKS.length} tasks · ${PLANS.length-1} plans · 3 lanes`;
+renderGrid(); renderToday();
+</script>
+</body>
+</html>

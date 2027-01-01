@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Tools · mockup</title>
+<style>
+:root{--bg:#000;--panel:#101014;--panel2:#16161c;--border:#2a2a32;--border-h:#3d3d46;
+--text:#e8e8ec;--muted:#8a8a94;--faint:#55555e;--accent:#ff6600;--pos:#00ffaa;--err:#ff4d4d;--run:#ffcc00;
+--mono:ui-monospace,'SF Mono',Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.45 var(--mono);height:100vh;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:flex-end;gap:16px;padding:10px 14px 9px;border-bottom:1px solid var(--border);background:var(--panel)}
+.eyebrow{color:var(--faint);font-size:10px;letter-spacing:.8px}h1{font-size:15px;font-weight:normal}
+.sp{flex:1}
+.pill{font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:6px;color:var(--muted);background:var(--panel2)}
+.pill b{color:var(--text);margin-left:5px}.pill.warn b{color:var(--run)}
+.strip{display:flex;align-items:center;gap:8px;padding:7px 14px;border-bottom:1px solid var(--border);background:var(--panel2)}
+input{font:11px var(--mono);background:#0a0a0e;border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;width:280px}
+.hint{color:var(--faint);font-size:11px}
+main{display:grid;grid-template-columns:172px minmax(0,1fr) minmax(0,1.15fr);flex:1;min-height:0;padding-bottom:8px}
+nav{border-right:1px solid var(--border);overflow:auto;padding:8px 0}
+nav .grp{padding:8px 14px 4px;color:var(--faint);font-size:10px;letter-spacing:.8px}
+nav a{display:flex;justify-content:space-between;padding:6px 14px;color:var(--muted);cursor:pointer;text-decoration:none}
+nav a:hover{background:var(--panel2);color:var(--text)}
+nav a.on{color:var(--text);background:#1b1207;box-shadow:inset 2px 0 0 var(--accent)}
+nav a span{color:var(--faint);font-size:11px}
+.list{overflow:auto;border-right:1px solid var(--border)}
+.row{display:grid;grid-template-columns:12px minmax(0,1fr) 96px;gap:10px;align-items:start;
+padding:10px 14px;border-bottom:1px solid #1a1a20;cursor:pointer}
+.row:hover{background:var(--panel2)}.row.sel{background:#1b1207;box-shadow:inset 2px 0 0 var(--accent)}
+.dot{width:7px;height:7px;border-radius:50%;margin-top:6px}
+.d-ok{background:var(--pos)}.d-warn{background:var(--run)}.d-off{background:var(--faint)}
+.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.purpose{color:var(--faint);font-size:11px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.state{font-size:10px;text-align:right;color:var(--muted)}
+.state.warn{color:var(--run)}.state.off{color:var(--faint)}
+.panel{overflow:auto;background:var(--panel)}
+.ph{padding:12px 16px;border-bottom:1px solid var(--border)}
+.ph .t{font-size:14px;margin-bottom:5px}
+.ph .m{display:flex;gap:12px;color:var(--muted);font-size:11px;flex-wrap:wrap}
+.ph .m .state{margin-left:auto}
+.body{padding:16px}
+.empty{border:1px dashed var(--border);border-radius:8px;padding:20px;text-align:center}
+.empty .t{color:var(--text);margin-bottom:6px}
+.empty .s{color:var(--muted);font-size:12px;margin-bottom:14px}
+.btn{font:11px var(--mono);padding:5px 12px;border:1px solid var(--border-h);border-radius:6px;background:none;color:var(--text);cursor:pointer}
+.btn.pri{border-color:var(--accent);color:var(--accent)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{font-size:10px;letter-spacing:.8px;color:var(--faint);text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);font-weight:normal}
+td{padding:7px 8px;border-bottom:1px solid #1a1a20;color:var(--muted)}
+td b{color:var(--text);font-weight:normal}
+.note{position:static;flex:0 0 auto;align-self:center;margin:0 0 6px;background:#1b1207;border:1px solid var(--accent);color:var(--accent);font-size:11px;padding:5px 12px;border-radius:6px}
+</style></head><body>
+<div class="topbar">
+  <div><div class="eyebrow">RAIL › TOOLS</div><h1>tools</h1></div>
+  <div class="sp"></div>
+  <span class="pill">ready<b id="cOk">9</b></span>
+  <span class="pill warn">needs config<b id="cWarn">3</b></span>
+  <span class="pill">off<b id="cOff">2</b></span>
+</div>
+<div class="strip"><span class="hint">filter</span><input id="q" placeholder="search tools by name or purpose…" oninput="render()">
+  <span class="hint">every tool is a panel on the right, like tasks and plans</span></div>
+<main>
+  <nav id="nav"></nav>
+  <div class="list" id="list"></div>
+  <div class="panel" id="panel"></div>
+</main>
+<div class="note">tools mockup · category adds a third column · search + category filter · click a tool to open its panel</div>
+<script>
+const TOOLS=[
+ {id:'search',cat:'lookup',name:'search',purpose:'semantic + substring search across sessions, files, plans',state:'ready'},
+ {id:'memory',cat:'lookup',name:'memory',purpose:'browse and review remembered facts',state:'ready'},
+ {id:'memory-review',cat:'lookup',name:'memory review',purpose:'approve or reject pending memory claims',state:'ready'},
+ {id:'prompts',cat:'lookup',name:'prompts',purpose:'prompt templates and overrides',state:'ready'},
+ {id:'skills',cat:'authoring',name:'skills',purpose:'installed skills, tags and enablement',state:'ready'},
+ {id:'reflection',cat:'authoring',name:'reflection',purpose:'pending self-improvement proposals',state:'ready'},
+ {id:'branches',cat:'dev',name:'branches',purpose:'git branches for the active project',state:'ready'},
+ {id:'kanban',cat:'dev',name:'kanban',purpose:'board with cards, leases and WIP limits',state:'warn'},
+ {id:'calendar',cat:'connect',name:'calendar',purpose:'google calendar: today, list, create',state:'warn'},
+ {id:'users',cat:'connect',name:'users',purpose:'multi-user identities and viewers',state:'off'},
+ {id:'metrics',cat:'observe',name:'metrics',purpose:'grades, costs, usage rollups',state:'ready'},
+ {id:'activity',cat:'observe',name:'activity',purpose:'recent events, findings and drift',state:'ready'},
+ {id:'changes',cat:'observe',name:'changes',purpose:'pending file changes and review',state:'ready'},
+ {id:'voice',cat:'observe',name:'voice',purpose:'call legs, telemetry and audio status',state:'ready'},
+];
+let cat='all',sel='calendar';
+const CATS=[['all','all'],['lookup','lookup'],['authoring','authoring'],['dev','dev'],['connect','connect'],['observe','observe']];
+function nav(){
+  document.getElementById('nav').innerHTML=CATS.map(([id,label])=>{
+    const n=id==='all'?TOOLS.length:TOOLS.filter(t=>t.cat===id).length;
+    return `<a class="${cat===id?'on':''}" data-c="${id}" onclick="cat='${id}';nav();render()">${label}<span>${n}</span></a>`}).join('');
+  document.getElementById('cOk').textContent=TOOLS.filter(t=>t.state==='ready').length;
+  document.getElementById('cWarn').textContent=TOOLS.filter(t=>t.state==='warn').length;
+  document.getElementById('cOff').textContent=TOOLS.filter(t=>t.state==='off').length;
+}
+function dcls(s){return s==='ready'?'d-ok':s==='warn'?'d-warn':'d-off'}
+function slabel(s){return s==='ready'?'ready':s==='warn'?'needs config':'off'}
+function render(){
+  const q=document.getElementById('q').value.toLowerCase();
+  const rows=TOOLS.filter(t=>(cat==='all'||t.cat===cat)&&(t.name+t.purpose).toLowerCase().includes(q));
+  if(!rows.find(t=>t.id===sel)&&rows[0])sel=rows[0].id;
+  document.getElementById('list').innerHTML=rows.map(t=>`<div class="row ${t.id===sel?'sel':''}" onclick="sel='${t.id}';render()">
+    <span class="dot ${dcls(t.state)}"></span>
+    <span><span class="nm">${t.name}</span><div class="purpose">${t.purpose}</div></span>
+    <span class="state ${t.state}">${slabel(t.state)}</span></div>`).join('')
+    || `<div style="padding:24px 14px;color:var(--faint)">no tools match · <span style="color:var(--accent);cursor:pointer" onclick="cat='all';document.getElementById('q').value='';nav();render()">clear filters</span></div>`;
+  const t=TOOLS.find(x=>x.id===sel); if(!t){document.getElementById('panel').innerHTML='';return}
+  let body;
+  if(t.state==='warn'&&t.id==='calendar'){
+    body=`<div class="empty"><div class="t">calendar is not configured on this daemon</div>
+      <div class="s">set <b>calendar.enabled = true</b> and your google client id in <b>meept.json5</b>, then restart the daemon.</div>
+      <button class="btn">open config file</button></div>`;
+  } else if(t.state==='warn'){
+    body=`<div class="empty"><div class="t">${t.name} needs configuration</div>
+      <div class="s">the sidecar for this tool is not running. start it or disable the tool.</div>
+      <button class="btn pri">run diagnostics</button></div>`;
+  } else if(t.state==='off'){
+    body=`<div class="empty"><div class="t">${t.name} is off</div><div class="s">enable it in settings › features.</div>
+      <button class="btn">open settings</button></div>`;
+  } else {
+    body=`<table><thead><tr><th>item</th><th>kind</th><th>updated</th><th>state</th></tr></thead><tbody>
+      <tr><td><b>rail split layout</b></td><td>file change</td><td>2m ago</td><td class="ok">reviewed</td></tr>
+      <tr><td><b>tasks 302 section</b></td><td>file change</td><td>18m ago</td><td>pending</td></tr>
+      <tr><td><b>palette reactivity</b></td><td>file change</td><td>44m ago</td><td class="ok">reviewed</td></tr>
+      </tbody></table>`;
+  }
+  document.getElementById('panel').innerHTML=`<div class="ph"><div class="t">${t.name}</div>
+    <div class="m"><span>${t.purpose}</span><span>category ${t.cat}</span><span class="state ${t.state}">${slabel(t.state)}</span></div></div>
+    <div class="body">${body}</div>`;
+}
+nav();render();
+</script></body></html>

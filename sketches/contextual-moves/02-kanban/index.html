@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Kanban · contextual (A/B)</title>
+<style>
+:root{--bg:#000;--panel:#101014;--panel2:#16161c;--border:#2a2a32;--border-h:#3d3d46;
+--text:#e8e8ec;--muted:#8a8a94;--faint:#55555e;--accent:#ff6600;--pos:#00ffaa;--err:#ff4d4d;--run:#ffcc00;
+--mono:ui-monospace,'SF Mono',Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.45 var(--mono);height:100vh;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:flex-end;gap:12px;padding:10px 14px 9px;border-bottom:1px solid var(--border);background:var(--panel)}
+.eyebrow{color:var(--faint);font-size:10px;letter-spacing:.8px}h1{font-size:15px;font-weight:normal}
+.sp{flex:1}
+.pill{font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:6px;color:var(--muted);background:var(--panel2)}
+.pill b{color:var(--text);margin-left:5px}.pill.wip b{color:var(--run)}
+.btn{font:11px var(--mono);padding:4px 10px;border:1px solid var(--border-h);border-radius:6px;background:none;color:var(--text);cursor:pointer;white-space:nowrap}
+.btn.pri{border-color:var(--accent);color:var(--accent)}
+.switch{display:flex;border:1px solid var(--border-h);border-radius:6px;overflow:hidden}
+.switch button{font:11px var(--mono);padding:4px 12px;background:none;border:0;color:var(--muted);cursor:pointer}
+.switch button.on{background:#1b1207;color:var(--accent)}
+.tabs{display:flex;gap:2px;padding:0 14px;border-bottom:1px solid var(--border);background:var(--panel2)}
+.tab{font:11px var(--mono);padding:8px 12px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.tab.on{color:var(--text);border-bottom-color:var(--accent)}
+main{flex:1;display:flex;min-height:0}
+.board{flex:1;display:flex;gap:10px;padding:14px;overflow:auto;min-width:0}
+.col{background:var(--panel);border:1px solid var(--border);border-radius:8px;display:flex;flex-direction:column;min-width:236px;flex:1}
+.col.drag{border-color:var(--accent)}
+.col .hd{display:flex;align-items:center;gap:8px;padding:9px 11px;border-bottom:1px solid var(--border);font-size:10px;letter-spacing:.8px;color:var(--faint)}
+.col .hd b{color:var(--text);font-weight:normal;letter-spacing:0}
+.wip{color:var(--run);margin-left:auto;font-size:11px}.wip.over{color:var(--err)}
+.card{margin:9px;padding:9px 10px;border:1px solid #1f1f26;border-radius:6px;background:var(--panel2);cursor:pointer}
+.card:hover{border-color:var(--border-h)}.card.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px #4a2a00}
+.card.done{opacity:.7}
+.card .t{font-size:12px;margin-bottom:3px}.card .m{color:var(--faint);font-size:11px}
+.card .row2{display:flex;gap:6px;margin-top:7px;align-items:center}
+.tag{font-size:10px;padding:1px 6px;border:1px solid var(--border);border-radius:4px;color:var(--muted)}
+.mini{font:10px var(--mono);padding:2px 7px;border:1px solid var(--border-h);border-radius:4px;background:none;color:var(--muted);cursor:pointer}
+.mini:hover{border-color:var(--accent);color:var(--accent)}
+.sheet{width:380px;border-left:1px solid var(--border);background:var(--panel);overflow:auto;display:none}
+.sheet.open{display:block}
+.sheet .hd{padding:10px 12px;border-bottom:1px solid var(--border);font-size:10px;letter-spacing:.8px;color:var(--faint)}
+.sheet .b{padding:12px}
+.kv{display:grid;grid-template-columns:96px 1fr;gap:4px 10px;font-size:12px;margin-bottom:12px}
+.kv span:nth-child(odd){color:var(--faint)}
+.treewrap{overflow:auto;border-right:1px solid var(--border);display:none;width:44%}
+.miniboard{border-left:1px solid var(--border);overflow:auto;background:var(--panel);display:none;width:56%}
+body.vb main{display:grid;grid-template-columns:minmax(0,0.92fr) minmax(0,1.08fr)}
+body.vb .board,body.vb .sheet,body.vb .tabs{display:none}
+body.vb .treewrap,body.vb .miniboard{display:block}
+body.vb .miniboard .col{margin:9px}
+.trow{padding:8px 12px;border-bottom:1px dashed #1c1c22;font-size:12px;color:var(--muted);cursor:pointer}
+.trow.on{background:#1b1207;color:var(--text)}
+.stub{padding:24px;color:var(--faint)}
+.toast{position:fixed;bottom:40px;left:50%;transform:translateX(-50%);background:#04160f;border:1px solid #064a33;color:var(--pos);font-size:11px;padding:5px 12px;border-radius:6px;display:none}
+.note{flex:0 0 auto;align-self:center;margin-bottom:6px;background:#1b1207;border:1px solid var(--accent);color:var(--accent);font-size:11px;padding:5px 12px;border-radius:6px}
+</style></head><body class="va">
+<div class="topbar">
+  <div><div class="eyebrow">RAIL › PLANS › PROJECT</div><h1>meept</h1></div>
+  <div class="sp"></div>
+  <span class="pill">cards<b id="cCards">5</b></span><span class="pill wip">doing<b id="cDoing">2/2</b></span>
+  <button class="btn pri" onclick="addCard()">+ card</button>
+  <div class="switch" style="margin-left:8px"><button class="on" id="sa" onclick="setV('a')">A · project tab</button><button id="sb" onclick="setV('b')">B · pane beside tasks</button></div>
+</div>
+<div class="tabs" id="tabs">
+  <div class="tab" onclick="setTab('overview')">overview</div><div class="tab" onclick="setTab('plans')">plans</div>
+  <div class="tab" onclick="setTab('tasks')">tasks</div><div class="tab on" onclick="setTab('board')">board</div>
+</div>
+<main>
+  <div id="mainArea">
+    <div class="stub" id="stub" style="display:none"></div>
+    <div class="board" id="board"></div>
+  </div>
+  <div class="treewrap" id="treewrap"><div class="hd" style="padding:9px 11px;border-bottom:1px solid var(--border);font-size:10px;letter-spacing:.8px;color:var(--faint)">TASKS · meept</div><div id="tree"></div></div>
+  <div class="miniboard" id="miniboard"></div>
+  <div class="sheet" id="sheet"><div class="hd">CARD</div><div class="b" id="sheetBody"></div></div>
+</main>
+<div class="toast" id="toast"></div>
+<div class="note" id="note">variant A · board is a project tab · click a card for its sheet · use ◀ ▶ to move it</div>
+<script>
+const COLS=['todo','doing','done'];
+const LABEL={todo:'TO DO',doing:'DOING',done:'DONE'};
+let CARDS=[
+ {id:1,t:'302 tasks section',col:'doing',who:'coder · lease worker-2',tag:'in progress',task:'task-0041'},
+ {id:2,t:'palette reactivity',col:'doing',who:'coder',tag:'in progress',task:'task-0038'},
+ {id:3,t:'voice cursor threading',col:'todo',who:'tester',tag:'gate: make test',task:'task-0052'},
+ {id:4,t:'rate limiter rework',col:'done',who:'coder',tag:'merged',task:'task-0027'},
+ {id:5,t:'surface e2e ×5',col:'done',who:'tester',tag:'merged',task:'task-0033'}];
+let variant='a', tab='board', sel=1;
+function count(c){return CARDS.filter(x=>x.col===c).length}
+function cardHtml(c){return CARDS.filter(x=>x.col===c).map(x=>`
+  <div class="card ${x.id===sel?'on':''} ${c==='done'?'done':''}" onclick="selectCard(${x.id})">
+    <div class="t">${x.t}</div><div class="m">${x.who}</div>
+    <div class="row2"><span class="tag">${x.tag}</span><span class="sp" style="flex:1"></span>
+      ${c!=='todo'?`<button class="mini" onclick="event.stopPropagation();moveCard(${x.id},-1)">◀</button>`:''}
+      ${c!=='done'?`<button class="mini" onclick="event.stopPropagation();moveCard(${x.id},1)">▶</button>`:''}</div></div>`).join('')}
+function boardHtml(compact){
+  return COLS.map(c=>{const n=count(c); const over=(c==='doing'&&n>2);
+    return `<div class="col"><div class="hd">${LABEL[c]}<span class="wip ${over?'over':''}">${c==='doing'?n+'/2 wip':n}</span></div>${cardHtml(c)}</div>`}).join('')
+}
+function render(){
+  document.body.className = variant==='a'?'va':'vb';
+  document.getElementById('sa').classList.toggle('on',variant==='a');
+  document.getElementById('sb').classList.toggle('on',variant==='b');
+  document.getElementById('cCards').textContent=CARDS.length;
+  document.getElementById('cDoing').textContent=count('doing')+'/2';
+  document.getElementById('cDoing').style.color = count('doing')>2 ? 'var(--err)':'var(--run)';
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('on'));
+  const tb=[...document.querySelectorAll('.tab')].find(t=>t.textContent===tab); if(tb) tb.classList.add('on');
+  const stub=document.getElementById('stub'), board=document.getElementById('board');
+  if(tab==='board'){ stub.style.display='none'; board.style.display='flex'; board.innerHTML=boardHtml(); }
+  else { board.style.display='none'; stub.style.display='block';
+    stub.textContent = tab==='overview' ? 'overview: project header, counts, recent activity — unchanged by this mockup'
+      : tab==='plans' ? 'plans: the existing plans table'
+      : 'tasks: the 302 tree and inspector'; }
+  document.getElementById('miniboard').innerHTML=boardHtml(true);
+  document.getElementById('tree').innerHTML=CARDS.map(x=>`<div class="trow ${x.id===sel?'on':''}" onclick="selectCard(${x.id})"><b>${x.t}</b> · ${x.col} · ${x.who}</div>`).join('');
+  const x=CARDS.find(c=>c.id===sel);
+  const sheet=document.getElementById('sheet');
+  if(x&&variant==='a'){ sheet.classList.add('open');
+    document.getElementById('sheetBody').innerHTML=`
+      <div class="kv"><span>card</span><span>${x.t}</span><span>column</span><span>${LABEL[x.col]}</span>
+        <span>assignee</span><span>${x.who}</span><span>task</span><span>${x.task}</span><span>gate</span><span>${x.tag}</span></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${x.col!=='todo'?`<button class="btn" onclick="moveCard(${x.id},-1)">move ◀ ${LABEL[COLS[COLS.indexOf(x.col)-1]]}</button>`:''}
+        ${x.col!=='done'?`<button class="btn pri" onclick="moveCard(${x.id},1)">move ▶ ${LABEL[COLS[COLS.indexOf(x.col)+1]]}</button>`:''}
+        <button class="btn" onclick="toast('card comment posted')">comment</button></div>`;
+  } else sheet.classList.remove('open');
+  document.getElementById('note').textContent = variant==='a'
+    ? 'variant A · board is a project tab · click a card for its sheet · use ◀ ▶ to move it'
+    : 'variant B · tree and board side by side · moving a card updates both';
+}
+function selectCard(id){ sel=id; render(); }
+function moveCard(id,dir){ const x=CARDS.find(c=>c.id===id); const i=COLS.indexOf(x.col)+dir;
+  if(i<0||i>2) return; x.col=COLS[i]; sel=id; toast(x.t+' → '+LABEL[x.col]); render(); }
+function addCard(){ CARDS.push({id:Date.now(),t:'new card',col:'todo',who:'unassigned',tag:'draft',task:'—'}); sel=CARDS[CARDS.length-1].id; toast('card added to TO DO'); render(); }
+function setTab(t){ tab=t; render(); }
+function setV(v){ variant=v; render(); }
+function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.style.display='block'; clearTimeout(window._tt); window._tt=setTimeout(()=>t.style.display='none',1800); }
+render();
+if(location.hash==='#b') setV('b');
+if(location.search.includes('selftest')){
+  const out=[]; const chk=(n,c)=>out.push((c?'PASS ':'FAIL ')+n);
+  setTab('plans'); chk('tab switch shows stub',document.getElementById('stub').style.display==='block');
+  setTab('board'); chk('tab switch returns to board',document.getElementById('board').style.display==='flex');
+  const before=count('doing'); moveCard(3,1);
+  chk('card moves columns',count('doing')===before+1);
+  chk('wip counter updates',document.getElementById('cDoing').textContent===(before+1)+'/2');
+  const n=CARDS.length; addCard(); chk('add card works',CARDS.length===n+1&&document.getElementById('cCards').textContent===String(n+1));
+  selectCard(2); chk('card sheet opens',document.getElementById('sheet').classList.contains('open'));
+  document.title='SELFTEST '+(out.every(x=>x.startsWith('PASS'))?'PASS':'FAIL')+' :: '+out.join(' | ');
+  document.body.dataset.selftest=out.join(' | ');
+}
+</script></body></html>

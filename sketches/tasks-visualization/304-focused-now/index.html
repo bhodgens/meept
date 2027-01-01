@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>304 · FOCUSED NOW — meept Tasks</title>
+<style>
+  :root{
+    --bg:#000; --panel:#101014; --panel2:#16161c;
+    --border:#2a2a32; --border-hover:#3d3d46;
+    --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --accent:#ff6600; --positive:#00ffaa; --error:#ff4d4d; --running:#ffcc00;
+    --radius:6px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{width:1280px; height:800px; overflow:hidden;}
+  body{
+    background:#000;
+    background-image:radial-gradient(1100px 700px at 72% -12%, rgba(255,102,0,.07) 0%, transparent 62%),
+                     radial-gradient(900px 600px at -10% 110%, rgba(0,255,170,.04) 0%, transparent 60%);
+    color:var(--text);
+    font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding:18px 22px;
+    display:flex; flex-direction:column; gap:12px;
+  }
+
+  /* ---------- attention strip ---------- */
+  #strip{border:1px solid rgba(255,102,0,.45); background:linear-gradient(90deg, rgba(255,102,0,.10), rgba(255,102,0,.02) 70%);
+    border-radius:var(--radius); padding:7px 12px; display:flex; align-items:center; gap:14px;}
+  #strip.hidden{display:none;}
+  #strip .strip-label{color:var(--accent); font-weight:700; letter-spacing:.12em; font-size:10px; white-space:nowrap;}
+  .strip-item{display:flex; align-items:center; gap:10px; padding:3px 10px; border:1px solid var(--border);
+    border-radius:var(--radius); background:var(--panel); max-width:520px; overflow:hidden;
+    transition:opacity .45s ease, transform .45s ease, max-width .45s ease, padding .45s ease, border .3s;}
+  .strip-item .lock{color:var(--accent);}
+  .strip-item .nm{white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .strip-item .tid{color:var(--faint); white-space:nowrap;}
+  .strip-item button{border:1px solid var(--accent); color:var(--accent); background:transparent;
+    font:10px ui-monospace, monospace; border-radius:4px; padding:2px 8px; cursor:pointer; letter-spacing:.06em;}
+  .strip-item button:hover{background:rgba(255,102,0,.15);}
+  .strip-item button.rj{border-color:var(--border-hover); color:var(--muted);}
+  .strip-item.away{opacity:0; transform:translateX(30px); max-width:0; padding-left:0; padding-right:0; border-color:transparent;}
+
+  /* ---------- header ---------- */
+  header{display:flex; align-items:baseline; gap:14px;}
+  header h1{font-size:15px; letter-spacing:.18em; font-weight:700;}
+  header h1 em{color:var(--accent); font-style:normal;}
+  header .sub{color:var(--faint); font-size:11px;}
+  header .spacer{flex:1;}
+  .filter-toggle{display:flex; align-items:center; gap:6px; color:var(--muted); font-size:11px; cursor:pointer; user-select:none;}
+  .filter-toggle input{accent-color:var(--accent); cursor:pointer;}
+
+  /* ---------- layout ---------- */
+  main{flex:1; min-height:0; display:grid; grid-template-columns:1fr 380px; gap:14px;}
+
+  .col{min-width:0; display:flex; flex-direction:column; gap:12px; min-height:0;}
+
+  /* ---------- hero card ---------- */
+  #hero{border:1px solid var(--border-hover); border-radius:var(--radius); background:linear-gradient(180deg, var(--panel2), var(--panel));
+    padding:14px 16px 12px; cursor:pointer; position:relative;}
+  #hero::before{content:""; position:absolute; left:0; top:10px; bottom:10px; width:2px; background:var(--running); border-radius:2px;
+    box-shadow:0 0 8px rgba(255,204,0,.5);}
+  #hero.selected{outline:1px solid rgba(255,204,0,.35); outline-offset:0;}
+  .hero-top{display:flex; align-items:center; gap:12px; margin-bottom:4px;}
+  .chip{font-size:10px; letter-spacing:.1em; padding:2px 8px; border-radius:4px; border:1px solid; white-space:nowrap;}
+  .chip.executing{color:var(--running); border-color:rgba(255,204,0,.5); background:rgba(255,204,0,.07);}
+  .chip.testing{color:var(--positive); border-color:rgba(0,255,170,.4); background:rgba(0,255,170,.06);}
+  .chip.pending{color:var(--muted); border-color:var(--border);}
+  .chip.awaiting_approval{color:var(--accent); border-color:rgba(255,102,0,.55); background:rgba(255,102,0,.08);}
+  .chip.blocked{color:var(--error); border-color:rgba(255,77,77,.5); background:rgba(255,77,77,.07);}
+  .chip.completed{color:var(--positive); border-color:rgba(0,255,170,.35);}
+  .chip.failed{color:var(--error); border-color:rgba(255,77,77,.55);}
+  .chip.planning{color:var(--running); border-color:rgba(255,204,0,.4);}
+  .hero-name{font-size:14px; font-weight:700; letter-spacing:.02em;}
+  .hero-meta{display:flex; gap:16px; color:var(--muted); font-size:11px; margin:6px 0 10px; flex-wrap:wrap;}
+  .hero-meta b{color:var(--text); font-weight:600;}
+  .hero-meta .tok{color:var(--running);}
+  #elapsed{color:var(--running); font-weight:700;}
+
+  /* ---------- stream ---------- */
+  #stream-wrap{border:1px solid var(--border); border-radius:var(--radius); background:#070709;}
+  #stream-head{display:flex; align-items:center; gap:8px; padding:5px 10px; border-bottom:1px solid var(--border); color:var(--faint); font-size:10px; letter-spacing:.12em;}
+  #stream-head .dot{width:6px; height:6px; border-radius:50%; background:var(--running); animation:pulse 1.4s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.25;}}
+  #stream{height:236px; overflow-y:auto; padding:8px 12px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px; line-height:1.7;}
+  #stream::-webkit-scrollbar{width:8px;} #stream::-webkit-scrollbar-thumb{background:var(--border); border-radius:4px;}
+  .ln{white-space:pre-wrap; word-break:break-all;}
+  .ln .ts{color:var(--faint);}
+  .ln .topic{font-weight:700;}
+  .topic.agent-progress{color:var(--running);}
+  .topic.step-review{color:var(--positive);}
+  .topic.task-review{color:var(--positive);}
+  .topic.task-done{color:var(--positive);}
+  .topic.task-fail{color:var(--error);}
+  .topic.task-err{color:var(--error);}
+  .topic.task-gate{color:var(--accent);}
+  .ln .stepid{color:var(--muted);}
+  .ln .st-run{color:var(--running);} .ln .st-done{color:var(--positive);} .ln .st-rej{color:var(--error);} .ln .st-pend{color:var(--faint);} .ln .st-rev{color:var(--accent);}
+  .ln .tool{color:var(--muted);}
+  .ln .tok{color:var(--faint);}
+  .ln.verdict-approved .v{color:var(--positive); font-weight:700;}
+  .ln.verdict-rejected .v{color:var(--error); font-weight:700;}
+  .ln.flash{animation:lflash .6s ease;}
+  @keyframes lflash{from{background:rgba(255,204,0,.12);}to{background:transparent;}}
+
+  /* ---------- rows ---------- */
+  #rows{flex:1; min-height:0; overflow-y:auto; border:1px solid var(--border); border-radius:var(--radius); background:var(--panel);}
+  #rows::-webkit-scrollbar{width:8px;} #rows::-webkit-scrollbar-thumb{background:var(--border); border-radius:4px;}
+  .row{border-bottom:1px solid rgba(42,42,50,.55); padding:7px 12px; cursor:pointer; transition:background .15s;}
+  .row:hover{background:var(--panel2); border-color:var(--border-hover);}
+  .row.selected{background:var(--panel2); box-shadow:inset 2px 0 0 var(--accent);}
+  .row-line{display:flex; align-items:center; gap:10px;}
+  .row-name{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .row-id,.row-age{color:var(--faint); font-size:10.5px; white-space:nowrap;}
+  .row.locked .row-name::after{content:" ⚿"; color:var(--accent);}
+  .row-detail{display:none; padding:6px 2px 2px 0; color:var(--muted); font-size:11px; line-height:1.6;}
+  .row.expanded .row-detail{display:block;}
+  .row-detail .d-k{color:var(--faint);}
+  .rows-empty{padding:14px; color:var(--faint); font-size:11px; text-align:center;}
+
+  /* ---------- detail panel ---------- */
+  #detail{border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); padding:14px 16px; overflow-y:auto; min-height:0;}
+  #detail::-webkit-scrollbar{width:8px;} #detail::-webkit-scrollbar-thumb{background:var(--border); border-radius:4px;}
+  #detail h2{font-size:11px; letter-spacing:.14em; color:var(--faint); font-weight:600; margin-bottom:10px;}
+  #detail .d-name{font-size:13px; font-weight:700; margin-bottom:8px; word-break:break-word;}
+  .kv{display:grid; grid-template-columns:118px 1fr; gap:3px 10px; font-size:11px;}
+  .kv .k{color:var(--faint);}
+  .kv .v{color:var(--text); word-break:break-all;}
+  .kv .v.hi{color:var(--running);}
+  .kv .v.pos{color:var(--positive);} .kv .v.err{color:var(--error);} .kv .v.acc{color:var(--accent);}
+  .d-section{margin-top:12px; padding-top:10px; border-top:1px solid rgba(42,42,50,.6); color:var(--muted); font-size:11px; line-height:1.6;}
+  .d-section .sec-h{color:var(--faint); font-size:10px; letter-spacing:.12em; margin-bottom:4px;}
+  .hint{color:var(--faint); font-size:10px; margin-top:14px;}
+
+  /* ---------- toast ---------- */
+  #toast{position:fixed; left:50%; bottom:26px; transform:translateX(-50%) translateY(20px); opacity:0;
+    background:var(--panel2); border:1px solid var(--accent); color:var(--text); border-radius:var(--radius);
+    padding:8px 16px; font-size:11.5px; transition:opacity .3s, transform .3s; pointer-events:none; z-index:50;}
+  #toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+  #toast .ta{color:var(--accent); font-weight:700;}
+</style>
+</head>
+<body>
+
+  <!-- attention strip: gate approvals -->
+  <div id="strip" class="hidden">
+    <span class="strip-label">⚠ ATTENTION · GATE APPROVALS</span>
+    <div id="strip-items" style="display:flex; gap:10px; align-items:center;"></div>
+  </div>
+
+  <header>
+    <h1><em>304</em> · FOCUSED NOW</h1>
+    <span class="sub">meept drawer — Tasks tab · single thread of work</span>
+    <span class="spacer"></span>
+    <label class="filter-toggle"><input type="checkbox" id="filter-finished"> show completed/failed</label>
+  </header>
+
+  <main>
+    <div class="col">
+      <div id="hero" title="click for detail"></div>
+      <div id="stream-wrap">
+        <div id="stream-head"><span class="dot"></span> LIVE STEP STREAM — <span id="stream-task-label"></span></div>
+        <div id="stream"></div>
+      </div>
+      <div id="rows"></div>
+    </div>
+
+    <div class="col">
+      <div id="detail">
+        <h2>DETAIL</h2>
+        <div id="detail-body"></div>
+        <div class="hint">click a row or the hero to inspect · esc collapses</div>
+      </div>
+    </div>
+  </main>
+
+  <div id="toast"></div>
+
+<script>
+"use strict";
+/* ============================================================
+   304-FOCUSED-NOW — mockup. Fake data mirrors the real wire
+   model: internal/task/task.go (states + wire fields) and
+   internal/task/step.go (step states). Stream topics are the
+   real bus/WS event names from internal/bus/critical.go and
+   internal/comm/AGENTS.md.
+   ============================================================ */
+
+const STATE_CHIP = {pending:"pending", planning:"planning", awaiting_approval:"awaiting_approval",
+  executing:"executing", testing:"testing", blocked:"blocked", completed:"completed", failed:"failed"};
+
+const AGE_MS = 3600e3; // 1 mocked "hour" per minute of real time so ages feel alive
+const NOW0 = Date.now();
+
+const tasks = [
+  // --- hero (promoted) ---
+  {id:"task-20261226-0042", name:"wire attention.resolve B-option into task sheet", state:"executing",
+   project_dir:"~/git/meept", goal_id:"goal-20261225-wsparity", assigned_agent:"goose",
+   total_jobs:6, completed_jobs:2, failed_jobs:0, token_usage:41203,
+   created_at:NOW0-52*60e3, started_at:NOW0-38*60e3, updated_at:NOW0-2*60e3,
+   plan:"meept ws-filter parity", hero:true},
+
+  // --- other active ---
+  {id:"task-20261226-0039", name:"harden go-bullmq retry backoff jitter", state:"testing",
+   project_dir:"~/git/meept", goal_id:"goal-20261222-queue", assigned_agent:"codex-lane",
+   total_jobs:4, completed_jobs:3, failed_jobs:0, token_usage:88410,
+   created_at:NOW0-96*60e3, started_at:NOW0-70*60e3, updated_at:NOW0-6*60e3,
+   summary:"step-004 in testing: e2e retry storm vs fake broker. 3/4 steps done, review pending. token burn steady, no failures."},
+
+  {id:"task-20261226-0038", name:"port ModelSlots feed to attention strip", state:"executing",
+   project_dir:"~/git/meept", goal_id:"goal-20261225-wsparity", assigned_agent:"omp",
+   total_jobs:5, completed_jobs:1, failed_jobs:1, token_usage:30988,
+   created_at:NOW0-88*60e3, started_at:NOW0-44*60e3, updated_at:NOW0-1*60e3,
+   summary:"step-002 rerunning after step-001 review flagged an unwired slot field (pitfall-49 corollary). assigned to omp."},
+
+  // --- awaiting_approval (attention strip) ---
+  {id:"task-20261226-0041", name:"swap linter gate to golangci-lint v2", state:"awaiting_approval",
+   project_dir:"~/git/meept", goal_id:"goal-20261220-gates", assigned_agent:"—",
+   total_jobs:3, completed_jobs:0, failed_jobs:0, token_usage:2104,
+   created_at:NOW0-30*60e3, started_at:null, updated_at:NOW0-4*60e3,
+   summary:"plan approved scope but orchestrator.task_approval_step_threshold hit (6 steps > default 5). gate: task_approval."},
+
+  {id:"task-20261226-0040", name:"rename module path github.com/old → meept", state:"awaiting_approval",
+   project_dir:"~/git/meept", goal_id:"goal-20261225-wsparity", assigned_agent:"—",
+   total_jobs:7, completed_jobs:0, failed_jobs:0, token_usage:1188,
+   created_at:NOW0-25*60e3, started_at:null, updated_at:NOW0-9*60e3,
+   summary:"mechanical rename, 7 steps — over step threshold, held at gate_attention. risk: import churn across internal/."},
+
+  // --- blocked ---
+  {id:"task-20261226-0037", name:"ZFS layout + PSU sizing pass for r970", state:"blocked",
+   project_dir:"~/git/infra", goal_id:"goal-20261221-hw", assigned_agent:"hermes",
+   total_jobs:4, completed_jobs:1, failed_jobs:0, token_usage:15220,
+   created_at:NOW0-180*60e3, started_at:NOW0-140*60e3, updated_at:NOW0-45*60e3,
+   summary:"blocked: remote hardware inventory audit returned no RAM/board data for slot 3. needs_info on step-002."},
+
+  // --- pending ---
+  {id:"task-20261226-0046", name:"clickhouse ingest dedup: key by event id", state:"pending",
+   project_dir:"~/git/pipeline", goal_id:"goal-20261224-ingest", assigned_agent:"—",
+   total_jobs:0, completed_jobs:0, failed_jobs:0, token_usage:0,
+   created_at:NOW0-8*60e3, started_at:null, updated_at:NOW0-8*60e3,
+   summary:"queued behind ws-parity work. append-only table, replacen-merge vs ReplacingMergeTree decision deferred to plan."},
+
+  {id:"task-20261226-0045", name:"split strategist eval harness into lanes", state:"pending",
+   project_dir:"~/git/strategist-usa", goal_id:"goal-20261223-eval", assigned_agent:"—",
+   total_jobs:0, completed_jobs:0, failed_jobs:0, token_usage:0,
+   created_at:NOW0-14*60e3, started_at:null, updated_at:NOW0-14*60e3,
+   summary:"two parallel sweeps over ports, owner shorthand -p 2. waits for free agent lane."},
+
+  // --- completed ---
+  {id:"task-20261226-0036", name:"fix ws relay reconnect storm", state:"completed",
+   project_dir:"~/git/meept", goal_id:"goal-20261225-wsparity", assigned_agent:"goose",
+   total_jobs:3, completed_jobs:3, failed_jobs:0, token_usage:54110,
+   created_at:NOW0-240*60e3, started_at:NOW0-210*60e3, updated_at:NOW0-60*60e3,
+   summary:"backoff + jitter landed. all reviews approved, zero regressions in meept-bench gate."},
+
+  {id:"task-20261226-0035", name:"typed bus event model for Dart client", state:"completed",
+   project_dir:"~/git/meept", goal_id:"goal-20261225-wsparity", assigned_agent:"codex-lane",
+   total_jobs:5, completed_jobs:5, failed_jobs:0, token_usage:72340,
+   created_at:NOW0-300*60e3, started_at:NOW0-260*60e3, updated_at:NOW0-90*60e3,
+   summary:"event DTOs + WS parity tests green. plan leaf closed with e2e proof."},
+
+  {id:"task-20261226-0034", name:"trim root AGENTS.md under size gate", state:"completed",
+   project_dir:"~/git/meept", goal_id:"goal-20261222-docs", assigned_agent:"omp",
+   total_jobs:2, completed_jobs:2, failed_jobs:0, token_usage:18760,
+   created_at:NOW0-360*60e3, started_at:NOW0-330*60e3, updated_at:NOW0-120*60e3,
+   summary:"moved references index into per-class skills. gate size check passes."},
+
+  // --- failed ---
+  {id:"task-20261226-0033", name:"retry kaggle TPU endpoint attach", state:"failed",
+   project_dir:"~/git/kaggle-ops", goal_id:"goal-20261221-tpu", assigned_agent:"goose",
+   total_jobs:2, completed_jobs:0, failed_jobs:2, token_usage:9340,
+   created_at:NOW0-400*60e3, started_at:NOW0-390*60e3, updated_at:NOW0-150*60e3,
+   summary:"task.failed: TPU quota exhausted upstream, both attempts rejected at attach. needs manual quota request."}
+];
+
+/* ---------------- state ---------------- */
+const S = {
+  heroId: "task-20261226-0042",
+  selectedId: "task-20261226-0042",
+  showFinished: false,
+  expanded: new Set(),
+  cycle: 0
+};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtTok = n => n.toLocaleString("en-US");
+const ts = () => { const d = new Date(); return d.toTimeString().slice(0,8); };
+function age(t){ const ref = t.updated_at || t.created_at; const m = Math.max(1, Math.round((NOW0-ref)/60e3));
+  if (m < 60) return m+"m"; const h = Math.floor(m/60); return h+"h"+(m%60?String(m%60).padStart(2,"0"):""); }
+function elapsed(t){ if(!t.started_at) return "—"; const s = Math.floor((Date.now()-t.started_at)/1000);
+  return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0"); }
+
+/* ---------------- toast ---------------- */
+let toastTimer = null;
+function toast(html){ const t = $("toast"); t.innerHTML = html; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.classList.remove("show"), 2600); }
+
+/* ---------------- stream ---------------- */
+function topicClass(topic){
+  if (topic === "agent.progress") return "agent-progress";
+  if (topic === "step.review_completed" || topic === "task.review_completed") return "step-review";
+  if (topic === "task.completed") return "task-done";
+  if (topic === "task.failed") return "task-fail";
+  if (topic === "task.error") return "task-err";
+  if (topic === "task.pending_approval") return "task-gate";
+  return "";
+}
+function line(html, cls){ const el = document.createElement("div");
+  el.className = "ln" + (cls ? " "+cls : "");
+  el.innerHTML = `<span class="ts">[${ts()}]</span> ` + html;
+  const st = $("stream"); st.appendChild(el);
+  while (st.children.length > 220) st.removeChild(st.firstChild);
+  st.scrollTop = st.scrollHeight; }
+
+/* ---------------- hero step plan ---------------- */
+const HERO_STEPS = [
+  {id:"step-001", description:"read task sheet render path (drawer Tasks tab)", seq:1},
+  {id:"step-002", description:"add attention.resolve handler to sidecar", seq:2},
+  {id:"step-003", description:"wire B-option fallback on goal_id binding", seq:3},
+  {id:"step-004", description:"ws-filter parity: assert strip clear path", seq:4},
+  {id:"step-005", description:"self-review diff against plan 'meept ws-filter parity'", seq:5, review:true},
+  {id:"step-006", description:"commit + update plan tree leaf", seq:6}
+];
+const POOL_STEPS = [
+  ["read current implementation", false], ["write handler + tests", false],
+  ["run e2e suite against fake", false], ["self-review diff", true], ["commit + close leaf", false]
+];
+function planFor(task){
+  if (task.hero_planned) return task.hero_planned;
+  const base = task.id.slice(-4);
+  const steps = POOL_STEPS.map((s,i)=>({id:`step-00${i+1}`, description:s[0], seq:i+1, review:s[1]}));
+  return steps;
+}
+
+/* ---------------- hero engine ---------------- */
+let heroTimer = [];
+function clearHeroTimers(){ heroTimer.forEach(clearTimeout); heroTimer = []; }
+function at(ms, fn){ heroTimer.push(setTimeout(fn, ms)); }
+
+function runHeroCycle(task){
+  clearHeroTimers(); S.cycle++;
+  const steps = task.hero ? HERO_STEPS : planFor(task);
+  $("stream-task-label").textContent = task.id;
+  line(`<span class="topic task-done">task.started</span>  <span class="stepid">${esc(task.id)}</span> ▶ executing — <span class="tool">${esc(task.name)}</span>`);
+  let t = 400, tok = 0;
+  const addTok = n => { task.token_usage += n; };
+
+  steps.forEach((st, i) => {
+    // scheduled
+    at(t, () => { line(`<span class="topic agent-progress">agent.progress</span> <span class="stepid">${st.id}</span> <span class="st-pend">▸ scheduled</span> — ${esc(st.description)}`); addTok(60+Math.floor(Math.random()*140)); renderHero(); });
+    t += 900 + Math.random()*700;
+    // running
+    at(t, () => { line(`<span class="topic agent-progress">agent.progress</span> <span class="stepid">${st.id}</span> <span class="st-run">▶ running</span>`); task.state = "executing"; renderHero(); renderDetail(); });
+    // tool output
+    t += 1200 + Math.random()*1400;
+    at(t, () => { const dt = (1.2 + Math.random()*3).toFixed(1);
+      line(`<span class="topic agent-progress">agent.progress</span> <span class="tool">tool: go test ./internal/task ./internal/comm</span> <span class="st-done">ok</span> <span class="tok">(${dt}s, +${(200+Math.floor(Math.random()*900)).toLocaleString()} tok)</span>`); addTok(300+Math.floor(Math.random()*900)); renderHero(); });
+    // review or complete
+    if (st.review){
+      t += 1400;
+      at(t, () => { line(`<span class="topic agent-progress">agent.progress</span> <span class="stepid">${st.id}</span> <span class="st-rev">◔ reviewing</span> — awaiting verdict`); task.state = "executing"; renderHero(); });
+      t += 1600;
+      at(t, () => { line(`<span class="topic step-review">step.review_completed</span> <span class="stepid">${st.id}</span> verdict=<span class="v">approved</span> <span class="tok">reason=parity holds, no unwired fields</span>`, "verdict-approved"); task.completed_jobs = Math.min(task.total_jobs, i+1); addTok(400); renderHero(); renderDetail(); });
+    } else {
+      t += 1100;
+      at(t, () => { line(`<span class="topic agent-progress">agent.progress</span> <span class="stepid">${st.id}</span> <span class="st-done">✓ completed</span> <span class="tok">(+${(150+Math.floor(Math.random()*600)).toLocaleString()} tok)</span>`); task.completed_jobs = Math.min(task.total_jobs, i+1); renderHero(); renderDetail(); });
+    }
+    t += 500;
+  });
+
+  // hero-level completion
+  t += 1600;
+  at(t, () => {
+    line(`<span class="topic task-review">task.review_completed</span> <span class="stepid">${esc(task.id)}</span> verdict=<span class="v">approved</span> — all steps green`);
+    addTok(500);
+  });
+  t += 1200;
+  at(t, () => {
+    task.state = "completed"; task.updated_at = Date.now();
+    task.completed_jobs = task.total_jobs;
+    line(`<span class="topic task-done">task.completed</span> <span class="stepid">${esc(task.id)}</span> ✓ — <span class="tool">${esc(task.name)}</span> <span class="tok">(total ${fmtTok(task.token_usage)} tok)</span>`);
+    renderHero(); renderRows(); renderDetail();
+    promoteNext();
+  });
+}
+
+/* ---------------- promotion ---------------- */
+function promoteNext(){
+  // prefer an awaiting_approval task the user approved via the feint gate
+  let next = tasks.find(t => t.state === "awaiting_approval" && t.approved);
+  let viaGate = !!next;
+  if (!next) next = tasks.find(t => t.state === "pending");
+  if (!next) next = tasks.find(t => t.state === "testing" || t.state === "executing");
+  if (!next){ line(`<span class="topic task-done">task.completed</span> queue drained — nothing left to promote`); return; }
+
+  if (viaGate) line(`<span class="topic task-gate">task.pending_approval</span> <span class="stepid">${esc(next.id)}</span> gate resolved via task.approve — promoting`);
+  line(`<span class="topic agent-progress">agent.progress</span> <span class="stepid">${esc(next.id)}</span> ▶ promoted to hero — <span class="tool">${esc(next.name)}</span>`);
+
+  next.state = "planning"; next.hero = true; next.approved = undefined;
+  next.started_at = Date.now(); next.updated_at = Date.now();
+  next.total_jobs = next.total_jobs || 4;
+  next.completed_jobs = 0;
+  if (!next.token_usage) next.token_usage = 800;
+  S.heroId = next.id; S.selectedId = next.id;
+  $("stream").innerHTML = "";
+  renderAll();
+
+  at(1500, () => {
+    next.state = "executing";
+    line(`<span class="topic agent-progress">agent.progress</span> <span class="stepid">${esc(next.id)}</span> plan accepted — <span class="tool">${esc(next.plan || "auto-plan from backlog")}</span>`);
+    runHeroCycle(next);
+  });
+}
+
+/* ---------------- render: hero ---------------- */
+function renderHero(){
+  const t = tasks.find(x => x.id === S.heroId);
+  const h = $("hero");
+  if (!t){ h.innerHTML = ""; return; }
+  h.className = S.selectedId === t.id ? "selected" : "";
+  h.innerHTML = `
+    <div class="hero-top">
+      <span class="chip executing">${t.state}</span>
+      <span class="hero-name">${esc(t.name)}</span>
+    </div>
+    <div class="hero-meta">
+      <span><span class="d-k">goal</span> <b>${esc(t.goal_id)}</b></span>
+      <span>agent <b>${esc(t.assigned_agent)}</b></span>
+      <span>elapsed <b id="elapsed">${elapsed(t)}</b></span>
+      <span>steps <b>${t.completed_jobs}/${t.total_jobs}</b></span>
+      <span>token_usage <b class="tok" id="hero-tok">${fmtTok(t.token_usage)}</b></span>
+      <span class="row-id">${esc(t.id)}</span>
+    </div>`;
+}
+
+/* ---------------- render: rows ---------------- */
+const ROW_ORDER = {executing:0, testing:1, planning:2, awaiting_approval:3, blocked:4, pending:5, completed:8, failed:9, rejected:10, cancelled:11};
+function renderRows(){
+  const box = $("rows"); box.innerHTML = "";
+  const list = tasks.filter(t => t.id !== S.heroId)
+    .filter(t => S.showFinished || !["completed","failed","rejected","cancelled"].includes(t.state))
+    .sort((a,b) => (ROW_ORDER[a.state]??7) - (ROW_ORDER[b.state]??7));
+  if (!list.length){ box.innerHTML = `<div class="rows-empty">no rows match filter</div>`; return; }
+  list.forEach(t => {
+    const r = document.createElement("div");
+    const expanded = S.expanded.has(t.id);
+    r.className = "row" + (S.selectedId === t.id ? " selected" : "") + (expanded ? " expanded" : "") + (t.state === "awaiting_approval" ? " locked" : "");
+    r.dataset.id = t.id;
+    r.innerHTML = `
+      <div class="row-line">
+        <span class="chip ${t.state}">${t.state}</span>
+        <span class="row-name">${esc(t.name)}</span>
+        ${t.state === "awaiting_approval" ? `<span style="color:var(--accent); font-size:10px;">⚿ gate</span>` : ""}
+        ${t.state === "blocked" ? `<span style="color:var(--error); font-size:10px;">needs_info</span>` : ""}
+        <span class="row-id">${esc(t.id)}</span>
+        <span class="row-age">${age(t)}</span>
+      </div>
+      <div class="row-detail">
+        <div><span class="d-k">summary · </span>${esc(t.summary || "no summary")}</div>
+        <div><span class="d-k">goal </span>${esc(t.goal_id)} <span class="d-k"> · agent </span>${esc(t.assigned_agent)} <span class="d-k"> · jobs </span>${t.completed_jobs}/${t.total_jobs}${t.failed_jobs?` <span style="color:var(--error)">(${t.failed_jobs} failed)</span>`:""}</div>
+      </div>`;
+    r.addEventListener("click", () => {
+      if (S.expanded.has(t.id)) S.expanded.delete(t.id); else S.expanded.add(t.id);
+      S.selectedId = t.id;
+      renderRows(); renderDetail();
+    });
+    box.appendChild(r);
+  });
+}
+
+/* ---------------- render: detail ---------------- */
+function renderDetail(){
+  const t = tasks.find(x => x.id === S.selectedId) || tasks.find(x => x.id === S.heroId);
+  const b = $("detail-body");
+  if (!t){ b.innerHTML = ""; return; }
+  const stColor = t.state === "failed" ? "err" : t.state === "awaiting_approval" ? "acc" :
+                  (t.state === "completed" || t.state === "testing") ? "pos" :
+                  (t.state === "executing" || t.state === "planning") ? "hi" : "";
+  const started = t.started_at ? new Date(t.started_at).toTimeString().slice(0,8) : "—";
+  b.innerHTML = `
+    <div class="d-name">${esc(t.name)}</div>
+    <div class="kv">
+      <span class="k">id</span><span class="v">${esc(t.id)}</span>
+      <span class="k">state</span><span class="v ${stColor}">${esc(t.state)}</span>
+      <span class="k">project_dir</span><span class="v">${esc(t.project_dir)}</span>
+      <span class="k">goal_id</span><span class="v">${esc(t.goal_id)}</span>
+      <span class="k">assigned_agent</span><span class="v">${esc(t.assigned_agent)}</span>
+      <span class="k">jobs</span><span class="v">${t.completed_jobs}/${t.total_jobs}${t.failed_jobs?` <span class="err">(${t.failed_jobs} failed)</span>`:""}</span>
+      <span class="k">token_usage</span><span class="v hi">${fmtTok(t.token_usage)}</span>
+      <span class="k">created_at</span><span class="v">${age(t).replace(/^/,"−")} (age)</span>
+      <span class="k">started_at</span><span class="v">${started}</span>
+      <span class="k">updated_at</span><span class="v">${elapsedSince(t.updated_at)}</span>
+    </div>
+    ${t.summary ? `<div class="d-section"><div class="sec-h">SUMMARY</div>${esc(t.summary)}</div>` : ""}
+    ${t.id === S.heroId ? `<div class="d-section"><div class="sec-h">LIVE</div>step stream tailing below-left · elapsed <span style="color:var(--running)">${elapsed(t)}</span></div>` : ""}
+  `;
+}
+function elapsedSince(ref){ const s = Math.max(0, Math.floor((Date.now()-ref)/1000));
+  return s < 60 ? s+"s ago" : Math.floor(s/60)+"m ago"; }
+
+/* ---------------- attention strip ---------------- */
+function renderStrip(){
+  const items = tasks.filter(t => t.state === "awaiting_approval");
+  const strip = $("strip"), box = $("strip-items");
+  box.innerHTML = "";
+  if (!items.length){ strip.classList.add("hidden"); return; }
+  strip.classList.remove("hidden");
+  items.forEach(t => {
+    const d = document.createElement("div");
+    d.className = "strip-item";
+    d.innerHTML = `<span class="lock">⚿</span><span class="nm">${esc(t.name)}</span><span class="tid">${esc(t.id)} · task_approval</span>
+      <button data-act="approve">task.approve</button><button data-act="reject" class="rj">reject</button>`;
+    d.querySelector('[data-act="approve"]').addEventListener("click", e => { e.stopPropagation(); resolveGate(t, true, d); });
+    d.querySelector('[data-act="reject"]').addEventListener("click", e => { e.stopPropagation(); resolveGate(t, false, d); });
+    box.appendChild(d);
+  });
+}
+function resolveGate(t, approved, el){
+  el.classList.add("away");
+  setTimeout(() => { el.remove(); if (!tasks.some(x => x.state === "awaiting_approval")) $("strip").classList.add("hidden"); }, 480);
+  t.approved = approved; t.updated_at = Date.now();
+  if (approved) toast(`<span class="ta">task.approve</span> dispatched (feint) → ${esc(t.id)}`);
+  else { t.state = "rejected"; toast(`<span class="ta" style="color:var(--error)">task.reject</span> dispatched (feint) → ${esc(t.id)}`); renderRows(); }
+}
+
+/* ---------------- misc render + timers ---------------- */
+function renderAll(){ renderHero(); renderStrip(); renderRows(); renderDetail(); }
+
+setInterval(() => {
+  const t = tasks.find(x => x.id === S.heroId);
+  if (t){ renderHero();
+    const tokEl = $("hero-tok"); if (tokEl) tokEl.textContent = fmtTok(t.token_usage); }
+  if (S.selectedId === S.heroId) renderDetail();
+}, 1000);
+
+$("hero").addEventListener("click", () => { S.selectedId = S.heroId; renderHero(); renderDetail(); });
+$("filter-finished").addEventListener("change", e => { S.showFinished = e.target.checked; renderRows(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape"){ S.expanded.clear(); S.selectedId = S.heroId; renderRows(); renderDetail(); $("toast").classList.remove("show"); }
+});
+
+/* ---------------- boot ---------------- */
+$("stream").innerHTML = "";
+line(`<span class="topic agent-progress">agent.progress</span> <span class="stepid">step-001</span> <span class="st-done">✓ completed</span> — read task sheet render path (drawer Tasks tab)`);
+line(`<span class="topic agent-progress">agent.progress</span> <span class="stepid">step-002</span> <span class="st-run">▶ running</span> — add attention.resolve handler to sidecar`);
+line(`<span class="topic step-review">step.review_completed</span> <span class="stepid">step-001</span> verdict=<span class="v">approved</span>`, "verdict-approved");
+renderAll();
+runHeroCycle(tasks.find(t => t.id === S.heroId));
+</script>
+</body>
+</html>

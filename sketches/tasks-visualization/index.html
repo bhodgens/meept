@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>tasks visualization — 5 mockups</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    background: #000; color: #e8e8ec; padding: 40px 48px;
+    background-image: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(255,102,0,.06), transparent);
+  }
+  h1 { font-size: 18px; color: #ff6600; margin-bottom: 4px; letter-spacing: .5px; }
+  .sub { color: #8a8a94; font-size: 12px; margin-bottom: 28px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+  .card { border: 1px solid #2a2a32; border-radius: 6px; background: #101014; padding: 18px 20px; }
+  .card:hover { border-color: #3d3d46; }
+  .num { color: #55555e; font-size: 11px; }
+  .name { font-size: 15px; color: #00ffaa; margin: 4px 0 8px; }
+  .stance { color: #c8c8d0; font-size: 12.5px; line-height: 1.55; min-height: 88px; }
+  .meta { margin-top: 12px; font-size: 11.5px; color: #8a8a94; }
+  .meta b { color: #ffcc00; font-weight: 500; }
+  a.open {
+    display: inline-block; margin-top: 14px; padding: 6px 14px;
+    border: 1px solid #ff6600; border-radius: 4px; color: #ff6600;
+    text-decoration: none; font-size: 12px; letter-spacing: .5px;
+  }
+  a.open:hover { background: rgba(255,102,0,.12); }
+  h2 { font-size: 13px; color: #ff6600; margin: 34px 0 12px; letter-spacing: .5px; }
+  .model { border: 1px solid #2a2a32; border-radius: 6px; background: #101014; padding: 18px 20px; font-size: 12.5px; line-height: 1.7; color: #c8c8d0; }
+  .model code { color: #00ffaa; font-size: 11.5px; }
+  .model b { color: #ffcc00; font-weight: 500; }
+  .evid { color: #55555e; font-size: 11px; }
+  .constant { margin-top: 30px; border-top: 1px solid #2a2a32; padding-top: 18px;
+    color: #8a8a94; font-size: 12px; line-height: 1.7; }
+  .constant span { color: #e8e8ec; }
+</style>
+</head>
+<body>
+<h1>tasks visualization — 5 interactive mockups</h1>
+<div class="sub">how the drawer Tasks tab (and beyond) could show the daemon task system · click around in each, then pick</div>
+
+<h2>// the real model behind the fake data</h2>
+<div class="model">
+  <b>What a task is.</b> A unit of work with wire fields <code>id, name, description, state, project_dir, goal_id, assigned_agent, total_jobs/completed_jobs/failed_jobs, token_usage, linked_sessions, created_at/started_at/updated_at</code> <span class="evid">(internal/task/task.go:49-111)</span>.<br>
+  <b>States (10).</b> <code>pending, planning, awaiting_approval, executing, testing, blocked, completed, failed, rejected, cancelled</code>; only the last four are terminal, transitions are edge-guarded, and <code>blocked</code> is a first-class parked state for dependency/gate waits <span class="evid">(internal/task/task.go:17-44, transitions.go)</span>.<br>
+  <b>Steps &amp; step jobs.</b> A task executes as steps (<code>pending, ready, scheduled, running, reviewing, approved, rejected, completed, failed, skipped, needs_info</code>) each run as concurrent queue step-jobs in the session dir; steps carry <code>sequence, depends_on, agent_id, review_verdict/review_reason, evidence[], claims[], token_usage</code>; revision steps are re-minted on rejection <span class="evid">(internal/task/step.go:144-270)</span>.<br>
+  <b>Gates &amp; approvals.</b> Three human-wait kinds park work: the step-threshold approval (<code>orchestrator.task_approval_step_threshold</code>, default 5), step review outcomes (<code>needs_info</code> parks the task at <code>awaiting_approval</code> under completion_strict), and goal approval gates — all surfaced via <code>task.approve</code>/<code>task.reject</code> and the <code>task_approval</code>/<code>gate_approval</code> attention kinds <span class="evid">(internal/config/schema_selfimprove.go:174, internal/gate/gate.go:49-80, internal/rpc/attention.go:92-93)</span>.<br>
+  <b>Surfaces &amp; wire.</b> Plan binding is goal &gt; plan &gt; phase &gt; task (<code>PlanPhase.task_id</code> back-link); RPC surface: <code>task.create/get/list/list_extended/update/cancel/delete/link/unlink/steps/approve/reject/amend.submit</code> plus <code>plan.*</code>/<code>goal.*</code>; TUI renders tasks|jobs|lineage views with a detail modal; the Flutter GUI has a tasks rail tab + drawer (plan/tools/changes tabs today); live events ride WS as <code>job_update</code> (<code>task.completed/failed/rejected</code> are bus-critical), with <code>task.error</code>/<code>task.review_completed</code>/<code>step.review_completed</code> classified as agent_progress <span class="evid">(internal/rpc/proxy.go:240-250, internal/tui/models/tasks.go:197-199, ui/flutter_ui/lib/features/home/widgets/context_drawer.dart:22, internal/comm/AGENTS.md)</span>.
+</div>
+
+<div class="grid" style="margin-top:8px;">
+  <div class="card">
+    <div class="num">301</div>
+    <div class="name">TIMELINE-SWIMLANES — when did work move</div>
+    <div class="stance">Six state lanes (pending | executing/testing | awaiting_approval | blocked | completed | failed), tasks flow left-to-right across today's hours. Gates are dashed orange lock cards in their own lane; a live time cursor sweeps. Best for "where did the day go / what's parked."</div>
+    <div class="meta">axis: <b>time</b> · gates: <b>orange lock lane</b> · answers: <b>when + how long</b></div>
+    <a class="open" href="301-timeline-swimlanes/index.html">open 301 →</a>
+  </div>
+  <div class="card" style="border-color:#ff6600;position:relative">
+    <div class="num">302</div>
+    <div class="name" style="color:#ff6600">TREE-OUTLINE — the TUI's head, in the GUI</div>
+    <div style="position:absolute;top:16px;right:20px;font-size:10px;letter-spacing:1px;color:#ff6600;border:1px solid #ff6600;border-radius:4px;padding:2px 8px">★ SELECTED — owner pick 2026-12-27</div>
+    <div class="stance">goal &gt; plan &gt; task &gt; steps as a collapsible indented tree with status glyphs (✔ spinner 🔒 ✘ dashed-circle), j/k navigation, and a detail panel. Dense, scannable, closest to how the terminal already renders tasks/lineage.<br><span style="color:#00ffaa">Extended (2026-12-27) with a 3-level introspection drill-down: task inspector drawer (header + grouped steps + linked_sessions w/ transcript view) → step evidence view (evidence table, tool-call timeline, review verdict, claims/token footer). Esc backs a level.</span></div>
+    <div class="meta">structure: <b>hierarchy</b> · gates: <b>lock glyphs inline</b> · answers: <b>what + what's next + what the agents actually did</b></div>
+    <a class="open" href="302-tree-outline/index.html" style="background:rgba(255,102,0,.12)">open 302 →</a>
+  </div>
+  <div class="card">
+    <div class="num">303</div>
+    <div class="name">CARD-KANBAN — move work between states</div>
+    <div class="stance">State columns (pending | executing | awaiting_approval | blocked | completed | failed) with drag-feint cards: progress bar from completed_jobs/total_jobs, step count, age, agent chip. Card click opens a detail drawer with feint task.approve/task.reject on gate cards. Best for actively steering work.</div>
+    <div class="meta">unit: <b>the card</b> · gates: <b>approve/reject in drawer</b> · answers: <b>what + act on it</b></div>
+    <a class="open" href="303-card-kanban/index.html">open 303 →</a>
+  </div>
+  <div class="card">
+    <div class="num">304</div>
+    <div class="name">FOCUSED-NOW — what is happening this second</div>
+    <div class="stance">One hero card for the active task with a live terminal-style step stream (real bus topics: agent.progress, step.review_completed, task.completed…), ticking elapsed timer + token counter; everything else is collapsed one-liners; an attention strip holds gate approvals with a feint task.approve. Best for the "is it working" glance.</div>
+    <div class="meta">focus: <b>single thread</b> · gates: <b>attention strip</b> · answers: <b>now + is it stuck</b></div>
+    <a class="open" href="304-focused-now/index.html">open 304 →</a>
+  </div>
+  <div class="card">
+    <div class="num">305</div>
+    <div class="name">HEAT-GRID — the fleet at a glance</div>
+    <div class="stance">Plan × 14-day calendar heatmap: cell intensity = task activity, red tint = failed-heavy, yellow = gate-heavy; hover tooltips list the day's tasks, click drills to a day panel and task micro-detail; right strip shows today's live state counts. Best for fleet-scale / "which plan is hot or stuck."</div>
+    <div class="meta">axis: <b>plans × days</b> · gates: <b>yellow cell tint</b> · answers: <b>fleet + trend</b></div>
+    <a class="open" href="305-heat-grid/index.html">open 305 →</a>
+  </div>
+</div>
+
+<div class="constant">
+  constant across all five: meept cyberpunk tokens (#000 bg / #ff6600 accent / #00ffaa ok / #ff4d4d error / #ffcc00 running) · same 12-16 task fake dataset over plans <span>ws-filter parity / strategist-usa data audit / harness rerun</span> · real state names + real wire fields in every detail view · click-to-detail, working state filter, and a live pending→executing demo timer in each · throwaway mockups, plain JS, no CDN.
+</div>
+</body>
+</html>

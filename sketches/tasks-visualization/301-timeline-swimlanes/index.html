@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>meept · tasks · timeline swimlanes</title>
+<style>
+  :root{
+    --bg:#000; --panel:#101014; --panel2:#16161c; --border:#2a2a32; --border-hi:#3d3d46;
+    --text:#e8e8ec; --muted:#8a8a94; --faint:#55555e;
+    --accent:#ff6600; --pos:#00ffaa; --err:#ff4d4d; --run:#ffcc00; --blk:#b48cff;
+    --r:6px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  html,body{height:100%}
+  body{
+    background:#000;
+    background-image:radial-gradient(1200px 700px at 50% -10%, rgba(255,255,255,.03), rgba(255,255,255,0) 60%),
+                     radial-gradient(900px 600px at 90% 110%, rgba(255,255,255,.02), rgba(255,255,255,0) 60%);
+    color:var(--text);
+    font:13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    overflow:hidden;
+  }
+  .mono{font-family:ui-monospace, "SF Mono", Menlo, Consolas, monospace}
+
+  /* ---------- header ---------- */
+  header{
+    display:flex; align-items:center; gap:14px;
+    padding:10px 14px; border-bottom:1px solid var(--border); background:var(--panel);
+  }
+  .crumb{font-size:12px; color:var(--faint)}
+  .crumb b{color:var(--text); font-weight:600}
+  .crumb .sep{margin:0 6px; color:var(--faint)}
+  h1{font-size:14px; font-weight:600; letter-spacing:.02em}
+  .chips{display:flex; gap:6px; margin-left:auto; flex-wrap:wrap}
+  .chip{
+    border:1px solid var(--border); background:var(--panel2); color:var(--muted);
+    padding:2px 9px; border-radius:999px; font-size:11px; cursor:pointer; user-select:none;
+    transition:border-color .12s, color .12s;
+  }
+  .chip:hover{border-color:var(--border-hi); color:var(--text)}
+  .chip.on{border-color:var(--accent); color:var(--accent)}
+  .chip .n{color:var(--faint); margin-left:3px}
+  .chip.on .n{color:var(--accent)}
+
+  /* ---------- layout ---------- */
+  #main{display:flex; height:calc(100% - 44px)}
+  #tlwrap{flex:1; overflow:auto; position:relative; padding:12px 16px 24px 0}
+  #detail{
+    width:352px; min-width:352px; border-left:1px solid var(--border); background:var(--panel);
+    overflow-y:auto; padding:14px;
+  }
+
+  /* ---------- legend ---------- */
+  #legend{
+    display:flex; gap:14px; align-items:center; flex-wrap:wrap;
+    padding:8px 16px; border-bottom:1px solid var(--border); background:var(--panel);
+    font-size:11px; color:var(--muted);
+  }
+  .lg{display:flex; align-items:center; gap:5px}
+  .sw{width:10px; height:10px; border-radius:2px}
+  .sw.gate{background:none; border:1px dashed var(--accent)}
+
+  /* ---------- timeline ---------- */
+  .lane{display:flex; align-items:stretch; margin-bottom:8px}
+  .lanehead{
+    width:118px; min-width:118px; padding:8px 10px; border:1px solid var(--border);
+    border-radius:var(--r); background:var(--panel); margin-right:2px;
+  }
+  .lanehead .lname{font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase}
+  .lanehead .lcount{font-size:10px; color:var(--faint); margin-top:2px}
+  .lanehead.dim{opacity:.35}
+  .lanetrack{
+    position:relative; flex:1; height:62px; border:1px solid var(--border);
+    border-radius:var(--r); background:var(--panel); overflow:hidden;
+  }
+  .lane.pending    .lname{color:var(--muted)}
+  .lane.executing  .lname{color:var(--run)}
+  .lane.approval   .lname{color:var(--accent)}
+  .lane.blocked    .lname{color:var(--blk)}
+  .lane.completed  .lname{color:var(--pos)}
+  .lane.failed     .lname{color:var(--err)}
+  .lanetrack.grid{position:absolute; inset:0; pointer-events:none}
+  .gline{position:absolute; top:0; bottom:0; width:1px; background:rgba(255,255,255,.04)}
+  .gline.major{background:rgba(255,255,255,.08)}
+
+  /* axis */
+  #axis{position:relative; height:18px; margin:0 0 4px 120px; font-size:10px; color:var(--faint)}
+  #axis span{position:absolute; transform:translateX(-50%); font-family:ui-monospace, Menlo, monospace}
+
+  /* ---------- task card ---------- */
+  .tcard{
+    position:absolute; top:8px; height:46px; min-width:64px;
+    border:1px solid var(--border); border-radius:var(--r); background:var(--panel2);
+    padding:4px 7px; cursor:pointer; overflow:hidden; white-space:nowrap;
+    transition:border-color .12s, box-shadow .12s, transform .12s, opacity .25s;
+  }
+  .tcard:hover{border-color:var(--border-hi); z-index:5}
+  .tcard.sel{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent), 0 0 12px rgba(255,102,0,.25); z-index:4}
+  .tcard.gate{border-style:dashed; border-color:var(--accent)}
+  .tcard.gate:hover{border-color:#ff8533}
+  .tcard.gate.sel{border-color:var(--accent)}
+  .tcard .tid{font-family:ui-monospace, Menlo, monospace; font-size:9px; color:var(--faint); letter-spacing:.02em}
+  .tcard .tname{font-size:11px; color:var(--text); overflow:hidden; text-overflow:ellipsis; line-height:1.3}
+  .tcard .tmeta{font-family:ui-monospace, Menlo, monospace; font-size:9px; color:var(--muted); display:flex; gap:6px; align-items:center}
+  .jbar{position:relative; height:3px; border-radius:2px; background:#22222a; margin-top:3px; overflow:hidden}
+  .jbar .done{position:absolute; left:0; top:0; bottom:0; background:var(--pos)}
+  .jbar .fail{position:absolute; top:0; bottom:0; background:var(--err)}
+  .tcard.exec{border-left:3px solid var(--run)}
+  .tcard.pendc{border-left:3px solid var(--muted)}
+  .tcard.blk{border-left:3px solid var(--blk)}
+  .tcard.donec{border-left:3px solid var(--pos)}
+  .tcard.failc{border-left:3px solid var(--err)}
+  .glyph{font-size:11px; margin-right:4px}
+  .glyph.lock{color:var(--accent)}
+  .glyph.x{color:var(--err); font-weight:700}
+  .tcard.tick{animation:pulse 1.2s ease-in-out infinite}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,204,0,0)} 50%{box-shadow:0 0 0 2px rgba(255,204,0,.45)}}
+
+  /* time cursor */
+  #cursor{position:absolute; top:0; bottom:0; width:1px; background:var(--run); z-index:6; pointer-events:none; box-shadow:0 0 6px rgba(255,204,0,.5)}
+  #cursor .clab{
+    position:absolute; top:-2px; left:3px; font-family:ui-monospace, Menlo, monospace;
+    font-size:9px; color:var(--run); background:rgba(0,0,0,.7); padding:0 3px; border-radius:3px; white-space:nowrap;
+  }
+
+  /* tooltip */
+  #tip{
+    position:fixed; z-index:50; display:none; pointer-events:none;
+    background:var(--panel2); border:1px solid var(--border-hi); border-radius:var(--r);
+    padding:7px 9px; font-size:11px; max-width:260px; box-shadow:0 4px 16px rgba(0,0,0,.6);
+  }
+  #tip .tt-id{font-family:ui-monospace, Menlo, monospace; font-size:10px; color:var(--faint)}
+  #tip .row{display:flex; justify-content:space-between; gap:14px; margin-top:2px}
+  #tip .k{color:var(--muted)} #tip .v{color:var(--text); font-family:ui-monospace, Menlo, monospace; font-size:10px}
+
+  /* ---------- detail drawer ---------- */
+  #detail h2{font-size:13px; font-weight:600; line-height:1.35}
+  #detail .did{font-family:ui-monospace, Menlo, monospace; font-size:10px; color:var(--faint); margin-top:2px}
+  .badge{display:inline-block; font-size:10px; padding:1px 8px; border-radius:999px; border:1px solid var(--border-hi); color:var(--muted); font-family:ui-monospace, Menlo, monospace}
+  .badge.pending{color:var(--muted)} .badge.executing,.badge.testing,.badge.running{color:var(--run); border-color:rgba(255,204,0,.4)}
+  .badge.awaiting_approval{color:var(--accent); border-color:rgba(255,102,0,.5)}
+  .badge.blocked{color:var(--blk); border-color:rgba(180,140,255,.4)}
+  .badge.completed,.badge.approved{color:var(--pos); border-color:rgba(0,255,170,.35)}
+  .badge.failed,.badge.rejected{color:var(--err); border-color:rgba(255,77,77,.4)}
+  .badge.needs_info{color:var(--accent); border-style:dashed}
+  .kv{margin-top:12px; border:1px solid var(--border); border-radius:var(--r); background:var(--panel2); padding:9px 10px}
+  .kv .row{display:flex; justify-content:space-between; gap:10px; padding:2px 0; font-size:11px}
+  .kv .k{color:var(--muted)} .kv .v{color:var(--text); font-family:ui-monospace, Menlo, monospace; font-size:10px; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:190px}
+  .kv .v.acc{color:var(--accent)} .kv .v.pos{color:var(--pos)} .kv .v.err{color:var(--err)} .kv .v.run{color:var(--run)}
+  .sect{font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); margin:16px 0 6px}
+  .desc{font-size:11px; color:var(--muted); margin-top:8px; line-height:1.5}
+  .step{
+    border:1px solid var(--border); border-left:2px solid var(--border-hi); border-radius:var(--r);
+    background:var(--panel2); padding:6px 8px; margin-bottom:5px; font-size:11px;
+  }
+  .step .srow{display:flex; align-items:center; gap:7px}
+  .step .sseq{font-family:ui-monospace, Menlo, monospace; font-size:9px; color:var(--faint)}
+  .step .sdesc{flex:1; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .step .badge{margin-left:auto; flex-shrink:0}
+  .step.completed{border-left-color:var(--pos)} .step.running,.step.reviewing{border-left-color:var(--run)}
+  .step.failed,.step.rejected{border-left-color:var(--err)} .step.needs_info{border-left-color:var(--accent)}
+  .verdict{margin-top:4px; font-size:10px; color:var(--muted); line-height:1.4}
+  .verdict b{font-family:ui-monospace, Menlo, monospace; font-size:9px; letter-spacing:.03em}
+  .verdict.v-approved b{color:var(--pos)} .verdict.v-rejected b{color:var(--err)} .verdict.v-needs_info b{color:var(--accent)}
+  .gatenote{
+    margin-top:12px; border:1px dashed var(--accent); border-radius:var(--r);
+    padding:8px 10px; font-size:11px; color:var(--accent); background:rgba(255,102,0,.06); line-height:1.45;
+  }
+  .hint{font-size:10px; color:var(--faint); margin-top:14px; text-align:center}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="crumb">meept <span class="sep">/</span> drawer <span class="sep">/</span> <b>tasks</b></div>
+    <h1>Timeline · swimlanes by state</h1>
+  </div>
+  <div class="chips" id="chips"></div>
+</header>
+
+<div id="legend">
+  <span class="lg"><span class="sw" style="background:var(--muted)"></span>pending</span>
+  <span class="lg"><span class="sw" style="background:var(--run)"></span>executing / testing</span>
+  <span class="lg"><span class="sw gate"></span><span class="glyph lock">🔒</span> approval gate (task.approve / task.reject)</span>
+  <span class="lg"><span class="sw" style="background:var(--blk)"></span>blocked</span>
+  <span class="lg"><span class="sw" style="background:var(--pos)"></span>completed</span>
+  <span class="lg"><span class="sw" style="background:var(--err)"></span>failed</span>
+  <span class="lg" style="margin-left:auto;color:var(--faint)">x-axis = hours of today (MST) · <span style="color:var(--run)">│</span> time cursor = now</span>
+</div>
+
+<div id="main">
+  <div id="tlwrap">
+    <div id="axis"></div>
+    <div id="lanes"></div>
+  </div>
+  <div id="detail"></div>
+</div>
+
+<div id="tip"></div>
+
+<script>
+'use strict';
+/* ================= mock dataset — mirrors meept wire model =================
+   task fields: internal/task/task.go:49-111 · states :17-35
+   step fields: internal/task/step.go:214-270 · states :144-162 */
+const TODAY = '2026-12-26';
+function T(h, m){ const t = new Date(); return `${TODAY}T${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:00-07:00`; }
+
+const TASKS = [
+  { id:'task-20261226-0012', name:'scaffold drawer Tasks tab route', state:'completed',
+    project_dir:'~/git/meept/gui', goal_id:'goal-wsfp-081', assigned_agent:'agent-orin',
+    total_jobs:3, completed_jobs:3, failed_jobs:0, token_usage:41200, linked_sessions:['sess-88a1'],
+    created_at:T(8,12), started_at:T(8,14), updated_at:T(9,3),
+    description:'Add the Tasks tab to the GUI drawer with route + empty state.' },
+  { id:'task-20261226-0018', name:'ingest auditor export into staging ClickHouse', state:'completed',
+    project_dir:'~/git/strategist-usa', goal_id:'goal-suda-113', assigned_agent:'agent-vesper',
+    total_jobs:6, completed_jobs:6, failed_jobs:0, token_usage:158400, linked_sessions:['sess-88c4','sess-8902'],
+    created_at:T(9,40), started_at:T(9,42), updated_at:T(11,26),
+    description:'Bulk-load the December auditor export, verify row counts vs manifest.' },
+  { id:'task-20261226-0024', name:'pin tokenizer rev for harness rerun', state:'completed',
+    project_dir:'~/git/longmemeval', goal_id:'goal-lme-207', assigned_agent:'agent-halcyon',
+    total_jobs:2, completed_jobs:2, failed_jobs:0, token_usage:23800, linked_sessions:['sess-8910'],
+    created_at:T(11,5), started_at:T(11,6), updated_at:T(11,48),
+    description:'Freeze tokenizer commit so shard scores stay comparable.' },
+  { id:'task-20261226-0029', name:'auto-label revenue anomalies (schema drift)', state:'failed',
+    project_dir:'~/git/strategist-usa', goal_id:'goal-suda-113', assigned_agent:'agent-vesper',
+    total_jobs:4, completed_jobs:1, failed_jobs:3, token_usage:96700, linked_sessions:['sess-8931'],
+    created_at:T(12,30), started_at:T(12,33), updated_at:T(13,55),
+    description:'Label anomalies; column layout drifted from the staged schema.',
+    fail_reason:'3/4 jobs dead: ColumnNotFound revenue_usd_m (schema drift)' },
+  { id:'task-20261226-0033', name:'assemble final rerun report (needs shard 12)', state:'blocked',
+    project_dir:'~/git/longmemeval', goal_id:'goal-lme-207', assigned_agent:'agent-halcyon',
+    total_jobs:5, completed_jobs:2, failed_jobs:0, token_usage:44100, linked_sessions:['sess-8955'],
+    created_at:T(13,10), started_at:T(13,12), updated_at:T(15,2),
+    blocked_reason:'waiting on task-20261226-0047 (shard 12 rerun) to finish',
+    description:'Aggregate per-shard scores into the final rerun report.' },
+  { id:'task-20261226-0036', name:'resolve ambiguous revenue column mapping', state:'awaiting_approval',
+    project_dir:'~/git/strategist-usa', goal_id:'goal-suda-113', assigned_agent:'agent-vesper',
+    total_jobs:4, completed_jobs:2, failed_jobs:0, token_usage:71200, linked_sessions:['sess-9001'],
+    created_at:T(14,20), started_at:T(14,22), updated_at:T(20,41),
+    gate:{ kind:'needs_info', note:'step 3 review verdict = needs_info — auditor used "rev_adj_usd" vs manifest "revenue_usd"; agent asks which mapping to keep.' },
+    description:'Disambiguate revenue columns against the auditor manifest.' },
+  { id:'task-20261226-0038', name:'port ws-filter parity tests to GUI drawer', state:'executing',
+    project_dir:'~/git/meept/gui', goal_id:'goal-wsfp-081', assigned_agent:'agent-orin',
+    total_jobs:8, completed_jobs:5, failed_jobs:0, token_usage:132900, linked_sessions:['sess-9044'],
+    created_at:T(15,30), started_at:T(15,32), updated_at:T(22,58),
+    description:'Carry the ws-filter parity suite over to the drawer tab.' },
+  { id:'task-20261226-0039', name:'swap keyboard shortcut map to action layer', state:'awaiting_approval',
+    project_dir:'~/git/meept/gui', goal_id:'goal-wsfp-081', assigned_agent:'agent-moss',
+    total_jobs:9, completed_jobs:6, failed_jobs:0, token_usage:189300, linked_sessions:['sess-9050','sess-9061'],
+    created_at:T(16,5), started_at:T(16,8), updated_at:T(22,12),
+    gate:{ kind:'task_approval', note:'orchestrator.task_approval_step_threshold = 5 — 5 steps since last approval; human gate "approval" pending (task.approve / task.reject).' },
+    description:'Move hard-coded shortcuts onto the action registry.' },
+  { id:'task-20261226-0041', name:'wire attention.resolve B-option into task sheet', state:'pending',
+    project_dir:'~/git/meept/gui', goal_id:'goal-wsfp-081', assigned_agent:'agent-orin',
+    total_jobs:4, completed_jobs:0, failed_jobs:0, token_usage:0, linked_sessions:[],
+    created_at:T(21,44), updated_at:T(21,44),
+    description:'Attention kind task_approval: resolve with the B option and link it into the task sheet.' },
+  { id:'task-20261226-0042', name:'shard longmemeval prompts into 40-job batches', state:'pending', live:true,
+    project_dir:'~/git/longmemeval', goal_id:'goal-lme-207', assigned_agent:'agent-halcyon',
+    total_jobs:10, completed_jobs:0, failed_jobs:0, token_usage:0, linked_sessions:[],
+    created_at:T(22,2), updated_at:T(22,2),
+    description:'Split the prompt corpus into 40-prompt shards for the rerun queue (priority 3).' },
+  { id:'task-20261226-0045', name:'validate dedup hash join on auditor CSV ingest', state:'testing',
+    project_dir:'~/git/strategist-usa', goal_id:'goal-suda-113', assigned_agent:'agent-vesper',
+    total_jobs:6, completed_jobs:4, failed_jobs:0, token_usage:87600, linked_sessions:['sess-9078'],
+    created_at:T(18,15), started_at:T(18,18), updated_at:T(22,40),
+    description:'Verify the dedup hash join kills duplicate manifest rows.' },
+  { id:'task-20261226-0047', name:'rerun harness shard 12 with pinned tokenizer', state:'executing',
+    project_dir:'~/git/longmemeval', goal_id:'goal-lme-207', assigned_agent:'agent-halcyon',
+    total_jobs:7, completed_jobs:6, failed_jobs:0, token_usage:204500, linked_sessions:['sess-9082'],
+    created_at:T(19,1), started_at:T(19,4), updated_at:T(23,5),
+    description:'Rerun shard 12 under the pinned tokenizer rev.' },
+];
+
+/* steps: {id, task_id, description, state, sequence, agent_id, review_verdict, review_reason, token_usage} */
+function S(tid, seq, desc, state, verdict, reason, tok){
+  return { id:`step-${tid.slice(-4)}-${String(seq).padStart(2,'0')}`, task_id:tid, sequence:seq,
+           description:desc, state, agent_id:null, review_verdict:verdict||null, review_reason:reason||null,
+           token_usage:tok||0, evidence:[] };
+}
+const STEPS = {
+ 'task-20261226-0012':[ S('task-20261226-0012',1,'add drawer route + nav entry','completed'),
+   S('task-20261226-0012',2,'empty state with daemon hint','completed'),
+   S('task-20261226-0012',3,'wire tab to gui.tasks.list snapshot','completed') ],
+ 'task-20261226-0018':[ S('task-20261226-0018',1,'stage CSV in workdir','completed'),
+   S('task-20261226-0018',2,'create clickhouse table (staging)','completed'),
+   S('task-20261226-0018',3,'bulk insert + rowcount check','completed') ],
+ 'task-20261226-0024':[ S('task-20261226-0024',1,'identify tokenizer rev from prior run','completed'),
+   S('task-20261226-0024',2,'pin rev in harness config','completed') ],
+ 'task-20261226-0029':[ S('task-20261226-0029',1,'diff staged schema vs export header','completed'),
+   S('task-20261226-0029',2,'auto-label gross anomalies','completed'),
+   S('task-20261226-0029',3,'auto-label net anomalies','failed',null,'revenue_usd_m missing'),
+   S('task-20261226-0029',4,'write labels table','failed',null,'upstream job dead') ],
+ 'task-20261226-0033':[ S('task-20261226-0033',1,'collect shards 1–11 results','completed'),
+   S('task-20261226-0033',2,'normalize score columns','completed'),
+   S('task-20261226-0033',3,'merge shard 12','blocked',null,'dependency: task-20261226-0047'),
+   S('task-20261226-0033',4,'render report md','pending'),
+   S('task-20261226-0033',5,'publish to goal artifacts','pending') ],
+ 'task-20261226-0036':[ S('task-20261226-0036',1,'profile both revenue columns','completed'),
+   S('task-20261226-0036',2,'cross-check vs GL totals','completed'),
+   S('task-20261226-0036',3,'pick canonical mapping','needs_info','needs_info','auditor used rev_adj_usd; manifest says revenue_usd — which is canonical for FY26?'),
+   S('task-20261226-0036',4,'apply mapping + relabel','pending'),
+   S('task-20261226-0036',5,'regen anomaly labels','pending') ],
+ 'task-20261226-0038':[ S('task-20261226-0038',1,'inventory parity test cases','completed'),
+   S('task-20261226-0038',2,'port fixture loader','completed'),
+   S('task-20261226-0038',3,'port filter predicate tests','completed'),
+   S('task-20261226-0038',4,'port sort-order tests','completed'),
+   S('task-20261226-0038',5,'port regression snapshot','completed'),
+   S('task-20261226-0038',6,'run suite in drawer runtime','running'),
+   S('task-20261226-0038',7,'triage deltas','pending'),
+   S('task-20261226-0038',8,'green summary','pending') ],
+ 'task-20261226-0039':[ S('task-20261226-0039',1,'define action registry entries','completed','approved','clean'),
+   S('task-20261226-0039',2,'map j/k + enter bindings','completed','approved','matches ws parity spec'),
+   S('task-20261226-0039',3,'map gate hotkeys (a/r)','completed','approved','conflict-free'),
+   S('task-20261226-0039',4,'remove legacy keymap table','completed','approved','no remaining refs'),
+   S('task-20261226-0039',5,'update shortcut help overlay','completed',null,null),
+   S('task-20261226-0039',6,'step-threshold gate reached','reviewing','pending','step threshold 5 reached — awaiting task.approve / task.reject'),
+   S('task-20261226-0039',7,'cleanup + docs','pending') ],
+ 'task-20261226-0041':[ S('task-20261226-0041',1,'read attention payload options','pending'),
+   S('task-20261226-0041',2,'apply B-option resolution','pending'),
+   S('task-20261226-0041',3,'link resolution into task sheet','pending'),
+   S('task-20261226-0041',4,'ack attention','pending') ],
+ 'task-20261226-0042':[ S('task-20261226-0042',1,'enumerate prompt corpus','pending'),
+   S('task-20261226-0042',2,'cut 40-prompt shards','pending'),
+   S('task-20261226-0042',3,'enqueue queuejobs (priority 3)','pending'),
+   S('task-20261226-0042',4,'verify shard manifest counts','pending') ],
+ 'task-20261226-0045':[ S('task-20261226-0045',1,'build dedup hash set','completed'),
+   S('task-20261226-0045',2,'join ingest rows vs hash set','completed'),
+   S('task-20261226-0045',3,'confirm dupes dropped','completed'),
+   S('task-20261226-0045',4,'spot-check retained rows','completed'),
+   S('task-20261226-0045',5,'fuzz edge-case CSVs','running'),
+   S('task-20261226-0045',6,'write validation note','pending') ],
+ 'task-20261226-0047':[ S('task-20261226-0047',1,'load shard 12 prompts','completed'),
+   S('task-20261226-0047',2,'run under pinned tokenizer','completed'),
+   S('task-20261226-0047',3,'score + persist','completed'),
+   S('task-20261226-0047',4,'diff vs prior shard scores','completed'),
+   S('task-20261226-0047',5,'retry transient failures','completed'),
+   S('task-20261226-0047',6,'final shard pass','running'),
+   S('task-20261226-0047',7,'emit shard summary','pending') ],
+};
+
+/* ================= timeline geometry ================= */
+const AXIS_START = 6, AXIS_END = 24;           // hours of today
+const tlwrap = document.getElementById('tlwrap');
+const lanesEl = document.getElementById('lanes');
+const axisEl  = document.getElementById('axis');
+let trackW = 0, trackLeft = 0, selId = null, filter = 'all';
+
+const LANE_DEFS = [
+  { key:'pending',            cls:'pending',   label:'pending',        match:s=>s==='pending' },
+  { key:'executing',          cls:'executing', label:'executing / testing', match:s=>s==='executing'||s==='testing'||s==='planning' },
+  { key:'awaiting_approval',  cls:'approval',  label:'awaiting approval · gates', match:s=>s==='awaiting_approval' },
+  { key:'blocked',            cls:'blocked',   label:'blocked',        match:s=>s==='blocked' },
+  { key:'completed',          cls:'completed', label:'completed',      match:s=>s==='completed' },
+  { key:'failed',             cls:'failed',    label:'failed',         match:s=>s==='failed'||s==='rejected'||s==='cancelled' },
+];
+const laneOf = {}; LANE_DEFS.forEach(l=>{ (TASKS.filter(t=>l.match(t.state))).forEach(t=>laneOf[t.id]=l); });
+
+function nowHours(){ const d=new Date(); return d.getHours()+d.getMinutes()/60; }
+function hourOf(iso){ const m=iso.match(/T(\d{2}):(\d{2})/); return (+m[1])+(+m[2])/60; }
+function xOf(h){ return Math.max(0, Math.min(1,(h-AXIS_START)/(AXIS_END-AXIS_START))) * trackW; }
+
+function buildLanes(){
+  lanesEl.textContent='';
+  LANE_DEFS.forEach(l=>{
+    const lane=document.createElement('div'); lane.className='lane '+l.cls; lane.dataset.key=l.key;
+    const head=document.createElement('div'); head.className='lanehead';
+    head.innerHTML=`<div class="lname">${l.label}</div><div class="lcount mono"></div>`;
+    const track=document.createElement('div'); track.className='lanetrack';
+    const grid=document.createElement('div'); grid.className='grid';
+    for(let h=AXIS_START; h<=AXIS_END; h++){
+      const g=document.createElement('div'); g.className='gline'+(h%6===0?' major':'');
+      g.style.left=xOf(h)+'px'; grid.appendChild(g);
+    }
+    track.appendChild(grid); lane.append(head,track); lanesEl.appendChild(lane);
+  });
+  buildAxis();
+}
+function buildAxis(){
+  axisEl.textContent='';
+  for(let h=AXIS_START; h<=AXIS_END; h++){
+    const s=document.createElement('span');
+    s.style.left=(xOf(h))+'px'; s.textContent=String(h).padStart(2,'0')+':00';
+    axisEl.appendChild(s);
+  }
+}
+
+/* ================= render tasks ================= */
+const glyphs = { awaiting_approval:'<span class="glyph lock">🔒</span>', failed:'<span class="glyph x">✕</span>', rejected:'<span class="glyph x">✕</span>' };
+
+function renderTasks(){
+  const now=nowHours();
+  trackW = lanesEl.querySelector('.lanetrack').clientWidth || 900;
+  trackLeft = lanesEl.querySelector('.lanetrack').getBoundingClientRect().left;
+  let counts={};
+  LANE_DEFS.forEach(l=>{
+    const track=lanesEl.querySelector(`.lane[data-key="${l.key}"] .lanetrack`);
+    track.querySelectorAll('.tcard').forEach(n=>n.remove());
+    const head=lanesEl.querySelector(`.lane[data-key="${l.key}"] .lanehead`);
+    const inLane=TASKS.filter(t=>laneOf[t.id]===l);
+    const vis=inLane.filter(t=>filter==='all'||t.state===filter||l.match(t.state)&&FILTER_PARENT[filter]===l.key);
+    counts[l.key]=inLane.length;
+    head.querySelector('.lcount').textContent=inLane.length+' task'+(inLane.length===1?'':'s');
+    head.classList.toggle('dim', filter!=='all' && vis.length===0);
+    inLane.forEach(t=>{
+      const start=Math.max(hourOf(t.created_at), AXIS_START);
+      const end=Math.min(Math.max(hourOf(t.updated_at)||now, start+0.8), AXIS_END);
+      const card=el('div','tcard '+(CARD_CLS[t.state]||'')+(t.gate?' gate':'')+(t.live&&t.state!=='completed'?' tick':''));
+      card.dataset.id=t.id;
+      const jobs = t.completed_jobs>0 ? `<span style="color:var(--pos)">${t.completed_jobs}</span>/${t.total_jobs}` : `0/${t.total_jobs}`;
+      const tok  = t.token_usage>=1000 ? (t.token_usage/1000).toFixed(0)+'k' : t.token_usage;
+      const fail = t.failed_jobs?` <span style="color:var(--err)">${t.failed_jobs}✕</span>`:'';
+      card.innerHTML=
+        `<div class="tid">${t.id}</div>`+
+        `<div class="tname">${glyphs[t.state]||''}${esc(t.name)}</div>`+
+        `<div class="tmeta"><span>${jobs}${fail}</span><span>tok ${tok}</span></div>`+
+        `<div class="jbar"><span class="done" style="width:${(t.completed_jobs/t.total_jobs*100).toFixed(0)}%"></span>`+
+        `<span class="fail" style="left:${(t.completed_jobs/t.total_jobs*100).toFixed(0)}%;width:${(t.failed_jobs/t.total_jobs*100).toFixed(0)}%"></span></div>`;
+      card.style.left=(xOf(start)+2)+'px';
+      card.style.width=Math.max(64, xOf(end)-xOf(start)-4)+'px';
+      const hidden = filter!=='all' && !vis.includes(t);
+      card.style.opacity = hidden? .12 : 1;
+      card.style.pointerEvents = hidden? 'none':'auto';
+      if(selId===t.id) card.classList.add('sel');
+      attachCard(card,t);
+      track.appendChild(card);
+    });
+  });
+  renderChips(counts);
+  placeCursor();
+}
+const CARD_CLS={pending:'pendc',executing:'exec',testing:'exec',planning:'exec',blocked:'blk',completed:'donec',failed:'failc',rejected:'failc'};
+const FILTER_PARENT={pending:'pending',executing:'executing',testing:'executing',awaiting_approval:'awaiting_approval',blocked:'blocked',completed:'completed',failed:'failed'};
+
+function el(tag,cls){ const n=document.createElement(tag); if(cls)n.className=cls; return n; }
+function esc(s){ return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+/* ================= cursor ================= */
+let cursorEl=null;
+function placeCursor(){
+  if(!cursorEl){
+    cursorEl=el('div'); cursorEl.id='cursor';
+    cursorEl.innerHTML='<span class="clab"></span>';
+    lanesEl.appendChild(cursorEl);
+    Object.assign(cursorEl.style,{position:'absolute',left:'0px'});
+  }
+  const h=nowHours();
+  const top=lanesEl.getBoundingClientRect().top - tlwrap.getBoundingClientRect().top + tlwrap.scrollTop;
+  cursorEl.style.top=(top-2)+'px';
+  cursorEl.style.height=lanesEl.offsetHeight+'px';
+  cursorEl.style.left=(120+xOf(h))+'px';
+  const d=new Date();
+  cursorEl.querySelector('.clab').textContent=`now ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+}
+
+/* ================= filter chips ================= */
+const chipDefs=[
+  {key:'all',label:'all'},{key:'pending',label:'pending'},{key:'executing',label:'executing'},
+  {key:'testing',label:'testing'},{key:'awaiting_approval',label:'awaiting_approval'},
+  {key:'blocked',label:'blocked'},{key:'completed',label:'completed'},{key:'failed',label:'failed'},
+];
+function renderChips(counts){
+  const box=document.getElementById('chips');
+  if(!box.childElementCount){
+    chipDefs.forEach(d=>{ const c=el('span','chip'); c.dataset.key=d.key; c.textContent=d.label;
+      c.onclick=()=>{ filter = (filter===d.key)?'all':d.key; renderTasks(); };
+      box.appendChild(c); });
+  }
+  box.querySelectorAll('.chip').forEach(c=>{
+    const k=c.dataset.key;
+    c.classList.toggle('on', filter===k || (k==='all'&&filter==='all'));
+    let n = k==='all'? TASKS.length : TASKS.filter(t=>t.state===k).length;
+    let s=c.querySelector('.n')||el('span','n'); s.textContent=n; if(!s.parentElement)c.appendChild(s);
+  });
+}
+
+/* ================= tooltip ================= */
+const tip=document.getElementById('tip');
+function fmtAge(iso){
+  const ms=Date.now()-new Date(iso).getTime();
+  const h=Math.floor(ms/3.6e6), m=Math.floor(ms%3.6e6/6e4);
+  return h? `${h}h ${m}m` : `${m}m`;
+}
+function attachCard(card,t){
+  card.addEventListener('mousemove',e=>{
+    const tok=t.token_usage>=1000?(t.token_usage/1000).toFixed(1)+'k tokens':t.token_usage+' tokens';
+    tip.innerHTML=`<div class="tt-id">${t.id} · ${esc(t.state)}</div>
+      <div class="row"><span class="k">age</span><span class="v">${fmtAge(t.created_at)}</span></div>
+      <div class="row"><span class="k">token_usage</span><span class="v">${tok}</span></div>
+      <div class="row"><span class="k">updated</span><span class="v">${t.updated_at.slice(11,16)}</span></div>`;
+    tip.style.display='block';
+    tip.style.left=Math.min(e.clientX+14, innerWidth-280)+'px';
+    tip.style.top=Math.min(e.clientY+14, innerHeight-110)+'px';
+  });
+  card.addEventListener('mouseleave',()=>tip.style.display='none');
+  card.addEventListener('click',()=>{ selId=t.id; renderTasks(); renderDetail(t); });
+}
+
+/* ================= detail drawer ================= */
+const detail=document.getElementById('detail');
+function renderDetail(t){
+  const steps=STEPS[t.id]||[];
+  const tok=t.token_usage>=1000?(t.token_usage/1000).toFixed(1)+'k':String(t.token_usage);
+  let gateHtml='';
+  if(t.gate) gateHtml=`<div class="gatenote">🔒 <b>approval gate</b> (${esc(t.gate.kind)}) — ${esc(t.gate.note)}<br><span style="color:var(--muted)">awaiting <span class="mono">task.approve</span> / <span class="mono">task.reject</span> · attention kind: ${t.gate.kind==='task_approval'?'task_approval':'gate_approval'}</span></div>`;
+  if(t.blocked_reason) gateHtml=`<div class="gatenote" style="border-color:var(--blk);color:var(--blk);background:rgba(180,140,255,.06)">⛔ blocked — ${esc(t.blocked_reason)}</div>`;
+  if(t.fail_reason) gateHtml=`<div class="gatenote" style="border-color:var(--err);color:var(--err);background:rgba(255,77,77,.06)">✕ failed — ${esc(t.fail_reason)}</div>`;
+  detail.innerHTML=
+    `<h2>${esc(t.name)}</h2><div class="did">${t.id}</div>`+
+    `<div style="margin-top:8px"><span class="badge ${t.state}">${t.state}</span> <span class="badge">${esc(t.goal_id)}</span></div>`+
+    `<div class="desc">${esc(t.description)}</div>`+
+    `<div class="kv">`+
+      row('project_dir',t.project_dir)+row('assigned_agent',t.assigned_agent)+
+      row('created_at',t.created_at.slice(11,16)+` <span style="color:var(--faint)">(age ${fmtAge(t.created_at)})</span>`)+
+      row('started_at',t.started_at?t.started_at.slice(11,16):'—')+
+      row('updated_at',t.updated_at.slice(11,16))+
+      row('jobs',`${t.completed_jobs}/${t.total_jobs} done · <span style="color:${t.failed_jobs?'var(--err)':'inherit'}">${t.failed_jobs} failed</span>`)+
+      row('token_usage',tok)+row('linked_sessions',t.linked_sessions.join(', ')||'—')+
+    `</div>`+gateHtml+
+    `<div class="sect">steps (${steps.length})</div>`+
+    steps.map(s=>{
+      const v=s.review_verdict&&s.review_verdict!=='pending'
+        ? `<div class="verdict v-${s.review_verdict}"><b>verdict: ${s.review_verdict}</b>${s.review_reason?' — '+esc(s.review_reason):''}</div>`:'';
+      return `<div class="step ${s.state}"><div class="srow"><span class="sseq">#${s.sequence}</span>`+
+        `<span class="sdesc" title="${esc(s.description)}">${esc(s.description)}</span>`+
+        `<span class="badge ${s.state}">${s.state}</span></div>${v}</div>`;
+    }).join('')+
+    `<div class="hint">mockup · data mirrors meept wire model (task.go / step.go)</div>`;
+  function row(k,v){ return `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`; }
+}
+
+/* ================= live feint: pending → executing loop ================= */
+function stepStream(taskId, uptoRunning){
+  const steps=STEPS[taskId];
+  steps.forEach(s=>{ if(s.sequence<uptoRunning && s.state==='pending') s.state='completed';
+                     if(s.sequence===uptoRunning && s.state==='pending') s.state='running'; });
+}
+const liveTask=()=>TASKS.find(t=>t.live);
+let livePhase=0;
+setInterval(()=>{
+  const t=liveTask(); if(!t) return;
+  const now=new Date(); const hh=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+  if(t.state==='pending'){                 // tick → executing
+    t.state='executing'; t.started_at=t.updated_at=`${TODAY}T${hh}:00-07:00`;
+    t.completed_jobs=0; t.token_usage=3400; t.linked_sessions=['sess-'+String(9100+livePhase)];
+    laneOf[t.id]=LANE_DEFS[1]; stepStream(t.id,1);
+  } else if(t.state==='executing'||t.state==='testing'){
+    const done=Math.min(t.completed_jobs+1, t.total_jobs);
+    t.completed_jobs=done; t.updated_at=`${TODAY}T${hh}:00-07:00`;
+    t.token_usage+=4200+Math.floor(Math.random()*2600);
+    stepStream(t.id, Math.min(done+1, (STEPS[t.id]||[]).length));
+    if(done>=t.total_jobs){ t.state='completed'; laneOf[t.id]=LANE_DEFS[4];
+      (STEPS[t.id]||[]).forEach(s=>{ if(s.state==='running') s.state='completed'; }); }
+  } else if(t.state==='completed'){        // cool-down, then restart the loop
+    livePhase++; if(livePhase>=2){
+      Object.assign(t,{state:'pending',completed_jobs:0,failed_jobs:0,token_usage:0,linked_sessions:[],
+                       started_at:null,updated_at:t.created_at});
+      laneOf[t.id]=LANE_DEFS[0];
+      (STEPS[t.id]||[]).forEach(s=>s.state='pending');
+      livePhase=0;
+    }
+  }
+  renderTasks();
+  if(selId===t.id) renderDetail(t);
+}, 4000);
+
+/* ================= boot / resize ================= */
+function layout(){
+  buildLanes(); renderTasks();
+  if(selId){ renderDetail(TASKS.find(t=>t.id===selId)); }
+  else renderDetail(TASKS.find(t=>t.id==='task-20261226-0039'));
+}
+window.addEventListener('resize',layout);
+layout();
+setInterval(placeCursor, 30000);
+</script>
+</body>
+</html>
