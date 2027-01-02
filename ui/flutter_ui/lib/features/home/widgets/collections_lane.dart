@@ -13,10 +13,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../../models/collection.dart';
 import '../../../providers/providers.dart';
 import '../../../theme/app_palette.dart';
 import '../../../theme/palette_provider.dart';
+import '../../ios/ios_shell_state.dart' show kIosTouchTarget;
 
 class CollectionsLane extends ConsumerWidget {
   const CollectionsLane({super.key, this.searchQuery = ''});
@@ -176,48 +178,56 @@ class _CollectionRow extends StatelessWidget {
     return InkWell(
       key: ValueKey('collection-row-${collection.id}'),
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(6, 5, 4, 5),
-        decoration: BoxDecoration(
-          color: active ? palette.surfaceAlt : null,
-          border: Border(
-            left: BorderSide(
-              color: active ? palette.primary : Colors.transparent,
-              width: 2,
-            ),
-          ),
+      // iOS touch parity (C7): the row grows to a 44pt tall hit target; the
+      // desktop row keeps its content-sized height.
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: isIosPlatform ? kIosTouchTarget : 0,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              collection.name.toLowerCase(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                color: active ? palette.primary : palette.textPrimary,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(6, 5, 4, 5),
+          decoration: BoxDecoration(
+            color: active ? palette.surfaceAlt : null,
+            border: Border(
+              left: BorderSide(
+                color: active ? palette.primary : Colors.transparent,
+                width: 2,
               ),
             ),
-            const SizedBox(height: 2),
-            Wrap(
-              spacing: 6,
-              runSpacing: 2,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  derivedState,
-                  style: TextStyle(fontSize: 11, color: palette.textMuted),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                collection.name.toLowerCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  color: active ? palette.primary : palette.textPrimary,
                 ),
-                Text(
-                  _countLabel(collection),
-                  style: TextStyle(fontSize: 11, color: palette.textMuted),
-                ),
-              ],
-            ),
-          ],
+              ),
+              const SizedBox(height: 2),
+              Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    derivedState,
+                    style: TextStyle(fontSize: 11, color: palette.textMuted),
+                  ),
+                  Text(
+                    _countLabel(collection),
+                    style: TextStyle(fontSize: 11, color: palette.textMuted),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
