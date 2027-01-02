@@ -12,6 +12,9 @@
     "e2e/suites/gui-pairing": [
       "gui-pairing"
     ],
+    "e2e/suites/remote-config": [
+      "remote-config"
+    ],
     "internal/rpc/": [
       "rpc-ping",
       "chat-submit",
@@ -624,7 +627,8 @@
       "mission-goals",
       "usage-rollup",
       "session-collections",
-      "setup-api"
+      "setup-api",
+      "remote-config"
     ],
     "internal/comm/web/": [
       "hitl-notifications"
@@ -1302,6 +1306,18 @@
       "name": "gui-pairing",
       "dir": "e2e/suites/gui-pairing",
       "status": "implemented"
+    },
+    {
+      "name": "remote-config",
+      "dir": "e2e/suites/remote-config",
+      "status": "implemented",
+      "diff": "M",
+      "scenarios": [
+        "remote-config-01 flag off: non-loopback authenticated GET/POST /api/v1/config/main and POST /api/v1/themes -> 403; loopback unchanged (200, .bak, JSON5 400)",
+        "remote-config-02 allow_remote_pairing+allow_remote_config: non-loopback pair/exchange with console code + cert_sha256 pin, then GET/POST config/main and POST themes -> 200; bad JSON5 400; .bak written",
+        "remote-config-03 fail closed: allow_remote_config with auth disabled -> remote 403; unpaired remote client -> 401 and cannot pair off-host while allow_remote_pairing is off",
+        "remote-config-04 docs wording pin: main_config_handlers.go comment and docs/reference/http-api.md rows state allow_remote_config alongside loopback"
+      ]
     },
     {
       "name": "hermes-client",
@@ -2650,6 +2666,47 @@
       "paths": [
         "internal/daemon/daemon.go",
         "internal/comm/http/pairing.go"
+      ]
+    },
+    {
+      "id": "remote-config-01",
+      "suite": "remote-config",
+      "diff": "M",
+      "title": "allow_remote_config default off: non-loopback authenticated GET/POST /api/v1/config/main and POST /api/v1/themes -> 403; loopback unchanged",
+      "paths": [
+        "internal/comm/http/",
+        "e2e/suites/remote-config"
+      ]
+    },
+    {
+      "id": "remote-config-02",
+      "suite": "remote-config",
+      "diff": "M",
+      "title": "allow_remote_pairing+allow_remote_config: non-loopback pair/exchange with console code and cert_sha256 pin, then GET/POST config/main and POST themes -> 200; JSON5 400; .bak written",
+      "paths": [
+        "internal/comm/http/",
+        "internal/config/",
+        "e2e/suites/remote-config"
+      ]
+    },
+    {
+      "id": "remote-config-03",
+      "suite": "remote-config",
+      "diff": "S",
+      "title": "allow_remote_config fails closed: auth disabled -> remote 403; unpaired remote client -> 401 and off-host pairing refused while allow_remote_pairing is off",
+      "paths": [
+        "internal/comm/http/",
+        "e2e/suites/remote-config"
+      ]
+    },
+    {
+      "id": "remote-config-04",
+      "suite": "remote-config",
+      "diff": "S",
+      "title": "docs wording pin: main_config_handlers.go comment and http-api reference rows describe allow_remote_config alongside the loopback rule",
+      "paths": [
+        "internal/comm/http/",
+        "e2e/suites/remote-config"
       ]
     },
     {
