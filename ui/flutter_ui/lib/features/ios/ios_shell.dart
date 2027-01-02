@@ -12,6 +12,7 @@ import '../../theme/typography.dart';
 import '../chat/chat_view.dart';
 import '../home/gui_shell.dart' show guiColumnOpenProvider;
 import '../home/section_content.dart';
+import '../home/tools_dropdown.dart' show toolReturnPathProvider;
 import '../home/widgets/gui_topbar.dart' show kTopBarHeight;
 import '../home/widgets/session_column.dart';
 import 'ios_context_sheet.dart';
@@ -31,10 +32,33 @@ import 'ios_sidebar_tray.dart';
 /// reuses the shared providers and content widgets rather than forking chat
 /// or session-list logic.
 class IosShell extends ConsumerStatefulWidget {
-  const IosShell({super.key, required this.section});
+  const IosShell({super.key, required GuiSection this.section})
+    : panelTitle = null,
+      panelChild = null,
+      onPanelBack = null;
 
-  /// Section this shell instance is showing.
-  final GuiSection section;
+  /// C3: panel chrome mode for non-rail desktop routes mounted inside the iOS
+  /// shell. The rail stays visible, the top bar carries a back affordance
+  /// keyed `ios-panel-back` (>=44pt) next to an ellipsizing [panelTitle], and
+  /// the body hosts [panelChild].
+  const IosShell.panel({
+    super.key,
+    required String this.panelTitle,
+    required Widget this.panelChild,
+    required VoidCallback this.onPanelBack,
+  }) : section = null;
+
+  /// Section this shell instance is showing (null in panel mode).
+  final GuiSection? section;
+
+  /// Panel mode: lowercase title shown in the top bar (ellipsized).
+  final String? panelTitle;
+
+  /// Panel mode: body widget rendered in place of section content.
+  final Widget? panelChild;
+
+  /// Panel mode: invoked by the `ios-panel-back` affordance.
+  final VoidCallback? onPanelBack;
 
   @override
   ConsumerState<IosShell> createState() => _IosShellState();
@@ -107,7 +131,13 @@ class _IosShellState extends ConsumerState<IosShell> {
   }
 
   void _goTools() {
-    GoRouter.maybeOf(context)?.go('/tools');
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    final here = router.state.uri.path;
+    if (kSectionRoutes.values.contains(here)) {
+      ref.read(toolReturnPathProvider.notifier).state = here;
+    }
+    router.go('/tools');
   }
 
   void _goSettings() {
@@ -167,7 +197,11 @@ class _IosShellState extends ConsumerState<IosShell> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _IosTopBar(section: widget.section),
+                _IosTopBar(
+                  section: widget.section,
+                  panelTitle: widget.panelTitle,
+                  onBack: widget.onPanelBack,
+                ),
                 Expanded(child: _buildBody(session, landscape)),
               ],
             ),
@@ -178,8 +212,12 @@ class _IosShellState extends ConsumerState<IosShell> {
   }
 
   Widget _buildBody(Session? session, bool landscape) {
-    if (widget.section != GuiSection.chat) {
-      return SectionContent(section: widget.section, activeSession: session);
+    final panelChild = widget.panelChild;
+    if (panelChild != null) return panelChild;
+    final section = widget.section;
+    if (section == null) return const SizedBox.shrink();
+    if (section != GuiSection.chat) {
+      return SectionContent(section: section, activeSession: session);
     }
     final mode = ref.watch(iosSidebarProvider);
     return GestureDetector(
@@ -272,7 +310,7 @@ class _IosRail extends StatelessWidget {
     required this.onSettings,
   });
 
-  final GuiSection section;
+  final GuiSection? section;
   final ValueChanged<GuiSection> onSection;
   final VoidCallback onTools;
   final VoidCallback onSettings;
@@ -403,42 +441,75 @@ class _IosRailEntry extends StatelessWidget {
 }
 
 /// iOS top bar: brand, section title and the context-sheet button.
+///
+/// In panel mode ([panelTitle] set) the brand is replaced by the
+/// `ios-panel-back` affordance and the title is the panel's own.
 class _IosTopBar extends StatelessWidget {
-  const _IosTopBar({required this.section});
+  const _IosTopBar({this.section, this.panelTitle, this.onBack});
 
-  final GuiSection section;
+  final GuiSection? section;
+  final String? panelTitle;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
+    final title = panelTitle ?? kSectionLabels[section]!;
+    final panel = panelTitle != null;
     return Container(
       key: const ValueKey('ios-topbar'),
       height: kTopBarHeight,
-      padding: const EdgeInsets.only(left: 12, right: 4),
+      padding: EdgeInsets.only(left: panel ? 4 : 12, right: 4),
       decoration: BoxDecoration(
         color: palette.surface,
         border: Border(bottom: BorderSide(color: palette.border)),
       ),
       child: Row(
         children: [
-          Text(
-            'meept',
-            style: CyberpunkTypography.bodyMedium.copyWith(
-              color: palette.primary,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.5,
+          if (panel) ...[
+            Semantics(
+              button: true,
+              label: 'back',
+              child: Tooltip(
+                message: 'back',
+                excludeFromSemantics: true,
+                waitDuration: const Duration(milliseconds: 500),
+                child: IconButton(
+                  key: const ValueKey('ios-panel-back'),
+                  onPressed: onBack,
+                  icon: Icon(
+                    Icons.arrow_back,
+                    size: 19,
+                    color: palette.primary,
+                  ),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: kIosTouchTarget,
+                    height: kIosTouchTarget,
+                  ),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
+          ] else ...[
+            Text(
+              'meept',
+              style: CyberpunkTypography.bodyMedium.copyWith(
+                color: palette.primary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
           Expanded(
             child: Text(
-              kSectionLabels[section]!,
+              title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: CyberpunkTypography.bodySmall.copyWith(
                 color: palette.textMuted,
-                fontSize: 11,
+                fontSize: panel ? 12 : 11,
               ),
             ),
           ),

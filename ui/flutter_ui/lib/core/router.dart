@@ -18,6 +18,7 @@ import '../features/home/gui_shell.dart'
         guiDrawerTabProvider;
 import '../features/home/widgets/context_drawer.dart' show ContextTab;
 import '../features/ios/ios_shell.dart';
+import '../features/ios/ios_panel_shell.dart';
 import '../features/voice/voice_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/settings/users_panel.dart';
@@ -123,6 +124,43 @@ GoRouter buildRouter({String? initialLocation}) {
 /// variant change, which repaints every descendant, `const` included.
 Widget _live(Widget child) => PaletteLiveHost(child: child);
 
+/// C3: non-rail route body on iOS mounts inside the iOS panel chrome
+/// ([IosPanelShell]: compact rail + `ios-panel-back` affordance), never the
+/// desktop shell. Desktop returns the existing wrapped [child] unchanged.
+Widget _iosPanelOrDesktop(String title, Widget child) {
+  if (isIosPlatform) {
+    return _SettingsSemanticsShield(
+      child: IosPanelShell(title: title, child: child),
+    );
+  }
+  return _SettingsSemanticsShield(child: child);
+}
+
+/// C3: the GuiShell-hosted routes (/tools, /activity, /intake, /kanban). On
+/// desktop the exact [GuiShell] construction is preserved; on iOS the same
+/// body mounts in the iOS panel chrome instead.
+Widget _shellOrIosPanel({
+  required Widget body,
+  required String title,
+  bool toolsActive = false,
+}) {
+  if (isIosPlatform) {
+    return _SettingsSemanticsShield(
+      child: IosPanelShell(title: title, child: body),
+    );
+  }
+  return _SettingsSemanticsShield(
+    child: GuiShell(
+      section: GuiSection.chat,
+      body: body,
+      highlightRailSection: false,
+      toolsActive: toolsActive,
+      showColumn: false,
+      breadcrumbLabel: title,
+    ),
+  );
+}
+
 GoRouter _buildRouter({required String initialLocation}) => GoRouter(
   navigatorKey: rootNavigatorKey,
   initialLocation: initialLocation,
@@ -203,15 +241,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'activity',
       pageBuilder: (context, state) {
         return palettePage(
-          child: const _SettingsSemanticsShield(
-            child: GuiShell(
-              section: GuiSection.chat,
-              body: ActivityTab(),
-              highlightRailSection: false,
-              showColumn: false,
-              breadcrumbLabel: 'activity',
-            ),
-          ),
+          child: _shellOrIosPanel(title: 'activity', body: const ActivityTab()),
         );
       },
     ),
@@ -221,15 +251,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'intake',
       pageBuilder: (context, state) {
         return palettePage(
-          child: const _SettingsSemanticsShield(
-            child: GuiShell(
-              section: GuiSection.chat,
-              body: IntakeTab(),
-              highlightRailSection: false,
-              showColumn: false,
-              breadcrumbLabel: 'intake',
-            ),
-          ),
+          child: _shellOrIosPanel(title: 'intake', body: const IntakeTab()),
         );
       },
     ),
@@ -240,15 +262,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'kanban',
       pageBuilder: (context, state) {
         return palettePage(
-          child: const _SettingsSemanticsShield(
-            child: GuiShell(
-              section: GuiSection.chat,
-              body: KanbanTab(),
-              highlightRailSection: false,
-              showColumn: false,
-              breadcrumbLabel: 'kanban',
-            ),
-          ),
+          child: _shellOrIosPanel(title: 'kanban', body: const KanbanTab()),
         );
       },
     ),
@@ -311,8 +325,9 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
         // extra missing (deep-link/refresh) -> an empty view; the page's
         // own detail fetch fills it against the id.
         return _live(
-          _SettingsSemanticsShield(
-            child: AutomationDetailPage(
+          _iosPanelOrDesktop(
+            'automation detail',
+            AutomationDetailPage(
               job: job is AutomationJobView
                   ? job
                   : AutomationJobView(id: '', name: '', schedule: ''),
@@ -333,15 +348,10 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       name: 'toolsHub',
       pageBuilder: (context, state) {
         return palettePage(
-          child: const _SettingsSemanticsShield(
-            child: GuiShell(
-              section: GuiSection.chat,
-              body: ToolsHub(),
-              highlightRailSection: false,
-              toolsActive: true,
-              showColumn: false,
-              breadcrumbLabel: 'tools',
-            ),
+          child: _shellOrIosPanel(
+            title: 'tools',
+            body: const ToolsHub(),
+            toolsActive: true,
           ),
         );
       },
@@ -355,8 +365,9 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
         // the sessions tree) pre-filters the existing SearchPanel.
         final scope = state.extra;
         return _live(
-          _SettingsSemanticsShield(
-            child: SearchPanel(
+          _iosPanelOrDesktop(
+            'search',
+            SearchPanel(
               initialScope: scope is SearchScope ? scope : SearchScope.all,
             ),
           ),
@@ -378,7 +389,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/skills',
       name: 'toolsSkills',
       builder: (context, state) {
-        return _live(const _SettingsSemanticsShield(child: SkillPanel()));
+        return _live(_iosPanelOrDesktop('skills', const SkillPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -386,7 +397,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/memory',
       name: 'toolsMemory',
       builder: (context, state) {
-        return _live(const _SettingsSemanticsShield(child: MemoryPanel()));
+        return _live(_iosPanelOrDesktop('memory', const MemoryPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -406,7 +417,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/users',
       name: 'toolsUsers',
       builder: (context, state) {
-        return _live(const _SettingsSemanticsShield(child: _UsersToolPanel()));
+        return _live(_iosPanelOrDesktop('users', const _UsersToolPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -414,7 +425,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/reflection',
       name: 'toolsReflection',
       builder: (context, state) {
-        return _live(const _SettingsSemanticsShield(child: ReflectionPanel()));
+        return _live(_iosPanelOrDesktop('reflection', const ReflectionPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -430,7 +441,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/prompts',
       name: 'toolsPrompts',
       builder: (context, state) {
-        return _live(const _SettingsSemanticsShield(child: PromptPanel()));
+        return _live(_iosPanelOrDesktop('prompts', const PromptPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -438,7 +449,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/calendar',
       name: 'toolsCalendar',
       builder: (context, state) {
-        return _live(const _SettingsSemanticsShield(child: CalendarPanel()));
+        return _live(_iosPanelOrDesktop('calendar', const CalendarPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -446,7 +457,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/metrics',
       name: 'toolsMetrics',
       builder: (context, state) {
-        return _live(const _SettingsSemanticsShield(child: MetricsPanel()));
+        return _live(_iosPanelOrDesktop('metrics', const MetricsPanel()));
       },
       onExit: guardRouteExit,
     ),
@@ -458,7 +469,7 @@ GoRouter _buildRouter({required String initialLocation}) => GoRouter(
       path: '/tools/voice',
       name: 'toolsVoice',
       builder: (context, state) {
-        return _live(const _SettingsSemanticsShield(child: VoicePage()));
+        return _live(_iosPanelOrDesktop('voice', const VoicePage()));
       },
       onExit: guardRouteExit,
     ),
