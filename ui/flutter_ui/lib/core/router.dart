@@ -17,6 +17,7 @@ import '../features/home/gui_shell.dart'
         guiDrawerOpenProvider,
         guiDrawerTabProvider;
 import '../features/home/widgets/context_drawer.dart' show ContextTab;
+import '../features/ios/ios_shell.dart';
 import '../features/voice/voice_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/settings/users_panel.dart';
@@ -46,6 +47,7 @@ import '../widgets/tool_panel_shell.dart' show ToolPanelShell, exitToolPanel;
 // gRestoredRoute: module-level restore seam (circular import is fine in
 // Dart; route_restore.dart re-exports buildRouter from this file).
 import '../services/route_restore.dart' show gRestoredRoute;
+import 'platform/platform_target.dart';
 
 /// Global GoRouter instance, accessible via [routerProvider] or directly.
 ///
@@ -569,12 +571,17 @@ class _LayoutShell extends ConsumerStatefulWidget {
 
 class _LayoutShellState extends ConsumerState<_LayoutShell> {
   @override
-  Widget build(BuildContext context) => _SettingsSemanticsShield(
-    child: GuiShell(
-      section: widget.section,
-      initialDrawerTab: widget.drawerTab,
-    ),
-  );
+  Widget build(BuildContext context) {
+    if (isIosPlatform) {
+      return _SettingsSemanticsShield(child: IosShell(section: widget.section));
+    }
+    return _SettingsSemanticsShield(
+      child: GuiShell(
+        section: widget.section,
+        initialDrawerTab: widget.drawerTab,
+      ),
+    );
+  }
 }
 
 /// Modal presentation for `/settings`.
