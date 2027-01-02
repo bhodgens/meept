@@ -87,7 +87,7 @@
     "topic": "attention.list",
     "handler": "h.handleAttentionList",
     "file": "internal/rpc/attention.go",
-    "line": 326
+    "line": 341
   },
   {
     "topic": "backup.list",
@@ -195,25 +195,25 @@
     "topic": "chat.followup",
     "handler": "h.handleFollowUp",
     "file": "internal/rpc/queue.go",
-    "line": 91
+    "line": 92
   },
   {
     "topic": "chat.queue.restore",
     "handler": "h.handleRestore",
     "file": "internal/rpc/queue.go",
-    "line": 93
+    "line": 94
   },
   {
     "topic": "chat.queue_status",
     "handler": "h.handleStatus",
     "file": "internal/rpc/queue.go",
-    "line": 92
+    "line": 93
   },
   {
     "topic": "chat.steer",
     "handler": "h.handleSteer",
     "file": "internal/rpc/queue.go",
-    "line": 90
+    "line": 91
   },
   {
     "topic": "chat.submit",
@@ -351,37 +351,37 @@
     "topic": "dev.config",
     "handler": "h.handleConfig",
     "file": "internal/rpc/dev.go",
-    "line": 143
+    "line": 144
   },
   {
     "topic": "dev.current_model",
     "handler": "h.handleCurrentModel",
     "file": "internal/rpc/dev.go",
-    "line": 140
+    "line": 141
   },
   {
     "topic": "dev.list_models",
     "handler": "h.handleListModels",
     "file": "internal/rpc/dev.go",
-    "line": 139
+    "line": 140
   },
   {
     "topic": "dev.reload",
     "handler": "h.handleReload",
     "file": "internal/rpc/dev.go",
-    "line": 144
+    "line": 145
   },
   {
     "topic": "dev.switch_model",
     "handler": "h.handleSwitchModel",
     "file": "internal/rpc/dev.go",
-    "line": 141
+    "line": 142
   },
   {
     "topic": "dev.test_llm",
     "handler": "h.handleTestLLM",
     "file": "internal/rpc/dev.go",
-    "line": 142
+    "line": 143
   },
   {
     "topic": "dispatch.results",
@@ -519,73 +519,73 @@
     "topic": "kanban.board.create",
     "handler": "h.handleBoardCreate",
     "file": "internal/rpc/kanban.go",
-    "line": 141
+    "line": 144
   },
   {
     "topic": "kanban.board.list",
     "handler": "h.handleBoardList",
     "file": "internal/rpc/kanban.go",
-    "line": 140
+    "line": 143
   },
   {
     "topic": "kanban.card.assign",
     "handler": "h.handleCardAssign",
     "file": "internal/rpc/kanban.go",
-    "line": 149
+    "line": 152
   },
   {
     "topic": "kanban.card.comment",
     "handler": "h.handleCardComment",
     "file": "internal/rpc/kanban.go",
-    "line": 150
+    "line": 153
   },
   {
     "topic": "kanban.card.create",
     "handler": "h.handleCardCreate",
     "file": "internal/rpc/kanban.go",
-    "line": 146
+    "line": 149
   },
   {
     "topic": "kanban.card.get",
     "handler": "h.handleCardGet",
     "file": "internal/rpc/kanban.go",
-    "line": 145
+    "line": 148
   },
   {
     "topic": "kanban.card.list",
     "handler": "h.handleCardList",
     "file": "internal/rpc/kanban.go",
-    "line": 144
+    "line": 147
   },
   {
     "topic": "kanban.card.move",
     "handler": "h.handleCardMove",
     "file": "internal/rpc/kanban.go",
-    "line": 147
+    "line": 150
   },
   {
     "topic": "kanban.card.takeover",
     "handler": "h.handleCardTakeover",
     "file": "internal/rpc/kanban.go",
-    "line": 148
+    "line": 151
   },
   {
     "topic": "kanban.card.timeline",
     "handler": "h.handleCardTimeline",
     "file": "internal/rpc/kanban.go",
-    "line": 151
+    "line": 154
   },
   {
     "topic": "kanban.column.list",
     "handler": "h.handleColumnList",
     "file": "internal/rpc/kanban.go",
-    "line": 142
+    "line": 145
   },
   {
     "topic": "kanban.column.set_wip",
     "handler": "h.handleColumnSetWIP",
     "file": "internal/rpc/kanban.go",
-    "line": 143
+    "line": 146
   },
   {
     "topic": "kanban.pair.exchange",
@@ -603,7 +603,7 @@
     "topic": "kanban.reconcile.now",
     "handler": "h.handleReconcileNow",
     "file": "internal/rpc/kanban.go",
-    "line": 152
+    "line": 155
   },
   {
     "topic": "kanban.token.mint",
@@ -675,55 +675,55 @@
     "topic": "memory.findCanonical",
     "handler": "h.handleFindCanonical",
     "file": "internal/rpc/epistemic.go",
-    "line": 47
+    "line": 48
   },
   {
     "topic": "memory.listAutoClaims",
     "handler": "h.handleListAutoClaims",
     "file": "internal/rpc/epistemic.go",
-    "line": 43
+    "line": 44
   },
   {
     "topic": "memory.listConflicts",
     "handler": "h.handleListConflicts",
     "file": "internal/rpc/epistemic.go",
-    "line": 49
+    "line": 50
   },
   {
     "topic": "memory.listExpired",
     "handler": "h.handleListExpiredClaims",
     "file": "internal/rpc/epistemic.go",
-    "line": 44
+    "line": 45
   },
   {
     "topic": "memory.listPendingReviews",
     "handler": "h.handleListPendingReviews",
     "file": "internal/rpc/epistemic.go",
-    "line": 46
+    "line": 47
   },
   {
     "topic": "memory.markResolved",
     "handler": "h.handleMarkResolved",
     "file": "internal/rpc/epistemic.go",
-    "line": 39
+    "line": 40
   },
   {
     "topic": "memory.markSuperseded",
     "handler": "h.handleMarkSuperseded",
     "file": "internal/rpc/epistemic.go",
-    "line": 38
+    "line": 39
   },
   {
     "topic": "memory.promoteClaim",
     "handler": "h.handlePromoteClaim",
     "file": "internal/rpc/epistemic.go",
-    "line": 41
+    "line": 42
   },
   {
     "topic": "memory.purgeAutoClaims",
     "handler": "h.handlePurgeAutoClaims",
     "file": "internal/rpc/epistemic.go",
-    "line": 45
+    "line": 46
   },
   {
     "topic": "memory.query",
@@ -741,37 +741,37 @@
     "topic": "memory.recordReview",
     "handler": "h.handleRecordReview",
     "file": "internal/rpc/epistemic.go",
-    "line": 40
+    "line": 41
   },
   {
     "topic": "memory.rejectClaim",
     "handler": "h.handleRejectClaim",
     "file": "internal/rpc/epistemic.go",
-    "line": 42
+    "line": 43
   },
   {
     "topic": "memory.retainClaim",
     "handler": "h.handleRetainClaim",
     "file": "internal/rpc/epistemic.go",
-    "line": 35
+    "line": 36
   },
   {
     "topic": "memory.retainDecision",
     "handler": "h.handleRetainDecision",
     "file": "internal/rpc/epistemic.go",
-    "line": 36
+    "line": 37
   },
   {
     "topic": "memory.retainPrediction",
     "handler": "h.handleRetainPrediction",
     "file": "internal/rpc/epistemic.go",
-    "line": 37
+    "line": 38
   },
   {
     "topic": "memory.reviewQueue",
     "handler": "h.handleReviewQueue",
     "file": "internal/rpc/epistemic.go",
-    "line": 48
+    "line": 49
   },
   {
     "topic": "memory.search.hybrid",
@@ -1131,61 +1131,61 @@
     "topic": "reasoning.get",
     "handler": "h.handleGet",
     "file": "internal/rpc/reasoning.go",
-    "line": 125
+    "line": 126
   },
   {
     "topic": "reasoning.get_budgets",
     "handler": "h.handleGetBudgets",
     "file": "internal/rpc/reasoning.go",
-    "line": 127
+    "line": 128
   },
   {
     "topic": "reasoning.get_model_default",
     "handler": "h.handleGetModelDefault",
     "file": "internal/rpc/reasoning.go",
-    "line": 129
+    "line": 130
   },
   {
     "topic": "reasoning.list_agents",
     "handler": "h.handleListAgents",
     "file": "internal/rpc/reasoning.go",
-    "line": 133
+    "line": 134
   },
   {
     "topic": "reasoning.list_tiers",
     "handler": "h.handleListTiers",
     "file": "internal/rpc/reasoning.go",
-    "line": 124
+    "line": 125
   },
   {
     "topic": "reasoning.session_clear",
     "handler": "h.handleSessionClear",
     "file": "internal/rpc/reasoning.go",
-    "line": 132
+    "line": 133
   },
   {
     "topic": "reasoning.session_set",
     "handler": "h.handleSessionSet",
     "file": "internal/rpc/reasoning.go",
-    "line": 131
+    "line": 132
   },
   {
     "topic": "reasoning.set",
     "handler": "h.handleSet",
     "file": "internal/rpc/reasoning.go",
-    "line": 126
+    "line": 127
   },
   {
     "topic": "reasoning.set_budgets",
     "handler": "h.handleSetBudgets",
     "file": "internal/rpc/reasoning.go",
-    "line": 128
+    "line": 129
   },
   {
     "topic": "reasoning.set_model_default",
     "handler": "h.handleSetModelDefault",
     "file": "internal/rpc/reasoning.go",
-    "line": 130
+    "line": 131
   },
   {
     "topic": "routing.by_model",
@@ -1611,55 +1611,55 @@
     "topic": "skills.archive",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/skills.go",
-    "line": 150
+    "line": 246
   },
   {
     "topic": "skills.evolve",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/skills.go",
-    "line": 250
+    "line": 339
   },
   {
     "topic": "skills.execute",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/skills.go",
-    "line": 78
+    "line": 179
   },
   {
     "topic": "skills.gaps",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/skills.go",
-    "line": 276
+    "line": 365
   },
   {
     "topic": "skills.get",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/skills.go",
-    "line": 45
+    "line": 148
   },
   {
     "topic": "skills.history",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/skills.go",
-    "line": 218
+    "line": 309
   },
   {
     "topic": "skills.list",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/skills.go",
-    "line": 19
+    "line": 122
   },
   {
     "topic": "skills.restore",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/skills.go",
-    "line": 177
+    "line": 271
   },
   {
     "topic": "skills.stats",
     "handler": "func(ctx context.Context, params json.RawMessage",
     "file": "internal/rpc/skills.go",
-    "line": 116
+    "line": 214
   },
   {
     "topic": "status",
