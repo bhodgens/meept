@@ -6,10 +6,17 @@ Parent: ../master.md. Contract C7.
 
 | Leaf | Status | Iters | Notes |
 |------|--------|-------|-------|
-| 00T-offhost-gate | PENDING | 0 | Go e2e suite remote-config (RED) |
+| 00T-offhost-gate | TESTS_VALIDATED | 1 | suite compiles; 02 + 04 RED, 01 + 03 green baselines |
 | 01-offhost-config-gate | PENDING | 0 | allow_remote_config field + gate helper + 4 sites + wiring + docs |
 | 02-flutter-offhost-copy | PENDING | 0 | error/hint copy in settings_daemon_sections + users_panel |
 | 03-multiuser-pairing | PENDING | 0 | off-host pairing when AuthStore != nil |
+
+## Gate pins (dated 2027-01-02; frozen gate file)
+
+- e2e/suites/remote-config/remote_config_test.go + manifest rows remote-config-01..04.
+- Non-loopback peer technique: 0.0.0.0 bind rewrite + nonLoopbackIPv4() + https://<lanIP>:<port> (setup-api idiom); pairing code read from daemon log; cert_sha256 pinned from live TLS leaf.
+- Scenario 04 pins BOTH main_config_handlers.go comment wording AND docs/reference/http-api.md GET/POST config/main rows mentioning allow_remote_config (keep "loopback").
+- Scenario 03 fail-closed (auth disabled + flag on -> 403; unpaired remote with require_auth -> 401; pair/status+exchange 403 when allow_remote_pairing off) is a regression guard.
 
 ## Design (from audit 2027-01-01)
 

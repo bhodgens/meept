@@ -6,7 +6,7 @@ Parent: ../master.md. Contracts C1-C6.
 
 | Leaf | Status | Iters | Notes |
 |------|--------|-------|-------|
-| 00T-screens-gate | PENDING | 0 | 4 gate test files |
+| 00T-screens-gate | TESTS_VALIDATED | 1 | 4 gate files; 62 pass / 59 RED (waves-2 tests stay green) |
 | 01-surface-kit | PENDING | 0 | surface_kit.dart |
 | 02-ios-panel-routes | PENDING | 0 | router.dart, ios_shell.dart, widgets/tool_panel_shell.dart |
 | 03-plans | PENDING | 0 | plans_tab.dart |
@@ -25,6 +25,14 @@ Parent: ../master.md. Contracts C1-C6.
 - Wave B (file-disjoint, parallel): 01, 02, 03, 04, 05, 06.
 - Wave C (file-disjoint, parallel): 07, 08, 09, 10, 11 (07/08 reuse 01's pattern; 09/10/11 gate tests depend on 02's route chrome).
 - Integration gate: flutter analyze, full flutter test, flutter build ios --no-codesign, go test unchanged suites.
+
+## Gate pins (dated 2027-01-02; frozen gate files)
+
+- Back affordance key: ValueKey('ios-panel-back'), >=44pt, for pushed/sheet detail and non-rail panels.
+- Portrait (340pt body) collapse pins: plans-detail-pane, tasks-detail-pane, agent-overview-now, queue-detail-pane, automation-detail-pane ABSENT on initial mount; appear after row selection (post-select content keys: plans-phase-0, tasks-inspector, agent-overview-now, queue-detail, automation-detail-j-daily).
+- Panel probes mount at 340x796 / 794x342 (iOS body); nonrail route test uses real buildRouter; tools hub narrow list width pinned.
+- SurfaceFilterStrip at 340pt: search flexible, no overflow; at 900pt search stays 220. SurfaceTopbar at 340: pills wrap; action >=44 iOS, <44 desktop compact.
+- Gate tests compile at HEAD; RED is assertion/overflow only.
 
 ## Gate fixtures
 
