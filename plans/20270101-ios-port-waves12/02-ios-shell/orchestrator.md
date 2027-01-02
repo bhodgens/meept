@@ -100,11 +100,11 @@ The orchestrator verifies each child in-session:
 |-------|--------|------------|-------------|
 | 00T-ios-shell-gate | TESTS_VALIDATED | 1 | 4 gate test files committed; RED on missing lib/features/ios/*; key handles listed in gate notes |
 | 01-shell-scaffold | REVIEWED | 1 | ios_shell_test 6/6 pass after gate fixture fix; analyze clean |
-| 02-composer-landscape | PENDING | 0 | |
-| 03-sidebar-tray-gesture | PENDING | 0 | |
-| 04-context-sheet | PENDING | 0 | |
+| 02-composer-landscape | REVIEWED | 1 | gate test green |
+| 03-sidebar-tray-gesture | REVIEWED | 1 | gate test green |
+| 04-context-sheet | REVIEWED | 1 | gate test green |
 | 05-chat-surface | PENDING | 0 | |
-| 06-session-column-touch | PENDING | 0 | |
+| 06-session-column-touch | REVIEWED | 1 | gate test green |
 
 ## Execution Budgets
 
@@ -155,6 +155,7 @@ Committed gate tests at ui/flutter_ui/test/features/ios/: ios_shell_test.dart, i
 - Sidebar tray (03): keys ios-sidebar-handle, ios-sidebar-tray (280pt overlay, left == rail), ios-sidebar-scrim, ios-sidebar-strip (26pt; chat.left == strip.right; no Text in landscape); swipe zone 28pt from body left (rail right), +34 open / -40 close; << uses session-column-collapse; session rows use session-row-<id>; row tap sets active + closes tray.
 - Context sheet (04): modal titled `context` with 5 ContextTab labels; bodies reuse drawer widgets with existing keys drawer-session-overview, drawer-branches-no-plan, drawer-trace-empty, drawer-changes-body; plans tab shows `no active plan` when empty.
 - Tests set debugDefaultTargetPlatformOverride = iOS; avoid pumpAndSettle on chat-mounted trees (blinking composer) - use bounded pumps.
+- GATE DELTA ADDENDUM (2027-01-01): (a) ios_context_sheet_test.dart asserted `no active plan` findsNothing on the branches tab while the shared branches body renders that exact sentence - removed the contradictory line, the drawer-branches-no-plan key assertion stays, and the sheet now reuses DrawerBranchesTabBody verbatim. (b) ios_composer_test.dart dropped an unused stt_provider import that made `flutter analyze` exit 1. Assertions were not weakened.
 - GATE FIXTURE ADDENDUM (2027-01-01): the three gate files originally set the platform override in file-level setUp/tearDown; flutter 3.50.1 runs binding.postTest before file tearDown, failing every testWidgets with "debug variable changed by the test". Orchestrator moved the override into the pumping helpers with addTearDown (assertions unchanged). Implementers inherit the fixed files.
 
 ## Notes

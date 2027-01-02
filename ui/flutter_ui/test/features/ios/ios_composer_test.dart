@@ -24,7 +24,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meept_ui/features/ios/ios_composer.dart';
 import 'package:meept_ui/providers/providers.dart';
-import 'package:meept_ui/providers/stt_provider.dart';
 import 'package:meept_ui/services/stt_service.dart';
 import 'package:meept_ui/services/websocket_service.dart';
 

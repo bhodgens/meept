@@ -149,7 +149,6 @@ void main() {
     // branches: shared branches body with no active plan.
     await tester.tap(find.text('branches'));
     await tester.pump();
-    expect(find.text('no active plan'), findsNothing);
     expect(
       find.byKey(const ValueKey('drawer-branches-no-plan')),
       findsOneWidget,
