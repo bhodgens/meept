@@ -1,0 +1,6 @@
+# 01-offhost-config-gate (C7)
+
+Own: internal/config/schema_daemon.go (new AllowRemoteConfig bool next to AllowRemotePairing :261-267), internal/comm/http/server.go (ServerConfig field :64-83 + allowOffHostAdmin helper), main_config_handlers.go (gates :69,:100 + comment block :46-67), theme_handlers.go (:43), internal/daemon/daemon.go (map cfg near :2073-2107 + startup Warn naming exposure, no secrets), docs/reference/http-api-security.md, docs/workflows/flutter_gui.md, plus regenerated docs/reference/generated/config.md (make docs-generate) and docs/generated/llms-readme-full.txt (go run ./cmd/llmdoc).
+Rule: admit iff isLoopbackRequest(r) OR (allow_remote_config AND request has validated credential context - apiKeyContextKey auth.go:64 / IdentityFromContext identity.go:98-101). Fail closed without auth context. Loopback/flag-off unchanged. Keep JSON5 validation, .bak, atomic write, no content logging.
+Gate: e2e/suites/remote-config passes; unit pin updates in main_config_handlers_test.go / theme_handlers_test.go (keep old cases, add flag+auth, flag-no-auth, loopback-with-flag matrix); make graphs-check + make docs-check exit 0.
+Verify: go test ./internal/comm/http/... ./internal/config/... ; go test -tags e2e -count=1 ./e2e/suites/remote-config/ ; make graphs-check; make docs-check.

@@ -1,0 +1,6 @@
+# 11-activity-intake-kanban (C2/C3)
+
+Own: ui/flutter_ui/lib/features/activity/{activity_tab,activity_list}.dart, ui/flutter_ui/lib/features/intake/{intake_tab,intake_status_view}.dart, ui/flutter_ui/lib/features/kanban/kanban_tab.dart, ui/flutter_ui/lib/features/kanban/board_view.dart.
+Audit: activity fixed SizedBox(width:300) list + Expanded detail Row (activity_tab.dart:36-52) leaves ~39pt in iOS body; sort buttons 22 tall; intake fine (label column 110pt, intake_status_view.dart:222) but one 40pt InkWell; kanban board horizontal ListView of 300pt columns is touch-friendly (kanban/board_view.dart:97) but landscape short-height Column overflows 95px and filter strip has fixed-search risk; refresh 28x28.
+Fix via LayoutBuilder: activity collapses below 760pt content width to list-first + pushed/sheet detail with back; intake controls >=44 on iOS; kanban filter strip stacks and board scrolls vertically inside fixed height (no bottom overflow at 844x390); 44pt actions on iOS. Desktop unchanged.
+Verify: dart format; flutter analyze; flutter test test/features/ios/ios_panel_layout_test.dart (kanban/activity/intake) + ios_nonrail_reachability_test.dart; existing activity/intake/kanban tests green.
