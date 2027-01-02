@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../core/poll_guard.dart';
 import '../../models/api_models.dart';
 import '../../providers/providers.dart';
@@ -13,6 +14,7 @@ import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../home/surface_kit.dart' show surfaceErrorLine;
 import '../home/widgets/session_column.dart' show relativeSessionTime;
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import 'agents_tab.dart' show EmployeeGoal;
 import 'new_employee_dialog.dart';
 
@@ -292,17 +294,56 @@ class AgentsListTabState extends ConsumerState<AgentsListTab> {
         ),
       );
     } else {
-      body = Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(width: 250, child: _buildRoster(palette, agents, selected)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: selected == null
-                ? const SizedBox.shrink()
-                : _buildDashboard(palette, selected, sessions),
-          ),
-        ],
+      body = LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 760;
+          if (!narrow) {
+            // Desktop: 250pt roster beside the dashboard, unchanged.
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 250,
+                  child: _buildRoster(palette, agents, selected),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: selected == null
+                      ? const SizedBox.shrink()
+                      : _buildDashboard(palette, selected, sessions),
+                ),
+              ],
+            );
+          }
+          // Below 760pt: single pane, roster list first; selecting an agent
+          // opens its dashboard with a back affordance.
+          Agent? narrowSelected;
+          for (final a in agents) {
+            if (a.id == _selectedId) {
+              narrowSelected = a;
+              break;
+            }
+          }
+          if (narrowSelected == null) {
+            return _buildRoster(palette, agents, null);
+          }
+          if (_goalsForId != narrowSelected.id) {
+            final id = narrowSelected.id;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _maybeLoadGoals(id);
+            });
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildNarrowBackBar(palette, narrowSelected),
+              const SizedBox(height: 8),
+              Expanded(
+                child: _buildDashboard(palette, narrowSelected, sessions),
+              ),
+            ],
+          );
+        },
       );
     }
 
@@ -319,14 +360,50 @@ class AgentsListTabState extends ConsumerState<AgentsListTab> {
     );
   }
 
+  /// iOS narrow-width detail affordance: returns from the agent dashboard to
+  /// the roster list. Keyed `ios-panel-back` and >=44pt (gate pin).
+  Widget _buildNarrowBackBar(AppPalette palette, Agent agent) {
+    return Row(
+      children: [
+        SizedBox(
+          width: kIosTouchTarget,
+          height: kIosTouchTarget,
+          child: InkWell(
+            key: const ValueKey('ios-panel-back'),
+            onTap: () {
+              setState(() => _selectedId = null);
+            },
+            borderRadius: BorderRadius.circular(4),
+            child: Icon(Icons.arrow_back, size: 18, color: palette.primary),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            agent.name.toLowerCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: CyberpunkTypography.bodySmall.copyWith(
+              color: palette.textMuted,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildListHeader(AppPalette palette) {
     return Row(
       children: [
-        Text(
-          'roster + employee dashboard',
-          style: TextStyle(fontSize: 11, color: palette.textMuted),
+        Expanded(
+          child: Text(
+            'roster + employee dashboard',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, color: palette.textMuted),
+          ),
         ),
-        const Spacer(),
+        const SizedBox(width: 6),
         Tooltip(
           message: 'refresh employees',
           child: InkWell(
@@ -334,7 +411,7 @@ class AgentsListTabState extends ConsumerState<AgentsListTab> {
             onTap: () => ref.read(agentProvider.notifier).loadAgents(),
             borderRadius: BorderRadius.circular(4),
             child: Padding(
-              padding: const EdgeInsets.all(6),
+              padding: EdgeInsets.all(isIosPlatform ? 14 : 6),
               child: Icon(Icons.refresh, size: 16, color: palette.primary),
             ),
           ),
@@ -461,16 +538,23 @@ class AgentsListTabState extends ConsumerState<AgentsListTab> {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: palette.border)),
       ),
-      child: Row(
+      child: Wrap(
         children: [
           for (final tab in tabs)
             InkWell(
               key: ValueKey('agent-dash-tab-$tab'),
               onTap: () => setState(() => _dashTab = tab),
               child: Container(
-                padding: const EdgeInsets.symmetric(
+                constraints: isIosPlatform
+                    ? const BoxConstraints(
+                        minWidth: kIosTouchTarget,
+                        minHeight: kIosTouchTarget,
+                      )
+                    : null,
+                alignment: isIosPlatform ? Alignment.center : null,
+                padding: EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 7,
+                  vertical: isIosPlatform ? 0 : 7,
                 ),
                 decoration: BoxDecoration(
                   border: Border(
@@ -1512,11 +1596,19 @@ class _MiniButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = color ?? palette.primary;
+    final ios = isIosPlatform;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(4),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        constraints: ios
+            ? const BoxConstraints(
+                minWidth: kIosTouchTarget,
+                minHeight: kIosTouchTarget,
+              )
+            : null,
+        alignment: ios ? Alignment.center : null,
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: ios ? 0 : 5),
         decoration: BoxDecoration(
           color: solid ? accent : null,
           border: Border.all(color: solid ? accent : accent),

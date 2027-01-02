@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../providers/providers.dart';
 import '../../theme/app_palette.dart';
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
 import 'agents_list_tab.dart';
 import 'agents_tab.dart';
 
@@ -66,9 +68,14 @@ class _AgentsSurfaceState extends ConsumerState<AgentsSurface> {
                     ),
                   ),
                   const Spacer(),
-                  Text(
-                    'employees $employees · agents $roleAgents · bots $bots',
-                    style: TextStyle(fontSize: 10, color: palette.textMuted),
+                  Flexible(
+                    child: Text(
+                      'employees $employees · agents $roleAgents · bots $bots',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(fontSize: 10, color: palette.textMuted),
+                    ),
                   ),
                 ],
               ),
@@ -128,9 +135,16 @@ class _TopTabs extends StatelessWidget {
               key: ValueKey('agents-top-tab-$tab'),
               onTap: () => onChanged(tab),
               child: Container(
-                padding: const EdgeInsets.symmetric(
+                constraints: isIosPlatform
+                    ? const BoxConstraints(
+                        minWidth: kIosTouchTarget,
+                        minHeight: kIosTouchTarget,
+                      )
+                    : null,
+                alignment: isIosPlatform ? Alignment.center : null,
+                padding: EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 7,
+                  vertical: isIosPlatform ? 0 : 7,
                 ),
                 decoration: BoxDecoration(
                   border: Border(
