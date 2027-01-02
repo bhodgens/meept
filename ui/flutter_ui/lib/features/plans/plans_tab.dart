@@ -13,6 +13,25 @@ import '../../widgets/command_menu.dart';
 import '../../theme/typography.dart';
 import '../../widgets/destructive_confirmation_dialog.dart';
 import '../../widgets/loading.dart';
+import '../../core/platform/platform_target.dart' show isIosPlatform;
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
+
+/// C2 collapse breakpoint: below this content width the master/detail split
+/// collapses to list-first navigation (selecting a row opens the detail as a
+/// page with a back affordance). Matches the iOS gate pin
+/// (`size.width - kIosRailWidth < 760`); the desktop split (400pt detail pane)
+/// stays unchanged at desktop widths.
+const double kPlansCollapseWidth = 760;
+
+/// Topbar wrap breakpoint: above this width the topbar keeps its single-row
+/// desktop layout (fixed 52pt bar); below it the title, mode toggle group and
+/// state filter stack so no fixed Row overflows a phone or narrow landscape.
+const double kPlansTopbarStackWidth = 860;
+
+/// Compact plan-table breakpoint: below this pane width the table drops the
+/// tokens/cost/span columns and shrinks the fixed columns so the title stays
+/// readable (and nothing paints past the pane edge).
+const double kPlansCompactTableWidth = 460;
 
 /// The plans surface as the 003 projects-overview mockup
 /// (plans/20261226-plans-projects-overview leaf 02).
@@ -114,24 +133,125 @@ class _PlansTabState extends ConsumerState<PlansTab> {
             ),
           ),
         Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Chart pane: plan table over the gantt/burn chart.
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _PlanTablePane(),
-                    Expanded(child: _ChartPane()),
-                  ],
-                ),
-              ),
-              _DetailChevronPane(),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // C2: below 760pt content width the master/detail split
+              // collapses to list-first; the 400pt desktop detail pane is
+              // only rendered alongside the table at desktop widths.
+              if (constraints.maxWidth < kPlansCollapseWidth) {
+                return const _PlansCollapsedBody();
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Chart pane: plan table over the gantt/burn chart.
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _PlanTablePane(),
+                        Expanded(child: _ChartPane()),
+                      ],
+                    ),
+                  ),
+                  _DetailChevronPane(),
+                ],
+              );
+            },
           ),
         ),
       ],
+    );
+  }
+}
+
+/// C2 (below 760pt): list-first body. Without a selected plan only the table
+/// over the chart renders — the detail pane is NOT in the tree. Selecting a
+/// row swaps in the full-width detail page with a back affordance
+/// (`ios-panel-back`, >=44pt); back clears the selection and returns to the
+/// list.
+class _PlansCollapsedBody extends ConsumerWidget {
+  const _PlansCollapsedBody();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = ref.watch(selectedPlanIdProvider);
+    if (selected == null) {
+      return const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _PlanTablePane(),
+          Expanded(child: _ChartPane()),
+        ],
+      );
+    }
+    return const _CollapsedDetailPage();
+  }
+}
+
+/// Full-width detail page for the collapsed (below 760pt) layout. Reuses the
+/// same [_DetailPaneBody] as the desktop split, headed by a 44pt back target.
+class _CollapsedDetailPage extends ConsumerWidget {
+  const _CollapsedDetailPage();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Container(
+      key: const ValueKey('plans-detail-pane'),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: CyberpunkColors.lightGray)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: CyberpunkColors.lightGray),
+              ),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: kIosTouchTarget,
+                  height: kIosTouchTarget,
+                  child: IconButton(
+                    key: const ValueKey('ios-panel-back'),
+                    tooltip: 'back to plans',
+                    padding: EdgeInsets.zero,
+                    icon: Icon(
+                      Icons.arrow_back,
+                      size: 18,
+                      color: CyberpunkColors.active.textMuted,
+                    ),
+                    onPressed: () {
+                      ref.read(selectedPlanIdProvider.notifier).state = null;
+                    },
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    'detail',
+                    style: CyberpunkTypography.label.copyWith(
+                      color: CyberpunkColors.active.textMuted,
+                      fontSize: 10,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(14),
+              child: _DetailPaneBody(),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -215,65 +335,129 @@ class _PlansTopbar extends ConsumerWidget {
       );
     }
 
-    return Container(
-      key: const ValueKey('plans-topbar'),
-      height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: CyberpunkColors.lightGray)),
+    Widget stateFilter() => MeeptSelect<PlansStateFilter>(
+      key: const ValueKey('plans-state-filter'),
+      tooltip: 'state filter',
+      label: 'state',
+      value: filter,
+      options: [
+        for (final f in PlansStateFilter.values)
+          MeeptMenuOption<PlansStateFilter>(value: f, label: f.label),
+      ],
+      onSelected: (f) {
+        ref.read(planStateFilterProvider.notifier).state = f;
+        _ensureValidSelection(ref);
+      },
+    );
+
+    Widget detailChevron() => IconButton(
+      key: const ValueKey('plans-detail-chevron'),
+      tooltip: detailHidden ? 'show detail pane' : 'hide detail pane',
+      icon: Icon(
+        detailHidden
+            ? Icons.keyboard_double_arrow_left
+            : Icons.keyboard_double_arrow_right,
+        size: 18,
       ),
-      child: Row(
-        children: [
-          Text(
-            'plans',
-            style: CyberpunkTypography.headlineMedium.copyWith(
-              color: CyberpunkColors.orangePrimary,
-              fontSize: 13,
-            ),
-          ),
-          const SizedBox(width: 12),
-          // Project context (read-only; the shell top bar is the selector).
-          Flexible(fit: FlexFit.loose, child: projectLabel()),
-          const SizedBox(width: 12),
-          // ignore: prefer_const_constructors
-          _ModeToggleGroup(),
-          const SizedBox(width: 12),
-          // State filter (all states / hide completed / in flight only /
-          // needs gate) — V2 command menu pill (2026-12-31).
-          MeeptSelect<PlansStateFilter>(
-            key: const ValueKey('plans-state-filter'),
-            tooltip: 'state filter',
-            label: 'state',
-            value: filter,
-            options: [
-              for (final f in PlansStateFilter.values)
-                MeeptMenuOption<PlansStateFilter>(value: f, label: f.label),
+      color: CyberpunkColors.active.textMuted,
+      constraints: const BoxConstraints(
+        minWidth: kIosTouchTarget,
+        minHeight: kIosTouchTarget,
+      ),
+      onPressed: () {
+        ref.read(plansDetailHiddenProvider.notifier).state = !detailHidden;
+      },
+    );
+
+    final title = Text(
+      'plans',
+      style: CyberpunkTypography.headlineMedium.copyWith(
+        color: CyberpunkColors.orangePrimary,
+        fontSize: 13,
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        // The single-row desktop bar only fits above the stack breakpoint;
+        // below it (phone portrait + narrow landscape) the controls stack so
+        // nothing overflows and the mode toggles stay reachable.
+        final stacked = width < kPlansTopbarStackWidth;
+        final collapsed = width < kPlansCollapseWidth;
+        final Widget child;
+        if (!stacked) {
+          child = Row(
+            children: [
+              title,
+              const SizedBox(width: 12),
+              // Project context (read-only; the shell top bar is the
+              // selector).
+              Flexible(fit: FlexFit.loose, child: projectLabel()),
+              const SizedBox(width: 12),
+              // ignore: prefer_const_constructors
+              _ModeToggleGroup(),
+              const SizedBox(width: 12),
+              // State filter (all states / hide completed / in flight only /
+              // needs gate) — V2 command menu pill (2026-12-31).
+              stateFilter(),
+              const SizedBox(width: 12),
+              const Expanded(child: _TotalsStrip()),
+              // Detail-pane chevron.
+              detailChevron(),
             ],
-            onSelected: (f) {
-              ref.read(planStateFilterProvider.notifier).state = f;
-              _ensureValidSelection(ref);
-            },
+          );
+        } else {
+          child = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  title,
+                  const SizedBox(width: 12),
+                  Expanded(child: projectLabel()),
+                  // The chevron only drives the desktop split; in the
+                  // collapsed layout the detail is a page, so it is hidden
+                  // there and kept for the mid-width split.
+                  if (!collapsed) detailChevron(),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  // The mode group scrolls horizontally when a phone width
+                  // cannot show all four toggles at once (no clipped Row).
+                  const Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: _ModeToggleGroup(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  stateFilter(),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const _TotalsStrip(),
+            ],
+          );
+        }
+        return Container(
+          key: const ValueKey('plans-topbar'),
+          height: stacked ? null : 52,
+          padding: EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: stacked ? 8 : 0,
           ),
-          const SizedBox(width: 12),
-          const Expanded(child: _TotalsStrip()),
-          // Detail-pane chevron.
-          IconButton(
-            key: const ValueKey('plans-detail-chevron'),
-            tooltip: detailHidden ? 'show detail pane' : 'hide detail pane',
-            icon: Icon(
-              detailHidden
-                  ? Icons.keyboard_double_arrow_left
-                  : Icons.keyboard_double_arrow_right,
-              size: 18,
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: CyberpunkColors.lightGray),
             ),
-            color: CyberpunkColors.active.textMuted,
-            onPressed: () {
-              ref.read(plansDetailHiddenProvider.notifier).state =
-                  !detailHidden;
-            },
           ),
-        ],
-      ),
+          child: child,
+        );
+      },
     );
   }
 
@@ -378,6 +562,9 @@ class _TopbarButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // C4: on iOS the mode toggles meet the 44pt touch target; desktop keeps
+    // the compact 28pt pill (C5 desktop unchanged).
+    final touch = isIosPlatform;
     final color = !enabled
         ? CyberpunkColors.active.textMuted.withValues(alpha: 0.6)
         : active
@@ -387,8 +574,14 @@ class _TopbarButton extends StatelessWidget {
       onPressed: onPressed,
       style: TextButton.styleFrom(
         foregroundColor: color,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        minimumSize: const Size(0, 28),
+        padding: EdgeInsets.symmetric(
+          horizontal: touch ? 12 : 10,
+          vertical: touch ? 12 : 4,
+        ),
+        minimumSize: Size(
+          touch ? kIosTouchTarget : 0,
+          touch ? kIosTouchTarget : 28,
+        ),
         backgroundColor: active
             ? CyberpunkColors.orangePrimary.withValues(alpha: 0.08)
             : CyberpunkColors.blackTransparent(0.0),
@@ -598,9 +791,19 @@ class _PlanTablePane extends ConsumerWidget {
             ),
           );
         }
-        return ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 260),
-          child: SingleChildScrollView(child: _PlanTable(rows: visible)),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            // Narrow panes (phone list, landscape split's table side) drop
+            // the secondary columns so the title stays readable and the
+            // fixed columns never paint past the pane edge.
+            final compact = constraints.maxWidth < kPlansCompactTableWidth;
+            return ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 260),
+              child: SingleChildScrollView(
+                child: _PlanTable(rows: visible, compact: compact),
+              ),
+            );
+          },
         );
       },
     );
@@ -610,12 +813,16 @@ class _PlanTablePane extends ConsumerWidget {
 class _PlanTable extends ConsumerWidget {
   final List<PlanRow> rows;
 
-  const _PlanTable({required this.rows});
+  /// Compact mode (narrow pane): title + progress + state only.
+  final bool compact;
+
+  const _PlanTable({required this.rows, this.compact = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(selectedPlanIdProvider);
     final rollup = ref.watch(planUsageRollupProvider).value;
+    final touch = isIosPlatform;
     final headerStyle = CyberpunkTypography.label.copyWith(
       color: CyberpunkColors.active.textMuted,
       fontSize: 10,
@@ -626,7 +833,10 @@ class _PlanTable extends ConsumerWidget {
       return SizedBox(
         width: width,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 6 : 10,
+            vertical: 6,
+          ),
           child: Text(
             text,
             maxLines: 1,
@@ -643,14 +853,20 @@ class _PlanTable extends ConsumerWidget {
 
     return Table(
       key: const ValueKey('plans-table'),
-      columnWidths: const {
-        0: FlexColumnWidth(3),
-        1: FixedColumnWidth(120),
-        2: FixedColumnWidth(76),
-        3: FixedColumnWidth(64),
-        4: FixedColumnWidth(48),
-        5: FixedColumnWidth(96),
-      },
+      columnWidths: compact
+          ? const {
+              0: FlexColumnWidth(3),
+              1: FixedColumnWidth(72),
+              2: FixedColumnWidth(76),
+            }
+          : const {
+              0: FlexColumnWidth(3),
+              1: FixedColumnWidth(120),
+              2: FixedColumnWidth(76),
+              3: FixedColumnWidth(64),
+              4: FixedColumnWidth(48),
+              5: FixedColumnWidth(96),
+            },
       border: TableBorder(
         horizontalInside: BorderSide(color: CyberpunkColors.lightGray),
       ),
@@ -664,9 +880,9 @@ class _PlanTable extends ConsumerWidget {
           children: [
             cell('plan', color: headerStyle.color, width: null),
             cell('progress'),
-            cell('tokens'),
-            cell('cost'),
-            cell('span'),
+            if (!compact) cell('tokens'),
+            if (!compact) cell('cost'),
+            if (!compact) cell('span'),
             cell('state'),
           ],
         ),
@@ -683,8 +899,8 @@ class _PlanTable extends ConsumerWidget {
                       // Title cell (state dot + lowercase title) — the whole row
                       // selects via the row tap below.
                       Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compact ? 6 : 10,
                           vertical: 6,
                         ),
                         child: Row(
@@ -710,7 +926,7 @@ class _PlanTable extends ConsumerWidget {
                             ),
                             // Global scope: tag each row with its project so
                             // the all-projects table stays attributable.
-                            if (row.projectName != null) ...[
+                            if (!compact && row.projectName != null) ...[
                               const SizedBox(width: 6),
                               ConstrainedBox(
                                 constraints: const BoxConstraints(
@@ -733,24 +949,27 @@ class _PlanTable extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      _ProgressCell(row: row),
-                      cell(
-                        _fmtTok(
-                          rollup != null && rollup.available
-                              ? rollup.tokensFor(row.plan.id)
-                              : row.tokens,
+                      _ProgressCell(row: row, compact: compact),
+                      if (!compact)
+                        cell(
+                          _fmtTok(
+                            rollup != null && rollup.available
+                                ? rollup.tokensFor(row.plan.id)
+                                : row.tokens,
+                          ),
+                          width: 76,
+                          mono: true,
+                          color: CyberpunkColors.veryLightGray,
                         ),
-                        width: 76,
-                        mono: true,
-                        color: CyberpunkColors.veryLightGray,
-                      ),
-                      cell(
-                        '\$${(rollup != null && rollup.available ? rollup.costFor(row.plan.id) : row.costUsd).toStringAsFixed(2)}',
-                        width: 64,
-                        mono: true,
-                        color: CyberpunkColors.veryLightGray,
-                      ),
-                      cell('${row.spanDays()}d', width: 48, mono: true),
+                      if (!compact)
+                        cell(
+                          '\$${(rollup != null && rollup.available ? rollup.costFor(row.plan.id) : row.costUsd).toStringAsFixed(2)}',
+                          width: 64,
+                          mono: true,
+                          color: CyberpunkColors.veryLightGray,
+                        ),
+                      if (!compact)
+                        cell('${row.spanDays()}d', width: 48, mono: true),
                       cell(
                         row.plan.state.replaceAll('_', ' '),
                         width: 96,
@@ -764,7 +983,17 @@ class _PlanTable extends ConsumerWidget {
                         onTap: () =>
                             ref.read(selectedPlanIdProvider.notifier).state =
                                 row.plan.id,
-                        child: pair.$2,
+                        // C4: iOS rows meet the 44pt touch target height;
+                        // desktop keeps the compact row.
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: touch ? kIosTouchTarget : 0,
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: pair.$2,
+                          ),
+                        ),
                       ),
                     )
                     .toList(),
@@ -782,15 +1011,16 @@ class _PlanTable extends ConsumerWidget {
 
 class _ProgressCell extends StatelessWidget {
   final PlanRow row;
+  final bool compact;
 
-  const _ProgressCell({required this.row});
+  const _ProgressCell({required this.row, this.compact = false});
 
   @override
   Widget build(BuildContext context) {
     final pct = row.percentComplete();
     final color = planStateColor(row.plan.state);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10, vertical: 6),
       child: Row(
         children: [
           Expanded(
@@ -2043,41 +2273,47 @@ class _PhaseAccordionState extends ConsumerState<_PhaseAccordion> {
         children: [
           InkWell(
             onTap: () => setState(() => _open = !_open),
-            child: Row(
-              children: [
-                Icon(
-                  _open
-                      ? Icons.keyboard_arrow_down
-                      : Icons.keyboard_arrow_right,
-                  size: 12,
-                  color: CyberpunkColors.active.textMuted,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '${widget.index + 1}',
-                  style: CyberpunkTypography.label.copyWith(
-                    color: CyberpunkColors.orangePrimary,
-                    fontSize: 11,
+            child: ConstrainedBox(
+              // C4: iOS accordion header meets the 44pt touch target height.
+              constraints: BoxConstraints(
+                minHeight: isIosPlatform ? kIosTouchTarget : 0,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _open
+                        ? Icons.keyboard_arrow_down
+                        : Icons.keyboard_arrow_right,
+                    size: 12,
+                    color: CyberpunkColors.active.textMuted,
                   ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    phase.name.toLowerCase(),
-                    style: CyberpunkTypography.bodySmall.copyWith(
-                      color: CyberpunkColors.veryLightGray,
+                  const SizedBox(width: 6),
+                  Text(
+                    '${widget.index + 1}',
+                    style: CyberpunkTypography.label.copyWith(
+                      color: CyberpunkColors.orangePrimary,
+                      fontSize: 11,
                     ),
                   ),
-                ),
-                Text(
-                  '${phase.completedSteps}/${phase.totalSteps} steps · $pct%',
-                  style: CyberpunkTypography.label.copyWith(
-                    color: CyberpunkColors.active.textMuted,
-                    fontSize: 11,
-                    fontFamily: 'SourceCodePro',
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      phase.name.toLowerCase(),
+                      style: CyberpunkTypography.bodySmall.copyWith(
+                        color: CyberpunkColors.veryLightGray,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  Text(
+                    '${phase.completedSteps}/${phase.totalSteps} steps · $pct%',
+                    style: CyberpunkTypography.label.copyWith(
+                      color: CyberpunkColors.active.textMuted,
+                      fontSize: 11,
+                      fontFamily: 'SourceCodePro',
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           if (_open) ...[
