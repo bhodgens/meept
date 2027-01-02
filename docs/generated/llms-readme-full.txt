@@ -26506,6 +26506,14 @@ lands the tree is clean and both gates stay green.
 - **Off-host pairing (daemon):** `transport.http.allow_remote_pairing` (default
   false) opts non-loopback clients into `/api/v1/pair/*`; pairing responses carry
   `cert_sha256` (lowercase hex SHA-256 of the server cert DER) for client pinning.
+- **Off-host config (daemon):** `transport.http.allow_remote_config` (default
+  false) opts authenticated non-loopback clients (validated bearer key or
+  multi-user identity) into `GET`/`POST /api/v1/config/main` and
+  `POST /api/v1/themes`, backing the raw config editor and the users awareness
+  panel on iOS. Loopback is always admitted; with the flag off or auth disabled
+  remote callers fail closed (403/401). The read returns `meept.json5` verbatim
+  (including `transport.http.api_keys`), so the daemon warns at startup when the
+  flag is on; writes keep JSON5 validation, `.bak`, and atomic replace.
 
 ---
 
@@ -75780,6 +75788,17 @@ HTTPTransportConfig configures the HTTP REST transport.
 	    // and receives cert_sha256 to pin the server certificate. Only enable
 	    // when deliberately pairing an off-host client.
 	    AllowRemotePairing bool `json:"allow_remote_pairing" toml:"allow_remote_pairing"`
+	    // AllowRemoteConfig opts non-loopback callers that carry a validated
+	    // credential context (an API key accepted by the auth middleware) into the
+	    // admin config routes: GET/POST /api/v1/config/main and POST /api/v1/themes.
+	    // Default false keeps the historical loopback-only gate; when true a paired
+	    // remote client may read and write the daemon config files. Loopback
+	    // clients are always admitted. With auth disabled there is no validated
+	    // credential context, so remote callers stay forbidden (fail closed). Note
+	    // that GET /api/v1/config/main returns meept.json5 verbatim, including
+	    // transport.api_keys and provider credentials; only enable for a trusted
+	    // off-host client.
+	    AllowRemoteConfig bool `json:"allow_remote_config" toml:"allow_remote_config"`
 	}
 
 <a name="HTTPTransportConfig.ListenAddr"></a>
@@ -104168,8 +104187,8 @@ rendering semantics: `docs/workflows/employees.md`.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/config/main` | Get main daemon config (`meept.json5`): `{path, content, writable}` (loopback clients only) |
-| POST | `/api/v1/config/main` | Save main daemon config (loopback clients only) |
+| GET | `/api/v1/config/main` | Get main daemon config (`meept.json5`): `{path, content, writable}` (loopback clients only, or non-loopback with `transport.http.allow_remote_config` on AND a validated credential context) |
+| POST | `/api/v1/config/main` | Save main daemon config (loopback clients only, or non-loopback with `transport.http.allow_remote_config` on AND a validated credential context) |
 | GET | `/api/v1/config/client` | Get client config |
 | POST | `/api/v1/config/client` | Save client config |
 | GET | `/api/v1/config/models` | Get models config |
@@ -104396,6 +104415,26 @@ successful requests.
 Enabled by default but hardened: origins are echoed ONLY for empty origin or
 trusted localhost hosts (`localhost`, `127.0.0.1`, `::1`). No wildcard. The
 same allowlist governs WebSocket upgrades.
+
+### 6. Off-host admin config (opt-in)
+
+`transport.http.allow_remote_config` (default false) opts non-loopback clients
+into `GET`/`POST /api/v1/config/main` and `POST /api/v1/themes`. The rule is:
+
+- Loopback clients are always admitted (unchanged).
+- A non-loopback client is admitted only when the flag is true AND the request
+  carries a validated credential context from the existing auth middleware
+  (legacy `api_keys` bearer key or a multi-user `AuthStore` identity).
+- With the flag on but auth disabled (no validated credential context), remote
+  callers stay forbidden with 403 — fail closed. With auth required, an
+  unpaired remote caller gets 401 before the handler runs.
+
+Enabling the flag deliberately exposes `meept.json5` verbatim to an off-host
+client that authenticates: that file carries `transport.http.api_keys` and
+provider credentials. The daemon logs one startup warning naming the exposure
+when the flag is on (never the keys or file content). The write paths keep
+their existing JSON5 validation, `.bak` backup, atomic replace, and
+no-content logging.
 
 ## HTTPS/TLS Support
 
@@ -105210,8 +105249,8 @@ Returns counters for summarization failures, dropped messages, compaction events
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/config/main` | Get main daemon config (`meept.json5`): `{path, content, writable}` (loopback clients only) |
-| POST | `/api/v1/config/main` | Save main daemon config (loopback clients only) |
+| GET | `/api/v1/config/main` | Get main daemon config (`meept.json5`): `{path, content, writable}` (loopback clients only, or non-loopback with `transport.http.allow_remote_config` on AND a validated credential context) |
+| POST | `/api/v1/config/main` | Save main daemon config (loopback clients only, or non-loopback with `transport.http.allow_remote_config` on AND a validated credential context) |
 | GET | `/api/v1/config/client` | Get client config |
 | POST | `/api/v1/config/client` | Save client config (full replace) |
 | PATCH | `/api/v1/config/client` | Merge-patch client config (RFC 7396) |
@@ -105229,17 +105268,24 @@ Returns counters for summarization failures, dropped messages, compaction events
 | GET | `/api/v1/config/orchestrator` | Get orchestrator config |
 | PUT | `/api/v1/config/orchestrator` | Update orchestrator config |
 
-**Main config is loopback-only in BOTH directions.** `GET` and `POST
-/api/v1/config/main` are refused with 403 for any client whose connection does
-not arrive from a loopback address. The response is the verbatim
-`meept.json5`, which carries `transport.http.api_keys` and provider
+**Main config is loopback-only by default in BOTH directions.** `GET` and
+`POST /api/v1/config/main` are refused with 403 for any client whose connection
+does not arrive from a loopback address unless `transport.http.allow_remote_config`
+is true (default false) AND the request carries a validated credential context
+from the auth middleware. With the flag off, or with auth disabled (no
+credential context), non-loopback callers fail closed. The response is the
+verbatim `meept.json5`, which carries `transport.http.api_keys` and provider
 credentials: gating only the write left the whole credential set readable by
 any authenticated remote client, so the read is gated for what the read
-returns. Consequence: on an install whose `transport.http.addr` binds a
-non-loopback address, a remote GUI gets 403 on the read (the GUI's
-multi-user probe reports "could not load daemon config", and the meept.json5
-editor was already write-blocked remotely). Same-host clients — the GUI
-whether web or desktop, the CLI, and local tools — are unaffected.
+returns, and enabling `allow_remote_config` deliberately exposes those
+credentials to a paired off-host client. Consequence: by default, on an
+install whose `transport.http.addr` binds a non-loopback address, a remote GUI
+gets 403 on the read (the GUI's multi-user probe reports "could not load daemon
+config", and the meept.json5 editor was already write-blocked remotely).
+Same-host clients — the GUI whether web or desktop, the CLI, and local tools —
+are unaffected. `POST /api/v1/themes` follows the same gate (loopback, or
+authenticated remote when `allow_remote_config` is on); remote writes keep the
+existing JSON5 validation, `.bak` backup, atomic write, and no-content logging.
 
 **Models config and hot reload.** `POST /api/v1/config/models` writes the
 raw JSON5 text; `PUT /api/v1/config/models/structured` applies a structured

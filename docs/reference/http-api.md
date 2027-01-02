@@ -657,8 +657,8 @@ Returns counters for summarization failures, dropped messages, compaction events
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/config/main` | Get main daemon config (`meept.json5`): `{path, content, writable}` (loopback clients only) |
-| POST | `/api/v1/config/main` | Save main daemon config (loopback clients only) |
+| GET | `/api/v1/config/main` | Get main daemon config (`meept.json5`): `{path, content, writable}` (loopback clients only, or non-loopback with `transport.http.allow_remote_config` on AND a validated credential context) |
+| POST | `/api/v1/config/main` | Save main daemon config (loopback clients only, or non-loopback with `transport.http.allow_remote_config` on AND a validated credential context) |
 | GET | `/api/v1/config/client` | Get client config |
 | POST | `/api/v1/config/client` | Save client config (full replace) |
 | PATCH | `/api/v1/config/client` | Merge-patch client config (RFC 7396) |
@@ -676,17 +676,24 @@ Returns counters for summarization failures, dropped messages, compaction events
 | GET | `/api/v1/config/orchestrator` | Get orchestrator config |
 | PUT | `/api/v1/config/orchestrator` | Update orchestrator config |
 
-**Main config is loopback-only in BOTH directions.** `GET` and `POST
-/api/v1/config/main` are refused with 403 for any client whose connection does
-not arrive from a loopback address. The response is the verbatim
-`meept.json5`, which carries `transport.http.api_keys` and provider
+**Main config is loopback-only by default in BOTH directions.** `GET` and
+`POST /api/v1/config/main` are refused with 403 for any client whose connection
+does not arrive from a loopback address unless `transport.http.allow_remote_config`
+is true (default false) AND the request carries a validated credential context
+from the auth middleware. With the flag off, or with auth disabled (no
+credential context), non-loopback callers fail closed. The response is the
+verbatim `meept.json5`, which carries `transport.http.api_keys` and provider
 credentials: gating only the write left the whole credential set readable by
 any authenticated remote client, so the read is gated for what the read
-returns. Consequence: on an install whose `transport.http.addr` binds a
-non-loopback address, a remote GUI gets 403 on the read (the GUI's
-multi-user probe reports "could not load daemon config", and the meept.json5
-editor was already write-blocked remotely). Same-host clients — the GUI
-whether web or desktop, the CLI, and local tools — are unaffected.
+returns, and enabling `allow_remote_config` deliberately exposes those
+credentials to a paired off-host client. Consequence: by default, on an
+install whose `transport.http.addr` binds a non-loopback address, a remote GUI
+gets 403 on the read (the GUI's multi-user probe reports "could not load daemon
+config", and the meept.json5 editor was already write-blocked remotely).
+Same-host clients — the GUI whether web or desktop, the CLI, and local tools —
+are unaffected. `POST /api/v1/themes` follows the same gate (loopback, or
+authenticated remote when `allow_remote_config` is on); remote writes keep the
+existing JSON5 validation, `.bak` backup, atomic write, and no-content logging.
 
 **Models config and hot reload.** `POST /api/v1/config/models` writes the
 raw JSON5 text; `PUT /api/v1/config/models/structured` applies a structured

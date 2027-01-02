@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bhodgens/meept/internal/auth"
 )
 
 const validMainConfigJSON5 = `{
@@ -19,12 +22,31 @@ const validMainConfigJSON5 = `{
 
 func newMainConfigTestServer(t *testing.T) (*Server, *http.ServeMux) {
 	t.Helper()
+	return newMainConfigTestServerWithConfig(t, ServerConfig{})
+}
+
+func newMainConfigTestServerWithConfig(t *testing.T, cfg ServerConfig) (*Server, *http.ServeMux) {
+	t.Helper()
 	// ConfigService is only used as an availability gate here; the handler
 	// resolves the path through config.MeeptPath (MEEPT_HOME-aware).
-	s := NewServer(ServerConfig{}, &ConfigService{}, nil, nil, nil, nil)
+	s := NewServer(cfg, &ConfigService{}, nil, nil, nil, nil)
 	mux := http.NewServeMux()
 	s.setupRESTRoutes(mux)
 	return s, mux
+}
+
+// mainConfigReqWithCred returns req carrying one of the validated credential
+// contexts the auth middleware attaches: "key" is the legacy APIKeyAuth
+// apiKeyContextKey, "identity" is the multi-user StoreAuth *auth.Identity.
+func mainConfigReqWithCred(req *http.Request, cred string) *http.Request {
+	switch cred {
+	case "key":
+		return req.WithContext(context.WithValue(req.Context(), apiKeyContextKey, "valid-key")) //nolint:staticcheck // keyed by unexported type per project convention
+	case "identity":
+		return req.WithContext(context.WithValue(req.Context(), ctxIdentityKey{}, &auth.Identity{UserID: "user-1"})) //nolint:staticcheck // keyed by unexported type per project convention
+	default:
+		return req
+	}
 }
 
 func mainConfigRequestBody(t *testing.T, content string) *strings.Reader {
@@ -192,6 +214,97 @@ func TestMainConfig_PostNonLoopbackForbidden(t *testing.T) {
 	}
 	if string(got) != string(old) {
 		t.Errorf("file changed on rejected write:\n got %q\nwant %q", got, old)
+	}
+}
+
+// TestMainConfig_OffHostConfigGateMatrix pins the allow_remote_config matrix
+// for BOTH GET and POST /api/v1/config/main: loopback is always admitted;
+// remote is admitted only when the flag is on AND the auth middleware attached
+// a validated credential context (legacy apiKeyContextKey or multi-user
+// *auth.Identity). Flag off remote, flag on without credentials, and auth
+// context without the flag all stay 403.
+func TestMainConfig_OffHostConfigGateMatrix(t *testing.T) {
+	const remote = "203.0.113.9:4444"
+	const loopback = "127.0.0.1:54321"
+	old := "{\n  \"log_level\": \"debug\"\n}\n"
+
+	cases := []struct {
+		name     string
+		remote   string
+		allow    bool
+		cred     string
+		wantGet  int
+		wantPost int
+	}{
+		{"loopback flag off", loopback, false, "", http.StatusOK, http.StatusOK},
+		{"loopback flag on no cred", loopback, true, "", http.StatusOK, http.StatusOK},
+		{"remote flag off authenticated key", remote, false, "key", http.StatusForbidden, http.StatusForbidden},
+		{"remote flag off identity", remote, false, "identity", http.StatusForbidden, http.StatusForbidden},
+		{"remote flag on no cred", remote, true, "", http.StatusForbidden, http.StatusForbidden},
+		{"remote flag on authenticated key", remote, true, "key", http.StatusOK, http.StatusOK},
+		{"remote flag on identity", remote, true, "identity", http.StatusOK, http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("MEEPT_HOME", home)
+			path := filepath.Join(home, "meept.json5")
+			if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+				t.Fatalf("seed config: %v", err)
+			}
+
+			_, mux := newMainConfigTestServerWithConfig(t, ServerConfig{AllowRemoteConfig: tc.allow})
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/config/main", http.NoBody)
+			req.RemoteAddr = tc.remote
+			req = mainConfigReqWithCred(req, tc.cred)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			if w.Code != tc.wantGet {
+				t.Errorf("GET status = %d, want %d; body: %s", w.Code, tc.wantGet, w.Body.String())
+			}
+			if tc.wantGet == http.StatusOK {
+				var got map[string]any
+				if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+					t.Fatalf("decode GET body: %v", err)
+				}
+				if got["content"] != old {
+					t.Errorf("GET content = %v, want %q", got["content"], old)
+				}
+			}
+
+			req = httptest.NewRequest(http.MethodPost, "/api/v1/config/main", mainConfigRequestBody(t, validMainConfigJSON5))
+			req.RemoteAddr = tc.remote
+			req = mainConfigReqWithCred(req, tc.cred)
+			w = httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			if w.Code != tc.wantPost {
+				t.Errorf("POST status = %d, want %d; body: %s", w.Code, tc.wantPost, w.Body.String())
+			}
+			gotBytes, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read config: %v", err)
+			}
+			if tc.wantPost == http.StatusOK {
+				if string(gotBytes) != validMainConfigJSON5 {
+					t.Errorf("config not updated on admitted POST: got %q", gotBytes)
+				}
+				bak, err := os.ReadFile(path + ".bak")
+				if err != nil {
+					t.Fatalf("read .bak: %v", err)
+				}
+				if string(bak) != old {
+					t.Errorf(".bak = %q, want %q", bak, old)
+				}
+			} else {
+				if string(gotBytes) != old {
+					t.Errorf("config changed on denied POST: got %q, want %q", gotBytes, old)
+				}
+				if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
+					t.Errorf(".bak created on denied POST (err=%v)", err)
+				}
+			}
+		})
 	}
 }
 
@@ -434,7 +547,10 @@ func TestMainConfigDocsPinBothMethodsLoopbackOnly(t *testing.T) {
 				continue
 			}
 			if !strings.Contains(strings.ToLower(row), "loopback") {
-				t.Errorf("%s: the %s /api/v1/config/main row does not say the route is loopback-only: %q", rel, method, strings.TrimSpace(row))
+				t.Errorf("%s: the %s /api/v1/config/main row dropped the loopback rule: %q", rel, method, strings.TrimSpace(row))
+			}
+			if !strings.Contains(strings.ToLower(row), "allow_remote_config") {
+				t.Errorf("%s: the %s /api/v1/config/main row does not document the allow_remote_config opt-in: %q", rel, method, strings.TrimSpace(row))
 			}
 		}
 	}

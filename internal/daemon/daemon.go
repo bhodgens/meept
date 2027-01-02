@@ -1847,6 +1847,14 @@ func New(cfg *Config) (daemon *Daemon, err error) {
 			httpCfg.RateLimitPerMinute = fullCfg.Transport.HTTP.RateLimitRPM
 			httpCfg.RateLimitBurst = fullCfg.Transport.HTTP.RateLimitBurst
 			httpCfg.TrustXForwardedFor = fullCfg.Transport.HTTP.TrustXForwardedFor
+			httpCfg.AllowRemoteConfig = fullCfg.Transport.HTTP.AllowRemoteConfig
+			if fullCfg.Transport.HTTP.AllowRemoteConfig {
+				// One startup warning naming the exposure; never logs the key or config content.
+				logger.Warn("remote config enabled: GET/POST /api/v1/config/main and POST /api/v1/themes accept non-loopback clients that present a valid API key; GET /api/v1/config/main returns meept.json5 verbatim, including transport.api_keys and provider credentials; set transport.http.allow_remote_config=false to restore loopback-only access",
+					"path", "/api/v1/config/main, /api/v1/themes",
+					"addr", httpCfg.Addr,
+					"allow_remote_config", true)
+			}
 			// Multi-user authentication (opt-in). Prefer the shared store
 			// constructed in NewComponents (single instance shared with
 			// cluster user pooling); fall back to opening one here only

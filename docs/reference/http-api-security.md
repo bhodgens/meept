@@ -97,6 +97,26 @@ Enabled by default but hardened: origins are echoed ONLY for empty origin or
 trusted localhost hosts (`localhost`, `127.0.0.1`, `::1`). No wildcard. The
 same allowlist governs WebSocket upgrades.
 
+### 6. Off-host admin config (opt-in)
+
+`transport.http.allow_remote_config` (default false) opts non-loopback clients
+into `GET`/`POST /api/v1/config/main` and `POST /api/v1/themes`. The rule is:
+
+- Loopback clients are always admitted (unchanged).
+- A non-loopback client is admitted only when the flag is true AND the request
+  carries a validated credential context from the existing auth middleware
+  (legacy `api_keys` bearer key or a multi-user `AuthStore` identity).
+- With the flag on but auth disabled (no validated credential context), remote
+  callers stay forbidden with 403 — fail closed. With auth required, an
+  unpaired remote caller gets 401 before the handler runs.
+
+Enabling the flag deliberately exposes `meept.json5` verbatim to an off-host
+client that authenticates: that file carries `transport.http.api_keys` and
+provider credentials. The daemon logs one startup warning naming the exposure
+when the flag is on (never the keys or file content). The write paths keep
+their existing JSON5 validation, `.bak` backup, atomic replace, and
+no-content logging.
+
 ## HTTPS/TLS Support
 
 **Status:** Implemented — HTTPS by default with auto-generated self-signed certificate.

@@ -290,8 +290,8 @@ rendering semantics: `docs/workflows/employees.md`.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/config/main` | Get main daemon config (`meept.json5`): `{path, content, writable}` (loopback clients only) |
-| POST | `/api/v1/config/main` | Save main daemon config (loopback clients only) |
+| GET | `/api/v1/config/main` | Get main daemon config (`meept.json5`): `{path, content, writable}` (loopback clients only, or non-loopback with `transport.http.allow_remote_config` on AND a validated credential context) |
+| POST | `/api/v1/config/main` | Save main daemon config (loopback clients only, or non-loopback with `transport.http.allow_remote_config` on AND a validated credential context) |
 | GET | `/api/v1/config/client` | Get client config |
 | POST | `/api/v1/config/client` | Save client config |
 | GET | `/api/v1/config/models` | Get models config |

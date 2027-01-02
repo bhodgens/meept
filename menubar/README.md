@@ -199,8 +199,8 @@ launchctl load ~/Library/LaunchAgents/com.meept-daemon.plist
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/v1/config/main` | Get the main daemon config (`meept.json5`): `{path, content, writable}` (loopback clients only) |
-| POST | `/api/v1/config/main` | Save the main config (loopback clients only) |
+| GET | `/api/v1/config/main` | Get the main daemon config (`meept.json5`): `{path, content, writable}` (loopback clients only, or non-loopback with `transport.http.allow_remote_config` on AND a validated credential context) |
+| POST | `/api/v1/config/main` | Save the main config (loopback clients only, or non-loopback with `transport.http.allow_remote_config` on AND a validated credential context) |
 | GET | `/api/v1/config/client` | Get client.json5 content |
 | POST | `/api/v1/config/client` | Save client.json5 |
 | GET | `/api/v1/config/models` | Get models.json5 content |

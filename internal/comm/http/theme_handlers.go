@@ -36,11 +36,14 @@ func (s *Server) handleThemesGet(w http.ResponseWriter, _ *http.Request) {
 // writes the merged user theme file atomically.
 func (s *Server) handleThemesPost(w http.ResponseWriter, r *http.Request) {
 	// Same write policy as the sibling main-config write (G-08): the handler
-	// overwrites a host file under MEEPT_HOME, so only loopback clients may
-	// call it. The refusal names the loopback restriction explicitly so a
+	// overwrites a host file under MEEPT_HOME, so loopback clients are always
+	// admitted and non-loopback clients only when
+	// transport.http.allow_remote_config is true AND the request carries a
+	// validated credential context from the auth middleware (fail closed
+	// otherwise). The refusal names the loopback restriction explicitly so a
 	// remote web client hitting this from a LAN/Tailscale daemon sees why
 	// palette save cannot persist (R3-01).
-	if !isLoopbackRequest(r) {
+	if !s.allowOffHostAdmin(r) {
 		s.writeError(w, http.StatusForbidden,
 			"theme save is restricted to loopback clients: the daemon writes theme.json5 on its own host, remote clients cannot save palettes")
 		return

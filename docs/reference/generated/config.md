@@ -3699,6 +3699,17 @@ HTTPTransportConfig configures the HTTP REST transport.
 	    // and receives cert_sha256 to pin the server certificate. Only enable
 	    // when deliberately pairing an off-host client.
 	    AllowRemotePairing bool `json:"allow_remote_pairing" toml:"allow_remote_pairing"`
+	    // AllowRemoteConfig opts non-loopback callers that carry a validated
+	    // credential context (an API key accepted by the auth middleware) into the
+	    // admin config routes: GET/POST /api/v1/config/main and POST /api/v1/themes.
+	    // Default false keeps the historical loopback-only gate; when true a paired
+	    // remote client may read and write the daemon config files. Loopback
+	    // clients are always admitted. With auth disabled there is no validated
+	    // credential context, so remote callers stay forbidden (fail closed). Note
+	    // that GET /api/v1/config/main returns meept.json5 verbatim, including
+	    // transport.api_keys and provider credentials; only enable for a trusted
+	    // off-host client.
+	    AllowRemoteConfig bool `json:"allow_remote_config" toml:"allow_remote_config"`
 	}
 
 <a name="HTTPTransportConfig.ListenAddr"></a>

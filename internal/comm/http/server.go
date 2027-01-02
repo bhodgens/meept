@@ -82,6 +82,7 @@ type ServerConfig struct {
 	RateLimitBurst          int                   // Per-identity burst size; 0 = default 200
 	TrustXForwardedFor      bool                  // When true, key the IP rate limiter on X-Forwarded-For/X-Real-IP (only behind a trusted proxy); default false keys on RemoteAddr. Loopback callers are exempt from the limiter either way.
 	AuthStore               AuthStore             // Multi-user auth store; nil = legacy single-key mode
+	AllowRemoteConfig       bool                  // Opt-in: admit non-loopback admin-config requests that carry a validated credential context (transport.http.allow_remote_config). Default false keeps the loopback-only gate.
 }
 
 // DefaultServerConfig returns sensible defaults for the unified HTTP server.
@@ -2189,6 +2190,32 @@ func (s *Server) setupRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/dispatch", s.handleDispatchSubmit)
 	mux.HandleFunc("GET /api/v1/dispatch/{id}/status", s.handleDispatchStatus)
 	mux.HandleFunc("GET /api/v1/dispatch/{id}/results", s.handleDispatchResults)
+}
+
+// allowOffHostAdmin reports whether r may use the off-host admin config
+// surface: GET/POST /api/v1/config/main and POST /api/v1/themes.
+//
+// The rule is loopback OR (allow_remote_config AND validated credential
+// context). Loopback is always admitted, unchanged. A non-loopback caller is
+// admitted only when transport.http.allow_remote_config is enabled AND the
+// auth middleware ran and attached a validated credential to the context —
+// either the legacy APIKeyAuth key (apiKeyContextKey) or a multi-user
+// *auth.Identity (ctxIdentityKey). With auth disabled no context exists, so
+// remote callers fail closed.
+func (s *Server) allowOffHostAdmin(r *http.Request) bool {
+	if isLoopbackRequest(r) {
+		return true
+	}
+	if s == nil || r == nil || !s.config.AllowRemoteConfig {
+		return false
+	}
+	if key, ok := APIKeyFromContext(r.Context()); ok && key != "" {
+		return true
+	}
+	if id, ok := IdentityFromContext(r.Context()); ok && id != nil {
+		return true
+	}
+	return false
 }
 
 // middleware applies common middleware (rate limiting, CORS, logging, auth).

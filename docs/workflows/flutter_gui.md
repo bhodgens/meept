@@ -744,3 +744,11 @@ lands the tree is clean and both gates stay green.
 - **Off-host pairing (daemon):** `transport.http.allow_remote_pairing` (default
   false) opts non-loopback clients into `/api/v1/pair/*`; pairing responses carry
   `cert_sha256` (lowercase hex SHA-256 of the server cert DER) for client pinning.
+- **Off-host config (daemon):** `transport.http.allow_remote_config` (default
+  false) opts authenticated non-loopback clients (validated bearer key or
+  multi-user identity) into `GET`/`POST /api/v1/config/main` and
+  `POST /api/v1/themes`, backing the raw config editor and the users awareness
+  panel on iOS. Loopback is always admitted; with the flag off or auth disabled
+  remote callers fail closed (403/401). The read returns `meept.json5` verbatim
+  (including `transport.http.api_keys`), so the daemon warns at startup when the
+  flag is on; writes keep JSON5 validation, `.bak`, and atomic replace.

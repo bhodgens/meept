@@ -43,30 +43,35 @@ func readMainConfigPayload() (mainConfigPayload, error) {
 // parent directory. This is the canonical way to read the main config; there
 // is no second read implementation.
 //
-// Reads are accepted only from loopback clients, exactly like writes: the
-// payload is the verbatim meept.json5, which carries transport API keys (and
-// provider credentials). The write gate alone left every one of those secrets
-// readable — a non-loopback (including a multi-user non-owner) authenticated
-// client could GET what it was forbidden to POST. Gate the READ for what the
-// READ returns, not for what the write does (audit 2026-09-12, F32).
+// Reads are accepted from loopback clients, exactly like writes: the payload
+// is the verbatim meept.json5, which carries transport API keys (and provider
+// credentials). The write gate alone left every one of those secrets readable
+// — a non-loopback (including a multi-user non-owner) authenticated client
+// could GET what it was forbidden to POST. Gate the READ for what the READ
+// returns, not for what the write does (audit 2026-09-12, F32).
+//
+// Off-host clients are admitted only when BOTH transport.http.allow_remote_config
+// is true AND the request carries a validated credential context from the auth
+// middleware (legacy APIKeyAuth's apiKeyContextKey or multi-user StoreAuth's
+// *auth.Identity). With the flag off, or with auth disabled (no credential
+// context), a non-loopback caller gets 403 — fail closed. Loopback callers are
+// always admitted and the flag-off behaviour is unchanged.
 //
 // Consumers on the daemon host (the Flutter GUI, whether shipped as web or
 // desktop, and any local tooling) read this endpoint over loopback and are
-// unaffected. A REMOTE client is NOT: `transport.http.addr` may bind a
-// non-loopback address, and a client whose connection arrives from off-host
-// gets 403 here — the same 403 its POST has always gotten, so the meept.json5
-// editor is (and was) unusable remotely, and the GUI's read-only multi-user
-// probe reports "could not load daemon config" instead of a mode. That is the
-// intended trade: the alternative is shipping every api_key to any
-// authenticated remote client. Do not weaken this gate for a remote GUI; the
-// payload IS the credential file.
+// unaffected. A REMOTE client is refused with 403 by default: `transport.http.addr`
+// may bind a non-loopback address, and a client whose connection arrives from
+// off-host cannot read the credential file unless the operator opts in with
+// allow_remote_config and the client authenticates. Enable the flag only for a
+// trusted off-host client: the response payload IS the credential file.
 //
 // NOTE: the menubar app does NOT call this endpoint (it reads /config/client,
 // /config/models, /config/agents and /config/menubar only) — it is listed in
 // menubar/README.md's table because that table documents the daemon's config
-// surface, not the app's call set. Only same-host (loopback) clients use it.
+// surface, not the app's call set. By default only same-host (loopback)
+// clients use it.
 func (s *Server) handleGetMainConfig(w http.ResponseWriter, r *http.Request) {
-	if !isLoopbackRequest(r) {
+	if !s.allowOffHostAdmin(r) {
 		s.writeError(w, http.StatusForbidden, "config read is restricted to loopback clients")
 		return
 	}
@@ -89,15 +94,17 @@ func (s *Server) handleGetMainConfig(w http.ResponseWriter, r *http.Request) {
 // previous content is copied to <path>.bak and the new content replaces the
 // file atomically (temp file + rename) preserving the existing mode.
 //
-// Writes are accepted only from loopback clients — and so are reads, for the
-// same reason (see handleGetMainConfig): the file carries transport API keys,
-// so gating only the write left the whole credential set readable.
+// Writes are accepted from loopback clients — and from a non-loopback client
+// only when transport.http.allow_remote_config is true AND the request carries
+// a validated credential context from the auth middleware (same gate as reads,
+// see handleGetMainConfig). Fail closed otherwise: the file carries transport
+// API keys, so the default gate stays loopback-only.
 func (s *Server) handleSaveMainConfig(w http.ResponseWriter, r *http.Request) {
 	if s.configService == nil {
 		s.writeError(w, http.StatusServiceUnavailable, "config service not available")
 		return
 	}
-	if !isLoopbackRequest(r) {
+	if !s.allowOffHostAdmin(r) {
 		s.writeError(w, http.StatusForbidden, "config write is restricted to loopback clients")
 		return
 	}

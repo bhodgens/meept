@@ -199,6 +199,60 @@ func TestThemesPost_RemoteRejected(t *testing.T) {
 	}
 }
 
+// TestThemesPost_OffHostConfigGateMatrix pins the allow_remote_config matrix
+// for POST /api/v1/themes: loopback always admitted; remote admitted only when
+// the flag is on AND a validated credential context is present.
+func TestThemesPost_OffHostConfigGateMatrix(t *testing.T) {
+	const remote = "203.0.113.5:5555"
+	const loopback = "127.0.0.1:40001"
+
+	cases := []struct {
+		name  string
+		addr  string
+		allow bool
+		cred  string
+		want  int
+	}{
+		{"loopback flag off", loopback, false, "", http.StatusOK},
+		{"loopback flag on no cred", loopback, true, "", http.StatusOK},
+		{"remote flag off authenticated key", remote, false, "key", http.StatusForbidden},
+		{"remote flag off identity", remote, false, "identity", http.StatusForbidden},
+		{"remote flag on no cred", remote, true, "", http.StatusForbidden},
+		{"remote flag on authenticated key", remote, true, "key", http.StatusOK},
+		{"remote flag on identity", remote, true, "identity", http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("MEEPT_HOME", home)
+			_, mux := newMainConfigTestServerWithConfig(t, ServerConfig{AllowRemoteConfig: tc.allow})
+
+			roles := themeTestRoles(0x41)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/themes", themeRequestBody(t, "matrix-theme", roles))
+			req.RemoteAddr = tc.addr
+			req = mainConfigReqWithCred(req, tc.cred)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+
+			if w.Code != tc.want {
+				t.Fatalf("POST status = %d, want %d; body: %s", w.Code, tc.want, w.Body.String())
+			}
+			themePath := filepath.Join(home, "theme.json5")
+			if tc.want == http.StatusOK {
+				data, err := os.ReadFile(themePath)
+				if err != nil {
+					t.Fatalf("theme.json5 not written on admitted POST: %v", err)
+				}
+				if !strings.Contains(string(data), "matrix-theme") {
+					t.Errorf("theme.json5 missing saved variant: %s", data)
+				}
+			} else if _, err := os.Stat(themePath); !os.IsNotExist(err) {
+				t.Errorf("theme.json5 written on denied POST (stat err=%v)", err)
+			}
+		})
+	}
+}
+
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
