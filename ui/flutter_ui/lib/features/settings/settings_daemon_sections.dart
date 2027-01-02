@@ -134,17 +134,25 @@ List<SettingsSection> daemonSettingsSections() {
               key: 'files-meept',
               label: 'meept.json5',
               help:
-                  'the daemon main config file. writes are accepted from the '
-                  'same host only',
-              hint: 'daemon main config; loopback writes only',
+                  'the daemon main config file. reads and writes are accepted '
+                  'from the same host (loopback), or from authenticated '
+                  'remote clients when '
+                  'transport.http.allow_remote_config=true',
+              hint:
+                  'daemon main config; loopback only unless '
+                  'transport.http.allow_remote_config=true',
               kind: SettingKind.file,
               rowBuilder: (context) => const _ConfigFileCard(
                 kind: _ConfigFileKind.main,
                 name: 'meept.json5',
-                hint: 'daemon main config; loopback writes only',
+                hint:
+                    'daemon main config; loopback only unless '
+                    'transport.http.allow_remote_config=true',
                 help:
-                    'the daemon main config file. writes are accepted from '
-                    'the same host only',
+                    'the daemon main config file. reads and writes are '
+                    'accepted from the same host (loopback), or from '
+                    'authenticated remote clients when '
+                    'transport.http.allow_remote_config=true',
               ),
             ),
           ],
@@ -1468,6 +1476,16 @@ class _OrchestratorBodyState extends ConsumerState<_OrchestratorBody> {
 
 enum _ConfigFileKind { client, models, menubar, main }
 
+/// Hint shown when the daemon answers 403 to a config/main request: the
+/// default gate admits loopback only, so an off-host client learns which
+/// daemon flag opens the route to authenticated remote clients.
+const String _offhostConfigHint =
+    'remote clients need transport.http.allow_remote_config=true in '
+    'meept.json5 on the daemon host, then restart the daemon';
+
+bool _isForbidden(Object error) =>
+    error is SdkApiException && error.statusCode == 403;
+
 /// One config file card: a file header with an `edit raw` disclosure. The raw
 /// editor text field is not in the tree until the disclosure is tapped.
 class _ConfigFileCard extends ConsumerStatefulWidget {
@@ -1589,10 +1607,18 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = _friendlyError(e);
+        _error = _loadErrorFor(e);
       });
     }
     _notifyDirty();
+  }
+
+  String _loadErrorFor(Object e) {
+    if (widget.kind == _ConfigFileKind.main && _isForbidden(e)) {
+      return 'the daemon serves meept.json5 only to the same host '
+          '(loopback). $_offhostConfigHint';
+    }
+    return _friendlyError(e);
   }
 
   Future<void> _reloadFromDaemon() async {
@@ -1669,7 +1695,7 @@ class _ConfigFileCardState extends ConsumerState<_ConfigFileCard> {
     if (e.statusCode == 403) {
       return 'the daemon accepts config writes only from the same host '
           '(loopback), so meept.json5 cannot be saved from this gui. '
-          'your edits are still here.';
+          '$_offhostConfigHint. your edits are still here.';
     }
     return 'save failed: ${e.message}';
   }
@@ -1919,7 +1945,7 @@ class _UsersStatusRowState extends ConsumerState<_UsersStatusRow> {
       setState(() {
         _loading = false;
         _multiUserEnabled = null;
-        _failure = _friendlyError(e);
+        _failure = _isForbidden(e) ? _offhostConfigHint : _friendlyError(e);
       });
     }
   }

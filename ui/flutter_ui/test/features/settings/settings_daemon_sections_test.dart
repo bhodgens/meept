@@ -63,6 +63,8 @@ class _StubDaemonClient extends HermeticSdkClient {
     'token_budget_alert': 100000,
   };
   Map<String, dynamic>? lastSavedOrchestrator;
+  SdkApiException? mainLoadError;
+  SdkApiException? mainSaveError;
 
   @override
   Future<Map<String, dynamic>> getOrchestratorConfig() async => orchestrator;
@@ -88,15 +90,20 @@ class _StubDaemonClient extends HermeticSdkClient {
       '{\n  // $_rawMarker\n  "items": []\n}';
 
   @override
-  Future<MainConfigFile> getMainConfig() async => const MainConfigFile(
-    path: '/tmp/meept.json5',
-    content:
-        '// $_rawMarker\n{\n  "multiuser": { "enabled": false },\n  "orchestrator": { "max_plan_steps": 20 }\n}',
-    writable: true,
-  );
+  Future<MainConfigFile> getMainConfig() async {
+    if (mainLoadError != null) throw mainLoadError!;
+    return const MainConfigFile(
+      path: '/tmp/meept.json5',
+      content:
+          '// $_rawMarker\n{\n  "multiuser": { "enabled": false },\n  "orchestrator": { "max_plan_steps": 20 }\n}',
+      writable: true,
+    );
+  }
 
   @override
-  Future<void> saveMainConfig(String content) async {}
+  Future<void> saveMainConfig(String content) async {
+    if (mainSaveError != null) throw mainSaveError!;
+  }
 
   @override
   Future<void> saveModelsConfig(String content) async {}
@@ -585,6 +592,115 @@ void main() {
     expect(find.byKey(const ValueKey('models-section')), findsOneWidget);
     expect(find.byKey(const ValueKey('models-save-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('models-slot-model')), findsOneWidget);
+  });
+
+  testWidgets('meept.json5 403 copy names transport.http.allow_remote_config '
+      'on load and save, and the card hint stays accurate', (tester) async {
+    final client = _StubDaemonClient()
+      ..mainLoadError = SdkApiException(
+        message: 'config read is restricted to loopback clients',
+        statusCode: 403,
+      );
+    await _pumpHub(tester, client, daemonSettingsSections());
+    await _selectSection(tester, 'config files');
+
+    // The collapsed card hint names the daemon flag that admits remote
+    // clients while keeping the loopback default accurate.
+    expect(
+      find.textContaining(
+        'loopback only unless transport.http.allow_remote_config=true',
+      ),
+      findsOneWidget,
+    );
+
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('config-file-raw-main')),
+    );
+    final error = find.byKey(const ValueKey('config-file-error-main'));
+    expect(error, findsOneWidget);
+    final loadText = tester.widget<Text>(error).data!;
+    expect(loadText, contains('serves meept.json5 only to the same host'));
+    expect(
+      loadText,
+      contains('transport.http.allow_remote_config=true in meept.json5'),
+    );
+
+    // Non-main config files keep their plain error copy on 403.
+    client.mainLoadError = null;
+    await tester.tap(find.text('reload from daemon'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('config-file-raw-text-main')),
+      findsOneWidget,
+    );
+
+    client.mainSaveError = SdkApiException(
+      message: 'config write is restricted to loopback clients',
+      statusCode: 403,
+    );
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('config-file-save-main')),
+    );
+    final saveText = tester
+        .widget<Text>(find.byKey(const ValueKey('config-file-error-main')))
+        .data!;
+    expect(
+      saveText,
+      contains(
+        'the daemon accepts config writes only from the same host (loopback)',
+      ),
+    );
+    expect(
+      saveText,
+      contains('transport.http.allow_remote_config=true in meept.json5'),
+    );
+  });
+
+  testWidgets('users status row 403 copy names '
+      'transport.http.allow_remote_config', (tester) async {
+    final client = _StubDaemonClient()
+      ..mainLoadError = SdkApiException(
+        message: 'config read is restricted to loopback clients',
+        statusCode: 403,
+      );
+    await _pumpHub(tester, client, daemonSettingsSections());
+    await _selectSection(tester, 'users');
+
+    final strings = _visibleStrings(tester).toList();
+    expect(
+      strings.any(
+        (s) =>
+            s.contains('could not read the daemon main config file') &&
+            s.contains(
+              'transport.http.allow_remote_config=true in meept.json5',
+            ),
+      ),
+      isTrue,
+      reason: 'users row must teach the off-host daemon flag on 403: $strings',
+    );
+  });
+
+  testWidgets('main config failures other than 403 keep the daemon message', (
+    tester,
+  ) async {
+    final client = _StubDaemonClient()
+      ..mainLoadError = SdkApiException(
+        message: 'daemon boom',
+        statusCode: 500,
+      );
+    await _pumpHub(tester, client, daemonSettingsSections());
+    await _selectSection(tester, 'config files');
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('config-file-raw-main')),
+    );
+    final text = tester
+        .widget<Text>(find.byKey(const ValueKey('config-file-error-main')))
+        .data!;
+    expect(text, 'daemon boom');
+    expect(text, isNot(contains('allow_remote_config')));
   });
 
   testWidgets('mcp servers section sits before config files and renders '

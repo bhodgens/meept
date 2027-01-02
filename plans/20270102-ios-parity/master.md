@@ -27,8 +27,8 @@ Out of scope for this tree: APNs push (wave 4, owner-gated on Apple .p8/team id)
 
 | Branch | Status | Notes |
 |--------|--------|-------|
-| 03-screens | PENDING | gate 00T then 11 leaves in 2 waves |
-| 04-offhost | PENDING | gate 00T (Go e2e) then 01-03 |
+| 03-screens | IN_PROGRESS | gate 00T + wave B (01-06) committed; wave C (07-11) next |
+| 04-offhost | IN_PROGRESS | gate 00T + 01,02 committed; 03-multiuser-pairing next |
 
 ## Integration test plan (this tree)
 

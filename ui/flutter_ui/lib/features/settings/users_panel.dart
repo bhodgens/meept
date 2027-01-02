@@ -69,6 +69,20 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
   static String _friendlyError(Object e) =>
       e.toString().replaceFirst('SdkApiException: ', '');
 
+  /// Copy for a failed config/main load. A 403 is the loopback-only gate:
+  /// name the daemon flag that admits authenticated remote clients so an
+  /// off-host user knows how to open the route (C7 off-host copy).
+  static const String _offhostConfigHint =
+      'remote clients need transport.http.allow_remote_config=true in '
+      'meept.json5 on the daemon host, then restart the daemon';
+
+  static String _loadFailureCopy(Object e) {
+    if (e is SdkApiException && e.statusCode == 403) {
+      return _offhostConfigHint;
+    }
+    return _friendlyError(e);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -118,7 +132,7 @@ class _UsersPanelState extends ConsumerState<UsersPanel> {
       setState(() {
         _isLoading = false;
         _multiUserEnabled = null;
-        _loadFailureReason = _friendlyError(e);
+        _loadFailureReason = _loadFailureCopy(e);
       });
     } finally {
       if (gen == _loadGeneration) _loadInFlight = false;

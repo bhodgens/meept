@@ -20,12 +20,13 @@ class _StubUsersClient extends HermeticSdkClient {
   final String content;
   int mainConfigCalls = 0;
   bool fail = false;
+  int failStatus = 500;
 
   @override
   Future<MainConfigFile> getMainConfig() async {
     mainConfigCalls++;
     if (fail) {
-      throw SdkApiException(message: 'boom', statusCode: 500);
+      throw SdkApiException(message: 'boom', statusCode: failStatus);
     }
     return MainConfigFile(
       path: '/Users/u/.meept/meept.json5',
@@ -133,6 +134,26 @@ void main() {
 
     expect(find.text('multi-user: unknown'), findsOneWidget);
     expect(find.textContaining('could not load daemon config'), findsOneWidget);
+    expect(find.textContaining('boom'), findsOneWidget);
+  });
+
+  testWidgets('403 config fetch names transport.http.allow_remote_config', (
+    tester,
+  ) async {
+    final client = _StubUsersClient(_mainConfig(enabled: true))
+      ..fail = true
+      ..failStatus = 403;
+    await _pump(tester, client);
+
+    expect(find.text('multi-user: unknown'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'could not load daemon config to check multi-user state: '
+        'remote clients need transport.http.allow_remote_config=true in '
+        'meept.json5 on the daemon host, then restart the daemon',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('users poll is single-flight (FQ-13)', (tester) async {

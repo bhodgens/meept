@@ -7,8 +7,8 @@ Parent: ../master.md. Contract C7.
 | Leaf | Status | Iters | Notes |
 |------|--------|-------|-------|
 | 00T-offhost-gate | TESTS_VALIDATED | 1 | suite compiles; 02 + 04 RED, 01 + 03 green baselines |
-| 01-offhost-config-gate | PENDING | 0 | allow_remote_config field + gate helper + 4 sites + wiring + docs |
-| 02-flutter-offhost-copy | PENDING | 0 | error/hint copy in settings_daemon_sections + users_panel |
+| 01-offhost-config-gate | REVIEWED | 1 | http/config ok; remote-config e2e 23.9s ok; graphs+docs check 0 |
+| 02-flutter-offhost-copy | REVIEWED | 1 | settings+users 403 hint tests 17/17; settings_qa 35/35 |
 | 03-multiuser-pairing | PENDING | 0 | off-host pairing when AuthStore != nil |
 
 ## Gate pins (dated 2027-01-02; frozen gate file)
