@@ -103,7 +103,7 @@ The orchestrator verifies each child in-session:
 | 02-composer-landscape | REVIEWED | 1 | gate test green |
 | 03-sidebar-tray-gesture | REVIEWED | 1 | gate test green |
 | 04-context-sheet | REVIEWED | 1 | gate test green |
-| 05-chat-surface | PENDING | 0 | |
+| 05-chat-surface | REVIEWED | 1 | ios_chat_surface_test 4/4; chat 137/137; ios 36/36 |
 | 06-session-column-touch | REVIEWED | 1 | gate test green |
 
 ## Execution Budgets
@@ -159,6 +159,8 @@ Committed gate tests at ui/flutter_ui/test/features/ios/: ios_shell_test.dart, i
 - GATE FIXTURE ADDENDUM (2027-01-01): the three gate files originally set the platform override in file-level setUp/tearDown; flutter 3.50.1 runs binding.postTest before file tearDown, failing every testWidgets with "debug variable changed by the test". Orchestrator moved the override into the pumping helpers with addTearDown (assertions unchanged). Implementers inherit the fixed files.
 
 ## Notes
+
+- L3/L4 COMMIT NOTE (2027-01-01): leaf 03's commit hook failed transiently because leaf 05 was mid-edit in the shared worktree (deadcode scan saw IosChatSurface before chat_view.dart wired it). Leaf 04's commit then absorbed leaf 03's staged ios_shell.dart + ios_sidebar_tray.dart; commit 974587357 therefore contains leaves 03+04. Content verified by the gate tests.
 
 - Reference geometry (from sketches/ios-app/shared/ios.css): landscape rail column 44 wide with buttons 34 high and gap 0; portrait buttons 44x44, gap 4; entry height equals rail height; send/mic 44 (portrait) / 38 (landscape); tray bar 32 (28 landscape); tray width 280 capped at 80% screen; strip width 26 and it must push content, not overlay; peek pill 38 high bottom-right.
 - Edge-swipe thresholds: 28px left-edge zone, 34px open drag, 40px close drag (mockup `shared/core.js`).
