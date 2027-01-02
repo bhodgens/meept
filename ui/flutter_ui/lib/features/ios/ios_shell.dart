@@ -10,11 +10,13 @@ import '../../providers/providers.dart' show activeSessionProvider;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../chat/chat_view.dart';
+import '../home/gui_shell.dart' show guiColumnOpenProvider;
 import '../home/section_content.dart';
 import '../home/widgets/gui_topbar.dart' show kTopBarHeight;
 import '../home/widgets/session_column.dart';
 import 'ios_context_sheet.dart';
 import 'ios_shell_state.dart';
+import 'ios_sidebar_tray.dart';
 
 /// C4: compact-rail shell used on iOS instead of the desktop `GuiShell`.
 ///
@@ -52,7 +54,54 @@ const Map<GuiSection, IconData> _iosSectionIcons = {
   GuiSection.automations: Icons.schedule_outlined,
 };
 
+/// Edge-swipe thresholds (master C5, mockup `shared/core.js`): the open
+/// gesture must begin within 28pt of the body's left edge and travel >= 34pt
+/// right; a leftward drag of >= 40pt closes an open tray.
+const double _kEdgeSwipeZone = 28;
+const double _kEdgeOpenDistance = 34;
+const double _kEdgeCloseDistance = 40;
+
 class _IosShellState extends ConsumerState<IosShell> {
+  double _swipeDx = 0;
+  bool _swipeEligible = false;
+
+  void _setSidebarMode(IosSidebarMode mode) {
+    ref.read(iosSidebarProvider.notifier).state = mode;
+  }
+
+  void _onDragStart(DragStartDetails details) {
+    final mode = ref.read(iosSidebarProvider);
+    _swipeDx = 0;
+    switch (mode) {
+      case IosSidebarMode.trayOpen:
+        _swipeEligible = true;
+      case IosSidebarMode.trayClosed:
+        _swipeEligible = details.localPosition.dx <= _kEdgeSwipeZone;
+      case IosSidebarMode.docked:
+      case IosSidebarMode.strip:
+        _swipeEligible = false;
+    }
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    if (!_swipeEligible) return;
+    _swipeDx += details.delta.dx;
+    final mode = ref.read(iosSidebarProvider);
+    if (mode == IosSidebarMode.trayClosed && _swipeDx >= _kEdgeOpenDistance) {
+      _swipeEligible = false;
+      _setSidebarMode(IosSidebarMode.trayOpen);
+    } else if (mode == IosSidebarMode.trayOpen &&
+        _swipeDx <= -_kEdgeCloseDistance) {
+      _swipeEligible = false;
+      _setSidebarMode(IosSidebarMode.trayClosed);
+    }
+  }
+
+  void _onDragEnd(DragEndDetails details) {
+    _swipeEligible = false;
+    _swipeDx = 0;
+  }
+
   void _goSection(GuiSection section) {
     GoRouter.maybeOf(context)?.go(kSectionRoutes[section]!);
   }
@@ -73,6 +122,35 @@ class _IosShellState extends ConsumerState<IosShell> {
     final session = ref.watch(activeSessionProvider);
     final size = MediaQuery.sizeOf(context);
     final landscape = size.width > size.height;
+
+    // `<<` in SessionColumn writes guiColumnOpenProvider: from docked it
+    // collapses to the pushing strip, from the open tray it closes the tray.
+    ref.listen<bool>(guiColumnOpenProvider, (previous, next) {
+      if (next) return;
+      final mode = ref.read(iosSidebarProvider);
+      if (mode == IosSidebarMode.docked) {
+        _setSidebarMode(IosSidebarMode.strip);
+      } else if (mode == IosSidebarMode.trayOpen) {
+        _setSidebarMode(IosSidebarMode.trayClosed);
+      }
+    });
+    // Keep the desktop column-open flag in sync while the iOS column is
+    // visible so `<<` can fire again; restore it when returning to docked or
+    // opening the tray.
+    ref.listen<IosSidebarMode>(iosSidebarProvider, (previous, next) {
+      if (next == IosSidebarMode.docked || next == IosSidebarMode.trayOpen) {
+        if (!ref.read(guiColumnOpenProvider)) {
+          ref.read(guiColumnOpenProvider.notifier).state = true;
+        }
+      }
+    });
+    // Picking a session from the open tray closes the tray.
+    ref.listen<Session?>(activeSessionProvider, (previous, next) {
+      if (previous?.id == next?.id) return;
+      if (ref.read(iosSidebarProvider) == IosSidebarMode.trayOpen) {
+        _setSidebarMode(IosSidebarMode.trayClosed);
+      }
+    });
 
     return Material(
       color: palette.background,
@@ -103,23 +181,84 @@ class _IosShellState extends ConsumerState<IosShell> {
     if (widget.section != GuiSection.chat) {
       return SectionContent(section: widget.section, activeSession: session);
     }
-    if (!landscape) {
-      // Portrait: the session list fills the body until a session is pushed.
-      if (session == null) return const SessionColumn();
-      return ChatView(sessionId: session.id);
-    }
-    // Landscape: a 280pt session column beside the conversation.
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(width: kIosSessionColumnWidth, child: SessionColumn()),
-        Expanded(
-          child: session == null
-              ? const SectionContent(section: GuiSection.chat)
-              : ChatView(sessionId: session.id),
-        ),
-      ],
+    final mode = ref.watch(iosSidebarProvider);
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: _onDragStart,
+      onHorizontalDragUpdate: _onDragUpdate,
+      onHorizontalDragEnd: _onDragEnd,
+      child: _buildChatBody(session, landscape, mode),
     );
+  }
+
+  /// Chat surface for the current sidebar mode: portrait shows the session
+  /// list until a session is pushed; landscape shows the column beside chat.
+  Widget _chatContent(Session? session, bool landscape) {
+    if (!landscape && session == null) return const SessionColumn();
+    if (session == null) {
+      return const SectionContent(section: GuiSection.chat);
+    }
+    return ChatView(sessionId: session.id);
+  }
+
+  Widget _buildChatBody(Session? session, bool landscape, IosSidebarMode mode) {
+    switch (mode) {
+      case IosSidebarMode.docked:
+        if (!landscape) return _chatContent(session, landscape);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(
+              width: kIosSessionColumnWidth,
+              child: SessionColumn(),
+            ),
+            Expanded(child: _chatContent(session, landscape)),
+          ],
+        );
+      case IosSidebarMode.strip:
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            IosSidebarStrip(
+              showLabel: !landscape,
+              onTap: () => _setSidebarMode(IosSidebarMode.docked),
+            ),
+            Expanded(child: _chatContent(session, landscape)),
+          ],
+        );
+      case IosSidebarMode.trayClosed:
+        return Stack(
+          children: [
+            Positioned.fill(child: _chatContent(session, landscape)),
+            // 3px visual cue at the body's left edge while the tray is hidden.
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 3,
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: CyberpunkColors.active.primary.withValues(alpha: 0.35),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              top: 10,
+              child: IosSidebarHandle(
+                onTap: () => _setSidebarMode(IosSidebarMode.trayOpen),
+              ),
+            ),
+          ],
+        );
+      case IosSidebarMode.trayOpen:
+        return Stack(
+          children: [
+            Positioned.fill(child: _chatContent(session, landscape)),
+            const Positioned.fill(child: IosSidebarTray()),
+          ],
+        );
+    }
   }
 }
 

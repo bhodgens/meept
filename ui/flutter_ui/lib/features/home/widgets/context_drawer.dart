@@ -520,6 +520,15 @@ class _PlanBody extends ConsumerWidget {
       CyberpunkTypography.bodySmall.copyWith(color: color, fontSize: 11);
 }
 
+/// Public entry to the plans tab body: the iOS context sheet renders the same
+/// body the desktop drawer shows (no forked tab logic).
+class DrawerPlansTabBody extends StatelessWidget {
+  const DrawerPlansTabBody({super.key});
+
+  @override
+  Widget build(BuildContext context) => const _PlanBody();
+}
+
 /// The plan the drawer describes (live plan first, then the session-bound
 /// plan, then the newest) now lives in `plan_provider.dart` as
 /// [activeDrawerPlan] / [drawerActivePlanProvider] — the branches tab reads
@@ -592,6 +601,15 @@ String? _ownerOf(Plan plan, List<Task> tasks) {
 // ---------------------------------------------------------------------------
 // changes tab
 // ---------------------------------------------------------------------------
+
+/// Public entry to the changes tab body: the iOS context sheet renders the
+/// same body the desktop drawer shows (no forked tab logic).
+class DrawerChangesTabBody extends StatelessWidget {
+  const DrawerChangesTabBody({super.key});
+
+  @override
+  Widget build(BuildContext context) => const _ChangesBody();
+}
 
 /// Changes tab: the review surface for this session's staged writes.
 ///
