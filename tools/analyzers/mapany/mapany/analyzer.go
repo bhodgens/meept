@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"slices"
 	"sort"
 	"strings"
 
@@ -62,7 +63,7 @@ func run(pass *analysis.Pass) (any, error) {
 	seams := splitList(seamPkgsFlag)
 	pkgPath := pass.Pkg.Path()
 	if !seams[pkgPath] {
-		return nil, nil
+		return nil, nil //nolint:nilnil // go/analysis contract: nil result for out-of-scope packages
 	}
 
 	baseline, err := LoadBaseline(baselinePath)
@@ -104,7 +105,7 @@ func run(pass *analysis.Pass) (any, error) {
 	var findings []finding
 	for _, owner := range owners {
 		positions := positionsByOwner[owner]
-		sort.Slice(positions, func(i, j int) bool { return positions[i] < positions[j] })
+		slices.Sort(positions)
 		count := len(positions)
 		allowed := baseline[pkgPath+" "+owner]
 		if count <= allowed {
@@ -133,7 +134,7 @@ func run(pass *analysis.Pass) (any, error) {
 // splitList parses a comma-separated list, trimming blanks.
 func splitList(s string) map[string]bool {
 	out := make(map[string]bool)
-	for _, part := range strings.Split(s, ",") {
+	for part := range strings.SplitSeq(s, ",") {
 		part = strings.TrimSpace(part)
 		if part != "" {
 			out[part] = true

@@ -72,7 +72,7 @@ func TestWiretypesGeneratedFilePinned(t *testing.T) {
 		t.Fatal("generated.go is not gofmt-clean")
 	}
 
-	rt := reflect.TypeOf(PublishRequest{})
+	rt := reflect.TypeFor[PublishRequest]()
 	cases := []struct {
 		field string
 		tag   string

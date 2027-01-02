@@ -74,11 +74,8 @@ func checkFresh(path string, want []byte) error {
 	}
 	wantLines := strings.Split(string(want), "\n")
 	gotLines := strings.Split(string(got), "\n")
-	n := len(wantLines)
-	if len(gotLines) < n {
-		n = len(gotLines)
-	}
-	for i := 0; i < n; i++ {
+	n := min(len(wantLines), len(gotLines))
+	for i := range n {
 		if wantLines[i] != gotLines[i] {
 			return fmt.Errorf("%s is stale: first differing line %d:\n  want: %q\n  got:  %q",
 				path, i+1, wantLines[i], gotLines[i])
@@ -140,7 +137,7 @@ func (g *gen) emitSchema(rawName string, node *yaml.Node) {
 	}
 	props := mappingValue(node, "properties")
 	typ := scalarValue(mappingValue(node, "type"))
-	if typ != "object" && !(typ == "" && props != nil) {
+	if typ != "object" && (typ != "" || props == nil) {
 		return
 	}
 	fmt.Fprintf(&g.body, "// %s is generated from components.schemas.%s.\n", goType, rawName)
@@ -296,7 +293,7 @@ func validPropKey(key string) bool {
 
 func goName(key string) string {
 	parts := strings.FieldsFunc(key, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9')
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9')
 	})
 	var b strings.Builder
 	for _, p := range parts {

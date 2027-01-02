@@ -114,8 +114,8 @@ func decodeWarn(data []byte, v any) ([]string, error) {
 	if err := json.Unmarshal(data, v); err != nil {
 		return nil, err
 	}
-	unknown, err := topLevelUnknownKeys(data, v)
-	if err != nil || len(unknown) == 0 {
+	unknown := topLevelUnknownKeys(data, v)
+	if len(unknown) == 0 {
 		return unknown, nil
 	}
 	sort.Strings(unknown)
@@ -128,21 +128,21 @@ func decodeWarn(data []byte, v any) ([]string, error) {
 // topLevelUnknownKeys returns the JSON object keys of data that do not match a
 // known json field name of the struct pointed to by v. It returns nil when
 // data is not a JSON object or v does not point to a struct.
-func topLevelUnknownKeys(data []byte, v any) ([]string, error) {
+func topLevelUnknownKeys(data []byte, v any) []string {
 	rv := reflect.ValueOf(v)
-	if !rv.IsValid() || rv.Kind() != reflect.Ptr || rv.IsNil() {
-		return nil, nil
+	if !rv.IsValid() || rv.Kind() != reflect.Pointer || rv.IsNil() {
+		return nil
 	}
 	if rv.Elem().Kind() != reflect.Struct {
-		return nil, nil
+		return nil
 	}
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
 		// Not a JSON object (array, scalar, null): nothing to compare.
-		return nil, nil
+		return nil
 	}
 	if raw == nil {
-		return nil, nil
+		return nil
 	}
 	known := jsonFieldNames(rv.Elem().Type())
 	knownFold := make(map[string]struct{}, len(known))
@@ -161,7 +161,7 @@ func topLevelUnknownKeys(data []byte, v any) ([]string, error) {
 		}
 		unknown = append(unknown, key)
 	}
-	return unknown, nil
+	return unknown
 }
 
 // jsonFieldNames collects the JSON object keys a struct accepts, honoring
@@ -173,7 +173,7 @@ func jsonFieldNames(t reflect.Type) map[string]struct{} {
 }
 
 func collectFieldNames(t reflect.Type, out map[string]struct{}, seen map[reflect.Type]bool) {
-	for t.Kind() == reflect.Ptr {
+	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -183,8 +183,7 @@ func collectFieldNames(t reflect.Type, out map[string]struct{}, seen map[reflect
 		return
 	}
 	seen[t] = true
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
+	for f := range t.Fields() {
 		tag := f.Tag.Get("json")
 		if tag == "-" {
 			continue
@@ -199,7 +198,7 @@ func collectFieldNames(t reflect.Type, out map[string]struct{}, seen map[reflect
 			// Embedded structs without an explicit json name promote their
 			// exported fields, including unexported embedded struct types.
 			ft := f.Type
-			for ft.Kind() == reflect.Ptr {
+			for ft.Kind() == reflect.Pointer {
 				ft = ft.Elem()
 			}
 			if ft.Kind() == reflect.Struct {
@@ -221,7 +220,7 @@ func collectFieldNames(t reflect.Type, out map[string]struct{}, seen map[reflect
 
 func decodeStrict(data []byte, v any) ([]string, error) {
 	rv := reflect.ValueOf(v)
-	target := rv.IsValid() && rv.Kind() == reflect.Ptr && !rv.IsNil() && rv.Elem().Kind() == reflect.Struct
+	target := rv.IsValid() && rv.Kind() == reflect.Pointer && !rv.IsNil() && rv.Elem().Kind() == reflect.Struct
 	if !target || !isJSONObject(data) {
 		if err := json.Unmarshal(data, v); err != nil {
 			return nil, err

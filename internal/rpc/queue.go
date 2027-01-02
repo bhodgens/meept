@@ -318,8 +318,13 @@ func (h *QueueHandler) handleRestore(ctx context.Context, params json.RawMessage
 		return nil, fmt.Errorf("conversation_id is required")
 	}
 
-	q, err := h.resolveQueue(reg, req.ConversationID)
-	if err != nil || q == nil {
+	// An unresolvable queue is not an error for this status query: restore
+	// reports absence as zero state.
+	q, resolveErr := h.resolveQueue(reg, req.ConversationID)
+	if resolveErr != nil {
+		q = nil
+	}
+	if q == nil {
 		return queueRestoreResult{
 			Restored: 0,
 			Active:   false,

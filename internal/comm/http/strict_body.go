@@ -53,8 +53,7 @@ func (s *Server) readBodyBytes(w http.ResponseWriter, r *http.Request) ([]byte, 
 
 func (s *Server) decodeStrictJSON(w http.ResponseWriter, body []byte, dst any, seam string) bool {
 	if _, err := strictjson.Decode(body, dst, strictjson.Policy(seam)); err != nil {
-		var unknown *strictjson.UnknownFieldsError
-		if errors.As(err, &unknown) {
+		if unknown, ok := errors.AsType[*strictjson.UnknownFieldsError](err); ok {
 			s.writeError(w, http.StatusBadRequest, "invalid body: "+unknown.Error())
 			return false
 		}
