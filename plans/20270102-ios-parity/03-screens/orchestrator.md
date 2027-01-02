@@ -45,3 +45,7 @@ Leaves 01-06 committed. Combined verify: flutter analyze 0 issues; ios suite +96
 ## Gate fixtures
 
 Gate test helpers must set debugDefaultTargetPlatformOverride = TargetPlatform.iOS inside the pump helper + addTearDown clear; bounded pumps only (no pumpAndSettle on chat-mounted trees). Stub HermeticSdkClient must override missions/attention and voice to avoid real HTTP.
+
+## Closeout (2027-01-02)
+
+Branch 03-screens COMPLETE. 12 leaves + gate committed; ios suite 121/121; full flutter test 2398/2398; ios build ok. Integration repairs: c3a79fe87 (palette-law consts, iOS-only tasks auto-load).

@@ -27,8 +27,8 @@ Out of scope for this tree: APNs push (wave 4, owner-gated on Apple .p8/team id)
 
 | Branch | Status | Notes |
 |--------|--------|-------|
-| 03-screens | REVIEWED | gate 00T + 11 leaves committed; ios suite 121/121 green; integration gate pending |
-| 04-offhost | REVIEWED | gate 00T + 01-03 committed; go unit/e2e/graphs/docs green; integration gate pending |
+| 03-screens | COMPLETE | gate 00T + 11 leaves; integration gate green (full flutter test 2398/2398) |
+| 04-offhost | COMPLETE | gate 00T + 01-03; go unit/e2e/graphs/docs green |
 
 ## Integration test plan (this tree)
 
@@ -40,6 +40,18 @@ go test ./internal/comm/http/... ./internal/config/...
 go test -tags e2e -count=1 ./e2e/suites/remote-config/
 make graphs-check && make docs-check
 ```
+
+## Wave-3 Integration Gate (2027-01-02)
+
+At tip c3a79fe87 + plan closeout:
+- flutter analyze: 0 issues
+- full flutter test: 2398/2398 passed (one load flake in surface_settings_misc metrics test passed solo 2/2 and in the quiet full rerun)
+- flutter build ios --no-codesign: Runner.app 31.5MB
+- go test ./internal/comm/http/... ./internal/config/...: ok
+- go test -tags e2e ./e2e/suites/remote-config/: ok (scenarios 01-06 incl. multi-user pairing)
+- go build ./...: 0; make graphs-check: 0; make docs-check: 0
+- iOS suite test/features/ios/: 121/121 (waves-2 36 + wave-3 gate 85)
+- Integration repairs commit c3a79fe87: palette-law const drops (plans/router), iOS-only tasks auto-load (desktop no-route e2e)
 
 ## Notes
 

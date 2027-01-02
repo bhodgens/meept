@@ -26,3 +26,7 @@ Parent: ../master.md. Contract C7.
 
 Gate sites today: GET/POST /api/v1/config/main (main_config_handlers.go:69,100), POST /api/v1/themes (theme_handlers.go:43), all via isLoopbackRequest (main_config_handlers.go:145-158). Users panel has NO /api/v1/users routes (CLI-only); its only network call is getMainConfig, so unblocking config/main unblocks the users awareness panel.
 Multi-user gap: /api/v1/pair/* only wired when RequireAuth && len(APIKeys)==0 && AuthStore==nil (daemon.go:2076-2077); setup/pair/exchange is loopback-only (setup_pairing.go:326).
+
+## Closeout (2027-01-02)
+
+Branch 04-offhost COMPLETE. Gate + 3 leaves committed; go unit + remote-config e2e (01-06) + manifest + graphs/docs/build green.
