@@ -7,12 +7,12 @@ Parent: ../master.md. Contracts C1-C6.
 | Leaf | Status | Iters | Notes |
 |------|--------|-------|-------|
 | 00T-screens-gate | TESTS_VALIDATED | 1 | 4 gate files; 62 pass / 59 RED (waves-2 tests stay green) |
-| 01-surface-kit | PENDING | 0 | surface_kit.dart |
-| 02-ios-panel-routes | PENDING | 0 | router.dart, ios_shell.dart, widgets/tool_panel_shell.dart |
-| 03-plans | PENDING | 0 | plans_tab.dart |
-| 04-tasks | PENDING | 0 | tasks_section.dart |
-| 05-agents | PENDING | 0 | agents_surface.dart, agents_list_tab.dart, agents_tab.dart |
-| 06-overwatch | PENDING | 0 | overwatch_tab.dart, board_view.dart, mission_panes.dart, attention_pane.dart |
+| 01-surface-kit | REVIEWED | 1 | surface_kit_responsive 4/4; home 207/207 |
+| 02-ios-panel-routes | REVIEWED | 1 | nonrail_reachability 28/28 |
+| 03-plans | REVIEWED | 1 | plans gate 5/5; plans tests 33/33 |
+| 04-tasks | REVIEWED | 1 | tasks gate 5/5; tasks tests 30/30 |
+| 05-agents | REVIEWED | 1 | agents gate 5/5; agents tests 38/38 |
+| 06-overwatch | REVIEWED | 1 | overwatch gate 8/8; overwatch tests 95+ |
 | 07-queue-automations | PENDING | 0 | queue_*.dart, automations_*.dart |
 | 08-tools-hub | PENDING | 0 | tools_hub.dart |
 | 09-voice | PENDING | 0 | voice_page.dart |
@@ -25,6 +25,10 @@ Parent: ../master.md. Contracts C1-C6.
 - Wave B (file-disjoint, parallel): 01, 02, 03, 04, 05, 06.
 - Wave C (file-disjoint, parallel): 07, 08, 09, 10, 11 (07/08 reuse 01's pattern; 09/10/11 gate tests depend on 02's route chrome).
 - Integration gate: flutter analyze, full flutter test, flutter build ios --no-codesign, go test unchanged suites.
+
+## Wave B progress (dated 2027-01-02)
+
+Leaves 01-06 committed. Combined verify: flutter analyze 0 issues; ios suite +96 -25 (remaining 25 = leaves 07-11 gate tests: queue/automations section parity + 10 non-rail panels); features/home+plans+tasks+agents+settings 432/432. Off-host branch (Go) also landed: go http/config ok, remote-config e2e ok, graphs-check + docs-check 0.
 
 ## Gate pins (dated 2027-01-02; frozen gate files)
 

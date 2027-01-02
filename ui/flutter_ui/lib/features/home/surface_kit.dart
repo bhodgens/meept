@@ -15,10 +15,18 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform/platform_target.dart' show isIosPlatform;
 import '../../services/sdk_client.dart' show SdkApiException;
 import '../../theme/colors.dart';
 import '../../theme/typography.dart';
 import '../../widgets/command_menu.dart';
+import '../ios/ios_shell_state.dart' show kIosTouchTarget;
+
+/// C6: below this surface width the shared header / filter strip switch to
+/// their compact (stacked / wrapped) layout. Width-driven via LayoutBuilder —
+/// never a platform check — so desktop rendering at desktop widths stays
+/// byte-identical.
+const double _surfaceCompactWidth = 420;
 
 /// The shared tone vocabulary: pills, state dots and state words all take a
 /// tone, never a colour. Four tones are the whole vocabulary — a surface that
@@ -105,59 +113,94 @@ class SurfaceTopbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    return Container(
-      key: const ValueKey('surface-topbar'),
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 9),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        border: Border(bottom: BorderSide(color: palette.border)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                eyebrowText,
-                key: const ValueKey('surface-topbar-eyebrow'),
-                style: CyberpunkTypography.bodySmall.copyWith(
-                  fontSize: 10,
-                  letterSpacing: .8,
-                  color: palette.textMuted,
-                ),
-              ),
-              Text(
-                title,
-                key: const ValueKey('surface-topbar-title'),
-                style: CyberpunkTypography.bodyMedium.copyWith(
-                  fontSize: 15,
-                  letterSpacing: .2,
-                  color: palette.textPrimary,
-                ),
-              ),
-            ],
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          eyebrowText,
+          key: const ValueKey('surface-topbar-eyebrow'),
+          style: CyberpunkTypography.bodySmall.copyWith(
+            fontSize: 10,
+            letterSpacing: .8,
+            color: palette.textMuted,
           ),
-          const SizedBox(width: 16),
-          const Spacer(),
-          if (pills.isNotEmpty)
-            Flexible(
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final pill in pills) _SurfacePillChip(pill: pill),
-                ],
-              ),
-            ),
-          if (primaryAction != null) ...[
-            const SizedBox(width: 12),
-            primaryAction!,
-          ],
-        ],
-      ),
+        ),
+        Text(
+          title,
+          key: const ValueKey('surface-topbar-title'),
+          style: CyberpunkTypography.bodyMedium.copyWith(
+            fontSize: 15,
+            letterSpacing: .2,
+            color: palette.textPrimary,
+          ),
+        ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < _surfaceCompactWidth;
+        return Container(
+          key: const ValueKey('surface-topbar'),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 9),
+          decoration: BoxDecoration(
+            color: palette.surface,
+            border: Border(bottom: BorderSide(color: palette.border)),
+          ),
+          child: compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: heading),
+                        if (primaryAction != null) ...[
+                          const SizedBox(width: 12),
+                          primaryAction!,
+                        ],
+                      ],
+                    ),
+                    if (pills.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        alignment: WrapAlignment.start,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          for (final pill in pills)
+                            _SurfacePillChip(pill: pill),
+                        ],
+                      ),
+                    ],
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    heading,
+                    const SizedBox(width: 16),
+                    const Spacer(),
+                    if (pills.isNotEmpty)
+                      Flexible(
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            for (final pill in pills)
+                              _SurfacePillChip(pill: pill),
+                          ],
+                        ),
+                      ),
+                    if (primaryAction != null) ...[
+                      const SizedBox(width: 12),
+                      primaryAction!,
+                    ],
+                  ],
+                ),
+        );
+      },
     );
   }
 }
@@ -225,13 +268,15 @@ class SurfaceTopbarAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
     final accent = enabled ? palette.accent : palette.textMuted;
+    // C4: the 44pt touch floor is iOS-only; desktop keeps the compact 28pt.
+    final minHeight = isIosPlatform ? kIosTouchTarget : 28.0;
     return TextButton(
       key: const ValueKey('surface-topbar-action'),
       onPressed: enabled ? onPressed : null,
       style: TextButton.styleFrom(
         foregroundColor: accent,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        minimumSize: const Size(0, 28),
+        minimumSize: Size(0, minHeight),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: CyberpunkColors.blackTransparent(0.0),
         shape: RoundedRectangleBorder(
@@ -299,41 +344,77 @@ class SurfaceFilterStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    return Container(
-      key: const ValueKey('surface-filter'),
-      padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
-      decoration: BoxDecoration(
-        color: palette.surfaceAlt,
-        border: Border(bottom: BorderSide(color: palette.border)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final chip in chips)
-                  _SurfaceChip(
-                    key: ValueKey('surface-chip-${chip.id}'),
-                    chip: chip,
-                    active: chip.id == active,
-                    onTap: () => onPick(chip.id),
-                  ),
-              ],
-            ),
+    final chipRow = Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        for (final chip in chips)
+          _SurfaceChip(
+            key: ValueKey('surface-chip-${chip.id}'),
+            chip: chip,
+            active: chip.id == active,
+            onTap: () => onPick(chip.id),
           ),
-          if (searchHint != null) ...[
-            const SizedBox(width: 8),
-            _SurfaceSearch(
-              hint: searchHint!,
-              controller: searchController,
-              onChanged: onSearch,
-            ),
-          ],
-          for (final widget in trailing) ...[const SizedBox(width: 8), widget],
-        ],
-      ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < _surfaceCompactWidth;
+        return Container(
+          key: const ValueKey('surface-filter'),
+          padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
+          decoration: BoxDecoration(
+            color: palette.surfaceAlt,
+            border: Border(bottom: BorderSide(color: palette.border)),
+          ),
+          child: compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    chipRow,
+                    if (searchHint != null || trailing.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          if (searchHint != null)
+                            Expanded(
+                              child: _SurfaceSearch(
+                                hint: searchHint!,
+                                controller: searchController,
+                                onChanged: onSearch,
+                                width: null,
+                              ),
+                            ),
+                          for (final (i, widget) in trailing.indexed) ...[
+                            if (searchHint != null || i > 0)
+                              const SizedBox(width: 8),
+                            widget,
+                          ],
+                        ],
+                      ),
+                    ],
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: chipRow),
+                    if (searchHint != null) ...[
+                      const SizedBox(width: 8),
+                      _SurfaceSearch(
+                        hint: searchHint!,
+                        controller: searchController,
+                        onChanged: onSearch,
+                      ),
+                    ],
+                    for (final widget in trailing) ...[
+                      const SizedBox(width: 8),
+                      widget,
+                    ],
+                  ],
+                ),
+        );
+      },
     );
   }
 }
@@ -406,11 +487,15 @@ class _SurfaceSearch extends StatefulWidget {
     required this.hint,
     required this.controller,
     required this.onChanged,
+    this.width = 220,
   });
 
   final String hint;
   final TextEditingController? controller;
   final ValueChanged<String>? onChanged;
+
+  /// Fixed field width; null lets a compact stacked strip stretch it.
+  final double? width;
 
   @override
   State<_SurfaceSearch> createState() => _SurfaceSearchState();
@@ -431,45 +516,42 @@ class _SurfaceSearchState extends State<_SurfaceSearch> {
   @override
   Widget build(BuildContext context) {
     final palette = CyberpunkColors.active;
-    return SizedBox(
-      width: 220,
-      child: TextField(
-        key: const ValueKey('surface-filter-search'),
-        controller: _controller,
-        onChanged: widget.onChanged,
-        style: CyberpunkTypography.bodySmall.copyWith(
+    final field = TextField(
+      key: const ValueKey('surface-filter-search'),
+      controller: _controller,
+      onChanged: widget.onChanged,
+      style: CyberpunkTypography.bodySmall.copyWith(
+        fontSize: 11,
+        color: palette.textPrimary,
+      ),
+      cursorColor: palette.accent,
+      decoration: InputDecoration(
+        isDense: true,
+        filled: true,
+        fillColor: palette.background,
+        hintText: widget.hint,
+        hintStyle: CyberpunkTypography.bodySmall.copyWith(
           fontSize: 11,
-          color: palette.textPrimary,
+          color: palette.textMuted,
         ),
-        cursorColor: palette.accent,
-        decoration: InputDecoration(
-          isDense: true,
-          filled: true,
-          fillColor: palette.background,
-          hintText: widget.hint,
-          hintStyle: CyberpunkTypography.bodySmall.copyWith(
-            fontSize: 11,
-            color: palette.textMuted,
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 8,
-            vertical: 6,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(6),
-            borderSide: BorderSide(color: palette.border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(6),
-            borderSide: BorderSide(color: palette.border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(6),
-            borderSide: BorderSide(color: palette.accent),
-          ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: BorderSide(color: palette.border),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: BorderSide(color: palette.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(6),
+          borderSide: BorderSide(color: palette.accent),
         ),
       ),
     );
+    final width = widget.width;
+    if (width == null) return field;
+    return SizedBox(width: width, child: field);
   }
 }
 
